@@ -272,12 +272,12 @@ private object FrostedCoverCache {
     }
 }
 
-/** Apple Music 风格：极强的模糊 + 饱和度和亮度提升 */
+/** Apple Music 风格：强模糊但保留色彩分布 + 饱和度和亮度提升 */
 private fun blurFrostedCover(source: ImageBitmap): ImageBitmap {
     val srcWidth = source.width
     val srcHeight = source.height
-    // Apple Music 使用非常小的尺寸来获得极强的模糊效果
-    val scale = minOf(1f, 64f / maxOf(srcWidth, srcHeight))
+    // 提高分辨率，保留更多色彩细节
+    val scale = minOf(1f, 96f / maxOf(srcWidth, srcHeight))
     val width = (srcWidth * scale).roundToInt().coerceAtLeast(1)
     val height = (srcHeight * scale).roundToInt().coerceAtLeast(1)
     val src = IntArray(srcWidth * srcHeight)
@@ -295,9 +295,9 @@ private fun blurFrostedCover(source: ImageBitmap): ImageBitmap {
         fun saturateAndBrighten(channel: Int, avg: Int): Int {
             // 饱和度：增强与平均值的差异
             val satDiff = channel - avg
-            val saturated = channel + satDiff * 0.5f
+            val saturated = channel + satDiff * 0.6f
             // 亮度：整体提升
-            val brightened = saturated * 1.15f
+            val brightened = saturated * 1.2f
             return brightened.toInt().coerceIn(0, 255)
         }
 
@@ -310,10 +310,10 @@ private fun blurFrostedCover(source: ImageBitmap): ImageBitmap {
         (0xff shl 24) or (opaque(sr) shl 16) or (opaque(sg) shl 8) or opaque(sb)
     }
     val scratch = IntArray(pixels.size)
-    // 超大模糊半径 - Apple Music 的模糊非常强
-    val radius = (minOf(width, height) * 0.35f).roundToInt().coerceAtLeast(1)
-    // 5 次迭代产生极强的模糊
-    repeat(5) {
+    // 适中的模糊半径 - 模糊但保留色块分布
+    val radius = (minOf(width, height) * 0.20f).roundToInt().coerceAtLeast(1)
+    // 4 次迭代
+    repeat(4) {
         blurCoverLines(pixels, scratch, width, height, 1, width, radius)
         blurCoverLines(scratch, pixels, height, width, width, 1, radius)
     }
