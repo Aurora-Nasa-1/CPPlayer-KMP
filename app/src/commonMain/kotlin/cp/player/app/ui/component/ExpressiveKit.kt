@@ -1708,15 +1708,21 @@ fun Modifier.cpPressScale(
 /**
  * 具有 M3 Expressive 弹性缩放与 Ripple 交互的便捷点击修饰符。
  * 内部自动保持交互状态与硬件加速缩放对齐。
+ *
+ * @param shape 当前容器形状；非空时先把 ripple 裁到该形状，圆角容器上不会露出方角涟漪。
  */
 @Composable
 fun Modifier.cpBounceClickable(
     pressedScale: Float = 0.97f,
+    shape: Shape? = null,
     onClick: () -> Unit,
 ): Modifier {
     val interactionSource = remember { MutableInteractionSource() }
     return this
         .cpPressScale(interactionSource, pressedScale)
+        // M3 的 bounded ripple 只按矩形裁剪：不先 clip，圆角容器上会露出方角涟漪。
+        // shape 传「当前容器形状」（含动画中的圆角），涟漪就和可见圆角完全一致。
+        .then(if (shape != null) Modifier.clip(shape) else Modifier)
         .clickable(
             interactionSource = interactionSource,
             indication = androidx.compose.material3.ripple(),

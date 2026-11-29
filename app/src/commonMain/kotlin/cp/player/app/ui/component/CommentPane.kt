@@ -242,14 +242,15 @@ private fun FloorSection(comment: Comment, floor: CommentFloorUi?, model: Commen
         Box(
             Modifier
                 .clip(MaterialTheme.shapes.large)
-                .background(MaterialTheme.colorScheme.secondaryContainer)
+                // 评论是阅读内容：chip 只做内嵌中性面，不再用 secondaryContainer 给整块染色。
+                .background(cpNestedSurface())
                 .clickable { model.toggleFloor(comment) }
                 .padding(horizontal = 10.dp, vertical = 5.dp),
         ) {
             CpText(
                 text = if (expanded) s.collapseReplies else s.expandReplies(count),
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (expanded) {
@@ -445,7 +446,8 @@ private fun CommentComposer(state: CommentUiState, model: CommentScreenModel) {
         state.replyTarget?.let { target ->
             Surface(
                 shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.primaryContainer,
+                // 回复提示同样降色：中性内嵌面 + 中性文字，强调色只留给正文里的可点链接。
+                color = cpNestedSurface(),
                 modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
             ) {
                 Row(
@@ -457,12 +459,12 @@ private fun CommentComposer(state: CommentUiState, model: CommentScreenModel) {
                         Icons.AutoMirrored.Filled.Comment,
                         contentDescription = null,
                         modifier = Modifier.size(13.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     CpText(
                         s.replyTo(target.user),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         modifier = Modifier.weight(1f, fill = false),
                     )
@@ -476,7 +478,7 @@ private fun CommentComposer(state: CommentUiState, model: CommentScreenModel) {
                             Icons.Filled.Close,
                             contentDescription = s.cancelReply,
                             modifier = Modifier.size(13.dp),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }

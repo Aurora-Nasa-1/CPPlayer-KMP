@@ -3,6 +3,7 @@ package cp.player.app.ui.screen
 import cp.player.app.ui.component.CpText
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -2285,7 +2286,7 @@ private fun ActionChip(
         color = containerColor,
         modifier = modifier
             .height(36.dp)
-            .cpBounceClickable(onClick = onClick),
+            .cpBounceClickable(shape = CircleShape, onClick = onClick),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = if (label.isEmpty()) 9.dp else 12.dp, vertical = 6.dp),
@@ -2517,7 +2518,7 @@ private fun InPlaylistSearchBar(
                 Surface(
                     shape = CircleShape,
                     color = cpNestedSurface(),
-                    modifier = Modifier.size(26.dp).clickable { onQueryChange("") },
+                    modifier = Modifier.size(26.dp).clip(CircleShape).clickable { onQueryChange("") },
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(

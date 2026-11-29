@@ -1411,7 +1411,7 @@ internal fun BannerCarousel(
             var loaded by remember(banner.imageUrl) { mutableStateOf(false) }
             Surface(
                 onClick = { onClick(banner) },
-                modifier = Modifier.fillMaxSize().cpBounceClickable { onClick(banner) },
+                modifier = Modifier.fillMaxSize().cpBounceClickable(shape = MaterialTheme.shapes.extraLarge) { onClick(banner) },
                 shape = MaterialTheme.shapes.extraLarge,
                 color = cpCardSurface(),
             ) {
@@ -1875,7 +1875,7 @@ private fun HeroQuickTile(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.cpBounceClickable(onClick = onClick),
+        modifier = modifier.cpBounceClickable(shape = MaterialTheme.shapes.largeIncreased, onClick = onClick),
         shape = MaterialTheme.shapes.largeIncreased,
         color = cpCardSurface(),
     ) {
@@ -2187,7 +2187,7 @@ private fun CoverTile(
     val overImage = !coverUrl.isNullOrBlank()
     val flightModifier = if (flightKey != null) Modifier.coverFlightSource(flightKey, corner) else Modifier
     Column(
-        modifier = modifier.fillMaxWidth().cpBounceClickable(onClick = onClick),
+        modifier = modifier.fillMaxWidth().cpBounceClickable(shape = RoundedCornerShape(corner), onClick = onClick),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).then(flightModifier)) {
             // 统一占位块永远铺在最底层。封面 URL 有值但图还没到 / 已经挂了时，
@@ -2277,7 +2277,7 @@ private fun RankingRow(
 
     Surface(
         onClick = handleRankingClick,
-        modifier = Modifier.fillMaxWidth().cpBounceClickable(onClick = handleRankingClick),
+        modifier = Modifier.fillMaxWidth().cpBounceClickable(shape = MaterialTheme.shapes.large, onClick = handleRankingClick),
         shape = MaterialTheme.shapes.large,
         color = containerColor,
     ) {
@@ -2657,7 +2657,7 @@ private fun RecentPlayPill(
         modifier = modifier
             .width(218.dp)
             .height(52.dp)
-            .cpBounceClickable(onClick = onClick),
+            .cpBounceClickable(shape = shape, onClick = onClick),
         shape = shape,
         color = animatedContainer,
     ) {
@@ -2829,7 +2829,7 @@ private fun DailyMixCard(
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier
                                 .height(38.dp)
-                                .cpBounceClickable(onClick = onOpenPlaylist),
+                                .cpBounceClickable(shape = CircleShape, onClick = onOpenPlaylist),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -2935,7 +2935,7 @@ private fun CompactTrackCard(
     }
 
     Surface(
-        modifier = modifier.cpBounceClickable(onClick = onClick),
+        modifier = modifier.cpBounceClickable(shape = MaterialTheme.shapes.large, onClick = onClick),
         color = containerColor,
         shape = MaterialTheme.shapes.large,
     ) {

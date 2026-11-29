@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -861,11 +862,15 @@ private fun TabletPortraitContent(
                                 playingCorner = 12.dp,
                                 pausedCorner = 14.dp,
                                 showAmbientGlow = false,
-                                modifier = Modifier.clickable(
-                                    role = Role.Button,
-                                    onClickLabel = s.player.backToPlayer,
-                                    onClick = onCollapseLyrics,
-                                ),
+                                modifier = Modifier
+                                    // 涟漪跟随封面当前圆角（播放 12dp / 暂停 14dp），
+                                    // 外层 clickable 不先 clip 会在圆角封面上露出方角。
+                                    .clip(RoundedCornerShape(if (state.isPlaying) 12.dp else 14.dp))
+                                    .clickable(
+                                        role = Role.Button,
+                                        onClickLabel = s.player.backToPlayer,
+                                        onClick = onCollapseLyrics,
+                                    ),
                             )
                             Spacer(Modifier.width(10.dp))
                             Column(

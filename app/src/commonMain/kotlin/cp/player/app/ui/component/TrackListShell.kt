@@ -606,7 +606,7 @@ private fun TrackActionChip(
         color = cpCardSurface(),
         modifier = modifier
             .height(TrackListMetrics.secondaryRowHeight)
-            .then(if (enabled) Modifier.cpBounceClickable(onClick = onClick) else Modifier),
+            .then(if (enabled) Modifier.cpBounceClickable(shape = CircleShape, onClick = onClick) else Modifier),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

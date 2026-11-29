@@ -593,6 +593,10 @@ fi
         [IO.File]::WriteAllBytes($pullTar, $pullRes.StdoutBytes)
         & tar.exe --force-local -xf $pullTar -C $pullStage
         if ($LASTEXITCODE -ne 0) {
+            # Windows 自带的 bsdtar 不认 GNU tar 的 --force-local；它本身能处理 C:\ 盘符，直接重试。
+            & tar.exe -xf $pullTar -C $pullStage
+        }
+        if ($LASTEXITCODE -ne 0) {
             throw "Failed to extract WSL2 artifact tar on Windows ($LASTEXITCODE)."
         }
 

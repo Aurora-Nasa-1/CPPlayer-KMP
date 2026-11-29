@@ -307,7 +307,7 @@ fun SongItem(
                             shape = RoundedCornerShape(4.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLowest,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            modifier = Modifier.clickable {
+                            modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable {
                                 nav.push(AppRoute.VideoPlayer("netease://mv/$mvId", title = "${track.name} - MV"))
                             },
                         ) {

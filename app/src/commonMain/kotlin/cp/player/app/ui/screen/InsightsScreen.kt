@@ -515,7 +515,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewTab(
     // 外部服务打卡同步状态卡片（Last.fm 等）
     item {
         Surface(
-            modifier = Modifier.fillMaxWidth().clickable { onOpenScrobble() },
+            modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraLarge).clickable { onOpenScrobble() },
             shape = MaterialTheme.shapes.extraLarge,
             color = cpCardSurface(),
         ) {

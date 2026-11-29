@@ -224,7 +224,7 @@ fun PlayerMoreContent(
                 Surface(
                     shape = CircleShape,
                     color = cpSheetInnerSurface(),
-                    modifier = Modifier.size(44.dp).clickable {
+                    modifier = Modifier.size(44.dp).clip(CircleShape).clickable {
                         feedback.run(s.player.share, { onShare() }, true)
                     },
                 ) {
@@ -241,7 +241,7 @@ fun PlayerMoreContent(
                     Surface(
                         shape = CircleShape,
                         color = cpSheetInnerSurface(),
-                        modifier = Modifier.size(44.dp).clickable { onClose() },
+                        modifier = Modifier.size(44.dp).clip(CircleShape).clickable { onClose() },
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(

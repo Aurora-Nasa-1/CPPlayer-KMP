@@ -299,10 +299,13 @@ internal fun MobileNowPlayingLayout(
                             ) {
                                 PlayerArtwork(
                                     track, state.isPlaying,
-                                    Modifier.size(52.dp).then(if (lyricsExpanded) artworkModifier else Modifier).clickable(
-                                        role = Role.Button, onClickLabel = s.player.lyricsCollapse,
-                                        onClick = onToggleLyrics,
-                                    ),
+                                    Modifier.size(52.dp).then(if (lyricsExpanded) artworkModifier else Modifier)
+                                        // 涟漪跟随封面的 12dp 圆角；外层 clickable 不先 clip 会露出方角。
+                                        .clip(MaterialTheme.shapes.medium)
+                                        .clickable(
+                                            role = Role.Button, onClickLabel = s.player.lyricsCollapse,
+                                            onClick = onToggleLyrics,
+                                        ),
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 TrackHeading(

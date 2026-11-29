@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.AppModel
@@ -224,7 +225,7 @@ class RecentPlaysScreen(private val embedded: Boolean = false) : RoutePage {
                         ) {
                             item {
                                 Surface(
-                                    modifier = Modifier.fillMaxWidth().clickable { navigator.push(AppRoute.ScrobbleSettings) },
+                                    modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { navigator.push(AppRoute.ScrobbleSettings) },
                                     shape = MaterialTheme.shapes.small,
                                     color = cpCardSurface(),
                                 ) {

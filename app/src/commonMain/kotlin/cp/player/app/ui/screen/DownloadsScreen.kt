@@ -721,6 +721,7 @@ private fun ActiveTaskCard(
         color = animatedColor,
         modifier = Modifier
             .fillMaxWidth()
+            .clip(MaterialTheme.shapes.largeIncreased)
             .combinedClickable(
                 onClick = {
                     if (selectionMode) onToggleSelect()
@@ -1145,6 +1146,7 @@ private fun CompletedTaskCard(
             color = animatedColor,
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(MaterialTheme.shapes.largeIncreased)
                 .combinedClickable(
                     onClick = {
                         if (selectionMode) onToggleSelect() else handlePlay()
