@@ -351,10 +351,12 @@ function Sync-RepoToWsl {
         if (-not $hasHead) {
             Write-Host "[sync] Streaming missing commits ($($wslHead.Substring(0,8)) -> $($winHead.Substring(0,8))) via stdin..." -ForegroundColor Cyan
             $mergeBase = ((& git -C $root merge-base $wslHead $winHead 2>$null) | Out-String).Trim()
+            # bundle 的正端必须是 ref 名，裸 SHA 会被 git 拒绝（"Refusing to create empty bundle"）。
+            # $winHead 就是 rev-parse HEAD 的结果，直接用 HEAD 等价且可被 bundle 接受。
             $bundleArgs = if ($LASTEXITCODE -eq 0 -and $mergeBase) {
-                @('bundle', 'create', '-', "$mergeBase..$winHead")
+                @('bundle', 'create', '-', "$mergeBase..HEAD")
             } else {
-                @('bundle', 'create', '-', $winHead)
+                @('bundle', 'create', '-', 'HEAD')
             }
             $bundleBytes = Invoke-GitRawBytes $bundleArgs
             $unbundleRes = Invoke-WslWithStream "git -C $qWslRepo bundle unbundle - >/dev/null" $bundleBytes
@@ -470,7 +472,9 @@ while IFS= read -r -d '' src; do
     else
         mode=644
         [ -x "`$src" ] && mode=755
-        install -D -m "`$mode" "`$src" "`$dst"
+        # -p 保留 tar 头里来自 Windows 的 mtime；否则 install 会把时间设成同步时刻，
+        # 造成 WSL/Windows 时间戳漂移 -> robocopy 回传 + 桌面端假重启。
+        install -p -D -m "`$mode" "`$src" "`$dst"
         updated=`$((updated + 1))
     fi
 done < <(find "`$stage" -type f -print0)

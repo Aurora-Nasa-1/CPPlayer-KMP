@@ -47,27 +47,53 @@ function Get-LatestFileUtc([string]$DirPath) {
     return [datetime]::MinValue
 }
 
-# 构建产物指纹：路径 + UTC 修改时间 + 大小。WSL2 重新编译回传后变化 => 需要重启。
+# 构建产物指纹：路径 + 文件内容 hash。mtime 会被 Kotlin 重编译 / robocopy 回传刷新，
+# 即使字节码一模一样也会触发假重启；这里按内容判断。用 (size, mtime) 做一级缓存，
+# 避免每 3 秒把几百 MB 产物重读一遍。
+$script:BuildSignatureCache = @{}
+
 function Get-BuildSignature {
-    $parts = [Collections.Generic.List[string]]::new()
     $paths = @($appClasses, $appResources, $coreClasses, $coreResources, $coreLibs, $sdkClasses, $sdkLibs, $nativeDir, $classpathFile)
+    $parts = [Collections.Generic.List[string]]::new()
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+
     foreach ($p in $paths) {
         if (-not (Test-Path -LiteralPath $p)) { continue }
-        if ((Get-Item -LiteralPath $p) -is [IO.FileInfo]) {
-            $f = Get-Item -LiteralPath $p
-            $parts.Add("$($f.FullName)|$($f.LastWriteTimeUtc.Ticks)|$($f.Length)")
-            continue
+        $files = if ((Get-Item -LiteralPath $p) -is [IO.FileInfo]) {
+            @(Get-Item -LiteralPath $p)
+        } else {
+            @(Get-ChildItem -LiteralPath $p -Recurse -File -ErrorAction SilentlyContinue)
         }
-        Get-ChildItem -LiteralPath $p -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
-            $parts.Add("$($_.FullName)|$($_.LastWriteTimeUtc.Ticks)|$($_.Length)")
+        foreach ($f in $files) {
+            $full = $f.FullName
+            [void]$seen.Add($full)
+            $stamp = "$($f.Length)|$($f.LastWriteTimeUtc.Ticks)"
+            $cached = $script:BuildSignatureCache[$full]
+            if ($cached -and $cached.Stamp -eq $stamp) {
+                $hash = $cached.Hash
+            } else {
+                $sha = [Security.Cryptography.SHA256]::Create()
+                try {
+                    $fs = [IO.File]::Open($full, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+                    try { $hash = [Convert]::ToHexString($sha.ComputeHash($fs)) } finally { $fs.Dispose() }
+                } catch {
+                    # 回传过程中文件可能正被重写；交给调用方的两轮防抖兜底。
+                    $hash = "ERR:$stamp"
+                } finally { $sha.Dispose() }
+                $script:BuildSignatureCache[$full] = [pscustomobject]@{ Stamp = $stamp; Hash = $hash }
+            }
+            $parts.Add("$full|$hash")
         }
     }
-    $sha = [Security.Cryptography.SHA256]::Create()
+
+    foreach ($old in @($script:BuildSignatureCache.Keys)) {
+        if (-not $seen.Contains($old)) { [void]$script:BuildSignatureCache.Remove($old) }
+    }
+
+    $shaAll = [Security.Cryptography.SHA256]::Create()
     try {
-        return [Convert]::ToHexString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes((($parts | Sort-Object) -join "`n"))))
-    } finally {
-        $sha.Dispose()
-    }
+        return [Convert]::ToHexString($shaAll.ComputeHash([Text.Encoding]::UTF8.GetBytes((($parts | Sort-Object) -join "`n"))))
+    } finally { $shaAll.Dispose() }
 }
 
 # 判定一个 JVM 目录是不是 Semeru OpenJ9（release 的 IMPLEMENTOR 或 MODULES 都能认）。
