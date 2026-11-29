@@ -829,6 +829,16 @@ object DesktopHiResEngine {
         }
     }
 
+    /** 当前输出管线是否可走原生交叉淡化（非直通 / 非 DoP）。 */
+    fun isCrossfadePipelineActive(): Boolean {
+        if (!isInitialized) return true
+        return try {
+            nativeIsCrossfadePipelineActive()
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
     /** 0 = 等功率（默认），1 = 线性，2 = 平方根，3 = S 曲线。 */
     fun setCrossfadeCurve(curve: Int): Boolean {
         if (!isInitialized) return false
@@ -924,6 +934,7 @@ object DesktopHiResEngine {
     private external fun nativeQueueNextUrl(url: String, headers: Array<String>): Boolean
     private external fun nativeSkipToNext(): Boolean
     private external fun nativeSetCrossfade(enabled: Boolean, durationSecs: Float): Boolean
+    private external fun nativeIsCrossfadePipelineActive(): Boolean
     private external fun nativeSetCrossfadeCurve(curve: Int): Boolean
     private external fun nativeSetPlaybackSpeed(speed: Float): Boolean
     private external fun nativeGetPlaybackSpeed(): Float

@@ -219,6 +219,15 @@ object RustEngine {
         }
     }
 
+    fun isCrossfadePipelineActive(): Boolean {
+        if (!isInitialized) return true
+        return try {
+            nativeIsCrossfadePipelineActive()
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
     fun pause(): Boolean {
         if (!isInitialized) return false
         return try {
@@ -579,6 +588,7 @@ object RustEngine {
     private external fun nativeSetPlaybackSpeed(speed: Float): Boolean
     private external fun nativeGetPlaybackSpeed(): Float
     private external fun nativeSetCrossfade(enabled: Boolean, durationSecs: Float): Boolean
+    private external fun nativeIsCrossfadePipelineActive(): Boolean
 
     private external fun nativeSetDsdOutputMode(mode: Int): Boolean
     private external fun nativeSetDapBitPerfectEnabled(enabled: Boolean): Boolean

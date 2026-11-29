@@ -192,7 +192,7 @@ internal class PlaybackMediaLoader(
         activeHandoff = null
         cancelRetry()
         cancelPreload()
-        fadeController.onTrackPreparing()
+        fadeController.onNativeTrackStarted()
         loadJob?.cancel()
         scrobbler.flush()
         scrobbler.resetCounts()
@@ -297,6 +297,10 @@ internal class PlaybackMediaLoader(
         }
         deferredSeek = null
         platform.seekTo(target)
+        if (platform.supportsGaplessQueue) {
+            preloadedKey = null
+            triggerPreloadNext()
+        }
     }
 
     private suspend fun switchToLocal(mediaId: String, path: String, target: Long) {
@@ -619,7 +623,7 @@ internal class PlaybackMediaLoader(
                     )
                     if (restartIfSourceChanged(mediaId, namespace, gen)) return@launch
                     val fallbackUrl = fallbackResult.getOrNull()
-                    if (fallbackUrl != null && fallbackUrl.url.isNotBlank()) {
+                    if (fallbackUrl != null && fallbackUrl.url.isBlank().not()) {
                         urlResult = fallbackResult
                         remoteSongUrl = fallbackUrl
                     }

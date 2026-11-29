@@ -29,6 +29,19 @@ internal fun isNativeQueuedTrackEnding(currentMediaId: String?, queuedMediaIds: 
     return queued != currentMediaId
 }
 
+internal fun resolveNativeTransitionMediaId(
+    currentMediaId: String?,
+    queuedMediaIds: Map<String, String>,
+    path: String,
+): String? {
+    val direct = queuedMediaIds[path]
+        ?: queuedMediaIds[path.replace('\\', '/')]
+        ?: queuedMediaIds[path.replace('/', '\\')]
+    if (direct != null && direct != currentMediaId) return direct
+    val pending = queuedMediaIds.values.filter { it != currentMediaId }.distinct()
+    return pending.singleOrNull() ?: direct
+}
+
 /**
  * 「无需上报 seek 失败」的实现共用的空流。
  *

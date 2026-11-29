@@ -124,11 +124,12 @@ internal class DynamicDesktopPlatformPlayer(
 
     override val playbackSpeed: Float
         get() = if (drmActive) webViewDrmPlayer?.playbackSpeed ?: 1f else activePlayer.playbackSpeed
-    override val supportsGaplessQueue: Boolean get() = activePlayer.supportsGaplessQueue
+    override val supportsGaplessQueue: Boolean get() = !drmActive && activePlayer.supportsGaplessQueue
     private val _nativeTrackTransitions = MutableStateFlow<NativeTrackTransition?>(null)
     override val nativeTrackTransitions: StateFlow<NativeTrackTransition?> = _nativeTrackTransitions.asStateFlow()
-    override val supportsNativeCrossfade: Boolean get() = activePlayer.supportsNativeCrossfade
-    override val supportsSeekableRemoteStreams: Boolean get() = activePlayer.supportsSeekableRemoteStreams
+    override val supportsNativeCrossfade: Boolean get() = !drmActive && activePlayer.supportsNativeCrossfade
+    override val nativeCrossfadeReady: Boolean get() = !drmActive && activePlayer.nativeCrossfadeReady
+    override val supportsSeekableRemoteStreams: Boolean get() = !drmActive && activePlayer.supportsSeekableRemoteStreams
 
     /**
      * 桌面 DRM 由 WebView EME 路径承载，与当前 Flick 引擎无关；
@@ -435,4 +436,3 @@ private class NoopDesktopPlatformPlayer(val reason: String) : PlatformPlayer {
     override val audioEffectCapabilities: AudioEffectCapabilities = AudioEffectCapabilities.NONE
     override fun applyAudioEffect(config: AudioEffectConfig) {}
 }
-

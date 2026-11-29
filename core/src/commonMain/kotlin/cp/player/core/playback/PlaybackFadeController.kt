@@ -51,6 +51,12 @@ internal class PlaybackFadeController(
         apply = { v -> platform.setVolume(v.coerceIn(0f, 1f)) },
     )
 
+    init {
+        if (fadeConfig.enabled) {
+            platform.setNativeCrossfade(true, fadeConfig.durationMsClamped.toLong())
+        }
+    }
+
     fun setUserVolume(volume: Float): Float {
         val v = volume.coerceIn(0f, 1f)
         userVolume = v
@@ -65,9 +71,8 @@ internal class PlaybackFadeController(
         // 配置**始终**下发给引擎（含关闭），即便此刻它不会生效。
         // 能否生效是逐曲变化的（见 useNativeCrossfade）：本曲拿不到总长时宿主在自己跑斜坡，
         // 下一首拿到了就该由引擎接手 —— 那时用户不会再动这个开关，补发就来不及了。
-        if (platform.supportsNativeCrossfade) {
-            platform.setNativeCrossfade(config.enabled, config.durationMsClamped.toLong())
-        }
+        // 不再用 supportsNativeCrossfade 守卫：构造/热切换或扩展能力位滞后时也能先记入平台实现。
+        platform.setNativeCrossfade(config.enabled, config.durationMsClamped.toLong())
         if (!config.enabled) {
             fadeRunner.cancel()
             platform.setVolume(userVolume)
@@ -83,6 +88,12 @@ internal class PlaybackFadeController(
     fun onTrackPreparing() {
         fadeRunner.cancel()
         fadeOutStartedFor = null
+    }
+
+    fun onNativeTrackStarted() {
+        fadeRunner.cancel()
+        fadeOutStartedFor = null
+        platform.setVolume(userVolume)
     }
 
     fun startFadeIn() {

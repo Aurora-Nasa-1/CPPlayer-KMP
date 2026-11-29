@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import java.util.logging.Logger
 
 /**
@@ -43,6 +45,12 @@ class DesktopHiResPlatformPlayer(
         const val EFFECT_MIN_INTERVAL_MS = 50L
     }
 
+    private data class QueuedNextRequest(
+        val mediaId: String,
+        val source: String,
+        val headers: Map<String, String>,
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var eventJob: Job? = null
 
@@ -64,8 +72,10 @@ class DesktopHiResPlatformPlayer(
     private val _nativeTrackTransitions = MutableStateFlow<NativeTrackTransition?>(null)
     override val nativeTrackTransitions: StateFlow<NativeTrackTransition?> = _nativeTrackTransitions.asStateFlow()
     private var nativeTransitionSequence = 0L
-    private var currentMediaId: String? = null
-    private val queuedMediaIds = mutableMapOf<String, String>()
+    @Volatile private var currentMediaId: String? = null
+    private val queuedMediaIds = ConcurrentHashMap<String, String>()
+    @Volatile private var lastQueuedNext: QueuedNextRequest? = null
+    private val queueEpoch = AtomicLong(0L)
 
     override val supportsExclusiveAudio: Boolean get() = isExclusive && DesktopHiResEngine.isExclusiveMode
 
@@ -104,21 +114,44 @@ class DesktopHiResPlatformPlayer(
     override val supportsGaplessQueue: Boolean
         get() = DesktopHiResEngine.supportsExtendedFeatures
 
-    override fun queueNext(source: String, headers: Map<String, String>) {
-        if (!DesktopHiResEngine.supportsExtendedFeatures) return
+    private fun enqueueOnEngineLocked(source: String, headers: Map<String, String>): Boolean =
+        if (source.startsWith("http://", true) || source.startsWith("https://", true)) {
+            DesktopHiResEngine.queueNextUrl(source, headers)
+        } else {
+            DesktopHiResEngine.queueNext(source)
+        }
+
+    private fun enqueueNext(mediaId: String?, source: String, headers: Map<String, String>) {
+        if (!DesktopHiResEngine.supportsExtendedFeatures) {
+            queueEpoch.incrementAndGet()
+            lastQueuedNext = null
+            hasQueuedNext = false
+            return
+        }
+        val epoch = queueEpoch.incrementAndGet()
+        hasQueuedNext = false
+        lastQueuedNext = mediaId?.let { QueuedNextRequest(it, source, headers) }
+        if (mediaId != null) {
+            queuedMediaIds.entries.removeIf { it.value != currentMediaId }
+            queuedMediaIds[source] = mediaId
+        }
         scope.launch(DesktopHiResEngine.engineDispatcher) {
-            val ok = if (source.startsWith("http://", true) || source.startsWith("https://", true)) {
-                DesktopHiResEngine.queueNextUrl(source, headers)
-            } else {
-                DesktopHiResEngine.queueNext(source)
+            if (queueEpoch.get() != epoch) return@launch
+            val ok = enqueueOnEngineLocked(source, headers)
+            if (!ok) {
+                logger.fine("queueNext rejected: $source")
+            } else if (queueEpoch.get() == epoch) {
+                hasQueuedNext = true
             }
-            if (!ok) logger.fine("queueNext rejected: $source") else hasQueuedNext = true
         }
     }
 
+    override fun queueNext(source: String, headers: Map<String, String>) {
+        enqueueNext(null, source, headers)
+    }
+
     override fun queueNext(mediaId: String, source: String, headers: Map<String, String>) {
-        queuedMediaIds[source] = mediaId
-        queueNext(source, headers)
+        enqueueNext(mediaId, source, headers)
     }
 
     override val supportsNativeCrossfade: Boolean
@@ -127,12 +160,16 @@ class DesktopHiResPlatformPlayer(
     /**
      * 引擎的真交叉淡化靠「本曲剩余 ≤ 淡化时长」起手，剩余时长来自引擎自报的总长
      * （`SourceInfo.total_samples`，由容器的 `n_frames` 推出）。网络流经常拿不到总长
-     * ⇒ 剩余恒为 0 ⇒ 一次都不会触发；同理没排下一首时也没有第二路源可混。
+     * ⇒ 剩余恒为 0 ⇒ 一次都不会触发；同理没排下一首时也没有第二路源可混；
+     * 另外直通 / DoP 管线也不经过混音交叉淡化。
      *
-     * 两者都满足才让宿主让位，否则退回宿主的音量斜坡 —— 与 Android 侧同一套判据。
+     * 全部满足才让宿主让位，否则退回宿主的音量斜坡 —— 与 Android 侧同一套判据。
      */
     override val nativeCrossfadeReady: Boolean
-        get() = DesktopHiResEngine.supportsExtendedFeatures && engineKnownDurationMs > 0L && hasQueuedNext
+        get() = DesktopHiResEngine.supportsExtendedFeatures &&
+            engineKnownDurationMs > 0L &&
+            hasQueuedNext &&
+            DesktopHiResEngine.isCrossfadePipelineActive()
 
     /** 引擎自报的总时长（只由 Progress 写入，不被曲目元信息污染）；0 = 引擎不知道。 */
     @Volatile private var engineKnownDurationMs = 0L
@@ -146,9 +183,9 @@ class DesktopHiResPlatformPlayer(
     @Volatile private var lastLoadRequest: LoadRequest? = null
 
     override fun setNativeCrossfade(enabled: Boolean, durationMs: Long) {
-        if (!DesktopHiResEngine.supportsExtendedFeatures) return
         val clampedDurationMs = durationMs.coerceAtLeast(0L)
         lastCrossfadeConfig = enabled to clampedDurationMs
+        if (!DesktopHiResEngine.supportsExtendedFeatures) return
         scope.launch(DesktopHiResEngine.engineDispatcher) {
             DesktopHiResEngine.setCrossfade(enabled, clampedDurationMs / 1000f)
         }
@@ -176,15 +213,39 @@ class DesktopHiResPlatformPlayer(
     /** 上一次下发时刻（`System.nanoTime()` 的毫秒折算），只用于去抖间隔。 */
     @Volatile private var lastEffectDispatchAtMs = 0L
 
-    private val seekTracker = PendingSeekTracker(
+    private val seekTracker: PendingSeekTracker = PendingSeekTracker(
         enginePositionMs = { lastReportedEnginePositionMs },
-        dispatchSeek = { target ->
-            scope.launch(DesktopHiResEngine.engineDispatcher) {
-                DesktopHiResEngine.seek(target / 1000.0)
-            }
-            true
-        },
+        dispatchSeek = ::dispatchSeekToEngine,
     )
+
+    /**
+     * [PendingSeekTracker] 的下发回调。
+     *
+     * 起始位置 seek（装载曲目时的 startPositionMs）失败不提示用户，但排队的下一首已被
+     * 取消，必须重新排回引擎；用户 seek 则直接作废排队，交给宿主重新决定下一首。
+     * 放在独立方法里而不是写进 [seekTracker] 的初始化 lambda：后者会在自己的初始化
+     * 表达式里引用尚未初始化的属性，属于编译器不报、IDE 标红的写法。
+     */
+    private fun dispatchSeekToEngine(target: Long): Boolean {
+        val isStartSeek = seekTracker.pendingOrigin == SeekOrigin.START_POSITION
+        val requeue = if (isStartSeek) lastQueuedNext else null
+        if (!isStartSeek) {
+            lastQueuedNext = null
+            queuedMediaIds.entries.removeIf { it.value != currentMediaId }
+        }
+        hasQueuedNext = false
+        val epoch = queueEpoch.incrementAndGet()
+        scope.launch(DesktopHiResEngine.engineDispatcher) {
+            val seekOk = DesktopHiResEngine.seek(target / 1000.0)
+            if (requeue != null && seekOk && queueEpoch.get() == epoch) {
+                val requeued = enqueueOnEngineLocked(requeue.source, requeue.headers)
+                if (requeued && queueEpoch.get() == epoch) {
+                    hasQueuedNext = true
+                }
+            }
+        }
+        return true
+    }
 
     init {
         DesktopHiResEngine.setExclusiveMode(isExclusive)
@@ -287,17 +348,16 @@ class DesktopHiResPlatformPlayer(
     }
 
     private fun handleNativeTransition(path: String) {
-        val mediaId = queuedMediaIds[path]
-            ?: queuedMediaIds[path.replace('\\', '/')]
-            ?: queuedMediaIds[path.replace('/', '\\')]
-            ?: queuedMediaIds.values.singleOrNull()
-            ?: return
+        val mediaId = resolveNativeTransitionMediaId(currentMediaId, queuedMediaIds, path) ?: return
         seekTracker.cancel()
         // 排队的下一首已被引擎提升为当前曲：总长与排队标记都属于上一首，必须作废。
+        queueEpoch.incrementAndGet()
+        lastQueuedNext = null
         hasQueuedNext = false
         engineKnownDurationMs = 0L
         val previous = currentMediaId
         currentMediaId = mediaId
+        queuedMediaIds.entries.removeIf { it.value != mediaId }
         _positionMs.value = 0L
         _nativeTrackTransitions.value = NativeTrackTransition(mediaId, previous, ++nativeTransitionSequence)
     }
@@ -321,6 +381,8 @@ class DesktopHiResPlatformPlayer(
         headers: Map<String, String>,
         metadata: PlaybackMetadata?,
     ) {
+        queueEpoch.incrementAndGet()
+        lastQueuedNext = null
         queuedMediaIds.clear()
         // 换曲即失效：等新的 Progress / preload 再置位。
         engineKnownDurationMs = 0L
@@ -522,6 +584,10 @@ class DesktopHiResPlatformPlayer(
 
     override fun stop() {
         seekTracker.cancel()
+        queueEpoch.incrementAndGet()
+        lastQueuedNext = null
+        queuedMediaIds.clear()
+        hasQueuedNext = false
         scope.launch(DesktopHiResEngine.engineDispatcher) {
             DesktopHiResEngine.stop()
         }
@@ -534,6 +600,10 @@ class DesktopHiResPlatformPlayer(
         effectJob?.cancel()
         effectJob = null
         seekTracker.cancel()
+        queueEpoch.incrementAndGet()
+        lastQueuedNext = null
+        queuedMediaIds.clear()
+        hasQueuedNext = false
         // 在专属 JNI 线程上串行执行 stop + shutdownEngine，避免与队列里在途的 play/seek 竞争句柄。
         runCatching {
             kotlinx.coroutines.runBlocking(DesktopHiResEngine.engineDispatcher) {

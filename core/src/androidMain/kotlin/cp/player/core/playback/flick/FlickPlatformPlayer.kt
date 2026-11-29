@@ -17,6 +17,7 @@ import cp.player.core.playback.PlaybackMetadata
 import cp.player.core.playback.PlaybackSessionSettings
 import cp.player.core.playback.NativeTrackTransition
 import cp.player.core.playback.isNativeQueuedTrackEnding
+import cp.player.core.playback.resolveNativeTransitionMediaId
 import cp.player.core.playback.SeekFailure
 import cp.player.core.playback.SeekOrigin
 import cp.player.core.playback.StreamLocalizer
@@ -25,6 +26,8 @@ import cp.player.core.util.defaultSettingsStorage
 import cp.player.engine.AudioEvent
 import cp.player.engine.RustEngine
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -72,6 +75,12 @@ internal class FlickPlatformPlayer(
         val metadata: PlaybackMetadata?,
     )
 
+    private data class QueuedNextRequest(
+        val mediaId: String,
+        val source: String,
+        val headers: Map<String, String>,
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var eventJob: Job? = null
     private var settledEndReleaseJob: Job? = null
@@ -100,14 +109,17 @@ internal class FlickPlatformPlayer(
     /**
      * 引擎的交叉淡化只在「本曲剩余 ≤ 淡化时长」时起手，而剩余时长来自引擎自报的总长：
      * `SourceInfo.total_samples` 由容器的 `n_frames` 推出，网络流/无 Xing 头的 MP3
-     * 经常拿不到 ⇒ `remaining_secs()` 恒为 0 ⇒ **一次都不会触发**。
-     * 另外没有下一首排进引擎时也没有第二路源可混。
+     * 经常拿不到 ⇒ `remaining_secs()` 恒为 0 ⇒ 一次都不会触发；
+     * 另外没有下一首排进引擎、或当前处于 USB 直通 / 引擎直通 / DoP 管线时也不会触发。
      *
-     * 两者都满足（引擎知道总长 + 确实排过下一首）才让宿主让位，否则退回宿主音量斜坡。
+     * 全部满足才让宿主让位，否则退回宿主音量斜坡。
      * 详见 `PlatformPlayer.nativeCrossfadeReady` 与 `PlaybackFadeController.useNativeCrossfade`。
      */
     override val nativeCrossfadeReady: Boolean
-        get() = engineKnownDurationMs > 0L && hasQueuedNext
+        get() = engineKnownDurationMs > 0L &&
+            hasQueuedNext &&
+            !usbDirectActive &&
+            RustEngine.isCrossfadePipelineActive()
 
     override val supportsGaplessQueue: Boolean get() = true
 
@@ -120,19 +132,43 @@ internal class FlickPlatformPlayer(
     private val _nativeTrackTransitions = MutableStateFlow<NativeTrackTransition?>(null)
     override val nativeTrackTransitions: StateFlow<NativeTrackTransition?> = _nativeTrackTransitions.asStateFlow()
     private var nativeTransitionSequence = 0L
-    private var currentMediaId: String? = null
-    private val queuedMediaIds = mutableMapOf<String, String>()
+    @Volatile private var currentMediaId: String? = null
+    private val queuedMediaIds = ConcurrentHashMap<String, String>()
+    @Volatile private var lastQueuedNext: QueuedNextRequest? = null
+    private val queueEpoch = AtomicLong(0L)
+
+    private fun enqueueOnEngineLocked(source: String, headers: Map<String, String>): Boolean =
+        if (source.startsWith("http://", true) || source.startsWith("https://", true)) {
+            RustEngine.queueNextUrl(source, headers)
+        } else {
+            RustEngine.queueNext(source)
+        }
+
+    private fun enqueueNext(mediaId: String?, source: String, headers: Map<String, String>) {
+        val epoch = queueEpoch.incrementAndGet()
+        hasQueuedNext = false
+        lastQueuedNext = mediaId?.let { QueuedNextRequest(it, source, headers) }
+        if (mediaId != null) {
+            queuedMediaIds.entries.removeIf { it.value != currentMediaId }
+            queuedMediaIds[source] = mediaId
+        }
+        scope.launch(RustEngine.engineDispatcher) {
+            if (queueEpoch.get() != epoch) return@launch
+            val ok = enqueueOnEngineLocked(source, headers)
+            if (!ok) {
+                Log.w(TAG, "Unable to queue next source for native transition")
+            } else if (queueEpoch.get() == epoch) {
+                hasQueuedNext = true
+            }
+        }
+    }
+
+    override fun queueNext(source: String, headers: Map<String, String>) {
+        enqueueNext(null, source, headers)
+    }
 
     override fun queueNext(mediaId: String, source: String, headers: Map<String, String>) {
-        queuedMediaIds[source] = mediaId
-        scope.launch(RustEngine.engineDispatcher) {
-            val ok = if (source.startsWith("http://", true) || source.startsWith("https://", true)) {
-                RustEngine.queueNextUrl(source, headers)
-            } else {
-                RustEngine.queueNext(source)
-            }
-            if (!ok) Log.w(TAG, "Unable to queue next source for native transition") else hasQueuedNext = true
-        }
+        enqueueNext(mediaId, source, headers)
     }
 
     override fun setPlaybackSpeed(speed: Float) {
@@ -195,11 +231,25 @@ internal class FlickPlatformPlayer(
         },
     )
 
-    private val seekTracker = PendingSeekTracker(
+    private val seekTracker: PendingSeekTracker = PendingSeekTracker(
         enginePositionMs = { lastReportedEnginePositionMs },
         dispatchSeek = { target ->
+            val isStartSeek = seekTracker.pendingOrigin == SeekOrigin.START_POSITION
+            val requeue = if (isStartSeek) lastQueuedNext else null
+            if (!isStartSeek) {
+                lastQueuedNext = null
+                queuedMediaIds.entries.removeIf { it.value != currentMediaId }
+            }
+            hasQueuedNext = false
+            val epoch = queueEpoch.incrementAndGet()
             scope.launch(RustEngine.engineDispatcher) {
-                RustEngine.seek(target / 1000.0)
+                val seekOk = RustEngine.seek(target / 1000.0)
+                if (requeue != null && seekOk && queueEpoch.get() == epoch) {
+                    val requeued = enqueueOnEngineLocked(requeue.source, requeue.headers)
+                    if (requeued && queueEpoch.get() == epoch) {
+                        hasQueuedNext = true
+                    }
+                }
             }
             true
         },
@@ -344,17 +394,16 @@ internal class FlickPlatformPlayer(
     }
 
     private fun handleNativeTransition(path: String) {
-        val mediaId = queuedMediaIds[path]
-            ?: queuedMediaIds[path.replace('\\', '/')]
-            ?: queuedMediaIds[path.replace('/', '\\')]
-            ?: queuedMediaIds.values.singleOrNull()
-            ?: return
+        val mediaId = resolveNativeTransitionMediaId(currentMediaId, queuedMediaIds, path) ?: return
         seekTracker.cancel()
         // 排队的下一首已被引擎提升为当前曲：这个标记随之作废，等新的 preload 再置位。
+        queueEpoch.incrementAndGet()
+        lastQueuedNext = null
         hasQueuedNext = false
         engineKnownDurationMs = 0L
         val previous = currentMediaId
         currentMediaId = mediaId
+        queuedMediaIds.entries.removeIf { it.value != mediaId }
         _positionMs.value = 0L
         _nativeTrackTransitions.value = NativeTrackTransition(mediaId, previous, ++nativeTransitionSequence)
     }
@@ -383,6 +432,8 @@ internal class FlickPlatformPlayer(
         metadata: PlaybackMetadata?,
     ) {
         settledEndReleaseJob?.cancel()
+        queueEpoch.incrementAndGet()
+        lastQueuedNext = null
         queuedMediaIds.clear()
         // 换曲即失效：总长与「已排下一首」都属于上一首的事实，必须等新的 Progress / preload。
         engineKnownDurationMs = 0L
@@ -651,6 +702,10 @@ internal class FlickPlatformPlayer(
     override fun stop() {
         settledEndReleaseJob?.cancel()
         seekTracker.cancel()
+        queueEpoch.incrementAndGet()
+        lastQueuedNext = null
+        queuedMediaIds.clear()
+        hasQueuedNext = false
         lifecycleManager.abandonAudioFocus()
         lastLoadRequest = lastLoadRequest?.copy(startPositionMs = 0L)
         needsReloadOnPlay = true
@@ -669,6 +724,10 @@ internal class FlickPlatformPlayer(
         scope.cancel()
         eventJob = null
         seekTracker.cancel()
+        queueEpoch.incrementAndGet()
+        lastQueuedNext = null
+        queuedMediaIds.clear()
+        hasQueuedNext = false
         usbDirectActive = false
         lifecycleManager.stopListening()
         RustEngine.stopEngine()
