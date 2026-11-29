@@ -88,9 +88,8 @@ fun Modifier.cpFluidBackground(
 ): Modifier {
     if (!enabled) return this.background(fallback)
     val style by AppModel.fluidBackgroundStyleFlow.collectAsState()
-    if (style == FluidBackgroundStyle.FROSTED_COVER) {
-        return this.cpFrostedCoverBackground(coverUrl, fallback, pauseShaderAnimation, playing)
-    }
+    // "Frosted Cover" 模式：强制使用封面色板，不回退到主题色
+    val forceCoverPalette = style == FluidBackgroundStyle.FROSTED_COVER
 
     val scheme = MaterialTheme.colorScheme
     val dark = LocalIsDarkTheme.current
@@ -110,14 +109,20 @@ fun Modifier.cpFluidBackground(
         } else null
     }
 
-    val effectivePalette: List<Color> = remember(palette, customCoverPalette, currentCoverPalette, primary, base, dark) {
+    val effectivePalette: List<Color> = remember(palette, customCoverPalette, currentCoverPalette, primary, base, dark, forceCoverPalette) {
         val current = currentCoverPalette
         when {
             !palette.isNullOrEmpty() -> palette
             customCoverPalette != null -> customCoverPalette
             current != null -> current
+            forceCoverPalette -> emptyList() // Frosted Cover 模式无封面时显示纯色
             else -> buildFluidPalette(primary, base, dark)
         }
+    }
+
+    // Frosted Cover 无封面时显示纯色回退
+    if (forceCoverPalette && effectivePalette.isEmpty()) {
+        return this.background(fallback)
     }
 
     val targetFps by AppModel.fluidBackgroundFpsFlow.collectAsState()
