@@ -9,6 +9,10 @@ import androidx.compose.ui.graphics.luminance
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamicColorScheme
 import com.materialkolor.dynamiccolor.ColorSpec
+import com.materialkolor.hct.Hct
+import androidx.compose.ui.graphics.toArgb
+import kotlin.math.cos
+import kotlin.math.PI
 import kotlin.math.pow
 
 // Material 3 Expressive 配色。
@@ -198,6 +202,82 @@ internal fun ColorScheme.withReadableDarkSurfaces(): ColorScheme {
         surfaceContainerHighest = highest,
         surfaceVariant = highest, // M3: surfaceVariant 是 Highest 的别名
         surfaceBright = surfaceBright.atLuminance(0.0330f), // L*21.5，始终高于 Highest
+    )
+}
+
+/**
+ * 浅色模式下按 HCT 空间校准成**标准 Android 16 Material 3 Expressive（M3E）**表面阶梯。
+ *
+ * ### 为什么不用「一刀切百分比去染色」
+ *
+ * - 一刀切去掉 ~80% 彩度虽然消除了脏感，但会把蓝/紫/绿/粉种子一起洗成 iOS 式的冷灰白，
+ *   丢失 Android 16 设置页标志性的「柔和壁纸/主题氛围底色」；
+ * - 真正导致浅色背景「发黄、显脏」的是 **黄/褐/橄榄绿区间（HCT Hue 35°–115°）** 在高明度
+ *   表面上保留了过高彩度。
+ *
+ * 因此这里直接在 HCT 空间对未去染色的原始浅色方案做**分色相彩度上限钳制 + 标准 M3E Tone 阶梯**：
+ * 1. **干净的标准 M3E 彩度上限**：蓝/紫/青/粉/红保留 `Chroma ≤ 4.8` 的柔和氛围染色；
+ *    黄/褐/橄榄区间（35°..115°）通过余弦平滑衰减把上限压到 `2.2`，既留住暖意又彻底消除污渍感；
+ * 2. **标准 M3E 分组阶梯**：
+ *    - `surfaceContainerLowest`（卡片 / 浮层）：纯白 `#FFFFFF`（Tone 100）
+ *    - `surface`（基础画布）：Tone 98.0
+ *    - `surfaceContainerLow`（内嵌槽 / 标题栏）：Tone 96.8（与白卡拉开 ≥ 0.075 亮度差）
+ *    - `surfaceContainer`（分组页面底色）：Tone 95.0（通透柔和的 M3E 浅底，与白卡差 ~0.125）
+ *    - `surfaceContainerHigh` / `Highest`：Tone 93.0 / 91.0
+ *    - `onSurface` / `onBackground`：Tone 12、低彩度中性深墨，阅读更利落；
+ *    - `outline` / `outlineVariant`：保留轻微色相并受同款污色抑制。
+ *
+ * ⚠️ 与 [withNeutralSurfaces] 一样，**不动** `primary*` / `secondary*` / `tertiary*` / `error*`。
+ */
+internal fun ColorScheme.withStandardLightM3ESurfaces(): ColorScheme {
+    fun lightSurfaceChromaCap(hue: Double): Double {
+        // 35°..115° 为黄 / 褐 / 橄榄绿易显脏区间，中心约 75°，用余弦窗平滑收紧彩度上限。
+        val muddyFactor = if (hue in 35.0..115.0) {
+            0.5 * (1.0 - cos(2.0 * PI * (hue - 35.0) / 80.0))
+        } else {
+            0.0
+        }
+        return 4.8 - 2.6 * muddyFactor // 常规 4.8，黄褐中心 2.2
+    }
+
+    fun Color.m3eSurface(targetTone: Double, chromaScale: Double = 1.0): Color {
+        val hct = Hct.fromInt(toArgb())
+        val cap = lightSurfaceChromaCap(hct.hue) * chromaScale
+        return Color(Hct.from(hct.hue, hct.chroma.coerceAtMost(cap), targetTone).toInt())
+    }
+
+    fun Color.m3eInk(targetTone: Double, maxChroma: Double): Color {
+        val hct = Hct.fromInt(toArgb())
+        return Color(Hct.from(hct.hue, hct.chroma.coerceAtMost(maxChroma), targetTone).toInt())
+    }
+
+    fun Color.m3eOutline(): Color {
+        val hct = Hct.fromInt(toArgb())
+        val cap = lightSurfaceChromaCap(hct.hue) * 0.85
+        return Color(Hct.from(hct.hue, hct.chroma.coerceAtMost(cap), hct.tone).toInt())
+    }
+
+    val page = surfaceContainer.m3eSurface(targetTone = 95.0, chromaScale = 1.0)
+    val base = surface.m3eSurface(targetTone = 98.0, chromaScale = 0.65)
+    val highest = surfaceContainerHighest.m3eSurface(targetTone = 91.0, chromaScale = 1.1)
+    return copy(
+        background = base,
+        onBackground = onBackground.m3eInk(targetTone = 12.0, maxChroma = 1.5),
+        surface = base,
+        onSurface = onSurface.m3eInk(targetTone = 12.0, maxChroma = 1.5),
+        surfaceBright = surfaceBright.m3eSurface(targetTone = 99.0, chromaScale = 0.4),
+        surfaceDim = surfaceDim.m3eSurface(targetTone = 89.0, chromaScale = 1.1),
+        surfaceContainerLowest = Color.White,
+        surfaceContainerLow = surfaceContainerLow.m3eSurface(targetTone = 96.8, chromaScale = 0.8),
+        surfaceContainer = page,
+        surfaceContainerHigh = surfaceContainerHigh.m3eSurface(targetTone = 93.0, chromaScale = 1.05),
+        surfaceContainerHighest = highest,
+        surfaceVariant = highest,
+        onSurfaceVariant = onSurfaceVariant.m3eInk(targetTone = 33.0, maxChroma = 3.5),
+        outline = outline.m3eOutline(),
+        outlineVariant = outlineVariant.m3eOutline(),
+        inverseSurface = inverseSurface.neutralizedSurface(),
+        inverseOnSurface = inverseOnSurface.neutralizedContent(),
     )
 }
 

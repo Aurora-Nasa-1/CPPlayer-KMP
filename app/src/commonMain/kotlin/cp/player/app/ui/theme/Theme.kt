@@ -148,8 +148,12 @@ fun CpTheme(
     // 收到新目标，持续驱动主题及其下游页面重组。
     val baseScheme = platformScheme ?: generated ?: if (dark) DarkColors else LightColors
     val target = remember(baseScheme, dark, pureBlack) {
-        val neutral = baseScheme.withNeutralSurfaces().withConsistentContainerPairs(dark)
-        if (dark && !pureBlack) neutral.withReadableDarkSurfaces() else neutral
+        val adapted = if (dark) {
+            baseScheme.withNeutralSurfaces().withConsistentContainerPairs(dark = true)
+        } else {
+            baseScheme.withStandardLightM3ESurfaces().withConsistentContainerPairs(dark = false)
+        }
+        if (dark && !pureBlack) adapted.withReadableDarkSurfaces() else adapted
     }
 
     // 第 3 段：逐角色插值。

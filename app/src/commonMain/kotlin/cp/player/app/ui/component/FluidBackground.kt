@@ -338,20 +338,20 @@ private fun sanitizeAndBoostPalette(palette: List<Color>, primary: Color, isDark
         return buildFluidPalette(primary, rawBase, isDark)
     }
 
-    // 补偿彩度：Tone 下压同时适当补偿 Chroma，深色浓郁如宝石，浅色水彩透光
+    // 补偿彩度：Tone 下压同时适当补偿 Chroma，深色浓郁如宝石，浅色水彩透光洁净
     val boostedBlobs = rawBlobs.map { color ->
         val hct = Hct.fromInt(color.toArgb())
-        val targetTone = if (isDark) hct.tone.coerceIn(40.0, 52.0) else hct.tone.coerceIn(74.0, 84.0)
+        val targetTone = if (isDark) hct.tone.coerceIn(40.0, 52.0) else hct.tone.coerceIn(79.0, 87.0)
         val targetChroma = if (isDark) {
             (hct.chroma * 1.18).coerceIn(66.0, 88.0)
         } else {
-            hct.chroma.coerceIn(34.0, 50.0)
+            hct.chroma.coerceIn(30.0, 44.0)
         }
         blobColor(hct.hue, targetChroma, targetTone)
     }
 
-    val baseTone = if (isDark) 11.0 else 97.5
-    val baseChroma = if (isDark) 18.0 else 4.0
+    val baseTone = if (isDark) 11.0 else 98.2
+    val baseChroma = if (isDark) 18.0 else 2.2
     val cleanedBase = blobColor(Hct.fromInt(rawBase.toArgb()).hue, baseChroma, baseTone)
 
     return boostedBlobs + cleanedBase
@@ -705,8 +705,8 @@ object CpFluidBackgroundDefaults {
 private val BlobHueOffsets = doubleArrayOf(-42.0, 10.0, 46.0)
 private val DarkBlobTones = doubleArrayOf(48.0, 54.0, 42.0)
 private val DarkBlobChromas = doubleArrayOf(74.0, 82.0, 66.0)
-private val LightBlobTones = doubleArrayOf(78.0, 84.0, 74.0)
-private val LightBlobChromas = doubleArrayOf(44.0, 36.0, 48.0)
+private val LightBlobTones = doubleArrayOf(82.0, 86.0, 80.0)
+private val LightBlobChromas = doubleArrayOf(40.0, 34.0, 42.0)
 
 /**
  * 主题色 → 默认 Apple 风格网格色板（无封面或取色未就绪时的回退）。
@@ -718,7 +718,7 @@ private fun buildFluidPalette(primary: Color, base: Color, dark: Boolean): List<
     val effectiveBase = if (dark) {
         blobColor(hue, 18.0, 11.0)
     } else {
-        blobColor(hue, 4.0, 97.5)
+        blobColor(hue, 2.2, 98.2)
     }
     return List(tones.size) { i -> blobColor(hue + BlobHueOffsets[i], chromas[i], tones[i]) } + effectiveBase
 }

@@ -132,6 +132,52 @@ class PaletteInvariantsTest {
         assertEquals(raw.tertiaryContainer, adapted.tertiaryContainer, "tertiaryContainer 不该被去染色")
     }
 
+    @Test
+    fun `浅色模式保留冷色调 M3E 氛围并抑制褐黄脏色且阶梯单调`() {
+        fun chroma(color: Color): Float =
+            maxOf(color.red, color.green, color.blue) - minOf(color.red, color.green, color.blue)
+
+        val indigoRaw = generate(dark = false)
+        val indigoLight = indigoRaw.withStandardLightM3ESurfaces().withConsistentContainerPairs(dark = false)
+        assertTrue(
+            chroma(indigoLight.surfaceContainer) >= 0.012f,
+            "蓝紫种子在标准 M3E 浅色下应保留柔和主题底色（当前 chroma=${chroma(indigoLight.surfaceContainer)}）",
+        )
+
+        val brownRaw = dynamicColorScheme(
+            seedColor = Color(0xFF8B5E3C),
+            isDark = false,
+            isAmoled = false,
+            style = PaletteStyle.TonalSpot,
+            specVersion = ColorSpec.SpecVersion.SPEC_2025,
+        )
+        val brownLight = brownRaw.withStandardLightM3ESurfaces().withConsistentContainerPairs(dark = false)
+        assertTrue(
+            chroma(brownLight.surfaceContainer) < chroma(brownRaw.surfaceContainer) * 0.4f,
+            "褐黄种子浅色底色应压低彩度以免发脏：${chroma(brownRaw.surfaceContainer)} → ${chroma(brownLight.surfaceContainer)}",
+        )
+        for (light in listOf(indigoLight, brownLight)) {
+            assertEquals(Color.White, light.surfaceContainerLowest, "浅色卡片底色应保持纯白")
+            assertTrue(
+                light.surfaceContainerLowest.luminance() - light.surfaceContainer.luminance() >= 0.08f,
+                "浅色白卡与页面底色应有充裕明度差",
+            )
+            val ladder = listOf(
+                light.surface,
+                light.surfaceContainerLow,
+                light.surfaceContainer,
+                light.surfaceContainerHigh,
+                light.surfaceContainerHighest,
+            )
+            ladder.zipWithNext().forEach { (higher, lower) ->
+                assertTrue(
+                    higher.luminance() > lower.luminance(),
+                    "浅色阶梯应严格单调递减：${hex(higher)} → ${hex(lower)}",
+                )
+            }
+        }
+    }
+
     /**
      * 把当前生成结果落到 `app/build/palette-dump.txt`，便于排查「某个角色到底是几号色」。
      * 不是断言，失败不影响构建。

@@ -184,20 +184,20 @@ internal fun extractCoverFluidPalette(
         val base = Color(Hct.from(hue0, 18.0, 11.0).toInt())
         listOf(blob1, blob2, blob3, base)
     } else {
-        // 浅色模式：水彩柔润透光，高对比可读
-        val blob1 = Color(Hct.from(picked.getOrNull(0)?.hue ?: hue0, 48.0, 80.0).toInt())
+        // 浅色模式：水彩柔润透光，高对比可读（提高明度并收敛底色彩度，避免暖/褐封面发脏）
+        val blob1 = Color(Hct.from(picked.getOrNull(0)?.hue ?: hue0, 42.0, 84.0).toInt())
         val blob2 = if (picked.size > 1) {
-            Color(Hct.from(picked[1].hue, 42.0, 84.0).toInt())
+            Color(Hct.from(picked[1].hue, 36.0, 87.0).toInt())
         } else {
-            Color(Hct.from((hue0 + 35.0) % 360.0, 44.0, 82.0).toInt())
+            Color(Hct.from((hue0 + 35.0) % 360.0, 38.0, 85.0).toInt())
         }
         val blob3 = if (picked.size > 2) {
-            Color(Hct.from(picked[2].hue, 46.0, 76.0).toInt())
+            Color(Hct.from(picked[2].hue, 40.0, 81.0).toInt())
         } else {
-            Color(Hct.from((hue0 - 38.0 + 360.0) % 360.0, 46.0, 78.0).toInt())
+            Color(Hct.from((hue0 - 38.0 + 360.0) % 360.0, 40.0, 82.0).toInt())
         }
-        // 底色：晨曦柔白底
-        val base = Color(Hct.from(hue0, 4.0, 97.5).toInt())
+        // 底色：晨曦洁净柔白底
+        val base = Color(Hct.from(hue0, 2.2, 98.2).toInt())
         listOf(blob1, blob2, blob3, base)
     }
 }
