@@ -150,13 +150,14 @@ Windows 不再出 MSI。jpackage 只出 app image（`:app:createDistributable`�
 
 | 资产 | 作用 |
 |---|---|
-| `CPPlayer-<version>-win-Setup.exe` | 用户下载的安装包 |
-| `CPPlayer-<version>-win-full.nupkg` + `RELEASES` | Velopack 更新源 |
-| `CPPlayer-<version>-win-portable.zip` | 解压即用，对应 Linux 的 tar.gz |
+| `CPPlayer-win-Setup.exe` | 用户下载的安装包 |
+| `CPPlayer-win-Portable.zip` | 解压即用，对应 Linux 的 tar.gz |
+
+vpk 还会在构建目录产出 `CPPlayer-<version>-full.nupkg` + `RELEASES` + `releases.win.json` / `assets.win.json`，但**不上传 release**：本项目未集成 Velopack 更新 SDK（`--skipVeloAppCheck`），应用自己走 GitHub Releases API 检查更新、只认 `-Setup.exe` / `.deb` / `.tar.gz`，代码里还专门排除 `nupkg`。这些文件没有消费者，而 nupkg 有约 130MB，纯属浪费带宽。`packageWindowsVelopack` 仍断言 `RELEASES` 存在，只作为 vpk 打包成功的标志。
 
 `nativeDistributions.windows { ... }` 因此只剩 `iconFile`：`shortcut` / `menu` / `perUserInstall` / `dirChooser` / `upgradeUuid` 都是 MSI-only，已移除。
 
-发布资产是白名单，不是「打包目录有什么就发什么」。deb / tar.gz 任务会把中间产物留在真产物旁边（图标集 `16x16.png` … `512x512.png`、`after-install-nucleus.tpl`、`package.json` / `latest-linux.yml`）。`dir/*` glob 会把它们带进 CI artifact，`files: release-assets/**/*` 曾把 v1.9.0 的 10 个中间文件一起发布。现在两道闸：`assetPaths` 收窄到 `*.deb` / `*.tar.gz`，上传前 `Prune non-release assets` 按扩展名过滤。新增资产类型改这两处，不要放松 glob。
+发布资产是白名单，不是「打包目录有什么就发什么」。deb / tar.gz 任务会把中间产物留在真产物旁边（图标集 `16x16.png` … `512x512.png`、`after-install-nucleus.tpl`、`package.json` / `latest-linux.yml`），vpk 目录则混着更新源元数据。`dir/*` glob 会把它们带进 CI artifact，`files: release-assets/**/*` 曾把 v1.9.0 的 10 个中间文件一起发布。现在两道闸：`assetPaths` 收窄到 `-Setup.exe` / `-Portable.zip` / `*.deb` / `*.tar.gz`，上传前 `Prune non-release assets` 按扩展名过滤。新增资产类型改这两处，不要放松 glob。
 
 #### 运行期钩子必须由应用处理
 
@@ -173,20 +174,29 @@ Windows 不再出 MSI。jpackage 只出 app image（`:app:createDistributable`�
 
 Windows 卸载会顺带清除应用数据：`--veloapp-uninstall` 调 `DesktopDataDir.deleteAllData()`，删除 `~/.cpplayer`（设置、账号/插件、默认下载、缓存、本地曲库索引等）与历史目录 `~/.kmp-pro`。清理失败只写日志，钩子仍以 0 退出；否则 Velopack 会把卸载标成失败。用户通过设置页改到数据根目录之外的下载/缓存目录**不会**被递归删除 —— 那里可能是 `D:\Music` 一类共享目录，不能把用户选择的根当成应用独占目录。卸载钩子不允许弹 UI，因此没有“保留数据”选项；这是 Velopack FastCallback 的硬限制。
 
-### 5.3 内置运行时 JBR
+### 5.3 内置运行时（Windows JBR / Linux OpenJ9）
 
-桌面包内置 JBR 而不是 temurin，`WindowDraggableArea` 才能走原生 `WindowMove`（边缘吸附、拖出还原、1:1 跟手），而不是 AWT 软件移动。
+**Windows**：Native Image 发行版不依赖 JVM；JVM 路径仍用 JBR 21。
+
+**Linux**：deb / tar.gz 内置最小 **Semeru OpenJ9 25**（`jdk-25.0.5.0`），由 `jpackage` / `jlink` 从完整 JDK 裁出。目的是让发行版与本地 run 家族跑同一个运行时，避免字体回退 / Skia 渲染不一致；`app/build.gradle.kts` 里 run 家族默认仍走 HotSpot，显式传 `-Pcp.openj9Run=true` 才切到 OpenJ9。
+
+⚠️ 旧说法「内置 JBR 是为了 `WindowDraggableArea` 的原生 `WindowMove`（边缘吸附、拖出还原、1:1 跟手），而不是 AWT 软件移动」**已作废**：Nucleus 3.0 只剩 Tao 窗口后端（AWT 后端已移除），项目自身已无任何 `java.awt` / `javax.swing` / `javax.imageio` 引用；标题栏、拖拽、双击最大化与缩放边框全部由 Tao + 自绘 `DesktopTitleBar` 实现。`JbrMoveHandler` 必须装在 `java.awt.Window` 上，在 Tao 后端下永远选不到（`Main.kt` 保留三态枚举只用于日志与历史配置兼容）。
+
+HotSpot 参数（Shenandoah / Compact Object Headers / `--enable-preview` / `-Xlog:gc`）只适用于 JBR：`app/build.gradle.kts` 从运行时 `release` 文件判定厂商并自动门禁。OpenJ9 发行版启动器改带 `-Xgcpolicy:gencon` / `-Xgc:concurrentScavenge` / `-Xsoftmx:192m` 等；CI 对 tar.gz 里的 `release` 与 `CPPlayer.cfg` 做断言，防止悄悄回退到 HotSpot 而构建仍绿。
 
 | 项 | 内容 |
 |---|---|
-| `javaHome` | 指向 CI 下载并做 sha256 校验的固定 JBR，在 `gradlew` 之前完成 |
-| `actions/setup-java` | 仍然必需：它驱动 Gradle daemon、编译与测试；JBR 只是打进产物的运行时 |
-| 配置位置 | 版本、来源通道、校验值都在 `app/build.gradle.kts` |
-| `-Pcp.jbrHome=<dir>` | 用现成运行时 |
-| `-Pcp.jbrDownload=true` | 按需下载（默认关，普通本地构建不受影响） |
+| `javaHome` | 指向 CI 下载并 sha256 校验的运行时，在 `gradlew` 之前完成 |
+| `actions/setup-java` | 仍然必需：它驱动 Gradle daemon、编译与测试；内置运行时只打进产物 |
+| 配置位置 | tag / 文件名 / sha256 都在 `app/build.gradle.kts` 与 `.github/workflows/desktop-release.yml`，两处必须同步 |
+| `-Pcp.openj9Home=<dir>` | Linux：用现成 OpenJ9 JDK；指向非 OpenJ9 目录直接构建失败 |
+| `CP_OPENJ9_HOME` | 同上，环境变量形式 |
+| `-Pcp.openj9Download=true` | Linux：按需下载到 `.openj9/linux-x64`（默认关，普通本地构建不受影响） |
+| `-Pcp.openj9Run=true` | 可选：让本地 run 家族也用 OpenJ9（默认关） |
+| `-Pcp.jbrHome=<dir>` / `-Pcp.jbrDownload=true` | Windows JBR |
 | 都无法解析时 | 用默认 JDK 继续，并在 stdout 说明；`javaHome` 绝不设成错路径 |
 
-JBR 的 `.sha256` 文件未发布（cache-redirector 返回 403），`app/build.gradle.kts` 与 workflow 里的哈希是实际下载后算的，每次升版本都要重算。
+JBR 的 `.sha256` 文件未发布（cache-redirector 返回 403），其哈希是实际下载后算的；Semeru 发布 `.sha256.txt`，但只在升版本时取一次并硬编码进构建脚本与 CI，**构建期不联网校验 sidecar**（避免自证式校验）。
 
 `description` 曾是硬 ASCII 要求：jpackage 把它原样写进 MSI 的 `Package/@Description`，而 MSI 数据库 codepage 被 `MsiInstallerStrings_en.wxl` 钉死 1252，任何 CJK 字符都让 `light.exe` 报 LGHT0311，jpackage 只报 `exited with 311 code`，真实信息只在 `--verbose` 下可见。MSI 退役后该失败模式不存在，`app/build.gradle.kts` 现在只告警；仍建议保持 ASCII，deb / dmg 与旧工具链会读它。（`--win-codepage` 从未落地：JDK-8290471。）
 
@@ -247,7 +257,7 @@ JVM 包的版本号走启动器 `app/CPPlayer.cfg` 里的 `-Dcp.player.*`；原�
 | CI（推荐） | 触发 `.github/workflows/desktop-pgo-instrument.yml`，CI 用 Oracle GraalVM 构建插桩版 `CPPlayer-win-x64-pgo-instrument.zip`；解压运行 `CPPlayer.exe`，走代表性场景（播放、搜索、滚动、切歌），退出后同目录生成 `default.iprof` |
 | 本地 | `./gradlew :app:runWithPgoInstrument` |
 
-分析期有 21.8 万个可达方法，GraalVM 在 `--pgo-instrument` 下强制 level 2 插桩编译。配置把并发编译线程限到 2（`-H:NumberOfThreads=2`）并留 10 GB 堆（`-J-Xmx10g`），避免 IR 图膨胀导致 Java heap space OOM。
+分析期有 21.8 万个可达方法，GraalVM 在 `--pgo-instrument` 下强制 level 2 插桩编译。配置把并发编译线程限到 1（`-H:NumberOfThreads=1`）并留 12 GB 堆（`-J-Xmx12g`），避免 IR 图膨胀导致 Java heap space OOM。
 
 采集到的 `default.iprof` 提交到 `app/graalvm/pgo/default.iprof`，生产发布构建（CI 与本地）自动消费并启用 `-O3`。
 
@@ -278,7 +288,7 @@ Nucleus 3.0 没有 AWT 窗口后端，桌面外壳也去掉了 AWT 托盘。
 | 通知点击 | 携带 `MessageNotification.key`，可按会话路由与取消；托盘不再持有通知状态 |
 | 已删除 | `SystemTray` / `TrayIcon` / `PopupMenu`、离屏 `TrayMenuScene`、`JWindow` 菜单弹层、`DesktopWindowPlacement` / `WindowMaximizer`、`JbrWindowChrome` |
 | 窗口位置 | 改由 Tao 的 `WindowState` 负责 |
-| `jdk.unsupported` | 仍留在运行时镜像：Kotlin / Skiko 运行时依赖 `sun.misc.Unsafe`，jlink 默认模块集不含它。原先的 `JbrFileDialogBridge` 已随「去 AWT」删除，但别因此删这一行——先重跑 `:app:suggestModules` 确认 |
+| `jdk.unsupported` | 仍留在运行时镜像：Kotlin / Skiko 运行时依赖 `sun.misc.Unsafe`，jlink 默认模块集不含它。原先的 `JbrFileDialogBridge` 已随「去 AWT」删除，但别因此删这一行——换 OpenJ9 后也要用 OpenJ9 的 `javaHome` 重跑 `:app:suggestModules` 确认 |
 
 不要重新打开 `headless = true`，也不要删 L3 的平台元数据：它由插件自动注入，覆盖 Skiko 字体回退可能触及的 Java2D / 字体类。项目自身已无任何 `java.awt` / `javax.swing` / `javax.imageio` 引用，托盘、通知与文件选择器都走原生 API；L3 只是防御性地留在镜像里。托盘与通知的 JNI 类列在 `--initialize-at-run-time=...,dev.nucleusframework.composenativetray,dev.nucleusframework.notification,...`，避免 Native Image 在构建期加载平台库。
 
@@ -333,7 +343,7 @@ AWT 反射 / JNI 条目已从 `app/graalvm/reachability-metadata.json` 删掉，
 
 更新流程不提供回滚包。v1.8.5 的 APK `versionCode` 可能低于后续安装，Android 会判为降级拒绝；先卸载可能清掉应用数据。本发布不会静默卸载，也不声称无数据丢失的就地回滚。
 
-桌面构建元数据经 `app/build.gradle.kts` 的 `compose.desktop.application.jvmArgs` 传给应用（`-Dcp.player.versionName`、`.versionCode`、`.releaseChannel`、`.gitSha`），由 `BuildInfo` 读取。Gradle 属性不会自动变成 JVM 系统属性：删掉那几行，关于页会永远显示 `v1.0.0 (1)` / `unknown`，与 tag 无关。
+桌面构建元数据经 `app/build.gradle.kts` 的 `nucleus.application.jvmArgs`（`desktopCommonJvmArgs`）传给应用（`-Dcp.player.versionName`、`.versionCode`、`.releaseChannel`、`.gitSha`），由 `BuildInfo` 读取。Gradle 属性不会自动变成 JVM 系统属性：删掉那几行，关于页会永远显示 `v1.0.0 (1)` / `unknown`，与 tag 无关。
 
 ## 7. 本地真机快发
 

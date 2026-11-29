@@ -1,7 +1,7 @@
 name: Desktop Release
 
-# 桌面产物：Windows GraalVM Native Image `.exe`（Velopack 安装器/更新源）/ Linux JVM `.deb`
-# + 通用 `.tar.gz`，在各自原生 runner 上构建。
+# 桌面产物：Windows GraalVM Native Image `.exe`（Velopack 安装器/更新源）/ Linux 最小
+# Semeru OpenJ9 25 JVM `.deb` + 通用 `.tar.gz`，在各自原生 runner 上构建。
 # stable 渠道还会把 tar.gz 发布到 AUR（cpplayer-bin）。
 # 与 release.yml（稳定版 Android） / debug-release.yml（预发布 Android）共用同一个
 # GitHub Release —— 版本号与 tag 由下面的 `meta` job 统一解析，**不要**在 publish
@@ -117,7 +117,12 @@ jobs:
               "os": "windows-latest",
               "platform": "windows",
               "gradleTasks": ":app:packageGraalvmNative :app:packageWindowsVelopack",
-              "assetPaths": "app/build/compose/binaries/main/velopack/*",
+              # 只上传用户真正下载的安装包。vpk 还会产出 RELEASES /
+              # releases.win.json / assets.win.json / full.nupkg（Velopack 自更新源），
+              # 但本项目没集成 Velopack 更新 SDK（--skipVeloAppCheck），应用自己的
+              # 更新器也明确不把 nupkg/RELEASES 当下载目标 —— 收窄到安装包可省掉
+              # 每次 release 约 130MB 的冗余资产。
+              "assetPaths": "app/build/compose/binaries/main/velopack/*-Setup.exe\napp/build/compose/binaries/main/velopack/*-Portable.zip",
           }
           # ⚠️ Linux 侧**必须带扩展名**，不能写 `deb/*` / `targz/*`：jpackage 与
           # Nucleus 的 deb/tar.gz 任务会在同一层留下打包中间件 —— 图标集
@@ -169,6 +174,30 @@ jobs:
       - name: Setup Gradle
         # 与两个 Android 工作流对齐：缓存命中 + 守护进程复用，否则桌面包每次全量冷启动。
         uses: gradle/actions/setup-gradle@v3
+
+      # Linux 发行版内置的是最小 Semeru OpenJ9 25 运行时，而不是编译用的 Zulu JDK。
+      # tag / 文件名 / sha256 必须与 app/build.gradle.kts 保持一致（改一处要同步两处）。
+      - name: Install Semeru OpenJ9 25 runtime (Linux)
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="jdk-25.0.5.0"
+          archive_name="ibm-semeru-open-jdk_x64_linux_25.0.5.0.tar.gz"
+          url="https://github.com/ibmruntimes/semeru25-binaries/releases/download/$tag/$archive_name"
+          sha="cb52686cd841bb76b55b66dabcbf890a303169158aa4bb10fa61040bf462f9b1"
+          archive="$RUNNER_TEMP/$archive_name"
+          curl -fsSL --retry 3 -o "$archive" "$url"
+          printf '%s  %s\n' "$sha" "$archive" | sha256sum -c -
+          dest="$GITHUB_WORKSPACE/.openj9/linux-x64"
+          mkdir -p "$dest"
+          tar -xzf "$archive" -C "$dest" --strip-components=1
+          # release 里没有 JAVA_VM_NAME（实测），只有 IMPLEMENTOR 与 MODULES 里的 openj9.jvm。
+          grep -q '^IMPLEMENTOR="IBM Corporation"' "$dest/release"
+          grep -q 'openj9.jvm' "$dest/release"
+          test -x "$dest/bin/java" && test -x "$dest/bin/jlink" && test -x "$dest/bin/jpackage"
+          "$dest/bin/java" -version
+          echo "OPENJ9_HOME=$dest" >> "$GITHUB_ENV"
 
       - name: Install Oracle GraalVM 25.3.4.1 from GDS archive
         if: matrix.platform == 'windows'
@@ -314,13 +343,9 @@ jobs:
             # not JVM GC flags or a JVM AOT Cache.
             gradle_args+=("-Pcp.vpkPath=${{ github.workspace }}/.tools/vpk.exe")
           else
-            # Linux JVM runtime settings; AOT Cache generation was removed from the app.
-            gradle_args+=(
-              "-Pcp.jbrHome=$JAVA_HOME"
-              "-Pcp.gc=shenandoah"
-              "-Pcp.compactHeaders=true"
-              "-Pcp.jdk25=true"
-            )
+            # Linux 产物用最小 OpenJ9 运行时；HotSpot 的 GC/CompactHeaders/preview 参数
+            # 由 app/build.gradle.kts 按厂商自动门禁，不再在这里传。
+            gradle_args+=("-Pcp.openj9Home=$OPENJ9_HOME")
           fi
           ./gradlew ${{ matrix.gradleTasks }} --no-daemon "${gradle_args[@]}"
 
@@ -443,6 +468,39 @@ jobs:
               exit 1
             }
           done
+          # OpenJ9 身份断言：防止 CI 悄悄回退到 Zulu(HotSpot) 而构建仍绿。
+          # ⚠️ jlink 之后 release 里**没有** IMPLEMENTOR / openj9.jvm 字段（实测），
+          # 所以认运行时目录里的 OpenJ9 专属文件：lib/j9vm/ 与 libj9jit29.so。
+          for p in \
+            'CPPlayer/lib/runtime/lib/j9vm/libjvm.so' \
+            'CPPlayer/lib/runtime/lib/default/libj9jit29.so'
+          do
+            grep -qx "$p" <<<"$listing" || {
+              echo "::error::tar.gz 里的运行时不是 OpenJ9，缺 $p"
+              echo "--- 实际 CPPlayer/lib/runtime/lib/ ---"
+              grep '^CPPlayer/lib/runtime/lib/' <<<"$listing" | head -30 || true
+              exit 1
+            }
+          done
+          cfg="$(tar -xzf "$f" -O 'CPPlayer/lib/app/CPPlayer.cfg' 2>/dev/null || true)"
+          test -n "$cfg" || { echo "::error::tar.gz 里找不到 CPPlayer.cfg"; exit 1; }
+          for bad in UseShenandoahGC UseCompactObjectHeaders enable-preview '-Xlog:gc'
+          do
+            if grep -q -- "$bad" <<<"$cfg"; then
+              echo "::error::发行版启动器仍带 HotSpot 参数 $bad（OpenJ9 会拒绝启动）"
+              exit 1
+            fi
+          done
+          grep -q -- '-Xgcpolicy:gencon' <<<"$cfg" || {
+            echo "::error::发行版启动器缺 OpenJ9 GC 参数 -Xgcpolicy:gencon"
+            echo "--- 实际 CPPlayer.cfg ---"
+            cat <<<"$cfg"
+            exit 1
+          }
+          grep -q -- '-Xsoftmx:' <<<"$cfg" || {
+            echo "::error::发行版启动器缺 -Xsoftmx"
+            exit 1
+          }
           echo "tar.gz 布局 OK"
 
       # deb 是**另一次**打包调用（electron-builder，自己生成应用镜像），tar.gz 的注入碰不到它。
@@ -562,11 +620,13 @@ jobs:
           drop=()
           for f in *; do
             case "$f" in
-              # Velopack 的更新源元数据：应用侧靠它判断有没有新版，必须留。
-              RELEASES|releases.*.json|assets.*.json) keep+=("$f") ;;
-              # 安装包 / 便携包 / 更新包 / 校验值。这里**只认扩展名**，
+              # ⚠️ 不保留 Velopack 更新源（RELEASES / releases.*.json /
+              # assets.*.json / *.nupkg）：本项目没集成 Velopack 更新 SDK，
+              # 应用自己走 GitHub Releases API 检查更新、只下载 Setup.exe / deb /
+              # tar.gz，这些文件没有任何消费者，nupkg 还是最大的一项（约 130MB）。
+              # 安装包 / 便携包 / 校验值。这里**只认扩展名**，
               # 所以 `package.json`（electron 风格中间件）不会命中。
-              *.exe|*.msi|*.zip|*.nupkg|*.deb|*.rpm|*.dmg|*.pkg|*.apk) keep+=("$f") ;;
+              *.exe|*.msi|*.zip|*.deb|*.rpm|*.dmg|*.pkg|*.apk) keep+=("$f") ;;
               *.tar.gz|*.tgz|*.sha256|*.sha512) keep+=("$f") ;;
               *) drop+=("$f") ;;
             esac

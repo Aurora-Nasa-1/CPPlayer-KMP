@@ -48,7 +48,9 @@ echo "[2/4] Configuring JBR feature flags for ultra-minimal desktop..."
 # - JBR Specific:
 #   * --disable-jcef: Strip embedded Chromium (~120MB+ size savings, massive RSS savings).
 #   * --disable-projector: Strip remote headless projection.
-#   * Retain: Native WindowMove & DWM Custom TitleBar enhancements.
+#   * Native WindowMove / DWM Custom TitleBar are NOT a reason to keep JBR anymore:
+#     Nucleus 3.0 uses the Tao window backend (no java.awt.Window) and the app
+#     has no java.awt / javax.swing usage. Do not reintroduce AWT for these flags.
 # - Debug & Symbols:
 #   * --with-debug-level=release
 #   * --with-native-debug-symbols=none (no *.pdb or debug symbols generated)
