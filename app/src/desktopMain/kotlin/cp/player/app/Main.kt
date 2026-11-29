@@ -246,7 +246,11 @@ fun runDesktopApp(args: Array<String> = emptyArray(), isMobilePreview: Boolean =
 
         // 关窗行为：ASK（每次问）/ TRAY（最小化到托盘）/ EXIT（直接退出）。
         // 用户勾过「不再提示」的选择会被记住（见 DesktopCloseBehavior）。
-        var closeBehavior by remember { mutableStateOf(DesktopCloseBehavior.load()) }
+        // 桌面快捷方式等临时预览启动可通过 -Dcp.player.forceExitOnClose=true 强制关闭即退出，不改写持久化设置。
+        val forceExitOnClose = System.getProperty("cp.player.forceExitOnClose") == "true"
+        var closeBehavior by remember {
+            mutableStateOf(if (forceExitOnClose) DesktopCloseBehavior.EXIT else DesktopCloseBehavior.load())
+        }
         var showCloseDialog by remember { mutableStateOf(false) }
         var dontAskAgain by remember { mutableStateOf(false) }
         // 关窗回调定义在 `DecoratedWindow(...)` 的参数位置上，那里拿不到窗口句柄，

@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import cp.player.app.i18n.cpStrings
+import cp.player.app.ui.anim.ParabolicFlight
 import kotlin.math.roundToInt
 
 /**
@@ -255,6 +257,8 @@ private fun CpContextMenuBottomSheet(
     items: List<CpContextMenuItem>,
     onDismiss: () -> Unit,
 ) {
+    val s = cpStrings()
+    val feedback = rememberSheetFeedback(onDismiss)
     LegacyModalBottomSheet(
         onDismissRequest = onDismiss,
     ) {
@@ -280,6 +284,15 @@ private fun CpContextMenuBottomSheet(
                     item.isSelected -> MaterialTheme.colorScheme.primary
                     else -> MaterialTheme.colorScheme.onSurface
                 }
+                val flightKind = when (item.label) {
+                    s.library.addToQueue -> ParabolicFlight.Kind.ADD_TO_QUEUE
+                    s.library.playNext, s.contextMenu.playNext -> ParabolicFlight.Kind.PLAY_NEXT
+                    else -> null
+                }
+                val feedbackMessage = when (item.label) {
+                    s.library.addToQueue -> s.library.queuedToPlay
+                    else -> item.label
+                }
                 Row(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
@@ -291,8 +304,9 @@ private fun CpContextMenuBottomSheet(
                             }
                         )
                         .clickable(enabled = item.enabled) {
-                            onDismiss()
-                            item.onClick()
+                            // 弹层内的动作统一用宿主底部起点，避免 Popup 局部坐标串到主窗口左上角。
+                            if (flightKind != null) ParabolicFlight.launchFromSheet(flightKind, null)
+                            feedback.run(feedbackMessage, { item.onClick() }, true)
                         }
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),

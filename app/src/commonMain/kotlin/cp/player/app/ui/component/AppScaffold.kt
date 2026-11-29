@@ -1,5 +1,6 @@
 package cp.player.app.ui.component
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -17,13 +18,51 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
+import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.cpCardSurface
+import cp.player.app.ui.theme.cpPageSurface
+
+/**
+ * 当前顶栏是否处于滚动收缩 / 吸顶态。
+ *
+ * 浅色模式下顶栏吸顶后会切到 `surfaceContainerLowest`（纯白），
+ * 此时顶栏按钮（返回、搜索、更多等）若仍使用同色的 `cpCardSurface()` 会与背景融成一体。
+ * 供 [cpTopBarButtonSurface] 读取以自动拉开对比层级。
+ */
+internal val LocalTopBarCollapsed = compositionLocalOf { false }
+
+/**
+ * 顶栏圆形按钮及搜索胶囊的背景色：
+ * 未收缩时用 [cpCardSurface] 浮在页面底色之上；
+ * 浅色模式下顶栏收缩成纯白 `surfaceContainerLowest` 后切到 [cpPageSurface]，避免同色隐身。
+ */
+@Composable
+internal fun cpTopBarButtonSurface(): Color {
+    val isCollapsed = LocalTopBarCollapsed.current
+    val isDark = LocalIsDarkTheme.current
+    val target = if (!isDark && isCollapsed) {
+        cpPageSurface()
+    } else {
+        cpCardSurface()
+    }
+    val animated by animateColorAsState(
+        targetValue = target,
+        animationSpec = CpMotion.effectsFast(),
+        label = "topBarButtonSurface",
+    )
+    return animated
+}
 
 data class TopBarAction(
     val icon: @Composable () -> Unit,
@@ -46,7 +85,7 @@ fun CpTopBarActionButton(
         onClick = action.onClick,
         modifier = modifier.size(40.dp).cpPressScale(),
         colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = cpCardSurface(),
+            containerColor = cpTopBarButtonSurface(),
             contentColor = MaterialTheme.colorScheme.onSurface,
         ),
     ) {
@@ -71,6 +110,12 @@ fun AppScaffold(
     content: @Composable (PaddingValues) -> Unit
 ) {
     val actualScrollBehavior = scrollBehavior ?: TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val isTopBarCollapsed by remember(actualScrollBehavior) {
+        derivedStateOf {
+            actualScrollBehavior.state.collapsedFraction >= 0.65f ||
+                actualScrollBehavior.state.overlappedFraction > 0.01f
+        }
+    }
 
     // If topBarContainerColor is Unspecified or Transparent, make it match the unscrolled background
     // with 0 alpha. We intentionally avoid Color.Transparent (which is transparent black Color(0x00000000)),
@@ -88,41 +133,43 @@ fun AppScaffold(
         bottomBar = bottomBar,
         floatingActionButton = floatingActionButton,
         topBar = {
-            // 普通页转场由 NavDisplay 的 sharedAxisX 承担，不再对顶栏挂全局 sharedBounds，
-            // 避免每次 push/pop 都触发全树 SharedTransitionLayout Lookahead 两遍测量导致首帧卡顿。
-            LargeTopAppBar(
-                title = title,
-                navigationIcon = navigationIcon ?: {
-                    // 桌面端（窗口 chrome 接管时）**不自绘返回键**：返回入口统一由自绘标题栏
-                    // 承担（见 `DesktopTitleBar` 与 `DesktopShell`），否则同一屏会出现两个返回键
-                    // —— 一个在 44dp 标题栏里、一个在页面顶栏里，位置和外观都不一样。
-                    // 判据是 `LocalWindowChromeActive`（槽位是否被注入）而不是平台，理由见它的 KDoc。
-                    if (onBackPressed != null && !LocalWindowChromeActive.current) {
-                        CpBackButton(
-                            onClick = onBackPressed,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
-                },
-                actions = actions ?: {
-                    topBarActions.forEachIndexed { index, action ->
-                        if (index > 0) Spacer(Modifier.width(4.dp))
-                        CpTopBarActionButton(action)
-                    }
-                    if (topBarActions.isNotEmpty()) {
-                        Spacer(Modifier.width(8.dp))
-                    }
-                },
-                scrollBehavior = actualScrollBehavior,
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = actualTopBarContainerColor,
-                    scrolledContainerColor = if (LocalIsDarkTheme.current) {
-                        MaterialTheme.colorScheme.surfaceContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLowest
+            CompositionLocalProvider(LocalTopBarCollapsed provides isTopBarCollapsed) {
+                // 普通页转场由 NavDisplay 的 sharedAxisX 承担，不再对顶栏挂全局 sharedBounds，
+                // 避免每次 push/pop 都触发全树 SharedTransitionLayout Lookahead 两遍测量导致首帧卡顿。
+                LargeTopAppBar(
+                    title = title,
+                    navigationIcon = navigationIcon ?: {
+                        // 桌面端（窗口 chrome 接管时）**不自绘返回键**：返回入口统一由自绘标题栏
+                        // 承担（见 `DesktopTitleBar` 与 `DesktopShell`），否则同一屏会出现两个返回键
+                        // —— 一个在 44dp 标题栏里、一个在页面顶栏里，位置和外观都不一样。
+                        // 判据是 `LocalWindowChromeActive`（槽位是否被注入）而不是平台，理由见它的 KDoc。
+                        if (onBackPressed != null && !LocalWindowChromeActive.current) {
+                            CpBackButton(
+                                onClick = onBackPressed,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
                     },
+                    actions = actions ?: {
+                        topBarActions.forEachIndexed { index, action ->
+                            if (index > 0) Spacer(Modifier.width(4.dp))
+                            CpTopBarActionButton(action)
+                        }
+                        if (topBarActions.isNotEmpty()) {
+                            Spacer(Modifier.width(8.dp))
+                        }
+                    },
+                    scrollBehavior = actualScrollBehavior,
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = actualTopBarContainerColor,
+                        scrolledContainerColor = if (LocalIsDarkTheme.current) {
+                            MaterialTheme.colorScheme.surfaceContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLowest
+                        },
+                    )
                 )
-            )
+            }
         }
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {

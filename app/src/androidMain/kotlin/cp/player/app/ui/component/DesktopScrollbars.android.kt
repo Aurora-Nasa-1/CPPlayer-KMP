@@ -13,10 +13,20 @@ import androidx.compose.ui.unit.dp
 actual val desktopScrollbarGutter: Dp = 0.dp
 
 @Composable
-actual fun DesktopVerticalScrollbar(state: ScrollState, modifier: Modifier) = Unit
+actual fun DesktopVerticalScrollbar(
+    state: ScrollState,
+    modifier: Modifier,
+    autoHide: Boolean,
+    isContainerHovered: Boolean,
+) = Unit
 
 @Composable
-actual fun DesktopVerticalScrollbar(state: LazyListState, modifier: Modifier) = Unit
+actual fun DesktopVerticalScrollbar(
+    state: LazyListState,
+    modifier: Modifier,
+    autoHide: Boolean,
+    isContainerHovered: Boolean,
+) = Unit
 
 @Composable
 actual fun DesktopHorizontalScrollbar(state: LazyListState, modifier: Modifier) = Unit

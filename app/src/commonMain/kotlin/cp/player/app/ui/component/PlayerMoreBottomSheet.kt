@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -161,6 +162,7 @@ fun PlayerMoreContent(
 ) {
     val s = cpStrings()
     val colors = MaterialTheme.colorScheme
+    val feedback = rememberSheetFeedback(onDismiss)
     val lyricOffset = LyricOffsetManager.getOffset(track.id)
     val lyricOffsetLabel = if (lyricOffset == 0L) s.player.lyricOffset else {
         val sign = if (lyricOffset > 0L) "+" else ""
@@ -223,8 +225,7 @@ fun PlayerMoreContent(
                     shape = CircleShape,
                     color = cpSheetInnerSurface(),
                     modifier = Modifier.size(44.dp).clickable {
-                        onShare()
-                        onDismiss()
+                        feedback.run(s.player.share, { onShare() }, true)
                     },
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -259,8 +260,7 @@ fun PlayerMoreContent(
             if (A2UI_ENTRY_ENABLED) {
             Surface(
                 onClick = {
-                    onDismiss()
-                    onOpenDjDesk()
+                    feedback.run(s.ai.djDeskTitle, { onOpenDjDesk() }, true)
                 },
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -324,8 +324,7 @@ fun PlayerMoreContent(
                         bgColor = MaterialTheme.colorScheme.secondaryContainer,
                         textColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         onClick = {
-                            onAddToPlaylist()
-                            onDismiss()
+                            feedback.run(s.player.addToPlaylist, { onAddToPlaylist() }, true)
                         },
                     )
                     PlayerPillButton(
@@ -335,8 +334,11 @@ fun PlayerMoreContent(
                         bgColor = MaterialTheme.colorScheme.tertiaryContainer,
                         textColor = MaterialTheme.colorScheme.onTertiaryContainer,
                         onClick = {
-                            if (!isDownloaded) onDownload()
-                            onDismiss()
+                            feedback.run(
+                                if (isDownloaded) s.player.downloaded else s.player.download,
+                                { if (!isDownloaded) onDownload() },
+                                true,
+                            )
                         },
                     )
                 }
@@ -353,8 +355,7 @@ fun PlayerMoreContent(
                         textColor = colors.onPrimaryContainer,
                         maxLines = 2,
                         onClick = {
-                            onDismiss()
-                            onOpenSimilar()
+                            feedback.run(s.player.similarSongs, { onOpenSimilar() }, true)
                         },
                     )
                     PlayerPillButton(
@@ -365,8 +366,7 @@ fun PlayerMoreContent(
                         textColor = if (lyricOffset != 0L) colors.onSecondaryContainer else colors.onSurface,
                         maxLines = 2,
                         onClick = {
-                            onDismiss()
-                            onOpenLyricOffset()
+                            feedback.run(lyricOffsetLabel, { onOpenLyricOffset() }, true)
                         },
                     )
                 }
@@ -387,8 +387,13 @@ fun PlayerMoreContent(
                         bgColor = cpSheetInnerSurface(),
                         textColor = MaterialTheme.colorScheme.onSurface,
                         onClick = {
-                            onSleepTimer()
-                            onDismiss()
+                            val label = when {
+                                sleepAfterTrack -> s.player.sleepTimerAfterTrack()
+                                sleepTimerRemainingMs != null ->
+                                    s.player.sleepTimerRemaining((sleepTimerRemainingMs / 60_000L) + 1)
+                                else -> s.player.sleepTimer
+                            }
+                            feedback.run(label, { onSleepTimer() }, true)
                         },
                     )
                     PlayerPillButton(
@@ -398,8 +403,7 @@ fun PlayerMoreContent(
                         bgColor = MaterialTheme.colorScheme.errorContainer,
                         textColor = MaterialTheme.colorScheme.onErrorContainer,
                         onClick = {
-                            onDislike()
-                            onDismiss()
+                            feedback.run(s.player.dislike, { onDislike() }, true)
                         },
                     )
                 }
@@ -415,8 +419,7 @@ fun PlayerMoreContent(
                         bgColor = cpSheetInnerSurface(),
                         textColor = MaterialTheme.colorScheme.onSurface,
                         onClick = {
-                            onListenTogether()
-                            onDismiss()
+                            feedback.run(s.player.listenTogether, { onListenTogether() }, true)
                         },
                     )
                     PlayerPillButton(
@@ -426,8 +429,7 @@ fun PlayerMoreContent(
                         bgColor = cpSheetInnerSurface(),
                         textColor = MaterialTheme.colorScheme.onSurface,
                         onClick = {
-                            onHandoff()
-                            onDismiss()
+                            feedback.run(s.player.transferDevice, { onHandoff() }, true)
                         },
                     )
                 }
@@ -443,7 +445,14 @@ fun PlayerMoreContent(
                             icon = Icons.Filled.Fullscreen,
                             bgColor = if (immersiveLyrics) MaterialTheme.colorScheme.primaryContainer else cpSheetInnerSurface(),
                             textColor = if (immersiveLyrics) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                            onClick = onToggleImmersiveLyrics,
+                            onClick = {
+                                val label = if (immersiveLyrics) {
+                                    s.player.immersiveLyricsOn
+                                } else {
+                                    s.player.immersiveLyricsOff
+                                }
+                                feedback.run(label, { onToggleImmersiveLyrics() }, false)
+                            },
                         )
                     } else {
                         PlayerPillButton(
@@ -453,8 +462,7 @@ fun PlayerMoreContent(
                             bgColor = cpSheetInnerSurface(),
                             textColor = colors.onSurface,
                             onClick = {
-                                onDismiss()
-                                onShowInfo()
+                                feedback.run(s.player.songInfo, { onShowInfo() }, true)
                             },
                         )
                     }
@@ -465,8 +473,7 @@ fun PlayerMoreContent(
                         bgColor = cpSheetInnerSurface(),
                         textColor = MaterialTheme.colorScheme.onSurface,
                         onClick = {
-                            onOpenPlayerSettings()
-                            onDismiss()
+                            feedback.run(s.player.playerSettings, { onOpenPlayerSettings() }, true)
                         },
                     )
                 }
@@ -485,8 +492,7 @@ fun PlayerMoreContent(
                     bgColor = cpSheetInnerSurface(),
                     textColor = MaterialTheme.colorScheme.onSurface,
                     onClick = {
-                        onDismiss()
-                        onShowInfo()
+                        feedback.run(s.player.songInfo, { onShowInfo() }, true)
                     },
                 )
             }

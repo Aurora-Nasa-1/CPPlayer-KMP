@@ -1178,7 +1178,7 @@ private fun NarrowLayout(
                         enabled = searchProgress < 0.5f,
                         modifier = Modifier.size(40.dp),
                         colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = cpCardSurface(),
+                            containerColor = cp.player.app.ui.component.cpTopBarButtonSurface(),
                             contentColor = MaterialTheme.colorScheme.onSurface,
                         ),
                     ) {
@@ -1194,7 +1194,7 @@ private fun NarrowLayout(
                         enabled = searchProgress < 0.5f,
                         modifier = Modifier.size(40.dp),
                         colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = cpCardSurface(),
+                            containerColor = cp.player.app.ui.component.cpTopBarButtonSurface(),
                             contentColor = MaterialTheme.colorScheme.onSurface,
                         ),
                     ) {
@@ -2342,7 +2342,7 @@ private fun PlaylistTopBarSearchBar(
     Surface(
         modifier = modifier.width(width).height(40.dp),
         shape = CircleShape,
-        color = cpCardSurface(),
+        color = cp.player.app.ui.component.cpTopBarButtonSurface(),
         onClick = {
             if (!isActive) onToggleActive()
         },

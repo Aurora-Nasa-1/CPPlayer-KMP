@@ -1,6 +1,9 @@
 package cp.player.app.ui.component
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,8 +22,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -52,10 +56,20 @@ import androidx.compose.ui.unit.dp
 expect val desktopScrollbarGutter: Dp
 
 @Composable
-expect fun DesktopVerticalScrollbar(state: ScrollState, modifier: Modifier = Modifier)
+expect fun DesktopVerticalScrollbar(
+    state: ScrollState,
+    modifier: Modifier = Modifier,
+    autoHide: Boolean = false,
+    isContainerHovered: Boolean = false,
+)
 
 @Composable
-expect fun DesktopVerticalScrollbar(state: LazyListState, modifier: Modifier = Modifier)
+expect fun DesktopVerticalScrollbar(
+    state: LazyListState,
+    modifier: Modifier = Modifier,
+    autoHide: Boolean = false,
+    isContainerHovered: Boolean = false,
+)
 
 @Composable
 expect fun DesktopHorizontalScrollbar(state: LazyListState, modifier: Modifier = Modifier)
@@ -93,17 +107,21 @@ fun ScrollColumn(
     // 而窄屏的首页 / 搜索 / 曲库走的就是这一条（`verticalScroll`）。
     // 缺了它们，窄屏的列表末尾就差一条留白 —— 最后一项被小播放器压住。
     userScrollEnabled: Boolean = true,
+    autoHideScrollbar: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // 尾留白由**壳层**下发：`contentPadding.bottom` 对静态内容意味着「往下多铺一条」，
     // 而不是「把视口裁短」—— 后者会让浮在上面的小播放器坐进一条空白带里，
     // 看起来像它自带了背景。详见 MiniPlayerTailSpace。
     val shellTail = LocalMiniPlayerTailSpace.current
-    Box(modifier) {
+    val hoverSource = remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
+    val containerModifier = if (autoHideScrollbar) modifier.hoverable(hoverSource) else modifier
+    Box(containerModifier) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(end = desktopScrollbarGutter)
+                .padding(end = if (autoHideScrollbar) 0.dp else desktopScrollbarGutter)
                 .verticalScroll(state, enabled = userScrollEnabled)
                 // ⚠️ 钳非负：壳层下发的尾留白是 spring 动画值（回落 0 时下冲穿负），
                 // 负 Dp 进 PaddingValues 直接抛「Padding must be non-negative」。
@@ -115,6 +133,8 @@ fun ScrollColumn(
         DesktopVerticalScrollbar(
             state = state,
             modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+            autoHide = autoHideScrollbar,
+            isContainerHovered = hovered,
         )
     }
 }
@@ -131,13 +151,20 @@ fun LazyScrollColumn(
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
     userScrollEnabled: Boolean = true,
+    autoHideScrollbar: Boolean = false,
+    scrollbarBottomPadding: Dp = 0.dp,
     content: LazyListScope.() -> Unit,
 ) {
-    Box(modifier) {
+    val hoverSource = remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
+    val containerModifier = if (autoHideScrollbar) modifier.hoverable(hoverSource) else modifier
+    Box(containerModifier) {
         // 这里刻意只 `fillMaxWidth` 而不是 `fillMaxSize`：几个底部弹层用的是
         // `heightIn(max = …)`（高度该由内容决定），`fillMaxSize` 会把它们撑到上限高度。
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().padding(end = desktopScrollbarGutter),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = if (autoHideScrollbar) 0.dp else desktopScrollbarGutter),
             state = state,
             // 同上：尾留白走 contentPadding（内容一直铺到底），不是裁短视口。
             // ⚠️ 钳非负：留白是 spring 动画值，回落 0 时下冲穿负会直接崩（同 ScrollColumn）。
@@ -149,7 +176,12 @@ fun LazyScrollColumn(
         )
         DesktopVerticalScrollbar(
             state = state,
-            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .padding(bottom = scrollbarBottomPadding.coerceAtLeast(0.dp)),
+            autoHide = autoHideScrollbar,
+            isContainerHovered = hovered,
         )
     }
 }

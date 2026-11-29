@@ -28,12 +28,24 @@ interface NavigationStrings {
     val settings: String
     val account: String
 
+    // —— 侧栏折叠与名片交互 ——
+    val collapseSidebar: String
+    val expandSidebar: String
+    val musicSpace: String
+    val switchAccount: String
+    val switchAccountHint: String
+    val profileOrSwitchHint: String
+    val viewProfile: String
+
     // —— 本地音乐内的子页标题 ——
     val localLiked: String
     val localPlaylists: String
 
     /** 侧栏「查看全部 N 个歌单」。 */
     fun allPlaylists(count: Int): String
+
+    /** 侧栏歌单副标题「N 首」。 */
+    fun playlistTrackCount(count: Int): String
 }
 
 object NavigationStringsZh : NavigationStrings {
@@ -54,10 +66,20 @@ object NavigationStringsZh : NavigationStrings {
     override val settings = "设置"
     override val account = "账号"
 
+    override val collapseSidebar = "收起侧栏"
+    override val expandSidebar = "展开侧栏"
+    override val musicSpace = "音乐空间"
+    override val switchAccount = "切换账号"
+    override val switchAccountHint = "点击登录或切换账号"
+    override val profileOrSwitchHint = "个人主页 · 切换账号"
+    override val viewProfile = "查看个人主页"
+
     override val localLiked = "本地喜欢"
     override val localPlaylists = "本地歌单"
 
     override fun allPlaylists(count: Int) = "查看全部 $count 个歌单"
+
+    override fun playlistTrackCount(count: Int) = "$count 首"
 }
 
 object NavigationStringsEn : NavigationStrings {
@@ -78,8 +100,18 @@ object NavigationStringsEn : NavigationStrings {
     override val settings = "Settings"
     override val account = "Account"
 
+    override val collapseSidebar = "Collapse sidebar"
+    override val expandSidebar = "Expand sidebar"
+    override val musicSpace = "Music Space"
+    override val switchAccount = "Switch account"
+    override val switchAccountHint = "Sign in or switch account"
+    override val profileOrSwitchHint = "Profile · Switch account"
+    override val viewProfile = "View profile"
+
     override val localLiked = "Local Likes"
     override val localPlaylists = "Local Playlists"
 
     override fun allPlaylists(count: Int) = if (count == 1) "View 1 playlist" else "View all $count playlists"
+
+    override fun playlistTrackCount(count: Int) = if (count == 1) "1 song" else "$count songs"
 }

@@ -49,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import cp.player.app.i18n.cpStrings
+import cp.player.app.ui.anim.ParabolicFlight
 import cp.player.app.ui.theme.cpSheetInnerSurface
 import cp.player.app.ui.util.rememberCoverImageRequest
 
@@ -186,6 +188,11 @@ internal fun SongOptionsSheetContent(
     onDislike: (() -> Unit)? = null,
 ) {
     val s = cpStrings()
+    val feedback = rememberSheetFeedback(onDismiss)
+    // 弹层内部的队列/下一首动作以菜单行自身为起点抛抛物线；歌名不同就不会串到别的曲子。
+    val actionSourceKey = remember(songName, artistName) {
+        "source/song-sheet:$songName|$artistName"
+    }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Column(
             Modifier.widthIn(max = 640.dp).fillMaxWidth()
@@ -209,13 +216,19 @@ internal fun SongOptionsSheetContent(
                     SheetHeroButton(
                         label = s.player.play,
                         icon = Icons.Filled.PlayArrow,
-                        onClick = { onPlay(); onDismiss() },
+                        onClick = { feedback.run(s.library.play, { onPlay() }, true) },
                         modifier = Modifier.weight(1f),
                     )
                     SheetIconButton(
                         icon = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                         label = if (isFavorite) s.contextMenu.unfavorite else s.contextMenu.favorite,
-                        onClick = { onToggleFavorite(); onDismiss() },
+                        onClick = {
+                            feedback.run(
+                                if (isFavorite) s.library.unfavorited else s.library.favorited,
+                                { onToggleFavorite() },
+                                true,
+                            )
+                        },
                         containerColor = if (isFavorite) {
                             MaterialTheme.colorScheme.primaryContainer
                         } else {
@@ -230,7 +243,7 @@ internal fun SongOptionsSheetContent(
                     SheetIconButton(
                         icon = Icons.Filled.Share,
                         label = s.player.share,
-                        onClick = { onShare(); onDismiss() },
+                        onClick = { feedback.run(s.player.share, { onShare() }, true) },
                         containerColor = cpSheetInnerSurface(),
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         shape = CircleShape,
@@ -242,14 +255,20 @@ internal fun SongOptionsSheetContent(
                         SheetAction(
                             label = s.contextMenu.playNext,
                             icon = Icons.Filled.SkipNext,
-                            onClick = { onPlayNext(); onDismiss() },
+                            sourceKey = actionSourceKey,
+                            flightKind = ParabolicFlight.Kind.PLAY_NEXT,
+                            coverUrl = coverUrl,
+                            onClick = { feedback.run(s.library.playNext, { onPlayNext() }, true) },
                         )
                     )
                     add(
                         SheetAction(
                             label = s.contextMenu.addToQueue,
                             icon = Icons.AutoMirrored.Filled.QueueMusic,
-                            onClick = { onAddToQueue(); onDismiss() },
+                            sourceKey = actionSourceKey,
+                            flightKind = ParabolicFlight.Kind.ADD_TO_QUEUE,
+                            coverUrl = coverUrl,
+                            onClick = { feedback.run(s.library.queuedToPlay, { onAddToQueue() }, true) },
                         )
                     )
                     add(
@@ -257,21 +276,27 @@ internal fun SongOptionsSheetContent(
                             label = if (isDownloaded) s.player.downloaded else s.player.download,
                             icon = if (isDownloaded) Icons.Filled.DownloadDone else Icons.Filled.Download,
                             enabled = !isDownloaded,
-                            onClick = { if (!isDownloaded) onDownload(); onDismiss() },
+                            onClick = {
+                                feedback.run(
+                                    if (isDownloaded) s.player.downloaded else s.player.download,
+                                    { if (!isDownloaded) onDownload() },
+                                    true,
+                                )
+                            },
                         )
                     )
                     add(
                         SheetAction(
                             label = s.contextMenu.playlist,
                             icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-                            onClick = { onAddToPlaylist(); onDismiss() },
+                            onClick = { feedback.run(s.player.addToPlaylist, { onAddToPlaylist() }, true) },
                         )
                     )
                     add(
                         SheetAction(
                             label = s.player.songInfo,
                             icon = Icons.Filled.Info,
-                            onClick = { onShowInfo(); onDismiss() },
+                            onClick = { feedback.run(s.player.songInfo, { onShowInfo() }, true) },
                         )
                     )
                     if (onPlayMv != null) {
@@ -279,7 +304,7 @@ internal fun SongOptionsSheetContent(
                             SheetAction(
                                 label = s.contextMenu.playMv,
                                 icon = Icons.Filled.SmartDisplay,
-                                onClick = { onPlayMv(); onDismiss() },
+                                onClick = { feedback.run(s.contextMenu.playMv, { onPlayMv() }, true) },
                             )
                         )
                     }
@@ -288,7 +313,13 @@ internal fun SongOptionsSheetContent(
                             SheetAction(
                                 label = s.contextMenu.addToLocalPlaylist,
                                 icon = Icons.Filled.AddCircleOutline,
-                                onClick = { onAddToLocalPlaylist(); onDismiss() },
+                                onClick = {
+                                    feedback.run(
+                                        s.contextMenu.addToLocalPlaylist,
+                                        { onAddToLocalPlaylist() },
+                                        true,
+                                    )
+                                },
                             )
                         )
                     }
@@ -297,7 +328,13 @@ internal fun SongOptionsSheetContent(
                             SheetAction(
                                 label = s.contextMenu.openInFileManager,
                                 icon = Icons.Filled.FolderOpen,
-                                onClick = { onOpenInFileManager(); onDismiss() },
+                                onClick = {
+                                    feedback.run(
+                                        s.contextMenu.openInFileManager,
+                                        { onOpenInFileManager() },
+                                        true,
+                                    )
+                                },
                             )
                         )
                     }
@@ -312,32 +349,34 @@ internal fun SongOptionsSheetContent(
                             SheetAction(
                                 label = s.player.dislike,
                                 icon = Icons.Filled.ThumbDown,
-                                onClick = { onDislike(); onDismiss() },
+                                onClick = { feedback.run(s.player.dislike, { onDislike() }, true) },
                             )
                         )
                     }
                     val removeAction = onRemoveFromPlaylist ?: onRemoveFromLibrary
                     if (removeAction != null) {
+                        val removeLabel = if (onRemoveFromPlaylist != null) {
+                            s.library.removeFromPlaylist
+                        } else {
+                            s.contextMenu.removeFromLibrary
+                        }
                         add(
                             SheetAction(
-                                label = if (onRemoveFromPlaylist != null) {
-                                    s.library.removeFromPlaylist
-                                } else {
-                                    s.contextMenu.removeFromLibrary
-                                },
+                                label = removeLabel,
                                 icon = if (onRemoveFromPlaylist != null) Icons.Filled.Delete else Icons.Filled.Close,
                                 danger = true,
-                                onClick = { removeAction(); onDismiss() },
+                                onClick = { feedback.run(removeLabel, { removeAction() }, true) },
                             )
                         )
                     }
                     if (onDelete != null) {
+                        val deleteText = deleteLabel ?: s.contextMenu.deleteLocalFile
                         add(
                             SheetAction(
-                                label = deleteLabel ?: s.contextMenu.deleteLocalFile,
+                                label = deleteText,
                                 icon = Icons.Filled.Delete,
                                 danger = true,
-                                onClick = { onDelete(); onDismiss() },
+                                onClick = { feedback.run(deleteText, { onDelete() }, true) },
                             )
                         )
                     }
@@ -379,6 +418,8 @@ fun PlaylistOptionsSheet(
     dailyFeedAction: CpContextMenuItem? = null,
 ) {
     val s = cpStrings()
+    val feedback = rememberSheetFeedback(onDismiss)
+    val headerSourceKey = remember(playlistName) { "source/playlist-sheet:$playlistName" }
     val statusText = statusOverride ?: when {
         isOwner -> s.contextMenu.ownedPlaylist
         onConvertToPlaylist != null ->
@@ -400,6 +441,7 @@ fun PlaylistOptionsSheet(
                     subtitle = statusText,
                     coverUrl = coverUrl,
                     circleCover = false,
+                    sourceKey = headerSourceKey,
                 )
 
                 Row(
@@ -410,13 +452,16 @@ fun PlaylistOptionsSheet(
                     SheetHeroButton(
                         label = s.library.playAll,
                         icon = Icons.Filled.PlayArrow,
-                        onClick = { onPlay(); onDismiss() },
+                        onClick = { feedback.run(s.library.playAll, { onPlay() }, true) },
                         modifier = Modifier.weight(1f),
                     )
                     SheetIconButton(
                         icon = Icons.AutoMirrored.Filled.QueueMusic,
                         label = s.library.addToQueue,
-                        onClick = { onAddToQueue(); onDismiss() },
+                        sourceKey = headerSourceKey,
+                        flightKind = ParabolicFlight.Kind.ADD_TO_QUEUE,
+                        coverUrl = coverUrl,
+                        onClick = { feedback.run(s.library.queuedToPlay, { onAddToQueue() }, true) },
                         containerColor = cpSheetInnerSurface(),
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -424,7 +469,7 @@ fun PlaylistOptionsSheet(
                         SheetIconButton(
                             icon = Icons.Filled.Share,
                             label = s.contextMenu.sharePlaylist,
-                            onClick = { onShare(); onDismiss() },
+                            onClick = { feedback.run(s.contextMenu.sharePlaylist, { onShare() }, true) },
                             containerColor = cpSheetInnerSurface(),
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             shape = CircleShape,
@@ -438,7 +483,7 @@ fun PlaylistOptionsSheet(
                             SheetAction(
                                 label = dailyFeedAction.label,
                                 icon = Icons.Filled.SwapHoriz,
-                                onClick = { onDismiss(); dailyFeedAction.onClick() },
+                                onClick = { feedback.run(dailyFeedAction.label, { dailyFeedAction.onClick() }, true) },
                                 enabled = dailyFeedAction.enabled,
                             )
                         )
@@ -448,7 +493,7 @@ fun PlaylistOptionsSheet(
                             SheetAction(
                                 label = s.contextMenu.refreshPlaylist,
                                 icon = Icons.Filled.Refresh,
-                                onClick = { onRefresh(); onDismiss() },
+                                onClick = { feedback.run(s.contextMenu.refreshPlaylist, { onRefresh() }, true) },
                             )
                         )
                     }
@@ -457,7 +502,7 @@ fun PlaylistOptionsSheet(
                             SheetAction(
                                 label = s.library.downloadAll,
                                 icon = Icons.Filled.Download,
-                                onClick = { onDownload(); onDismiss() },
+                                onClick = { feedback.run(s.library.downloadAll, { onDownload() }, true) },
                             )
                         )
                     }
@@ -466,7 +511,7 @@ fun PlaylistOptionsSheet(
                             SheetAction(
                                 label = s.library.renamePlaylist,
                                 icon = Icons.Filled.Edit,
-                                onClick = { onRename(); onDismiss() },
+                                onClick = { feedback.run(s.library.renamePlaylist, { onRename() }, true) },
                             )
                         )
                     }
@@ -483,19 +528,31 @@ fun PlaylistOptionsSheet(
                                 label = s.contextMenu.sortDefaultShort,
                                 icon = Icons.AutoMirrored.Filled.List,
                                 selected = currentSort == PlaylistSortType.DEFAULT,
-                                onClick = { onSortChange?.invoke(PlaylistSortType.DEFAULT) },
+                                onClick = {
+                                    feedback.run(s.contextMenu.sortDefaultShort, {
+                                        onSortChange?.invoke(PlaylistSortType.DEFAULT)
+                                    }, false)
+                                },
                             ),
                             SheetAction(
                                 label = s.library.sortByName,
                                 icon = Icons.Filled.SortByAlpha,
                                 selected = currentSort == PlaylistSortType.NAME,
-                                onClick = { onSortChange?.invoke(PlaylistSortType.NAME) },
+                                onClick = {
+                                    feedback.run(s.library.sortByName, {
+                                        onSortChange?.invoke(PlaylistSortType.NAME)
+                                    }, false)
+                                },
                             ),
                             SheetAction(
                                 label = s.library.sortByArtist,
                                 icon = Icons.Filled.Person,
                                 selected = currentSort == PlaylistSortType.ARTIST,
-                                onClick = { onSortChange?.invoke(PlaylistSortType.ARTIST) },
+                                onClick = {
+                                    feedback.run(s.library.sortByArtist, {
+                                        onSortChange?.invoke(PlaylistSortType.ARTIST)
+                                    }, false)
+                                },
                             ),
                         )
                     )
@@ -503,20 +560,22 @@ fun PlaylistOptionsSheet(
 
                 val dangerRows = buildList {
                     if (onConvertToPlaylist != null) {
+                        val convertLabel = if (isFavorite) s.contextMenu.alreadyConverted else s.contextMenu.convertToPlaylist
                         add(
                             SheetAction(
-                                label = if (isFavorite) s.contextMenu.alreadyConverted else s.contextMenu.convertToPlaylist,
+                                label = convertLabel,
                                 icon = if (isFavorite) Icons.Filled.Bookmark else Icons.Filled.BookmarkAdd,
-                                onClick = { onConvertToPlaylist(); onDismiss() },
+                                onClick = { feedback.run(convertLabel, { onConvertToPlaylist() }, true) },
                             )
                         )
                     } else if (onToggleFavorite != null) {
+                        val favoriteLabel = if (isFavorite) s.library.unfavoritePlaylist else s.library.favoritePlaylist
                         add(
                             SheetAction(
-                                label = if (isFavorite) s.library.unfavoritePlaylist else s.library.favoritePlaylist,
+                                label = favoriteLabel,
                                 icon = if (isFavorite) Icons.Filled.BookmarkRemove else Icons.Filled.BookmarkAdd,
                                 danger = isFavorite,
-                                onClick = { onToggleFavorite(); onDismiss() },
+                                onClick = { feedback.run(favoriteLabel, { onToggleFavorite() }, true) },
                             )
                         )
                     }
@@ -526,7 +585,7 @@ fun PlaylistOptionsSheet(
                                 label = s.library.deletePlaylist,
                                 icon = Icons.Filled.Delete,
                                 danger = true,
-                                onClick = { onDelete(); onDismiss() },
+                                onClick = { feedback.run(s.library.deletePlaylist, { onDelete() }, true) },
                             )
                         )
                     }
@@ -551,6 +610,9 @@ private data class SheetAction(
     val enabled: Boolean = true,
     val danger: Boolean = false,
     val selected: Boolean = false,
+    val sourceKey: String? = null,
+    val flightKind: ParabolicFlight.Kind? = null,
+    val coverUrl: String? = null,
 )
 
 @Composable
@@ -559,6 +621,7 @@ private fun SheetHeader(
     subtitle: String,
     coverUrl: String?,
     circleCover: Boolean,
+    sourceKey: String? = null,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Surface(
@@ -640,9 +703,16 @@ private fun SheetIconButton(
     containerColor: Color = cpSheetInnerSurface(),
     contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     shape: Shape = CircleShape,
+    sourceKey: String? = null,
+    flightKind: ParabolicFlight.Kind? = null,
+    coverUrl: String? = null,
 ) {
     Surface(
-        onClick = onClick,
+        onClick = {
+            // 弹层是独立 Popup，不能用自身控件坐标当飞行起点（会从整窗左上角飞出）。
+            if (flightKind != null) ParabolicFlight.launchFromSheet(flightKind, coverUrl)
+            onClick()
+        },
         modifier = Modifier.size(SheetHeroSize),
         shape = shape,
         color = containerColor,
@@ -692,7 +762,13 @@ private fun SheetActionRow(action: SheetAction, index: Int, total: Int) {
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     Surface(
-        onClick = action.onClick,
+        onClick = {
+            // 同上：弹层内动作统一用宿主底部起点，不复用 Popup 局部坐标。
+            if (action.flightKind != null) {
+                ParabolicFlight.launchFromSheet(action.flightKind, action.coverUrl)
+            }
+            action.onClick()
+        },
         enabled = action.enabled,
         modifier = Modifier.fillMaxWidth().heightIn(min = SheetRowMinHeight),
         shape = legacySegmentShape(index, total),

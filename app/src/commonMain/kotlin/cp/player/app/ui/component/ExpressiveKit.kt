@@ -904,6 +904,51 @@ fun CpExpressiveArtwork(
 }
 
 /**
+ * 歌单封面形变容器：常态保持 12dp 圆角矩形（[MaterialTheme.shapes.medium]），
+ * 作为当前播放源激活时形变为 M3E 的九瓣波浪轮廓（[MaterialShapes.Cookie9Sided]）。
+ */
+@Composable
+fun CpMorphingPlaylistCover(
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    idleShape: Shape = MaterialTheme.shapes.medium,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val morph = remember { Morph(MaterialShapes.Square, MaterialShapes.Cookie9Sided) }
+    val fraction by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = CpMotion.spatial(),
+        label = "playlistCoverMorph",
+    )
+    val morphedShape = remember(morph, fraction, idleShape) {
+        if (fraction <= 0.005f) {
+            idleShape
+        } else {
+            object : Shape {
+                override fun createOutline(
+                    size: Size,
+                    layoutDirection: LayoutDirection,
+                    density: Density,
+                ): Outline {
+                    val path = morph.toPath(fraction, Path())
+                    val bounds = path.getBounds()
+                    if (bounds.width > 0f && bounds.height > 0f) {
+                        path.transform(
+                            Matrix().apply {
+                                scale(size.width / bounds.width, size.height / bounds.height)
+                                translate(-bounds.left, -bounds.top)
+                            },
+                        )
+                    }
+                    return Outline.Generic(path)
+                }
+            }
+        }
+    }
+    Box(modifier.clip(morphedShape), content = content)
+}
+
+/**
  * M3E 页面级 `ToggleButton` 配色：官方默认（`ToggleButtonDefaults.colors()`）未选中底色是
  * `surfaceContainer`，恰好与浅色下 [cpPageSurface]（`surfaceContainer`）同色而融为一体。
  * 默认改为 [cpCardSurface]（浅色白 / 深色亮灰），与页面底色拉开层级；卡片/弹窗内部传入 [cpNestedSurface]。

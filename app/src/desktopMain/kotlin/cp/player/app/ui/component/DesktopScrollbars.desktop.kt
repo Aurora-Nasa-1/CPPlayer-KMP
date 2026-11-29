@@ -1,5 +1,6 @@
 package cp.player.app.ui.component
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.ScrollbarStyle
@@ -11,14 +12,30 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.v2.ScrollbarAdapter
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import cp.player.app.ui.theme.CpMotion
+import kotlinx.coroutines.delay
 
 /** 桌面端留出滚动条槽位。 */
 actual val desktopScrollbarGutter: Dp = 10.dp
+
+/** 纤细悬浮滚动条宽度（用于侧栏等高密度容器）。 */
+private val SlimScrollbarThickness = 4.dp
+
+/** 悬浮滚动条距边缘的微留白。 */
+private val SlimScrollbarInset = 3.dp
+
+/** 停止滚动后的自动隐匿延迟（毫秒）。 */
+private const val AutoHideLingerMillis = 900L
 
 /**
  * 可见比例达到该值就不再画滚动条。
@@ -56,18 +73,43 @@ private fun rememberAlmostFullyVisible(adapter: ScrollbarAdapter): Boolean =
  * `onSurface`，浅色/深色主题都能看清，同时保持「未悬停时很淡」的桌面习惯。
  */
 @Composable
-private fun rememberCpScrollbarStyle(): ScrollbarStyle {
+private fun rememberCpScrollbarStyle(slim: Boolean = false): ScrollbarStyle {
     val thumb = MaterialTheme.colorScheme.onSurface
-    return remember(thumb) {
+    return remember(thumb, slim) {
         ScrollbarStyle(
-            minimalHeight = 24.dp,
-            thickness = desktopScrollbarGutter,
+            minimalHeight = if (slim) 28.dp else 24.dp,
+            thickness = if (slim) SlimScrollbarThickness else desktopScrollbarGutter,
             shape = RoundedCornerShape(percent = 50),
             hoverDurationMillis = 220,
-            unhoverColor = thumb.copy(alpha = 0.22f),
-            hoverColor = thumb.copy(alpha = 0.55f),
+            unhoverColor = thumb.copy(alpha = if (slim) 0.34f else 0.22f),
+            hoverColor = thumb.copy(alpha = if (slim) 0.62f else 0.55f),
         )
     }
+}
+
+@Composable
+private fun rememberAutoHideAlpha(
+    autoHide: Boolean,
+    isScrolling: Boolean,
+    isContainerHovered: Boolean,
+): Float {
+    if (!autoHide) return 1f
+    var lingerVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(isScrolling) {
+        if (isScrolling) {
+            lingerVisible = true
+        } else if (lingerVisible) {
+            delay(AutoHideLingerMillis)
+            lingerVisible = false
+        }
+    }
+    val targetAlpha = if (isContainerHovered || isScrolling || lingerVisible) 1f else 0f
+    val alpha by animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = CpMotion.effects(),
+        label = "autoHideScrollbarAlpha",
+    )
+    return alpha
 }
 
 /**
@@ -81,24 +123,52 @@ private fun rememberCpScrollbarStyle(): ScrollbarStyle {
 private val ScrollbarEdgeInset = 6.dp
 
 @Composable
-actual fun DesktopVerticalScrollbar(state: ScrollState, modifier: Modifier) {
+actual fun DesktopVerticalScrollbar(
+    state: ScrollState,
+    modifier: Modifier,
+    autoHide: Boolean,
+    isContainerHovered: Boolean,
+) {
     val adapter = rememberScrollbarAdapter(state)
     if (rememberAlmostFullyVisible(adapter)) return
+    val alpha = rememberAutoHideAlpha(
+        autoHide = autoHide,
+        isScrolling = state.isScrollInProgress,
+        isContainerHovered = isContainerHovered,
+    )
+    if (autoHide && alpha <= 0.01f) return
+    val edgeInset = if (autoHide) SlimScrollbarInset else ScrollbarEdgeInset
     VerticalScrollbar(
         adapter = adapter,
-        modifier = modifier.padding(end = ScrollbarEdgeInset),
-        style = rememberCpScrollbarStyle(),
+        modifier = modifier
+            .padding(end = edgeInset)
+            .graphicsLayer { this.alpha = alpha },
+        style = rememberCpScrollbarStyle(slim = autoHide),
     )
 }
 
 @Composable
-actual fun DesktopVerticalScrollbar(state: LazyListState, modifier: Modifier) {
+actual fun DesktopVerticalScrollbar(
+    state: LazyListState,
+    modifier: Modifier,
+    autoHide: Boolean,
+    isContainerHovered: Boolean,
+) {
     val adapter = rememberScrollbarAdapter(state)
     if (rememberAlmostFullyVisible(adapter)) return
+    val alpha = rememberAutoHideAlpha(
+        autoHide = autoHide,
+        isScrolling = state.isScrollInProgress,
+        isContainerHovered = isContainerHovered,
+    )
+    if (autoHide && alpha <= 0.01f) return
+    val edgeInset = if (autoHide) SlimScrollbarInset else ScrollbarEdgeInset
     VerticalScrollbar(
         adapter = adapter,
-        modifier = modifier.padding(end = ScrollbarEdgeInset),
-        style = rememberCpScrollbarStyle(),
+        modifier = modifier
+            .padding(end = edgeInset)
+            .graphicsLayer { this.alpha = alpha },
+        style = rememberCpScrollbarStyle(slim = autoHide),
     )
 }
 

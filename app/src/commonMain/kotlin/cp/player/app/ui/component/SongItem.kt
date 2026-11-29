@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package cp.player.app.ui.component
 
 import androidx.compose.animation.animateColorAsState
@@ -33,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -52,6 +55,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.anim.CoverFlight
+import cp.player.app.ui.anim.ParabolicFlight
 import cp.player.app.ui.anim.coverFlightSource
 import cp.player.app.ui.feedback.CpHaptic
 import cp.player.app.ui.feedback.LocalCpHaptics
@@ -199,6 +205,15 @@ fun SongItem(
     )
     val coverShape = remember(coverCorner) { RoundedCornerShape(coverCorner) }
 
+    // 起点按「行实例」注册：同一首歌在多个列表同时出现时各行互不覆盖；某一行滚出组合
+    // 也只删自己的起点，不会把别的行变成 Rect.Zero（那会表现为从屏幕角落飞出或没动画）。
+    val sourceKey = remember { "song-row:${track.id}:${Any().hashCode()}" }
+    val inSheet = LocalSheetState.current != null
+    val currentCoverCorner by rememberUpdatedState(coverCorner)
+    DisposableEffect(sourceKey, track.id) {
+        onDispose { ParabolicFlight.unregisterSource(sourceKey, track.id) }
+    }
+
     val row: @Composable (Modifier, Boolean) -> Unit = { rowModifier, swiping ->
         LegacyListItem(
             index = index.coerceAtLeast(0),
@@ -228,7 +243,18 @@ fun SongItem(
                         Box(
                             Modifier.size(52.dp).aspectRatio(1f).clip(coverShape)
                                 .background(cpNestedSurface())
-                                .coverFlightSource(CoverFlight.trackKey(track.id), coverCorner),
+                                .coverFlightSource(CoverFlight.trackKey(track.id), coverCorner)
+                                .onGloballyPositioned { coordinates ->
+                                    // 弹层是独立 Popup window，内部 boundsInRoot() 不能跨 window 用。
+                                    if (!inSheet) {
+                                        ParabolicFlight.registerSource(
+                                            sourceKey,
+                                            track.id,
+                                            coordinates.boundsInRoot(),
+                                            currentCoverCorner,
+                                        )
+                                    }
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             CpCoverPlaceholder(
@@ -398,6 +424,8 @@ fun SongItem(
         if (actualSwipeEnabled) {
             SwipeableSongRow(
                 trackId = track.id,
+                trackCoverUrl = track.coverUrl,
+                sourceKey = sourceKey,
                 index = index,
                 total = total,
                 playNextLabel = s.contextMenu.playNext,
@@ -432,6 +460,8 @@ fun SongItem(
 @Composable
 private fun SwipeableSongRow(
     trackId: String,
+    trackCoverUrl: String?,
+    sourceKey: String,
     index: Int,
     total: Int,
     playNextLabel: String,
@@ -443,6 +473,8 @@ private fun SwipeableSongRow(
 ) {
     val density = LocalDensity.current
     val haptics = LocalCpHaptics.current
+    // 在 Composable 作用域读出「是否处于弹层」，供非 Composable 的 pointerInput 协程使用。
+    val inSheet = LocalSheetState.current != null
     val coroutineScope = rememberCoroutineScope()
     val offsetX = remember { Animatable(0f) }
     var isDragging by remember { mutableStateOf(false) }
@@ -550,9 +582,19 @@ private fun SwipeableSongRow(
                     val completedNormally = pointerUp && !abortedForScroll
                     if (completedNormally && lastDamped >= thresholdPx) {
                         currentHaptics.perform(CpHaptic.Confirm)
+                        if (inSheet) {
+                            ParabolicFlight.launchFromSheet(ParabolicFlight.Kind.PLAY_NEXT, trackCoverUrl)
+                        } else {
+                            ParabolicFlight.playNextBySource(sourceKey, trackCoverUrl)
+                        }
                         currentOnPlayNext()
                     } else if (completedNormally && lastDamped <= -thresholdPx) {
                         currentHaptics.perform(CpHaptic.Confirm)
+                        if (inSheet) {
+                            ParabolicFlight.launchFromSheet(ParabolicFlight.Kind.ADD_TO_QUEUE, trackCoverUrl)
+                        } else {
+                            ParabolicFlight.addToQueueBySource(sourceKey, trackCoverUrl)
+                        }
                         currentOnAddToQueue()
                     }
                     coroutineScope.launch {

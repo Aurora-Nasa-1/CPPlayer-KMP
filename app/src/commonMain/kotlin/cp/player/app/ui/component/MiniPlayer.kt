@@ -162,13 +162,15 @@ fun SharedTransitionScope.MiniPlayer(
         wheelSeekTarget = null
     }
 
-    // 外边距：底栏停靠态取 8dp；悬浮胶囊态取 12dp；平板右下角悬浮态右侧适当留出 16dp 呼吸边距
-    val targetStartMargin = if (desktop || isDocked) 8.dp else 12.dp
-    val targetEndMargin = when {
+    // 外边距：底栏停靠态取 8dp；手机悬浮胶囊态四边 12dp；
+    // 平板右下角悬浮小窗态四边统一 16dp（含宿主给的底部 gap 12dp + 卡片内边距 4dp）。
+    val targetHorizontalMargin = when {
         isTabletFloating -> 16.dp
         desktop || isDocked -> 8.dp
         else -> 12.dp
     }
+    val targetStartMargin = targetHorizontalMargin
+    val targetEndMargin = targetHorizontalMargin
     val animatedStartMargin by animateDpAsState(
         targetValue = targetStartMargin,
         animationSpec = CpMotion.spatial(),
@@ -205,11 +207,14 @@ fun SharedTransitionScope.MiniPlayer(
         label = "miniPlayerProgressHorizontalPadding",
     )
 
-    // 手机端在底栏收缩隐藏或无底栏页面时，过渡到与屏幕同心的精致悬浮胶囊圆角；
-    // 平板端采用右下角精致小窗形态，取 22dp 柔和圆角与 44dp 封面形成协调比例。
+    // 手机端在底栏收缩隐藏或无底栏页面时，过渡到与屏幕同心的精致悬浮胶囊圆角：
+    // 圆角严格取「屏幕物理圆角 - 外边距」，保证卡片边框与手机屏幕边框处处等距
+    // （屏幕圆角来自 Android RoundedCorner API，旧实现的 20~28dp 钳位会把 API 返回的
+    // 大圆角截平，破坏同心；仅钳到非负防弹簧回弹下冲穿负）。
+    // 平板端改用右下角精致小窗形态，取 22dp 柔和圆角与 44dp 封面形成协调比例。
     val screenCorner = rememberScreenCornerRadius()
     val floatingCorner = remember(screenCorner, targetStartMargin) {
-        (screenCorner - targetStartMargin).coerceIn(20.dp, 28.dp)
+        (screenCorner - targetStartMargin).coerceAtLeast(0.dp)
     }
     val defaultCorner = if (isTabletFloating) 22.dp else floatingCorner
     val targetBottomCorner = if (desktop || isDocked) 16.dp else defaultCorner
@@ -598,7 +603,7 @@ internal fun MiniPlayerDesktopBar(
 ) {
     val s = cpStrings()
     BoxWithConstraints(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
     ) {
         // 桌面窗口最窄 900dp；这一档只在「侧栏把宽度吃掉」时才会命中。
         // 音量不再占常驻横向空间（点击才浮出弹层），所以只剩音质这一档。

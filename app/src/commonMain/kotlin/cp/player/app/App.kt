@@ -55,6 +55,7 @@ import cp.player.app.ui.navigation.PageStack
 import cp.player.app.ui.navigation.RouteDisplay
 import cp.player.app.ui.navigation.rememberPageStack
 import cp.player.app.ui.anim.CoverFlightHost
+import cp.player.app.ui.anim.ParabolicFlightHost
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.component.CpTitleBarHeight
 import cp.player.app.ui.component.MiniPlayer
@@ -485,6 +486,8 @@ fun App(
 
                         // 封面飞行器：压在整窗最顶层（页面、MiniPlayer 与桌面标题栏之上最后绘制）。
                         CoverFlightHost()
+                        // 抛物线动作反馈：与封面飞行器同层，压在页面与 MiniPlayer 之上。
+                        ParabolicFlightHost()
                     }
                 }
             }
@@ -568,14 +571,29 @@ private fun SharedTransitionScope.GlobalMiniPlayerHost(
     var barHeightPx by remember { mutableIntStateOf(0) }
     val expanded = cp.player.app.ui.component.LocalIsExpanded.current
     val isTablet = cp.player.app.ui.component.isTabletLayout()
+    // 桌面侧栏把宽度发布到 DesktopShell：MiniPlayer 绘制在页面之上且横跨整窗，
+    // 不按侧栏宽度内缩就会压住 rail 底部的歌单与设置项。
+    val sidebarWidthPx = cp.player.app.ui.util.DesktopShell.sidebarOccupiedWidthPx
+    val rawSidebarInset = if (expanded && !isTablet && sidebarWidthPx > 0f) {
+        with(density) { sidebarWidthPx.toDp() }
+    } else 0.dp
+    val sidebarInset by animateDpAsState(
+        targetValue = rawSidebarInset,
+        animationSpec = cp.player.app.ui.theme.CpMotion.spatial(),
+        label = "miniPlayerSidebarInset",
+    )
     val bottomBarVisiblePx = cp.player.app.ui.util.DesktopShell.miniPlayerBottomBarVisiblePx
     val navigationBarInsets = WindowInsets.navigationBars.asPaddingValues()
     val navigationBarInset = navigationBarInsets.calculateBottomPadding().coerceAtLeast(0.dp)
     val navigationBarEndInset = navigationBarInsets.calculateEndPadding(LocalLayoutDirection.current).coerceAtLeast(0.dp)
     val isBottomBarShowing = mainScreenVisible && !isTablet && (if (bottomBarVisiblePx >= 0f) with(density) { bottomBarVisiblePx.toDp() } > 36.dp else true)
     val targetBottomGap = when {
-        isTablet -> maxOf(if (mainScreenVisible) 20.dp else 16.dp, navigationBarInset + 12.dp)
-        mainScreenVisible && expanded -> 24.dp
+        // 平板右下角悬浮小窗：可见卡片下缘距内容底边 = gap + 卡片内边距 4dp = 16dp，
+        // 与左右各 16dp 外边距一致（与手机悬浮胶囊同一套等距原则）。
+        isTablet -> maxOf(12.dp, navigationBarInset + 12.dp)
+        // 桌面主屏没有底栏，只有侧栏：把迷你条压到贴近窗口底边（gap 12dp + 卡片内边距 4dp
+        // = 可见下缘 16dp）。旧值 24dp 让条悬在半空；侧栏占用宽度由 start 方向的 sidebarInset 让位。
+        mainScreenVisible && expanded -> 12.dp
         mainScreenVisible -> {
             val barDp = if (bottomBarVisiblePx >= 0f) {
                 with(density) { bottomBarVisiblePx.toDp() }
@@ -619,6 +637,7 @@ private fun SharedTransitionScope.GlobalMiniPlayerHost(
                 modifier = Modifier
                     .align(if (isTablet) Alignment.BottomEnd else Alignment.BottomCenter)
                     .padding(
+                        start = sidebarInset.coerceAtLeast(0.dp),
                         end = if (isTablet) navigationBarEndInset else 0.dp,
                         bottom = safeBottomGap,
                     ),

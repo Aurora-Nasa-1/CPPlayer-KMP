@@ -58,7 +58,7 @@ class BottomBarMiniPlayerLayoutTest {
         fun computeBottomGap(mainScreenVisible: Boolean, expanded: Boolean, visiblePx: Float): androidx.compose.ui.unit.Dp {
             val navInset = 0.dp
             return when {
-                mainScreenVisible && expanded -> 24.dp
+                mainScreenVisible && expanded -> 12.dp
                 mainScreenVisible -> {
                     val barDp = if (visiblePx >= 0f) {
                         with(density) { visiblePx.toDp() }
@@ -86,6 +86,10 @@ class BottomBarMiniPlayerLayoutTest {
         // 4. 进入无底栏页面（mainScreenVisible = false）
         val gapSubScreen = computeBottomGap(mainScreenVisible = false, expanded = false, visiblePx = 240f)
         assertEquals(0.dp, gapSubScreen, "无底栏页面贴底，不受主屏底栏高度影响")
+
+        // 5. 桌面宽屏主屏（expanded = true）：没有底栏，不需要为 80dp 兜底高度让位
+        val gapDesktop = computeBottomGap(mainScreenVisible = true, expanded = true, visiblePx = 240f)
+        assertEquals(12.dp, gapDesktop, "桌面宽屏迷你条贴近窗口底边（可见下缘 16dp）")
     }
 
     @Test
@@ -129,9 +133,13 @@ class BottomBarMiniPlayerLayoutTest {
             isTablet: Boolean = false,
         ): Triple<Pair<androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp>, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp> {
             val isDocked = isDockedToBottomBar && !isTablet
-            val horizontalMargin = if (isDesktop || isDocked) 8.dp else 12.dp
+            val horizontalMargin = when {
+                isTablet -> 16.dp
+                isDesktop || isDocked -> 8.dp
+                else -> 12.dp
+            }
             val innerHorizontalPadding = if (isDesktop || isDocked) 12.dp else 16.dp
-            val floatingCorner = (screenCorner - horizontalMargin).coerceIn(20.dp, 28.dp)
+            val floatingCorner = (screenCorner - horizontalMargin).coerceAtLeast(0.dp)
             val defaultCorner = if (isTablet) screenCorner else floatingCorner
             val topCorner = if (isDesktop || isDocked) 28.dp else defaultCorner
             val bottomCorner = if (isDesktop || isDocked) 16.dp else defaultCorner
@@ -156,11 +164,24 @@ class BottomBarMiniPlayerLayoutTest {
         assertEquals(12.dp, floatingLayout.second)
         assertEquals(16.dp, floatingLayout.third)
 
-        // 4. 平板端（侧边栏无底栏）：默认与屏幕物理圆角完全一致 (32dp)，外边距 12dp，内边距 16dp
+        // 4. 平板端（侧边栏无底栏）：默认与屏幕物理圆角完全一致 (32dp)，四边外边距统一 16dp
+        //    （底部为宿主 gap 12dp + 卡片内边距 4dp），内边距 16dp
         val tabletLayout = computeLayout(isDesktop = false, isDockedToBottomBar = true, isTablet = true)
         assertEquals(32.dp to 32.dp, tabletLayout.first)
-        assertEquals(12.dp, tabletLayout.second)
+        assertEquals(16.dp, tabletLayout.second)
         assertEquals(16.dp, tabletLayout.third)
+    }
+
+    @Test
+    fun `悬浮胶囊圆角严格等于屏幕物理圆角减外边距不被钳位截断`() {
+        // 屏幕圆角来自 Android RoundedCorner API，大圆角机型不能被旧的 28dp 上限截平，
+        // 小圆角机型（如桌面手机版预览 28dp）也不能被旧的 20dp 下限抬成非同心。
+        fun floatingCorner(screenCorner: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp =
+            (screenCorner - 12.dp).coerceAtLeast(0.dp)
+
+        assertEquals(20.dp, floatingCorner(32.dp), "常见 32dp 屏幕圆角")
+        assertEquals(32.dp, floatingCorner(44.dp), "大圆角机型必须保持同心，不能被 28dp 上限截断")
+        assertEquals(16.dp, floatingCorner(28.dp), "小圆角机型不能被 20dp 下限抬高")
     }
 
     @Test

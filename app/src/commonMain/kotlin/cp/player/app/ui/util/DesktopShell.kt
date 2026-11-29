@@ -154,6 +154,14 @@ object DesktopShell {
     /** 桌面消息面板打开会话时隐藏根层 MiniPlayer，避免遮住固定输入栏。 */
     var miniPlayerBlockedByChat by mutableStateOf(false)
 
+    /**
+     * 桌面侧栏当前实际占用宽度（px），由 `DesktopSidebar` 发布。
+     *
+     * 根层 MiniPlayer 横跨整个窗口，绘制顺序又在页面之上 —— 不读这个宽度它就会
+     * 从侧栏底下穿过去，把 rail 的歌单 / 设置项压住。0 表示侧栏不在组合里。
+     */
+    var sidebarOccupiedWidthPx by mutableStateOf(0f)
+
     // —— 路由页标题（push 出去的页面）——
 
     /**

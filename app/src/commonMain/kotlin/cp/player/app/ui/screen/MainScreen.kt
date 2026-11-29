@@ -151,13 +151,6 @@ import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.app.ui.navigation.socialNavigationState
 import cp.player.core.music.PlaylistSummary
 
-/**
- * 侧栏最多展示的歌单条数。
- *
- * 歌单可以有上百个，侧栏不是歌单管理器 —— 超出部分走「查看全部」落到「我的」页，
- * 那里才有完整的增删改。
- */
-private const val SIDEBAR_PLAYLIST_LIMIT = 8
 
 /**
  * 「上次的扫码登录还没扫完」的启动提示**每个进程只给一次**。
@@ -307,6 +300,9 @@ class MainScreen : RoutePage {
         //
         // ⚠️ 必须是 saveable：当从深层设置子页面返回时保留所开面板，避免状态意外重置；切 tab 时自动收起。
         var desktopPane by rememberSaveable(stateSaver = DesktopPaneSaver) { mutableStateOf<DesktopPane>(DesktopPane.Tabs) }
+        // 默认收缩为 rail：宽屏首屏优先给内容区，展开态由用户主动切换。
+        // 不用 rememberSaveable：旧会话保存的展开态会盖掉新默认值，而首屏就该是收缩的。
+        var sidebarCollapsed by remember { mutableStateOf(true) }
         // 消息面板右栏是否已经打开了某个会话（= 屏幕底部多了一条固定输入栏）。
         // 由 `MessagesPane` 上报：小播放器与输入栏抢同一块底部空间时让位给输入栏 ——
         // 与窄屏 `ChatScreen` 同一条规则（那条在 `App.kt` 的全局宿主里判
@@ -623,6 +619,20 @@ class MainScreen : RoutePage {
                             selectedPane = desktopPane,
                             contentNavSize = contentNavSize,
                             showMessages = showMessages,
+                            collapsed = sidebarCollapsed,
+                            onToggleCollapse = { sidebarCollapsed = !sidebarCollapsed },
+                            onOpenAccount = {
+                                desktopPane = DesktopPane.Tabs
+                                contentNavigator?.popUntilRoot()
+                                (contentAppNavigator ?: rootAppNavigator).push(AppRoute.Account)
+                            },
+                            onOpenUserProfile = { user ->
+                                desktopPane = DesktopPane.Tabs
+                                contentNavigator?.popUntilRoot()
+                                (contentAppNavigator ?: rootAppNavigator).push(
+                                    AppRoute.UserProfile(user.uid, user.nickname, user.resourceId),
+                                )
+                            },
                             onSelect = selectTab,
                             onOpenSettings = { desktopPane = DesktopPane.Settings },
                             onOpenPlaylist = {
@@ -1101,23 +1111,33 @@ private fun AppTopBar(
         containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0f),
         scrolledContainerColor = scrolledChromeColor,
     )
-    if (isDesktopExpanded) {
-        TopAppBar(
-            navigationIcon = navigationIcon,
-            title = titleBar,
-            actions = actions,
-            windowInsets = topBarInsets,
-            colors = colors,
-        )
-    } else {
-        androidx.compose.material3.LargeTopAppBar(
-            navigationIcon = navigationIcon,
-            title = titleBar,
-            actions = actions,
-            scrollBehavior = scrollBehavior,
-            windowInsets = topBarInsets,
-            colors = colors,
-        )
+    val isTopBarCollapsed by remember(scrollBehavior) {
+        derivedStateOf {
+            val state = scrollBehavior?.state ?: return@derivedStateOf false
+            state.collapsedFraction >= 0.65f || state.overlappedFraction > 0.01f
+        }
+    }
+    CompositionLocalProvider(
+        cp.player.app.ui.component.LocalTopBarCollapsed provides isTopBarCollapsed,
+    ) {
+        if (isDesktopExpanded) {
+            TopAppBar(
+                navigationIcon = navigationIcon,
+                title = titleBar,
+                actions = actions,
+                windowInsets = topBarInsets,
+                colors = colors,
+            )
+        } else {
+            androidx.compose.material3.LargeTopAppBar(
+                navigationIcon = navigationIcon,
+                title = titleBar,
+                actions = actions,
+                scrollBehavior = scrollBehavior,
+                windowInsets = topBarInsets,
+                colors = colors,
+            )
+        }
     }
 }
 
@@ -1524,520 +1544,6 @@ internal fun AppNavigationRail(
     }
 }
 
-@Composable
-private fun DesktopSidebar(
-    tabs: List<TabItem>,
-    selectedIndex: Int,
-    selectedPane: DesktopPane,
-    /** 内容区内嵌 Navigator 的栈深度：壳层顶栏是否可见取决于它（见 showMessagesEntry）。 */
-    contentNavSize: Int,
-    /** 消息入口是否允许出现（音源支持且用户没隐藏）。 */
-    showMessages: Boolean,
-    onSelect: (String) -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenPlaylist: (PlaylistSummary) -> Unit,
-    onOpenDownloads: () -> Unit,
-    onOpenLocalLibrary: () -> Unit,
-    onOpenLocalFavorites: () -> Unit = {},
-    onOpenRecentPlays: () -> Unit,
-    onOpenMessages: () -> Unit,
-    onOpenAllPlaylists: () -> Unit,
-    /**
-     * 上报侧栏当前认得哪些歌单（含收藏夹）。右侧面板正开着的不在这批 id 里时，
-     * 宿主应当把它收掉 —— 换账号 / 删除后那份歌单已经不存在了。
-     */
-    onSidebarPlaylistsChanged: (Set<String>) -> Unit = {},
-) {
-    val profile by AppModel.userProfileFlow.collectAsState()
-    // 侧栏只用到 likedPlaylist / userPlaylists，关掉发现内容的加载：
-    // 否则首页那一屏七八个并发请求会被整份重打一遍，侧栏还跟着首页一起刷。
-    val homeModel = compositionModel { cp.player.app.ui.model.HomeScreenModel(loadDiscovery = false) }
-    val homeState by homeModel.state.collectAsState()
-    val s = cpStrings()
-    // 进行中的下载条数：直接收集后端 StateFlow，不另建 ScreenModel ——
-    // 侧栏不是 RoutePage，没有 ScreenModel 的生命周期可以托管它。
-    val downloadTasks by AppModel.downloads.tasksFlow.collectAsState()
-    val activeDownloadCount = downloadTasks.count {
-        it.status == cp.player.core.model.DownloadStatus.PENDING ||
-            it.status == cp.player.core.model.DownloadStatus.DOWNLOADING
-    }
-    // ⚠️ 侧栏**不再订阅** `unreadMessagesFlow`（2026-10-02 去红点后它一个消费者都没有了）。
-    // 留着会白白让整个侧栏跟着未读数重组，而它什么都不显示 —— 删掉是对的。
-    // ⚠️ 「设置 / 消息」两个入口是否由侧栏承担，必须在这里读一次。
-    // CompositionLocal 的 `.current` 是一次 composable 调用，而 `LazyScrollColumn` 的
-    // content builder 不是 @Composable 作用域 —— 直接写在里面编译不过
-    // （`@Composable invocations can only happen from the context of a @Composable`）。
-    val chromeActive = cp.player.app.ui.component.LocalWindowChromeActive.current
-    // 「消息 / 设置」入口只在**顶栏与窗口标题栏都不可见**时由侧栏承担，避免同一屏出现两套
-    // 同名入口（N5）：桌面 → 标题栏有（chromeActive 为真），宽屏平板根页 → 顶栏有
-    // （contentNavSize == 1、顶栏未 hide），此时侧栏都不该再画。只有宽屏平板进了内嵌详情页
-    // （顶栏 hide）时才轮到侧栏。
-    val showMessagesEntry = showMessages && !chromeActive && contentNavSize > 1
-    val showSettingsEntry = !chromeActive && contentNavSize > 1
-    // 收藏夹（「xx喜欢的音乐」）已经有独立入口，不再以歌单身份重复出现。
-    val allPlaylists = homeState.sidebarPlaylists
-    val shownPlaylists = allPlaylists.take(SIDEBAR_PLAYLIST_LIMIT)
-    val selectedPlaylistId = (selectedPane as? DesktopPane.Playlist)?.playlist?.resourceId
-
-    // 侧栏歌单「删除 / 取消收藏」的二次确认：删掉自己建的歌单不可恢复，
-    // 而它在右键菜单里紧挨着「分享歌单」，一次误触就全没了。
-    val confirm = cp.player.app.ui.component.rememberConfirmState()
-
-    // 侧栏歌单右键菜单。动作集合与歌单详情页左栏的 `playlistMenu` 同一族
-    // （播放 / 加入队列 / 全部下载 / 分享 / 删除或取消收藏），只是这里手上只有
-    // [PlaylistSummary]，曲目要靠 HomeScreenModel 先拉一次详情。
-    // 删掉 / 换账号之后该歌单可能已经不在列表里，那时由 MainScreen 收起对应面板
-    // （见 onSidebarPlaylistsChanged），否则右栏会一直挂着一个已经不存在的歌单。
-    val playlistMenu: (PlaylistSummary) -> List<CpContextMenuItem> = { playlist ->
-        val owner = homeModel.isPlaylistOwner(playlist)
-        buildList {
-            add(
-                CpContextMenuItem(
-                    s.library.playAll,
-                    Icons.Filled.PlayArrow,
-                    onClick = { homeModel.playPlaylist(playlist, s) },
-                )
-            )
-            add(
-                CpContextMenuItem(
-                    s.library.addToQueue, Icons.AutoMirrored.Filled.QueueMusic,
-                    onClick = { homeModel.queuePlaylist(playlist, s) },
-                )
-            )
-            add(
-                CpContextMenuItem(
-                    s.library.downloadAll, Icons.Filled.Download,
-                    onClick = {
-                        confirm.requestDownloadAll(s, playlist.name, playlist.trackCount) {
-                            homeModel.downloadPlaylist(playlist, s)
-                        }
-                    },
-                )
-            )
-            add(CpContextMenuSeparator)
-            add(
-                CpContextMenuItem(
-                    s.library.sharePlaylist, Icons.Filled.Share,
-                    onClick = { shareText(playlistShareText(playlist.resourceId, playlist.name)) },
-                )
-            )
-            // 与歌单详情页同一条可见性规则：owner 才谈得上「删除」，收藏来的只能「取消收藏」。
-            add(
-                CpContextMenuItem(
-                    if (owner) s.library.deletePlaylist else s.library.unfavoritePlaylist,
-                    Icons.Filled.Delete,
-                    onClick = {
-                        confirm.request(
-                            title = if (owner) s.library.deletePlaylist else s.library.unfavoritePlaylist,
-                            message = if (owner) {
-                                s.library.deletePlaylistMessage(playlist.name)
-                            } else {
-                                s.library.unfavoritePlaylistMessage(playlist.name)
-                            },
-                            confirmLabel = if (owner) s.common.confirm else s.library.unfavoritePlaylist,
-                            destructive = owner,
-                            onConfirm = { homeModel.deleteOrUnsubscribePlaylist(playlist, s) },
-                        )
-                    },
-                    danger = true,
-                )
-            )
-        }
-    }
-
-    // 把「侧栏当前认得哪些歌单」报上去：右侧面板若正开着一个已经不在列表里的歌单
-    // （切了账号 / 删掉了），MainScreen 据此把它收掉。
-    // 收藏夹也算在内 —— 它虽然不在 [HomeUiState.sidebarPlaylists] 里，但有独立入口。
-    val visiblePlaylistIds = allPlaylists.mapTo(mutableSetOf()) { it.resourceId }
-        .apply { homeState.likedPlaylist?.let { add(it.resourceId) } }
-    androidx.compose.runtime.LaunchedEffect(visiblePlaylistIds) {
-        onSidebarPlaylistsChanged(visiblePlaylistIds)
-    }
-
-    Surface(
-        modifier = Modifier.width(248.dp).fillMaxSize(),
-        // 桌面侧栏与页面同层（靠右侧分隔线与内容区划界，不靠底色差）。
-        color = cp.player.app.ui.theme.cpPageSurface(),
-    ) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 18.dp)) {
-            SidebarHeader(profileName = profile?.nickname, avatarUrl = profile?.avatarUrl)
-            androidx.compose.foundation.layout.Spacer(Modifier.height(18.dp))
-            // 歌单可能很多、窗口也可能被拖得很矮：中部列表单独滚动（桌面端带滚动条），
-            // 设置入口钉在底部——原先是 Spacer(weight) 撑开，窗口一变矮设置项就被顶出可视区。
-            //
-            // 尾留白：宽屏没有底栏，小播放器改由**本列表末尾**让位 —— 它浮在这条侧栏上。
-            // 留白必须走 contentPadding 而不是外层裁短，否则侧栏底部会空出一条，
-            // 小播放器坐进去就像自带了背景（同 LocalMiniPlayerTailSpace 的 KDoc）。
-            LazyScrollColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(
-                    bottom = cp.player.app.ui.component.LocalMiniPlayerTailSpace.current.coerceAtLeast(0.dp),
-                ),
-            ) {
-                item { SidebarSection(s.navigation.sectionDiscover) }
-                items(tabs.size) { index ->
-                    val tab = tabs[index]
-                    // 打开内嵌面板（设置 / 歌单 / 下载 …）时 tab 不再高亮：
-                    // 否则「右侧已经是下载管理了，左边还亮着『我的』」看起来像没切过去。
-                    val selected = selectedIndex == index && selectedPane is DesktopPane.Tabs
-                    androidx.compose.material3.NavigationDrawerItem(
-                        label = { CpText(tab.labelOf(s.navigation)) },
-                        selected = selected,
-                        onClick = { onSelect(tab.key) },
-                        icon = {
-                            Icon(
-                                if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                tab.labelOf(s.navigation),
-                            )
-                        },
-                        // Expressive 侧边栏用**全圆角胶囊**，而不是 12dp 的方角块。
-                        shape = cp.player.app.ui.theme.CpShapes.full,
-                        modifier = Modifier.padding(vertical = 2.dp),
-                    )
-                }
-
-                // 功能区：图标装在圆角方片里 —— 与下方歌单区的封面缩略图形成对照。
-                item { SidebarSection(s.navigation.sectionMyMusic) }
-                item {
-                    val isLocalFav = selectedPane is DesktopPane.LocalLibrary && selectedPane.initialTab == 3
-                    val isOnlineFav = selectedPlaylistId != null &&
-                        selectedPlaylistId == homeState.likedPlaylist?.resourceId
-                    SidebarAction(
-                        icon = Icons.Filled.FavoriteBorder,
-                        label = s.navigation.likedMusic,
-                        selected = isOnlineFav || (homeState.likedPlaylist == null && isLocalFav),
-                        onClick = {
-                            homeState.likedPlaylist?.let(onOpenPlaylist) ?: onOpenLocalFavorites()
-                        },
-                    )
-                }
-                item {
-                    SidebarAction(
-                        icon = Icons.Filled.FolderOpen,
-                        label = s.navigation.localMusic,
-                        selected = selectedPane is DesktopPane.LocalLibrary,
-                        onClick = onOpenLocalLibrary,
-                    )
-                }
-                item {
-                    SidebarAction(
-                        icon = Icons.Filled.History,
-                        label = s.navigation.recentPlays,
-                        selected = selectedPane is DesktopPane.RecentPlays,
-                        onClick = onOpenRecentPlays,
-                    )
-                }
-                item {
-                    SidebarAction(
-                        icon = Icons.Filled.Download,
-                        label = s.navigation.downloads,
-                        badge = activeDownloadCount,
-                        selected = selectedPane is DesktopPane.Downloads,
-                        onClick = onOpenDownloads,
-                    )
-                }
-                // 「消息」不再放这里：它已经搬到窗口标题栏（与「设置」同一处境 ——
-                // 全局入口在窗口 chrome 上，侧栏留的是内容入口）。判据用
-                // `LocalWindowChromeActive`，宽屏平板上标题栏不存在，这一项必须还在。
-                //
-                // ⚠️ 读取必须提到 `LazyScrollColumn` 的 builder **外面**（见函数开头的
-                // `showSettingsEntry`）：`CompositionLocal.current` 是一次 composable 调用，
-                // 而 lazy 的 content builder 不是 @Composable 作用域，写进去直接编译不过。
-                if (showMessagesEntry) {
-                    item {
-                        SidebarAction(
-                            icon = Icons.AutoMirrored.Filled.Message,
-                            label = s.navigation.messages,
-                            // 不传 badge：与窗口标题栏 / 顶栏同一条决定（2026-10-02 去红点）。
-                            // `SidebarAction` 的 badge 是「>0 才画」，不传即 0，等于关掉。
-                            selected = selectedPane is DesktopPane.Messages,
-                            onClick = onOpenMessages,
-                        )
-                    }
-                }
-
-                if (shownPlaylists.isNotEmpty()) {
-                    item { SidebarSection(s.navigation.sectionMyPlaylists) }
-                    items(shownPlaylists.size) { index ->
-                        val playlist = shownPlaylists[index]
-                        // 右键菜单包在行**外面**（不是改 SidebarPlaylistRow 自己的签名）：
-                        // 行本身保持纯粹，`SidebarRowsPreview` 那条离屏预览也就不用跟着改。
-                        CpContextMenu(items = playlistMenu(playlist)) {
-                            SidebarPlaylistRow(
-                                playlist = playlist,
-                                selected = selectedPlaylistId == playlist.resourceId,
-                                onClick = { onOpenPlaylist(playlist) },
-                            )
-                        }
-                    }
-                }
-                // 只在真的还有更多歌单时才给「查看全部」：总共 3 个歌单还挂一条
-                // 「查看全部」是纯粹的噪音。
-                if (allPlaylists.size > shownPlaylists.size) {
-                    item {
-                        SidebarAction(
-                            icon = Icons.Filled.LibraryMusic,
-                            label = s.navigation.allPlaylists(allPlaylists.size),
-                            selected = false,
-                            onClick = onOpenAllPlaylists,
-                        )
-                    }
-                }
-            }
-            // 桌面自绘标题栏接管后，这里不再重复放一个「设置」。
-            // 判据见 LocalWindowChromeActive：按宽度而不是按平台，宽屏平板必须保留这一项。
-            if (showSettingsEntry) {
-                SidebarAction(
-                    icon = Icons.Filled.Settings,
-                    label = s.navigation.settings,
-                    selected = selectedPane is DesktopPane.Settings,
-                    onClick = onOpenSettings,
-                )
-            }
-        }
-        // 二次确认框挂在侧栏表面之上，否则会被侧栏自己的背景盖住。
-        cp.player.app.ui.component.CpConfirmHost(confirm)
-    }
-}
-
-/** 侧栏分组标题。 */
-@Composable
-private fun SidebarSection(label: String) {
-    CpText(
-        label,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-    )
-}
-
-/** 侧栏顶部：头像 + 品牌 + 昵称。 */
-@Composable
-private fun SidebarHeader(profileName: String?, avatarUrl: String?) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-    ) {
-        if (!avatarUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = rememberCoverImageRequest(avatarUrl, targetPx = 128),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.size(38.dp).clip(CircleShape),
-            )
-        } else {
-            Surface(
-                modifier = Modifier.size(38.dp),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                    Icon(
-                        Icons.Filled.Person,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-        }
-        androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            CpText(
-                "CPPlayer",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                maxLines = 1,
-            )
-            CpText(
-                profileName ?: "音乐空间",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-/**
- * 侧栏**功能项**：图标装在一枚圆角方片里 + 文字标签。
- *
- * 刻意与 [SidebarPlaylistRow] 长成两套样子：功能一律「方片里的图标」，
- * 歌单一律「封面缩略图」。同一份列表里有两种语义，就必须有两种长相 ——
- * 否则用户只能靠读文字分辨「点下去是去一个功能页，还是去一个歌单」。
- *
- * @param badge 尾部计数（>0 才画），目前只有「下载管理」用它显示进行中的任务数。
- */
-@Composable
-private fun SidebarAction(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    badge: Int = 0,
-) {
-    val isDark = LocalIsDarkTheme.current
-    val contentColor = if (selected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val containerColor = if (selected) {
-        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.10f)
-    } else {
-        Color.Transparent
-    }
-    Row(
-        Modifier.fillMaxWidth()
-            .padding(vertical = 1.dp)
-            .clip(cp.player.app.ui.theme.CpShapes.full)
-            .background(containerColor)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-    ) {
-        Surface(
-            modifier = Modifier.size(36.dp),
-            shape = MaterialTheme.shapes.small,
-            color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else cpNestedSurface(),
-        ) {
-            Box(contentAlignment = androidx.compose.ui.Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-        androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
-        CpText(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = contentColor,
-            maxLines = 1,
-            modifier = Modifier.weight(1f),
-        )
-        if (badge > 0) {
-            Surface(
-                shape = cp.player.app.ui.theme.CpShapes.full,
-                color = MaterialTheme.colorScheme.primary,
-            ) {
-                CpText(
-                    if (badge > 99) "99+" else badge.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
-        }
-    }
-}
-
-/**
- * 侧栏**歌单项**：封面缩略图 + 歌单名 + 曲目数。
- *
- * 不复用 [SidebarAction]：歌单是「内容」不是「功能」，用封面而不是图标，
- * 名称也用 onSurface（比功能项的 onSurfaceVariant 高一档）——它才是这一区的主体。
- */
-@Composable
-private fun SidebarPlaylistRow(
-    playlist: PlaylistSummary,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val isDark = LocalIsDarkTheme.current
-    val containerColor = if (selected) {
-        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.10f)
-    } else {
-        Color.Transparent
-    }
-    Row(
-        Modifier.fillMaxWidth()
-            .padding(vertical = 1.dp)
-            .clip(cp.player.app.ui.theme.CpShapes.full)
-            .background(containerColor)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-    ) {
-        // 占位块常驻最底层、封面叠在上面：写成「有 URL 才画封面」的话，
-        // 图没到之前这里会是一块空的方角壳。
-        Box(
-            Modifier.size(38.dp).clip(MaterialTheme.shapes.small)
-                .background(cpNestedSurface()),
-            contentAlignment = androidx.compose.ui.Alignment.Center,
-        ) {
-            CpCoverPlaceholder(
-                modifier = Modifier.fillMaxSize(),
-                corner = 8.dp,
-                animated = false,
-            )
-            if (!playlist.coverUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = rememberCoverImageRequest(playlist.coverUrl, targetPx = 128),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-        androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            CpText(
-                playlist.name,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-            )
-            CpText(
-                "${playlist.trackCount} 首",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-/**
- * 临时：侧栏条目的离屏渲染入口（渲完必删）。
- *
- * 只为把 [SidebarHeader] / [SidebarSection] / [SidebarAction] / [SidebarPlaylistRow]
- * 暴露给 desktopTest —— 它们都是 private，而整条 [DesktopSidebar] 依赖 AppModel，
- * 在测试 JVM 里起不来。
- */
-@Composable
-internal fun SidebarRowsPreview() {
-    Column(Modifier.fillMaxWidth()) {
-        SidebarHeader(profileName = "听歌的人", avatarUrl = null)
-        SidebarSection("我的音乐")
-        SidebarAction(Icons.Filled.FavoriteBorder, "我喜欢的音乐", selected = false, onClick = {})
-        SidebarAction(Icons.Filled.History, "最近播放", selected = true, onClick = {})
-        SidebarAction(Icons.Filled.Download, "下载管理", badge = 3, selected = false, onClick = {})
-        SidebarSection("我的歌单")
-        SidebarPlaylistRow(
-            playlist = PlaylistSummary(1L, "深夜通勤", null, 128, null),
-            selected = false,
-            onClick = {},
-        )
-        SidebarPlaylistRow(
-            playlist = PlaylistSummary(2L, "2026 年度最爱的一百首歌单合集", null, 100, null),
-            selected = true,
-            onClick = {},
-        )
-        SidebarPlaylistRow(
-            playlist = PlaylistSummary(3L, "跑步 BPM 170", null, 42, null),
-            selected = false,
-            onClick = {},
-        )
-    }
-}
-
 internal data class TabItem(
     /** 稳定身份：搜索与动态会互换位置，不能用列表索引代替。 */
     val key: String,
@@ -2058,7 +1564,7 @@ internal data class TabItem(
  * 它们 push 进内容区的内嵌 Navigator（见 [DesktopContentRootScreen]），侧栏不消失、
  * 返回回到原处。这里只管「侧栏有对应入口的」目的地。
  */
-private sealed interface DesktopPane {
+internal sealed interface DesktopPane {
     data object Tabs : DesktopPane
     data object Settings : DesktopPane
     data object Downloads : DesktopPane
