@@ -10,7 +10,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -754,7 +753,6 @@ private fun SidebarPlaylistsHeader(
             Box(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
-                    .hoverable(interaction)
                     .cpPressScale(interaction, 0.96f)
                     .clickable(
                         interactionSource = interaction,
@@ -803,7 +801,6 @@ private fun SidebarHeader(
     onOpenUserProfile: (() -> Unit)? = null,
 ) {
     val s = cpStrings()
-    val isDark = LocalIsDarkTheme.current
     val accountMenuItems = remember(onOpenUserProfile, onOpenAccount, s) {
         buildList {
             if (onOpenUserProfile != null) {
@@ -926,16 +923,11 @@ private fun SidebarHeader(
             label = "sidebarAccountCardCorner",
         )
         val cardShape = RoundedCornerShape(rawCorner.coerceAtLeast(0.dp))
-        val cardColor by animateColorAsState(
-            targetValue = when {
-                cardHovered -> MaterialTheme.colorScheme.secondaryContainer.copy(
-                    alpha = if (isDark) 0.55f else 0.48f,
-                )
-                else -> cpNestedSurface()
-            },
-            animationSpec = CpMotion.effects(),
-            label = "sidebarAccountCardColor",
-        )
+        // 卡片底色恒定：hover 的视觉反馈只交给 clickable 的 M3 ripple。
+        // 之前这里在 hover 时把底色 anim 成 secondaryContainer（≈选中色），
+        // 与 ripple 叠成两层悬停色，还让名片看起来像第三个「被选中」的条目。
+        // 副标题文案 / 颜色与箭头位移仍随 cardHovered 变化，属于行为型反馈。
+        val cardColor = cpNestedSurface()
         val arrowShiftPx = with(LocalDensity.current) { 2.dp.roundToPx() }
         val arrowOffsetX by animateIntAsState(
             targetValue = if (cardHovered) arrowShiftPx else 0,
@@ -961,7 +953,6 @@ private fun SidebarHeader(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .hoverable(cardInteraction)
                     .cpPressScale(cardInteraction, 0.98f)
                     .clip(cardShape)
                     .background(cardColor)
@@ -1111,7 +1102,6 @@ private fun SidebarNavItemRow(
             .height(SidebarMetrics.itemHeight)
             .clip(itemShape)
             .background(containerColor)
-            .hoverable(interactionSource)
             .cpPressScale(interactionSource, 0.98f)
             // 选中/状态色已经由 containerColor 画在这一层，外层再挂 ripple 会在胶囊上
             // 多叠一层状态色，看起来就是「两层选中」。按压反馈交给 cpPressScale。
@@ -1241,7 +1231,6 @@ private fun SidebarPlaylistRow(
             .height(SidebarMetrics.itemHeight)
             .clip(rowShape)
             .background(containerColor)
-            .hoverable(interactionSource)
             .cpPressScale(interactionSource, 0.98f)
             // 同上：containerColor 已包含选中/状态色，不再叠 ripple（避免两层高亮）。
             .selectable(
@@ -1356,7 +1345,6 @@ private fun CollapsedRailItem(
                 .padding(vertical = SidebarMetrics.itemGap)
                 .heightIn(min = SidebarMetrics.railItemMinHeight)
                 .clip(RoundedCornerShape(SidebarMetrics.cornerRest))
-                .hoverable(interactionSource)
                 .cpPressScale(interactionSource, 0.95f)
                 // 选中/状态色只画在内层 56×32 指示胶囊上；外层若再挂 ripple，
                 // hover 时会多出一层盖过胶囊的大圆角底色，看起来像「两层选中」。
@@ -1471,7 +1459,6 @@ private fun CollapsedRailPlaylistItem(
                 .padding(vertical = SidebarMetrics.itemGap)
                 .heightIn(min = SidebarMetrics.railItemMinHeight)
                 .clip(pillShape)
-                .hoverable(interactionSource)
                 .cpPressScale(interactionSource, 0.95f)
                 // 同上：选中色只在内层胶囊，外层不再挂 ripple，避免两层高亮。
                 .selectable(
