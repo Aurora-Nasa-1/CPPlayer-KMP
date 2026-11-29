@@ -104,14 +104,14 @@ internal fun Modifier.cpFrostedCoverBackground(
     val dither = remember { createAppleMusicDither() }
 
     return drawWithCache {
-        // Apple Music 风格：极简的遮罩，只在顶部有轻微保护
+        // Apple Music 风格：几乎没有遮罩，让色彩充分展现
         val topScrim = Brush.verticalGradient(
-            0f to neutral.copy(alpha = if (dark) 0.20f else 0.25f),
-            0.15f to Color.Transparent,
+            0f to neutral.copy(alpha = 0.12f),
+            0.20f to Color.Transparent,
         )
         val bottomScrim = Brush.verticalGradient(
-            0.80f to Color.Transparent,
-            1f to neutral.copy(alpha = if (dark) 0.25f else 0.30f),
+            0.75f to Color.Transparent,
+            1f to neutral.copy(alpha = 0.18f),
         )
 
         onDrawBehind {
@@ -134,19 +134,19 @@ internal fun Modifier.cpFrostedCoverBackground(
                 else -> 1f
             }
 
-            // 2. Apple Music 风格：非常轻的覆盖层，让颜色充分展现
+            // 2. Apple Music 风格：极轻的覆盖层，只是稍微降低亮度
             if (coverage > 0f) {
                 val veil = if (dark) {
                     when {
-                        pureBlack -> 0.40f // 纯黑模式稍微深一点
-                        darkOverlay?.value == true -> 0.30f
-                        else -> 0.22f // 默认非常浅
+                        pureBlack -> 0.25f // 纯黑模式也要轻
+                        darkOverlay?.value == true -> 0.18f
+                        else -> 0.12f // 默认几乎透明
                     }
-                } else 0.35f
+                } else 0.20f
                 drawRect(neutral, alpha = veil * coverage)
             }
 
-            // 3. 极简的渐变遮罩
+            // 3. 极轻的渐变遮罩，只保护控件区域
             if (coverage > 0f) {
                 drawRect(topScrim, alpha = coverage)
                 drawRect(bottomScrim, alpha = coverage)
@@ -272,7 +272,7 @@ private object FrostedCoverCache {
     }
 }
 
-/** Apple Music 风格：极强的模糊 + 饱和度提升 */
+/** Apple Music 风格：极强的模糊 + 饱和度和亮度提升 */
 private fun blurFrostedCover(source: ImageBitmap): ImageBitmap {
     val srcWidth = source.width
     val srcHeight = source.height
@@ -291,16 +291,20 @@ private fun blurFrostedCover(source: ImageBitmap): ImageBitmap {
         val g = argb ushr 8 and 255
         val b = argb and 255
 
-        // 提升饱和度 - Apple Music 的关键特征
-        fun saturate(channel: Int, avg: Int): Int {
-            val diff = channel - avg
-            return (channel + diff * 0.3f).toInt().coerceIn(0, 255)
+        // 提升饱和度和亮度 - Apple Music 的关键特征
+        fun saturateAndBrighten(channel: Int, avg: Int): Int {
+            // 饱和度：增强与平均值的差异
+            val satDiff = channel - avg
+            val saturated = channel + satDiff * 0.5f
+            // 亮度：整体提升
+            val brightened = saturated * 1.15f
+            return brightened.toInt().coerceIn(0, 255)
         }
 
         val avg = (r + g + b) / 3
-        val sr = saturate(r, avg)
-        val sg = saturate(g, avg)
-        val sb = saturate(b, avg)
+        val sr = saturateAndBrighten(r, avg)
+        val sg = saturateAndBrighten(g, avg)
+        val sb = saturateAndBrighten(b, avg)
 
         fun opaque(channel: Int) = (channel * a + 112 * (255 - a) + 127) / 255
         (0xff shl 24) or (opaque(sr) shl 16) or (opaque(sg) shl 8) or opaque(sb)
