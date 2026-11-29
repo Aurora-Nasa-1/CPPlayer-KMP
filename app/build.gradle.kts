@@ -256,13 +256,22 @@ private fun isOpenJ9Home(home: File): Boolean {
  */
 private fun resolveOpenJ9Home(): File? {
     if (hostJbrPlatform != "linux") return null
-    val prop = (findProperty("cp.openj9Home") as String?)?.takeIf { it.isNotBlank() }
-    val env = System.getenv("CP_OPENJ9_HOME")?.takeIf { it.isNotBlank() }
     val inRepo = rootProject.layout.projectDirectory.dir(".openj9/linux-x64").asFile
-    val candidates = listOfNotNull(prop?.let(::File), env?.let(::File)) + listOf(inRepo)
+    val prop = (findProperty("cp.openj9Home") as String?)?.takeIf { it.isNotBlank() }
+    // gradle.properties 的默认值等价于 inRepo，不算「用户显式指定」；只有指向别处
+    // （如 CI 的下载目录）才在找不到时报错，否则 cp.openj9Download 会被挡住。
+    // ⚠️ 不能用 File(it).canonicalPath 判等：Gradle daemon 的 CWD 不是项目根，
+    // 相对路径会被解析到 ~/.gradle/daemon/... 去。
+    val explicitProp = prop?.takeIf { it != ".openj9/linux-x64" }
+    val propFile = prop?.let { p ->
+        val f = File(p)
+        if (f.isAbsolute) f else rootProject.layout.projectDirectory.file(p).asFile
+    }
+    val env = System.getenv("CP_OPENJ9_HOME")?.takeIf { it.isNotBlank() }
+    val candidates = listOfNotNull(propFile, env?.let(::File)) + listOf(inRepo)
     val chosen = candidates.firstOrNull(::isOpenJ9Home)
     // 显式传了却不是 OpenJ9 —— 直接失败，绝不与「没解析到」混为一谈。
-    if ((prop != null || env != null) && chosen == null) {
+    if ((explicitProp != null || env != null) && chosen == null) {
         throw GradleException(
             "cp.openj9Home / CP_OPENJ9_HOME 指向的目录不是 OpenJ9 运行时：" +
                 candidates.joinToString { it.absolutePath } +
