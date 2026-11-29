@@ -205,7 +205,8 @@ private fun FooterAction(label: String, onClick: () -> Unit) {
         CpText(
             label,
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
+            // 评论是阅读内容：列表级动作也只做中性强调，不再整片铺主题色。
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .clip(MaterialTheme.shapes.large)
                 .clickable(onClick = onClick)
@@ -280,7 +281,7 @@ private fun FloorSection(comment: Comment, floor: CommentFloorUi?, model: Commen
                     floor.hasMore -> CpText(
                         s.moreReplies,
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .clip(MaterialTheme.shapes.small)
                             .clickable { model.loadMoreFloor(comment) }
@@ -326,6 +327,8 @@ private fun CommentBody(comment: Comment, model: CommentScreenModel, compact: Bo
                 CpText(
                     comment.user,
                     style = MaterialTheme.typography.titleSmall,
+                    // 昵称是正文的一部分：固定走中性 onSurface，不继承外层可能带染色的 contentColor。
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     modifier = Modifier
                         .weight(1f)
@@ -364,7 +367,8 @@ private fun CommentBody(comment: Comment, model: CommentScreenModel, compact: Bo
             CpText(
                 s.reply,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
+                // 「回复」是每条评论下重复出现的动作标签，整片主题色会让列表显得染色过重。
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .clip(MaterialTheme.shapes.small)
                     .clickable { model.startReply(comment) }
@@ -382,18 +386,23 @@ private fun CommentBody(comment: Comment, model: CommentScreenModel, compact: Bo
 private fun CommentText(comment: Comment, replyPrefix: String) {
     ProvideCpTextFullDisplay {
         val target = comment.replyToNickname
+        // 正文固定走中性 onSurface：评论可能被放进带主题色的宿主，继承 contentColor 会再次染色。
+        val body = MaterialTheme.colorScheme.onSurface
         if (target.isNullOrBlank()) {
-            CpText(comment.content, style = MaterialTheme.typography.bodyMedium)
+            CpText(comment.content, style = MaterialTheme.typography.bodyMedium, color = body)
             return@ProvideCpTextFullDisplay
         }
-        val primary = MaterialTheme.colorScheme.primary
+        // 「回复 @昵称」是正文里的引用前缀，不是可点链接：用次级中性色区分层级，
+        // 不再用 primary —— 之前只改了 chip，正文前缀仍是主题色，整段评论看起来依旧发色。
+        val quote = MaterialTheme.colorScheme.onSurfaceVariant
         CpText(
             buildAnnotatedString {
-                withStyle(SpanStyle(color = primary)) { append(replyPrefix) }
+                withStyle(SpanStyle(color = quote)) { append(replyPrefix) }
                 append("  ")
                 append(comment.content)
             },
             style = MaterialTheme.typography.bodyMedium,
+            color = body,
         )
     }
 }

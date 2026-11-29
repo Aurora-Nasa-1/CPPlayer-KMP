@@ -58,6 +58,7 @@ import cp.player.app.ui.model.isCustomSongCacheCapacity
 import cp.player.app.ui.model.songCacheCapacityIndex
 import cp.player.app.ui.util.formatBytes
 import cp.player.app.ui.theme.ColorSource
+import cp.player.app.ui.theme.FluidBackgroundStyle
 import cp.player.app.ui.theme.ThemeMode
 import cp.player.app.ui.theme.description
 import cp.player.app.ui.theme.displayName
@@ -81,6 +82,7 @@ class AppearanceSettingsScreen(
         val predictiveBackEnabled by AppModel.predictiveBackEnabledFlow.collectAsState()
         val coverFlightAnimation by AppModel.coverFlightAnimationFlow.collectAsState()
         val fluidBackground by AppModel.fluidBackgroundFlow.collectAsState()
+        val fluidBackgroundStyle by AppModel.fluidBackgroundStyleFlow.collectAsState()
         val fluidBackgroundDarkOverlay by AppModel.fluidBackgroundDarkOverlayFlow.collectAsState()
         val fluidBackgroundFps by AppModel.fluidBackgroundFpsFlow.collectAsState()
         val fluidFpsOptions = listOf(15, 30, 60)
@@ -163,7 +165,7 @@ class AppearanceSettingsScreen(
                 // 3. 界面与交互动效
                 SettingsSection(s.appearance.sectionMotion) {
                     val isAndroid = cp.player.app.platform.isAndroidPlatform()
-                    val motionTotal = if (isAndroid) 6 else 5
+                    val motionTotal = if (isAndroid) 7 else 6
                     SettingsSwitchItem(
                         title = s.appearance.coverFlight,
                         modifier = Modifier.settingsSearchTarget("appearance_cover_flight", targetSettingId),
@@ -183,6 +185,19 @@ class AppearanceSettingsScreen(
                         total = motionTotal,
                     )
                     SettingsSegmentedItem(
+                        title = s.appearance.fluidBackgroundStyle,
+                        modifier = Modifier.settingsSearchTarget("appearance_fluid_background_style", targetSettingId),
+                        subtitle = s.appearance.fluidBackgroundStyleNote,
+                        options = listOf(s.appearance.fluidBackgroundStyleClassic, s.appearance.fluidBackgroundStyleFrosted),
+                        selectedIndex = FluidBackgroundStyle.entries.indexOf(fluidBackgroundStyle),
+                        onSelect = { index ->
+                            FluidBackgroundStyle.entries.getOrNull(index)?.let(AppModel::setFluidBackgroundStyle)
+                        },
+                        enabled = fluidBackground,
+                        index = 2,
+                        total = motionTotal,
+                    )
+                    SettingsSegmentedItem(
                         title = s.appearance.fluidBackgroundFps,
                         modifier = Modifier.settingsSearchTarget("appearance_fluid_background_fps", targetSettingId),
                         subtitle = s.appearance.fluidBackgroundFpsNote,
@@ -192,7 +207,7 @@ class AppearanceSettingsScreen(
                             fluidFpsOptions.getOrNull(index)?.let(AppModel::setFluidBackgroundFps)
                         },
                         enabled = fluidBackground,
-                        index = 2,
+                        index = 3,
                         total = motionTotal,
                     )
                     SettingsSwitchItem(
@@ -202,7 +217,7 @@ class AppearanceSettingsScreen(
                         checked = fluidBackgroundDarkOverlay,
                         onCheckedChange = AppModel::setFluidBackgroundDarkOverlay,
                         enabled = fluidBackground,
-                        index = 3,
+                        index = 4,
                         total = motionTotal,
                     )
                     SettingsSwitchItem(
@@ -211,7 +226,7 @@ class AppearanceSettingsScreen(
                         subtitle = s.appearance.autoHideBottomBarNote,
                         checked = bottomBarAutoHide,
                         onCheckedChange = AppModel::setBottomBarAutoHide,
-                        index = 4,
+                        index = 5,
                         total = motionTotal,
                     )
                     if (isAndroid) {
@@ -227,7 +242,7 @@ class AppearanceSettingsScreen(
                             checked = predictiveBackEnabled && predictiveBackSupported,
                             enabled = predictiveBackSupported,
                             onCheckedChange = AppModel::setPredictiveBackEnabled,
-                            index = 5,
+                            index = 6,
                             total = motionTotal,
                         )
                     }

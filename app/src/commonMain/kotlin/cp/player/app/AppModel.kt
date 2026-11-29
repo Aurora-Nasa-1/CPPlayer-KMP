@@ -38,6 +38,7 @@ import cp.player.app.shortcut.ShortcutAction
 import cp.player.app.shortcut.ShortcutBinding
 import cp.player.app.shortcut.UNBOUND_SHORTCUT_MARKER
 import cp.player.app.ui.theme.AppFontFace
+import cp.player.app.ui.theme.FluidBackgroundStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -466,6 +467,7 @@ object AppModel {
     private val KEY_COLOR_SOURCE = "color_source"
     private val KEY_PURE_BLACK = "pure_black"
     private val KEY_FLUID_BACKGROUND = "fluid_background"
+    private val KEY_FLUID_BACKGROUND_STYLE = "fluid_background_style"
     private val KEY_FLUID_BACKGROUND_FPS = "fluid_background_fps"
     private val KEY_FLUID_BACKGROUND_DARK_OVERLAY = "fluid_background_dark_overlay"
     private val KEY_DESKTOP_PLAYER_VOLUME_VISIBLE = "desktop_player_volume_visible"
@@ -600,6 +602,16 @@ object AppModel {
     fun setFluidBackground(enabled: Boolean) {
         settings.putString(KEY_FLUID_BACKGROUND, enabled.toString())
         _fluidBackground.value = enabled
+    }
+
+    private val _fluidBackgroundStyle = MutableStateFlow(
+        FluidBackgroundStyle.fromPreference(settings.getString(KEY_FLUID_BACKGROUND_STYLE)),
+    )
+    val fluidBackgroundStyleFlow = _fluidBackgroundStyle.asStateFlow()
+
+    fun setFluidBackgroundStyle(style: FluidBackgroundStyle) {
+        settings.putString(KEY_FLUID_BACKGROUND_STYLE, style.preference)
+        _fluidBackgroundStyle.value = style
     }
 
     private val _fluidBackgroundDarkOverlay = MutableStateFlow(

@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import com.materialkolor.hct.Hct
 import cp.player.app.AppModel
+import cp.player.app.ui.theme.FluidBackgroundStyle
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.util.DesktopShell
 import kotlinx.coroutines.delay
@@ -86,6 +87,10 @@ fun Modifier.cpFluidBackground(
     playing: Boolean? = null,
 ): Modifier {
     if (!enabled) return this.background(fallback)
+    val style by AppModel.fluidBackgroundStyleFlow.collectAsState()
+    if (style == FluidBackgroundStyle.FROSTED_COVER) {
+        return this.cpFrostedCoverBackground(coverUrl, fallback, pauseShaderAnimation, playing)
+    }
 
     val scheme = MaterialTheme.colorScheme
     val dark = LocalIsDarkTheme.current
@@ -165,7 +170,7 @@ fun Modifier.cpFluidBackground(
  * 桌面单测进程不初始化 `MusicBackend`，读 `AppModel.playback` 会直接抛。
  */
 @Composable
-private fun rememberPlaybackIsPlaying(): Boolean {
+internal fun rememberPlaybackIsPlaying(): Boolean {
     val state by AppModel.playback.state.collectAsState()
     return state.isPlaying
 }
@@ -420,7 +425,7 @@ private fun Modifier.fluidVignetteAndScrim(isDark: Boolean, darkOverlay: State<B
  * 播放 / 暂停的速度系数：播放 1.0，暂停 0.5，切换时平滑过渡。
  */
 @Composable
-private fun rememberFluidVelocity(isPlaying: Boolean): Animatable<Float, AnimationVector1D> {
+internal fun rememberFluidVelocity(isPlaying: Boolean): Animatable<Float, AnimationVector1D> {
     val velocity = remember { Animatable(if (isPlaying) 1f else FluidIdleVelocity) }
     LaunchedEffect(isPlaying) {
         val target = if (isPlaying) 1f else FluidIdleVelocity
@@ -445,7 +450,7 @@ private fun rememberFluidVelocity(isPlaying: Boolean): Animatable<Float, Animati
  * 后者在速度系数下降的瞬间会把相位一起缩小，视觉上就是色团倒带。
  */
 @Composable
-private fun rememberFluidTime(
+internal fun rememberFluidTime(
     fpsConfig: FluidFpsConfig,
     paused: Boolean,
     speed: Float,

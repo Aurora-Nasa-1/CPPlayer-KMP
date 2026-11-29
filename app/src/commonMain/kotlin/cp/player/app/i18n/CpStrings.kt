@@ -373,6 +373,10 @@ interface AppearanceStrings {
     val fluidBackgroundNote: String
     val fluidBackgroundDarkOverlay: String
     val fluidBackgroundDarkOverlayNote: String
+    val fluidBackgroundStyle: String
+    val fluidBackgroundStyleNote: String
+    val fluidBackgroundStyleClassic: String
+    val fluidBackgroundStyleFrosted: String
     val fluidBackgroundFps: String
     val fluidBackgroundFpsNote: String
     val desktopPlayerControls: String

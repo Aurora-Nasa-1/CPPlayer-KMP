@@ -205,10 +205,14 @@ object CpStringsZh : CpStrings {
         override val coverFlightNote = "封面飞入播放页的转场动画"
 
         override val fluidBackground = "流体背景"
-        override val fluidBackgroundNote = "播放页流动渐变背景，关闭可省电"
+        override val fluidBackgroundNote = "播放页动态背景，关闭可省电"
         override val fluidBackgroundDarkOverlay = "深色模式流体背景遮罩"
         override val fluidBackgroundDarkOverlayNote = "深色模式下压暗播放页的流体背景（Android 13 为 15%，其余平台和版本为 20%）"
 
+        override val fluidBackgroundStyle = "流体背景样式"
+        override val fluidBackgroundStyleNote = "选择经典流体或随歌曲封面变化的毛玻璃背景"
+        override val fluidBackgroundStyleClassic = "经典流体"
+        override val fluidBackgroundStyleFrosted = "封面毛玻璃"
         override val fluidBackgroundFps = "流体背景帧率"
         override val fluidBackgroundFpsNote = "流体动画最高帧率，越高越流畅"
         override val desktopPlayerControls = "桌面播放界面"

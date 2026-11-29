@@ -228,6 +228,13 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                 sectionOf = { "界面动效与视觉表现" },
             ),
             SettingsSubItem(
+                id = "appearance_fluid_background_style",
+                titleOf = { it.appearance.fluidBackgroundStyle },
+                subtitleOf = { it.appearance.fluidBackgroundStyleNote },
+                keywords = listOf("毛玻璃", "封面", "背景", "frosted", "glass", "artwork", "Apple Music"),
+                sectionOf = { it.appearance.sectionMotion },
+            ),
+            SettingsSubItem(
                 id = "appearance_fluid_background_dark_overlay",
                 titleOf = { it.appearance.fluidBackgroundDarkOverlay },
                 subtitleOf = { it.appearance.fluidBackgroundDarkOverlayNote },

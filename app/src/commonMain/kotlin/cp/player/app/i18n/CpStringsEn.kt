@@ -211,6 +211,10 @@ object CpStringsEn : CpStrings {
             "A slowly drifting gradient behind the player, inspired by Apple Music. Colors follow the " +
                 "current theme and artwork palette. Turn it off to save power."
 
+        override val fluidBackgroundStyle = "Fluid background style"
+        override val fluidBackgroundStyleNote = "Choose the classic gradient or frosted album artwork"
+        override val fluidBackgroundStyleClassic = "Classic fluid"
+        override val fluidBackgroundStyleFrosted = "Frosted artwork"
         override val fluidBackgroundFps = "Fluid background frame rate"
         override val fluidBackgroundDarkOverlay = "Dim fluid backgrounds in dark mode"
         override val fluidBackgroundDarkOverlayNote = "Dim playback fluid backgrounds in dark mode (15% on Android 13, 20% elsewhere)"
