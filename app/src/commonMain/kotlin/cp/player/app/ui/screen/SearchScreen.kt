@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.zIndex
@@ -53,11 +56,13 @@ import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.component.AlbumItem
 import cp.player.app.ui.component.ArtistItem
 import cp.player.app.ui.component.ContentState
+import cp.player.app.ui.component.CpAnimatedSuggestionDropdown
 import cp.player.app.ui.component.CpCardRowSkeleton
+import cp.player.app.ui.component.CpNativeSearchBar
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSearchField
 import cp.player.app.ui.component.CpSearchFieldHeight
-import cp.player.app.ui.component.CpSearchSuggestionPanel
+import cp.player.app.ui.component.LocalIsExpanded
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.component.CpSectionHeaderSkeleton
 import cp.player.app.ui.component.CpSkeletonCaption
@@ -82,6 +87,7 @@ import cp.player.app.platform.shareText
 import cp.player.app.ui.model.SearchScreenModel
 import cp.player.app.repository.SearchType
 import cp.player.app.ui.theme.CpShapes
+import cp.player.app.ui.util.DesktopShell
 import cp.player.core.music.isRemote
 import kotlinx.coroutines.launch
 
@@ -143,11 +149,18 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
         //      无返回，桌面窗口标题也会停在「首页」）。
         val isRoutePage = LocalDisplayedRoutePage.current === this
 
+        // 窄屏触控（Android 手机或桌面手机预览窄屏）：采用 M3E 原生可展开搜索栏，
+        // 点击后全屏承接软键盘、实时建议与历史/热搜；桌面与平板宽屏保持原地直输与轻浮层，
+        // 避免进页面自动聚焦时弹出模态遮罩打断热搜/历史浏览。
+        val useNativeFullScreenSearch = isAndroidPlatform() || (DesktopShell.isMobileMode && !LocalIsExpanded.current)
+        var collapseSignal by remember { mutableIntStateOf(0) }
+
         // 桌面标题栏的全局搜索框把关键词投递到这里。它是唯一消费者（MainScreen 只负责切 tab，
         // 不消费），所以这里喂给 ScreenModel 后立刻置回 null。见 DesktopShell 的 KDoc。
         val pendingSearchQuery = cp.player.app.ui.util.DesktopShell.pendingSearchQuery
         androidx.compose.runtime.LaunchedEffect(pendingSearchQuery) {
             if (!pendingSearchQuery.isNullOrBlank()) {
+                collapseSignal++
                 model.search(pendingSearchQuery)
                 cp.player.app.ui.util.DesktopShell.pendingSearchQuery = null
             }
@@ -173,53 +186,238 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
         val searchFocusRequester = remember { FocusRequester() }
         val focusManager = LocalFocusManager.current
         var fieldFocused by remember { mutableStateOf(false) }
+        var highlightedSuggestionIndex by remember(state.suggestions) { mutableIntStateOf(-1) }
+        val suggestionsVisible = !useNativeFullScreenSearch &&
+            fieldFocused &&
+            state.query.isNotBlank() &&
+            state.suggestions.isNotEmpty() &&
+            state.result == null
         // 桌面 / 宽屏平板进到搜索这一页就应当能直接打字（否则还得先在输入框里点一下）。
-        // ⚠️ 触屏不自动聚焦：进页面就弹软键盘，会把「最近搜索 / 热门搜索」整块顶掉一半。
-        LaunchedEffect(Unit) {
-            if (!isAndroidPlatform()) searchFocusRequester.requestFocus()
+        // ⚠️ 触屏与窄屏全屏搜索模式不自动聚焦：进页面就弹软键盘或展开全屏会挡住热搜/历史。
+        LaunchedEffect(useNativeFullScreenSearch) {
+            if (!useNativeFullScreenSearch) searchFocusRequester.requestFocus()
         }
 
         // 正文整体收进一个 lambda，便于按上面两种角色决定是否套 CpRouteScaffold。
         val routeBody: @Composable (Modifier) -> Unit = { contentModifier ->
         Column(contentModifier.fillMaxSize()) {
-            // 搜索框与建议下拉共用一层容器，宽度按 [CpSpacing.pageMaxWidth] 收口、居中 ——
-            // ⚠️ `widthIn` 必须写在 `fillMaxWidth` **之前**，否则后者先把约束钉死、前者是空操作。
-            // 建议下拉浮层容器
-            Box(
-                Modifier
-                    // 浮层要盖住下方所有兄弟（类型切换行、结果列表）—— 本 Box 是 Column 的
-                    // 第一个孩子，**绘制顺序在后续兄弟之前**，不加 zIndex 的话「热门搜索 /
-                    // 搜索结果」的文字会画在下拉上面（离屏渲染抓出来的）。zIndex 不影响布局。
-                    .zIndex(1f)
-                    .widthIn(max = CpSpacing.pageMaxWidth)
-                    .fillMaxWidth()
-                    .height(CpSearchFieldHeight)
-                    .align(Alignment.CenterHorizontally)
-                    .padding(
-                        start = CpSpacing.pageHorizontal,
-                        end = CpSpacing.pageHorizontal,
-                        top = SearchFieldTopPadding,
-                    ),
-            ) {
-                CpSearchField(
-                    query = state.query,
-                    onQueryChange = model::setQuery,
-                    onSubmit = { model.search() },
-                    onFocusChange = { fieldFocused = it },
-                    focusRequester = searchFocusRequester,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (fieldFocused && state.query.isNotBlank() && state.suggestions.isNotEmpty() && state.result == null) {
-                    CpSearchSuggestionPanel(
+            if (useNativeFullScreenSearch) {
+                Box(
+                    Modifier
+                        .widthIn(max = CpSpacing.pageMaxWidth)
+                        .fillMaxWidth()
+                        .align(Alignment.CenterHorizontally)
+                        .padding(
+                            start = CpSpacing.pageHorizontal,
+                            end = CpSpacing.pageHorizontal,
+                            top = 6.dp,
+                        ),
+                ) {
+                    CpNativeSearchBar(
+                        query = state.query,
+                        onQueryChange = model::setQuery,
+                        onSubmit = { submitted -> model.search(submitted) },
+                        collapseSignal = collapseSignal,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { collapse ->
+                        LazyScrollColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                horizontal = CpSpacing.pageHorizontal,
+                                vertical = 12.dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                        ) {
+                            when {
+                                state.query.isNotBlank() && state.suggestions.isNotEmpty() -> {
+                                    items(state.suggestions.size) { index ->
+                                        val suggestion = state.suggestions[index]
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(MaterialTheme.shapes.medium)
+                                                .clickable {
+                                                    collapse()
+                                                    model.search(suggestion)
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Search,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                            Spacer(Modifier.width(14.dp))
+                                            CpText(
+                                                suggestion,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                                state.query.isBlank() -> {
+                                    if (state.searchHistory.isNotEmpty()) {
+                                        item {
+                                            SectionHeader(
+                                                title = "最近搜索",
+                                                action = {
+                                                    TextButton(onClick = {
+                                                        confirm.request(
+                                                            title = "清空搜索历史",
+                                                            message = "确定清空全部 ${state.searchHistory.size} 条搜索记录吗？",
+                                                            confirmLabel = "清空",
+                                                            onConfirm = model::clearHistory,
+                                                        )
+                                                    }) { CpText("清空") }
+                                                },
+                                            )
+                                        }
+                                        item {
+                                            SearchHistoryFlow(
+                                                history = state.searchHistory,
+                                                expanded = historyExpanded,
+                                                onSearch = { keyword ->
+                                                    collapse()
+                                                    model.search(keyword)
+                                                },
+                                                onExpand = { historyExpanded = true },
+                                                onCollapse = { historyExpanded = false },
+                                            )
+                                        }
+                                        item { Spacer(Modifier.height(CpSpacing.section)) }
+                                    }
+                                    if (state.hotSearches.isNotEmpty()) {
+                                        item { SectionHeader(title = "热门搜索") }
+                                        items(state.hotSearches.size) { index ->
+                                            val hot = state.hotSearches[index]
+                                            Row(
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(MaterialTheme.shapes.medium)
+                                                    .clickable {
+                                                        collapse()
+                                                        model.search(hot.keyword)
+                                                    }
+                                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                CpText(
+                                                    "${index + 1}",
+                                                    modifier = Modifier.width(28.dp),
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = if (index < 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                                Column(Modifier.weight(1f)) {
+                                                    CpText(hot.keyword, maxLines = 1)
+                                                    if (hot.description.isNotBlank()) {
+                                                        CpText(
+                                                            hot.description,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 2,
+                                                        )
+                                                    }
+                                                }
+                                                Icon(
+                                                    Icons.AutoMirrored.Filled.TrendingUp,
+                                                    null,
+                                                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                else -> {
+                                    item {
+                                        ContentState(
+                                            title = "按搜索键查找结果",
+                                            message = "将从当前音源搜索「${state.query.trim()}」",
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // 搜索框与建议下拉共用一层容器，宽度按 [CpSpacing.pageMaxWidth] 收口、居中 ——
+                // ⚠️ `widthIn` 必须写在 `fillMaxWidth` **之前**，否则后者先把约束钉死、前者是空操作。
+                // `padding` 放在 `height` 之前，使外层留足 12dp 顶距、内层精确保有 52dp 输入框高。
+                Box(
+                    Modifier
+                        // 浮层要盖住下方所有兄弟（类型切换行、结果列表）—— 本 Box 是 Column 的
+                        // 第一个孩子，**绘制顺序在后续兄弟之前**，不加 zIndex 的话「热门搜索 /
+                        // 搜索结果」的文字会画在下拉上面（离屏渲染抓出来的）。zIndex 不影响布局。
+                        .zIndex(1f)
+                        .widthIn(max = CpSpacing.pageMaxWidth)
+                        .fillMaxWidth()
+                        .padding(
+                            start = CpSpacing.pageHorizontal,
+                            end = CpSpacing.pageHorizontal,
+                            top = SearchFieldTopPadding,
+                        )
+                        .height(CpSearchFieldHeight)
+                        .align(Alignment.CenterHorizontally),
+                ) {
+                    CpSearchField(
+                        query = state.query,
+                        onQueryChange = model::setQuery,
+                        onSubmit = {
+                            val target = if (suggestionsVisible && highlightedSuggestionIndex in state.suggestions.indices) {
+                                state.suggestions[highlightedSuggestionIndex]
+                            } else {
+                                state.query
+                            }
+                            focusManager.clearFocus()
+                            model.search(target)
+                        },
+                        onFocusChange = {
+                            fieldFocused = it
+                            if (!it) highlightedSuggestionIndex = -1
+                        },
+                        focusRequester = searchFocusRequester,
+                        onNavigateSuggestion = { delta ->
+                            if (!suggestionsVisible) return@CpSearchField false
+                            val size = state.suggestions.size
+                            highlightedSuggestionIndex = when {
+                                highlightedSuggestionIndex == -1 && delta > 0 -> 0
+                                highlightedSuggestionIndex == -1 && delta < 0 -> size - 1
+                                else -> (highlightedSuggestionIndex + delta + size) % size
+                            }
+                            true
+                        },
+                        onEscape = {
+                            when {
+                                suggestionsVisible -> {
+                                    highlightedSuggestionIndex = -1
+                                    focusManager.clearFocus()
+                                    true
+                                }
+                                state.query.isNotEmpty() -> {
+                                    model.setQuery("")
+                                    true
+                                }
+                                else -> false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    CpAnimatedSuggestionDropdown(
+                        visible = suggestionsVisible,
                         suggestions = state.suggestions,
+                        highlightedIndex = highlightedSuggestionIndex,
                         onPick = { picked ->
                             // 先收焦点再搜索：下拉的显示判据就是「输入框有焦点」，
                             // 不收的话它会一直浮在结果列表上面。
                             focusManager.clearFocus()
                             model.search(picked)
                         },
-                        // 从搜索框下沿再往下浮 6dp —— 不贴着框底，才看得出是两个层次。
-                        modifier = Modifier.fillMaxWidth().offset(y = CpSearchFieldHeight + 6.dp),
+                        // 从搜索框下沿往下浮 4dp —— 贴合 M3E DockedSearchBarWithGap 的微距层次感。
+                        modifier = Modifier.fillMaxWidth().offset(y = CpSearchFieldHeight + 4.dp),
                     )
                 }
             }

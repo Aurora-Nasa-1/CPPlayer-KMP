@@ -1,34 +1,71 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package cp.player.app.ui.component
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.ExpandedFullScreenContainedSearchBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SearchBar
+import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberContainedSearchBarState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import cp.player.app.i18n.cpStrings
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,23 +74,193 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpShapes
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpElevatedSurface
-import cp.player.app.ui.theme.cpNestedSurface
+import cp.player.app.ui.theme.cpPageSurface
+import kotlinx.coroutines.launch
 
 /**
- * 全应用统一的搜索输入框胶囊组件。
+ * 将外部受控的 `query / onQueryChange` 桥接到 Compose 新版 [TextFieldState]，
+ * 供 M3E 原生 `SearchBarDefaults.InputField` 与行内 `BasicTextField` 共同复用，避免重复同步逻辑。
+ */
+@Composable
+private fun rememberSyncedTextFieldState(
+    query: String,
+    onQueryChange: (String) -> Unit,
+): TextFieldState {
+    val state = rememberTextFieldState(initialText = query)
+    val latestQuery by rememberUpdatedState(query)
+    val latestOnQueryChange by rememberUpdatedState(onQueryChange)
+    LaunchedEffect(query) {
+        if (state.text.toString() != query) {
+            state.setTextAndPlaceCursorAtEnd(query)
+        }
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect { typed ->
+            if (typed != latestQuery) {
+                latestOnQueryChange(typed)
+            }
+        }
+    }
+    return state
+}
+
+/**
+ * 移动端 / 窄屏主搜索页专用的 M3 Expressive 原生可展开搜索栏。
+ *
+ * 收起态为 56dp 胶囊，点击后平滑展开为全屏 [ExpandedFullScreenContainedSearchBar]，
+ * 避免软键盘弹出后压缩页面下半区；内部底色对齐 [CpSurfaceTokens]，保证浅色/深色/纯黑模式下
+ * 的可读性与层级统一。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CpNativeSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSubmit: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    collapseSignal: Int = 0,
+    expandedContent: @Composable ColumnScope.(collapse: () -> Unit) -> Unit,
+) {
+    val s = cpStrings()
+    val effectivePlaceholder = placeholder ?: s.library.searchFieldHint
+    val textFieldState = rememberSyncedTextFieldState(query = query, onQueryChange = onQueryChange)
+    val searchBarState = rememberContainedSearchBarState()
+    val scope = rememberCoroutineScope()
+    val collapse: () -> Unit = {
+        scope.launch { searchBarState.animateToCollapsed() }
+    }
+    LaunchedEffect(collapseSignal) {
+        if (collapseSignal > 0 && searchBarState.targetValue == SearchBarValue.Expanded) {
+            searchBarState.animateToCollapsed()
+        }
+    }
+
+    val isExpanded = searchBarState.targetValue == SearchBarValue.Expanded
+    val collapsedColor = cpCardSurface()
+    val expandedColor = cpPageSurface()
+    val barColors = SearchBarDefaults.colors(
+        containerColor = if (isExpanded) expandedColor else collapsedColor,
+        dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+        inputFieldColors = SearchBarDefaults.inputFieldColors(
+            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+            cursorColor = MaterialTheme.colorScheme.primary,
+            focusedLeadingIconColor = MaterialTheme.colorScheme.primary,
+            unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            focusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unfocusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            focusedContainerColor = collapsedColor,
+            unfocusedContainerColor = collapsedColor,
+            disabledContainerColor = collapsedColor,
+        ),
+    )
+
+    val inputField = @Composable {
+        SearchBarDefaults.InputField(
+            textFieldState = textFieldState,
+            searchBarState = searchBarState,
+            onSearch = { submitted ->
+                onSubmit(submitted)
+                collapse()
+            },
+            placeholder = {
+                CpText(
+                    effectivePlaceholder,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            },
+            leadingIcon = {
+                if (isExpanded) {
+                    IconButton(onClick = collapse) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = s.common.back,
+                        )
+                    }
+                } else {
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = null,
+                    )
+                }
+            },
+            trailingIcon = {
+                AnimatedVisibility(
+                    visible = textFieldState.text.isNotEmpty(),
+                    enter = fadeIn(CpMotion.effectsFast()) + scaleIn(CpMotion.spatialFast(), initialScale = 0.75f),
+                    exit = fadeOut(CpMotion.effectsFast()) + scaleOut(CpMotion.spatialFast(), targetScale = 0.75f),
+                ) {
+                    IconButton(onClick = {
+                        textFieldState.clearText()
+                        onQueryChange("")
+                    }) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = s.library.trackSearchClear,
+                        )
+                    }
+                }
+            },
+            colors = barColors.inputFieldColors,
+        )
+    }
+
+    SearchBar(
+        state = searchBarState,
+        inputField = inputField,
+        modifier = modifier,
+        shape = SearchBarDefaults.inputFieldShape,
+        colors = barColors,
+    )
+
+    ExpandedFullScreenContainedSearchBar(
+        state = searchBarState,
+        inputField = inputField,
+        collapsedShape = SearchBarDefaults.inputFieldShape,
+        colors = barColors,
+        content = { expandedContent(this, collapse) },
+    )
+}
+
+/**
+ * 全应用行内搜索与桌面紧凑搜索输入框胶囊组件。
+ *
+ * 用于桌面标题栏（`32.dp`）、设置/插件筛选（`48.dp`）、曲库筛选（`52.dp`）及桌面搜索页：
+ * 这些场景要求原地直接输入或实时过滤列表，不适合点击后弹出模态遮罩。
+ * 保留各自协调的密度高度，同时补齐 M3E 焦点边框、图标染色、悬停微提亮、清除钮动效与键盘导航。
  *
  * @param onSubmit 提交搜索回调。
  * @param focusRequester 焦点请求器。
  * @param containerColor 未聚焦时的容器底色。
- * @param focusedContainerColor 聚焦时的容器底色。
+ * @param focusedContainerColor 聚焦时的容器底色（默认与 [containerColor] 一致，避免浅色下越点越暗）。
+ * @param onNavigateSuggestion 键盘上下键导航建议列表回调（+1 向下，-1 向上），返回 true 表示已消费。
+ * @param onEscape 按下 Esc 时的回调，返回 true 表示已消费；未提供时若输入非空则自动清空。
  */
 @Composable
 fun CpSearchField(
@@ -65,55 +272,103 @@ fun CpSearchField(
     placeholder: String? = null,
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     containerColor: Color = cpCardSurface(),
-    focusedContainerColor: Color = cpNestedSurface(),
+    focusedContainerColor: Color = containerColor,
     focusRequester: FocusRequester? = null,
     height: Dp = CpSearchFieldHeight,
+    onNavigateSuggestion: ((Int) -> Boolean)? = null,
+    onEscape: (() -> Boolean)? = null,
 ) {
     val s = cpStrings()
     val effectivePlaceholder = placeholder ?: s.library.searchFieldHint
+    val textFieldState = rememberSyncedTextFieldState(query = query, onQueryChange = onQueryChange)
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
-    val background by animateColorAsState(
-        targetValue = if (focused) focusedContainerColor else containerColor,
-        // 颜色过渡用 effects 档：**不带回弹**（spatial 弹簧会让底色「哆嗦」一下）。
-        animationSpec = CpMotion.effects(),
-        label = "cpSearchFieldColor",
-    )
-    // 紧凑档（≤40dp，桌面标题栏那一版）与常规档（页面里的 52dp）用的是同一套字形，
-    // 只是图标与清除钮各小一档 —— 32dp 高的框里塞 20dp 的图标会把文字挤到一边。
+    val hovered by interactionSource.collectIsHoveredAsState()
     val compact = height <= CpSearchFieldCompactHeight
 
+    val hoverColor = lerp(containerColor, MaterialTheme.colorScheme.onSurface, 0.04f)
+    val background by animateColorAsState(
+        targetValue = when {
+            focused -> focusedContainerColor
+            hovered -> hoverColor
+            else -> containerColor
+        },
+        animationSpec = CpMotion.effectsFast(),
+        label = "cpSearchFieldColor",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = CpMotion.effectsFast(),
+        label = "cpSearchFieldIconTint",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            focused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.68f)
+            hovered -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
+        },
+        animationSpec = CpMotion.effectsFast(),
+        label = "cpSearchFieldBorderColor",
+    )
+    val borderWidth by animateDpAsState(
+        targetValue = when {
+            focused -> if (compact) 1.dp else 1.5.dp
+            else -> 0.75.dp
+        },
+        animationSpec = CpMotion.spatialFast(),
+        label = "cpSearchFieldBorderWidth",
+    )
+
     BasicTextField(
-        value = query,
-        onValueChange = onQueryChange,
+        state = textFieldState,
         modifier = modifier
             .height(height)
+            .hoverable(interactionSource)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { onFocusChange(it.isFocused) },
-        singleLine = true,
+            .onFocusChanged { onFocusChange(it.isFocused) }
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.DirectionDown -> onNavigateSuggestion?.invoke(1) ?: false
+                    Key.DirectionUp -> onNavigateSuggestion?.invoke(-1) ?: false
+                    Key.Escape -> {
+                        if (onEscape?.invoke() == true) true
+                        else if (textFieldState.text.isNotEmpty()) {
+                            textFieldState.clearText()
+                            onQueryChange("")
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    else -> false
+                }
+            },
+        lineLimits = TextFieldLineLimits.SingleLine,
         textStyle = textStyle.copy(color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+        onKeyboardAction = { onSubmit() },
         interactionSource = interactionSource,
-        decorationBox = { innerTextField ->
+        decorator = { innerTextField ->
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(CpShapes.full)
                     .background(background)
-                    .padding(horizontal = if (compact) 12.dp else 14.dp),
+                    .border(borderWidth, borderColor, CpShapes.full)
+                    .padding(horizontal = if (compact) 12.dp else 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
                     Icons.Filled.Search,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = iconTint,
                     modifier = Modifier.size(if (compact) 16.dp else 20.dp),
                 )
-                Spacer(Modifier.width(if (compact) 8.dp else 10.dp))
-                Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) {
+                Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (textFieldState.text.isEmpty()) {
                         CpText(
                             effectivePlaceholder,
                             style = textStyle,
@@ -123,21 +378,31 @@ fun CpSearchField(
                     }
                     innerTextField()
                 }
-                if (query.isNotEmpty()) {
-                    val clearSize = if (compact) 20.dp else 32.dp
-                    Box(
-                        modifier = Modifier
-                            .size(clearSize)
-                            .clip(CpShapes.full)
-                            .clickable(onClickLabel = s.library.trackSearchClear) { onQueryChange("") },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = s.library.trackSearchClear,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(clearSize * 0.7f),
-                        )
+                AnimatedVisibility(
+                    visible = textFieldState.text.isNotEmpty(),
+                    enter = fadeIn(CpMotion.effectsFast()) + scaleIn(CpMotion.spatialFast(), initialScale = 0.75f),
+                    exit = fadeOut(CpMotion.effectsFast()) + scaleOut(CpMotion.spatialFast(), targetScale = 0.75f),
+                ) {
+                    val clearSize = if (compact) 22.dp else 32.dp
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.width(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(clearSize)
+                                .clip(CpShapes.full)
+                                .clickable(onClickLabel = s.library.trackSearchClear) {
+                                    textFieldState.clearText()
+                                    onQueryChange("")
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = s.library.trackSearchClear,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(clearSize * 0.65f),
+                            )
+                        }
                     }
                 }
             }
@@ -161,61 +426,141 @@ val CpSearchFieldHeight: Dp = 52.dp
 private val CpSearchFieldCompactHeight: Dp = 40.dp
 
 /**
+ * 带 M3E 展开收起动效的建议浮层包装。
+ *
+ * 外层保留 `wrapContentHeight(unbounded = true)`，防止父容器的固定高度（如标题栏 44dp、
+ * 搜索框 52dp）截断多行建议。
+ */
+@Composable
+fun CpAnimatedSuggestionDropdown(
+    visible: Boolean,
+    suggestions: List<String>,
+    onPick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    highlightedIndex: Int = -1,
+    compact: Boolean = false,
+) {
+    Box(
+        modifier = modifier.wrapContentHeight(align = Alignment.Top, unbounded = true),
+    ) {
+        AnimatedVisibility(
+            visible = visible && suggestions.isNotEmpty(),
+            enter = fadeIn(CpMotion.effectsFast()) + expandVertically(
+                animationSpec = CpMotion.spatialFast(),
+                expandFrom = Alignment.Top,
+            ),
+            exit = fadeOut(CpMotion.effectsFast()) + shrinkVertically(
+                animationSpec = CpMotion.spatialFast(),
+                shrinkTowards = Alignment.Top,
+            ),
+        ) {
+            CpSearchSuggestionPanel(
+                suggestions = suggestions,
+                onPick = onPick,
+                highlightedIndex = highlightedIndex,
+                compact = compact,
+            )
+        }
+    }
+}
+
+/**
  * 搜索建议下拉 —— 浮层，调用方负责把它摆到输入框下方。
  *
- * ⚠️ **`wrapContentHeight(unbounded = true)` 是这个组件必须自带的一笔**：两个消费方
- * （标题栏、搜索页）都把它放在一个**高度被钉死**的容器里（44dp / 搜索框高），父节点传给
- * 子节点的测量约束也随之被夹住 —— 多行列表会被量成「一行高」，症状就是「下拉只显示一行」。
- *
- * ⚠️ 建议行刻意**不用 `clickable`**：`clickable` 会把焦点从输入框抢走，于是
- * `focused` 变 false ⇒ 下拉在 onClick 之前就被收起，点不中。这里也不等抬起（`onPress` 即选中），
- * 建议列表按「按下即选」是更跟手的行为。
+ * ⚠️ 建议行**不挂载 focusable**：使用 `hoverable` + `indication(ripple())` + `detectTapGestures`
+ * 提供完整的水波纹与悬停反馈，同时绝不把焦点从输入框抢走（避免 `focused` 变 false 导致
+ * 建议框在点击生效前就先收起）。
  */
 @Composable
 fun CpSearchSuggestionPanel(
     suggestions: List<String>,
     onPick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    highlightedIndex: Int = -1,
+    compact: Boolean = false,
 ) {
     Surface(
-        modifier = modifier.wrapContentHeight(align = Alignment.Top, unbounded = true),
-        shape = MaterialTheme.shapes.large,
+        modifier = modifier
+            .wrapContentHeight(align = Alignment.Top, unbounded = true)
+            .animateContentSize(animationSpec = CpMotion.spatialFast()),
+        shape = if (compact) MaterialTheme.shapes.large else MaterialTheme.shapes.largeIncreased,
         color = cpElevatedSurface(),
-        shadowElevation = 8.dp,
+        tonalElevation = 2.dp,
+        shadowElevation = 6.dp,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
     ) {
         Column(Modifier.padding(vertical = 6.dp)) {
-            suggestions.forEach { suggestion ->
-                SuggestionRow(suggestion = suggestion, onPick = onPick)
+            suggestions.forEachIndexed { index, suggestion ->
+                SuggestionRow(
+                    suggestion = suggestion,
+                    highlighted = index == highlightedIndex,
+                    compact = compact,
+                    onPick = onPick,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SuggestionRow(suggestion: String, onPick: (String) -> Unit) {
+private fun SuggestionRow(
+    suggestion: String,
+    highlighted: Boolean,
+    compact: Boolean,
+    onPick: (String) -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val rowBackground = when {
+        highlighted -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+        hovered -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
+        else -> Color.Transparent
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            // 与其它可点区域统一用 M3 ripple；不再自己画 hover 底色。
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = androidx.compose.material3.ripple(),
-                onClick = { onPick(suggestion) },
-            )
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 6.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .background(rowBackground)
+            .hoverable(interactionSource)
+            .indication(interactionSource, ripple())
+            .pointerInput(suggestion) {
+                detectTapGestures(
+                    onPress = { offset ->
+                        val press = PressInteraction.Press(offset)
+                        interactionSource.emit(press)
+                        val released = tryAwaitRelease()
+                        interactionSource.emit(
+                            if (released) PressInteraction.Release(press) else PressInteraction.Cancel(press),
+                        )
+                    },
+                    onTap = { onPick(suggestion) },
+                )
+            }
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                onClick(label = suggestion) {
+                    onPick(suggestion)
+                    true
+                }
+            }
+            .heightIn(min = if (compact) 38.dp else 44.dp)
+            .padding(horizontal = 12.dp, vertical = if (compact) 8.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             Icons.Filled.Search,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(14.dp),
+            tint = if (highlighted) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(if (compact) 15.dp else 18.dp),
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(if (compact) 10.dp else 12.dp))
         CpText(
             suggestion,
-            style = MaterialTheme.typography.bodyMedium,
+            style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+            color = if (highlighted) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
