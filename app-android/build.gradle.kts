@@ -149,12 +149,21 @@ android {
     }
 }
 
+// ⚠️ configuration cache 要求任务动作里**不能捕获任何脚本对象**（同 core/build.gradle.kts
+// 的 generateFlickLicenseKey）：顶层 `val` 会编译成脚本类的字段，`doLast` / `onlyIf`
+// 闭包一引用它，捕获的就是整个 script 实例 ⇒ v1.14.0 Release 构建报
+// "cannot serialize Gradle script object references"。所以值只声明成 inputs，动作从
+// inputs 读，零捕获；"不校验" 也改成动作内提前返回，不用 onlyIf（它同样要捕获）。
 val verifyFlickInputs = tasks.register("verifyFlickInputs") {
-    onlyIf { requireFlick.get() }
+    inputs.property("required", requireFlick)
+    inputs.property("jniDir", flickJniDir.map { it.absolutePath })
+    inputs.property("vipPublicKey", flickPublicKey)
     doLast {
-        val so = flickJniDir.get().resolve("arm64-v8a/librust_lib_flick_player.so")
+        if (inputs.properties["required"] != true) return@doLast
+        val so = File(inputs.properties.getValue("jniDir") as String)
+            .resolve("arm64-v8a/librust_lib_flick_player.so")
         check(so.isFile && so.length() > 0) { "FLICK ARM64 library missing: $so" }
-        val key = flickPublicKey.get().trim()
+        val key = (inputs.properties.getValue("vipPublicKey") as String).trim()
         check(key.isNotEmpty()) { "FLICK_VIP_PUBLIC_KEY is required for a FLICK distribution" }
         val runtime = so.readBytes().toString(Charsets.ISO_8859_1)
         check("Java_cp_player_engine_RustEngine_nativeSetVipLicenseV2" in runtime && key in runtime) {
