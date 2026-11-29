@@ -1296,28 +1296,33 @@ val packageLinuxTarGz = tasks.register<Tar>("packageLinuxTarGz") {
 // 让 Velopack 写进自己的快捷方式，值必须与代码里的 `WindowsSmtcIdentity.APP_ID` 一致；
 // 改代码里的 APP_ID 时这里要同步（两处不一致 = SMTC 身份失效）。
 // ⚠️ 别改成 StartMenu 子目录「错开」——那只是让两个同名入口互相看不见，AUMID 仍然对不上。
-fun stageWindowsNativeAssets(appDir: File) {
-    val fonts = mapOf(
-        "google_sans_flex.ttf" to "src/commonMain/composeResources/font/google_sans_flex.ttf",
-        "misans_vf.ttf" to "src/desktopMain/resources/fonts/misans_vf.ttf",
-        "noto_sans_jp.ttf" to "src/desktopMain/resources/fonts/noto_sans_jp.ttf",
-    )
-    val fontDir = appDir.resolve("fonts").also { it.mkdirs() }
-    fonts.forEach { (name, path) ->
-        val source = project.file(path)
-        check(source.isFile && source.length() > 0) { "缺少 Windows 原生版字体：${source.absolutePath}" }
-        source.copyTo(fontDir.resolve(name), overwrite = true)
-        val duplicate = appDir.resolve("resources/fonts/$name")
-        check(!duplicate.exists() || duplicate.delete()) { "无法移除重复字体：$duplicate" }
-    }
-    val flick = "rust_lib_flick_player.dll"
-    val source = listOf(project.file("native/$flick"), rootProject.file("native/$flick"))
-        .firstOrNull { it.isFile }
-    if (source != null) {
-        source.copyTo(appDir.resolve(flick), overwrite = true)
-        listOf("native", "app", "runtime/bin").forEach { dir ->
-            val duplicate = appDir.resolve("$dir/$flick")
-            check(!duplicate.exists() || duplicate.delete()) { "无法移除重复音频库：$duplicate" }
+// ⚠️ 必须是独立类型，不能写成脚本函数：脚本函数是 script 类的成员，任务动作一调用它
+// 就等于捕获整个脚本实例，configuration cache 直接拒绝（Gradle 9 起是构建失败，不是警告）。
+// 同理这里也不碰 `project` —— 路径全部由调用方在配置期算成 File 后传进来。
+object WindowsNativeAssetStager {
+    fun stage(appDir: File, projectDir: File, rootProjectDir: File) {
+        val fonts = mapOf(
+            "google_sans_flex.ttf" to "src/commonMain/composeResources/font/google_sans_flex.ttf",
+            "misans_vf.ttf" to "src/desktopMain/resources/fonts/misans_vf.ttf",
+            "noto_sans_jp.ttf" to "src/desktopMain/resources/fonts/noto_sans_jp.ttf",
+        )
+        val fontDir = appDir.resolve("fonts").also { it.mkdirs() }
+        fonts.forEach { (name, path) ->
+            val source = File(projectDir, path)
+            check(source.isFile && source.length() > 0) { "缺少 Windows 原生版字体：${source.absolutePath}" }
+            source.copyTo(fontDir.resolve(name), overwrite = true)
+            val duplicate = appDir.resolve("resources/fonts/$name")
+            check(!duplicate.exists() || duplicate.delete()) { "无法移除重复字体：$duplicate" }
+        }
+        val flick = "rust_lib_flick_player.dll"
+        val source = listOf(File(projectDir, "native/$flick"), File(rootProjectDir, "native/$flick"))
+            .firstOrNull { it.isFile }
+        if (source != null) {
+            source.copyTo(appDir.resolve(flick), overwrite = true)
+            listOf("native", "app", "runtime/bin").forEach { dir ->
+                val duplicate = appDir.resolve("$dir/$flick")
+                check(!duplicate.exists() || duplicate.delete()) { "无法移除重复音频库：$duplicate" }
+            }
         }
     }
 }
@@ -1326,7 +1331,6 @@ val packageWindowsVelopack = tasks.register<Exec>("packageWindowsVelopack") {
     group = "compose desktop"
     description =
         "把 createDistributable 的 Windows 应用镜像打成 Velopack 安装包（Setup.exe + 更新源）。仅限 Windows 宿主。"
-    notCompatibleWithConfigurationCache("打包任务在 doFirst/doLast 中检查并装配外部原生镜像，独立跳过 CC")
     val onWindows = System.getProperty("os.name").lowercase().contains("win")
     if (onWindows) {
         val nativeTask = tasks.findByName("packageGraalvmNative")
@@ -1341,6 +1345,19 @@ val packageWindowsVelopack = tasks.register<Exec>("packageWindowsVelopack") {
     val appImageDir = layout.buildDirectory.dir("compose/binaries/main/app/$cpPackageName")
     val outputDir = layout.buildDirectory.dir("compose/binaries/main/velopack")
     val icoFile = project.file("desktop-icons/icon.ico")
+
+    // ⚠️ 动作（doFirst / doLast）只能引用**这里在配置期算好的局部值**：Kotlin DSL 的
+    // 顶层 val / fun 都是 script 类成员，动作里一引用就捕获整个脚本实例 ⇒
+    // "cannot serialize Gradle script object references"；`layout` / `project` 更是
+    // 执行期访问 Project，两条都不被 configuration cache 接受（Gradle 9 = 构建失败）。
+    val projectDirFile = project.layout.projectDirectory.asFile
+    val rootProjectDirFile = rootProject.layout.projectDirectory.asFile
+    val buildDirFile = layout.buildDirectory.get().asFile
+    val packageName = cpPackageName
+    val appImageDirFile = buildDirFile.resolve("compose/binaries/main/app/$packageName")
+    val graalvmAppDirFile = buildDirFile.resolve("compose/binaries/main/graalvm-app/$packageName")
+    val velopackOutDirFile = buildDirFile.resolve("compose/binaries/main/velopack")
+    val iconFile = icoFile
 
     // commandLine 必须在配置期定下来；平台不对 / vpk 缺失由下面的 doFirst 报清晰错误。
     //
@@ -1389,41 +1406,41 @@ val packageWindowsVelopack = tasks.register<Exec>("packageWindowsVelopack") {
             }
         }
         check(icoFile.isFile) { "缺图标文件：${icoFile.absolutePath}（先跑 scripts/gen_app_icon.py）" }
-        val appDir = appImageDir.get().asFile
+        val appDir = appImageDirFile
 
         // 生产发版（Windows）：优先采用 GraalVM Native Image 编译产出的独立原生应用镜像
-        val graalvmAppDir = layout.buildDirectory.dir("compose/binaries/main/graalvm-app/$cpPackageName").get().asFile
-        var hasNativeApp = graalvmAppDir.resolve("$cpPackageName.exe").isFile
+        val graalvmAppDir = graalvmAppDirFile
+        var hasNativeApp = graalvmAppDir.resolve("$packageName.exe").isFile
         if (hasNativeApp) {
             appDir.mkdirs()
             graalvmAppDir.copyRecursively(appDir, overwrite = true)
             logger.lifecycle("已装配 GraalVM Native Image 原生应用镜像: ${graalvmAppDir.absolutePath} -> ${appDir.absolutePath}")
         } else {
             val nativeCandidates = listOf(
-                layout.buildDirectory.file("compose/binaries/main/graalvm-app/$cpPackageName/$cpPackageName.exe").get().asFile,
-                layout.buildDirectory.file("compose/tmp/main/graalvm/nativeCompile/$cpPackageName.exe").get().asFile,
-                layout.buildDirectory.file("compose/tmp/main/graalvm/output/$cpPackageName.exe").get().asFile,
-                layout.buildDirectory.file("nucleus/binaries/main/$cpPackageName.exe").get().asFile,
-                layout.buildDirectory.file("native/nativeCompile/$cpPackageName.exe").get().asFile,
+                File(buildDirFile, "compose/binaries/main/graalvm-app/$packageName/$packageName.exe"),
+                File(buildDirFile, "compose/tmp/main/graalvm/nativeCompile/$packageName.exe"),
+                File(buildDirFile, "compose/tmp/main/graalvm/output/$packageName.exe"),
+                File(buildDirFile, "nucleus/binaries/main/$packageName.exe"),
+                File(buildDirFile, "native/nativeCompile/$packageName.exe"),
             )
             val foundNativeExe = nativeCandidates.firstOrNull { it.isFile }
             if (foundNativeExe != null) {
                 hasNativeApp = true
                 appDir.mkdirs()
-                val destExe = appDir.resolve("$cpPackageName.exe")
+                val destExe = appDir.resolve("$packageName.exe")
                 foundNativeExe.copyTo(destExe, overwrite = true)
                 logger.lifecycle("已装配 GraalVM Native Image 原生可执行文件: ${foundNativeExe.absolutePath} -> ${destExe.absolutePath}")
             }
         }
 
-        check(appDir.resolve("$cpPackageName.exe").isFile) {
-            "未找到主程序 $cpPackageName.exe（路径：${appDir.absolutePath}）。"
+        check(appDir.resolve("$packageName.exe").isFile) {
+            "未找到主程序 $packageName.exe（路径：${appDir.absolutePath}）。"
         }
 
         // 打包前将预编译原生动态库（如 rust_lib_flick_player.dll）注入到 app-image 多重关键位置（exe 同级、app 目录、native 目录、JRE bin 目录）
         val nativeFiles = listOf(
-            project.file("native"),
-            rootProject.file("native"),
+            File(projectDirFile, "native"),
+            File(rootProjectDirFile, "native"),
         ).filter { it.isDirectory }
             .flatMap { it.listFiles()?.filter { f -> f.isFile }?.toList() ?: emptyList() }
             .associateBy { it.name }
@@ -1448,15 +1465,15 @@ val packageWindowsVelopack = tasks.register<Exec>("packageWindowsVelopack") {
 
         // 打包前将内置字体注入到安装镜像（fonts/ 与 resources/fonts/）
         val fontFiles = listOf(
-            project.file("src/desktopMain/resources/fonts"),
-            project.file("src/commonMain/composeResources/font"),
+            File(projectDirFile, "src/desktopMain/resources/fonts"),
+            File(projectDirFile, "src/commonMain/composeResources/font"),
         ).filter { it.isDirectory }
             .flatMap { it.listFiles()?.filter { f -> f.isFile && (f.name.endsWith(".ttf") || f.name.endsWith(".otf")) }?.toList() ?: emptyList() }
             .associateBy { it.name }
             .values
 
         if (hasNativeApp) {
-            stageWindowsNativeAssets(appDir)
+            WindowsNativeAssetStager.stage(appDir, projectDirFile, rootProjectDirFile)
         } else if (fontFiles.isNotEmpty()) {
             val fontTargets = listOf(
                 appDir.resolve("fonts"),
@@ -1472,11 +1489,11 @@ val packageWindowsVelopack = tasks.register<Exec>("packageWindowsVelopack") {
             }
         }
 
-        outputDir.get().asFile.deleteRecursively()
+        velopackOutDirFile.deleteRecursively()
     }
 
     doLast {
-        val out = outputDir.get().asFile
+        val out = velopackOutDirFile
         val setup = out.listFiles()?.firstOrNull { it.name.endsWith("-Setup.exe", ignoreCase = true) }
             ?: error("vpk 没产出 Setup.exe：${out.absolutePath}")
         check(out.resolve("RELEASES").isFile) {
@@ -1491,10 +1508,14 @@ val packageWindowsVelopack = tasks.register<Exec>("packageWindowsVelopack") {
 // 确保 packageGraalvmNative 产物包含预编译原生动态库（如 rust_lib_flick_player.dll），
 // 使得直接运行 graalvm-app 或打包 PGO 插桩 ZIP 时 FlickEngine 原生音频库就绪。
 tasks.matching { it.name == "packageGraalvmNative" }.configureEach {
+    // 同上：动作里只引用配置期算好的局部值，不碰 project / layout / script 成员。
+    val stagingAppDir = layout.buildDirectory.dir("compose/binaries/main/graalvm-app/$cpPackageName")
+    val stagingProjectDir = project.layout.projectDirectory.asFile
+    val stagingRootProjectDir = rootProject.layout.projectDirectory.asFile
     doLast {
-        val graalvmAppDir = layout.buildDirectory.dir("compose/binaries/main/graalvm-app/$cpPackageName").get().asFile
+        val graalvmAppDir = stagingAppDir.get().asFile
         if (graalvmAppDir.isDirectory) {
-            stageWindowsNativeAssets(graalvmAppDir)
+            WindowsNativeAssetStager.stage(graalvmAppDir, stagingProjectDir, stagingRootProjectDir)
         }
     }
 }
