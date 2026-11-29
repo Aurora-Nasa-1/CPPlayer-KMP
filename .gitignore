@@ -44,6 +44,11 @@ flick-cloud-cards/
 # 不进版本库（体积 + 二进制不入库）。
 .jbr/
 
+# --- Linux 发行版运行时：Semeru OpenJ9 25（下载后由 jlink 裁成最小镜像） ---
+# 由 -Pcp.openj9Download=true 或 CI 下载 step 铺好；体积大且是二进制，不进版本库。
+# scripts/wsl-gradle.ps1 只同步 git 可见文件，ignored 目录不会被同步/清理。
+.openj9/
+
 # --- Build artifacts / diagnostics ---------------------------------------
 *.so
 *.apk

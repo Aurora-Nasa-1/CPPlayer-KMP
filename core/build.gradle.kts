@@ -21,13 +21,17 @@ val flickVipLeaseUrl = providers.gradleProperty("flick.vipLeaseUrl")
     .orElse(providers.environmentVariable("FLICK_VIP_LEASE_URL"))
     .orElse("")
 val flickLicenseSources = layout.buildDirectory.dir("generated/flickLicense")
+// ⚠️ configuration cache 要求任务动作里**不能捕获任何脚本对象**。
+// Kotlin DSL 里的顶层 `val` 会编译成脚本类的字段，动作闭包一旦引用它，
+// 捕获的就是整个 script 实例 ⇒ "cannot serialize Gradle script object references"。
+// 所以这里动作只从 `inputs` / `outputs` 读值，零捕获。
 val generateFlickLicenseKey = tasks.register("generateFlickLicenseKey") {
     inputs.property("publicKey", flickVipPublicKey)
     inputs.property("leaseUrl", flickVipLeaseUrl)
     outputs.dir(flickLicenseSources)
     doLast {
-        val encoded = flickVipPublicKey.get().trim()
-        val leaseUrl = flickVipLeaseUrl.get().trim()
+        val encoded = (inputs.properties.getValue("publicKey") as String).trim()
+        val leaseUrl = (inputs.properties.getValue("leaseUrl") as String).trim()
         if (leaseUrl.isNotEmpty()) {
             val uri = URI(leaseUrl)
             require(uri.scheme == "https" && uri.host != null && uri.userInfo == null &&
@@ -42,7 +46,7 @@ val generateFlickLicenseKey = tasks.register("generateFlickLicenseKey") {
                 "FLICK_VIP_PUBLIC_KEY must be a 2048–8192 bit RSA public key"
             }
         }
-        val output = flickLicenseSources.get().file("FlickLicenseKey.kt").asFile
+        val output = outputs.files.singleFile.resolve("FlickLicenseKey.kt")
         output.parentFile.mkdirs()
         val url = Base64.getEncoder().encodeToString(leaseUrl.toByteArray(Charsets.UTF_8))
         output.writeText(

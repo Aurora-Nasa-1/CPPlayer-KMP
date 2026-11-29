@@ -75,15 +75,19 @@ val cpAppPackageVersion: String = cpAppVersionName.substringBefore('-').ifBlank 
 /**
  * 短 git sha，注入 `BuildConfig.GIT_SHA` / 桌面 `BuildInfo.GIT_SHA`。
  * git 不存在（源码包、容器）时回落 `"unknown"`，**不能让它把构建搞挂**。
+ *
+ * ⚠️ 这里必须走 `providers.exec`，不能用 `ProcessBuilder`：后者在配置阶段起外部进程，
+ * configuration cache 会把它记成 problem（"external process started 'git rev-parse ...'"），
+ * 于是缓存条目永远不可复用 —— 等于 CC 白开。`providers.exec` 会把进程输出登记成
+ * 配置输入，HEAD 变了缓存自动失效，没变就能整段复用。
  */
 val cpGitSha: String = runCatching {
-    val process = ProcessBuilder("git", "rev-parse", "--short", "HEAD")
-        .directory(rootDir)
-        .redirectErrorStream(true)
-        .start()
-    val text = process.inputStream.bufferedReader().use { it.readText() }.trim()
-    text.takeIf { process.waitFor() == 0 && it.matches(Regex("[0-9a-f]{4,64}")) }
-}.getOrNull() ?: "unknown"
+    providers.exec {
+        commandLine("git", "rev-parse", "--short", "HEAD")
+        workingDir = rootDir
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+}.getOrNull()?.takeIf { it.matches(Regex("[0-9a-f]{4,64}")) } ?: "unknown"
 
 extra["cpAppVersionName"] = cpAppVersionName
 extra["cpAppVersionCode"] = cpAppVersionCode
