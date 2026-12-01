@@ -45,7 +45,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,6 +86,10 @@ fun AppUpdateDialog(
     val colors = MaterialTheme.colorScheme
     val installTypes = resolveInstallTypes(result, s)
     val parsedChangelog = remember(result.changelog) { parseReleaseChangelog(result.changelog) }
+    val mergedChangelog = remember(parsedChangelog) { mergeChangelogBlocks(parsedChangelog.blocks) }
+    val versionCount = maxOf(result.includedVersions.size, parsedChangelog.blocks.size)
+    val hasMultipleVersions = parsedChangelog.blocks.size > 1
+    var showByVersion by remember(result.versionName, result.changelog) { mutableStateOf(false) }
 
     CpAlertDialog(
         onDismissRequest = onDismiss,
@@ -105,12 +112,31 @@ fun AppUpdateDialog(
                         Icon(Icons.Default.NewReleases, contentDescription = null)
                     }
                 }
-                CpText(
-                    text = s.titleWithVersion(result.versionName),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.onSurface,
-                    maxLines = Int.MAX_VALUE,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    CpText(
+                        text = s.titleWithVersion(result.versionName),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.onSurface,
+                        maxLines = Int.MAX_VALUE,
+                    )
+                    val currentVer = result.currentVersion?.takeIf { it.isNotBlank() }
+                    val summaryText = when {
+                        currentVer != null && versionCount > 1 ->
+                            s.versionUpgradeSummary(currentVer, result.versionName, versionCount)
+                        currentVer != null ->
+                            s.versionRange(currentVer, result.versionName)
+                        versionCount > 1 -> s.combinedVersionsCount(versionCount)
+                        else -> null
+                    }
+                    if (summaryText != null) {
+                        CpText(
+                            text = summaryText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant,
+                            maxLines = Int.MAX_VALUE,
+                        )
+                    }
+                }
             }
         },
         text = {
@@ -120,8 +146,31 @@ fun AppUpdateDialog(
                     .heightIn(max = 520.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (hasMultipleVersions) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CpToggleChip(
+                            checked = !showByVersion,
+                            onCheckedChange = { checked -> if (checked) showByVersion = false },
+                            label = s.viewModeMerged,
+                            containerColor = cpSheetInnerSurface(),
+                        )
+                        CpToggleChip(
+                            checked = showByVersion,
+                            onCheckedChange = { checked -> if (checked) showByVersion = true },
+                            label = s.viewModeByVersion,
+                            badge = "${parsedChangelog.blocks.size}",
+                            containerColor = cpSheetInnerSurface(),
+                        )
+                    }
+                }
+
                 ChangelogSectionCard(
                     parsed = parsedChangelog,
+                    merged = mergedChangelog,
+                    showByVersion = showByVersion,
                     defaultText = s.defaultChangelog,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -155,10 +204,15 @@ fun AppUpdateDialog(
 @Composable
 private fun ChangelogSectionCard(
     parsed: ParsedReleaseChangelog,
+    merged: ParsedChangelog,
+    showByVersion: Boolean,
     defaultText: String,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val mergedScrollState = rememberScrollState()
+    val byVersionScrollState = rememberScrollState()
+    val useMergedView = !showByVersion && parsed.blocks.size > 1
 
     Surface(
         modifier = modifier,
@@ -170,7 +224,7 @@ private fun ChangelogSectionCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(if (useMergedView) mergedScrollState else byVersionScrollState)
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -184,6 +238,21 @@ private fun ChangelogSectionCard(
                         color = colors.onSurface.copy(alpha = 0.9f),
                         maxLines = Int.MAX_VALUE,
                     )
+                } else if (useMergedView) {
+                    for (section in merged.sections) {
+                        ExpressiveCategorySection(section)
+                    }
+
+                    if (merged.uncategorized.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (item in merged.uncategorized) {
+                                ChangelogItemRow(
+                                    item = item,
+                                    dotColor = colors.primary,
+                                )
+                            }
+                        }
+                    }
                 } else {
                     val showVersionHeaders = parsed.blocks.size > 1 ||
                         parsed.blocks.any { !it.version.isNullOrBlank() }
@@ -481,6 +550,7 @@ private fun ChangelogItemRow(
     dotColor: Color,
     modifier: Modifier = Modifier,
 ) {
+    val colors = MaterialTheme.colorScheme
     Row(
         verticalAlignment = Alignment.Top,
         modifier = modifier
@@ -499,6 +569,25 @@ private fun ChangelogItemRow(
             isSubItem = item.isSubItem,
             modifier = Modifier.weight(1f),
         )
+        item.versionTag?.takeIf { it.isNotBlank() && !item.isSubItem }?.let { versionTag ->
+            Spacer(Modifier.width(8.dp))
+            Surface(
+                shape = MaterialTheme.shapes.extraSmall,
+                color = cpSheetSurface(),
+                modifier = Modifier.padding(top = 2.dp),
+            ) {
+                CpText(
+                    text = versionTag,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
     }
 }
 
@@ -675,6 +764,7 @@ class CategoryMeta(
 data class ChangelogLine(
     val text: String,
     val isSubItem: Boolean = false,
+    val versionTag: String? = null,
 )
 
 data class ChangelogSection(
@@ -875,22 +965,29 @@ internal fun parseReleaseChangelog(changelog: String?): ParsedReleaseChangelog {
         currentLines = mutableListOf()
     }
 
+    var inTerminalSection = false
     for (rawLine in changelog.lines()) {
         val trimmed = rawLine.trim()
         if (trimmed.startsWith("#")) {
             val headingText = stripEmojis(trimmed.replace(Regex("""^#+\s*"""), "").trim())
-            if (isTerminalReleaseSectionHeading(headingText)) break
+            if (versionHeadingRegex.matches(headingText)) {
+                flushBlock()
+                currentVersion = headingText
+                inTerminalSection = false
+                continue
+            }
+            if (isTerminalReleaseSectionHeading(headingText)) {
+                inTerminalSection = true
+                continue
+            }
+            if (inTerminalSection) continue
             if (isFullChangelogHeading(headingText)) {
                 extractUrl(headingText)?.let { compareUrl = it }
                 continue
             }
             if (isWhatChangedHeading(headingText)) continue
-            if (versionHeadingRegex.matches(headingText)) {
-                flushBlock()
-                currentVersion = headingText
-                continue
-            }
         }
+        if (inTerminalSection) continue
         if (trimmed.contains("compare/") || trimmed.contains("commits/") || isFullChangelogHeading(trimmed)) {
             val url = extractUrl(trimmed)
             if (url != null) {
@@ -906,6 +1003,89 @@ internal fun parseReleaseChangelog(changelog: String?): ParsedReleaseChangelog {
         parseVersionBlock(version, lines)
     }
     return ParsedReleaseChangelog(blocks = blocks, compareUrl = compareUrl)
+}
+
+private data class ChangelogItemUnit(
+    val primary: ChangelogLine,
+    val children: List<ChangelogLine>,
+)
+
+private fun splitIntoUnits(
+    items: List<ChangelogLine>,
+    versionTag: String?,
+): List<ChangelogItemUnit> {
+    val units = mutableListOf<ChangelogItemUnit>()
+    var currentPrimary: ChangelogLine? = null
+    var currentChildren = mutableListOf<ChangelogLine>()
+
+    fun flush() {
+        val primary = currentPrimary ?: return
+        units += ChangelogItemUnit(
+            primary = primary.copy(versionTag = primary.versionTag ?: versionTag),
+            children = currentChildren.toList(),
+        )
+        currentPrimary = null
+        currentChildren = mutableListOf()
+    }
+
+    for (item in items) {
+        if (!item.isSubItem) {
+            flush()
+            currentPrimary = item
+        } else if (currentPrimary != null) {
+            currentChildren += item
+        } else {
+            units += ChangelogItemUnit(primary = item, children = emptyList())
+        }
+    }
+    flush()
+    return units
+}
+
+/** 将多版本更新日志按分类合并，保留每条更新所属版本标签并去除跨版本重复条目。 */
+internal fun mergeChangelogBlocks(blocks: List<ChangelogVersionBlock>): ParsedChangelog {
+    if (blocks.isEmpty()) return ParsedChangelog(emptyList(), emptyList(), null)
+
+    val groupedUnits = linkedMapOf<ChangelogCategory, MutableList<ChangelogItemUnit>>()
+    val seenByCategory = mutableMapOf<ChangelogCategory, MutableSet<String>>()
+    val uncategorizedUnits = mutableListOf<ChangelogItemUnit>()
+    val seenUncategorized = mutableSetOf<String>()
+
+    fun addUnits(category: ChangelogCategory, units: List<ChangelogItemUnit>) {
+        val bucket = groupedUnits.getOrPut(category) { mutableListOf() }
+        val seen = seenByCategory.getOrPut(category) { mutableSetOf() }
+        for (unit in units) {
+            val key = unit.primary.text.trim()
+            if (seen.add(key)) {
+                bucket += unit
+            }
+        }
+    }
+
+    for (block in blocks) {
+        for (section in block.sections) {
+            addUnits(section.category, splitIntoUnits(section.items, block.version))
+        }
+        val extraUnits = splitIntoUnits(block.uncategorized, block.version)
+        for (unit in extraUnits) {
+            val key = unit.primary.text.trim()
+            if (seenUncategorized.add(key)) {
+                uncategorizedUnits += unit
+            }
+        }
+    }
+
+    if (groupedUnits.isNotEmpty() && uncategorizedUnits.isNotEmpty()) {
+        addUnits(ChangelogCategory.GENERAL, uncategorizedUnits)
+        uncategorizedUnits.clear()
+    }
+
+    val groupedLines = groupedUnits.mapValues { (_, units) ->
+        units.flatMap { unit -> listOf(unit.primary) + unit.children }
+    }
+    val sections = buildOrderedSections(groupedLines)
+    val uncategorized = uncategorizedUnits.flatMap { unit -> listOf(unit.primary) + unit.children }
+    return ParsedChangelog(sections = sections, uncategorized = uncategorized, compareUrl = null)
 }
 
 private data class CommitEntry(
