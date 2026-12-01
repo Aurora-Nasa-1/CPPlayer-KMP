@@ -195,6 +195,22 @@ class CpStringsTest {
         assertTrue(AppLanguage.ofStorageKey("zh-Hans") === AppLanguage.ZH_HANS)
     }
 
+    @Test
+    fun `language display subtitle omits null note`() {
+        listOf(CpStringsZh, CpStringsEn).forEach { strings ->
+            AppLanguage.entries.forEach { lang ->
+                val combined = listOfNotNull(
+                    lang.displayName(strings),
+                    lang.displayNote(strings),
+                ).joinToString(" · ")
+                assertFalse(
+                    combined.contains("null"),
+                    "语言显示文本不应包含 null: $combined",
+                )
+            }
+        }
+    }
+
     // -----------------------------------------------------------------------
 
     /**

@@ -241,6 +241,33 @@ interface SettingsStrings {
     val itemDiagnostics: CpTextPair
     val itemRenderTuning: CpTextPair
     val itemOnboarding: CpTextPair
+
+    // —— 设置页搜索 ——
+    val searchPlaceholder: String
+    fun searchNoMatch(query: String): String
+    fun searchSubItemsTitle(count: Int): String
+    fun searchCategoriesTitle(count: Int): String
+
+    // —— 检索子项补充文案 ——
+    val clearHttpCacheTitle: String
+    val clearHttpCacheNote: String
+    val desktopBehaviorSection: String
+    val autoStartTitle: String
+    val autoStartNote: String
+    val lyricPushSystemSection: String
+    val lyricPushStatusBarTitle: String
+    val lyricPushStatusBarNote: String
+    val lyricPushFloatingTitle: String
+    val lyricPushFloatingNote: String
+    val lyricPushLockScreenTitle: String
+    val lyricPushLockScreenNote: String
+    val renderTuningSection: String
+    val renderTuningBackendTitle: String
+    val renderTuningBackendNote: String
+    val renderTuningVsyncTitle: String
+    val renderTuningVsyncNote: String
+    val renderTuningVrrTitle: String
+    val renderTuningVrrNote: String
 }
 
 /**
@@ -386,6 +413,7 @@ interface AppearanceStrings {
     val songSwipeActionsNote: String
 
     val fontRoundness: String
+    val fontRoundnessNote: String
     val fontRoundnessRounded: String
     val fontRoundnessSquare: String
 
@@ -1645,6 +1673,11 @@ interface AboutStrings {
 interface AppUpdateStrings {
     val title: String
     fun titleWithVersion(version: String): String
+    fun versionRange(currentVersion: String, targetVersion: String): String
+    fun versionUpgradeSummary(currentVersion: String, targetVersion: String, versionCount: Int): String
+    fun combinedVersionsCount(versionCount: Int): String
+    val viewModeMerged: String
+    val viewModeByVersion: String
     val changelogTitle: String
     val defaultChangelog: String
     val viewDiffOnGithub: String
