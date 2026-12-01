@@ -187,4 +187,23 @@ class ShortcutBindingTest {
         val parsed = assertNotNull(ShortcutBinding.parse("ctrl+shift+right"))
         assertEquals(ShortcutBinding(ShortcutKey.RIGHT, ctrl = true, shift = true), parsed)
     }
+
+    @Test
+    fun `macOS uses Command (meta) for default bindings and display names`() {
+        val zh = CpStrings.zh
+        val en = CpStrings.en
+        val macBinding = ShortcutBinding(ShortcutKey.COMMA, meta = true)
+        assertEquals("meta+comma", macBinding.serialize())
+        assertEquals(macBinding, ShortcutBinding.parse("meta+comma"))
+        assertEquals(macBinding, ShortcutBinding.parse("cmd+comma"))
+        assertEquals("⌘ + ,", macBinding.displayName(zh, isMacOs = true))
+        assertEquals("Option + ⌘ + ←", ShortcutBinding(ShortcutKey.LEFT, alt = true, meta = true).displayName(en, isMacOs = true))
+        assertEquals(macBinding, ShortcutAction.OPEN_SETTINGS.defaultBindingFor(isMacOs = true))
+
+        val macDefaults = ShortcutAction.entries
+            .mapNotNull { action -> action.defaultBindingFor(isMacOs = true)?.let { it to action } }
+            .groupBy({ it.first }, { it.second })
+            .filterValues { it.size > 1 }
+        assertTrue(macDefaults.isEmpty(), "macOS 默认快捷键不能互相冲突：$macDefaults")
+    }
 }

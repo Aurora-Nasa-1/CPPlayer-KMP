@@ -281,6 +281,10 @@ actual object PlatformSupport {
             candidates.add("lib$base.so")
             candidates.add("lib${base.replace('-', '_')}.so")
             candidates.add("${base.replace('-', '_')}.so")
+            candidates.add("$base.dylib")
+            candidates.add("lib$base.dylib")
+            candidates.add("lib${base.replace('-', '_')}.dylib")
+            candidates.add("${base.replace('-', '_')}.dylib")
         }
         return candidates.toList()
     }
@@ -351,7 +355,7 @@ actual object PlatformSupport {
                 if (fis.read(eMachine) != 2) return null
                 val machine = (eMachine[0].toInt() and 0xFF) or ((eMachine[1].toInt() and 0xFF) shl 8)
                 val currentArch = when (PlatformInfo.supportedAbis.firstOrNull()) {
-                    "arm64-v8a" -> 0xB7
+                    "arm64-v8a", "arm64", "aarch64" -> 0xB7
                     "armeabi-v7a" -> 0x28
                     "x86_64", "amd64" -> 0x3E
                     "x86" -> 0x03

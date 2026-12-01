@@ -4,9 +4,13 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import cp.player.app.i18n.CpStrings
+import cp.player.app.platform.desktopPlatform
+
+internal fun isMacOsShortcutPlatform(): Boolean = desktopPlatform() == "macos"
 
 /**
  * 桌面端快捷键的声明（动作清单 / 默认绑定 / 序列化格式）。
@@ -147,9 +151,9 @@ fun ShortcutKey.labelOf(strings: CpStrings): String = when {
 /**
  * 一个「修饰键 + 主键」的组合。
  *
- * 修饰键只有 Ctrl / Shift / Alt 三个：**Meta（Win 键）刻意不支持** ——
- * 它在 Windows 上基本被系统占用（Win+方向键 = 贴边、Win+D = 显示桌面），
- * 绑了也抢不到事件，放进设置页只会让用户白折腾。
+ * 修饰键包含 Ctrl / Shift / Alt / Meta：
+ * - Windows / Linux：Meta（Win 键）默认被系统占用，录制器仅采集 Ctrl / Shift / Alt；
+ * - macOS：Meta 对应 Command（⌘），作为默认主修饰键（如 `⌘ + ,`、`⌘ + ←`）。
  *
  * [matches] 是**全等**匹配：绑 `Ctrl+←` 就不会被 `Ctrl+Shift+←` 触发。
  * 这是刻意的 —— 两个动作绑成「一个是另一个的前缀」时，靠全等才能让两个都可达
@@ -160,30 +164,48 @@ data class ShortcutBinding(
     val ctrl: Boolean = false,
     val shift: Boolean = false,
     val alt: Boolean = false,
+    val meta: Boolean = false,
 ) {
-    /** 纯值匹配（单元测试直接调它，不需要伪造平台按键事件）。 */
+    /** 纯值匹配（兼容四参旧签名，meta 视为 false）。 */
     fun matches(key: Key, ctrl: Boolean, shift: Boolean, alt: Boolean): Boolean =
-        this.key.key == key && this.ctrl == ctrl && this.shift == shift && this.alt == alt
+        matches(key, ctrl, shift, alt, meta = false)
+
+    /** 纯值全等匹配（单元测试直接调它，不需要伪造平台按键事件）。 */
+    fun matches(key: Key, ctrl: Boolean, shift: Boolean, alt: Boolean, meta: Boolean): Boolean =
+        this.key.key == key &&
+            this.ctrl == ctrl &&
+            this.shift == shift &&
+            this.alt == alt &&
+            this.meta == meta
 
     fun matches(event: KeyEvent): Boolean =
-        matches(event.key, event.isCtrlPressed, event.isShiftPressed, event.isAltPressed)
+        matches(event.key, event.isCtrlPressed, event.isShiftPressed, event.isAltPressed, event.isMetaPressed)
 
     /**
-     * 给用户看的名字，如 `Ctrl+Shift+←`。
+     * 给用户看的名字，如 `Ctrl + Shift + ←` 或 macOS 下的 `⌘ + Shift + ←`。
      *
      * ⚠️ 必须传 [strings]：主键名可能带 CJK（空格 / 回车 / 退格），写死成中文的话
      * 英文界面下 `Ctrl + 空格` 会变成 `Ctrl + Space` 里夹一个中文词。
      */
-    fun displayName(strings: CpStrings): String =
+    fun displayName(strings: CpStrings, isMacOs: Boolean = isMacOsShortcutPlatform()): String =
         buildString {
-            if (ctrl) append("Ctrl + ")
-            if (shift) append("Shift + ")
-            if (alt) append("Alt + ")
+            if (isMacOs) {
+                if (ctrl) append("Ctrl + ")
+                if (alt) append("Option + ")
+                if (shift) append("Shift + ")
+                if (meta) append("⌘ + ")
+            } else {
+                if (ctrl) append("Ctrl + ")
+                if (shift) append("Shift + ")
+                if (alt) append("Alt + ")
+                if (meta) append("Meta + ")
+            }
             append(key.labelOf(strings))
         }
 
-    /** 落盘格式：`ctrl+shift+left`（修饰键固定顺序，不与 UI 文案耦合）。 */
+    /** 落盘格式：`ctrl+shift+left` / `meta+comma`（修饰键固定顺序，不与 UI 文案耦合）。 */
     fun serialize(): String = buildString {
+        if (meta) append("meta+")
         if (ctrl) append("ctrl+")
         if (shift) append("shift+")
         if (alt) append("alt+")
@@ -197,9 +219,11 @@ data class ShortcutBinding(
             var ctrl = false
             var shift = false
             var alt = false
+            var meta = false
             var keyToken: String? = null
             raw.split('+').forEach { part ->
                 when (part) {
+                    "meta", "cmd" -> meta = true
                     "ctrl" -> ctrl = true
                     "shift" -> shift = true
                     "alt" -> alt = true
@@ -209,7 +233,7 @@ data class ShortcutBinding(
                 }
             }
             val key = keyToken?.let { ShortcutKey.ofToken(it) } ?: return null
-            return ShortcutBinding(key, ctrl, shift, alt)
+            return ShortcutBinding(key, ctrl, shift, alt, meta)
         }
     }
 }
@@ -315,6 +339,15 @@ enum class ShortcutAction(
         hintOf = { it.shortcuts.actionOpenSettingsHint },
     ),
     ;
+
+    /**
+     * 返回指定平台下的默认绑定：macOS 将默认的 `Ctrl` 映射为 Command（`⌘` / `meta`）。
+     */
+    fun defaultBindingFor(isMacOs: Boolean = isMacOsShortcutPlatform()): ShortcutBinding? {
+        val base = defaultBinding ?: return null
+        if (!isMacOs || !base.ctrl || base.meta) return base
+        return base.copy(ctrl = false, meta = true)
+    }
 
     companion object {
         fun of(id: String): ShortcutAction? = entries.firstOrNull { it.id == id }

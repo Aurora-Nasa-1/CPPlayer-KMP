@@ -1724,10 +1724,11 @@ object AppModel {
 
     /** 某个动作当前生效的绑定；null 表示未绑定。 */
     fun shortcutBinding(action: ShortcutAction): ShortcutBinding? {
+        val fallback = action.defaultBindingFor()
         val raw = settings.getString(KEY_SHORTCUT_PREFIX + action.id)
-            ?: return action.defaultBinding
+            ?: return fallback
         if (raw == UNBOUND_SHORTCUT_MARKER) return null
-        return ShortcutBinding.parse(raw) ?: action.defaultBinding
+        return ShortcutBinding.parse(raw) ?: fallback
     }
 
     fun setShortcutBinding(action: ShortcutAction, binding: ShortcutBinding) {

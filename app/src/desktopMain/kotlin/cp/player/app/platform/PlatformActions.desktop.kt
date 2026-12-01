@@ -22,6 +22,7 @@ import java.io.File
 actual fun isAndroidPlatform(): Boolean = false
 actual fun desktopPlatform(): String = when {
     System.getProperty("os.name", "").contains("win", ignoreCase = true) -> "windows"
+    System.getProperty("os.name", "").contains("mac", ignoreCase = true) -> "macos"
     System.getProperty("os.name", "").contains("linux", ignoreCase = true) -> "linux"
     else -> "desktop"
 }
