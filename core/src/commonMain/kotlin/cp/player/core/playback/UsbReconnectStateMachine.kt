@@ -1,5 +1,8 @@
 package cp.player.core.playback
 
+import cp.player.core.util.monotonicTimeNanos
+import cp.player.core.util.platformSynchronized
+
 /**
  * Pure state machine for Android USB audio disconnect -> 3-second reconnect auto-resume.
  *
@@ -17,13 +20,14 @@ package cp.player.core.playback
 internal class UsbReconnectStateMachine(
     private val reconnectWindowMs: Long = DEFAULT_RECONNECT_WINDOW_MS,
     private val noisyGraceMs: Long = DEFAULT_NOISY_GRACE_MS,
-    private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val clockMs: () -> Long = { monotonicTimeNanos() / 1_000_000L },
 ) {
     companion object {
         const val DEFAULT_RECONNECT_WINDOW_MS = 3_000L
         const val DEFAULT_NOISY_GRACE_MS = 1_500L
     }
 
+    private val lock = Any()
     private var isPlaying = false
     private var hasResumableTrack = false
     private var lastActivePlaybackAtMs = Long.MIN_VALUE
@@ -31,8 +35,7 @@ internal class UsbReconnectStateMachine(
     private var pendingResumeWindowStartMs = Long.MIN_VALUE
 
     /** Reflects the player's current [PlatformPlaybackState]. */
-    @Synchronized
-    fun onPlaybackStateChanged(state: PlatformPlaybackState) {
+    fun onPlaybackStateChanged(state: PlatformPlaybackState) = platformSynchronized(lock) {
         val now = clockMs()
         when (state) {
             PlatformPlaybackState.Playing -> {
@@ -66,24 +69,21 @@ internal class UsbReconnectStateMachine(
     }
 
     /** Called when `load(...)` starts a new track. */
-    @Synchronized
-    fun onTrackLoaded() {
+    fun onTrackLoaded() = platformSynchronized(lock) {
         hasResumableTrack = true
         suppressedByUserAction = false
         pendingResumeWindowStartMs = Long.MIN_VALUE
     }
 
     /** Called when playback is explicitly started/resumed by user or controller. */
-    @Synchronized
-    fun onPlayRequested() {
+    fun onPlayRequested() = platformSynchronized(lock) {
         suppressedByUserAction = false
         pendingResumeWindowStartMs = Long.MIN_VALUE
         hasResumableTrack = true
     }
 
     /** Called when the user explicitly pauses or stops playback; suppresses auto-resume. */
-    @Synchronized
-    fun onUserPauseOrStop(stopped: Boolean = false) {
+    fun onUserPauseOrStop(stopped: Boolean = false) = platformSynchronized(lock) {
         suppressedByUserAction = true
         pendingResumeWindowStartMs = Long.MIN_VALUE
         isPlaying = false
@@ -96,8 +96,7 @@ internal class UsbReconnectStateMachine(
      * Called when `ACTION_AUDIO_BECOMING_NOISY` triggers a hardware pause.
      * Records the active timestamp without setting [suppressedByUserAction].
      */
-    @Synchronized
-    fun onBecomingNoisy() {
+    fun onBecomingNoisy() = platformSynchronized(lock) {
         if (isPlaying) {
             lastActivePlaybackAtMs = clockMs()
             isPlaying = false
@@ -108,8 +107,7 @@ internal class UsbReconnectStateMachine(
      * Called when a USB audio output device detaches.
      * Returns `true` if the player should be paused immediately.
      */
-    @Synchronized
-    fun onUsbAudioDisconnected(autoResumeEnabled: Boolean): Boolean {
+    fun onUsbAudioDisconnected(autoResumeEnabled: Boolean): Boolean = platformSynchronized(lock) {
         val now = clockMs()
         val wasPlayingNow = isPlaying
         val recentHardwareDisconnect = !suppressedByUserAction &&
@@ -128,7 +126,7 @@ internal class UsbReconnectStateMachine(
             pendingResumeWindowStartMs = Long.MIN_VALUE
         }
 
-        return wasPlayingNow
+        wasPlayingNow
     }
 
     /**
@@ -136,34 +134,31 @@ internal class UsbReconnectStateMachine(
      * Returns `true` exactly once if disconnected within [reconnectWindowMs] and
      * auto-resume should execute once audio routing/USB is ready.
      */
-    @Synchronized
-    fun onUsbAudioConnected(autoResumeEnabled: Boolean): Boolean {
+    fun onUsbAudioConnected(autoResumeEnabled: Boolean): Boolean = platformSynchronized(lock) {
         val windowStart = pendingResumeWindowStartMs
         pendingResumeWindowStartMs = Long.MIN_VALUE
         if (!autoResumeEnabled || suppressedByUserAction || !hasResumableTrack || isPlaying) {
-            return false
+            return@platformSynchronized false
         }
         if (windowStart == Long.MIN_VALUE) {
-            return false
+            return@platformSynchronized false
         }
         val elapsed = clockMs() - windowStart
-        return elapsed in 0L..reconnectWindowMs
+        elapsed in 0L..reconnectWindowMs
     }
 
-    @Synchronized
-    fun hasPendingReconnectWindow(): Boolean {
+    fun hasPendingReconnectWindow(): Boolean = platformSynchronized(lock) {
         val windowStart = pendingResumeWindowStartMs
-        if (windowStart == Long.MIN_VALUE) return false
+        if (windowStart == Long.MIN_VALUE) return@platformSynchronized false
         val elapsed = clockMs() - windowStart
         if (elapsed !in 0L..reconnectWindowMs) {
             pendingResumeWindowStartMs = Long.MIN_VALUE
-            return false
+            return@platformSynchronized false
         }
-        return true
+        true
     }
 
-    @Synchronized
-    fun reset() {
+    fun reset() = platformSynchronized(lock) {
         isPlaying = false
         hasResumableTrack = false
         lastActivePlaybackAtMs = Long.MIN_VALUE

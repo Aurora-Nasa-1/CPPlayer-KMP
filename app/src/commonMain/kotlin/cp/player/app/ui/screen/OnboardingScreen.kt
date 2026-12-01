@@ -156,7 +156,7 @@ class OnboardingScreen(private val replay: Boolean = false) : RoutePage {
             if (zipPath == null) return@rememberZipPicker
             coroutineScope.launch {
                 isImporting = true
-                val result = withContext(Dispatchers.IO) { AppModel.importModule(zipPath) }
+                val result = withContext(cp.player.core.util.PlatformDispatchers.IO) { AppModel.importModule(zipPath) }
                 isImporting = false
                 importMessageIsError = result is ImportResult.Failed
                 importMessage = when (result) {

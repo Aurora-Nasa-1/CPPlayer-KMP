@@ -14,21 +14,21 @@ internal class ChatRequestGate {
     private var generation = 0L
     private var currentSession: ChatSessionIdentity? = null
 
-    fun begin(session: ChatSessionIdentity): Long = synchronized(lock) {
+    fun begin(session: ChatSessionIdentity): Long = cp.player.core.util.platformSynchronized(lock) {
         currentSession = session
         generation += 1L
         generation
     }
 
-    fun currentToken(session: ChatSessionIdentity): Long? = synchronized(lock) {
+    fun currentToken(session: ChatSessionIdentity): Long? = cp.player.core.util.platformSynchronized(lock) {
         generation.takeIf { currentSession == session }
     }
 
-    fun isCurrent(session: ChatSessionIdentity, token: Long): Boolean = synchronized(lock) {
+    fun isCurrent(session: ChatSessionIdentity, token: Long): Boolean = cp.player.core.util.platformSynchronized(lock) {
         currentSession == session && generation == token
     }
 
-    fun invalidate() = synchronized(lock) {
+    fun invalidate() = cp.player.core.util.platformSynchronized(lock) {
         currentSession = null
         generation += 1L
     }

@@ -1,17 +1,19 @@
 package cp.player.core.provider
 
 import cp.player.core.util.PlatformContext
+import cp.player.core.util.PlatformDispatchers
 import cp.player.core.util.PlatformSupport
+import cp.player.core.util.executeBlockingOrDirect
+import cp.player.core.util.monotonicTimeNanos
+import cp.player.core.util.platformSynchronized
 import cp.player.core.pluginrepo.PluginVersion
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -46,13 +48,13 @@ class ModuleManager(
         private set
 
     private fun updateProvidersFlow() {
-        synchronized(providersFlowLock) {
+        platformSynchronized(providersFlowLock) {
             _providersFlow.value = providers.all()
         }
     }
 
     private fun recordLoadErrorIfCurrent(id: String, generation: Long, message: String) {
-        synchronized(this) {
+        platformSynchronized(this) {
             if (providers.generation(id) == generation) lastLoadError = message
         }
     }
@@ -64,8 +66,7 @@ class ModuleManager(
         fun lastPathSegment(path: String): String = path.substring(maxOf(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
     }
 
-    @Synchronized
-    fun init(providerManager: ProviderManager, currentVersionName: String? = null) {
+    fun init(providerManager: ProviderManager, currentVersionName: String? = null) = platformSynchronized(this) {
         currentAppVersion = currentVersionName
         recoverRepositoryBackups()
         cleanupOrphanedRuntimeDirectories()
@@ -103,13 +104,20 @@ class ModuleManager(
             val remainingDirs = validDirs.filter { it != targetDir }
             if (remainingDirs.isNotEmpty()) {
                 if (providerManager.currentProvider != null) {
-                    CoroutineScope(Dispatchers.IO).launch {
+                    CoroutineScope(PlatformDispatchers.IO).launch {
                         loadRemainingDirectories(remainingDirs)
                     }
                 } else {
-                    runBlocking(Dispatchers.IO) {
-                        loadRemainingDirectories(remainingDirs)
-                    }
+                    executeBlockingOrDirect(
+                        blocking = {
+                            kotlinx.coroutines.withContext(PlatformDispatchers.IO) {
+                                loadRemainingDirectories(remainingDirs)
+                            }
+                        },
+                        direct = {
+                            loadRemainingDirectoriesSync(remainingDirs)
+                        },
+                    )
                 }
             }
         } else {
@@ -125,27 +133,37 @@ class ModuleManager(
         }
     }
 
-    private suspend fun loadRemainingDirectories(remainingDirs: List<String>) = kotlinx.coroutines.coroutineScope {
-        val remainingLoaded = remainingDirs.map { directory ->
-            async {
-                val name = lastPathSegment(directory)
-                val generation = providers.generation(name)
-                if (!PlatformSupport.exists(directory)) return@async null
-                try {
-                    val provider = readProvider(directory, expectedDirectoryId = name)
-                    provider to generation
-                } catch (e: Exception) {
-                    recordLoadErrorIfCurrent(name, generation, e.message ?: "Cannot load provider")
-                    null
-                }
-            }
-        }.awaitAll().filterNotNull()
+    private fun loadDirectoryEntry(directory: String): Pair<BackendProvider, Long>? {
+        val name = lastPathSegment(directory)
+        val generation = providers.generation(name)
+        if (!PlatformSupport.exists(directory)) return null
+        return try {
+            val provider = readProvider(directory, expectedDirectoryId = name)
+            provider to generation
+        } catch (e: Exception) {
+            recordLoadErrorIfCurrent(name, generation, e.message ?: "Cannot load provider")
+            null
+        }
+    }
 
+    private fun finishLoadedDirectories(remainingLoaded: List<Pair<BackendProvider, Long>>) {
         val staleProviders = remainingLoaded.filterNot { (provider, generation) ->
             providers.putIfUnchanged(provider, generation)
         }
         staleProviders.forEach { (provider, _) -> runCatching(provider::close) }
         updateProvidersFlow()
+    }
+
+    private suspend fun loadRemainingDirectories(remainingDirs: List<String>) = kotlinx.coroutines.coroutineScope {
+        val remainingLoaded = remainingDirs.map { directory ->
+            async { loadDirectoryEntry(directory) }
+        }.awaitAll().filterNotNull()
+        finishLoadedDirectories(remainingLoaded)
+    }
+
+    private fun loadRemainingDirectoriesSync(remainingDirs: List<String>) {
+        val remainingLoaded = remainingDirs.mapNotNull(::loadDirectoryEntry)
+        finishLoadedDirectories(remainingLoaded)
     }
 
     private fun cleanupOrphanedRuntimeDirectories() {
@@ -173,10 +191,9 @@ class ModuleManager(
     fun updateModuleDetails(zipPath: String, targetId: String): ModuleImportSuccess? = importZip(zipPath, targetId)
     fun installRepositoryModule(zipPath: String, expectedId: String): ModuleImportSuccess? = importZip(zipPath, expectedId)
 
-    @Synchronized
-    private fun importZip(zipPath: String, expectedId: String?): ModuleImportSuccess? {
+    private fun importZip(zipPath: String, expectedId: String?): ModuleImportSuccess? = platformSynchronized(this) {
         lastLoadError = null
-        val temporary = "$modulesDir/${TEMP_PREFIX}${System.nanoTime()}"
+        val temporary = "$modulesDir/${TEMP_PREFIX}${monotonicTimeNanos()}"
         var id: String? = null
         var replacement: BackendProvider? = null
         var backedUp = false
@@ -205,7 +222,7 @@ class ModuleManager(
             check(PlatformSupport.moveDir(temporary, target)) { "Cannot move the new module into place" }
             moved = true
             if (backedUp) {
-                val committed = "$modulesDir/.repository-old-$id-${System.nanoTime()}"
+                val committed = "$modulesDir/.repository-old-$id-${monotonicTimeNanos()}"
                 check(PlatformSupport.moveDir(backup, committed)) { "Cannot commit the module replacement" }
                 backedUp = false
                 PlatformSupport.deleteRecursively(committed)
@@ -285,8 +302,7 @@ class ModuleManager(
         }.sortedBy { it.id }
 
     /** Persist a confirmed cleanup request; folders remain intact until the target app version starts. */
-    @Synchronized
-    fun queueLegacyProviderCleanup(ids: Set<String>, targetVersionName: String): Boolean {
+    fun queueLegacyProviderCleanup(ids: Set<String>, targetVersionName: String): Boolean = platformSynchronized(this) {
         if (ids.isEmpty()) return true
         if (!isValidReleaseVersion(targetVersionName)) return false
         val legacyIds = findLegacyProviderModules().map { it.id }.toSet()
@@ -366,8 +382,7 @@ class ModuleManager(
     fun hasPendingRepositoryUpdate(id: String): Boolean =
         validId(id) && PlatformSupport.exists("$modulesDir/.repository-pending/$id.json")
 
-    @Synchronized
-    fun queueRepositoryUpdate(zipPath: String, id: String, replacedId: String? = null): Boolean {
+    fun queueRepositoryUpdate(zipPath: String, id: String, replacedId: String? = null): Boolean = platformSynchronized(this) {
         if (!validId(id) || (replacedId != null && replacedId != id)) return false
         val hash = PlatformSupport.sha256Hex(zipPath) ?: return false
         val directory = "$modulesDir/.repository-pending"
@@ -427,8 +442,7 @@ class ModuleManager(
         return "$modulesDir/$id"
     }
 
-    @Synchronized
-    fun deleteModule(id: String): Boolean {
+    fun deleteModule(id: String): Boolean = platformSynchronized(this) {
         if (!validId(id)) return false
         val directory = getModuleDir(id)
         try { removePendingRepositoryUpdate(id) } catch (error: Exception) {

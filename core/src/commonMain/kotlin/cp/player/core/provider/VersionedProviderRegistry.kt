@@ -12,23 +12,23 @@ internal class VersionedProviderRegistry<T>(private val idOf: (T) -> String) {
     private val values = linkedMapOf<String, T>()
     private val generations = mutableMapOf<String, Long>()
 
-    fun all(): List<T> = synchronized(lock) { values.values.toList() }
+    fun all(): List<T> = cp.player.core.util.platformSynchronized(lock) { values.values.toList() }
 
-    fun ids(): Set<String> = synchronized(lock) { values.keys.toSet() }
+    fun ids(): Set<String> = cp.player.core.util.platformSynchronized(lock) { values.keys.toSet() }
 
-    fun get(id: String): T? = synchronized(lock) { values[id] }
+    fun get(id: String): T? = cp.player.core.util.platformSynchronized(lock) { values[id] }
 
-    fun generation(id: String): Long = synchronized(lock) { generations[id] ?: 0L }
+    fun generation(id: String): Long = cp.player.core.util.platformSynchronized(lock) { generations[id] ?: 0L }
 
     /** Replaces a descriptor and invalidates every earlier disk-load token for its ID. */
-    fun put(value: T): T? = synchronized(lock) {
+    fun put(value: T): T? = cp.player.core.util.platformSynchronized(lock) {
         val id = idOf(value)
         generations[id] = (generations[id] ?: 0L) + 1L
         values.put(id, value)
     }
 
     /** Installs a background-loaded descriptor only if no newer mutation occurred in the meantime. */
-    fun putIfUnchanged(value: T, expectedGeneration: Long): Boolean = synchronized(lock) {
+    fun putIfUnchanged(value: T, expectedGeneration: Long): Boolean = cp.player.core.util.platformSynchronized(lock) {
         val id = idOf(value)
         if ((generations[id] ?: 0L) != expectedGeneration || id in values) {
             false
@@ -39,7 +39,7 @@ internal class VersionedProviderRegistry<T>(private val idOf: (T) -> String) {
     }
 
     /** Removes the descriptor and invalidates in-flight loads, including when no value is present. */
-    fun remove(id: String): T? = synchronized(lock) {
+    fun remove(id: String): T? = cp.player.core.util.platformSynchronized(lock) {
         generations[id] = (generations[id] ?: 0L) + 1L
         values.remove(id)
     }

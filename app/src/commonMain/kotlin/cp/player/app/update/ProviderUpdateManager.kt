@@ -233,7 +233,7 @@ class ProviderUpdateManager(
         provider: BackendProvider,
         info: ProviderUpdateInfo,
         onProgress: suspend (sessionWrittenBytes: Long, totalBytes: Long?) -> Unit = { _, _ -> },
-    ): ImportResult = withContext(Dispatchers.IO) {
+    ): ImportResult = withContext(cp.player.core.util.PlatformDispatchers.IO) {
         val context = AppModel.backend.platformContext
         val dataDir = PlatformSupport.dataDir(context)
         val downloadsDir = "$dataDir/provider-downloads"

@@ -84,7 +84,7 @@ class StorageSettingsPresenter(
     }
     /** 重新统计图片缓存占用。 */
     override fun refreshImageCacheSize() {
-        scope.launch(Dispatchers.IO) {
+        scope.launch(cp.player.core.util.PlatformDispatchers.IO) {
             val size = runCatching { cp.player.app.platform.imageCacheSizeBytes() }.getOrDefault(-1L)
             _state.value = _state.value.copy(imageCacheBytes = size)
         }
@@ -95,7 +95,7 @@ class StorageSettingsPresenter(
      * 结果经 [notify] 提示；能算出释放量时给出具体数字。
      */
     override fun clearImageCache() {
-        scope.launch(Dispatchers.IO) {
+        scope.launch(cp.player.core.util.PlatformDispatchers.IO) {
             val before = _state.value.imageCacheBytes
             val ok = runCatching { cp.player.app.platform.clearImageCache() }.getOrDefault(false)
             val after = runCatching { cp.player.app.platform.imageCacheSizeBytes() }.getOrDefault(-1L)
@@ -114,7 +114,7 @@ class StorageSettingsPresenter(
 
     /** 重新统计歌曲缓存占用。要读目录，放 IO。 */
     override fun refreshSongCache() {
-        scope.launch(Dispatchers.IO) {
+        scope.launch(cp.player.core.util.PlatformDispatchers.IO) {
             val stats = runCatching { AppModel.backend.songCache.stats() }.getOrNull() ?: return@launch
             val dirPath = runCatching { AppModel.backend.songCache.cacheDirPath() }.getOrNull()
             val canRelocate = runCatching { AppModel.backend.songCache.isRelocationSupported() }.getOrDefault(false)
@@ -130,7 +130,7 @@ class StorageSettingsPresenter(
 
     /** 清空全部歌曲缓存。 */
     override fun clearSongCache() {
-        scope.launch(Dispatchers.IO) {
+        scope.launch(cp.player.core.util.PlatformDispatchers.IO) {
             val before = _state.value.songCacheBytes
             val removed = runCatching { AppModel.backend.songCache.clear() }.getOrDefault(0)
             refreshSongCache()
@@ -148,7 +148,7 @@ class StorageSettingsPresenter(
      */
     override fun clearSongCacheOlderThan(days: Int) {
         if (days <= 0) return
-        scope.launch(Dispatchers.IO) {
+        scope.launch(cp.player.core.util.PlatformDispatchers.IO) {
             val cutoffMs = days.toLong() * 24L * 60L * 60L * 1000L
             val removed = runCatching { AppModel.backend.songCache.clearOlderThan(cutoffMs) }
                 .getOrDefault(0)
@@ -166,7 +166,7 @@ class StorageSettingsPresenter(
      * 多数情况下（调大上限、或本来就没超）一个字节都不会释放，说成清理过就是谎报。
      */
     override fun setSongCacheCapacity(bytes: Long) {
-        scope.launch(Dispatchers.IO) {
+        scope.launch(cp.player.core.util.PlatformDispatchers.IO) {
             val before = _state.value.songCacheBytes
             runCatching { AppModel.backend.songCache.setCapacityBytes(bytes) }
             refreshSongCache()
@@ -185,7 +185,7 @@ class StorageSettingsPresenter(
      * 迁移歌曲缓存目录。
      */
     override fun migrateCacheDir(targetPath: String) {
-        scope.launch(Dispatchers.IO) {
+        scope.launch(cp.player.core.util.PlatformDispatchers.IO) {
             val result = runCatching { AppModel.backend.songCache.relocateCacheDir(targetPath) }
                 .getOrElse { CacheRelocationResult.Failure(it.message ?: "未知异常") }
             refreshSongCache()

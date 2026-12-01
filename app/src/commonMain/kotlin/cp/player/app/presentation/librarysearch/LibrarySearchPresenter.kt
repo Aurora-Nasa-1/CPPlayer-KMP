@@ -64,7 +64,7 @@ class LibrarySearchPresenter(
         searchJob = scope.launch {
             val loaded = LinkedHashMap<String, LinkedHashMap<String, TrackSummary>>()
             val loadedMutex = Mutex()
-            withContext(Dispatchers.IO) {
+            withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 playlists.map { playlist ->
                     launch {
                         loadPlaylist(

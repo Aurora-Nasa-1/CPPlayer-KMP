@@ -61,22 +61,22 @@ class MessageWatchService(
      */
     private var _activePeerUid: Long? = null
     var activePeerUid: Long?
-        get() = synchronized(lifecycleLock) { _activePeerUid }
-        set(value) { synchronized(lifecycleLock) { _activePeerUid = value } }
+        get() = cp.player.core.util.platformSynchronized(lifecycleLock) { _activePeerUid }
+        set(value) { cp.player.core.util.platformSynchronized(lifecycleLock) { _activePeerUid = value } }
 
     val isRunning: Boolean
-        get() = synchronized(lifecycleLock) { job?.isActive == true }
+        get() = cp.player.core.util.platformSynchronized(lifecycleLock) { job?.isActive == true }
 
     /** 启动轮询。**幂等** —— 重复调用只保留一个 job。 */
     fun start(scope: CoroutineScope) {
-        synchronized(lifecycleLock) {
+        cp.player.core.util.platformSynchronized(lifecycleLock) {
             startLocked(scope)
         }
     }
 
     /** Reconcile the polling job and its gates under the same lock as preference updates. */
     fun sync(scope: CoroutineScope) {
-        synchronized(lifecycleLock) {
+        cp.player.core.util.platformSynchronized(lifecycleLock) {
             val shouldRun = isReady() && prefs.isMasterEnabled() &&
                 prefs.subscribedCount(providerId()) > 0
             if (shouldRun) startLocked(scope) else stopLocked()
@@ -85,12 +85,12 @@ class MessageWatchService(
 
     /** Serialize a master-toggle write with the final notification-delivery check. */
     fun setMasterEnabled(enabled: Boolean) {
-        synchronized(lifecycleLock) { prefs.setMasterEnabled(enabled) }
+        cp.player.core.util.platformSynchronized(lifecycleLock) { prefs.setMasterEnabled(enabled) }
     }
 
     /** Enable the master gate and update one subscription as one delivery-atomic change. */
     fun setSubscription(provider: String, peerUid: Long, enabled: Boolean): Int =
-        synchronized(lifecycleLock) {
+        cp.player.core.util.platformSynchronized(lifecycleLock) {
             if (enabled && !prefs.isMasterEnabled()) prefs.setMasterEnabled(true)
             prefs.setSubscribed(provider, peerUid, enabled)
         }
@@ -114,7 +114,7 @@ class MessageWatchService(
 
     /** 停止轮询（登出 / 总开关关 / 订阅清零）。 */
     fun stop() {
-        synchronized(lifecycleLock) { stopLocked() }
+        cp.player.core.util.platformSynchronized(lifecycleLock) { stopLocked() }
     }
 
     private fun stopLocked() {
@@ -202,7 +202,7 @@ class MessageWatchService(
         expectedGeneration: Long,
         provider: String,
         contact: Contact,
-    ): Boolean = synchronized(lifecycleLock) {
+    ): Boolean = cp.player.core.util.platformSynchronized(lifecycleLock) {
         if (expectedGeneration != runGeneration ||
             !isReady() ||
             !prefs.isMasterEnabled() ||
@@ -225,10 +225,10 @@ class MessageWatchService(
         }
     }
 
-    private fun currentGeneration(): Long = synchronized(lifecycleLock) { runGeneration }
+    private fun currentGeneration(): Long = cp.player.core.util.platformSynchronized(lifecycleLock) { runGeneration }
 
     private fun isGenerationCurrent(generation: Long): Boolean =
-        synchronized(lifecycleLock) { generation == runGeneration }
+        cp.player.core.util.platformSynchronized(lifecycleLock) { generation == runGeneration }
 
     companion object {
         /** 轮询间隔。太短费电费流量，太长不像「推送」；45s 是两者的折中。 */

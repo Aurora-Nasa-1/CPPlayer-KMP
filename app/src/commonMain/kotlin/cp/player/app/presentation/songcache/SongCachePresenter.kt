@@ -93,7 +93,7 @@ class SongCachePresenter(
 
     /** 重新读取条目与占用。删除 / 转换后与进入页面时都走它。 */
     override fun refresh() {
-        scope.launch(Dispatchers.IO) { reload() }
+        scope.launch(cp.player.core.util.PlatformDispatchers.IO) { reload() }
     }
 
     /**
@@ -139,7 +139,7 @@ class SongCachePresenter(
             notify(strings.songCache.nothingToConvert)
             return
         }
-        scope.launch(Dispatchers.IO) {
+        scope.launch(cp.player.core.util.PlatformDispatchers.IO) {
             _state.value = _state.value.copy(converting = true)
             val summary = runCatching { AppModel.downloads.importFromSongCache(targets) }.getOrNull()
             reload()
@@ -164,7 +164,7 @@ class SongCachePresenter(
      *   那儿读不到 CompositionLocal。传进来还顺带保证用的是**点击那一刻**的语言。
      */
     override fun remove(entry: SongCacheEntry, strings: CpStrings) {
-        scope.launch(Dispatchers.IO) {
+        scope.launch(cp.player.core.util.PlatformDispatchers.IO) {
             val ok = runCatching { cache.remove(entry.id) }.getOrDefault(false)
             reload()
             val name = entry.displayName(strings)

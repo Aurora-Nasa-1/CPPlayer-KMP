@@ -5,8 +5,6 @@ import cp.player.app.presentation.UiPresenter
 import cp.player.core.BackendResult
 import cp.player.core.music.PlaylistSummary
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -91,7 +89,7 @@ class LibraryPresenter(
                     }
                     return@launch
                 }
-                val result = withContext(Dispatchers.IO) {
+                val result = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                     runCatching { AppModel.musicRepository.getCurrentUserPlaylists() }.getOrNull()
                 }
                 if (gen != refreshGen) return@launch

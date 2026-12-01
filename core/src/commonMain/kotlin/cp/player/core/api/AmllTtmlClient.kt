@@ -138,7 +138,7 @@ class AmllTtmlClient(
         artist: String?,
         album: String?,
         durationMs: Long = 0L,
-    ): String? = withContext(Dispatchers.IO) {
+    ): String? = withContext(cp.player.core.util.PlatformDispatchers.IO) {
         val platform = amllPlatformFor(providerId)
 
         // 1) 平台 ID 精确取
@@ -285,26 +285,26 @@ class AmllTtmlClient(
 
     // ============ 缓存 ============
 
-    private fun cachedTtml(key: String): String? = synchronized(memo) { memo[key] }
+    private fun cachedTtml(key: String): String? = cp.player.core.util.platformSynchronized(memo) { memo[key] }
 
     private fun memoPut(key: String, ttml: String) {
-        synchronized(memo) { memo[key] = ttml }
+        cp.player.core.util.platformSynchronized(memo) { memo[key] = ttml }
     }
 
     private fun notFoundAdd(key: String) {
-        synchronized(notFound) {
+        cp.player.core.util.platformSynchronized(notFound) {
             if (notFound.size >= MAX_NOT_FOUND_SIZE) notFound.clear()
             notFound.add(key)
         }
     }
 
     /** 负缓存查询也必须加锁：写入在别的歌词协程里，裸读会有集合并发问题。 */
-    private fun isNotFound(key: String): Boolean = synchronized(notFound) { key in notFound }
+    private fun isNotFound(key: String): Boolean = cp.player.core.util.platformSynchronized(notFound) { key in notFound }
 
     /** 清空内存缓存。 */
     fun clearMemo() {
-        synchronized(memo) { memo.clear() }
-        synchronized(notFound) { notFound.clear() }
+        cp.player.core.util.platformSynchronized(memo) { memo.clear() }
+        cp.player.core.util.platformSynchronized(notFound) { notFound.clear() }
     }
 
     /**

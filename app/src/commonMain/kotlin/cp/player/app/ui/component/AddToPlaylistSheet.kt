@@ -62,7 +62,7 @@ fun AddToPlaylistSheet(
 
     val playlistGen by AppModel.playlistGeneration.collectAsState()
     LaunchedEffect(playlistGen) {
-        playlists = withContext(Dispatchers.IO) {
+        playlists = withContext(cp.player.core.util.PlatformDispatchers.IO) {
             runCatching { fetchOwnedPlaylists() }.getOrDefault(emptyList())
         }
     }
@@ -89,7 +89,7 @@ fun AddToPlaylistSheet(
             return
         }
         busy = true
-        scope.launch(Dispatchers.IO) {
+        scope.launch(cp.player.core.util.PlatformDispatchers.IO) {
             val chunks = ids.chunked(100)
             var allOk = true
             for (chunk in chunks) {
@@ -122,7 +122,7 @@ fun AddToPlaylistSheet(
             return
         }
         busy = true
-        scope.launch(Dispatchers.IO) {
+        scope.launch(cp.player.core.util.PlatformDispatchers.IO) {
             val newId = (runCatching {
                 AppModel.musicRepository.createPlaylistResource(name)
             }.getOrNull() as? BackendResult.Success)?.data

@@ -67,7 +67,7 @@ class LrclibLyricsClient(
         artist: String?,
         album: String?,
         durationMs: Long = 0L,
-    ): String? = withContext(Dispatchers.IO) {
+    ): String? = withContext(cp.player.core.util.PlatformDispatchers.IO) {
         val sanitized = MusicSearchSanitizer.sanitize(title, artist)
         val name = sanitized.title.takeIf { it.isNotBlank() } ?: return@withContext null
         val mainArtist = sanitized.artist.takeIf { it.isNotBlank() }
@@ -164,10 +164,10 @@ class LrclibLyricsClient(
         return 0 to null
     }
 
-    private fun cached(key: String): String? = synchronized(memo) { memo[key] }
+    private fun cached(key: String): String? = cp.player.core.util.platformSynchronized(memo) { memo[key] }
 
     private fun memoPut(key: String, lyrics: String) {
-        synchronized(memo) { memo[key] = lyrics }
+        cp.player.core.util.platformSynchronized(memo) { memo[key] = lyrics }
     }
 
     fun close() {

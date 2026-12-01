@@ -79,7 +79,7 @@ fun SongDetailInfoDialog(
     LaunchedEffect(track.id) {
         // 本地曲目没有在线元数据可查：直接渲染本地文件信息，别去网上撞一次必然失败。
         if (isLocal) return@LaunchedEffect
-        info = withContext(Dispatchers.IO) {
+        info = withContext(cp.player.core.util.PlatformDispatchers.IO) {
             val fallback = SongDetailInfo(
                 songId = track.id,
                 name = track.name,

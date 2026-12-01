@@ -182,7 +182,7 @@ internal class PlaybackQueueManager(
             val current = _index
             if (current in _queue.indices) {
                 _order = listOf(current) + (_queue.indices.toList() - current)
-                    .shuffled(Random(System.nanoTime()))
+                    .shuffled(Random(cp.player.core.util.monotonicTimeNanos()))
             } else {
                 _order = shuffledOrder(_queue.size)
             }
@@ -323,7 +323,7 @@ internal class PlaybackQueueManager(
     }
 
     private fun shuffledOrder(size: Int): List<Int> {
-        return (0 until size).shuffled(Random(System.nanoTime()))
+        return (0 until size).shuffled(Random(cp.player.core.util.monotonicTimeNanos()))
     }
 
     private fun dedupeQueueInput(mediaIds: List<String>, startIndex: Int): Pair<List<String>, Int> {

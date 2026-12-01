@@ -266,7 +266,7 @@ fun CpWavyProgress(
         trackColor = trackColor,
         // 性能 A/B 探针：-Dcp.wave.probe=off 强制静止，量化流动波形对整个窗口
         // 逐帧重组/帧率的影响。默认保持原行为，验证完移除。
-        waveSpeed = if (waveFlowing && System.getProperty("cp.wave.probe") != "off") {
+        waveSpeed = if (waveFlowing && cp.player.core.util.platformProperty("cp.wave.probe") != "off") {
             CpWaveFlowSpeed
         } else {
             CpWaveStaticSpeed

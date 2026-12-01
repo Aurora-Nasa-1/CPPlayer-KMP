@@ -56,7 +56,7 @@ class ProviderManager(
         var unsubscribe: () -> Unit = {}
         lateinit var subscribe: () -> Unit
         val listener: () -> Unit = {
-            synchronized(lock) {
+            cp.player.core.util.platformSynchronized(lock) {
                 if (!stopped) {
                     sdkSessions.invalidate()
                     // SDK descriptors consume retirement listeners. Re-arm after each update;
@@ -74,8 +74,8 @@ class ProviderManager(
                 } finally { registering = false }
             }
         }
-        synchronized(lock) { subscribe() }
-        return { synchronized(lock) { stopped = true; unsubscribe() } }
+        cp.player.core.util.platformSynchronized(lock) { subscribe() }
+        return { cp.player.core.util.platformSynchronized(lock) { stopped = true; unsubscribe() } }
     }
 
     /** 当前活跃的 Provider */
@@ -90,11 +90,11 @@ class ProviderManager(
 
     /** 添加 Provider 切换监听器 */
     fun addOnProviderChangedListener(listener: (BackendProvider?) -> Unit) {
-        synchronized(listenerLock) { changeListeners.add(listener) }
+        cp.player.core.util.platformSynchronized(listenerLock) { changeListeners.add(listener) }
     }
 
     fun removeOnProviderChangedListener(listener: (BackendProvider?) -> Unit) {
-        synchronized(listenerLock) { changeListeners.remove(listener) }
+        cp.player.core.util.platformSynchronized(listenerLock) { changeListeners.remove(listener) }
     }
 
     /**
@@ -109,7 +109,7 @@ class ProviderManager(
     @Suppress("UNUSED_PARAMETER")
     fun switchProvider(provider: BackendProvider?, context: PlatformContext? = null, save: Boolean = true): Boolean {
         val listenersSnapshot: List<(BackendProvider?) -> Unit>
-        synchronized(switchLock) {
+        cp.player.core.util.platformSynchronized(switchLock) {
             if (provider != null && provider === currentProvider && provider.isReady()) {
                 lastSwitchError = null
                 return true
@@ -158,7 +158,7 @@ class ProviderManager(
                 else settings.remove(KEY_LAST_PROVIDER_ID)
             }
             lastSwitchError = null
-            listenersSnapshot = synchronized(listenerLock) { changeListeners.toList() }
+            listenersSnapshot = cp.player.core.util.platformSynchronized(listenerLock) { changeListeners.toList() }
         }
         listenersSnapshot.forEach { runCatching { it(provider) } }
         return true
@@ -199,24 +199,24 @@ class ProviderCookieStorage(private val settings: SettingsStorage) {
     private val versions = mutableMapOf<String, Long>()
     private val listeners = mutableSetOf<(String, String) -> Unit>()
     fun onChanged(listener: (String, String) -> Unit): () -> Unit {
-        synchronized(versions) { listeners.add(listener) }
+        cp.player.core.util.platformSynchronized(versions) { listeners.add(listener) }
         return {
-            synchronized(versions) {
+            cp.player.core.util.platformSynchronized(versions) {
                 listeners.remove(listener)
             }
         }
     }
     private fun changed(providerId: String, accountId: String) {
         // Never call a session owner while holding the storage lock.
-        val snapshot = synchronized(versions) { listeners.toList() }
+        val snapshot = cp.player.core.util.platformSynchronized(versions) { listeners.toList() }
         snapshot.forEach { it(providerId, accountId) }
     }
-    fun revision(providerId: String, accountId: String): Long = synchronized(versions) { versions[key(providerId, accountId)] ?: 0 }
+    fun revision(providerId: String, accountId: String): Long = cp.player.core.util.platformSynchronized(versions) { versions[key(providerId, accountId)] ?: 0 }
     // Length prefixes prevent ambiguous pairs; the default retains existing data.
     private fun key(provider: String, account: String): String =
         if (account == "default") "cookie_$provider" else "sdk_cookie_${provider.length}:$provider${account.length}:$account"
     fun saveCookie(providerId: String, cookie: String, accountId: String = "default") {
-        synchronized(versions) {
+        cp.player.core.util.platformSynchronized(versions) {
             val key = key(providerId, accountId)
             settings.putString(key, cookie)
             versions[key] = (versions[key] ?: 0) + 1
@@ -224,9 +224,9 @@ class ProviderCookieStorage(private val settings: SettingsStorage) {
         changed(providerId, accountId)
     }
     fun getCookie(providerId: String, accountId: String = "default"): String? =
-        synchronized(versions) { settings.getString(key(providerId, accountId)) }
+        cp.player.core.util.platformSynchronized(versions) { settings.getString(key(providerId, accountId)) }
     fun clear(providerId: String, accountId: String = "default") {
-        synchronized(versions) {
+        cp.player.core.util.platformSynchronized(versions) {
             val key = key(providerId, accountId)
             settings.remove(key)
             versions[key] = (versions[key] ?: 0) + 1

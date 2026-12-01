@@ -539,8 +539,8 @@ private fun rubySyllables(
  *    两者不互写，就没有「轮询边界上位置倒退再前进」的竞争。
  */
 internal class SmoothPositionSource(
-    /** 单调时钟读数（纳秒）。测试注入假时钟；生产用 [System.nanoTime]。 */
-    private val nowNanos: () -> Long = System::nanoTime,
+    /** 单调时钟读数（纳秒）。测试注入假时钟；生产用 [cp.player.core.util.monotonicTimeNanos]。 */
+    private val nowNanos: () -> Long = cp.player.core.util::monotonicTimeNanos,
 ) {
 
     /** 最近一次权威采样值（毫秒）。 */

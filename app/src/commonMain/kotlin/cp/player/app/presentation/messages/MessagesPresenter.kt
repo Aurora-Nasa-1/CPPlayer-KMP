@@ -52,7 +52,7 @@ class MessagesPresenter(
     private var loadJob: Job? = null
 
     fun isCurrentSession(sessionKey: MessagesSessionKey): Boolean =
-        synchronized(requestLock) { activeSession == sessionKey }
+        cp.player.core.util.platformSynchronized(requestLock) { activeSession == sessionKey }
 
     fun stateFor(sessionKey: MessagesSessionKey, observedState: MessagesUiState): MessagesUiState =
         if (isCurrentSession(sessionKey)) observedState else MessagesUiState()
@@ -62,7 +62,7 @@ class MessagesPresenter(
      *   由调用侧传进来（见 I18N.md §5.9）。
      */
     fun load(strings: CpStrings, sessionKey: MessagesSessionKey) {
-        val (token, switchingSession, previousJob) = synchronized(requestLock) {
+        val (token, switchingSession, previousJob) = cp.player.core.util.platformSynchronized(requestLock) {
             val changed = activeSession != sessionKey
             activeSession = sessionKey
             requestGeneration += 1L
@@ -93,7 +93,7 @@ class MessagesPresenter(
                 is BackendResult.Unsupported -> MessagesUiState(loading = false, unsupported = true)
             }
         }
-        synchronized(requestLock) {
+        cp.player.core.util.platformSynchronized(requestLock) {
             if (activeSession == sessionKey && requestGeneration == token) loadJob = request
             else request.cancel()
         }
@@ -102,7 +102,7 @@ class MessagesPresenter(
 
     /** Remove account/provider conversation data and invalidate every in-flight response. */
     fun reset() {
-        val previousJob = synchronized(requestLock) {
+        val previousJob = cp.player.core.util.platformSynchronized(requestLock) {
             activeSession = null
             requestGeneration += 1L
             val previous = loadJob
@@ -114,7 +114,7 @@ class MessagesPresenter(
     }
 
     private fun isCurrent(sessionKey: MessagesSessionKey, token: Long): Boolean =
-        synchronized(requestLock) { activeSession == sessionKey && requestGeneration == token }
+        cp.player.core.util.platformSynchronized(requestLock) { activeSession == sessionKey && requestGeneration == token }
 
     /**
      * 切换某人的新消息推送。

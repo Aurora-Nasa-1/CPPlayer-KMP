@@ -68,7 +68,7 @@ class ProviderSdkSessions private constructor(
 
     /** Atomically fences old results, updates host image policy under session lock, and retires the old host. */
     internal fun invalidateAndApplyPolicy(applyPolicy: () -> Unit) {
-        synchronized(this) {
+        cp.player.core.util.platformSynchronized(this) {
             revision++
             credentialProbe?.invalidate()
             val previous = host.also { host = null }
@@ -80,7 +80,7 @@ class ProviderSdkSessions private constructor(
     }
 
     fun invalidateCredentials(providerId: String, accountId: String) {
-        synchronized(this) {
+        cp.player.core.util.platformSynchronized(this) {
             if (!closed && active()?.id == providerId && (accounts[providerId] ?: "default") == accountId)
                 invalidate()
         }
@@ -88,17 +88,17 @@ class ProviderSdkSessions private constructor(
 
     fun selectAccount(id: String) {
         require(id.isNotBlank() && id.length <= 256)
-        synchronized(this) {
+        cp.player.core.util.platformSynchronized(this) {
             check(!closed)
             val provider = active() ?: error("No active provider")
             if (accounts[provider.id] != id) { accounts[provider.id] = id; invalidate() }
         }
     }
 
-    suspend fun current(): ProviderHost? = withContext(Dispatchers.IO) {
+    suspend fun current(): ProviderHost? = withContext(cp.player.core.util.PlatformDispatchers.IO) {
         // A private credential check holds the creation lock, but callers can keep using
         // the published host while its credential and settings snapshots are still current.
-        val published = synchronized(this@ProviderSdkSessions) { owner to host }
+        val published = cp.player.core.util.platformSynchronized(this@ProviderSdkSessions) { owner to host }
         val publishedProvider = published.first
         val publishedHost = published.second
         if (publishedProvider != null && publishedHost != null && publishedHost.isActive &&
@@ -109,19 +109,19 @@ class ProviderSdkSessions private constructor(
         }
         mutex.withLock {
             val provider = active()
-            val (generationBefore, account) = synchronized(this) {
+            val (generationBefore, account) = cp.player.core.util.platformSynchronized(this) {
                 check(!closed); revision to (accounts[provider?.id] ?: "default")
             }
             val credential = provider?.let { cookie(it.id, account) }
             val credentialEpoch = provider?.let { credentialVersion(it.id, account) } ?: 0
             val settings = provider?.getCustomSettings().orEmpty().toMap()
-            val previous = synchronized(this) { host }
+            val previous = cp.player.core.util.platformSynchronized(this) { host }
             if (owner === provider && previous != null && previous.isActive &&
                 previous.context.session.revision == generationBefore &&
                 previous.context.credentialVersion == credentialEpoch &&
                 previous.context.credential == credential && previous.context.settings == settings) return@withLock previous
 
-            val generation = synchronized(this) {
+            val generation = cp.player.core.util.platformSynchronized(this) {
                 if (closed || revision != generationBefore || active() !== provider) {
                     throw CancellationException("Session changed during creation")
                 }
@@ -132,12 +132,12 @@ class ProviderSdkSessions private constructor(
                 host = null
                 ++revision
             }
-            synchronized(this) { owner = provider }
+            cp.player.core.util.platformSynchronized(this) { owner = provider }
             if (provider == null || provider.contract != "kmp-sdk-v1") return@withLock null
             if (provider.requiresExclusiveNativeLibrary) {
                 // A cancelled native call still owns the old DLL until the host and all lanes drain.
                 retirement.coroutineContext.job.children.toList().joinAll()
-                synchronized(this) {
+                cp.player.core.util.platformSynchronized(this) {
                     if (closed || revision != generation || active() !== provider) {
                         throw CancellationException("Session changed during native provider retirement")
                     }
@@ -152,7 +152,7 @@ class ProviderSdkSessions private constructor(
             val (created, sessionProvider) = openHost(provider, context, "${provider.id}:$account:$credentialHash:$settingsHash") {
                 isCurrent(provider, key, credentialEpoch)
             }
-            val accepted = synchronized(this) {
+            val accepted = cp.player.core.util.platformSynchronized(this) {
                 if (!created.isActive || !isCurrent(provider, key, credentialEpoch)) false
                 else {
                     host = created
@@ -173,13 +173,13 @@ class ProviderSdkSessions private constructor(
 
     /** Inspect a candidate without publishing it as the active host or changing the credential store. */
     internal suspend fun verifyCredential(providerId: String, credential: String): AccountSession =
-        withContext(Dispatchers.IO) {
+        withContext(cp.player.core.util.PlatformDispatchers.IO) {
             // Keep the probe's lifetime within the lock so a new native library cannot load
             // while a probe for the previous provider still holds a lease.
             mutex.withLock {
                 val provider = active() ?: throw CancellationException("No active provider")
                 if (provider.id != providerId) throw CancellationException("Provider changed before credential check")
-                val key = synchronized(this@ProviderSdkSessions) {
+                val key = cp.player.core.util.platformSynchronized(this@ProviderSdkSessions) {
                     check(!closed)
                     ProviderSessionKey(providerId, accounts[providerId] ?: "default", revision)
                 }
@@ -193,7 +193,7 @@ class ProviderSdkSessions private constructor(
                     isCurrent(provider, key, epoch)
                 }
                 try {
-                    synchronized(this@ProviderSdkSessions) {
+                    cp.player.core.util.platformSynchronized(this@ProviderSdkSessions) {
                         if (!isCurrent(provider, key, epoch)) throw CancellationException("Session changed during credential check")
                         credentialProbe = probe
                     }
@@ -202,14 +202,14 @@ class ProviderSdkSessions private constructor(
                     try {
                         probe.close()
                     } finally {
-                        synchronized(this@ProviderSdkSessions) { credentialProbe = null }
+                        cp.player.core.util.platformSynchronized(this@ProviderSdkSessions) { credentialProbe = null }
                     }
                 }
             }
         }
 
     private fun isCurrent(provider: BackendProvider, key: ProviderSessionKey, epoch: Long): Boolean =
-        synchronized(this) {
+        cp.player.core.util.platformSynchronized(this) {
             !closed && active() === provider && provider.isReady() && revision == key.revision &&
                 (accounts[provider.id] ?: "default") == key.accountId &&
                 credentialVersion(provider.id, key.accountId) == epoch
@@ -228,7 +228,7 @@ class ProviderSdkSessions private constructor(
         var implementation: MusicProvider? = null
         var unsubscribe: () -> Unit = {}
         suspend fun closeResources() {
-            val shouldClose = synchronized(resourceLock) {
+            val shouldClose = cp.player.core.util.platformSynchronized(resourceLock) {
                 if (resourcesClosed) false else { resourcesClosed = true; true }
             }
             if (!shouldClose) return
@@ -270,9 +270,9 @@ class ProviderSdkSessions private constructor(
     }
 
     suspend fun close() {
-        synchronized(this) { closed = true; invalidate() }
+        cp.player.core.util.platformSynchronized(this) { closed = true; invalidate() }
         mutex.withLock {
-            val previous = synchronized(this) { host.also { host = null } }
+            val previous = cp.player.core.util.platformSynchronized(this) { host.also { host = null } }
             previous?.close()
             owner = null
         }
@@ -281,8 +281,8 @@ class ProviderSdkSessions private constructor(
     }
 
     fun trimHostCaches() {
-        synchronized(this) { host }?.trimCache()
+        cp.player.core.util.platformSynchronized(this) { host }?.trimCache()
     }
 
-    val selectedAccountId: String get() = synchronized(this) { accounts[active()?.id] ?: "default" }
+    val selectedAccountId: String get() = cp.player.core.util.platformSynchronized(this) { accounts[active()?.id] ?: "default" }
 }

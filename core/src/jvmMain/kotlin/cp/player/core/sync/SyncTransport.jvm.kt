@@ -35,7 +35,7 @@ import java.net.URL
  * 3. 入站记录过 [SyncMerge.sanitize] 严格校验，畸形/越界数据直接丢弃。
  * 配对（方案 §3.3）落地后应替换成令牌鉴权 —— 那是下一步，不是现在。
  */
-object SyncTransport {
+actual object SyncTransport {
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -51,27 +51,17 @@ object SyncTransport {
      * 绑定 `0.0.0.0` —— 局域网同步的本意就是让别的设备连进来；
      * 关闭开关即整个服务停掉、端口释放。
      */
-    class Server(
-        /**
-         * 监听地址 / 端口。生产用默认值；桌面单测注入 `127.0.0.1` + 临时端口，
-         * 既能确定性复现「端口被占」，又不碰真实端口段。
-         */
-        private val bindHost: String = "0.0.0.0",
-        private val bindPort: Int = SYNC_HTTP_PORT,
+    actual class Server actual constructor(
+        private val bindHost: String,
+        private val bindPort: Int,
         private val snapshotProvider: () -> SyncSnapshot,
         private val onIncoming: (SyncSnapshot) -> Int,
         private val onStateChanged: (Boolean, String?) -> Unit,
-        /**
-         * 收到转移请求时的处理方（suspend —— 目标端要**等真的出声了**才应答）。
-         * 默认实现回答「不支持」，让旧调用方不传也能跑。
-         */
-        private val onHandoff: suspend (HandoffRequest) -> HandoffResult = {
-            HandoffResult(accepted = false, message = "对端不支持转移播放")
-        },
+        private val onHandoff: suspend (HandoffRequest) -> HandoffResult,
     ) {
         private var server: EmbeddedServer<*, *>? = null
 
-        fun start() {
+        actual fun start() {
             if (server != null) return
             // ⚠️ 必须先探测：CIO 的绑定发生在引擎内部 accept 协程里，
             // `start(wait = false)` 的 try/catch 接不住 BindException（会直达全局
@@ -139,7 +129,7 @@ object SyncTransport {
             }
         }
 
-        fun stop() {
+        actual fun stop() {
             runCatching { server?.stop(gracePeriodMillis = 200, timeoutMillis = 500) }
             server = null
             onStateChanged(false, null)
@@ -154,7 +144,7 @@ object SyncTransport {
      * 用 `HttpURLConnection` 而不是 Ktor client：只需「发一个请求读响应」，
      * 与 `ExternalPusher.jvm.kt` 同一条既有路径，不为它引入第二个 HTTP 客户端。
      */
-    fun pull(address: String): SyncSnapshot? {
+    actual fun pull(address: String): SyncSnapshot? {
         val body = request("GET", "http://$address:$SYNC_HTTP_PORT$SYNC_ROUTE_RECORDS", null) ?: return null
         return runCatching { json.decodeFromString(SyncSnapshot.serializer(), body) }.getOrNull()
     }
@@ -165,7 +155,7 @@ object SyncTransport {
      * 推并集（而不是只推自己的新增）是双向同步的关键：对端收到后按 id 去重，
      * 缺的那部分正好是它没有的 —— 一来一回，两边都齐了。
      */
-    fun push(address: String, snapshot: SyncSnapshot): Int {
+    actual fun push(address: String, snapshot: SyncSnapshot): Int {
         val body = request(
             "POST",
             "http://$address:$SYNC_HTTP_PORT$SYNC_ROUTE_RECORDS",
@@ -184,7 +174,7 @@ object SyncTransport {
      * 读超时比目标端的起播窗口多几秒，给回包留出余量。
      * 返回 null = 设备无响应/超时 —— 调用方应保持本机播放不动并如实提示。
      */
-    fun handoff(address: String, request: HandoffRequest): HandoffResult? {
+    actual fun handoff(address: String, request: HandoffRequest): HandoffResult? {
         val body = request(
             "POST",
             "http://$address:$SYNC_HTTP_PORT$SYNC_ROUTE_HANDOFF",
