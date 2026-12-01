@@ -1,5 +1,6 @@
 package cp.player.core.lyricsplugin
 
+import cp.player.core.playback.LyricAlignment
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -120,6 +121,53 @@ class LyricsPluginTest {
         assertEquals("Hello", lines[0].translation)
         assertEquals("ni hao", lines[0].romanization)
         assertEquals(2, lines[0].words.size, "逐字时间戳应保留")
+    }
+
+    @Test
+    fun `raw ttml payload preserves duet alignment and x-bg accompaniments`() {
+        val parser = LyricsPluginJsonParser()
+        val ttml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <head><metadata>
+                <ttm:agent type="person" xml:id="v1"/>
+                <ttm:agent type="person" xml:id="v2"/>
+              </metadata></head>
+              <body><div>
+                <p begin="00:01.000" end="00:03.000" ttm:agent="v1">
+                  <span begin="00:01.000" end="00:02.000">Hello</span>
+                  <span ttm:role="x-bg" begin="00:02.000" end="00:03.000"><span begin="00:02.000" end="00:03.000">(yeah)</span></span>
+                </p>
+                <p begin="00:03.500" end="00:05.000" ttm:agent="v2">
+                  <span begin="00:03.500" end="00:05.000">World</span>
+                </p>
+              </div></body>
+            </tt>
+        """.trimIndent().replace("\"", "\\\"").replace("\n", "\\n")
+        val result = parser.parseLyrics("""{"type":"rawTtml","rawTtml":"$ttml"}""")
+        assertNotNull(result)
+        val lines = LyricsPluginJsonParser.toSyncedLines(result)
+        assertEquals(2, lines.size)
+        assertEquals(LyricAlignment.START, lines[0].alignment)
+        assertEquals(1, lines[0].accompaniments.size)
+        assertEquals("(yeah)", lines[0].accompaniments.single().text)
+        assertEquals(LyricAlignment.END, lines[1].alignment)
+    }
+
+    @Test
+    fun `raw multi person enhanced lrc preserves singer prefixes`() {
+        val parser = LyricsPluginJsonParser()
+        val result = parser.parseLyrics(
+            """{"type":"rawMultiPersonEnhancedLrc","rawMultiPersonEnhancedLrc":"[00:01.00]v1: <00:01.00>A\n[00:02.00]v2: <00:02.00>B\n[00:03.00]bg: <00:03.00>(C)"}"""
+        )
+        assertNotNull(result)
+        val lines = LyricsPluginJsonParser.toSyncedLines(result)
+        assertEquals(3, lines.size)
+        assertEquals(LyricAlignment.START, lines[0].alignment)
+        assertEquals("A", lines[0].text)
+        assertEquals(LyricAlignment.END, lines[1].alignment)
+        assertEquals("B", lines[1].text)
+        assertTrue(lines[2].isBackground)
+        assertEquals("(C)", lines[2].text)
     }
 
     // ======================== 端到端 ========================

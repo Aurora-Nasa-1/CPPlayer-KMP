@@ -2,6 +2,7 @@ package cp.player.core.playback
 
 import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
+import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeAlignment
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
 import com.mocharealm.accompanist.lyrics.core.parser.AutoParser
@@ -9,6 +10,12 @@ import com.mocharealm.accompanist.lyrics.core.parser.EnhancedLrcParser
 import com.mocharealm.accompanist.lyrics.core.parser.NeteaseYrcParser
 import com.mocharealm.accompanist.lyrics.core.parser.TTMLParser
 import cp.player.core.music.TrackLyrics
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
 
 /**
  * 歌词解析与装配器：
@@ -38,7 +45,7 @@ object LyricsParser {
         if (!yrc.isNullOrBlank()) {
             val yrcLines = parseYrc(yrc)
             if (yrcLines.isNotEmpty()) {
-                val merged = mergeTranslation(yrcLines, tlyricRaw, romalrcRaw)
+                val merged = mergeTranslation(yrcLines, tlyricRaw, romalrcRaw, durationMs)
                 return finalize(merged)
             }
         }
@@ -61,11 +68,7 @@ object LyricsParser {
         val mainLines = parseEnhancedLrc(mainRaw)
         if (mainLines.isEmpty()) return emptyList()
 
-        val merged = mergeTranslation(
-            mainLines,
-            tlyricRaw?.let { LyricsTimeRepair.repairColonDialect(LyricsTimeRepair.stripBom(it), durationMs, ::parseEnhancedLrc) },
-            romalrcRaw?.let { LyricsTimeRepair.repairColonDialect(LyricsTimeRepair.stripBom(it), durationMs, ::parseEnhancedLrc) },
-        )
+        val merged = mergeTranslation(mainLines, tlyricRaw, romalrcRaw, durationMs)
         return finalize(merged)
     }
 
@@ -136,20 +139,36 @@ object LyricsParser {
             val normalizedLines = runCatching {
                 TTMLParser().parse(normalized).toSyncedLyricLines()
             }.getOrDefault(emptyList())
-            if (normalizedLines.isNotEmpty()) {
-                return TtmlCompat.decodeNumericEntities(normalizedLines)
+            val enriched = TtmlCompat.applyHints(normalizedLines, normalized)
+            if (enriched.isNotEmpty()) {
+                return TtmlCompat.decodeNumericEntities(enriched)
             }
         }
 
         // 兼容层改坏了某些标准文件的边缘情况时，仍保留原行为；数字实体由后处理补解。
         val direct = runCatching { TTMLParser().parse(text).toSyncedLyricLines() }.getOrDefault(emptyList())
-        return TtmlCompat.decodeNumericEntities(direct)
+        val enrichedDirect = TtmlCompat.applyHints(direct, text)
+        return TtmlCompat.decodeNumericEntities(enrichedDirect)
     }
 
     internal fun parseYrc(raw: String): List<SyncedLyricLine> {
-        return runCatching {
-            NeteaseYrcParser.parse(raw).toSyncedLyricLines()
+        val text = normalizeNewlines(LyricsTimeRepair.stripBom(raw))
+        if (text.isBlank()) return emptyList()
+        val direct = runCatching {
+            NeteaseYrcParser.parse(text).toSyncedLyricLines()
         }.getOrDefault(emptyList())
+        if (direct.isNotEmpty()) return direct
+
+        val withoutJson = text.lineSequence()
+            .filterNot { it.trimStart().startsWith("{") }
+            .joinToString("\n")
+        if (withoutJson != text && withoutJson.isNotBlank()) {
+            val retried = runCatching {
+                NeteaseYrcParser.parse(withoutJson).toSyncedLyricLines()
+            }.getOrDefault(emptyList())
+            if (retried.isNotEmpty()) return retried
+        }
+        return parseTolerantYrc(text)
     }
 
     internal fun parseEnhancedLrc(raw: String): List<SyncedLyricLine> {
@@ -172,33 +191,301 @@ object LyricsParser {
 
     // ============ 多轨合并与辅助 ============
 
-    /** 按时间戳把翻译/罗马音合并到主歌词（时间近似相等即合并）。 */
+    /** 按时间戳把翻译/罗马音合并到主歌词（容错解析不规范轨，并按最邻近一对一匹配）。 */
     private fun mergeTranslation(
         main: List<SyncedLyricLine>,
         tlyricRaw: String?,
         romalrcRaw: String?,
+        durationMs: Long = 0L,
     ): List<SyncedLyricLine> {
         if (tlyricRaw.isNullOrBlank() && romalrcRaw.isNullOrBlank()) return main
-        val trans = if (!tlyricRaw.isNullOrBlank()) parseEnhancedLrc(tlyricRaw) else emptyList()
-        val roma = if (!romalrcRaw.isNullOrBlank()) parseEnhancedLrc(romalrcRaw) else emptyList()
-        return main.map { line ->
+        val effectiveDuration = if (durationMs > 0L) {
+            durationMs
+        } else {
+            (main.maxOfOrNull { it.endTime ?: it.time } ?: 0L).let { if (it > 0L) it + 5_000L else 0L }
+        }
+        val trans = if (!tlyricRaw.isNullOrBlank()) parseAuxiliaryLrc(tlyricRaw, effectiveDuration) else emptyList()
+        val roma = if (!romalrcRaw.isNullOrBlank()) parseAuxiliaryLrc(romalrcRaw, effectiveDuration) else emptyList()
+        if (trans.isEmpty() && roma.isEmpty()) return main
+
+        val matchedTrans = if (trans.isNotEmpty()) matchAuxiliaryTrack(main, trans) else emptyMap()
+        val matchedRoma = if (roma.isNotEmpty()) matchAuxiliaryTrack(main, roma) else emptyMap()
+        return main.mapIndexed { index, line ->
             line.copy(
-                translation = line.translation ?: trans.firstOrNull { kotlin.math.abs(it.time - line.time) <= 500 }?.text,
-                romanization = line.romanization ?: roma.firstOrNull { kotlin.math.abs(it.time - line.time) <= 500 }?.text,
+                translation = line.translation ?: matchedTrans[index],
+                romanization = line.romanization ?: matchedRoma[index],
             )
         }
     }
+
+    /**
+     * 解析辅助轨（翻译 `tlyric` / 罗马音 `romalrc`）：
+     * - 剥离 BOM、修复字面 `\\n` 与混入的网易云 JSON 元数据行；
+     * - 归一化全角冒号/逗号/单双位分秒，并修复 `[mm:ss:cc]` 冒号方言；
+     * - 若标准库因单行格式不规范或行内多时间戳丢行/整体失败，退回容错逐行 LRC 解析器。
+     */
+    internal fun parseAuxiliaryLrc(raw: String, durationMs: Long = 0L): List<SyncedLyricLine> {
+        val cleaned = preprocessAuxiliaryRaw(raw)
+        if (cleaned.isBlank()) return emptyList()
+        val repaired = LyricsTimeRepair.repairColonDialect(cleaned, durationMs, ::parseEnhancedLrc)
+
+        val strict = TtmlCompat.decodeNumericEntities(parseEnhancedLrc(repaired))
+            .filter { isMeaningfulAuxiliaryText(it.text) }
+        val tolerant = TtmlCompat.decodeNumericEntities(parseTolerantAuxiliaryLrc(repaired))
+            .filter { isMeaningfulAuxiliaryText(it.text) }
+
+        return if (tolerant.size > strict.size) tolerant else strict
+    }
+
+    private fun preprocessAuxiliaryRaw(raw: String): String {
+        val stripped = normalizeNewlines(LyricsTimeRepair.stripBom(raw))
+        if (stripped.isBlank()) return ""
+        val out = ArrayList<String>()
+        for (rawLine in stripped.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            if (line.startsWith("{")) {
+                parseNeteaseJsonLine(line)?.let { (timeMs, text) ->
+                    if (isMeaningfulAuxiliaryText(text)) {
+                        out += "[${formatLrcTime(timeMs)}]$text"
+                    }
+                }
+                continue
+            }
+            out += normalizeBracketTimestamps(line)
+        }
+        return out.joinToString("\n")
+    }
+
+    private fun normalizeBracketTimestamps(line: String): String {
+        var idx = 0
+        val sb = StringBuilder(line.length)
+        while (idx < line.length) {
+            if (line[idx] == '[') {
+                val close = line.indexOf(']', idx + 1)
+                if (close > idx + 1) {
+                    val inner = line.substring(idx + 1, close)
+                    val normalizedTag = normalizeTimeTagOrNull(inner)
+                    if (normalizedTag != null) {
+                        sb.append('[').append(normalizedTag).append(']')
+                        idx = close + 1
+                        continue
+                    }
+                }
+            }
+            sb.append(line.substring(idx))
+            break
+        }
+        return sb.toString()
+    }
+
+    private fun normalizeTimeTagOrNull(inner: String): String? {
+        val compact = inner.trim()
+            .replace('：', ':')
+            .replace('．', '.')
+            .replace(',', '.')
+            .replace(" ", "")
+        // 保留 `[mm:ss:cc]` 三段冒号给 LyricsTimeRepair.repairColonDialect 判定。
+        if (COLON_THREE_PART.matches(compact)) return compact
+        val m = FLEXIBLE_MS_TAG.matchEntire(compact) ?: return null
+        val min = m.groupValues[1].padStart(2, '0')
+        val sec = m.groupValues[2].padStart(2, '0')
+        val fracRaw = m.groupValues[3]
+        val frac = when (fracRaw.length) {
+            0 -> "00"
+            1 -> "${fracRaw}0"
+            2, 3 -> fracRaw
+            else -> fracRaw.substring(0, 3)
+        }
+        return "$min:$sec.$frac"
+    }
+
+    private fun parseTolerantAuxiliaryLrc(raw: String): List<SyncedLyricLine> {
+        var offsetMs = 0L
+        val entries = mutableListOf<SyncedLyricLine>()
+        for (rawLine in raw.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            val offsetMatch = OFFSET_TAG.matchEntire(line)
+            if (offsetMatch != null) {
+                offsetMs = offsetMatch.groupValues[1].toLongOrNull() ?: 0L
+                continue
+            }
+            val times = mutableListOf<Long>()
+            var pos = 0
+            while (pos < line.length && line[pos] == '[') {
+                val close = line.indexOf(']', pos + 1)
+                if (close <= pos + 1) break
+                val tag = line.substring(pos + 1, close)
+                val parsedMs = parseFlexibleTagMs(tag) ?: break
+                times += parsedMs
+                pos = close + 1
+                while (pos < line.length && line[pos] == ' ') pos++
+            }
+            if (times.isEmpty()) continue
+            val content = ENHANCED_WORD_TAG.replace(line.substring(pos), "").trim()
+            if (!isMeaningfulAuxiliaryText(content)) continue
+            for (t in times) {
+                entries += SyncedLyricLine(
+                    time = (t - offsetMs).coerceAtLeast(0L),
+                    text = content,
+                )
+            }
+        }
+        return entries.sortedBy { it.time }
+    }
+
+    private fun parseTolerantYrc(raw: String): List<SyncedLyricLine> {
+        val out = mutableListOf<SyncedLyricLine>()
+        for (rawLine in raw.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith("{")) continue
+            val header = YRC_LINE_HEADER.find(line) ?: continue
+            val lineStart = header.groupValues[1].toLongOrNull() ?: continue
+            val lineDur = (header.groupValues[2].toLongOrNull() ?: 0L).coerceAtLeast(0L)
+            val rest = line.substring(header.range.last + 1)
+            val words = mutableListOf<SyncedLyricLine.SyncedWord>()
+            val plain = StringBuilder()
+            var maxEnd = lineStart + lineDur
+            for (m in YRC_WORD_TAG.findAll(rest)) {
+                val ws = m.groupValues[1].toLongOrNull() ?: continue
+                val wd = (m.groupValues[2].toLongOrNull() ?: 0L).coerceAtLeast(0L)
+                val wText = m.groupValues[3]
+                if (wText.isEmpty()) continue
+                val we = ws + wd
+                words += SyncedLyricLine.SyncedWord(wText, ws, we)
+                plain.append(wText)
+                if (we > maxEnd) maxEnd = we
+            }
+            val text = if (words.isNotEmpty()) plain.toString() else rest.trim()
+            if (text.isBlank()) continue
+            out += SyncedLyricLine(
+                time = lineStart,
+                text = text,
+                endTime = maxOf(lineStart, maxEnd),
+                words = words,
+            )
+        }
+        return out.sortedBy { it.time }
+    }
+
+    private fun matchAuxiliaryTrack(
+        main: List<SyncedLyricLine>,
+        aux: List<SyncedLyricLine>,
+    ): Map<Int, String> {
+        data class CandidatePair(val mainIdx: Int, val auxIdx: Int, val diff: Long)
+
+        val candidates = ArrayList<CandidatePair>()
+        for (m in main.indices) {
+            val mainLine = main[m]
+            val mainIsCredit = CREDIT_LINE_REGEX.containsMatchIn(mainLine.text)
+            for (a in aux.indices) {
+                val auxLine = aux[a]
+                val diff = kotlin.math.abs(auxLine.time - mainLine.time)
+                if (diff > MAX_AUX_MATCH_DIFF_MS) continue
+                if (diff > 200L && !mainIsCredit && CREDIT_LINE_REGEX.containsMatchIn(auxLine.text)) continue
+                candidates += CandidatePair(m, a, diff)
+            }
+        }
+        candidates.sortWith(compareBy<CandidatePair>({ it.diff }, { it.mainIdx }, { it.auxIdx }))
+
+        val mainMatched = BooleanArray(main.size)
+        val auxMatched = BooleanArray(aux.size)
+        val out = HashMap<Int, String>()
+        for (pair in candidates) {
+            if (mainMatched[pair.mainIdx] || auxMatched[pair.auxIdx]) continue
+            mainMatched[pair.mainIdx] = true
+            auxMatched[pair.auxIdx] = true
+            out[pair.mainIdx] = aux[pair.auxIdx].text.trim()
+        }
+        return out
+    }
+
+    private fun parseNeteaseJsonLine(line: String): Pair<Long, String>? {
+        val obj = runCatching { Json.parseToJsonElement(line) as? JsonObject }.getOrNull() ?: return null
+        val t = (obj["t"] as? JsonPrimitive)?.longOrNull ?: return null
+        val chunks = obj["c"] as? JsonArray ?: return null
+        val text = buildString {
+            for (chunk in chunks) {
+                val chunkObj = chunk as? JsonObject ?: continue
+                val tx = (chunkObj["tx"] as? JsonPrimitive)?.contentOrNull ?: continue
+                append(tx)
+            }
+        }.trim()
+        return if (text.isNotEmpty()) t to text else null
+    }
+
+    private fun parseFlexibleTagMs(inner: String): Long? {
+        val compact = inner.trim()
+            .replace('：', ':')
+            .replace('．', '.')
+            .replace(',', '.')
+            .replace(" ", "")
+        val three = COLON_THREE_PART.matchEntire(compact)
+        if (three != null) {
+            val h = three.groupValues[1].toLongOrNull() ?: return null
+            val m = three.groupValues[2].toLongOrNull() ?: return null
+            val s = three.groupValues[3].toLongOrNull() ?: return null
+            return (h * 3_600_000L) + (m * 60_000L) + (s * 1_000L)
+        }
+        val m = FLEXIBLE_MS_TAG.matchEntire(compact) ?: return null
+        val minutes = m.groupValues[1].toLongOrNull() ?: return null
+        val seconds = m.groupValues[2].toLongOrNull() ?: return null
+        val fracRaw = m.groupValues[3]
+        val millis = when (fracRaw.length) {
+            0 -> 0L
+            1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
+            2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
+            3 -> fracRaw.toLongOrNull() ?: 0L
+            else -> fracRaw.substring(0, 3).toLongOrNull() ?: 0L
+        }
+        return minutes * 60_000L + seconds * 1_000L + millis
+    }
+
+    private fun normalizeNewlines(raw: String): String {
+        val normalized = raw.replace("\r\n", "\n").replace('\r', '\n')
+        return if ('\n' !in normalized && normalized.contains("\\n")) {
+            normalized.replace("\\r\\n", "\n").replace("\\n", "\n")
+        } else {
+            normalized
+        }
+    }
+
+    private fun formatLrcTime(ms: Long): String {
+        val total = ms.coerceAtLeast(0L)
+        val minutes = (total / 60_000L).toString().padStart(2, '0')
+        val seconds = ((total % 60_000L) / 1_000L).toString().padStart(2, '0')
+        val millis = (total % 1_000L).toString().padStart(3, '0')
+        return "$minutes:$seconds.$millis"
+    }
+
+    private fun isMeaningfulAuxiliaryText(text: String): Boolean {
+        val trimmed = text.trim()
+        return trimmed.isNotEmpty() && trimmed != "//"
+    }
+
+    private const val MAX_AUX_MATCH_DIFF_MS = 1_500L
+    private val COLON_THREE_PART = Regex("""(\d{1,3}):(\d{1,2}):(\d{1,2})""")
+    private val FLEXIBLE_MS_TAG = Regex("""(\d{1,3}):(\d{1,2})(?:\.(\d{1,6}))?""")
+    private val OFFSET_TAG = Regex("""\[offset:\s*([+-]?\d+)\s*]""", RegexOption.IGNORE_CASE)
+    private val ENHANCED_WORD_TAG = Regex("""<\d{1,3}:\d{1,2}(?:[.:]\d{1,6})?>""")
+    private val YRC_LINE_HEADER = Regex("""^\[(\d+),(\d+)]""")
+    private val YRC_WORD_TAG = Regex("""\((\d+),(\d+),\d+\)([^()\[\]]*)""")
+    private val CREDIT_LINE_REGEX = Regex(
+        """^(?:作词|作曲|编曲|制作人|混音|和声|吉他|贝斯|鼓|录音|母带|监制|策划|统筹|出品|lyrics?\s+by|composed\s+by|arranged\s+by|produced\s+by|纯音乐[，,]?\s*请欣赏)\s*[:：]?""",
+        RegexOption.IGNORE_CASE,
+    )
 
     // ============ 后处理 ============
 
     private fun finalize(lines: List<SyncedLyricLine>): List<SyncedLyricLine> {
         if (lines.isEmpty()) return emptyList()
         val sorted = lines.sortedBy { it.time }
-        // 补齐 endTime
+        // 补齐 endTime（对唱同时起唱时跳过相同 time 的伴行，避免算出 0ms 时长）
         return sorted.mapIndexed { i, line ->
             if (line.endTime != null) line
             else {
-                val next = sorted.getOrNull(i + 1)?.time ?: (line.time + 4_000L)
+                val next = sorted.drop(i + 1).firstOrNull { it.time > line.time }?.time ?: (line.time + 4_000L)
                 line.copy(endTime = next)
             }
         }
@@ -208,6 +495,12 @@ object LyricsParser {
 /** 将 Core 的 [SyncedLyrics] 映射为播放器统一的 [SyncedLyricLine] 列表。 */
 fun SyncedLyrics.toSyncedLyricLines(): List<SyncedLyricLine> {
     return lines.mapNotNull { it.toSyncedLyricLine() }
+}
+
+private fun KaraokeAlignment.toLyricAlignment(): LyricAlignment = when (this) {
+    KaraokeAlignment.Start -> LyricAlignment.START
+    KaraokeAlignment.End -> LyricAlignment.END
+    else -> LyricAlignment.UNSPECIFIED
 }
 
 /** 将 Core 的单行 [ISyncedLine] 转换为 [SyncedLyricLine]。 */
@@ -243,6 +536,8 @@ fun ISyncedLine.toSyncedLyricLine(): SyncedLyricLine? {
                             append(reading)
                         }
                     }.trim().takeIf { it.isNotEmpty() },
+                alignment = alignment.toLyricAlignment(),
+                accompaniments = accompanimentLines.mapNotNull { it.toSyncedLyricLine() },
             )
         }
         is SyncedLine -> {
@@ -256,12 +551,19 @@ fun ISyncedLine.toSyncedLyricLine(): SyncedLyricLine? {
             )
         }
         is KaraokeLine.AccompanimentKaraokeLine -> {
-            val words = syllables.map {
-                SyncedLyricLine.SyncedWord(
-                    text = it.content,
-                    beginTime = it.start.toLong(),
-                    endTime = it.end.toLong(),
-                )
+            val isSingleCoveringWholeLine = syllables.size == 1 &&
+                syllables.first().start == start &&
+                syllables.first().end == end
+            val words = if (isSingleCoveringWholeLine) {
+                emptyList()
+            } else {
+                syllables.map {
+                    SyncedLyricLine.SyncedWord(
+                        text = it.content,
+                        beginTime = it.start.toLong(),
+                        endTime = it.end.toLong(),
+                    )
+                }
             }
             SyncedLyricLine(
                 time = start.toLong(),
@@ -270,6 +572,7 @@ fun ISyncedLine.toSyncedLyricLine(): SyncedLyricLine? {
                 words = words,
                 translation = null,
                 romanization = null,
+                isBackground = true,
             )
         }
         else -> null

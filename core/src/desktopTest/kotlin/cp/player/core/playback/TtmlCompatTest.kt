@@ -171,4 +171,113 @@ class TtmlCompatTest {
         val lines = listOf(SyncedLyricLine(time = 0, text = "It&#x27;s"))
         assertEquals("It's", TtmlCompat.decodeNumericEntities(lines).single().text)
     }
+
+    @Test
+    fun `对唱 ttm_agent 保留左右声部对齐及合唱 group 语义`() {
+        val ttml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <head><metadata>
+                <ttm:agent type="person" xml:id="v1"/>
+                <ttm:agent type="person" xml:id="v2"/>
+                <ttm:agent type="group" xml:id="v1000"/>
+              </metadata></head>
+              <body><div>
+                <p begin="1.0" end="3.0" ttm:agent="v1"><span begin="1.0" end="3.0">Left</span></p>
+                <p begin="1.0" end="3.0" ttm:agent="v2"><span begin="1.0" end="3.0">Right</span></p>
+                <p begin="4.0" end="6.0" ttm:agent="v1000"><span begin="4.0" end="6.0">Together</span></p>
+              </div></body>
+            </tt>
+        """.trimIndent()
+
+        val lines = LyricsParser.parseTtml(ttml)
+        assertEquals(3, lines.size)
+        assertEquals(LyricAlignment.START, lines[0].alignment)
+        assertEquals("v1", lines[0].agentId)
+        assertEquals(LyricAlignment.END, lines[1].alignment)
+        assertEquals("v2", lines[1].agentId)
+        assertEquals(LyricAlignment.UNSPECIFIED, lines[2].alignment)
+        assertEquals("v1000", lines[2].agentId)
+    }
+
+    @Test
+    fun `div 继承的 ttm_agent 与自定义演唱者 ID 也能区分对唱`() {
+        val ttml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <body>
+                <div ttm:agent="male"><p begin="1.0" end="2.0">Line A</p></div>
+                <div ttm:agent="female"><p begin="2.0" end="3.0">Line B</p></div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val lines = LyricsParser.parseTtml(ttml)
+        assertEquals(2, lines.size)
+        assertEquals(LyricAlignment.START, lines[0].alignment)
+        assertEquals("male", lines[0].agentId)
+        assertEquals(LyricAlignment.END, lines[1].alignment)
+        assertEquals("female", lines[1].agentId)
+    }
+
+    @Test
+    fun `同时起唱的缺 end 对唱行不会被另一位演唱者过早截断`() {
+        val ttml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <body><div>
+                <p begin="1.0" ttm:agent="v1">First singer</p>
+                <p begin="1.2" end="3.0" ttm:agent="v2">Second singer</p>
+                <p begin="4.0" end="5.0" ttm:agent="v1">First again</p>
+              </div></body>
+            </tt>
+        """.trimIndent()
+
+        val lines = LyricsParser.parseTtml(ttml)
+        assertEquals(3, lines.size)
+        assertEquals(4_000L, lines[0].endTime)
+    }
+
+    @Test
+    fun `x-bg 伴唱保留词级时间与嵌套翻译且支持裸文本`() {
+        val ttml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <body><div>
+                <p begin="1.0" end="3.0" ttm:agent="v2">
+                  <span begin="1.0" end="2.0">Lead</span>
+                  <span ttm:role="x-bg" begin="1.5" end="2.8">
+                    <span begin="1.5" end="2.0">(ooh</span> <span begin="2.0" end="2.8">yeah)</span>
+                    <span ttm:role="x-translation">（哦耶）</span>
+                  </span>
+                </p>
+                <p begin="4.0" end="6.0">
+                  <span begin="4.0" end="5.0">Main</span>
+                  <span ttm:role="x-bg" begin="4.5" end="5.8">(bare bg)</span>
+                </p>
+              </div></body>
+            </tt>
+        """.trimIndent()
+
+        val lines = LyricsParser.parseTtml(ttml)
+        assertEquals(2, lines.size)
+        val firstBg = lines[0].accompaniments.single()
+        assertTrue(firstBg.isBackground)
+        assertEquals("(ooh yeah)", firstBg.text)
+        assertEquals("（哦耶）", firstBg.translation)
+        assertEquals(LyricAlignment.END, firstBg.alignment)
+        assertEquals(2, firstBg.words.size)
+
+        val secondBg = lines[1].accompaniments.single()
+        assertTrue(secondBg.isBackground)
+        assertEquals("(bare bg)", secondBg.text)
+    }
+
+    @Test
+    fun `br 换行标签保留词间空格而不粘连`() {
+        val ttml = """
+            <tt xmlns="http://www.w3.org/ns/ttml"><body><div>
+              <p begin="1.0" end="3.0"><span begin="1.0" end="2.0">First</span><br/><span begin="2.0" end="3.0">Second</span></p>
+            </div></body></tt>
+        """.trimIndent()
+
+        val line = LyricsParser.parseTtml(ttml).single()
+        assertEquals("First Second", line.text)
+    }
 }

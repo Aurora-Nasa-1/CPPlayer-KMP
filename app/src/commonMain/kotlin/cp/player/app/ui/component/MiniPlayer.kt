@@ -535,7 +535,9 @@ private fun currentLyricLine(state: PlaybackUiState): String {
     val effectivePos = state.positionMs + lyricOffset
     val success = state.lyrics as? LyricsState.Success ?: return ""
     if (success.lines.isEmpty()) return ""
-    val line = success.lines.lastOrNull { effectivePos >= it.time } ?: success.lines.first()
+    val line = success.lines.lastOrNull { !it.isBackground && effectivePos >= it.time }
+        ?: success.lines.firstOrNull { !it.isBackground }
+        ?: success.lines.first()
     return line.text.trim().ifEmpty { line.translation?.trim().orEmpty() }
 }
 

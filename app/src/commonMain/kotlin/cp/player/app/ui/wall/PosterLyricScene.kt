@@ -92,8 +92,15 @@ internal fun PosterLyricScene(
 ) {
     val safeIndex = currentIndex.takeIf { it in lyrics.indices } ?: lyrics.indices.firstOrNull() ?: -1
     val line = lyrics.getOrNull(safeIndex)
+    val simultaneousLine = remember(lyrics, safeIndex, position.value) {
+        if (line == null) null
+        else lyrics.withIndex().firstOrNull { (i, other) ->
+            i != safeIndex && !other.isBackground && other.time <= position.value &&
+                (other.endTime?.let { position.value < it } ?: (other.time == line.time))
+        }?.value
+    }
     val previous = lyrics.getOrNull(safeIndex - 1)
-    val next = lyrics.getOrNull(safeIndex + 1)
+    val next = lyrics.drop(safeIndex + 1).firstOrNull { it !== simultaneousLine && !it.isBackground }
 
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds().background(Color(0xFF07080C))) {
         PosterSceneBackdrop(style, time, Modifier.fillMaxSize())
@@ -252,6 +259,19 @@ internal fun PosterLyricScene(
                                 textAlign = if (style == PosterLyricStyle.Clock) TextAlign.Start else TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            val duetText = simultaneousLine?.text?.takeIf { it.isNotBlank() && it != activeLine.text }
+                            if (duetText != null) {
+                                CpText(
+                                    text = duetText,
+                                    color = (if (style == PosterLyricStyle.Glow) Color(0xFFFFF6DC) else Color.White).copy(alpha = 0.84f),
+                                    fontSize = activeFontSize * 0.82f,
+                                    lineHeight = activeLineHeight * 0.82f,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = Int.MAX_VALUE,
+                                    textAlign = if (style == PosterLyricStyle.Clock) TextAlign.Start else TextAlign.Center,
+                                    modifier = Modifier.padding(top = 6.dp).fillMaxWidth()
+                                )
+                            }
                             val activeTrans = activeLine.translation
                             if (!activeTrans.isNullOrBlank()) {
                                 CpText(

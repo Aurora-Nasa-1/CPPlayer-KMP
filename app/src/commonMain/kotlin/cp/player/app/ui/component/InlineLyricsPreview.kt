@@ -41,8 +41,20 @@ fun InlineLyricsPreview(
     val position = (positionMs + offset).coerceAtLeast(0L)
     val lines = (lyricsState as? LyricsState.Success)?.lines.orEmpty()
     val isJapaneseLyrics = remember(lines) { lines.any { it.text.containsKana() } }
-    val index = remember(lines, position) { lines.indexOfLast { it.time <= position } }
+    val index = remember(lines, position) {
+        val activeIdx = lines.indexOfFirst { line ->
+            !line.isBackground && line.time <= position && (line.endTime?.let { position < it } ?: false)
+        }
+        if (activeIdx >= 0) activeIdx else lines.indexOfLast { !it.isBackground && it.time <= position }
+    }
     val line = lines.getOrNull(index)
+    val simultaneousLine = remember(lines, index, position) {
+        if (line == null) null
+        else lines.withIndex().firstOrNull { (i, other) ->
+            i != index && !other.isBackground && other.time <= position &&
+                (other.endTime?.let { position < it } ?: (other.time == line.time))
+        }?.value
+    }
     val isLineJapanese = isJapaneseLyrics || line?.text?.containsKana() == true
     val label = when (lyricsState) {
         LyricsState.Loading -> s.player.lyricsLoading
@@ -70,8 +82,11 @@ fun InlineLyricsPreview(
         }
     }
     val translation = line?.translation?.takeIf { config.showTranslation && it.isNotBlank() }
-    val nextLine = lines.getOrNull(index + 1)?.let { RubyText.strip(it.text) }?.takeIf(String::isNotBlank)
-    val isNextJapanese = translation == null && (isJapaneseLyrics || nextLine?.containsKana() == true)
+    val simultaneousText = simultaneousLine?.let { RubyText.strip(it.text) }?.takeIf(String::isNotBlank)
+    val nextLine = lines.drop(index + 1).firstOrNull { !it.isBackground && it !== simultaneousLine }
+        ?.let { RubyText.strip(it.text) }?.takeIf(String::isNotBlank)
+    val secondaryDisplay = translation ?: simultaneousText ?: nextLine.orEmpty()
+    val isNextJapanese = translation == null && (isJapaneseLyrics || secondaryDisplay.containsKana())
     Column(
         modifier.fillMaxWidth().heightIn(min = if (compact) CpSpacing.touchTarget else 64.dp)
             .clickable(role = Role.Button, onClickLabel = s.player.lyricsExpand, onClick = onClick)
@@ -90,7 +105,7 @@ fun InlineLyricsPreview(
         )
         if (!compact) {
             CpText(
-                translation ?: nextLine.orEmpty(),
+                secondaryDisplay,
                 modifier = Modifier.fillMaxWidth().testTag("player-secondary-lyric"),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
