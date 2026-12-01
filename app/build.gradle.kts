@@ -451,6 +451,15 @@ kotlin {
             mainClass = "cp.player.app.MainKt"
         }
     }
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+    wasmJs {
+        browser {
+            commonWebpackConfig {
+                outputFileName = "cpplayer.js"
+            }
+        }
+        binaries.executable()
+    }
 
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(21)
@@ -460,6 +469,9 @@ tasks.withType<JavaCompile>().configureEach {
     sourceSets {
         val jvmMain by creating {
             dependsOn(commonMain.get())
+            dependencies {
+                implementation(libs.coil.network.okhttp)
+            }
         }
         val commonMain by getting {
             dependencies {
@@ -483,7 +495,6 @@ tasks.withType<JavaCompile>().configureEach {
                 implementation(libs.navigation3.viewmodel)
                 implementation(libs.qrose)
                 implementation(libs.coil.compose)
-                implementation(libs.coil.network.okhttp)
                 implementation(libs.ktor.client.core)
                 implementation(libs.ktor.client.content.negotiation)
                 implementation(libs.ktor.serialization.json)
@@ -547,6 +558,13 @@ tasks.withType<JavaCompile>().configureEach {
                 // Compose UI 测试（`runComposeUiTest`）：语义层级令牌需要在真实
                 // 组合里读 `MaterialTheme`，纯 JVM 断言拿不到配色。
                 implementation(compose.desktop.uiTestJUnit4)
+            }
+        }
+        val wasmJsMain by getting {
+            dependsOn(commonMain.get())
+            dependencies {
+                implementation(libs.ktor.client.js)
+                implementation(libs.coil.network.ktor3)
             }
         }
     }
