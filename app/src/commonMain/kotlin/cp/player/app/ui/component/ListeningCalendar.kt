@@ -249,7 +249,7 @@ fun rememberCalendarPalette(classicGreen: Boolean): CalendarPalette {
                 ),
             )
         } else {
-            val empty = scheme.surfaceContainerHighest
+            val empty = scheme.surfaceContainer
             CalendarPalette(
                 listOf(
                     empty,

@@ -80,9 +80,8 @@ internal fun TitleBarSearch(
                     if (!it) highlightedIndex = -1
                 },
                 // 32dp 高的紧凑档：字形与图标都比页面里那一版小一档（由 [CpSearchField] 自行切换）。
+                // 默认走 cpCardSurface()，在 surfaceContainerLow 标题栏上保持清透立体感。
                 textStyle = MaterialTheme.typography.bodyMedium,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 height = SearchFieldHeight,
                 onNavigateSuggestion = { delta ->
                     if (!expanded) return@CpSearchField false

@@ -130,7 +130,7 @@ fun CpShimmerBox(
     modifier: Modifier = Modifier,
     shape: Shape = MaterialTheme.shapes.small,
     base: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    highlight: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    highlight: Color = MaterialTheme.colorScheme.surfaceBright,
 ) {
     Box(modifier.cpShimmer(shape, base, highlight))
 }

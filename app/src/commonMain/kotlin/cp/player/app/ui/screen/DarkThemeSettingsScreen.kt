@@ -26,6 +26,7 @@ import cp.player.app.ui.component.SettingsPage
 import cp.player.app.ui.component.SettingsSection
 import cp.player.app.ui.component.SettingsSegmentedItem
 import cp.player.app.ui.component.SettingsSwitchItem
+import cp.player.app.ui.component.settingsRowHighlightContent
 import cp.player.app.ui.theme.ColorSource
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.ThemeMode
@@ -83,7 +84,7 @@ class DarkThemeSettingsScreen : RoutePage {
                                     Icon(
                                         imageVector = Icons.Filled.Check,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        tint = settingsRowHighlightContent(),
                                         modifier = Modifier.padding(end = 4.dp),
                                     )
                                 }

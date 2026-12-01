@@ -173,7 +173,7 @@ fun CpLinearProgress(
     progress: Float,
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
-    trackColor: Color = cpNestedSurface(),
+    trackColor: Color = color.copy(alpha = 0.20f),
     animated: Boolean = true,
 ) {
     val safe = progress.coerceIn(0f, 1f)
@@ -203,7 +203,7 @@ fun CpLinearProgress(
 fun CpLinearProgressIndeterminate(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
-    trackColor: Color = cpNestedSurface(),
+    trackColor: Color = color.copy(alpha = 0.20f),
 ) {
     LinearProgressIndicator(
         modifier = modifier,
@@ -244,7 +244,7 @@ fun CpWavyProgress(
     progress: Float,
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
-    trackColor: Color = cpNestedSurface(),
+    trackColor: Color = color.copy(alpha = 0.20f),
     animated: Boolean = true,
     waveFlowing: Boolean = false,
 ) {
@@ -292,7 +292,7 @@ private val CpWaveFlowSpeed = WavyProgressIndicatorDefaults.LinearDeterminateWav
 fun CpWavyProgressIndeterminate(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
-    trackColor: Color = cpNestedSurface(),
+    trackColor: Color = color.copy(alpha = 0.20f),
 ) {
     LinearWavyProgressIndicator(
         modifier = modifier.height(16.dp),
@@ -344,7 +344,7 @@ fun CpCircularWavyProgress(
     progress: Float,
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
-    trackColor: Color = cpNestedSurface(),
+    trackColor: Color = color.copy(alpha = 0.20f),
 ) {
     CircularWavyProgressIndicator(
         progress = { progress.coerceIn(0f, 1f) },
@@ -363,7 +363,7 @@ fun CpCircularWavyProgress(
 fun CpCircularWavyProgressIndeterminate(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
-    trackColor: Color = cpNestedSurface(),
+    trackColor: Color = color.copy(alpha = 0.20f),
 ) {
     CircularWavyProgressIndicator(
         modifier = modifier,
@@ -402,7 +402,7 @@ fun CpSeekBar(
     enabled: Boolean = true,
     waveFlowing: Boolean = true,
     color: Color = MaterialTheme.colorScheme.primary,
-    trackColor: Color = cpNestedSurface(),
+    trackColor: Color = color.copy(alpha = 0.22f),
     thumbColor: Color = MaterialTheme.colorScheme.primary,
     /**
      * 曲目标识。变化时清掉「松手保持」的目标 —— 换歌后位置跳回 0，不清的话滑条会

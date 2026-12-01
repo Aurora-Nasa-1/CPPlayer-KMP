@@ -141,10 +141,10 @@ fun DesktopMiniPlayer(
     Surface(
         modifier = modifier.fillMaxSize(),
         shape = RectangleShape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = cp.player.app.ui.theme.cpCardSurface(),
         border = BorderStroke(
             width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.12f else 0.25f),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.16f else 0.28f),
         ),
     ) {
         Box(

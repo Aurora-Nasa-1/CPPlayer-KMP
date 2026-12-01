@@ -32,22 +32,22 @@ import androidx.compose.ui.graphics.Color
  *
  * | 语义 | 浅色角色 | 深色角色 | 纯黑 |
  * |---|---|---|---|
- * | [canvas] / [grouped] 页面 | `surfaceContainer` T94 带染色 | `surface` L\*6 / `#000` | `#000` |
- * | [standardCard] / [groupedCard] 卡片 | `surfaceContainerLowest` T100 白 | `surfaceContainerHigh` L\*18 | L\*6.1 |
- * | [nested] 卡片内嵌槽（凹陷） | `surfaceContainerLow` T96 | `surfaceContainer` L\*13 | L\*3 |
- * | [overlay] 浮层 | `surfaceContainerLowest` T100 白 | `surfaceContainerHighest` L\*18.2 | L\*9 |
- * | [overlayInner] 浮层内块 | `surfaceContainerLow` T96 | `surfaceContainer` L\*11.5 | L\*3 |
+ * | [canvas] / [grouped] 页面 | `surfaceContainer` T94 带染色 | `surface` T7 | `#000` |
+ * | [standardCard] / [groupedCard] 卡片 | `surfaceContainerLowest` T100 白 | `surfaceContainerHigh` T17.5 | ~T10 |
+ * | [nested] 卡片内嵌槽（凹陷） | `surfaceContainerLow` T96 | `surfaceContainer` T13.5 | ~T6 |
+ * | [overlay] 浮层 | `surfaceContainerLowest` T100 白 | `surfaceContainerHighest` T22 | ~T14 |
+ * | [overlayInner] 浮层内块 | `surfaceContainer` T94 | `surfaceContainer` T13.5 | ~T6 |
  *
  * ### 为什么浅色浮层和卡片同色（都是 T100 白）
  *
  * 浅色卡片已经是最高阶的白，浮层不可能更亮。M3 的对话框 / 底部抽屉本就用白底，
  * 靠 **scrim + elevation 阴影** 与卡片区分，不靠色阶。深色下浮层仍比卡片亮一档
- * （L\*23 vs L\*18）。
+ * （T22 vs T17.5）。
  *
  * ### 内嵌槽方向
  *
  * [nested] 是**卡片内部的凹陷**（搜索框、Chip、嵌套小块），比所在卡片暗一档：
- * 白卡里是浅灰槽（T96 < T100）、亮卡里是深灰槽（L\*13 < L\*18），深浅同向。
+ * 白卡里是浅灰槽（T96 < T100）、亮卡里是深灰槽（T13.5 < T17.5），深浅同向。
  */
 object CpSurfaceTokens {
 
@@ -87,13 +87,9 @@ object CpSurfaceTokens {
         MaterialTheme.colorScheme.surfaceContainerLowest
     }
 
-    /** 浮层内部的次级块（日志容器、选项行）。深色下比 [overlay] 退两阶以拉开明度差。 */
+    /** 浮层内部的次级块（日志容器、选项行）。浅色退至 T94，深色退至 T13.5 以拉开明度差。 */
     @Composable
-    fun overlayInner(): Color = if (LocalIsDarkTheme.current) {
-        MaterialTheme.colorScheme.surfaceContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
-    }
+    fun overlayInner(): Color = MaterialTheme.colorScheme.surfaceContainer
 
     /** 卡片表面：浅色白、深色亮灰 —— 分组模型的恒定浮起层。 */
     @Composable

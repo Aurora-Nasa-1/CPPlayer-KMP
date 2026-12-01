@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.material3.Typography
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.ktx.animateColorScheme
@@ -267,20 +268,26 @@ fun CpTheme(
  * ⚠️ 必须在配色动画**之后**调用：若放在动画之前，`#000` 会被插值成深灰，
  * 切换纯黑时整屏会先亮一下再变黑。
  */
-private fun ColorScheme.withPureBlackSurfaces(): ColorScheme = copy(
-    surface = Color.Black,
-    background = Color.Black,
-    surfaceDim = Color.Black,
-    surfaceBright = Color(0xFF282832),
-    surfaceContainerLowest = Color.Black,
-    surfaceContainerLow = Color(0xFF070709),
-    surfaceContainer = Color(0xFF0A0A0D),
-    surfaceContainerHigh = Color(0xFF131318),
-    surfaceContainerHighest = Color(0xFF191920),
-    // M3 要求 surfaceVariant 与 surfaceContainerHighest 等值（前者已弃用，只是别名）。
-    // 不等值会让仍在读 surfaceVariant 的旧代码比同页其它容器暗一档。
-    surfaceVariant = Color(0xFF191920),
-)
+private fun ColorScheme.withPureBlackSurfaces(): ColorScheme {
+    fun oledStep(gray: Int, tint: Float): Color =
+        lerp(Color(gray, gray, gray), primary, tint)
+
+    val highest = oledStep(0x21, 0.045f)
+    return copy(
+        surface = Color.Black,
+        background = Color.Black,
+        surfaceDim = Color.Black,
+        surfaceBright = oledStep(0x2B, 0.05f),
+        surfaceContainerLowest = Color.Black,
+        surfaceContainerLow = oledStep(0x0A, 0.02f),
+        surfaceContainer = oledStep(0x11, 0.03f),
+        surfaceContainerHigh = oledStep(0x19, 0.04f),
+        surfaceContainerHighest = highest,
+        // M3 要求 surfaceVariant 与 surfaceContainerHighest 等值（前者已弃用，只是别名）。
+        // 不等值会让仍在读 surfaceVariant 的旧代码比同页其它容器暗一档。
+        surfaceVariant = highest,
+    )
+}
 
 val LocalThemeMode = staticCompositionLocalOf { ThemeMode.SYSTEM }
 

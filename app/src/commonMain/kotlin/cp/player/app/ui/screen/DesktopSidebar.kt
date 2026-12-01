@@ -365,8 +365,8 @@ internal fun DesktopSidebar(
     val sidebarBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(
         alpha = when {
             pureBlack -> 0.45f
-            isDark -> 0.35f
-            else -> 0.55f
+            isDark -> 0.28f
+            else -> 0.35f
         },
     )
     // MiniPlayer 已被限制在侧栏右侧的内容区（见 DesktopShell.sidebarOccupiedWidthPx），
@@ -669,14 +669,16 @@ private fun sidebarActiveColors(): Pair<Color, Color> {
 }
 
 /**
- * 条目状态层（hover / press）：`surfaceContainerHighest`。
- *
- * 侧栏容器是「恒定浮起」的卡片（浅色=白、深色=`surfaceContainerHigh`），
- * `surfaceContainerHighest` 在两种模式下都恰好离它一档，做状态层不会盖过选中胶囊；
- * 不用 `onSurface.copy(alpha = …)` 是为了让状态层跟着动态取色一起走。
+ * 条目状态层（hover / press）：
+ * - 浅色：`surfaceContainerLow`（T96），在纯白卡片上只退一档轻柔水洗感，不会盖过 `secondaryContainer` 选中胶囊；
+ * - 深色：`surfaceContainerHighest`（T22），在 `surfaceContainerHigh`（T17.5）卡片上轻提一档。
  */
 @Composable
-private fun sidebarStateLayer(): Color = MaterialTheme.colorScheme.surfaceContainerHighest
+private fun sidebarStateLayer(): Color = if (LocalIsDarkTheme.current) {
+    MaterialTheme.colorScheme.surfaceContainerHighest
+} else {
+    MaterialTheme.colorScheme.surfaceContainerLow
+}
 
 /** 分组间 M3E Inset 水平分割线与上下留白（与标题留白合计 24dp 节奏）。 */
 @Composable
