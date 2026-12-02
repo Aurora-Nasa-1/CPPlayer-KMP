@@ -99,6 +99,7 @@ jobs:
         if: ${{ inputs.upload }}
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           INPUT_TAG: ${{ github.event.inputs.release_tag }}
           DEFAULT_TAG: ${{ vars.FLICK_NATIVE_RELEASE_TAG }}
         shell: bash
@@ -106,8 +107,10 @@ jobs:
           set -euo pipefail
           tag="${INPUT_TAG:-$DEFAULT_TAG}"
           : "${tag:?Missing release tag (input release_tag and FLICK_NATIVE_RELEASE_TAG are both empty)}"
-          gh release view "$tag" >/dev/null
-          gh release upload "$tag" \
+          # job 只检出了私有源码仓库到 flick-engine/，工作区根目录不是 git repo；
+          # 必须显式 --repo（GH_REPO 也设了），否则 gh 会报 "not a git repository"。
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null
+          gh release upload "$tag" --repo "$GITHUB_REPOSITORY" \
             "$RUNNER_TEMP/librust_lib_flick_player-macos-arm64.dylib" --clobber
-          gh release view "$tag" --json assets --jq \
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq \
             '.assets[] | select(.name=="librust_lib_flick_player-macos-arm64.dylib") | "uploaded \(.name) \(.size) bytes"'
