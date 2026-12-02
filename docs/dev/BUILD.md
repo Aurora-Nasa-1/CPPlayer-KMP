@@ -29,6 +29,7 @@
 | 编译前后端（Windows 本地备用） | `.\gradlew.bat :app:compileKotlinDesktop :core:compileKotlinDesktop` |
 | 桌面运行（Windows Gradle） | `.\gradlew.bat :app:run` |
 | 编译后端（Android，Windows） | `.\gradlew.bat :core:compileAndroidMain` |
+| 编译 Web / wasm（WSL2 或 Windows 均可） | `pwsh -File scripts/wsl-gradle.ps1 :core:compileKotlinWasmJs :app:compileKotlinWasmJs`；产物由 `:app:wasmJsBrowserDevelopmentRun` 起本地页面 |
 | 单元测试（Windows 原生） | `.\gradlew.bat :core:desktopTest`、`:app:desktopTest`（涉 Windows DLL / 桌面 UI 时用） |
 | 定向链路回归（Windows） | `pwsh -File scripts/verify-provider-chain.ps1` |
 | 契约生成 / 一致性 | `node provider-contract/generate.mjs` / `node provider-contract/generate.mjs --check` |

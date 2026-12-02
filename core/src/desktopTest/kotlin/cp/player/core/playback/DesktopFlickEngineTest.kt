@@ -103,6 +103,7 @@ class DesktopFlickEngineTest {
 
     @Test
     fun `DesktopHiResEngine setExclusiveMode sets process env and toggles mode`() {
+        assumeTrue("WASAPI exclusive mode is Windows-only", isWindowsHost)
         val ok1 = DesktopHiResEngine.setExclusiveMode(true)
         assertTrue(ok1)
         assertEquals(true, DesktopHiResEngine.isExclusiveMode)

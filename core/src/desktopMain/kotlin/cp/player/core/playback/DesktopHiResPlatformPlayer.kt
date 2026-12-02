@@ -18,7 +18,8 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.logging.Logger
 
 /**
- * 桌面端 Hi-Res 发烧播放器（专有 FlickEngine：支持 WASAPI 独占直通、Bit-Perfect 源码输出与 DSD 软解）。
+ * 桌面端 Hi-Res 发烧播放器（专有 FlickEngine：Windows 支持 WASAPI 独占直通与
+ * Bit-Perfect 源码输出；macOS / Linux 走 CoreAudio / ALSA 共享输出；三平台都带 DSD 软解）。
  *
  * 作为桌面端未来的专有付费高级功能或 Hi-Fi 发烧友特权模式。
  */
@@ -77,7 +78,9 @@ class DesktopHiResPlatformPlayer(
     @Volatile private var lastQueuedNext: QueuedNextRequest? = null
     private val queueEpoch = AtomicLong(0L)
 
-    override val supportsExclusiveAudio: Boolean get() = isExclusive && DesktopHiResEngine.isExclusiveMode
+    // WASAPI 独占只存在于 Windows：macOS（CoreAudio）/ Linux（ALSA）恒为共享输出。
+    override val supportsExclusiveAudio: Boolean
+        get() = isExclusive && DesktopHiResEngine.isWindowsHost && DesktopHiResEngine.isExclusiveMode
 
     /**
      * 响度均衡（compressor + limiter）只有 apiLevel ≥ 2 的 DLL 才有 JNI 导出。

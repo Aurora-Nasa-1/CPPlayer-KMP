@@ -300,6 +300,7 @@ ring buffer 剩余量」（EOF 之后剩余时长本来就等于缓冲里还剩�
 
 ### 7.1 源码不在 git 里
 
+
 `native/flick-player-engine/` 由闭源引擎仓库维护。主仓库保留 Kotlin 集成代码与 `app/native/` 下用于本地开发的正式版 DLL。Windows 发布任务从私有 Release 下载指定版本的 DLL，校验后用于打包。测试构建的 DLL 请留在本地，提交正式版 DLL 前请核对版本。
 
 ### 7.2 本机构建 Rust
@@ -434,7 +435,93 @@ Windows PCM 工作流是「解码 → 按需重采样 → 混音和音效 → WA
 开发验证可以用 `JAVA_TOOL_OPTIONS` 将 `-Djava.library.path` 指向 Rust 的 `target/release` 目录，再运行 `:app:desktopRun`。启动日志应显示 DLL 从系统库搜索路径加载。这样无需覆盖 `app/native` 中的正式 DLL。
 
 
+### 7.7 macOS：同一份 JNI，CoreAudio 输出
+
+macOS 与 Windows / Linux 走**同一条** Kotlin 播放链路（`DesktopHiResPlatformPlayer`），
+Rust 侧也不需要额外分支：vendored `cpal` 自带 CoreAudio 后端，JNI 导出名与其它桌面一致。
+
+| 项 | 内容 |
+|---|---|
+| 原生库名 | `librust_lib_flick_player.dylib` |
+| 输出后端 | cpal → CoreAudio（共享输出） |
+| 独占直通 | **不存在**；`setExclusiveMode(true)` 在非 Windows 宿主直接返回 `false` |
+| 能力位 | `supportsExclusiveAudio` 在 macOS 恒为 `false`（`resolveDesiredEngine` 强制 `FLICK_STANDARD`） |
+| 打包 | 与 Linux 相同：`app/native/*.dylib` → `prepareDesktopAppResources` → jpackage `--app-content` |
+| 运行时 | 暂不钉 JBR；用 macOS 宿主当前 JDK 构建，Dmg 自带该 JDK 的 jlink 运行时 |
+
+`.app` 内的库搜索路径（`DesktopHiResEngine.tryLoadLibrary` 已覆盖）：
+`Contents/app/`、`Contents/app/resources/`、`Contents/Resources/`、
+`Contents/Frameworks/`、`Contents/MacOS/`，以及开发态的 `app/native/`。
+
+构建（必须在 macOS 上进行，Windows 无法交叉产出 Mach-O）：
+
+```bash
+# 版本号与 VIP 公钥必须和发布包一致，否则 VIP 验签失败
+export FLICK_VIP_PUBLIC_KEY="$(gh variable get FLICK_VIP_PUBLIC_KEY)"
+cd native/flick-player-engine
+
+# Apple Silicon
+cargo build --release --lib --target aarch64-apple-darwin
+# Intel（可选）
+cargo build --release --lib --target x86_64-apple-darwin
+
+# 二选一：单架构直接拷贝，或打成 universal
+cp target/aarch64-apple-darwin/release/librust_lib_flick_player.dylib ../../app/native/
+# lipo -create \
+#   target/aarch64-apple-darwin/release/librust_lib_flick_player.dylib \
+#   target/x86_64-apple-darwin/release/librust_lib_flick_player.dylib \
+#   -output ../../app/native/librust_lib_flick_player.dylib
+codesign --force --sign - ../../app/native/librust_lib_flick_player.dylib
+```
+
+| 坑 | 内容 |
+|---|---|
+| Gatekeeper | 未签名的 `.dylib` 随 `.app` 分发会被拦；本地开发可 ad-hoc 签名（`codesign -s -`），发布包需与主程序一起用 Developer ID 签名并公证 |
+| 架构错配 | Universal 包必须用 `lipo` 合并；只放 arm64 库时 Intel Mac 上 JVM 会 dlopen 失败，表现为静音 + `UnsatisfiedLinkError` |
+| 验证范围 | `:core:compileKotlinDesktop` 只证明 Kotlin 侧编译；实际出声、CoreAudio 采样率切换必须在 Mac 上放音核对 |
+
+CI：`desktop-release.yml` 已接入 `platform=macos`（macOS 手动触发可单独构建
+`:app:packageDmg`，runner 固定 `macos-14`）。构建前会从 `FLICK_NATIVE_RELEASE_TAG`
+下载 `librust_lib_flick_player-macos-arm64.dylib`，校验 Mach-O arm64 架构、JNI 符号
+与内嵌公钥；资产缺失或架构不符会**直接失败**，不会打出静音的 Dmg。
+
+⚠️ 该资产目前尚未上传，所以默认的 `all` 仍只包含 windows / linux：否则每次 push tag
+都会卡在下载步骤、连带阻塞其它平台发版。把 dylib 传到 Release 后，把 workflow 里
+`choices["all"]` 改成 `[windows, linux, macos]` 即可让 tag 发布自动包含 Dmg。
+
+### 7.8 Web / wasm：浏览器媒体元素后端
+
+**不把 Rust FlickEngine 编成 wasm。** 原因不是工作量，而是当前引擎形态不可移植：
+
+| 阻塞 | 说明 |
+|---|---|
+| JNI | 引擎入口是 `Java_cp_player_core_playback_DesktopHiResEngine_native*`，依赖 JVM |
+| 线程 | 解码 / 播放 / 重采样都用 `std::thread`；`wasm32-unknown-unknown` 在稳定版 Rust 上不能创建线程 |
+| C 依赖 | WavPack / Opus 是 vendored C 库，没有 wasm 构建产物 |
+| 输出 | `cpal` 的 WebAudio 后端与引擎的「独立音频线程 + 环形缓冲」模型不兼容 |
+
+因此 wasm 目标实现的是**同一份 `PlatformPlayer` 契约**的浏览器后端
+（`core/src/wasmJsMain/.../PlatformPlayer.wasmJs.kt`）：
+
+| 能力 | Web | 实现 |
+|---|---|---|
+| 播 URL / 直连流 | 支持 | `HTMLAudioElement`，浏览器自己处理 Range / 缓冲 |
+| 暂停 / 继续 / 停止 / 音量 | 支持 | 媒体元素原生属性 |
+| seek | 支持 | `currentTime`；时长未知时不夹上界 |
+| 变速 | 支持 | `playbackRate`（0.25~4.0，保持音调由浏览器负责） |
+| 进度 / 时长 | 支持 | `timeupdate` + `loadedmetadata`，映射到 `positionMs` / `durationMs` |
+| 无缝队列 / 原生交叉淡化 | 不支持 | 单元素没有双源重叠 |
+| PEQ / 声道平衡 / 响度 | 不支持 | 需要 Web Audio 图，当前不接管音效链 |
+| DSD / 独占 | 不支持 | 浏览器不暴露硬件层 |
+| 请求头（Cookie / Referer） | 不支持 | `<audio src>` 不能附加自定义请求头 |
+
+最后一条是硬限制：需要鉴权的音源要么由服务端换成短期 URL，要么另建
+Service Worker / MSE 桥。当前遇到非空 `headers` 只打日志并继续直连，
+以避免静默表现为「点了没反应」。Provider 运行时本身在 wasm 上仍是桩，
+所以 Web 端目前只能播放**不需要鉴权头**的直链。
+
 ## 相关
+
 
 - 架构与源集：[ARCHITECTURE](ARCHITECTURE.md)
 - 构建与并行会话：[BUILD](BUILD.md)

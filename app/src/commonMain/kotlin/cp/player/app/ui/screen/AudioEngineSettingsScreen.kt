@@ -42,17 +42,17 @@ import cp.player.app.ui.navigation.LocalAppNavigator
  *
  * ## 这一页要回答的唯一问题：我现在的音频链路到底走的是谁
  *
- * 三个平台/后端的**真实**能力并不一样，旧版文案把它们混成了一套说法（页面上写着
+ * 四个平台/后端的**真实**能力并不一样，旧版文案把它们混成了一套说法（页面上写着
  * 「系统标准引擎 / FlickEngine 二选一」，而桌面端根本没有第二个引擎），用户按字面
  * 理解必然误解。现在按平台分开陈述，且**只写代码里真的存在的能力**：
  *
- * | | Windows 桌面 | 其它桌面 (Linux/macOS) | Android |
- * | --- | --- | --- | --- |
- * | 内核 | FlickEngine（**唯一**） | FlickEngine（唯一） | Media3 ExoPlayer / FlickEngine |
- * | 独占直通 | WASAPI Exclusive（VIP，**默认关**） | 不存在 | Oboe / USB DAC（FlickEngine 自带） |
- * | Bit-Perfect | 仅独占模式 | 否（经系统混音） | FlickEngine 直通时不重采样 |
- * | DSD 软解 | 引擎内置（两模式均可用） | 引擎内置 | 引擎内置（FlickEngine） |
- * | DSP | 引擎内 5 段 PEQ + 声道平衡/宽度 | 同左 | 引擎内 PEQ（FlickEngine）/ 系统音效链（Media3） |
+ * | | Windows 桌面 | 其它桌面 (Linux/macOS) | Web / wasm | Android |
+ * | --- | --- | --- | --- | --- |
+ * | 内核 | FlickEngine（**唯一**） | FlickEngine（唯一） | 浏览器 HTMLMediaElement | Media3 ExoPlayer / FlickEngine |
+ * | 独占直通 | WASAPI Exclusive（VIP，**默认关**） | 不存在 | 不存在 | Oboe / USB DAC（FlickEngine 自带） |
+ * | Bit-Perfect | 仅独占模式 | 否（经系统混音） | 否 | FlickEngine 直通时不重采样 |
+ * | DSD 软解 | 引擎内置（两模式均可用） | 引擎内置 | 不支持 | 引擎内置（FlickEngine） |
+ * | DSP | 引擎内 5 段 PEQ + 声道平衡/宽度 | 同左 | 不支持 | 引擎内 PEQ（FlickEngine）/ 系统音效链（Media3） |
  *
  * ⚠️ 两个「不要」：
  * 1. 不要把「独占」写成 FlickEngine 的默认属性。独占会**让其它应用全部静音**，
@@ -71,6 +71,7 @@ class AudioEngineSettingsScreen : RoutePage {
         val navigator = LocalAppNavigator.current
         val isAndroid = isAndroidPlatform()
         val isWindowsDesktop = !isAndroid && desktopPlatform() == "windows"
+        val isWeb = !isAndroid && desktopPlatform() == "wasm"
 
         val vipInfo by VipLicenseManager.licenseState.collectAsState()
         val engineKey by AppModel.audioEngineFlow.collectAsState()
@@ -99,6 +100,7 @@ class AudioEngineSettingsScreen : RoutePage {
             state = AudioEngineUiState(
                 isAndroid = isAndroid,
                 isWindowsDesktop = isWindowsDesktop,
+                isWeb = isWeb,
                 vipActivated = vipInfo.isActivated,
                 vipPlanName = vipInfo.planName,
                 vipLicenseKey = vipInfo.licenseKey,
@@ -164,6 +166,8 @@ class AudioEngineSettingsScreen : RoutePage {
 internal data class AudioEngineUiState(
     val isAndroid: Boolean,
     val isWindowsDesktop: Boolean,
+    /** Web / wasm：没有 FlickEngine，播放由浏览器媒体元素接管。 */
+    val isWeb: Boolean = false,
     val vipActivated: Boolean,
     val vipPlanName: String = "",
     val vipLicenseKey: String? = null,
@@ -216,8 +220,13 @@ internal fun AudioEngineSettingsContent(
     val body: @Composable (Modifier) -> Unit = { pageModifier ->
         SettingsPage(pageModifier) {
             SettingsHeroCard(
-                title = if (!isAndroid || state.flickEngineActive) "FlickEngine" else "Media3 ExoPlayer",
+                title = when {
+                    state.isWeb -> "Web Audio"
+                    !isAndroid || state.flickEngineActive -> "FlickEngine"
+                    else -> "Media3 ExoPlayer"
+                },
                 subtitle = when {
+                    state.isWeb -> engine.heroSharedSystem
                     !isAndroid && state.exclusiveActive -> engine.heroExclusive
                     // ⚠️ 「WASAPI」只属于 Windows。其它桌面（Linux/macOS）上写它，
                     // 用户会照着去系统里找一个并不存在的设置（离屏出图时抓到的第一处）。
@@ -228,6 +237,7 @@ internal fun AudioEngineSettingsContent(
                 },
                 icon = Icons.Filled.GraphicEq,
                 badgeText = when {
+                    state.isWeb -> engine.badgeDefault
                     !isAndroid && state.exclusiveActive -> engine.badgeExclusive
                     !isAndroid -> engine.badgeSharedDefault
                     state.flickEngineActive -> engine.badgeVip
@@ -373,16 +383,16 @@ internal fun AudioEngineSettingsContent(
                     FeatureRow(
                         title = engine.dsdTitle,
                         subtitle = engine.dsdNoteDesktop,
-                        badge = engine.badgeAvailable,
-                        active = true,
+                        badge = if (state.isWeb) engine.badgeUnsupported else engine.badgeAvailable,
+                        active = !state.isWeb,
                         index = 2,
                         total = 4,
                     )
                     FeatureRow(
                         title = engine.dspTitle,
                         subtitle = engine.dspNote,
-                        badge = engine.badgeAvailable,
-                        active = true,
+                        badge = if (state.isWeb) engine.badgeUnsupported else engine.badgeAvailable,
+                        active = !state.isWeb,
                         index = 3,
                         total = 4,
                     )
@@ -394,62 +404,65 @@ internal fun AudioEngineSettingsContent(
             // 只保留真正控制硬件路由 / 解码格式的选项（不再展示与音效页、播放控制页重复的开关）：
             // - Android：USB 独占开关（仅开启 FlickEngine 时显示，默认关闭走 AAudio，不播时立刻释放）、USB 断连 3 秒恢复、DSD 模式；
             // - 桌面：DSD 输出模式（PCM 抽取 / DoP / Native / 自动）。
-            SettingsSection(engine.sectionToggles) {
-                if (isAndroid) {
-                    val showAndroidUsbExclusive = state.flickEngineActive
-                    val total = if (showAndroidUsbExclusive) 3 else 2
-                    var rowIndex = 0
-                    if (showAndroidUsbExclusive) {
+            // Web 端没有 DSD / 引擎硬件选项：整段隐藏，避免出现「能选但不生效」的开关。
+            if (!state.isWeb) {
+                SettingsSection(engine.sectionToggles) {
+                    if (isAndroid) {
+                        val showAndroidUsbExclusive = state.flickEngineActive
+                        val total = if (showAndroidUsbExclusive) 3 else 2
+                        var rowIndex = 0
+                        if (showAndroidUsbExclusive) {
+                            SettingsSwitchItem(
+                                title = engine.androidUsbExclusiveTitle,
+                                subtitle = engine.androidUsbExclusiveNote,
+                                checked = state.androidUsbExclusive,
+                                onCheckedChange = onToggleAndroidUsbExclusive,
+                                index = rowIndex++,
+                                total = total,
+                            )
+                        }
                         SettingsSwitchItem(
-                            title = engine.androidUsbExclusiveTitle,
-                            subtitle = engine.androidUsbExclusiveNote,
-                            checked = state.androidUsbExclusive,
-                            onCheckedChange = onToggleAndroidUsbExclusive,
+                            title = engine.androidUsbAutoResumeTitle,
+                            subtitle = engine.androidUsbAutoResumeNote,
+                            checked = state.androidUsbAutoResume,
+                            onCheckedChange = onToggleAndroidUsbAutoResume,
                             index = rowIndex++,
                             total = total,
                         )
+                        SettingsDropdownItem(
+                            title = engine.dsdModeTitle,
+                            options = listOf(
+                                engine.dsdModePcm,
+                                engine.dsdModeDop,
+                                engine.dsdModeNative,
+                                engine.dsdModeAuto,
+                            ),
+                            selectedIndex = state.flickDsdMode.coerceIn(0, 3),
+                            onSelect = onSelectDsdMode,
+                            index = rowIndex++,
+                            total = total,
+                        )
+                    } else {
+                        SettingsDropdownItem(
+                            title = engine.dsdModeTitle,
+                            // ⚠️ 不传 subtitle：SettingsDropdownItem 的副标题位就是「当前值」的
+                            // 展示位（subtitle ?: options[selectedIndex]），传了说明文案反而
+                            // 让用户看不到自己选的是哪一档。DSD 的适用范围写在下方小节注释里。
+                            options = listOf(
+                                engine.dsdModePcm,
+                                engine.dsdModeDop,
+                                engine.dsdModeNative,
+                                engine.dsdModeAuto,
+                            ),
+                            selectedIndex = state.flickDsdMode.coerceIn(0, 3),
+                            onSelect = onSelectDsdMode,
+                            index = 0,
+                            total = 1,
+                        )
                     }
-                    SettingsSwitchItem(
-                        title = engine.androidUsbAutoResumeTitle,
-                        subtitle = engine.androidUsbAutoResumeNote,
-                        checked = state.androidUsbAutoResume,
-                        onCheckedChange = onToggleAndroidUsbAutoResume,
-                        index = rowIndex++,
-                        total = total,
-                    )
-                    SettingsDropdownItem(
-                        title = engine.dsdModeTitle,
-                        options = listOf(
-                            engine.dsdModePcm,
-                            engine.dsdModeDop,
-                            engine.dsdModeNative,
-                            engine.dsdModeAuto,
-                        ),
-                        selectedIndex = state.flickDsdMode.coerceIn(0, 3),
-                        onSelect = onSelectDsdMode,
-                        index = rowIndex++,
-                        total = total,
-                    )
-                } else {
-                    SettingsDropdownItem(
-                        title = engine.dsdModeTitle,
-                        // ⚠️ 不传 subtitle：SettingsDropdownItem 的副标题位就是「当前值」的
-                        // 展示位（subtitle ?: options[selectedIndex]），传了说明文案反而
-                        // 让用户看不到自己选的是哪一档。DSD 的适用范围写在下方小节注释里。
-                        options = listOf(
-                            engine.dsdModePcm,
-                            engine.dsdModeDop,
-                            engine.dsdModeNative,
-                            engine.dsdModeAuto,
-                        ),
-                        selectedIndex = state.flickDsdMode.coerceIn(0, 3),
-                        onSelect = onSelectDsdMode,
-                        index = 0,
-                        total = 1,
-                    )
                 }
+                SettingsNote(engine.togglesNote)
             }
-            SettingsNote(engine.togglesNote)
 
             SettingsSection(engine.sectionEffects) {
                 SettingsClickItem(
