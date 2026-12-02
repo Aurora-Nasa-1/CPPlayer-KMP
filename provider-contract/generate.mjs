@@ -119,6 +119,8 @@ export interface Context {
   text(bytes: Binary): string;
   /** Encode text as UTF-8 typed bytes. */
   utf8(text: string): Binary;
+  /** Report a non-fatal diagnostic problem to the host monitor without failing the active call. */
+  reportProblem?(issue: DiagnosticIssue): void;
 }
 /** Implement declared methods only. The host owns engine lifetime; no JS close callback is provided. */
 export interface Provider extends ${groups.map(g => `Partial<${g}>`).join(", ")} {
@@ -163,10 +165,10 @@ const nativeWire = banner + `package cp.player.sdk.jni\n\nimport cp.player.sdk.*
   `            if (source != null && source.startsWith("{") && source.endsWith("}")) {\n` +
   `                val close = source.lastIndexOf('}')\n` +
   `                val members = source.substring(1, close).trim()\n` +
-  `                val member = "\\\"countryCode\\\":\\\"$countryCode\\\""\n` +
+  `                val member = "\\"countryCode\\":\\"$countryCode\\""\n` +
   `                val merged = if (members.isEmpty()) member else "$members,$member"\n` +
   `                source.substring(0, 1) + merged + source.substring(close)\n` +
-  `            } else "{\\\"countryCode\\\":\\\"$countryCode\\\"}"\n` +
+  `            } else "{\\"countryCode\\":\\"$countryCode\\"}"\n` +
   `        }\n` +
   `        with(writer) {\n` +
   `            string(request.action)\n` +
@@ -184,13 +186,28 @@ const nativeWire = banner + `package cp.player.sdk.jni\n\nimport cp.player.sdk.*
   `        }\n` +
   `    }\n\n` +
   `    fun decodeResponse(operation: Int, bytes: ByteArray): Any {\n` +
-  `        val reader = WireReader(bytes)\n        if (reader.bool()) {\n` +
-  `            val failure = Failure.read(reader)\n            reader.finish()\n            throw ProviderException(failure)\n        }\n` +
+  `        val reader = WireReader(bytes)\n        when (reader.envelopeTag()) {\n            0 -> Unit\n            1 -> {\n                val failure = Failure.read(reader)\n                reader.finish()\n                throw ProviderException(failure)\n            }\n            2 -> {\n                val problem = Problem.read(reader)\n                reader.finish()\n                throw ProviderException(Failure(problem.category, problem.message), problem)\n            }\n            else -> error("Unknown native wire envelope tag")\n        }\n` +
   `        val result = when (operation) {\n` +
   Object.entries(schema.operations).map(([n, op]) =>
-    `            ProviderProtocol.${n.toUpperCase()} -> ${op.response}.read(reader)`).join("\n") +
+    n === "getCurrentAccount"
+      ? `            ProviderProtocol.${n.toUpperCase()} -> readNativeAccountSession(reader)`
+      : `            ProviderProtocol.${n.toUpperCase()} -> ${op.response}.read(reader)`
+  ).join("\n") +
   `\n            else -> error("Unknown native SDK operation: $operation")\n        }\n` +
-  `        reader.finish()\n        return result\n    }\n}\n`;
+  `        reader.finish()\n        return result\n    }\n\n` +
+  `    // Tolerate legacy Native v1 responses that end after avatarUrl, while decoding full 6-field responses strictly.\n` +
+  `    private fun readNativeAccountSession(reader: WireReader): AccountSession = with(reader) {\n` +
+  `        val loggedIn = bool()\n` +
+  `        val userId = optional { string() }\n` +
+  `        val nickname = optional { string() }\n` +
+  `        val avatarUrl = optional { string() }\n` +
+  `        if (!hasRemaining()) {\n` +
+  `            return AccountSession(loggedIn, userId, nickname, avatarUrl)\n` +
+  `        }\n` +
+  `        val accountType = optional { string() }\n` +
+  `        val expiresAtEpochMs = optional { long() }\n` +
+  `        AccountSession(loggedIn, userId, nickname, avatarUrl, accountType, expiresAtEpochMs)\n` +
+  `    }\n}\n`;
 const extendedJs = banner + `package cp.player.core.provider.typed\n\nimport cp.player.sdk.*\n\n` +
   `abstract class ExtendedJsProviderMethods : MusicProvider {\n` +
   `    protected abstract suspend fun <T> extendedBusiness(method: String, input: Map<String, Any?>, decode: (Map<String, Any?>) -> T): T\n` +
@@ -254,6 +271,7 @@ function sample(t, field = "", record = "", depth = 0) {
     if (field.endsWith("Ids") && ["PlaylistOrderRequest", "PlaylistTrackOrderRequest"].includes(record))
       return ["Opaque-A", "a"];
     if (field.endsWith("Ids")) return ["Opaque-A", "a", "Opaque-A"];
+    if (field === "affectedCapabilities") return ["tracks.search"];
     return [sample(t.slice(0, -2), field, record, depth)];
   }
   if (t === "bytes") return record === "Bytes" ? [] : [0, 127, -128, -1];
@@ -281,7 +299,11 @@ function sample(t, field = "", record = "", depth = 0) {
     if (field === "type") return "music";
     if (field === "text") return '{"msg":"literal text"}';
     if (field === "kind") return "new";
-    if (field === "status") return "pending";
+    if (field === "status") return record === "ProviderDiagnostics" ? "ok" : "pending";
+    if (field === "severity") return "warning";
+    if (field === "category" && record === "DiagnosticIssue") return "Network";
+    if (field === "reason") return "httpStatus";
+    if (field === "recoveryAction") return "retry";
     if (field === "mimeType") return "image/png";
     if (field === "filename") return "upload.png";
     if (field === "md5") return "0123456789abcdef0123456789abcdef";

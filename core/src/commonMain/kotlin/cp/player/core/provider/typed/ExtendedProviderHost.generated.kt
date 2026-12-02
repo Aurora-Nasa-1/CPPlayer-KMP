@@ -1250,3 +1250,14 @@ suspend fun ProviderHost.publishEvent(request: PublishEventRequest): MutationRes
         }
     }
 }
+
+suspend fun ProviderHost.diagnose(request: DiagnoseRequest): ProviderDiagnostics {
+    validateExtendedRequest(request)
+    request.write(WireWriter())
+    return callExtended(ExtendedCapability.DIAGNOSE) { provider ->
+        provider.diagnose(request).also {
+            validateExtendedResult(it.values(), request.values())
+            it.write(WireWriter())
+        }
+    }
+}

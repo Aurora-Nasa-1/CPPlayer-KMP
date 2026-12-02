@@ -245,7 +245,17 @@ class ProviderSdkSessions private constructor(
             failure?.let { throw it }
         }
         try {
-            val sdkContext = ProviderContext(provider.id, context.session.accountId, context.settings, context.credential, runtime)
+            val sdkContext = ProviderContext(
+                provider.id,
+                context.session.accountId,
+                context.settings,
+                context.credential,
+                object : ProviderRuntime by runtime {
+                    override fun reportProblem(issue: DiagnosticIssue) {
+                        ProviderProblemLog.record(provider.id, issue)
+                    }
+                },
+            )
             val sessionProvider = if (verifyCandidate && provider is cp.player.core.provider.CandidateCredentialProvider) {
                 provider.createCandidateSdkProvider(sdkContext)
             } else {

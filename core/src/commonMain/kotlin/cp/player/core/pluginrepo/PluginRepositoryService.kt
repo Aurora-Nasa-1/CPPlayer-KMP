@@ -17,6 +17,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
 
 interface PluginRepositoryIO {
     suspend fun fetchCatalog(url: String): String
@@ -34,6 +40,75 @@ interface PluginRepositoryIO {
 expect fun createPluginRepositoryIO(context: PlatformContext): PluginRepositoryIO
 expect fun currentPluginTarget(): PluginTarget
 
+sealed interface ParsedCatalog {
+    val schemaVersion: Int
+
+    data class V1(val catalog: PluginCatalog) : ParsedCatalog {
+        override val schemaVersion: Int get() = 1
+    }
+
+    data class V2(
+        val catalog: PluginCatalogV2,
+        val warnings: List<String> = emptyList(),
+    ) : ParsedCatalog {
+        override val schemaVersion: Int get() = 2
+    }
+}
+
+private fun ParsedCatalog.displayName(): String = when (this) {
+    is ParsedCatalog.V1 -> catalog.name
+    is ParsedCatalog.V2 -> catalog.repository.name
+}
+
+private fun ParsedCatalog.repositoryId(): String? = when (this) {
+    is ParsedCatalog.V1 -> null
+    is ParsedCatalog.V2 -> catalog.repository.id
+}
+
+/**
+ * Bridge v2 into the existing UI / install model.
+ *
+ * The install transaction and the UI still speak v1 `RepositoryPlugin`, so a selected v2
+ * release is projected into that shape. The original [SelectedV2Release] is kept on the
+ * catalog entry for status/recovery decisions.
+ */
+private fun RepositoryPluginV2.toV1Plugin(
+    release: RepositoryReleaseV2?,
+    artifact: PluginArtifactV2?,
+): RepositoryPlugin {
+    val pluginKind = if (kind == "lyrics") RepositoryPluginKind.LYRICS else RepositoryPluginKind.PROVIDER
+    return RepositoryPlugin(
+        id = id,
+        kind = pluginKind,
+        name = name,
+        version = release?.version ?: "0.0.0",
+        description = description,
+        author = publisher,
+        homepage = homepage,
+        changelog = release?.changelog.orEmpty(),
+        minAppVersion = release?.requires?.app?.min,
+        versionCode = release?.versionCode,
+        apiVersion = if (pluginKind == RepositoryPluginKind.LYRICS) {
+            release?.requires?.pluginApi?.min ?: 1
+        } else {
+            release?.requires?.apiVersion ?: 1
+        },
+        minHostApiVersion = release?.requires?.hostApi?.min ?: 1,
+        artifacts = artifact?.let {
+            listOf(
+                PluginArtifact(
+                    platform = it.target.platform,
+                    arch = it.target.arch,
+                    runtime = it.runtime,
+                    url = it.url,
+                    sha256 = it.sha256,
+                    bytes = null,
+                ),
+            )
+        }.orEmpty(),
+    )
+}
+
 /** A deliberately small, opt-in JSON catalog service. It never runs an unattended install. */
 class PluginRepositoryService(
     private val settings: SettingsStorage,
@@ -46,7 +121,7 @@ class PluginRepositoryService(
     private val installPackage: suspend (RepositoryPlugin, String) -> PluginInstallOutcome,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val catalogs = mutableMapOf<String, PluginCatalog>()
+    private val catalogs = mutableMapOf<String, ParsedCatalog>()
     private val refreshMutex = Mutex()
     private val installMutex = Mutex()
     private var refreshJob: Job? = null
@@ -59,7 +134,7 @@ class PluginRepositoryService(
         val saved = read<List<PluginRepositorySource>>("sources") ?: return defaultSources
         var migrated = false
         val updated = saved.map { source ->
-            if (source.url == LEGACY_DEFAULT_CATALOG_URL) {
+            if (source.url == LEGACY_DEFAULT_CATALOG_URL || source.url == V1_DEFAULT_CATALOG_URL) {
                 migrated = true
                 source.copy(url = DEFAULT_CATALOG_URL)
             } else {
@@ -136,7 +211,7 @@ class PluginRepositoryService(
         for (source in _state.value.sources) {
             if (source.url !in catalogs) {
                 val text = io.cachedCatalog(source.url) ?: continue
-                runCatching { parseCatalog(text) }.getOrNull()?.let {
+                runCatching { parseCatalogDocument(text) }.getOrNull()?.let {
                     if (source.url !in catalogs && _state.value.sources.any { s -> s.url == source.url }) {
                         catalogs[source.url] = it
                     }
@@ -163,13 +238,32 @@ class PluginRepositoryService(
 
     private fun rebuildEntries() {
         val entries = _state.value.sources.filter { it.enabled }.flatMap { source ->
-            catalogs[source.url]?.plugins.orEmpty().map { plugin ->
-                val (artifact, error) = plugin.compatibility(target, currentAppVersion)
-                PluginCatalogEntry(
-                    source, plugin, artifact, error,
-                    installed.find { it.key == plugin.key },
-                    managed.find { it.key == plugin.key },
-                )
+            when (val parsed = catalogs[source.url]) {
+                is ParsedCatalog.V1 -> parsed.catalog.plugins.map { plugin ->
+                    val (artifact, error) = plugin.compatibility(target, currentAppVersion)
+                    PluginCatalogEntry(
+                        source, plugin, artifact, error,
+                        installed.find { it.key == plugin.key },
+                        managed.find { it.key == plugin.key },
+                    )
+                }
+                is ParsedCatalog.V2 -> parsed.catalog.plugins.map { plugin ->
+                    val selection = plugin.selectRelease(target, currentAppVersion, source.channel)
+                    val release = selection.selected?.release ?: plugin.highestRelease()
+                    val installedPlugin = installed.find { it.key == plugin.key }
+                    val synthetic = plugin.toV1Plugin(release, selection.selected?.artifact)
+                    PluginCatalogEntry(
+                        source = source,
+                        plugin = synthetic,
+                        artifact = synthetic.artifacts.firstOrNull(),
+                        incompatibility = selection.incompatibility,
+                        installed = installedPlugin,
+                        managed = managed.find { it.key == plugin.key },
+                        v2 = selection.selected,
+                        installedStatus = installedPlugin?.let { plugin.statusOf(it.version, it.versionCode) },
+                    )
+                }
+                null -> emptyList()
             }
         }
         _state.update { it.copy(entries = entries, installedPlugins = installed, managedInstalls = managed) }
@@ -192,13 +286,26 @@ class PluginRepositoryService(
             for (source in _state.value.sources.filter { it.enabled }) {
                 currentCoroutineContext().ensureActive()
                 try {
-                    val text = io.fetchCatalog(source.url)
-                    val catalog = parseCatalog(text)
+                    val text = try {
+                        io.fetchCatalog(source.url)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (primary: Exception) {
+                        // The v2 URL may not be published yet. Keep the official source usable
+                        // during migration without teaching third-party sources to fall back.
+                        if (source.url != DEFAULT_CATALOG_URL) throw primary
+                        io.fetchCatalog(V1_DEFAULT_CATALOG_URL)
+                    }
+                    val catalog = parseCatalogDocument(text)
                     if (_state.value.sources.none { it.url == source.url && it.enabled }) continue
                     io.cacheCatalog(source.url, text)
                     catalogs[source.url] = catalog
                     saveSources(_state.value.sources.map {
-                        if (it.url == source.url) it.copy(name = catalog.name) else it
+                        if (it.url == source.url) it.copy(
+                            name = catalog.displayName(),
+                            repositoryId = catalog.repositoryId(),
+                            schemaVersion = catalog.schemaVersion,
+                        ) else it
                     })
                     _state.update { it.copy(sourceErrors = it.sourceErrors - source.url) }
                 } catch (cancelled: CancellationException) {
@@ -221,7 +328,11 @@ class PluginRepositoryService(
         }
     }
 
-    suspend fun install(entry: PluginCatalogEntry, replaceUnmanaged: Boolean = false) = coroutineScope {
+    suspend fun install(
+        entry: PluginCatalogEntry,
+        replaceUnmanaged: Boolean = false,
+        allowDowngrade: Boolean = false,
+    ) = coroutineScope {
         require(_state.value.networkEnabled) { "Repository networking is disabled" }
         require(installMutex.tryLock()) { "Another plugin is being installed" }
         var path: String? = null
@@ -247,13 +358,14 @@ class PluginRepositoryService(
                 require(replaceUnmanaged || origin != null && origin.version == actual.version) {
                     "Confirm replacement of the locally imported plugin"
                 }
-                require(
-                    if (entry.plugin.kind == RepositoryPluginKind.LYRICS) {
-                        (entry.plugin.versionCode ?: 0) > (actual.versionCode ?: origin?.versionCode ?: 0)
-                    } else {
-                        PluginVersion.compare(entry.plugin.version, actual.version)?.let { it > 0 } == true
-                    },
-                ) { "Only a newer version can replace an installed plugin" }
+                val newer = if (entry.plugin.kind == RepositoryPluginKind.LYRICS) {
+                    (entry.plugin.versionCode ?: 0) > (actual.versionCode ?: origin?.versionCode ?: 0)
+                } else {
+                    PluginVersion.compare(entry.plugin.version, actual.version)?.let { it > 0 } == true
+                }
+                require(newer || allowDowngrade) {
+                    "Only a newer version can replace an installed plugin"
+                }
             }
             val artifact = entry.artifact
             _state.update {
@@ -322,15 +434,199 @@ class PluginRepositoryService(
     companion object {
         const val LEGACY_DEFAULT_CATALOG_URL =
             "https://raw.githubusercontent.com/Aurora-Nasa-1/CPPlayer-Plugins/main/index.json"
-        const val DEFAULT_CATALOG_URL =
+        const val V1_DEFAULT_CATALOG_URL =
             "https://raw.githubusercontent.com/Aurora-Nasa-1/CPPlayer-Plugins-KMP/main/index.json"
+        const val DEFAULT_CATALOG_URL =
+            "https://raw.githubusercontent.com/Aurora-Nasa-1/CPPlayer-Plugins-KMP/main/v2/index.json"
         const val CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
         const val MAX_PACKAGE_BYTES = 256L * 1024L * 1024L
-        const val MAX_CATALOG_BYTES = 5 * 1024 * 1024
+        const val MAX_CATALOG_BYTES = 16 * 1024 * 1024
         private val catalogJson = Json { ignoreUnknownKeys = true }
+        private val v2Json = Json { ignoreUnknownKeys = true }
         private val idPattern = Regex("^[a-z0-9][a-z0-9._-]{0,127}$")
         private val reservedNames = setOf("con", "prn", "aux", "nul") +
             (1..9).flatMap { listOf("com$it", "lpt$it") }
+        private val v2Platforms = setOf("any", "windows", "linux", "macos", "android", "web")
+        private val v2Architectures = setOf("any", "x64", "arm64", "armv7", "x86", "wasm32")
+        private val v2Runtimes = setOf("js", "script", "native", "jni", "rhino-js")
+        private val v2Channels = setOf("stable", "beta", "nightly")
+        private val v2Statuses = setOf("active", "deprecated", "yanked", "revoked")
+        private val nativeExports = setOf("jni", "c-abi-v1")
+
+        /** Detect v1 / v2 from the document instead of trusting the source URL. */
+        fun parseCatalogDocument(text: String): ParsedCatalog {
+            require(text.encodeToByteArray().size <= MAX_CATALOG_BYTES) { "Catalog is too large" }
+            val root = catalogJson.parseToJsonElement(text).jsonObject
+            // v1 has no repository object. Treating a missing schemaVersion as v2 when the
+            // object is present keeps hand-written / generated catalogs from being misread
+            // as v1 and failing on the missing `name` field.
+            val version = (root["schemaVersion"] as? JsonPrimitive)?.intOrNull
+                ?: if (root["repository"] != null) 2 else 1
+            return when (version) {
+                1 -> ParsedCatalog.V1(parseCatalog(text))
+                2 -> parseCatalogV2(root)
+                else -> throw IllegalArgumentException("Unsupported repository schema $version")
+            }
+        }
+
+        private fun parseCatalogV2(root: JsonObject): ParsedCatalog.V2 {
+            val warnings = mutableListOf<String>()
+            val repositoryElement = root["repository"]
+                ?: throw IllegalArgumentException("v2 catalog is missing repository")
+            val repository = v2Json.decodeFromJsonElement<RepositoryDescriptorV2>(repositoryElement)
+            require(idPattern.matches(repository.id) && ".." !in repository.id) {
+                "Unsafe repository ID: ${repository.id}"
+            }
+            require(repository.name.isNotBlank() && repository.name.length <= 120) {
+                "Invalid repository name"
+            }
+            val pluginElements = root["plugins"] as? JsonArray ?: JsonArray(emptyList())
+            require(pluginElements.size <= 2000) { "Too many catalog entries" }
+            val seen = mutableSetOf<String>()
+            val plugins = pluginElements.mapNotNull { element ->
+                val plugin = runCatching { v2Json.decodeFromJsonElement<RepositoryPluginV2>(element) }
+                    .getOrElse {
+                        warnings += "Skipped plugin entry: ${it.message}"
+                        return@mapNotNull null
+                    }
+                val cleaned = validateV2Plugin(plugin, warnings) ?: return@mapNotNull null
+                if (!seen.add(cleaned.key)) {
+                    warnings += "Skipped duplicate plugin ${cleaned.key}"
+                    null
+                } else {
+                    cleaned
+                }
+            }
+            return ParsedCatalog.V2(PluginCatalogV2(repository = repository, plugins = plugins), warnings)
+        }
+
+        private fun validateV2Plugin(
+            plugin: RepositoryPluginV2,
+            warnings: MutableList<String>,
+        ): RepositoryPluginV2? {
+            fun skip(reason: String): RepositoryPluginV2? {
+                warnings += "Skipped ${plugin.kind}:${plugin.id}: $reason"
+                return null
+            }
+            if (!idPattern.matches(plugin.id) || ".." in plugin.id || plugin.id.endsWith('.')) {
+                return skip("unsafe plugin ID")
+            }
+            if (!idPattern.matches(plugin.publisher) || ".." in plugin.publisher) {
+                return skip("unsafe publisher ID")
+            }
+            if (plugin.kind !in setOf("provider", "lyrics")) return skip("unknown kind ${plugin.kind}")
+            if (plugin.status !in setOf("active", "retired")) return skip("unknown status ${plugin.status}")
+            if (plugin.name.isBlank() || plugin.name.length > 120) return skip("invalid name")
+            if (plugin.description.length > 8192) return skip("description is too long")
+            if (plugin.releases.size > 50) return skip("too many releases")
+
+            val releases = plugin.releases.mapNotNull { release ->
+                validateV2Release(plugin, release, warnings)
+            }
+            if (releases.isEmpty()) return skip("no valid release")
+            val revocation = plugin.revocation?.let { revocation ->
+                if (!PluginVersion.isValid(revocation.below)) {
+                    warnings += "Dropped revocation for ${plugin.key}: invalid version ${revocation.below}"
+                    null
+                } else if (revocation.reason.length > 8192) {
+                    warnings += "Dropped revocation for ${plugin.key}: reason is too long"
+                    null
+                } else if (revocation.advisoryUrl != null &&
+                    runCatching { requireRepositoryHttpsUrl(revocation.advisoryUrl) }.isFailure
+                ) {
+                    warnings += "Dropped revocation for ${plugin.key}: invalid advisory URL"
+                    null
+                } else {
+                    revocation
+                }
+            }
+            return plugin.copy(releases = releases, revocation = revocation)
+        }
+
+        private fun validateV2Release(
+            plugin: RepositoryPluginV2,
+            release: RepositoryReleaseV2,
+            warnings: MutableList<String>,
+        ): RepositoryReleaseV2? {
+            fun skip(reason: String): RepositoryReleaseV2? {
+                warnings += "Skipped ${plugin.key} ${release.version}: $reason"
+                return null
+            }
+            if (!PluginVersion.isValid(release.version)) return skip("invalid SemVer")
+            if (plugin.kind == "lyrics" && (release.versionCode ?: 0) <= 0) {
+                return skip("lyrics release requires a positive versionCode")
+            }
+            if (release.versionCode != null && release.versionCode <= 0) return skip("invalid versionCode")
+            if (release.channel !in v2Channels) return skip("unknown channel ${release.channel}")
+            if (release.status !in v2Statuses) return skip("unknown status ${release.status}")
+            if (release.changelog.length > 16384 || (release.statusReason?.length ?: 0) > 8192) {
+                return skip("text is too long")
+            }
+            val requires = release.requires
+            if (requires.contract.isBlank() || requires.contract.length > 64) return skip("invalid contract")
+            if (requires.apiVersion < 1) return skip("invalid manifest apiVersion")
+            if (requires.hostApi.min < 1 || (requires.hostApi.max != null && requires.hostApi.max < requires.hostApi.min)) {
+                return skip("invalid host API range")
+            }
+            requires.pluginApi?.let { range ->
+                if (range.min < 1 || (range.max != null && range.max < range.min)) {
+                    return skip("invalid plugin API range")
+                }
+            }
+            requires.app?.let { app ->
+                app.min?.let { if (!PluginVersion.isValid(it)) return skip("invalid minimum app version") }
+                app.max?.let { if (!PluginVersion.isValid(it)) return skip("invalid maximum app version") }
+                if (app.min != null && app.max != null) {
+                    val order = PluginVersion.compare(app.min, app.max)
+                        ?: return skip("invalid app version range")
+                    if (order > 0) return skip("minimum app version is above maximum")
+                }
+            }
+            if (requires.features.any { it.isBlank() || it.length > 64 }) return skip("invalid feature")
+            if (release.artifacts.isEmpty() || release.artifacts.size > 32) return skip("invalid package list")
+
+            val seenTargets = mutableSetOf<Triple<String, String, Int>>()
+            val artifacts = release.artifacts.mapNotNull { artifact ->
+                fun drop(reason: String): PluginArtifactV2? {
+                    warnings += "Dropped ${plugin.key} ${release.version} artifact: $reason"
+                    return null
+                }
+                if (artifact.target.platform !in v2Platforms) return@mapNotNull drop("unknown platform")
+                if (artifact.target.arch !in v2Architectures) return@mapNotNull drop("unknown architecture")
+                if (artifact.runtime !in v2Runtimes) return@mapNotNull drop("unknown runtime")
+                if (plugin.kind == "lyrics" && artifact.runtime != "rhino-js") {
+                    return@mapNotNull drop("lyrics packages must use rhino-js")
+                }
+                if (plugin.kind == "provider" && artifact.runtime == "rhino-js") {
+                    return@mapNotNull drop("rhino-js is only for lyrics")
+                }
+                if (artifact.priority !in 0..1000) return@mapNotNull drop("invalid priority")
+                if (artifact.runtime in setOf("native", "jni")) {
+                    if (artifact.target.platform == "any" || artifact.target.arch == "any") {
+                        return@mapNotNull drop("native package needs an exact target")
+                    }
+                    if (artifact.nativeExports.isEmpty() ||
+                        artifact.nativeExports.any { it !in nativeExports }
+                    ) {
+                        return@mapNotNull drop("invalid nativeExports")
+                    }
+                }
+                if (runCatching { requireRepositoryHttpsUrl(artifact.url) }.isFailure) {
+                    return@mapNotNull drop("invalid HTTPS URL")
+                }
+                artifact.sha256?.let {
+                    if (!Regex("^[0-9a-f]{64}$").matches(it)) return@mapNotNull drop("invalid SHA-256")
+                }
+                val target = Triple(artifact.target.platform, artifact.target.arch, artifact.priority)
+                if (!seenTargets.add(target)) return@mapNotNull drop("duplicate target/priority")
+                artifact.copy(
+                    nativeExports = artifact.nativeExports.distinct(),
+                    sha256 = artifact.sha256?.lowercase(),
+                )
+            }
+            if (artifacts.isEmpty()) return skip("no valid artifact")
+            return release.copy(artifacts = artifacts)
+        }
 
         fun parseCatalog(text: String): PluginCatalog {
             require(text.encodeToByteArray().size <= MAX_CATALOG_BYTES) { "Catalog is too large" }

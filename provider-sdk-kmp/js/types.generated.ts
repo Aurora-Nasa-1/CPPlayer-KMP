@@ -150,6 +150,74 @@ export interface Failure {
   readonly message: string;
 }
 
+/** Extended sanitized failure payload emitted on wire envelope tag 2 when optional diagnostic fields are present. */
+export interface Problem {
+  /** Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse or Runtime. */
+  readonly category: string;
+  /** Sanitized human-readable explanation, not a credential or upstream response dump. */
+  readonly message: string;
+  /** Optional machine-readable failure sub-reason, such as credentialExpired, httpStatus, geoBlocked, signatureFailed, captchaRequired, copyrightRestricted or vipRequired. */
+  readonly reason?: string | null;
+  /** Optional sanitized message suitable for user-facing display; never include credentials or stack traces. */
+  readonly userMessage?: string | null;
+  /** Optional short upstream error code for triage; never include secrets or full upstream payloads. */
+  readonly upstreamCode?: string | null;
+  /** Optional hint indicating whether retrying the operation later may succeed; null means unknown. */
+  readonly retryable?: boolean | null;
+  /** Nonnegative retry backoff in milliseconds within JavaScript safe-integer bounds; null means unspecified. */
+  readonly retryAfterMs?: number | null;
+  /** Optional recovery action hint: none, retry, reauth, checkNetwork, updateProvider, switchQuality or contactSupport. */
+  readonly recoveryAction?: string | null;
+}
+
+/** One sanitized non-secret key-value diagnostic metadata entry. */
+export interface DiagnosticEntry {
+  /** Non-blank diagnostic metadata key, at most 128 characters. */
+  readonly key: string;
+  /** Sanitized diagnostic metadata value, at most 4096 characters; never include secrets. */
+  readonly value: string;
+}
+
+/** One sanitized warning, error or informational diagnostic issue reported by the provider. */
+export interface DiagnosticIssue {
+  /** Stable non-blank issue identifier scoped to the provider, at most 1024 characters. */
+  readonly id: string;
+  /** info, warning or error. */
+  readonly severity: string;
+  /** Failure category associated with this issue, such as Authentication, Network, Runtime or InvalidResponse. */
+  readonly category: string;
+  /** Optional machine-readable failure sub-reason, such as credentialExpired, httpStatus, geoBlocked, signatureFailed, captchaRequired, copyrightRestricted or vipRequired. */
+  readonly reason?: string | null;
+  /** Sanitized human-readable explanation, not a credential or upstream response dump. */
+  readonly message: string;
+  /** Optional sanitized message suitable for user-facing display; never include credentials or stack traces. */
+  readonly userMessage?: string | null;
+  /** Optional short upstream error code for triage; never include secrets or full upstream payloads. */
+  readonly upstreamCode?: string | null;
+  /** Optional recovery action hint: none, retry, reauth, checkNetwork, updateProvider, switchQuality or contactSupport. */
+  readonly recoveryAction?: string | null;
+  /** Up to 500 capability identifiers impacted by this issue. */
+  readonly affectedCapabilities?: string[];
+}
+
+/** Input for provider.diagnose controlling whether active upstream probes may run. */
+export interface DiagnoseRequest {
+  /** When true, the provider may perform lightweight upstream checks in addition to local inspection. */
+  readonly probeUpstream: boolean;
+}
+
+/** Self-check result containing overall status, actionable issues and sanitized metadata. */
+export interface ProviderDiagnostics {
+  /** Overall diagnostic health: ok, degraded, error or unknown. */
+  readonly status: string;
+  /** Optional short sanitized diagnostic summary; never include credentials or cookies. */
+  readonly summary?: string | null;
+  /** Ordered list of sanitized diagnostic issues. */
+  readonly issues?: DiagnosticIssue[];
+  /** Sanitized key-value diagnostic metadata entries; never include secrets or raw credentials. */
+  readonly metadata?: DiagnosticEntry[];
+}
+
 /** One batch input's result; exactly one of track or failure is present. */
 export interface TrackOutcome {
   /** Must equal the input ID at the same batch position, including duplicate IDs. */
@@ -574,7 +642,7 @@ export interface ScrobbleRequest {
   readonly playedSeconds: number;
 }
 
-/** Current login state without mutating the session's credential snapshot. A supplied credential can be expired or rejected. */
+/** Current login state without mutating the session's credential snapshot, plus optional account type and membership expiration metadata. A supplied credential can be expired or rejected. */
 export interface AccountSession {
   /** Whether the provider confirms the current session is authenticated. Do not infer validity from the presence of a credential. */
   readonly loggedIn: boolean;
@@ -584,6 +652,10 @@ export interface AccountSession {
   readonly nickname?: string | null;
   /** Optional avatar image URL. */
   readonly avatarUrl?: string | null;
+  /** Optional non-blank provider-defined account tier or membership label (e.g., VIP, SVIP, Free), at most 128 characters; null means unknown or unspecified. */
+  readonly accountType?: string | null;
+  /** Optional Unix epoch milliseconds when the account tier or membership expires, 0..9007199254740991; null means unknown, non-expiring or not applicable. */
+  readonly expiresAtEpochMs?: number | null;
 }
 
 /** Named authentication workflow input; only fields relevant to action should be supplied. Phone actions may specify a calling-country code; omission preserves the provider's existing default. */
@@ -1970,7 +2042,8 @@ export type KnownCapability =
   | "tracks.resolveDrm"
   | "tracks.exchangeLicense"
   | "social.events.search"
-  | "social.events.publish";
+  | "social.events.publish"
+  | "provider.diagnose";
 
 export interface Tracks {
   /** Search audio tracks using item-offset pagination. Capability: tracks.search. Tag: 2. Undeclared or unimplemented capabilities fail with Unsupported. */
@@ -2076,7 +2149,7 @@ export interface Accounts {
   getLikeList(request: UserRequest, context: Context): Promise<IdList>;
   /** Page albums collected by the specified user. Capability: accounts.albums. Tag: 38. Undeclared or unimplemented capabilities fail with Unsupported. */
   getUserAlbums(request: UserListRequest, context: Context): Promise<AlbumPage>;
-  /** Inspect current-session login state without changing its credential. A logged-in result requires a provider-local user ID. Capability: accounts.session. Tag: 59. Undeclared or unimplemented capabilities fail with Unsupported. */
+  /** Inspect current-session login state without changing its credential. A logged-in result requires a provider-local user ID and may report optional account tier and expiration metadata. Capability: accounts.session. Tag: 59. Undeclared or unimplemented capabilities fail with Unsupported. */
   getCurrentAccount(request: Bytes, context: Context): Promise<AccountSession>;
   /** Page liked track IDs with item offsets and explicit continuation; self addresses the current account. Use this operation for collections larger than 500 IDs. Capability: accounts.likes.page. Tag: 166. Undeclared or unimplemented capabilities fail with Unsupported. */
   getLikeListPage(request: PagedIdRequest, context: Context): Promise<IdPage>;
@@ -2399,6 +2472,11 @@ export interface MediaQualities {
   getMediaQualities(request: MediaQualityRequest, context: Context): Promise<QualityPage>;
 }
 
+export interface Diagnostics {
+  /** Run provider-side self-checks and return sanitized status, actionable issues and safe metadata. Capability: provider.diagnose. Tag: 173. Undeclared or unimplemented capabilities fail with Unsupported. */
+  diagnose(request: DiagnoseRequest, context: Context): Promise<ProviderDiagnostics>;
+}
+
 /** Immutable current-session context; do not retain across account/credential changes. */
 export interface Context {
   /** Stable provider identity; not a resource or upstream user ID. */
@@ -2430,9 +2508,11 @@ export interface Context {
   text(bytes: Binary): string;
   /** Encode text as UTF-8 typed bytes. */
   utf8(text: string): Binary;
+  /** Report a non-fatal diagnostic problem to the host monitor without failing the active call. */
+  reportProblem?(issue: DiagnosticIssue): void;
 }
 /** Implement declared methods only. The host owns engine lifetime; no JS close callback is provided. */
-export interface Provider extends Partial<Tracks>, Partial<LyricsProvider>, Partial<Playlists>, Partial<Albums>, Partial<Artists>, Partial<Recommendations>, Partial<Discovery>, Partial<Accounts>, Partial<PlaylistMutations>, Partial<LibraryMutations>, Partial<Comments>, Partial<AlbumMutations>, Partial<Scrobbling>, Partial<Authentication>, Partial<SocialOperations>, Partial<Messaging>, Partial<ListenTogether>, Partial<Videos>, Partial<Dj>, Partial<CatalogOperations>, Partial<AccountOperations>, Partial<ExtendedSearch>, Partial<Pagination>, Partial<Notifications>, Partial<PlaylistManagement>, Partial<Uploads>, Partial<VideoBrowsing>, Partial<DjBrowsing>, Partial<RecentLibrary>, Partial<AccountBindings>, Partial<MediaQualities> {
+export interface Provider extends Partial<Tracks>, Partial<LyricsProvider>, Partial<Playlists>, Partial<Albums>, Partial<Artists>, Partial<Recommendations>, Partial<Discovery>, Partial<Accounts>, Partial<PlaylistMutations>, Partial<LibraryMutations>, Partial<Comments>, Partial<AlbumMutations>, Partial<Scrobbling>, Partial<Authentication>, Partial<SocialOperations>, Partial<Messaging>, Partial<ListenTogether>, Partial<Videos>, Partial<Dj>, Partial<CatalogOperations>, Partial<AccountOperations>, Partial<ExtendedSearch>, Partial<Pagination>, Partial<Notifications>, Partial<PlaylistManagement>, Partial<Uploads>, Partial<VideoBrowsing>, Partial<DjBrowsing>, Partial<RecentLibrary>, Partial<AccountBindings>, Partial<MediaQualities>, Partial<Diagnostics> {
   /** Exact runtime method capabilities, at most 256, fixed within one account session. */
   readonly capabilities: readonly string[];
 }

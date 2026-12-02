@@ -125,8 +125,8 @@ export function manifestIssues(manifest) {
     if (value === undefined || value === null) continue;
     issue(errors, Number.isInteger(value) && value >= 1, `manifest.${key} must be a positive integer`);
   }
-  if (Number.isInteger(manifest.minHostApiVersion) && manifest.minHostApiVersion > 3) {
-    errors.push("manifest.minHostApiVersion must not exceed the current host API version 3");
+  if (Number.isInteger(manifest.minHostApiVersion) && manifest.minHostApiVersion > 4) {
+    errors.push("manifest.minHostApiVersion must not exceed the current host API version 4");
   }
 
   if (manifest.sdkOrigins !== undefined) {

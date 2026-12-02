@@ -1,4 +1,4 @@
-import { defineProvider, type AuthActionRequest, type AuthActionResult, type Provider, type Track, type Context, type KnownCapability } from "./index.mjs";
+import { defineProvider, type AccountSession, type AuthActionRequest, type AuthActionResult, type Provider, type Track, type Context, type KnownCapability } from "./index.mjs";
 
 const commentCapability: KnownCapability = "comments.page";
 // @ts-expect-error KnownCapability detects typos while Provider still permits future capability strings.
@@ -22,15 +22,28 @@ const authChallenge: AuthActionResult = {
     challenge: true,
     verifyUrl: "https://verify.example.test/session",
 };
+const sessionWithTier: AccountSession = {
+    loggedIn: true,
+    userId: "user-001",
+    nickname: "VIP Listener",
+    accountType: "黑胶VIP",
+    expiresAtEpochMs: 1893456000000,
+};
+const legacySession: AccountSession = {
+    loggedIn: false,
+};
 const authProvider: Provider = defineProvider({
-    capabilities: ["auth.actions"],
+    capabilities: ["auth.actions", "accounts.session"],
     async authenticate(request) {
         const countryCode: string | null | undefined = request.countryCode;
         void countryCode;
         return authChallenge;
     },
+    async getCurrentAccount() {
+        return sessionWithTier;
+    },
 });
-void authRequest; void omittedCountryCode; void authProvider;
+void authRequest; void omittedCountryCode; void authProvider; void legacySession;
 
 const provider: Provider = defineProvider({
     capabilities: [

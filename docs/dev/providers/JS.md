@@ -121,7 +121,46 @@ const signature = encodeBase64Url(tag);
 
 ## 4. 错误与安全
 
-JS 抛带 `category` 的 `Error`，类别与 Kotlin 相同：`Unsupported`、`NotFound`、`Authentication`、`Network`、`RateLimit`、`Timeout`、`InvalidResponse`、`Runtime`。
+推荐从 SDK 入口导入并抛出结构化失败：
+
+```js
+import { fail, FailureReason, RecoveryAction } from "@cpplayer/provider-kmp-sdk";
+
+fail("RateLimit", "Too many requests", {
+  reason: FailureReason.RATE_LIMITED,
+  userMessage: "请求过于频繁，请稍后再试",
+  upstreamCode: "429",
+  retryable: true,
+  retryAfterMs: 5000,
+  recoveryAction: RecoveryAction.RETRY_LATER,
+});
+```
+
+也可以 `throw new ProviderError(message, options)`；直接 `throw new Error(...)` 仍兼容，但只有 `category`/`message`，宿主按 `Runtime` 处理。类别与 Kotlin 相同：`Unsupported`、`NotFound`、`Authentication`、`Network`、`RateLimit`、`Timeout`、`InvalidResponse`、`Runtime`。
+
+| 字段 | 约束 | 语义 |
+|---|---|---|
+| `category` | ≤128，必须是上表 8 类之一 | 失败大类；未知值规范化为 `Runtime` |
+| `message` | ≤4096 | 面向排查的简述 |
+| `reason` | ≤128，见 `FailureReason` | 细分原因（未登录 / 会员不足 / 地区受限等） |
+| `userMessage` | ≤512 | 面向终端用户的提示 |
+| `upstreamCode` | ≤64 | 上游 HTTP/业务码 |
+| `retryable` | bool | 是否可安全重试；写操作超时应为 `false`/省略 |
+| `retryAfterMs` | 0..86_400_000 | 限流退避建议 |
+| `recoveryAction` | ≤128，见 `RecoveryAction` | 宿主引导动作 |
+
+非致命问题用 `context.reportProblem(issue)` 上报（只写、不改变本次结果）：
+
+```js
+context.reportProblem?.({
+  id: "quality-downgraded",
+  severity: "warning",
+  category: "Network",
+  reason: FailureReason.RATE_LIMITED,
+  message: "Lossless stream unavailable; served 128k",
+  affectedCapabilities: ["tracks.resolve"],
+});
+```
 
 | 规则 | 内容 |
 |---|---|

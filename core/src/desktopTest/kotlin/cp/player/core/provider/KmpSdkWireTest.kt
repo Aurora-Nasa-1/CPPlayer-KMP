@@ -1,6 +1,7 @@
 package cp.player.core.provider
 
 import cp.player.sdk.*
+import cp.player.sdk.jni.NativeWireCodec
 import kotlin.test.*
 
 class KmpSdkWireTest {
@@ -13,6 +14,64 @@ class KmpSdkWireTest {
         reader.finish()
         val binary = WireWriter().also { it.bytes(byteArrayOf(0, 127, -1)) }.finish()
         assertContentEquals(byteArrayOf(0, 127, -1), WireReader(binary).bytes())
+    }
+
+    @Test
+    fun `native codec accepts both legacy 4-field and full 6-field AccountSession responses`() {
+        val legacyBytes = WireWriter().apply {
+            bool(false) // success envelope tag = 0
+            bool(true)
+            optional("user-001") { string(it) }
+            optional("Listener") { string(it) }
+            optional("https://example.test/a.png") { string(it) }
+        }.finish()
+        val decodedLegacy = NativeWireCodec.decodeResponse(ProviderProtocol.GETCURRENTACCOUNT, legacyBytes) as AccountSession
+        assertEquals(
+            AccountSession(
+                loggedIn = true,
+                userId = "user-001",
+                nickname = "Listener",
+                avatarUrl = "https://example.test/a.png",
+                accountType = null,
+                expiresAtEpochMs = null,
+            ),
+            decodedLegacy,
+        )
+
+        val expected = AccountSession(
+            loggedIn = true,
+            userId = "user-001",
+            nickname = "Listener",
+            avatarUrl = "https://example.test/a.png",
+            accountType = "\u9ed1\u80f6VIP",
+            expiresAtEpochMs = 1_893_456_000_000L,
+        )
+        val fullBytes = WireWriter().apply {
+            bool(false) // success envelope tag = 0
+            expected.write(this)
+        }.finish()
+        assertEquals(
+            expected,
+            NativeWireCodec.decodeResponse(ProviderProtocol.GETCURRENTACCOUNT, fullBytes),
+        )
+
+        val truncatedTail = WireWriter().apply {
+            bool(false)
+            bool(true)
+            optional("user-001") { string(it) }
+            optional("Listener") { string(it) }
+            optional("https://example.test/a.png") { string(it) }
+            optional("VIP") { string(it) }
+            // missing expiresAtEpochMs optional flag
+        }.finish()
+        assertFailsWith<IllegalArgumentException> {
+            NativeWireCodec.decodeResponse(ProviderProtocol.GETCURRENTACCOUNT, truncatedTail)
+        }
+
+        val trailingGarbage = fullBytes + byteArrayOf(0x01)
+        assertFailsWith<IllegalArgumentException> {
+            NativeWireCodec.decodeResponse(ProviderProtocol.GETCURRENTACCOUNT, trailingGarbage)
+        }
     }
 
     @Test

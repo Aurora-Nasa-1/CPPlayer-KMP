@@ -88,9 +88,30 @@ class WireVectorTest {
     }
 
     @Test
+    fun `AccountSession matches rust vectors`() {
+        val value = AccountSession(loggedIn = true, userId = "user-001", nickname = "Test User", avatarUrl = "https://example.test/avatar.png", accountType = "黑胶VIP", expiresAtEpochMs = 1893456000000L)
+        val bytes = WireWriter().also { value.write(it) }.finish()
+        assertEquals("010108000000757365722d3030310109000000546573742055736572011f00000068747470733a2f2f6578616d706c652e746573742f6176617461722e706e670109000000e9bb91e883b65649500100b4c5dab8010000", bytes.joinToString("") { "%02x".format(it) })
+    }
+
+    @Test
     fun `Capabilities matches rust vectors`() {
         val value = Capabilities(supported = listOf("tracks.search", "tracks.resolve"))
         val bytes = WireWriter().also { value.write(it) }.finish()
         assertEquals("020000000d000000747261636b732e7365617263680e000000747261636b732e7265736f6c7665", bytes.joinToString("") { "%02x".format(it) })
+    }
+
+    @Test
+    fun `Problem matches rust vectors`() {
+        val value = Problem(category = "RateLimit", message = "Too many upstream requests", reason = "httpStatus", userMessage = "请求过于频繁，请稍后再试", upstreamCode = "429", retryable = true, retryAfterMs = 5000L, recoveryAction = "retry")
+        val bytes = WireWriter().also { value.write(it) }.finish()
+        assertEquals("09000000526174654c696d69741a000000546f6f206d616e7920757073747265616d207265717565737473010a000000687474705374617475730124000000e8afb7e6b182e8bf87e4ba8ee9a291e7b981efbc8ce8afb7e7a88de5908ee5868de8af950103000000343239010101881300000000000001050000007265747279", bytes.joinToString("") { "%02x".format(it) })
+    }
+
+    @Test
+    fun `ProviderDiagnostics matches rust vectors`() {
+        val value = ProviderDiagnostics(status = "degraded", summary = "Search endpoint slow", issues = listOf(DiagnosticIssue(id = "upstream-latency", severity = "warning", category = "Timeout", reason = "readTimeout", message = "Upstream search took 4200ms", userMessage = null, upstreamCode = "504", recoveryAction = "retry", affectedCapabilities = listOf("tracks.search"))), metadata = listOf(DiagnosticEntry(key = "apiHost", value = "api.example.test")))
+        val bytes = WireWriter().also { value.write(it) }.finish()
+        assertEquals("080000006465677261646564011400000053656172636820656e64706f696e7420736c6f770100000010000000757073747265616d2d6c6174656e6379070000007761726e696e670700000054696d656f7574010b0000007265616454696d656f75741b000000557073747265616d2073656172636820746f6f6b20343230306d7300010300000035303401050000007265747279010000000d000000747261636b732e7365617263680100000007000000617069486f7374100000006170692e6578616d706c652e74657374", bytes.joinToString("") { "%02x".format(it) })
     }
 }

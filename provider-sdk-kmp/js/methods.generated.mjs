@@ -166,5 +166,6 @@ export const providerMethods = Object.freeze({
   "tracks.resolveDrm": "resolveDrm",
   "tracks.exchangeLicense": "exchangeLicense",
   "social.events.search": "searchEvents",
-  "social.events.publish": "publishEvent"
+  "social.events.publish": "publishEvent",
+  "provider.diagnose": "diagnose"
 });

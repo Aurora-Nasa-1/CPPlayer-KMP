@@ -100,6 +100,24 @@ class JsSdkProvider(
             js.asyncFunction<Unit>("__sdkWrite") { args ->
                 context.runtime.write(valueString(args[0]), args[1]?.let(::valueBytes))
             }
+            js.function<Boolean>("__sdkReportProblem") { args ->
+                // Diagnostics are best-effort: a malformed report must never fail the call.
+                runCatching {
+                    val issue = DiagnosticIssue.fromValues(valueObject(args.single()))
+                    require(issue.id.isNotBlank() && issue.id.length <= 1024)
+                    require(issue.severity in setOf("info", "warning", "error"))
+                    require(issue.category in FailureCategory.ALL)
+                    require(issue.message.isNotBlank() && issue.message.length <= 4096)
+                    require((issue.reason?.length ?: 0) <= 128)
+                    require((issue.userMessage?.length ?: 0) <= 512)
+                    require((issue.upstreamCode?.length ?: 0) <= 64)
+                    require((issue.recoveryAction?.length ?: 0) <= 128)
+                    require(issue.affectedCapabilities.size <= MAX_ITEMS)
+                    require(issue.affectedCapabilities.all { it.isNotBlank() && it.length <= 128 })
+                    context.runtime.reportProblem(issue)
+                }
+                true
+            }
             js.evaluate<Any?>("""
                 Object.defineProperty(globalThis, "__sdkBound", { value: value => {
                     let nodes = 0, text = 0;
@@ -149,7 +167,8 @@ class JsSdkProvider(
                     ...__sdkContext(),
                     http: __sdkHttp, sha256: __sdkSha256, text: __sdkText, utf8: __sdkUtf8,
                     crypto,
-                    read: __sdkRead, write: __sdkWrite
+                    read: __sdkRead, write: __sdkWrite,
+                    reportProblem: __sdkReportProblem
                 });
                 Object.freeze(context.settings);
             """.trimIndent())
@@ -177,9 +196,7 @@ class JsSdkProvider(
                     val result = runtime().evaluate<JsObject>(program)
                     val values = valueObject(result)
                     values["__sdkFailure"]?.let {
-                        val failure = Failure.fromValues(valueObject(it))
-                        require(failure.category.isNotBlank() && failure.category.length <= 128 && failure.message.length <= 4096)
-                        throw ProviderException(failure)
+                        throw structuredFailure(valueObject(it))
                     }
                     decode(values)
                 } catch (e: CancellationException) { throw e }
@@ -310,6 +327,30 @@ class JsSdkProvider(
     private suspend fun <T> business(method: String, input: Map<String, Any?>, decode: (Map<String, Any?>) -> T): T =
         invoke(BUSINESS, mapOf("method" to method, "input" to input), decode)
 
+    /**
+     * Normalize an author-thrown JS error into the typed failure contract.
+     * Unknown categories become Runtime; out-of-range optional fields are dropped
+     * instead of failing the whole call.
+     */
+    private fun structuredFailure(values: Map<String, Any?>): ProviderException {
+        val reported = Failure.fromValues(values)
+        val category = reported.category.takeIf { it in FailureCategory.ALL } ?: FailureCategory.RUNTIME
+        val message = reported.message.takeIf { it.isNotBlank() && it.length <= 4096 }
+            ?: "Provider request failed"
+        val raw = Problem.fromValues(values)
+        val problem = Problem(
+            category = category,
+            message = message,
+            reason = raw.reason?.takeIf { it.isNotBlank() && it.length <= 128 },
+            userMessage = raw.userMessage?.takeIf { it.isNotBlank() && it.length <= 512 },
+            upstreamCode = raw.upstreamCode?.takeIf { it.isNotBlank() && it.length <= 64 },
+            retryable = raw.retryable,
+            retryAfterMs = raw.retryAfterMs?.takeIf { it in 0..86_400_000L },
+            recoveryAction = raw.recoveryAction?.takeIf { it.isNotBlank() && it.length <= 128 },
+        )
+        return ProviderException(Failure(category, message), problem)
+    }
+
     override suspend fun <T> extendedBusiness(
         method: String, input: Map<String, Any?>, decode: (Map<String, Any?>) -> T,
     ): T = business(method, input, decode)
@@ -330,7 +371,22 @@ class JsSdkProvider(
                 const request = __sdkRequest();
                 __sdkBound(await provider[request.method](request.input, context));
             }
-            catch (e) { if (e instanceof InternalError) throw e; ({ __sdkFailure: { category: e.category || "Runtime", message: String(e.message || e) } }); }
+            catch (e) {
+                if (e instanceof InternalError) throw e;
+                const text = (v, max) => typeof v === "string" && v.length > 0 ? v.slice(0, max) : undefined;
+                const flag = v => typeof v === "boolean" ? v : undefined;
+                const ms = v => Number.isSafeInteger(v) && v >= 0 && v <= 86400000 ? v : undefined;
+                ({ __sdkFailure: {
+                    category: text(e.category, 128) || "Runtime",
+                    message: text(e.message, 4096) || text(String(e), 4096) || "Provider request failed",
+                    reason: text(e.reason, 128),
+                    userMessage: text(e.userMessage, 512),
+                    upstreamCode: text(e.upstreamCode, 64),
+                    retryable: flag(e.retryable),
+                    retryAfterMs: ms(e.retryAfterMs),
+                    recoveryAction: text(e.recoveryAction, 128)
+                } });
+            }
         """
     }
 }

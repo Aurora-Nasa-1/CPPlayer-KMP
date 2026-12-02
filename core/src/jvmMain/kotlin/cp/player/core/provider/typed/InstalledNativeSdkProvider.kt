@@ -94,6 +94,7 @@ internal fun installedNativeSdkProvider(manifest: ModuleManifest, root: File, co
             capabilities = manifest.knownCapabilities,
             defaultCountryCode = manifest.resolvedDefaultCountryCode,
             imageResizeRule = manifest.imageResize,
+            supportUrl = manifest.resolvedSupportUrl,
         )
         return object : BackendProvider by descriptor {
             override fun close() {
@@ -122,6 +123,7 @@ private fun installedCAbiProvider(manifest: ModuleManifest, root: File): Backend
             capabilities = manifest.knownCapabilities,
             defaultCountryCode = manifest.resolvedDefaultCountryCode,
             imageResizeRule = manifest.imageResize,
+            supportUrl = manifest.resolvedSupportUrl,
         )
         return object : BackendProvider by descriptor {
             override val requiresExclusiveNativeLibrary = true

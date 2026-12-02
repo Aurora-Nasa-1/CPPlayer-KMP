@@ -4,6 +4,7 @@
 //! [`crate::export_provider!`] in the author crate, so a provider never has to
 //! hand-write (or mistype) them.
 
+use crate::models::Problem;
 use crate::provider::{CancelToken, Failure, FailureCategory, ProviderContext};
 use crate::wire::WireWriter;
 use std::collections::HashMap;
@@ -43,6 +44,18 @@ pub fn create_session(
     credential: Option<String>,
     settings_json: String,
 ) -> i64 {
+    create_session_checked(factory, provider_id, account_id, credential, settings_json)
+        .unwrap_or(0)
+}
+
+/// Internal variant that preserves the failure reason for the ABI/JNI error channels.
+fn create_session_checked(
+    factory: Factory,
+    provider_id: String,
+    account_id: String,
+    credential: Option<String>,
+    settings_json: String,
+) -> Result<i64, String> {
     let context = ProviderContext {
         provider_id,
         account_id,
@@ -51,7 +64,12 @@ pub fn create_session(
         cancel: CancelToken::default(),
     };
     let created = catch_unwind(AssertUnwindSafe(|| factory(&context)));
-    let Ok(provider) = created else { return 0 };
+    let provider = match created {
+        Ok(provider) => provider,
+        Err(payload) => {
+            return Err(format!("provider factory panicked: {}", panic_message(payload.as_ref())));
+        }
+    };
     let handle = NEXT_HANDLE.fetch_add(1, Ordering::SeqCst);
     let session = Arc::new(Session {
         provider: Mutex::new(provider),
@@ -59,7 +77,17 @@ pub fn create_session(
         closed: AtomicBool::new(false),
     });
     sessions().lock().unwrap_or_else(|e| e.into_inner()).insert(handle, session);
-    handle
+    Ok(handle)
+}
+
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(text) = payload.downcast_ref::<&str>() {
+        (*text).to_string()
+    } else if let Some(text) = payload.downcast_ref::<String>() {
+        text.clone()
+    } else {
+        "unknown panic".to_string()
+    }
 }
 
 fn lookup(handle: i64) -> Option<Arc<Session>> {
@@ -77,18 +105,58 @@ fn envelope(result: Result<Vec<u8>, Failure>) -> Vec<u8> {
             out.extend_from_slice(&payload);
         }
         Err(failure) => {
-            out.push(1);
-            let mut writer = WireWriter::new();
             let acceptable = failure.is_acceptable();
             let category = if acceptable { failure.category.as_str() } else { "InvalidResponse" };
             let message = if acceptable { failure.message.as_str() } else { "Invalid provider failure" };
-            // Both values are bounded above, so these writes cannot fail.
-            writer.string(category).expect("failure category fits the wire limit");
-            writer.string(message).expect("failure message fits the wire limit");
-            out.extend_from_slice(&writer.finish());
+            match structured_problem(&failure, category, message) {
+                Some(problem) => {
+                    out.push(2);
+                    let mut writer = WireWriter::new();
+                    // All optional values are bounded by structured_problem.
+                    problem.write(&mut writer).expect("problem fits the wire limit");
+                    out.extend_from_slice(&writer.finish());
+                }
+                None => {
+                    out.push(1);
+                    let mut writer = WireWriter::new();
+                    // Both values are bounded above, so these writes cannot fail.
+                    writer.string(category).expect("failure category fits the wire limit");
+                    writer.string(message).expect("failure message fits the wire limit");
+                    out.extend_from_slice(&writer.finish());
+                }
+            }
         }
     }
     out
+}
+
+/// Returns a tag-2 payload only when at least one optional diagnostic field is present.
+fn structured_problem(failure: &Failure, category: &str, message: &str) -> Option<Problem> {
+    let raw = failure.problem.as_ref()?;
+    let problem = Problem {
+        category: category.to_string(),
+        message: message.to_string(),
+        reason: bounded(raw.reason.as_deref(), 128),
+        user_message: bounded(raw.user_message.as_deref(), 512),
+        upstream_code: bounded(raw.upstream_code.as_deref(), 64),
+        retryable: raw.retryable,
+        retry_after_ms: raw.retry_after_ms.filter(|value| (0..=86_400_000).contains(value)),
+        recovery_action: bounded(raw.recovery_action.as_deref(), 128),
+    };
+    let has_extra = problem.reason.is_some()
+        || problem.user_message.is_some()
+        || problem.upstream_code.is_some()
+        || problem.retryable.is_some()
+        || problem.retry_after_ms.is_some()
+        || problem.recovery_action.is_some();
+    has_extra.then_some(problem)
+}
+
+fn bounded(value: Option<&str>, max: usize) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && value.chars().count() <= max)
+        .map(str::to_string)
 }
 
 /// Run one typed operation. Never panics: panics become `Runtime` failures.
@@ -158,7 +226,7 @@ pub unsafe fn cpp_create(
     err_cap: i32,
 ) -> i64 {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        create_session(
+        create_session_checked(
             factory,
             read_cstr(provider_id).unwrap_or_default(),
             read_cstr(account_id).unwrap_or_default(),
@@ -167,21 +235,31 @@ pub unsafe fn cpp_create(
         )
     }));
     match result {
-        Ok(handle) if handle != 0 => handle,
-        Ok(_) => {
-            write_error(err, err_cap, "native session creation failed");
+        Ok(Ok(handle)) => handle,
+        Ok(Err(reason)) => {
+            write_error(err, err_cap, &reason);
             0
         }
-        Err(_) => {
-            write_error(err, err_cap, "native session creation panicked");
+        Err(payload) => {
+            write_error(err, err_cap, &format!("native session creation panicked: {}", panic_message(payload.as_ref())));
             0
         }
     }
 }
 
+unsafe fn write_invoke_error(out: *mut u8, out_cap: i32, out_len: *mut i32, message: &str) -> i32 {
+    let bytes = message.as_bytes();
+    if !out_len.is_null() {
+        *out_len = bytes.len() as i32;
+    }
+    if !out.is_null() && out_cap >= bytes.len() as i32 {
+        ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len());
+    }
+    INVOKE_FAILED
+}
+
 /// `int32_t cpp_invoke(...)`. `*out_len` is always written.
-pub unsafe fn cpp_invoke(
-    handle: i64,
+pub unsafe fn cpp_invoke(    handle: i64,
     operation: i32,
     request: *const u8,
     request_len: i32,
@@ -198,7 +276,9 @@ pub unsafe fn cpp_invoke(
         std::slice::from_raw_parts(request, request_len as usize)
     };
     let Some(response) = invoke_session(handle, operation, request_bytes) else {
-        return INVOKE_FAILED;
+        // Backward compatible: old hosts ignore *out_len on code 2. New hosts read
+        // the UTF-8 reason when *out_len > 0.
+        return write_invoke_error(out, out_cap, out_len, "native session is closed or unknown");
     };
     let length = response.len() as i32;
     if !out_len.is_null() {
@@ -236,7 +316,14 @@ pub unsafe fn jni_create(
     let account_id = string_arg(env, account_id).unwrap_or_default();
     let credential = string_arg(env, credential);
     let settings_json = string_arg(env, settings_json).unwrap_or_else(|| "{}".to_string());
-    create_session(factory, provider_id, account_id, credential, settings_json) as jlong
+    match create_session_checked(factory, provider_id, account_id, credential, settings_json) {
+        Ok(handle) => handle as jlong,
+        Err(reason) => {
+            // Let the Java side surface the concrete reason in ModuleManager.lastLoadError.
+            let _ = env.throw_new("java/lang/IllegalStateException", reason);
+            0
+        }
+    }
 }
 
 pub unsafe fn jni_invoke(
@@ -251,6 +338,9 @@ pub unsafe fn jni_invoke(
             .byte_array_from_slice(&response)
             .map(|array| array.into_raw())
             .unwrap_or(ptr::null_mut()),
-        None => ptr::null_mut(),
+        None => {
+            let _ = env.throw_new("java/lang/IllegalStateException", "native session is closed or unknown");
+            ptr::null_mut()
+        }
     }
 }

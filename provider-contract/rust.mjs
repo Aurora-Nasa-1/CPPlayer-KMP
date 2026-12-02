@@ -320,14 +320,7 @@ pub fn dispatch(
         8 | 9 => Err(Failure::new(FailureCategory::Unsupported, "Runtime storage is a host-side service")),
 ${business.map(([name, op]) => {
   const constant = upper(name);
-  return `        ${op.tag} => {
-            let request = decode(&mut r, ${op.request}::read)?;
-            if !supported(provider, context, ${JSON.stringify(op.capability)}) {
-                return unsupported();
-            }
-            let value = provider.${snake(name)}(request, context)?;
-            encode(&value, ${op.response}::write)
-        }`;
+  return `        ${op.tag} => {\n            let request = decode(&mut r, ${op.request}::read)?;\n            if !supported(provider, context, ${JSON.stringify(op.capability)}) {\n                return unsupported();\n            }\n            let value = provider.${snake(name)}(request, context)?;\n            encode(&value, ${op.response}::write)\n        }`;
 }).join("\n")}
         _ => Err(Failure::new(FailureCategory::Unsupported, format!("Unknown operation {operation}"))),
     };
@@ -370,7 +363,7 @@ int64_t cpp_create(const char *provider_id,
                    int32_t err_cap);
 
 /* 0 = success, 1 = out_cap too small (retry with *out_len), 2 = ABI failure.
- * Business failures are inside the wire envelope (first byte 1 + Failure). */
+ * Business failures are inside the wire envelope (tag 1 + Failure, or tag 2 + Problem). */
 int32_t cpp_invoke(int64_t handle,
                    int32_t operation,
                    const uint8_t *request,
@@ -514,9 +507,57 @@ const vectors = [
     },
   },
   {
+    name: "AccountSession",
+    type: "AccountSession",
+    value: {
+      loggedIn: true,
+      userId: "user-001",
+      nickname: "Test User",
+      avatarUrl: "https://example.test/avatar.png",
+      accountType: "黑胶VIP",
+      expiresAtEpochMs: 1893456000000,
+    },
+  },
+  {
     name: "Capabilities",
     type: "Capabilities",
     value: { supported: ["tracks.search", "tracks.resolve"] },
+  },
+  {
+    name: "Problem",
+    type: "Problem",
+    value: {
+      category: "RateLimit",
+      message: "Too many upstream requests",
+      reason: "httpStatus",
+      userMessage: "请求过于频繁，请稍后再试",
+      upstreamCode: "429",
+      retryable: true,
+      retryAfterMs: 5000,
+      recoveryAction: "retry",
+    },
+  },
+  {
+    name: "ProviderDiagnostics",
+    type: "ProviderDiagnostics",
+    value: {
+      status: "degraded",
+      summary: "Search endpoint slow",
+      issues: [
+        {
+          id: "upstream-latency",
+          severity: "warning",
+          category: "Timeout",
+          reason: "readTimeout",
+          message: "Upstream search took 4200ms",
+          userMessage: null,
+          upstreamCode: "504",
+          recoveryAction: "retry",
+          affectedCapabilities: ["tracks.search"],
+        },
+      ],
+      metadata: [{ key: "apiHost", value: "api.example.test" }],
+    },
   },
 ];
 

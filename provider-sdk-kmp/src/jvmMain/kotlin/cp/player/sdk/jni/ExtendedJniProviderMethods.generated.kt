@@ -227,4 +227,6 @@ abstract class ExtendedJniProviderMethods : MusicProvider {
         dispatch(ProviderProtocol.SEARCHEVENTS, request) as EventPage
     override suspend fun publishEvent(request: PublishEventRequest): MutationResult =
         dispatch(ProviderProtocol.PUBLISHEVENT, request) as MutationResult
+    override suspend fun diagnose(request: DiagnoseRequest): ProviderDiagnostics =
+        dispatch(ProviderProtocol.DIAGNOSE, request) as ProviderDiagnostics
 }

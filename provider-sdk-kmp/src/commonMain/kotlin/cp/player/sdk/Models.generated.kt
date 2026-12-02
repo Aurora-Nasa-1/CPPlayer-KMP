@@ -484,6 +484,225 @@ data class Failure(
     }
 }
 
+/** Extended sanitized failure payload emitted on wire envelope tag 2 when optional diagnostic fields are present. */
+data class Problem(
+    /** Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse or Runtime. */
+    val category: String,
+    /** Sanitized human-readable explanation, not a credential or upstream response dump. */
+    val message: String,
+    /** Optional machine-readable failure sub-reason, such as credentialExpired, httpStatus, geoBlocked, signatureFailed, captchaRequired, copyrightRestricted or vipRequired. */
+    val reason: String? = null,
+    /** Optional sanitized message suitable for user-facing display; never include credentials or stack traces. */
+    val userMessage: String? = null,
+    /** Optional short upstream error code for triage; never include secrets or full upstream payloads. */
+    val upstreamCode: String? = null,
+    /** Optional hint indicating whether retrying the operation later may succeed; null means unknown. */
+    val retryable: Boolean? = null,
+    /** Nonnegative retry backoff in milliseconds within JavaScript safe-integer bounds; null means unspecified. */
+    val retryAfterMs: Long? = null,
+    /** Optional recovery action hint: none, retry, reauth, checkNetwork, updateProvider, switchQuality or contactSupport. */
+    val recoveryAction: String? = null,
+) {
+    fun write(w: WireWriter) { with(w) {
+        string(this@Problem.category)
+        string(this@Problem.message)
+        optional(this@Problem.reason) { v -> string(v) }
+        optional(this@Problem.userMessage) { v -> string(v) }
+        optional(this@Problem.upstreamCode) { v -> string(v) }
+        optional(this@Problem.retryable) { v -> bool(v) }
+        optional(this@Problem.retryAfterMs) { v -> long(v) }
+        optional(this@Problem.recoveryAction) { v -> string(v) }
+    } }
+    fun values(): Map<String, Any?> = mapOf(
+        "category" to category,
+        "message" to message,
+        "reason" to reason?.let { it },
+        "userMessage" to userMessage?.let { it },
+        "upstreamCode" to upstreamCode?.let { it },
+        "retryable" to retryable?.let { it },
+        "retryAfterMs" to retryAfterMs?.let { it },
+        "recoveryAction" to recoveryAction?.let { it },
+    )
+    companion object {
+        fun read(r: WireReader): Problem = with(r) { Problem(
+            string(),
+            string(),
+            optional { string() },
+            optional { string() },
+            optional { string() },
+            optional { bool() },
+            optional { long() },
+            optional { string() },
+        ) }
+        fun fromValues(v: Map<String, Any?>): Problem = Problem(
+            valueString(v["category"]),
+            valueString(v["message"]),
+            v["reason"]?.let { valueString(it) },
+            v["userMessage"]?.let { valueString(it) },
+            v["upstreamCode"]?.let { valueString(it) },
+            v["retryable"]?.let { valueBool(it) },
+            v["retryAfterMs"]?.let { valueLong(it) },
+            v["recoveryAction"]?.let { valueString(it) },
+        )
+    }
+}
+
+/** One sanitized non-secret key-value diagnostic metadata entry. */
+data class DiagnosticEntry(
+    /** Non-blank diagnostic metadata key, at most 128 characters. */
+    val key: String,
+    /** Sanitized diagnostic metadata value, at most 4096 characters; never include secrets. */
+    val value: String,
+) {
+    fun write(w: WireWriter) { with(w) {
+        string(this@DiagnosticEntry.key)
+        string(this@DiagnosticEntry.value)
+    } }
+    fun values(): Map<String, Any?> = mapOf(
+        "key" to key,
+        "value" to value,
+    )
+    companion object {
+        fun read(r: WireReader): DiagnosticEntry = with(r) { DiagnosticEntry(
+            string(),
+            string(),
+        ) }
+        fun fromValues(v: Map<String, Any?>): DiagnosticEntry = DiagnosticEntry(
+            valueString(v["key"]),
+            valueString(v["value"]),
+        )
+    }
+}
+
+/** One sanitized warning, error or informational diagnostic issue reported by the provider. */
+data class DiagnosticIssue(
+    /** Stable non-blank issue identifier scoped to the provider, at most 1024 characters. */
+    val id: String,
+    /** info, warning or error. */
+    val severity: String,
+    /** Failure category associated with this issue, such as Authentication, Network, Runtime or InvalidResponse. */
+    val category: String,
+    /** Optional machine-readable failure sub-reason, such as credentialExpired, httpStatus, geoBlocked, signatureFailed, captchaRequired, copyrightRestricted or vipRequired. */
+    val reason: String? = null,
+    /** Sanitized human-readable explanation, not a credential or upstream response dump. */
+    val message: String,
+    /** Optional sanitized message suitable for user-facing display; never include credentials or stack traces. */
+    val userMessage: String? = null,
+    /** Optional short upstream error code for triage; never include secrets or full upstream payloads. */
+    val upstreamCode: String? = null,
+    /** Optional recovery action hint: none, retry, reauth, checkNetwork, updateProvider, switchQuality or contactSupport. */
+    val recoveryAction: String? = null,
+    /** Up to 500 capability identifiers impacted by this issue. */
+    val affectedCapabilities: List<String> = emptyList(),
+) {
+    fun write(w: WireWriter) { with(w) {
+        string(this@DiagnosticIssue.id)
+        string(this@DiagnosticIssue.severity)
+        string(this@DiagnosticIssue.category)
+        optional(this@DiagnosticIssue.reason) { v -> string(v) }
+        string(this@DiagnosticIssue.message)
+        optional(this@DiagnosticIssue.userMessage) { v -> string(v) }
+        optional(this@DiagnosticIssue.upstreamCode) { v -> string(v) }
+        optional(this@DiagnosticIssue.recoveryAction) { v -> string(v) }
+        list(this@DiagnosticIssue.affectedCapabilities) { v -> string(v) }
+    } }
+    fun values(): Map<String, Any?> = mapOf(
+        "id" to id,
+        "severity" to severity,
+        "category" to category,
+        "reason" to reason?.let { it },
+        "message" to message,
+        "userMessage" to userMessage?.let { it },
+        "upstreamCode" to upstreamCode?.let { it },
+        "recoveryAction" to recoveryAction?.let { it },
+        "affectedCapabilities" to affectedCapabilities.map { it },
+    )
+    companion object {
+        fun read(r: WireReader): DiagnosticIssue = with(r) { DiagnosticIssue(
+            string(),
+            string(),
+            string(),
+            optional { string() },
+            string(),
+            optional { string() },
+            optional { string() },
+            optional { string() },
+            list { string() },
+        ) }
+        fun fromValues(v: Map<String, Any?>): DiagnosticIssue = DiagnosticIssue(
+            valueString(v["id"]),
+            valueString(v["severity"]),
+            valueString(v["category"]),
+            v["reason"]?.let { valueString(it) },
+            valueString(v["message"]),
+            v["userMessage"]?.let { valueString(it) },
+            v["upstreamCode"]?.let { valueString(it) },
+            v["recoveryAction"]?.let { valueString(it) },
+            valueList(v["affectedCapabilities"] ?: emptyList<Any?>()).map { valueString(it) },
+        )
+    }
+}
+
+/** Input for provider.diagnose controlling whether active upstream probes may run. */
+data class DiagnoseRequest(
+    /** When true, the provider may perform lightweight upstream checks in addition to local inspection. */
+    val probeUpstream: Boolean = false,
+) {
+    fun write(w: WireWriter) { with(w) {
+        bool(this@DiagnoseRequest.probeUpstream)
+    } }
+    fun values(): Map<String, Any?> = mapOf(
+        "probeUpstream" to probeUpstream,
+    )
+    companion object {
+        fun read(r: WireReader): DiagnoseRequest = with(r) { DiagnoseRequest(
+            bool(),
+        ) }
+        fun fromValues(v: Map<String, Any?>): DiagnoseRequest = DiagnoseRequest(
+            valueBool(v["probeUpstream"]),
+        )
+    }
+}
+
+/** Self-check result containing overall status, actionable issues and sanitized metadata. */
+data class ProviderDiagnostics(
+    /** Overall diagnostic health: ok, degraded, error or unknown. */
+    val status: String,
+    /** Optional short sanitized diagnostic summary; never include credentials or cookies. */
+    val summary: String? = null,
+    /** Ordered list of sanitized diagnostic issues. */
+    val issues: List<DiagnosticIssue> = emptyList(),
+    /** Sanitized key-value diagnostic metadata entries; never include secrets or raw credentials. */
+    val metadata: List<DiagnosticEntry> = emptyList(),
+) {
+    fun write(w: WireWriter) { with(w) {
+        string(this@ProviderDiagnostics.status)
+        optional(this@ProviderDiagnostics.summary) { v -> string(v) }
+        list(this@ProviderDiagnostics.issues) { v -> v.write(this) }
+        list(this@ProviderDiagnostics.metadata) { v -> v.write(this) }
+    } }
+    fun values(): Map<String, Any?> = mapOf(
+        "status" to status,
+        "summary" to summary?.let { it },
+        "issues" to issues.map { it.values() },
+        "metadata" to metadata.map { it.values() },
+    )
+    companion object {
+        fun read(r: WireReader): ProviderDiagnostics = with(r) { ProviderDiagnostics(
+            string(),
+            optional { string() },
+            list { DiagnosticIssue.read(this) },
+            list { DiagnosticEntry.read(this) },
+        ) }
+        fun fromValues(v: Map<String, Any?>): ProviderDiagnostics = ProviderDiagnostics(
+            valueString(v["status"]),
+            v["summary"]?.let { valueString(it) },
+            valueList(v["issues"] ?: emptyList<Any?>()).map { DiagnosticIssue.fromValues(valueObject(it)) },
+            valueList(v["metadata"] ?: emptyList<Any?>()).map { DiagnosticEntry.fromValues(valueObject(it)) },
+        )
+    }
+}
+
 /** One batch input's result; exactly one of track or failure is present. */
 data class TrackOutcome(
     /** Must equal the input ID at the same batch position, including duplicate IDs. */
@@ -1888,7 +2107,7 @@ data class ScrobbleRequest(
     }
 }
 
-/** Current login state without mutating the session's credential snapshot. A supplied credential can be expired or rejected. */
+/** Current login state without mutating the session's credential snapshot, plus optional account type and membership expiration metadata. A supplied credential can be expired or rejected. */
 data class AccountSession(
     /** Whether the provider confirms the current session is authenticated. Do not infer validity from the presence of a credential. */
     val loggedIn: Boolean,
@@ -1898,18 +2117,26 @@ data class AccountSession(
     val nickname: String? = null,
     /** Optional avatar image URL. */
     val avatarUrl: String? = null,
+    /** Optional non-blank provider-defined account tier or membership label (e.g., VIP, SVIP, Free), at most 128 characters; null means unknown or unspecified. */
+    val accountType: String? = null,
+    /** Optional Unix epoch milliseconds when the account tier or membership expires, 0..9007199254740991; null means unknown, non-expiring or not applicable. */
+    val expiresAtEpochMs: Long? = null,
 ) {
     fun write(w: WireWriter) { with(w) {
         bool(this@AccountSession.loggedIn)
         optional(this@AccountSession.userId) { v -> string(v) }
         optional(this@AccountSession.nickname) { v -> string(v) }
         optional(this@AccountSession.avatarUrl) { v -> string(v) }
+        optional(this@AccountSession.accountType) { v -> string(v) }
+        optional(this@AccountSession.expiresAtEpochMs) { v -> long(v) }
     } }
     fun values(): Map<String, Any?> = mapOf(
         "loggedIn" to loggedIn,
         "userId" to userId?.let { it },
         "nickname" to nickname?.let { it },
         "avatarUrl" to avatarUrl?.let { it },
+        "accountType" to accountType?.let { it },
+        "expiresAtEpochMs" to expiresAtEpochMs?.let { it },
     )
     companion object {
         fun read(r: WireReader): AccountSession = with(r) { AccountSession(
@@ -1917,12 +2144,16 @@ data class AccountSession(
             optional { string() },
             optional { string() },
             optional { string() },
+            optional { string() },
+            optional { long() },
         ) }
         fun fromValues(v: Map<String, Any?>): AccountSession = AccountSession(
             valueBool(v["loggedIn"]),
             v["userId"]?.let { valueString(it) },
             v["nickname"]?.let { valueString(it) },
             v["avatarUrl"]?.let { valueString(it) },
+            v["accountType"]?.let { valueString(it) },
+            v["expiresAtEpochMs"]?.let { valueLong(it) },
         )
     }
 }
@@ -6070,4 +6301,5 @@ object ProviderProtocol {
     const val EXCHANGELICENSE = 169
     const val SEARCHEVENTS = 171
     const val PUBLISHEVENT = 172
+    const val DIAGNOSE = 173
 }

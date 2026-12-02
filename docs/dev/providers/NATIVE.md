@@ -1,7 +1,7 @@
 # 原生 Provider
 
 > 原生库的两条 ABI：JNI 符号、Wire 字节格式、C ABI v1。适用读者：原生音源作者。
-> 契约版本 `kmp-sdk-v1` · 更新 2026-11-15 · 事实源 `provider-sdk-kmp/src/commonMain/kotlin/cp/player/sdk/Wire.kt`、`NativeWireCodec.generated.kt`、`jni/NativeSession.kt`
+> 契约版本 `kmp-sdk-v1` · 更新 2026-12-02 · 事实源 `provider-sdk-kmp/src/commonMain/kotlin/cp/player/sdk/Wire.kt`、`NativeWireCodec.generated.kt`、`jni/NativeSession.kt`
 
 ## 1. 两条 ABI 的分工
 
@@ -54,18 +54,23 @@ C ABI 改按符号名直调：每包一个动态库句柄，绑定天然独立�
 
 记录是纯位置序列化：字段顺序就是 [SDK_TYPES](SDK_TYPES.md) 表格的行顺序。不能跳过、不能换序、只能在末尾追加。
 
+对 `getCurrentAccount`（tag `59`）返回的 [`AccountSession`](SDK_TYPES.md#accountsession)：宿主 `NativeWireCodec` 兼容在 `avatarUrl` 后直接结束的既有 Native v1 响应（此时 `accountType` 与 `expiresAtEpochMs` 读作 `null`）；若响应带有后续字节，则必须完整编码这两个可选字段，不得留有部分或多余字节。
+
 ### 3.2 响应封套
 
 ```text
-[1 字节 bool] [载荷]
+[1 字节 tag] [载荷]
 ```
 
 | 首字节 | 含义 |
 |---|---|
 | `0` | 成功，后接该操作的响应 DTO |
 | `1` | 失败，后接 `Failure`（`category: String` + `message: String`） |
+| `2` | 失败，后接 `Problem`（`Failure` 两字段 + `reason` / `userMessage` / `upstreamCode` / `retryable` / `retryAfterMs` / `recoveryAction` 六个可选字段） |
 
-失败类别用 `Unsupported` / `NotFound` / `Authentication` / `Network` / `RateLimit` / `Timeout` / `InvalidResponse` / `Runtime`。`category` 须非空白且 ≤128 字符，`message` ≤4096 字符；超出时宿主改写成 `InvalidResponse("Invalid provider failure")`。
+tag `1` 永远保留给只有两字段的旧失败；新库只有在 `Problem` 至少携带一个可选字段时才发 tag `2`。宿主同时接受 `1` 与 `2`，旧库无需升级。
+
+失败类别用 `Unsupported` / `NotFound` / `Authentication` / `Network` / `RateLimit` / `Timeout` / `InvalidResponse` / `Runtime`。`category` 须非空白且 ≤128 字符，`message` ≤4096 字符；超出时宿主改写成 `InvalidResponse("Invalid provider failure")`。可选字段边界：`reason`/`recoveryAction` ≤128，`userMessage` ≤512，`upstreamCode` ≤64，`retryAfterMs` 0..86_400_000。
 
 ### 3.3 操作码
 
@@ -96,6 +101,7 @@ C ABI 改按符号名直调：每包一个动态库句柄，绑定天然独立�
 | `Track.durationMs` | `0..2^53-1` |
 | `Track.artists` | ≤64 项，每项 `name` 非空白 |
 | `Track.coverUrl` | 可解析为 `http` / `https` 且有 host |
+| `AccountSession` | `loggedIn = true` 须有合法非空 `userId`；`accountType` 为 `null` 或非空白且 ≤128 字符；`expiresAtEpochMs` 为 `null` 或落在 `0..2^53-1` |
 | `Long` 字段 | 精确安全整数；超过 2^53-1 或非整数被拒 |
 
 ### 3.5 登录与凭证
@@ -140,9 +146,9 @@ C ABI 改按符号名直调：每包一个动态库句柄，绑定天然独立�
 |---|---|
 | `0` | 成功，`out[0 until *outLen]` 是响应报文 |
 | `1` | `outCap` 不足，`*outLen` 是需要的容量；宿主扩容后重试（`operation` 与 `req` 不变，重试幂等） |
-| `2` | ABI 层失败（句柄无效、内部 panic 等）；业务错误不走这里 |
+| `2` | ABI 层失败（句柄无效、内部 panic 等）；新库会把 UTF-8 失败原因写入 `out` 并回填 `*outLen`，旧宿主忽略该值，仍兼容 |
 
-业务错误走 Wire：首字节 `0` / `1` + `Failure`，与 JNI 版一致。`JniMusicProvider` 与 `NativeWireCodec` 无需改动。
+业务错误走 Wire：首字节 `0` / `1` / `2` + DTO / `Failure` / `Problem`，与 JNI 版一致。`JniMusicProvider` 与 `NativeWireCodec` 无需改动。JNI 的 `createNative` 返回 0 时，新库会直接 `ThrowNew` 抛出 `IllegalStateException`，原因进入宿主 `ModuleManager.lastLoadError`。
 
 ### 4.4 线程与生命周期
 
@@ -271,7 +277,7 @@ JNI 与 C ABI 的最小可用检查。
 - [ ] `createNative` / `cpp_create` 返回非 0。
 - [ ] `operation = 1` 至少返回 `tracks.search`、`tracks.get`、`tracks.resolve`。
 - [ ] `search` 的 `total` / `hasMore` 可为 null，但给了就必须自洽。
-- [ ] 失败路径返回 `1` + `Failure`，不抛异常、不返回空数组。
+- [ ] 失败路径返回 `1` + `Failure`（旧格式）或 `2` + `Problem`，不抛异常、不返回空数组。
 - [ ] 解码按同一套位置规则，不按 JSON 思路跳字段。
 
 已通过项（2026-11-14，JDK 25，Windows x64）：

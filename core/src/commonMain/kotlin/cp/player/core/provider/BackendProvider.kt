@@ -32,6 +32,9 @@ interface BackendProvider {
     /** 检查更新 URL（可选），指向返回最新版本信息的 JSON 端点 */
     val updateUrl: String?
 
+    /** 音源声明的反馈页（仅 https），供诊断页「打开音源反馈页」使用。 */
+    val supportUrl: String? get() = null
+
     /**
      * 目标 App 的 Android 包名（可选）。
      * 用于登录页跳转到音源对应官方 App 扫码登录。

@@ -1,7 +1,7 @@
 # Manifest 与分发
 
 > 安装包结构、`manifest.json` 字段、安装更新事务、商店仓库规范。
-> 契约版本 `kmp-sdk-v1` · 更新 2026-11-15 · 事实源 `ModuleManifest`、`ProviderFactory`、`ModuleManager`、`verifyRepositoryPackage`
+> 契约版本 `kmp-sdk-v1` · 更新 2026-12-02 · 事实源 `ModuleManifest`、`ProviderFactory`、`ModuleManager`、`verifyRepositoryPackage`、`PluginReleaseSelector`
 
 独立歌词插件不使用此 schema，见 [歌词源插件](../lyrics/LYRICS_PLUGIN.md)。
 
@@ -43,6 +43,7 @@ ZIP 根目录必须包含 UTF-8 的 `manifest.json`。
 | `defaultCountryCode` | 音源固定区号；声明后宿主隐藏区号输入并强制用于手机登录/发码；1..4 位数字，例如网易云 `"86"` |
 | `qualityOptions` | 业务音质 key 与应用档位的映射 |
 | `updateUrl` | 可选更新描述地址 |
+| `supportUrl` | 可选音源反馈页，仅允许 `https://`；诊断页「打开音源反馈页」使用 |
 | `apiVersion` / `minHostApiVersion` | 既有仓库元数据，缺省 1；正整数；`minHostApiVersion` 不能高于当前宿主值 3 |
 | `minAppVersion` | 音源可选最低 CPPlayer 版本，严格 SemVer；与宿主 API 版本独立 |
 
@@ -218,6 +219,150 @@ JNI 只在 JVM 可用。GraalVM Native Image 构建（Windows 安装包）要求
 
 ## 6. 商店仓库分发
 
+新客户端读取 v2 目录；v1 目录继续留在原 URL，只服务已发行客户端。
+
+### 6.1 v2 目录
+
+地址：
+
+```text
+https://raw.githubusercontent.com/Aurora-Nasa-1/CPPlayer-Plugins-KMP/main/v2/index.json
+```
+
+v2 一个仓库可以同时放多个发布者、多个插件、多个版本。目录不手写，由发布脚本从
+`manifest.json` 和 release 元数据生成。
+
+```json
+{
+  "schemaVersion": 2,
+  "repository": {
+    "id": "io.github.aurora-nasa-1.cp-player",
+    "name": "CPPlayer Official Plugins"
+  },
+  "plugins": [
+    {
+      "id": "netease-cloudmusic-rs",
+      "publisher": "aurora-nasa-1",
+      "kind": "provider",
+      "name": "NeteaseCloudMusicApi-RS",
+      "description": "KMP SDK v1 网易云原生音源。",
+      "homepage": "https://github.com/Aurora-Nasa-1/3rd-CPPlayer-netcloudMusic-Muti",
+      "releases": [
+        {
+          "version": "1.3.7",
+          "channel": "stable",
+          "status": "active",
+          "publishedAt": "2026-11-15T10:00:00Z",
+          "changelog": "修复每日推荐、私人 FM 与心动模式。",
+          "requires": {
+            "contract": "kmp-sdk-v1",
+            "hostApi": { "min": 1, "max": 3 },
+            "apiVersion": 1,
+            "app": { "min": "1.9.0", "max": null },
+            "features": []
+          },
+          "artifacts": [
+            {
+              "target": { "platform": "windows", "arch": "x64" },
+              "runtime": "native",
+              "nativeExports": ["jni", "c-abi-v1"],
+              "priority": 100,
+              "url": "https://github.com/.../ncm-api-rs-windows-1.3.7.zip"
+            }
+          ]
+        }
+      ],
+      "revocation": {
+        "below": "1.3.0",
+        "reason": "旧版登录协议已失效"
+      }
+    }
+  ]
+}
+```
+
+| 字段 | 语义 |
+|---|---|
+| `repository.id` | 稳定仓库身份；URL 可换，ID 不变 |
+| `plugins[].publisher` | 稳定发布者命名空间 |
+| `plugins[].kind` | `provider` / `lyrics`；未知值跳过该插件 |
+| `plugins[].status` | `active` / `retired`；退役可带 `replacement` |
+| `plugins[].revocation.below` | 低于该版本全部视为 `revoked`，覆盖目录里没列出的旧安装 |
+| `releases[].version` | 严格 SemVer；歌词同时要求正整数 `versionCode` |
+| `releases[].channel` | `stable` / `beta` / `nightly` |
+| `releases[].status` | `active` / `deprecated` / `yanked` / `revoked` |
+| `releases[].requires.contract` | `kmp-sdk-v1`（音源）或 `lyrico-js-v1`（歌词） |
+| `releases[].requires.hostApi` | 宿主 API 区间，`max` 缺省表示不设上限 |
+| `releases[].requires.apiVersion` | 旧 manifest 的投影，只用于下载后核对，不参与选版 |
+| `releases[].requires.app` | CPPlayer 版本区间；仅音源 |
+| `releases[].requires.features` | 宿主特性，如 `drm.widevine`；缺一即不兼容 |
+| `artifacts[].target` | `platform` + `arch`，`any` 表示通用 |
+| `artifacts[].runtime` | `js` / `script` / `native` / `jni`；歌词 `rhino-js` |
+| `artifacts[].nativeExports` | 原生包导出的 ABI：`jni` / `c-abi-v1`，原生包必填 |
+| `artifacts[].priority` | 同目标多包时的优先级，高者优先 |
+| `artifacts[].sha256` | 可选；官方 HTTPS 源不强制，镜像/离线分发时建议填写 |
+
+`size` 和 `manifestSha256` 不属于 v2 必填字段；下载进度用 `Content-Length`。
+
+平台支持由宿主能力决定，不在目录里写平台布尔值：
+
+| 平台 | arch | runtimes | nativeExports | 可安装 |
+|---|---|---|---|---|
+| Windows / Linux / macOS | x64 / arm64 | js / script / native | JVM：jni + c-abi-v1；GraalVM 原生镜像：c-abi-v1 | 是 |
+| Android | arm64 / armv7 / x64 / x86 | js / script / native | jni | 是 |
+| Web | wasm32 | js（只读） | 无 | 否 |
+
+选择顺序：
+
+```text
+release 状态/通道 → requires（contract/hostApi/app/features）
+→ artifact 平台/架构/运行时/nativeExports
+→ 目标匹配分 → priority → 版本号
+```
+
+`nativeExports` 与宿主集合有交集即可。JNI-only 包在 GraalVM 原生镜像里会在下载前被排除。
+
+发布：
+
+```powershell
+pwsh -File scripts/publish-plugin.ps1 -Config <插件目录>/publish.json -Publish
+```
+
+`publish.json` 最小示例（路径相对配置文件）：
+
+```json
+{
+  "plugin": ".",
+  "catalog": "E:/project/CPPlayer-Plugins-KMP",
+  "publisher": "aurora-nasa-1",
+  "repositoryId": "io.github.aurora-nasa-1.cp-player",
+  "repositoryName": "CPPlayer Official Plugins",
+  "releaseRepo": "Aurora-Nasa-1/kugouMusic-api-cpplayer",
+  "tag": "v{version}",
+  "artifacts": [
+    {
+      "platform": "windows",
+      "arch": "x64",
+      "runtime": "native",
+      "path": "dist/kugou-music-rs-windows-x86_64.zip"
+    },
+    {
+      "platform": "android",
+      "arch": "arm64",
+      "runtime": "native",
+      "path": "dist/kugou-music-rs-android.zip"
+    }
+  ]
+}
+```
+
+脚本会打包、更新 `v2/index.json` 与 v1 投影、可选创建 GitHub Release 并推送目录。
+详细参数见 `node scripts/publish-plugin.mjs --help`。
+
+### 6.2 v1 目录（旧客户端）
+
+> 新客户端的官方源迁移到 `v2/index.json`；本节只描述旧 v1 客户端继续使用原 URL 的规则。
+
 两套仓库物理隔离，保证旧客户端仍能下载 v1/v3 插件，新客户端只拿 `kmp-sdk-v1` 插件。
 
 ```text
@@ -324,6 +469,7 @@ CPPlayer-Plugins-KMP/
 | `changelog` | 新发布版本必须填写简明用户侧更新说明；旧目录缺省按空说明兼容 |
 | `minAppVersion` | provider 可选最低 CPPlayer SemVer；与 ZIP 根 `manifest.json` 一致，缺省不设 App 门槛 |
 | `minHostApiVersion` | 与包内 manifest 一致；未声明时填 1，不按宿主上限补成 3 |
+| `supportUrl` | provider 可选反馈页；仅允许 `https://`，与 ZIP 根 `manifest.json` 的 `supportUrl` 一致 |
 
 插件 ZIP 结构：
 

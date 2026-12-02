@@ -36,6 +36,7 @@ actual object ProviderFactory {
             capabilities = manifest.knownCapabilities,
             defaultCountryCode = manifest.resolvedDefaultCountryCode,
             imageResizeRule = manifest.imageResize,
+            supportUrl = manifest.resolvedSupportUrl,
         )
     }
 }

@@ -35,6 +35,14 @@ class WireReader(private val input: ByteArray) {
         require(offset < input.size) { "Truncated wire value" }
         return input[offset++].toInt() and 255
     }
+    fun hasRemaining(): Boolean = offset < input.size
+    /**
+     * Response envelope discriminator:
+     * 0 = success DTO, 1 = legacy [Failure], 2 = extended [Problem].
+     *
+     * Older native providers only emit 0/1; the host accepts all three.
+     */
+    fun envelopeTag(): Int = next()
     fun int(): Int { var v = 0; repeat(4) { v = v or (next() shl (it * 8)) }; return v }
     fun long(): Long { var v = 0L; repeat(8) { v = v or (next().toLong() shl (it * 8)) }; return v }
     fun bool(): Boolean = when (next()) { 0 -> false; 1 -> true; else -> error("Invalid wire boolean") }

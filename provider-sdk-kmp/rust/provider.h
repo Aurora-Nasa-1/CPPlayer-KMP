@@ -30,7 +30,7 @@ int64_t cpp_create(const char *provider_id,
                    int32_t err_cap);
 
 /* 0 = success, 1 = out_cap too small (retry with *out_len), 2 = ABI failure.
- * Business failures are inside the wire envelope (first byte 1 + Failure). */
+ * Business failures are inside the wire envelope (tag 1 + Failure, or tag 2 + Problem). */
 int32_t cpp_invoke(int64_t handle,
                    int32_t operation,
                    const uint8_t *request,

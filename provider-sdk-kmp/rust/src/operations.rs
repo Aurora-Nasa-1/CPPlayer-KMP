@@ -180,6 +180,7 @@ pub mod tags {
     pub const EXCHANGE_LICENSE: i32 = 169;
     pub const SEARCH_EVENTS: i32 = 171;
     pub const PUBLISH_EVENT: i32 = 172;
+    pub const DIAGNOSE: i32 = 173;
 }
 
 pub mod Capability {
@@ -350,6 +351,7 @@ pub mod Capability {
     pub const EXCHANGE_LICENSE: &'static str = "tracks.exchangeLicense";
     pub const SEARCH_EVENTS: &'static str = "social.events.search";
     pub const PUBLISH_EVENT: &'static str = "social.events.publish";
+    pub const DIAGNOSE: &'static str = "provider.diagnose";
 }
 
 /// Every capability name this contract version defines. Declaring a capability
@@ -522,6 +524,7 @@ pub const ALL_CAPABILITIES: &[&str] = &[
     "tracks.exchangeLicense",
     "social.events.search",
     "social.events.publish",
+    "provider.diagnose",
 ];
 
 pub fn all_capabilities() -> Vec<&'static str> {
@@ -866,13 +869,13 @@ pub trait MusicProvider: Send {
         unsupported()
     }
 
-    /// Inspect current-session login state without replacing the immutable session credential. Capability: `accounts.session`. Tag: 59.
+    /// Inspect current-session login state without changing its credential. A logged-in result requires a provider-local user ID and may report optional account tier and expiration metadata. Capability: `accounts.session`. Tag: 59.
     fn get_current_account(&mut self, request: Bytes, context: &ProviderContext) -> ProviderResult<AccountSession> {
         let _ = (request, context);
         unsupported()
     }
 
-    /// Perform a named authentication action. The host owns credential persistence and subsequent session replacement. Capability: `auth.actions`. Tag: 60.
+    /// Perform a named authentication action. The host verifies a final login credential before storing it and replacing the session. Capability: `auth.actions`. Tag: 60.
     fn authenticate(&mut self, request: AuthActionRequest, context: &ProviderContext) -> ProviderResult<AuthActionResult> {
         let _ = (request, context);
         unsupported()
@@ -1540,6 +1543,12 @@ pub trait MusicProvider: Send {
 
     /// Publish a plain-text post as the active account. Use shareResource for a post with an attached song. Do not retry a publish automatically after an ambiguous failure. Capability: `social.events.publish`. Tag: 172.
     fn publish_event(&mut self, request: PublishEventRequest, context: &ProviderContext) -> ProviderResult<MutationResult> {
+        let _ = (request, context);
+        unsupported()
+    }
+
+    /// Run provider-side self-checks and return sanitized status, actionable issues and safe metadata. Capability: `provider.diagnose`. Tag: 173.
+    fn diagnose(&mut self, request: DiagnoseRequest, context: &ProviderContext) -> ProviderResult<ProviderDiagnostics> {
         let _ = (request, context);
         unsupported()
     }
@@ -2926,6 +2935,14 @@ pub fn dispatch(
             }
             let value = provider.publish_event(request, context)?;
             encode(&value, MutationResult::write)
+        }
+        173 => {
+            let request = decode(&mut r, DiagnoseRequest::read)?;
+            if !supported(provider, context, "provider.diagnose") {
+                return unsupported();
+            }
+            let value = provider.diagnose(request, context)?;
+            encode(&value, ProviderDiagnostics::write)
         }
         _ => Err(Failure::new(FailureCategory::Unsupported, format!("Unknown operation {operation}"))),
     };

@@ -1,6 +1,7 @@
 package cp.player.core.provider
 
 import kotlinx.serialization.Serializable
+import io.ktor.http.Url
 
 /**
  * UI capability labels. SDK method capabilities are mapped here, not treated as old API endpoints.
@@ -178,6 +179,11 @@ data class ModuleManifest(
     /** 检查更新 URL（可选），指向返回最新版本信息的 JSON 端点 */
     val updateUrl: String? = null,
     /**
+     * 音源作者提供的反馈/问题上报页（可选，仅允许 https）。
+     * 诊断页「打开音源反馈页」使用；空串等价于未声明。
+     */
+    val supportUrl: String? = null,
+    /**
      * Native package ABI labels. Omission allows the current platform.
      */
     val supportedAbis: List<String>? = null,
@@ -258,6 +264,10 @@ data class ModuleManifest(
     val resolvedDefaultCountryCode: String?
         get() = defaultCountryCode?.trim()?.takeIf { it.isNotEmpty() }
 
+    /** Trimmed feedback page URL; only https is accepted by [loadabilityError]. */
+    val resolvedSupportUrl: String?
+        get() = supportUrl?.trim()?.takeIf { it.isNotEmpty() }
+
     /**
      * Contract, runtime, identity, entry path and host-version validation.
      */
@@ -277,6 +287,14 @@ data class ModuleManifest(
                 "Invalid native SDK adapter class name"
             resolvedDefaultCountryCode?.let { !Regex("[0-9]{1,4}").matches(it) } == true ->
                 "Invalid provider defaultCountryCode"
+            resolvedSupportUrl?.let { url ->
+                runCatching {
+                    val parsed = Url(url)
+                    parsed.protocol.name == "https" && parsed.host.isNotBlank() &&
+                        parsed.user == null && parsed.password == null
+                }.getOrDefault(false).not()
+            } == true ->
+                "Provider supportUrl must be an https URL"
             entryPoint.isBlank() || entryPoint.startsWith("/") || '\\' in entryPoint ||
                 ':' in entryPoint || entryPoint.split('/').any { it.isEmpty() || it == "." || it == ".." } ->
                 "Provider entryPoint must be a relative path inside the package"

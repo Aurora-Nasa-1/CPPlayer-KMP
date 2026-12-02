@@ -20,7 +20,8 @@ export default {
     "UserCursorRequest": { "limit": 30 },
     "DjRankingRequest": { "kind": "new", "limit": 30, "offset": 0 },
     "RecommendationsRequest": { "limit": 30, "mode": "daily" },
-    "FmModeRequest": { "mode": "DEFAULT", "subMode": "", "limit": 3 }
+    "FmModeRequest": { "mode": "DEFAULT", "subMode": "", "limit": 3 },
+    "DiagnoseRequest": { "probeUpstream": false }
   },
   "records": {
     "Artist": { "id": "string?", "name": "string" },
@@ -36,6 +37,11 @@ export default {
     "LicenseRequest": { "id": "string", "keySystem": "string", "challenge": "bytes", "licenseUrl": "string?", "headers": "Header[]", "keyUri": "string?" },
     "LicenseResponse": { "license": "bytes" },
     "Failure": { "category": "string", "message": "string" },
+    "Problem": { "category": "string", "message": "string", "reason": "string?", "userMessage": "string?", "upstreamCode": "string?", "retryable": "bool?", "retryAfterMs": "long?", "recoveryAction": "string?" },
+    "DiagnosticEntry": { "key": "string", "value": "string" },
+    "DiagnosticIssue": { "id": "string", "severity": "string", "category": "string", "reason": "string?", "message": "string", "userMessage": "string?", "upstreamCode": "string?", "recoveryAction": "string?", "affectedCapabilities": "string[]" },
+    "DiagnoseRequest": { "probeUpstream": "bool" },
+    "ProviderDiagnostics": { "status": "string", "summary": "string?", "issues": "DiagnosticIssue[]", "metadata": "DiagnosticEntry[]" },
     "TrackOutcome": { "id": "string", "track": "Track?", "failure": "Failure?" },
     "TrackBatch": { "items": "TrackOutcome[]" },
     "IdRequest": { "id": "string" },
@@ -80,7 +86,7 @@ export default {
     "Keyword": { "keyword": "string", "description": "string" },
     "KeywordPage": { "items": "Keyword[]" },
     "ScrobbleRequest": { "id": "string", "sourceId": "string", "playedSeconds": "int" },
-    "AccountSession": { "loggedIn": "bool", "userId": "string?", "nickname": "string?", "avatarUrl": "string?" },
+    "AccountSession": { "loggedIn": "bool", "userId": "string?", "nickname": "string?", "avatarUrl": "string?", "accountType": "string?", "expiresAtEpochMs": "long?" },
     "AuthActionRequest": { "action": "string", "email": "string?", "phone": "string?", "password": "string?", "captcha": "string?", "md5": "bool", "imageCaptcha": "string?", "challengeCookie": "string?", "key": "string?", "sessionId": "string?", "verifyId": "string?", "extraJson": "string?", "countryCode": "string?" },
     "AuthActionResult": { "success": "bool", "code": "int?", "status": "int?", "key": "string?", "url": "string?", "imageBase64": "string?", "cookie": "string?", "verifyUrl": "string?", "challenge": "bool", "message": "string?" },
     "SuggestionPage": { "items": "string[]" },
@@ -361,6 +367,7 @@ export default {
     "resolveDrm": { "tag": 168, "request": "DrmResolveRequest", "response": "ResolvedMedia", "group": "Tracks", "capability": "tracks.resolveDrm", "extended": true },
     "exchangeLicense": { "tag": 169, "request": "LicenseRequest", "response": "LicenseResponse", "group": "Tracks", "capability": "tracks.exchangeLicense", "extended": true },
     "searchEvents": { "tag": 171, "request": "EventSearchRequest", "response": "EventPage", "group": "SocialOperations", "capability": "social.events.search", "extended": true },
-    "publishEvent": { "tag": 172, "request": "PublishEventRequest", "response": "MutationResult", "group": "SocialOperations", "capability": "social.events.publish", "extended": true }
+    "publishEvent": { "tag": 172, "request": "PublishEventRequest", "response": "MutationResult", "group": "SocialOperations", "capability": "social.events.publish", "extended": true },
+    "diagnose": { "tag": 173, "request": "DiagnoseRequest", "response": "ProviderDiagnostics", "group": "Diagnostics", "capability": "provider.diagnose", "extended": true }
   }
 };

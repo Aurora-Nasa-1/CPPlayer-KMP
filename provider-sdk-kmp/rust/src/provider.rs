@@ -1,5 +1,6 @@
 //! Author-facing types. Provider authors implement `MusicProvider` only.
 
+use crate::models::Problem;
 use crate::wire::WireError;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -32,15 +33,24 @@ impl FailureCategory {
 }
 
 /// Business failure. Text must never contain credentials or private URLs.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Failure {
     pub category: FailureCategory,
     pub message: String,
+    /// Optional structured diagnostics emitted on wire envelope tag 2.
+    pub problem: Option<Problem>,
 }
 
 impl Failure {
     pub fn new(category: FailureCategory, message: impl Into<String>) -> Self {
-        Self { category, message: message.into() }
+        Self { category, message: message.into(), problem: None }
+    }
+
+    /// Attach a structured [Problem]. The envelope becomes tag 2 when it carries
+    /// at least one optional diagnostic field; a bare problem stays tag 1.
+    pub fn with_problem(mut self, problem: Problem) -> Self {
+        self.problem = Some(problem);
+        self
     }
 
     /// The host replaces blank/oversized values with `InvalidResponse("Invalid provider failure")`.
@@ -69,6 +79,60 @@ pub type ProviderResult<T> = Result<T, Failure>;
 
 pub fn unsupported<T>() -> ProviderResult<T> {
     Err(Failure::new(FailureCategory::Unsupported, "Capability not supported"))
+}
+
+pub const FAILURE_REASON_LOGIN_REQUIRED: &str = "auth.login_required";
+pub const FAILURE_REASON_SESSION_EXPIRED: &str = "auth.session_expired";
+pub const FAILURE_REASON_CHALLENGE_REQUIRED: &str = "auth.challenge_required";
+pub const FAILURE_REASON_ENTITLEMENT_REQUIRED: &str = "auth.entitlement_required";
+pub const FAILURE_REASON_NOT_FOUND: &str = "resource.not_found";
+pub const FAILURE_REASON_GEO_BLOCKED: &str = "resource.geo_blocked";
+pub const FAILURE_REASON_COPYRIGHT_UNAVAILABLE: &str = "resource.copyright_unavailable";
+pub const FAILURE_REASON_INVALID_SETTING: &str = "config.invalid_setting";
+pub const FAILURE_REASON_RATE_LIMITED: &str = "upstream.rate_limited";
+pub const FAILURE_REASON_HTTP_ERROR: &str = "upstream.http_error";
+pub const FAILURE_REASON_PROTOCOL_CHANGED: &str = "upstream.protocol_changed";
+
+pub const RECOVERY_RELOGIN: &str = "relogin";
+pub const RECOVERY_OPEN_SETTINGS: &str = "open_settings";
+pub const RECOVERY_SWITCH_QUALITY: &str = "switch_quality";
+pub const RECOVERY_UPDATE_PROVIDER: &str = "update_provider";
+pub const RECOVERY_RETRY_LATER: &str = "retry_later";
+pub const RECOVERY_NONE: &str = "none";
+
+pub fn fail_auth_required<T>(message: impl Into<String>) -> ProviderResult<T> {
+    let message = message.into();
+    Err(Failure::new(FailureCategory::Authentication, message.clone()).with_problem(Problem {
+        category: FailureCategory::Authentication.as_str().to_string(),
+        message,
+        reason: Some(FAILURE_REASON_LOGIN_REQUIRED.to_string()),
+        recovery_action: Some(RECOVERY_RELOGIN.to_string()),
+        ..Problem::default()
+    }))
+}
+
+pub fn fail_rate_limit<T>(message: impl Into<String>, retry_after_ms: Option<i64>) -> ProviderResult<T> {
+    let message = message.into();
+    Err(Failure::new(FailureCategory::RateLimit, message.clone()).with_problem(Problem {
+        category: FailureCategory::RateLimit.as_str().to_string(),
+        message,
+        reason: Some(FAILURE_REASON_RATE_LIMITED.to_string()),
+        retryable: Some(true),
+        retry_after_ms: retry_after_ms.filter(|value| (0..=86_400_000).contains(value)),
+        recovery_action: Some(RECOVERY_RETRY_LATER.to_string()),
+        ..Problem::default()
+    }))
+}
+
+pub fn fail_geo_blocked<T>(message: impl Into<String>) -> ProviderResult<T> {
+    let message = message.into();
+    Err(Failure::new(FailureCategory::NotFound, message.clone()).with_problem(Problem {
+        category: FailureCategory::NotFound.as_str().to_string(),
+        message,
+        reason: Some(FAILURE_REASON_GEO_BLOCKED.to_string()),
+        retryable: Some(false),
+        ..Problem::default()
+    }))
 }
 
 /// Cancellation for the invoke that is currently running. The host may call

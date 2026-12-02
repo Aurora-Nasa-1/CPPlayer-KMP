@@ -23,7 +23,7 @@ node provider-contract/generate.mjs
 node provider-contract/generate.mjs --check
 node provider-contract/rust.mjs --check
 node --test provider-contract/documentation.test.mjs provider-sdk-kmp/js/test.mjs
-node --test provider-contract/pack.test.mjs scripts/new-provider.test.mjs
+node --test provider-contract/pack.test.mjs scripts/new-provider.test.mjs scripts/publish-plugin.test.mjs
 npm ci --prefix provider-sdk-kmp/js --ignore-scripts
 npm run --prefix provider-sdk-kmp/js check:types
 ```
@@ -49,6 +49,8 @@ npm run --prefix provider-sdk-kmp/js check:types
 DRM 的 `DrmDescriptor` 只承载信令（key system、scheme、init data、key URI、可选 license URL），不承载 content key 或 license。`resolveDrm`（168）与 `exchangeLicense`（169）的字段顺序、Wire 向量与 Rust/Kotlin 编解码必须同步生成；challenge / license 字节不得进入夹具日志或文档示例。
 
 `AuthActionRequest.countryCode` 在 Kotlin / TS DTO 中存在，但不追加到 Native v1 的位置式请求字节里：native 编解码器把显式值镜像进既有的 auth-only `extraJson` 字段，缺省时该字段不变，Provider 保持原有默认（含适用时的 `86`）。
+
+`AccountSession.accountType` 与 `AccountSession.expiresAtEpochMs` 作为尾随可选字段追加在 `AccountSession` 末尾：TS / JS / Kotlin / Rust 按 6 字段契约编解码；同时宿主 `NativeWireCodec` 在解码 `getCurrentAccount`（tag `59`）响应时，若既有 Native v1 二进制在 `avatarUrl` 后结束，则将这两个新字段兼容读作 `null`，既支持新版音源上报账号类型与到期时间，又不破坏已编译的旧原生包。
 
 ## 4. 生成产物
 

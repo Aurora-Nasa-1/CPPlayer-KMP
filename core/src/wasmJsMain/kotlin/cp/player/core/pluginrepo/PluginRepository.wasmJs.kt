@@ -35,4 +35,11 @@ actual fun createPluginRepositoryIO(context: PlatformContext): PluginRepositoryI
     WebPluginRepositoryIO()
 
 actual fun currentPluginTarget(): PluginTarget =
-    PluginTarget(platform = "wasm", arch = "wasm32")
+    PluginTarget(
+        platform = "web",
+        arch = "wasm32",
+        runtimes = setOf("js"),
+        nativeExports = emptySet(),
+        features = emptySet(),
+        installable = false,
+    )

@@ -99,7 +99,8 @@ test("manifest validation mirrors install-time identity and origin rules", () =>
     assert.ok(manifestIssues({ ...valid, sdkOrigins: [origin] }).length > 0, origin);
   }
   assert.ok(manifestIssues({ ...valid, contract: "standard" }).some((error) => error.includes("contract")));
-  assert.ok(manifestIssues({ ...valid, minHostApiVersion: 4 }).some((error) => error.includes("host API")));
+  assert.deepEqual(manifestIssues({ ...valid, minHostApiVersion: 4 }), []);
+  assert.ok(manifestIssues({ ...valid, minHostApiVersion: 5 }).some((error) => error.includes("host API")));
 });
 
 test("rejects dependency and build directories", () => {

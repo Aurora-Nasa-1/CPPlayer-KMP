@@ -104,6 +104,8 @@ class MyProvider(private val context: ProviderContext) : MusicProvider {
 
 登录、凭证和账号身份的完整约定见 [登录与账号](WORKFLOWS.md#10-登录与账号)。`context.credential` 是当前会话的凭证快照；`getCurrentAccount` 报告凭证是否有效。账号身份必须能从凭证或上游恢复，不能只放在旧会话的内存里。
 
+账号页会展示 [`AccountSession`](SDK_TYPES.md#accountsession) 提供的 `accountType`（如 `VIP`）和 `expiresAtEpochMs`，到期时刻按用户设备的本地时区显示。这个时间表示会员或账号权益到期，凭证是否有效仍由 `loggedIn` 报告。未知、长期有效或不适用时保留 `null`。该扩展对已有 Native v1 响应兼容，编码细节见 [Native 契约](NATIVE.md)。
+
 错误用统一类别表达。Kotlin 抛 `ProviderException(Failure(category, message))`，JS 抛带 `category` 的 `Error`。
 
 | 类别 | 使用场景 |

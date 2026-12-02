@@ -180,6 +180,7 @@ object NativeWireCodec {
             ProviderProtocol.EXCHANGELICENSE -> (request as LicenseRequest).write(writer)
             ProviderProtocol.SEARCHEVENTS -> (request as EventSearchRequest).write(writer)
             ProviderProtocol.PUBLISHEVENT -> (request as PublishEventRequest).write(writer)
+            ProviderProtocol.DIAGNOSE -> (request as DiagnoseRequest).write(writer)
             else -> error("Unknown native SDK operation: $operation")
         }
         return writer.finish()
@@ -217,10 +218,19 @@ object NativeWireCodec {
 
     fun decodeResponse(operation: Int, bytes: ByteArray): Any {
         val reader = WireReader(bytes)
-        if (reader.bool()) {
-            val failure = Failure.read(reader)
-            reader.finish()
-            throw ProviderException(failure)
+        when (reader.envelopeTag()) {
+            0 -> Unit
+            1 -> {
+                val failure = Failure.read(reader)
+                reader.finish()
+                throw ProviderException(failure)
+            }
+            2 -> {
+                val problem = Problem.read(reader)
+                reader.finish()
+                throw ProviderException(Failure(problem.category, problem.message), problem)
+            }
+            else -> error("Unknown native wire envelope tag")
         }
         val result = when (operation) {
             ProviderProtocol.CAPABILITIES -> Capabilities.read(reader)
@@ -282,7 +292,7 @@ object NativeWireCodec {
             ProviderProtocol.GETHOTSEARCHES -> KeywordPage.read(reader)
             ProviderProtocol.GETSEARCHSUGGESTIONS -> SuggestionPage.read(reader)
             ProviderProtocol.SCROBBLE -> MutationResult.read(reader)
-            ProviderProtocol.GETCURRENTACCOUNT -> AccountSession.read(reader)
+            ProviderProtocol.GETCURRENTACCOUNT -> readNativeAccountSession(reader)
             ProviderProtocol.AUTHENTICATE -> AuthActionResult.read(reader)
             ProviderProtocol.DELETECOMMENT -> MutationResult.read(reader)
             ProviderProtocol.GETUNREADCOUNT -> UnreadCount.read(reader)
@@ -395,9 +405,24 @@ object NativeWireCodec {
             ProviderProtocol.EXCHANGELICENSE -> LicenseResponse.read(reader)
             ProviderProtocol.SEARCHEVENTS -> EventPage.read(reader)
             ProviderProtocol.PUBLISHEVENT -> MutationResult.read(reader)
+            ProviderProtocol.DIAGNOSE -> ProviderDiagnostics.read(reader)
             else -> error("Unknown native SDK operation: $operation")
         }
         reader.finish()
         return result
+    }
+
+    // Tolerate legacy Native v1 responses that end after avatarUrl, while decoding full 6-field responses strictly.
+    private fun readNativeAccountSession(reader: WireReader): AccountSession = with(reader) {
+        val loggedIn = bool()
+        val userId = optional { string() }
+        val nickname = optional { string() }
+        val avatarUrl = optional { string() }
+        if (!hasRemaining()) {
+            return AccountSession(loggedIn, userId, nickname, avatarUrl)
+        }
+        val accountType = optional { string() }
+        val expiresAtEpochMs = optional { long() }
+        AccountSession(loggedIn, userId, nickname, avatarUrl, accountType, expiresAtEpochMs)
     }
 }

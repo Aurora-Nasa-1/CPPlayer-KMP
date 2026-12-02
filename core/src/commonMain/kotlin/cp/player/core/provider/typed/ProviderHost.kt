@@ -96,11 +96,14 @@ class ProviderHost(
                 throw ProviderException(Failure(FailureCategory.TIMEOUT, "Provider deadline exceeded"))
             } catch (e: CancellationException) { throw e }
             catch (e: ProviderException) {
-                if (e.failure.category.isBlank() || e.failure.category.length > 128 || e.failure.message.length > 4096)
-                    throw ProviderException(Failure(FailureCategory.INVALID_RESPONSE, "Invalid provider failure"))
-                throw e
+                throw sanitize(e)
             } catch (e: Exception) {
-                throw ProviderException(Failure(FailureCategory.INVALID_RESPONSE, "Provider returned an invalid result: ${e.message.orEmpty()}"))
+                throw ProviderException(
+                    Failure(
+                        FailureCategory.INVALID_RESPONSE,
+                        "Provider returned an invalid result: ${redact(e.message).orEmpty()}",
+                    ),
+                )
             }
         }
         return try { task.await().also { fence() } }
@@ -224,6 +227,69 @@ class ProviderHost(
         lateinit var task: Deferred<Any>
     }
 
+    /**
+     * Enforce the failure contract and redact the account credential.
+     *
+     * The host knows the credential snapshot, so it is the last place that can
+     * guarantee a provider did not echo it into an error. Both the raw value and
+     * its common percent-encoded forms are replaced.
+     */
+    private fun sanitize(exception: ProviderException): ProviderException {
+        val category = exception.failure.category.takeIf { it in FailureCategory.ALL }
+            ?: FailureCategory.INVALID_RESPONSE
+        val message = redact(exception.failure.message)
+            ?.take(MAX_ERROR_MESSAGE)
+            ?.takeIf { it.isNotBlank() }
+            ?: "Provider ${category} failed"
+        val problem = exception.problem?.let { raw ->
+            Problem(
+                category = category,
+                message = message,
+                reason = redact(raw.reason)?.take(128)?.takeIf { it.isNotBlank() },
+                userMessage = redact(raw.userMessage)?.take(512)?.takeIf { it.isNotBlank() },
+                upstreamCode = redact(raw.upstreamCode)?.take(64)?.takeIf { it.isNotBlank() },
+                retryable = raw.retryable,
+                retryAfterMs = raw.retryAfterMs?.takeIf { it in 0..MAX_RETRY_AFTER_MS },
+                recoveryAction = redact(raw.recoveryAction)?.take(128)?.takeIf { it.isNotBlank() },
+            )
+        }
+        return ProviderException(Failure(category, message), problem)
+    }
+
+    private fun redact(value: String?): String? {
+        val input = value ?: return null
+        val credential = context.credential?.takeIf { it.length >= 4 }
+        val redacted = if (credential == null) {
+            input
+        } else {
+            var text = input
+            val variants = linkedSetOf(credential, percentEncode(credential, form = false), percentEncode(credential, form = true))
+            variants.filter { it.isNotBlank() }.sortedByDescending { it.length }.forEach { token ->
+                text = text.replace(token, "[REDACTED]")
+            }
+            text
+        }
+        // Drop control characters that could break log/UI rendering.
+        return redacted.filter { it == '\n' || it == '\t' || it.code >= 32 }
+    }
+
+    private fun percentEncode(value: String, form: Boolean): String = buildString {
+        value.encodeToByteArray().forEach { byte ->
+            val code = byte.toInt() and 255
+            val safe = code in 0x30..0x39 || code in 0x41..0x5A || code in 0x61..0x7A ||
+                code == '-'.code || code == '.'.code || code == '_'.code || code == '~'.code
+            when {
+                safe -> append(code.toChar())
+                form && code == ' '.code -> append('+')
+                else -> {
+                    append('%')
+                    append(HEX[code shr 4])
+                    append(HEX[code and 15])
+                }
+            }
+        }
+    }
+
     private companion object {
         const val MAX_CONCURRENCY = 8
         const val MAX_READ_CACHE_ENTRIES = 48
@@ -231,6 +297,9 @@ class ProviderHost(
         const val SHORT_TTL_MS = 60_000L
         const val MEDIUM_TTL_MS = 180_000L
         const val LONG_TTL_MS = 300_000L
+        const val MAX_ERROR_MESSAGE = 4096
+        const val MAX_RETRY_AFTER_MS = 86_400_000L
+        const val HEX = "0123456789ABCDEF"
     }
 
     suspend fun search(request: SearchRequest): TrackPage {
@@ -633,6 +702,8 @@ class ProviderHost(
             }
             require((it.nickname?.length ?: 0) <= 4096)
             it.avatarUrl?.let(::validateHttpUrl)
+            it.accountType?.let { type -> require(type.isNotBlank() && type.length <= 128) }
+            require(it.expiresAtEpochMs == null || it.expiresAtEpochMs in 0..MAX_SAFE_INTEGER)
             it.write(WireWriter())
         }
     }

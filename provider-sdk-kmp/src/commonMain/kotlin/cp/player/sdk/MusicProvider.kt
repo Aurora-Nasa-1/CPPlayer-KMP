@@ -130,7 +130,7 @@ interface Discovery {
 }
 
 interface Accounts {
-    /** Inspect current-session login state without changing its credential. A logged-in result requires a provider-local user ID. Capability: accounts.session. Tag: 59. Undeclared or unimplemented capabilities fail with Unsupported. */
+    /** Inspect current-session login state without changing its credential. A logged-in result requires a provider-local user ID and may report optional account tier and expiration metadata. Capability: accounts.session. Tag: 59. Undeclared or unimplemented capabilities fail with Unsupported. */
     suspend fun getCurrentAccount(request: Bytes): AccountSession = unsupported()
     /** Get a public profile by provider-local user ID. Capability: accounts.profile. Tag: 32. Undeclared or unimplemented capabilities fail with Unsupported. */
     suspend fun getUserProfile(request: UserRequest): UserProfile = unsupported()
@@ -223,10 +223,83 @@ object FailureCategory {
     const val TIMEOUT = "Timeout"
     const val INVALID_RESPONSE = "InvalidResponse"
     const val RUNTIME = "Runtime"
+
+    val ALL: Set<String> = setOf(
+        UNSUPPORTED, NOT_FOUND, AUTHENTICATION, NETWORK,
+        RATE_LIMIT, TIMEOUT, INVALID_RESPONSE, RUNTIME,
+    )
 }
 
-class ProviderException(val failure: Failure) : Exception(failure.category)
+/** Canonical machine-readable sub-reasons carried by [Problem.reason]. */
+object FailureReason {
+    const val LOGIN_REQUIRED = "auth.login_required"
+    const val SESSION_EXPIRED = "auth.session_expired"
+    const val CHALLENGE_REQUIRED = "auth.challenge_required"
+    const val ENTITLEMENT_REQUIRED = "auth.entitlement_required"
+    const val NOT_FOUND = "resource.not_found"
+    const val GEO_BLOCKED = "resource.geo_blocked"
+    const val COPYRIGHT_UNAVAILABLE = "resource.copyright_unavailable"
+    const val INVALID_SETTING = "config.invalid_setting"
+    const val RATE_LIMITED = "upstream.rate_limited"
+    const val HTTP_ERROR = "upstream.http_error"
+    const val PROTOCOL_CHANGED = "upstream.protocol_changed"
+}
+
+/** Canonical host guidance carried by [Problem.recoveryAction]. */
+object RecoveryAction {
+    const val RELOGIN = "relogin"
+    const val OPEN_SETTINGS = "open_settings"
+    const val SWITCH_QUALITY = "switch_quality"
+    const val UPDATE_PROVIDER = "update_provider"
+    const val RETRY_LATER = "retry_later"
+    const val NONE = "none"
+}
+
+class ProviderException(
+    val failure: Failure,
+    /** Optional structured diagnostics; null for legacy two-field failures. */
+    val problem: Problem? = null,
+) : Exception(failure.message.ifBlank { failure.category }) {
+    val category: String get() = failure.category
+    val reason: String? get() = problem?.reason
+    val userMessage: String? get() = problem?.userMessage
+    val upstreamCode: String? get() = problem?.upstreamCode
+    val retryable: Boolean? get() = problem?.retryable
+    val retryAfterMs: Long? get() = problem?.retryAfterMs
+    val recoveryAction: String? get() = problem?.recoveryAction
+}
 fun unsupported(): Nothing = throw ProviderException(Failure(FailureCategory.UNSUPPORTED, "Capability not supported"))
+
+/** Build one structured failure. Optional values outside the wire bounds are dropped. */
+fun fail(category: String, message: String, problem: Problem? = null): Nothing =
+    throw ProviderException(Failure(category, message), problem)
+
+fun failAuthRequired(message: String = "Sign-in required"): Nothing = fail(
+    FailureCategory.AUTHENTICATION,
+    message,
+    Problem(FailureCategory.AUTHENTICATION, message, reason = FailureReason.LOGIN_REQUIRED, recoveryAction = RecoveryAction.RELOGIN),
+)
+
+fun failRateLimit(message: String = "Rate limited", retryAfterMs: Long? = null): Nothing = fail(
+    FailureCategory.RATE_LIMIT,
+    message,
+    Problem(
+        FailureCategory.RATE_LIMIT,
+        message,
+        reason = FailureReason.RATE_LIMITED,
+        retryable = true,
+        retryAfterMs = retryAfterMs?.takeIf { it in 0..MAX_RETRY_AFTER_MS },
+        recoveryAction = RecoveryAction.RETRY_LATER,
+    ),
+)
+
+fun failGeoBlocked(message: String = "Not available in this region"): Nothing = fail(
+    FailureCategory.NOT_FOUND,
+    message,
+    Problem(FailureCategory.NOT_FOUND, message, reason = FailureReason.GEO_BLOCKED, retryable = false),
+)
+
+const val MAX_RETRY_AFTER_MS = 86_400_000L
 
 /**
  * Optional read-only host lifecycle & bandwidth hint exposed to SDK providers.
@@ -251,6 +324,14 @@ interface ProviderRuntime {
     suspend fun write(key: String, value: ByteArray?)
     /** Optional host lifecycle/bandwidth hint; defaults to foreground/unrestricted. */
     fun hostState(): HostRuntimeState = HostRuntimeState()
+
+    /**
+     * Report a non-fatal provider problem without failing the active call.
+     *
+     * The host rate-limits and deduplicates reports, then surfaces them as
+     * WARNING diagnostics. Providers that never call this remain valid.
+     */
+    fun reportProblem(issue: DiagnosticIssue) {}
 }
 
 /** Do not retain a context across account changes; the host creates a new instance. */

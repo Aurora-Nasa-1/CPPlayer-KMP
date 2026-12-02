@@ -1,6 +1,6 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { decodeBase64Url, defineProvider, encodeBase64Url } from "./index.mjs";
+import { decodeBase64Url, defineProvider, encodeBase64Url, fail, FailureReason, ProviderError, RecoveryAction } from "./index.mjs";
 import schema from "../../provider-contract/schema.mjs";
 import { providerMethods } from "./methods.generated.mjs";
 
@@ -21,6 +21,24 @@ test("business provider remains the supplied object", () => {
 });
 test("capability without its method is rejected", () => {
     assert.throws(() => defineProvider({ capabilities: ["tracks.resolve"] }), TypeError);
+});
+test("fail throws a structured ProviderError and normalizes category keys", () => {
+    assert.throws(
+        () => fail("RATE_LIMIT", "too many", {
+            reason: FailureReason.RATE_LIMITED,
+            retryable: true,
+            retryAfterMs: 1500,
+            recoveryAction: RecoveryAction.RETRY_LATER,
+        }),
+        (error) => error instanceof ProviderError &&
+            error.category === "RateLimit" &&
+            error.reason === "upstream.rate_limited" &&
+            error.retryable === true &&
+            error.retryAfterMs === 1500 &&
+            error.recoveryAction === "retry_later",
+    );
+    assert.throws(() => fail("NotARealCategory", "x"), (error) => error.category === "Runtime");
+    assert.throws(() => fail("Network", "x", { retryAfterMs: -1 }), (error) => error.retryAfterMs === undefined);
 });
 test("recommendation capabilities require their typed methods", () => {
     assert.throws(() => defineProvider({ capabilities: ["recommendations.songs"] }), TypeError);
@@ -93,5 +111,23 @@ test("async authentication preserves typed country code and challenge result", a
 
     assert.equal(await provider.authenticate(request, {}), challenge);
     assert.deepEqual(received, request);
+});
+test("getCurrentAccount preserves optional accountType and expiresAtEpochMs", async () => {
+    const session = {
+        loggedIn: true,
+        userId: "user-001",
+        nickname: "VIP Listener",
+        avatarUrl: "https://example.test/avatar.png",
+        accountType: "黑胶VIP",
+        expiresAtEpochMs: 1893456000000
+    };
+    const provider = defineProvider({
+        capabilities: ["accounts.session"],
+        async getCurrentAccount() {
+            return session;
+        }
+    });
+
+    assert.deepEqual(await provider.getCurrentAccount({ value: new Int8Array(0) }, {}), session);
 });
 });

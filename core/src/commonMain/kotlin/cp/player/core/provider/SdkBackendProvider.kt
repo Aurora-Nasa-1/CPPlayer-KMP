@@ -18,12 +18,15 @@ class SdkBackendProvider(
     override val capabilities: List<String>? = emptyList(),
     override val defaultCountryCode: String? = null,
     override val imageResizeRule: ProviderImageResizeRule? = null,
+    override val supportUrl: String? = null,
 ) : BackendProvider {
     private val listeners = mutableSetOf<() -> Unit>()
     private var disposed = false
     override val updateUrl: String? = null
     override val targetAppPackage: String? = null
     override val contract = "kmp-sdk-v1"
+    override fun getDiagnostics(): Map<String, String> =
+        cp.player.core.provider.typed.ProviderDiagnosticsCache.snapshot(id)
     override fun createSdkProvider(context: ProviderContext): MusicProvider {
         check(isReady())
         return factory(context)
@@ -46,6 +49,8 @@ class SdkBackendProvider(
         }
     }
     override fun close() {
+        cp.player.core.provider.typed.ProviderDiagnosticsCache.clear(id)
+        cp.player.core.provider.typed.ProviderProblemLog.clear(id)
         cp.player.core.util.platformSynchronized(listeners) { disposed = true }
         retire()
     }

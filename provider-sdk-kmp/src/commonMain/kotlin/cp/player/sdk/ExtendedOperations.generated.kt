@@ -225,6 +225,8 @@ interface ExtendedOperations {
     suspend fun searchEvents(request: EventSearchRequest): EventPage = unsupported()
     /** Publish a plain-text post as the active account. Use shareResource for a post with an attached song. Do not retry a publish automatically after an ambiguous failure. Capability: social.events.publish. Tag: 172. Undeclared or unimplemented capabilities fail with Unsupported. */
     suspend fun publishEvent(request: PublishEventRequest): MutationResult = unsupported()
+    /** Run provider-side self-checks and return sanitized status, actionable issues and safe metadata. Capability: provider.diagnose. Tag: 173. Undeclared or unimplemented capabilities fail with Unsupported. */
+    suspend fun diagnose(request: DiagnoseRequest): ProviderDiagnostics = unsupported()
 }
 
 object ExtendedCapability {
@@ -339,4 +341,5 @@ object ExtendedCapability {
     const val EXCHANGELICENSE = "tracks.exchangeLicense"
     const val SEARCHEVENTS = "social.events.search"
     const val PUBLISHEVENT = "social.events.publish"
+    const val DIAGNOSE = "provider.diagnose"
 }

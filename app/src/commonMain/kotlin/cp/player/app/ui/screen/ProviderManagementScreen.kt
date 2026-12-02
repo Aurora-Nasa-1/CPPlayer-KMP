@@ -66,6 +66,9 @@ import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.CpConfirmHost
 import cp.player.app.ui.component.CpLoadingIndicator
 import cp.player.app.ui.component.CpRouteScaffold
+import cp.player.app.ui.component.CpAnchoredMenu
+import cp.player.app.ui.component.CpContextMenu
+import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.ProviderUpdateDetailsDialog
 import cp.player.app.ui.component.ProviderUpdateSourceDialog
@@ -559,7 +562,6 @@ internal fun ProviderRow(
     val capabilityText = provider.capabilities.orEmpty()
         .mapNotNull { s.player.capabilityLabel(it) }
         .joinToString(" · ")
-    val hasConfig = !provider.settingsSchema.isNullOrEmpty()
     val pendingText = if (hasPendingUpdate) " · ${p.pendingRestartTag}" else ""
 
     val requiredUpdate = updateState as? ProviderUpdateState.UpdateRequired
@@ -572,158 +574,140 @@ internal fun ProviderRow(
         if (capabilityText.isNotEmpty()) append("\n$capabilityText")
     }
 
-    SettingsClickItem(
-        title = provider.name,
-        subtitle = subtitle,
-        icon = Icons.Filled.FolderZip,
-        index = index,
-        total = total,
-        selected = isActive,
-        mergeSemantics = false,
-        onClick = onActivate,
-        trailingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (isActive) {
-                    Icon(Icons.Filled.CheckCircle, p.activeProviderContentDesc, tint = trailingTint)
-                    Spacer(Modifier.width(8.dp))
-                }
-                if (updateInfo != null) {
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = if (requiredUpdate != null) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            MaterialTheme.colorScheme.primaryContainer
-                        },
-                        modifier = Modifier
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { onShowUpdateDetails(updateInfo) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = if (requiredUpdate != null) {
-                                    Icons.Filled.Warning
-                                } else {
-                                    Icons.Filled.Download
-                                },
-                                contentDescription = null,
-                                tint = if (requiredUpdate != null) {
-                                    MaterialTheme.colorScheme.onErrorContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                },
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            CpText(
-                                text = if (requiredUpdate != null) {
-                                    p.updateRequiredBadge(updateInfo.version)
-                                } else {
-                                    p.updateAvailableBadge(updateInfo.version)
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (requiredUpdate != null) {
-                                    MaterialTheme.colorScheme.onErrorContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                },
-                                fontWeight = FontWeight.Bold,
-                            )
+    val menuItems = buildList {
+        if (updateInfo != null) {
+            add(
+                CpContextMenuItem(
+                    label = if (requiredUpdate != null) {
+                        p.updateRequiredDetails(updateInfo.version)
+                    } else {
+                        p.updateDetails(updateInfo.version)
+                    },
+                    icon = Icons.Filled.Download,
+                    onClick = { onShowUpdateDetails(updateInfo) },
+                ),
+            )
+        }
+        add(
+            CpContextMenuItem(
+                label = if (isChecking) p.checkingUpdate else p.checkUpdate,
+                icon = Icons.Filled.Sync,
+                onClick = onCheckUpdate,
+                enabled = !isChecking,
+            ),
+        )
+        add(
+            CpContextMenuItem(
+                label = p.configureUpdateSource,
+                icon = Icons.Filled.Tune,
+                onClick = onConfigureUpdateSource,
+            ),
+        )
+        if (!provider.settingsSchema.isNullOrEmpty() && onOpenSettings != null) {
+            add(
+                CpContextMenuItem(
+                    label = p.providerSettings,
+                    icon = Icons.Filled.Tune,
+                    onClick = onOpenSettings,
+                ),
+            )
+        }
+        add(CpContextMenuItem(p.exportModule, Icons.Filled.FileUpload, onClick = { exportZip() }))
+        add(CpContextMenuItem(p.updateModuleLocal, Icons.Filled.Sync, onClick = onUpdate))
+        add(
+            CpContextMenuItem(
+                label = p.deleteModule,
+                icon = Icons.Filled.DeleteOutline,
+                onClick = onDelete,
+                danger = true,
+            ),
+        )
+    }
+
+    CpContextMenu(items = menuItems, modifier = Modifier.fillMaxWidth()) {
+        SettingsClickItem(
+            title = provider.name,
+            subtitle = subtitle,
+            icon = Icons.Filled.FolderZip,
+            index = index,
+            total = total,
+            selected = isActive,
+            mergeSemantics = false,
+            onClick = onActivate,
+            trailingContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isActive) {
+                        Icon(Icons.Filled.CheckCircle, p.activeProviderContentDesc, tint = trailingTint)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    if (updateInfo != null) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = if (requiredUpdate != null) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            },
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { onShowUpdateDetails(updateInfo) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = if (requiredUpdate != null) {
+                                        Icons.Filled.Warning
+                                    } else {
+                                        Icons.Filled.Download
+                                    },
+                                    contentDescription = null,
+                                    tint = if (requiredUpdate != null) {
+                                        MaterialTheme.colorScheme.onErrorContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    },
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                CpText(
+                                    text = if (requiredUpdate != null) {
+                                        p.updateRequiredBadge(updateInfo.version)
+                                    } else {
+                                        p.updateAvailableBadge(updateInfo.version)
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (requiredUpdate != null) {
+                                        MaterialTheme.colorScheme.onErrorContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
+                        Spacer(Modifier.width(6.dp))
                     }
-                    Spacer(Modifier.width(6.dp))
-                }
-                Box {
-                    IconButton(
-                        onClick = { menuOpen = true },
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Icon(
-                            Icons.Filled.MoreVert,
-                            contentDescription = p.moreActions(provider.name),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    DropdownMenu(
+                    CpAnchoredMenu(
                         expanded = menuOpen,
-                        onDismissRequest = { menuOpen = false },
+                        onDismiss = { menuOpen = false },
+                        items = menuItems,
                     ) {
-                        if (updateInfo != null) {
-                            DropdownMenuItem(
-                                text = {
-                                    CpText(
-                                        if (requiredUpdate != null) {
-                                            p.updateRequiredDetails(updateInfo.version)
-                                        } else {
-                                            p.updateDetails(updateInfo.version)
-                                        },
-                                    )
-                                },
-                                leadingIcon = { Icon(Icons.Filled.Download, null, tint = MaterialTheme.colorScheme.primary) },
-                                onClick = {
-                                    menuOpen = false
-                                    onShowUpdateDetails(updateInfo)
-                                },
+                        IconButton(
+                            onClick = { menuOpen = true },
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.MoreVert,
+                                contentDescription = p.moreActions(provider.name),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
-                        DropdownMenuItem(
-                            text = { CpText(if (isChecking) p.checkingUpdate else p.checkUpdate) },
-                            leadingIcon = { Icon(Icons.Filled.Sync, null) },
-                            enabled = !isChecking,
-                            onClick = {
-                                menuOpen = false
-                                onCheckUpdate()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { CpText(p.configureUpdateSource) },
-                            leadingIcon = { Icon(Icons.Filled.Tune, null) },
-                            onClick = {
-                                menuOpen = false
-                                onConfigureUpdateSource()
-                            },
-                        )
-                        if (!provider.settingsSchema.isNullOrEmpty() && onOpenSettings != null) {
-                            DropdownMenuItem(
-                                text = { CpText(p.providerSettings) },
-                                leadingIcon = { Icon(Icons.Filled.Tune, null) },
-                                onClick = {
-                                    menuOpen = false
-                                    onOpenSettings()
-                                },
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { CpText(p.exportModule) },
-                            leadingIcon = { Icon(Icons.Filled.FileUpload, null) },
-                            onClick = {
-                                menuOpen = false
-                                exportZip()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { CpText(p.updateModuleLocal) },
-                            leadingIcon = { Icon(Icons.Filled.Sync, null) },
-                            onClick = {
-                                menuOpen = false
-                                onUpdate()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { CpText(p.deleteModule) },
-                            leadingIcon = { Icon(Icons.Filled.DeleteOutline, null) },
-                            onClick = {
-                                menuOpen = false
-                                onDelete()
-                            },
-                        )
                     }
                 }
-            }
-        },
-    )
+            },
+        )
+    }
 }
 
 // ---------------- 歌词来源相关辅助函数与组件 ----------------

@@ -243,6 +243,44 @@ class KmpSdkContractTest {
     }
 
     @Test
+    fun `getCurrentAccount validates and forwards accountType and expiresAtEpochMs`() {
+        runBlocking {
+            var nextSession = AccountSession(
+                loggedIn = true,
+                userId = "u1",
+                nickname = "VIP Listener",
+                avatarUrl = "https://example.test/avatar.png",
+                accountType = "\u9ed1\u80f6VIP",
+                expiresAtEpochMs = 1_893_456_000_000L,
+            )
+            val host = ProviderHost(ProviderCallContext(ProviderSessionKey("acct", "a", 0)), object : MusicProvider {
+                override suspend fun capabilities() = Capabilities(listOf(Capability.ACCOUNT_SESSION))
+                override suspend fun getCurrentAccount(request: Bytes) = nextSession
+            })
+            try {
+                val valid = host.getCurrentAccount()
+                assertEquals("\u9ed1\u80f6VIP", valid.accountType)
+                assertEquals(1_893_456_000_000L, valid.expiresAtEpochMs)
+
+                for (invalid in listOf(
+                    nextSession.copy(accountType = "   "),
+                    nextSession.copy(accountType = "a".repeat(129)),
+                    nextSession.copy(expiresAtEpochMs = -1L),
+                    nextSession.copy(expiresAtEpochMs = MAX_SAFE_INTEGER + 1L),
+                )) {
+                    nextSession = invalid
+                    assertEquals(
+                        FailureCategory.INVALID_RESPONSE,
+                        assertFailsWith<ProviderException> { host.getCurrentAccount() }.failure.category,
+                    )
+                }
+            } finally {
+                host.close()
+            }
+        }
+    }
+
+    @Test
     fun `descriptor retirement cancels pending work before reloading or unloading`() {
         runBlocking {
             val started = CompletableDeferred<Unit>()

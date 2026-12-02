@@ -165,7 +165,22 @@ private class FfmCAbiSessionFactory(
                         }
                         capacity = needed
                     }
-                    else -> throw IllegalStateException("Native provider invoke failed (code $code)")
+                    else -> {
+                        // New libraries put a UTF-8 reason in `out` and its length in
+                        // `outLen`; old ones leave the length at 0 and keep the old text.
+                        val length = outLength.get(JAVA_INT, 0L)
+                        val reason = if (length in 1..capacity) {
+                            ByteArray(length).also { out.asSlice(0L, length.toLong()).asByteBuffer().get(it) }
+                                .decodeToString(throwOnInvalidSequence = false)
+                                .trim()
+                        } else {
+                            ""
+                        }
+                        throw IllegalStateException(
+                            if (reason.isBlank()) "Native provider invoke failed (code $code)"
+                            else "Native provider invoke failed: $reason",
+                        )
+                    }
                 }
             }
         }

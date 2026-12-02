@@ -135,6 +135,7 @@ internal fun extendedOperationCases(): List<ExtendedOperationCase> = listOf(
     extendedCase169(),
     extendedCase171(),
     extendedCase172(),
+    extendedCase173(),
 )
 
 private fun extendedCase61(): ExtendedOperationCase {
@@ -2798,5 +2799,29 @@ private fun extendedCase172(): ExtendedOperationCase {
                     extendedValues(response.values()) == extendedValues(responseRoundTrip.values())
             },
             { actual -> actual is PublishEventRequest && extendedValues(actual.values()) == extendedValues(request.values()) },
+        )
+}
+
+private fun extendedCase173(): ExtendedOperationCase {
+        val request = DiagnoseRequest(probeUpstream = true)
+        val response = ProviderDiagnostics(status = "ok", summary = "summary", issues = listOf(DiagnosticIssue(id = "Opaque-A", severity = "warning", category = "Network", reason = null, message = "message", userMessage = null, upstreamCode = null, recoveryAction = null, affectedCapabilities = listOf("tracks.search"))), metadata = listOf(DiagnosticEntry(key = "key", value = "value")))
+        return ExtendedOperationCase("diagnose", "provider.diagnose", 173, request, request.values(), response, response.values(),
+            { it.diagnose(request).values() },
+            { source -> when (val result = source.diagnose(request)) {
+                is BackendResult.Success -> BackendResult.Success(result.data.values())
+                is BackendResult.Error -> result
+                is BackendResult.Unsupported -> result
+            } },
+            {
+                val requestReader = WireReader(WireWriter().also(request::write).finish())
+                val requestRoundTrip = DiagnoseRequest.read(requestReader)
+                requestReader.finish()
+                val responseReader = WireReader(WireWriter().also(response::write).finish())
+                val responseRoundTrip = ProviderDiagnostics.read(responseReader)
+                responseReader.finish()
+                extendedValues(request.values()) == extendedValues(requestRoundTrip.values()) &&
+                    extendedValues(response.values()) == extendedValues(responseRoundTrip.values())
+            },
+            { actual -> actual is DiagnoseRequest && extendedValues(actual.values()) == extendedValues(request.values()) },
         )
 }

@@ -227,4 +227,6 @@ abstract class ExtendedJsProviderMethods : MusicProvider {
         extendedBusiness("searchEvents", request.values(), EventPage::fromValues)
     override suspend fun publishEvent(request: PublishEventRequest): MutationResult =
         extendedBusiness("publishEvent", request.values(), MutationResult::fromValues)
+    override suspend fun diagnose(request: DiagnoseRequest): ProviderDiagnostics =
+        extendedBusiness("diagnose", request.values(), ProviderDiagnostics::fromValues)
 }

@@ -279,6 +279,12 @@ actual fun currentPluginTarget(): PluginTarget {
     val os = System.getProperty("os.name", "").orEmpty().lowercase()
     val arch = if (PlatformInfo.isAndroid) PlatformInfo.supportedAbis.firstOrNull().orEmpty().lowercase()
         else System.getProperty("os.arch", "").orEmpty().lowercase()
+    val nativeImage = System.getProperty("org.graalvm.nativeimage.imagecode") != null
+    val exports = when {
+        PlatformInfo.isAndroid -> setOf("jni")
+        nativeImage -> setOf("c-abi-v1")
+        else -> setOf("jni", "c-abi-v1")
+    }
     return PluginTarget(
         platform = when {
             PlatformInfo.isAndroid -> "android"
@@ -292,5 +298,16 @@ actual fun currentPluginTarget(): PluginTarget {
             "arm", "armv7l", "armeabi-v7a" -> "armv7"
             else -> arch
         },
+        runtimes = buildSet {
+            add("js")
+            add("script")
+            add("rhino-js")
+            if (exports.isNotEmpty()) add("native")
+        },
+        nativeExports = exports,
+        features = buildSet {
+            if (PlatformInfo.isAndroid) add("drm.widevine")
+        },
+        installable = true,
     )
 }

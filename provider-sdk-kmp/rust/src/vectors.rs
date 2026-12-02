@@ -88,7 +88,25 @@ fn vector_10_social_event() {
 }
 
 #[test]
-fn vector_11_capabilities() {
+fn vector_11_account_session() {
+    let value: AccountSession = AccountSession { logged_in: true, user_id: Some("user-001".to_string()), nickname: Some("Test User".to_string()), avatar_url: Some("https://example.test/avatar.png".to_string()), account_type: Some("黑胶VIP".to_string()), expires_at_epoch_ms: Some(1893456000000i64) };
+    round_trip(value, "010108000000757365722d3030310109000000546573742055736572011f00000068747470733a2f2f6578616d706c652e746573742f6176617461722e706e670109000000e9bb91e883b65649500100b4c5dab8010000", AccountSession::write, AccountSession::read);
+}
+
+#[test]
+fn vector_12_capabilities() {
     let value: Capabilities = Capabilities { supported: vec!["tracks.search".to_string(), "tracks.resolve".to_string()] };
     round_trip(value, "020000000d000000747261636b732e7365617263680e000000747261636b732e7265736f6c7665", Capabilities::write, Capabilities::read);
+}
+
+#[test]
+fn vector_13_problem() {
+    let value: Problem = Problem { category: "RateLimit".to_string(), message: "Too many upstream requests".to_string(), reason: Some("httpStatus".to_string()), user_message: Some("请求过于频繁，请稍后再试".to_string()), upstream_code: Some("429".to_string()), retryable: Some(true), retry_after_ms: Some(5000i64), recovery_action: Some("retry".to_string()) };
+    round_trip(value, "09000000526174654c696d69741a000000546f6f206d616e7920757073747265616d207265717565737473010a000000687474705374617475730124000000e8afb7e6b182e8bf87e4ba8ee9a291e7b981efbc8ce8afb7e7a88de5908ee5868de8af950103000000343239010101881300000000000001050000007265747279", Problem::write, Problem::read);
+}
+
+#[test]
+fn vector_14_provider_diagnostics() {
+    let value: ProviderDiagnostics = ProviderDiagnostics { status: "degraded".to_string(), summary: Some("Search endpoint slow".to_string()), issues: vec![DiagnosticIssue { id: "upstream-latency".to_string(), severity: "warning".to_string(), category: "Timeout".to_string(), reason: Some("readTimeout".to_string()), message: "Upstream search took 4200ms".to_string(), user_message: None, upstream_code: Some("504".to_string()), recovery_action: Some("retry".to_string()), affected_capabilities: vec!["tracks.search".to_string()] }], metadata: vec![DiagnosticEntry { key: "apiHost".to_string(), value: "api.example.test".to_string() }] };
+    round_trip(value, "080000006465677261646564011400000053656172636820656e64706f696e7420736c6f770100000010000000757073747265616d2d6c6174656e6379070000007761726e696e670700000054696d656f7574010b0000007265616454696d656f75741b000000557073747265616d2073656172636820746f6f6b20343230306d7300010300000035303401050000007265747279010000000d000000747261636b732e7365617263680100000007000000617069486f7374100000006170692e6578616d706c652e74657374", ProviderDiagnostics::write, ProviderDiagnostics::read);
 }
