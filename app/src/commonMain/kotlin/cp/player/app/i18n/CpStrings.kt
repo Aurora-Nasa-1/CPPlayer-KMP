@@ -386,6 +386,13 @@ interface AppearanceStrings {
     val colorSourceCoverNote: String
     val colorSourceFixedNote: String
 
+    val playerCoverScope: String
+    val playerCoverScopeOff: String
+    val playerCoverScopeMini: String
+    val playerCoverScopeFull: String
+    val playerCoverScopeBoth: String
+    val playerCoverScopeNote: String
+
     val pureBlack: String
     val pureBlackNote: String
     val autoHideBottomBar: String
@@ -881,9 +888,14 @@ interface ShortcutStrings {
     val screenTitle: String
     val note: String
     val unbound: String
+    val shortcutsEnabled: String
+    val shortcutsEnabledNote: String
+    val hardwareKeyboardStatusConnected: String
+    val hardwareKeyboardStatusDisconnected: String
 
     val categoryPlayback: String
     val categoryMode: String
+    val categoryPage: String
     val categoryNavigation: String
 
     val keySpace: String
@@ -899,14 +911,48 @@ interface ShortcutStrings {
     val actionSeekBackward: String
     val actionSeekForward: String
     val seekHint: String
+    val actionVolumeUp: String
+    val actionVolumeUpHint: String
+    val actionVolumeDown: String
+    val actionVolumeDownHint: String
+    val actionToggleMute: String
+    val actionToggleMuteHint: String
     val actionToggleFavorite: String
     val actionToggleFavoriteHint: String
     val actionToggleShuffle: String
     val actionToggleShuffleHint: String
     val actionCycleRepeat: String
     val actionCycleRepeatHint: String
+    val actionToggleLyricsTranslation: String
+    val actionToggleLyricsTranslationHint: String
+    val actionPageUp: String
+    val actionPageUpHint: String
+    val actionPageDown: String
+    val actionPageDownHint: String
+    val actionScrollToTop: String
+    val actionScrollToTopHint: String
+    val actionScrollToBottom: String
+    val actionScrollToBottomHint: String
+    val actionPrevSubpage: String
+    val actionPrevSubpageHint: String
+    val actionNextSubpage: String
+    val actionNextSubpageHint: String
+    val actionRefreshPage: String
+    val actionRefreshPageHint: String
     val actionBack: String
     val actionBackHint: String
+    val actionTogglePlayer: String
+    val actionTogglePlayerHint: String
+    val actionToggleQueue: String
+    val actionToggleQueueHint: String
+    val actionOpenSearch: String
+    val actionOpenSearchHint: String
+    val actionOpenDownloads: String
+    val actionOpenDownloadsHint: String
+    val actionSwitchTab1: String
+    val actionSwitchTab2: String
+    val actionSwitchTab3: String
+    val actionSwitchTabHint: String
     val actionOpenSettings: String
     val actionOpenSettingsHint: String
 
@@ -1647,6 +1693,8 @@ interface AboutStrings {
     val alreadyLatest: String
     val projectSection: String
     val githubProject: String
+    val qqGroup: String
+    val qqGroupSubtitle: String
     val licensesAndThanks: String
     val licensesAndThanksSubtitle: String
     val maintainerSection: String
@@ -2037,6 +2085,9 @@ interface HealthStrings {
     fun apiGeneration(tag: String): String
     fun startupFailed(error: String): String
     val runtimeDiagnostics: String
+    val openProviderSupport: String
+    val providerIssues: String
+    val affectedCapabilities: String
 }
 
 // ---------------------------------------------------------------------------

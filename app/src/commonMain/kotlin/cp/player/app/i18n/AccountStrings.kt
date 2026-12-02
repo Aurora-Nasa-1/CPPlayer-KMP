@@ -43,6 +43,18 @@ interface AccountStrings {
     /** @param uid 账号 ID（字符串形态：`Long` 与音源侧存的字符串都要走这一条）。 */
     fun accountId(uid: String): String
 
+    /** 音源仅上报到期时间而未上报类型名时的兜底标题。 */
+    val accountTypeDefault: String
+
+    /** 音源仅上报账号类型而未上报到期时间时的说明。 */
+    val accountTierNote: String
+
+    val expiryStatusActive: String
+    val expiryStatusExpired: String
+    fun expiryRemainingDays(days: Int): String
+    fun expiresOnDate(date: String): String
+    fun expiredOnDate(date: String): String
+
     // —— 登录区 ——
     val addAccount: String
     val loginMethod: String
@@ -213,6 +225,14 @@ interface AccountStrings {
     fun loginFailed(reason: String?): String
 
     val pleaseRetry: String
+    val recoveryHint: String
+    val recoveryRelogin: String
+    val recoveryOpenSettings: String
+    val recoverySwitchQuality: String
+    val recoveryUpdateProvider: String
+    val recoveryRetryLater: String
+    val recoveryRetryNow: String
+    val recoveryDismiss: String
     val cookieFormatError: String
     val cookieInvalid: String
 
@@ -320,6 +340,13 @@ object AccountStringsZh : AccountStrings {
     override val notLoggedIn = "未登录"
     override val loggedInHint = "登录后可同步歌单、红心与播放记录"
     override fun accountId(uid: String) = "ID: $uid"
+    override val accountTypeDefault = "会员状态"
+    override val accountTierNote = "当前音源提供的账号权益"
+    override val expiryStatusActive = "有效"
+    override val expiryStatusExpired = "已过期"
+    override fun expiryRemainingDays(days: Int) = "剩余 $days 天"
+    override fun expiresOnDate(date: String) = "有效期至 $date"
+    override fun expiredOnDate(date: String) = "已于 $date 到期"
 
     override val addAccount = "添加账号"
     override val loginMethod = "登录方式"
@@ -430,6 +457,14 @@ object AccountStringsZh : AccountStrings {
     override val qrTimedOut = "二维码已超时，请点「刷新二维码」重试"
     override fun loginFailed(reason: String?) = "登录失败: $reason"
     override val pleaseRetry = "请重试"
+    override val recoveryHint = "建议操作"
+    override val recoveryRelogin = "重新登录"
+    override val recoveryOpenSettings = "检查音源设置"
+    override val recoverySwitchQuality = "调整音质"
+    override val recoveryUpdateProvider = "检查音源更新"
+    override val recoveryRetryLater = "稍后重试"
+    override val recoveryRetryNow = "立即重试"
+    override val recoveryDismiss = "知道了"
     override val cookieFormatError = "Cookie 格式不对：至少要有一个 name=value"
     override val cookieInvalid = "Cookie 无效或已过期，请重新获取"
     override fun loginWelcome(name: String) = "登录成功，欢迎 $name"
@@ -493,6 +528,13 @@ object AccountStringsEn : AccountStrings {
     override val notLoggedIn = "Not signed in"
     override val loggedInHint = "Sign in to sync playlists, favorites and play history"
     override fun accountId(uid: String) = "ID: $uid"
+    override val accountTypeDefault = "Account tier"
+    override val accountTierNote = "Membership tier from current provider"
+    override val expiryStatusActive = "Active"
+    override val expiryStatusExpired = "Expired"
+    override fun expiryRemainingDays(days: Int) = if (days == 1) "1 day left" else "$days days left"
+    override fun expiresOnDate(date: String) = "Valid until $date"
+    override fun expiredOnDate(date: String) = "Expired on $date"
 
     override val addAccount = "Add account"
     override val loginMethod = "Sign-in method"
@@ -607,6 +649,14 @@ object AccountStringsEn : AccountStrings {
     override val qrTimedOut = "The QR code timed out — tap \"Refresh QR code\" to try again"
     override fun loginFailed(reason: String?) = "Sign-in failed: $reason"
     override val pleaseRetry = "Please try again"
+    override val recoveryHint = "Suggested action"
+    override val recoveryRelogin = "Sign in again"
+    override val recoveryOpenSettings = "Check provider settings"
+    override val recoverySwitchQuality = "Change audio quality"
+    override val recoveryUpdateProvider = "Check for provider updates"
+    override val recoveryRetryLater = "Retry later"
+    override val recoveryRetryNow = "Retry now"
+    override val recoveryDismiss = "Got it"
     override val cookieFormatError = "That Cookie doesn't parse — it needs at least one name=value"
     override val cookieInvalid = "The Cookie is invalid or expired — get a new one"
     override fun loginWelcome(name: String) = "Signed in — welcome, $name"

@@ -215,6 +215,15 @@ object CpStringsEn : CpStrings {
             "Taken from the current track's artwork; falls back to the system wallpaper when nothing is playing"
         override val colorSourceFixedNote = "Always uses the built-in palette, independent of content and system"
 
+        override val playerCoverScope = "Player color scope"
+        override val playerCoverScopeOff = "Off"
+        override val playerCoverScopeMini = "Mini player only"
+        override val playerCoverScopeFull = "Full player only"
+        override val playerCoverScopeBoth = "Both"
+        override val playerCoverScopeNote =
+            "Chooses which player surfaces pick up artwork color; the global theme is still controlled by " +
+                "Color source. \"Full player only\" is the default and preserves the previous look."
+
 
         override val pureBlack = "Pure black"
         override val pureBlackNote = "Use a pure black background in the dark theme — easier on OLED screens"
@@ -650,9 +659,16 @@ object CpStringsEn : CpStrings {
             "Shortcuts work on any screen, except while a text field has focus " +
                 "(letter and number keys still type as usual). Tap any row to record a new key."
         override val unbound = "Not bound"
+        override val shortcutsEnabled = "Enable keyboard shortcuts"
+        override val shortcutsEnabledNote = "When disabled, only Back (Esc) stays active"
+        override val hardwareKeyboardStatusConnected =
+            "Hardware keyboard detected: shortcuts and keyboard-friendly layout are enabled"
+        override val hardwareKeyboardStatusDisconnected =
+            "No hardware keyboard detected: connect a wired or Bluetooth keyboard to activate shortcuts and keyboard layout"
 
         override val categoryPlayback = "Playback controls"
         override val categoryMode = "Playback mode & favorites"
+        override val categoryPage = "Page scrolling & actions"
         override val categoryNavigation = "Navigation & window"
 
         override val keySpace = "Space"
@@ -668,15 +684,49 @@ object CpStringsEn : CpStrings {
         override val actionSeekBackward = "Back 5 seconds"
         override val actionSeekForward = "Forward 5 seconds"
         override val seekHint = "Only works on seekable tracks (ignored when the duration is unknown)"
+        override val actionVolumeUp = "Volume up"
+        override val actionVolumeUpHint = "Increase player volume in 5% steps"
+        override val actionVolumeDown = "Volume down"
+        override val actionVolumeDownHint = "Decrease player volume in 5% steps"
+        override val actionToggleMute = "Mute / Unmute"
+        override val actionToggleMuteHint = "Toggle mute while remembering the previous non-zero volume"
         override val actionToggleFavorite = "Favorite / Unfavorite"
         override val actionToggleFavoriteHint = "Favorite the current track; needs a signed-in account"
         override val actionToggleShuffle = "Shuffle"
         override val actionToggleShuffleHint = "Turn shuffling on / off for the current queue"
         override val actionCycleRepeat = "Cycle repeat mode"
         override val actionCycleRepeatHint = "Off → Repeat all → Repeat one → Off"
+        override val actionToggleLyricsTranslation = "Lyrics translation"
+        override val actionToggleLyricsTranslationHint = "Show or hide translated lyrics"
+        override val actionPageUp = "Page Up"
+        override val actionPageUpHint = "Scroll the active list or page up by one viewport"
+        override val actionPageDown = "Page Down"
+        override val actionPageDownHint = "Scroll the active list or page down by one viewport"
+        override val actionScrollToTop = "Scroll to top"
+        override val actionScrollToTopHint = "Jump to the top of the active list or page"
+        override val actionScrollToBottom = "Scroll to bottom"
+        override val actionScrollToBottomHint = "Jump to the bottom of the active list or page"
+        override val actionPrevSubpage = "Previous subpage"
+        override val actionPrevSubpageHint = "Switch to the previous subpage (or previous main tab)"
+        override val actionNextSubpage = "Next subpage"
+        override val actionNextSubpageHint = "Switch to the next subpage (or next main tab)"
+        override val actionRefreshPage = "Refresh page"
+        override val actionRefreshPageHint = "Reload the current page content"
         override val actionBack = "Back"
         override val actionBackHint =
             "Same as the back button in the title bar: leaves the current page or panel, and does nothing at the top"
+        override val actionTogglePlayer = "Toggle full player"
+        override val actionTogglePlayerHint = "Expand or collapse the full player view"
+        override val actionToggleQueue = "Toggle playback queue"
+        override val actionToggleQueueHint = "Show or hide the playback queue"
+        override val actionOpenSearch = "Open / Focus search"
+        override val actionOpenSearchHint = "Focus the search box on search/settings pages, or jump to Search"
+        override val actionOpenDownloads = "Open downloads"
+        override val actionOpenDownloadsHint = "Return to the main shell and open Downloads"
+        override val actionSwitchTab1 = "Switch to tab 1"
+        override val actionSwitchTab2 = "Switch to tab 2"
+        override val actionSwitchTab3 = "Switch to tab 3"
+        override val actionSwitchTabHint = "Return to the main shell and select that primary tab"
         override val actionOpenSettings = "Open settings"
         override val actionOpenSettingsHint = "Return to the main screen from anywhere and open settings"
 
@@ -1405,6 +1455,8 @@ object CpStringsEn : CpStrings {
         override val alreadyLatest = "Up to date"
         override val projectSection = "Project"
         override val githubProject = "GitHub Repository"
+        override val qqGroup = "Software & Docs (QQ Group)"
+        override val qqGroupSubtitle = "Group 1095919920 · Installers and documentation"
         override val licensesAndThanks = "Open Source Licenses & Credits"
         override val licensesAndThanksSubtitle = "Apache-2.0 · Special thanks to moss-apps/Flick and open source projects"
         override val maintainerSection = "Maintainer"
@@ -1789,6 +1841,9 @@ object CpStringsEn : CpStrings {
         override fun apiGeneration(tag: String) = "API generation: $tag"
         override fun startupFailed(error: String) = "Startup/load failed: $error"
         override val runtimeDiagnostics = "Runtime diagnostics"
+        override val openProviderSupport = "Open provider support page"
+        override val providerIssues = "Issues reported by the provider"
+        override val affectedCapabilities = "Affected capabilities"
     }
 
 }
