@@ -69,12 +69,9 @@ CPPlayer 是一款支持 Android、Windows、macOS 和 Linux 的音乐播放器�
 
 完整说明见 [用户指南](docs/USER_GUIDE.md)。
 
-## 软件与文档
+问题交流请加入 QQ 群或提交 issue
 
-安装包、使用文档与问题交流请加入 QQ 群：
-
-- 加群链接：[https://qm.qq.com/q/tW9MdIv18Am](https://qm.qq.com/q/tW9MdIv18Am)
-- 群号：1095919920
+- 加群链接[1095919920](https://qm.qq.com/q/tW9MdIv18Am)
 
 ## 音源说明
 
