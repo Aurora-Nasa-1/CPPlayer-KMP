@@ -13,7 +13,6 @@ import cp.player.app.ui.screen.AlbumWallScreen
 import cp.player.app.ui.screen.AudioEffectSettingsScreen
 import cp.player.app.ui.screen.AudioEngineSettingsScreen
 import cp.player.app.ui.screen.ChatScreen
-import cp.player.app.ui.screen.CloudDriveScreen
 import cp.player.app.ui.screen.CommentScreen
 import cp.player.app.ui.screen.DownloadsScreen
 import cp.player.app.ui.screen.DynamicScreen
@@ -108,7 +107,6 @@ fun AppRoute.toRoutePage(): RoutePage = when (this) {
     )
     is AppRoute.Downloads -> DownloadsScreen(embedded)
     is AppRoute.LocalLibrary -> LocalLibraryScreen(embedded, initialTab)
-    is AppRoute.CloudDrive -> CloudDriveScreen(embedded)
     is AppRoute.AlbumWall -> AlbumWallScreen(initialSource)
     is AppRoute.RecentPlays -> RecentPlaysScreen(embedded)
     AppRoute.ScrobbleSettings -> ScrobbleSettingsScreen()
@@ -132,7 +130,7 @@ fun AppRoute.toRoutePage(): RoutePage = when (this) {
     AppRoute.ListenTogether -> ListenTogetherScreen()
     is AppRoute.Dynamic -> DynamicScreen(userId, userName)
     AppRoute.Settings -> SettingsScreen()
-    is AppRoute.SettingsEntry -> cp.player.app.ui.screen.settingsEntries()
+    is AppRoute.SettingsEntry -> cp.player.app.ui.screen.settingsEntries(hasHardwareKeyboard = true)
         .firstOrNull { it.id == entryId }
         ?.screen(targetSettingId)
         ?: throw IllegalStateException("未知设置入口: $entryId")

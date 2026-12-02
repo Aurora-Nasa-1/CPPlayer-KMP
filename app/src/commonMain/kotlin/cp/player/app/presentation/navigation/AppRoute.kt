@@ -75,9 +75,6 @@ sealed interface AppRoute {
         val initialTab: Int = 0,
     ) : AppRoute
 
-    /** 云盘 */
-    data class CloudDrive(val embedded: Boolean = false) : AppRoute
-
     /** 专辑墙 */
     data class AlbumWall(val initialSource: String = "queue") : AppRoute
 
