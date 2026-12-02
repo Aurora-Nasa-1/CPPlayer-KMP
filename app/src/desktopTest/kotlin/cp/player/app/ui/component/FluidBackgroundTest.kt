@@ -37,6 +37,41 @@ class FluidBackgroundTest {
         assertFalse(shouldPauseFluidBackgroundDuringNavigation(transitionIsRunning = false))
     }
 
+    @Test
+    fun `播放器取色范围关闭时即便缓存有封面色盘也回退主题色`() {
+        val coverPalette = listOf(Color.Red, Color.Green, Color.Blue, Color.Black)
+        val themePalette = resolveFluidPalette(
+            explicit = null, cachedCover = null, currentCover = null,
+            primary = Color.Blue, base = Color.Black, dark = true, allowCover = false,
+        )
+        assertEquals(
+            themePalette,
+            resolveFluidPalette(
+                explicit = null, cachedCover = coverPalette, currentCover = coverPalette,
+                primary = Color.Blue, base = Color.Black, dark = true, allowCover = false,
+            ),
+        )
+        assertEquals(
+            coverPalette,
+            resolveFluidPalette(
+                explicit = null, cachedCover = coverPalette, currentCover = coverPalette,
+                primary = Color.Blue, base = Color.Black, dark = true, allowCover = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `显式色板始终优先于封面色板且不受范围影响`() {
+        val explicit = listOf(Color.Cyan, Color.Magenta)
+        assertEquals(
+            explicit,
+            resolveFluidPalette(
+                explicit = explicit, cachedCover = listOf(Color.Red), currentCover = listOf(Color.Green),
+                primary = Color.Blue, base = Color.Black, dark = false, allowCover = false,
+            ),
+        )
+    }
+
     /**
      * 本 bug 的像素级回归守卫：**时间轴在走，画面就必须变**。
      *

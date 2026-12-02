@@ -466,6 +466,7 @@ object AppModel {
      */
     private val KEY_DYNAMIC_COLOR_LEGACY = "dynamic_color"
     private val KEY_COLOR_SOURCE = "color_source"
+    private val KEY_PLAYER_COVER_SCOPE = "player_cover_scope"
     private val KEY_PURE_BLACK = "pure_black"
     private val KEY_FLUID_BACKGROUND = "fluid_background"
     private val KEY_FLUID_BACKGROUND_STYLE = "fluid_background_style"
@@ -512,6 +513,16 @@ object AppModel {
     val colorSourceFlow: StateFlow<cp.player.app.ui.theme.ColorSource> = _colorSource.asStateFlow()
 
     /**
+     * 封面色允许出现在哪些播放器界面。与 [colorSourceFlow] 正交：全局主题仍由后者决定。
+     * 默认 FULL —— 大播放器流体背景照旧跟随封面，迷你播放器不吃封面色。
+     */
+    private val _playerCoverScope = MutableStateFlow(
+        cp.player.app.ui.theme.PlayerCoverScope.fromPreference(settings.getString(KEY_PLAYER_COVER_SCOPE)),
+    )
+    val playerCoverScopeFlow: StateFlow<cp.player.app.ui.theme.PlayerCoverScope> =
+        _playerCoverScope.asStateFlow()
+
+    /**
      * 当前封面的种子色。null = 未取到（无封面 / 取色中 / 取色失败），
      * 主题会回退到固定种子色 —— 取色失败绝不该影响可用性。
      */
@@ -520,7 +531,8 @@ object AppModel {
 
     /**
      * 当前播放曲目封面的 Apple Music 风格流体色盘（4 色，底色在末位）。
-     * 无论全局主题是否跟随封面，播放页流体背景均优先采用该色盘。
+     * 是否用于大播放器由 [playerCoverScopeFlow] 决定（默认 FULL，与历史行为一致）；
+     * 全局主题是否跟随封面是另一回事，见 [colorSourceFlow]。
      */
     private val _currentCoverFluidPalette = MutableStateFlow<List<androidx.compose.ui.graphics.Color>?>(null)
     val currentCoverFluidPalette: StateFlow<List<androidx.compose.ui.graphics.Color>?> =
@@ -573,6 +585,14 @@ object AppModel {
     fun setColorSource(source: cp.player.app.ui.theme.ColorSource) {
         settings.putString(KEY_COLOR_SOURCE, source.name)
         _colorSource.value = source
+    }
+
+    fun playerCoverScope(): cp.player.app.ui.theme.PlayerCoverScope =
+        cp.player.app.ui.theme.PlayerCoverScope.fromPreference(settings.getString(KEY_PLAYER_COVER_SCOPE))
+
+    fun setPlayerCoverScope(scope: cp.player.app.ui.theme.PlayerCoverScope) {
+        settings.putString(KEY_PLAYER_COVER_SCOPE, scope.name)
+        _playerCoverScope.value = scope
     }
 
     fun pureBlack(): Boolean = settings.getString(KEY_PURE_BLACK)?.toBooleanStrictOrNull() ?: false
@@ -1479,8 +1499,9 @@ object AppModel {
      * 启动封面取色（幂等）：跟随当前曲目的封面变化更新 [coverSeedFlow]。
      *
      * 成本控制四层，缺一层都会卡（「压缩不卡顿」的落点）：
-     * - **门控**：只有取色来源是 [cp.player.app.ui.theme.ColorSource.COVER] 时才解码。
-     *   默认来源是 FIXED，若不门控就是「每换一首歌白白解码 + 量化一张封面」。
+     * - **门控**：种子色只在来源是 [cp.player.app.ui.theme.ColorSource.COVER] 或
+     *   [playerCoverScopeFlow] 允许迷你播放器取色时解码；流体色盘只在后者允许大播放器时解码。
+     *   两项默认都关（来源 FIXED、范围 FULL 只开流体色盘），不门控就是「每换一首歌白白解码 + 量化一张封面」。
      * - **触发**：只在封面 URL **变化**时走一遍，并按 URL 命中
      *   [cp.player.app.ui.theme.CoverSeedCache]；同一首歌来回切不重算。
      * - **解码**：Coil 只解 [cp.player.app.ui.theme.CoverSampleSizePx]（112px）的缩略图，
@@ -1488,8 +1509,9 @@ object AppModel {
      * - **线程**：解码 + 量化全程在 [Dispatchers.Default]（[modelScope]）上，
      *   绝不占用 `backendScope`（Main / 桌面 EDT）—— 那会直接卡出帧。
      *
-     * 与 [colorSourceFlow] `combine` 而不是各自 collect：来源从 FIXED 切到 COVER 时
-     * 必须**立刻**按当前曲目补一次取色 —— 此时封面 URL 并没有变化，只监听播放状态收不到事件。
+     * 与 [colorSourceFlow] / [playerCoverScopeFlow] `combine` 而不是各自 collect：
+     * 来源从 FIXED 切到 COVER、或范围切换为允许某个播放器时，必须**立刻**按当前曲目补一次取色
+     * —— 此时封面 URL 并没有变化，只监听播放状态收不到事件。
      *
      * 同时负责**预热系统壁纸种子**（[wallpaperSeedFlow]）：那是「跟随封面但没在播放」
      * 的回退色。壁纸要读文件 + 解码（几十到几百毫秒），所以只能在这里的后台协程做，
@@ -1499,10 +1521,12 @@ object AppModel {
         if (coverColorTrackingStarted) return
         coverColorTrackingStarted = true
         modelScope.launch {
-            combine(playback.state, colorSourceFlow) { st, source ->
-                // 非 COVER 来源一律折算成 null ⇒ 不解码，并顺手清掉上一次的种子色。
-                if (source == cp.player.app.ui.theme.ColorSource.COVER) st.currentTrack?.coverUrl
-                else null
+            combine(playback.state, colorSourceFlow, playerCoverScopeFlow) { st, source, scope ->
+                // 全局主题（COVER）或迷你播放器局部配色需要种子色时才解码；
+                // 折算成 null 顺手清掉上一次的种子色，避免关掉后旧配色残留。
+                if (source == cp.player.app.ui.theme.ColorSource.COVER || scope.appliesToMini()) {
+                    st.currentTrack?.coverUrl
+                } else null
             }
                 .distinctUntilChanged()
                 // collectLatest：切歌时**取消**上一次还在跑的下载/解码。
@@ -1518,8 +1542,11 @@ object AppModel {
                 }
         }
         modelScope.launch {
-            playback.state
-                .map { it.currentTrack?.coverUrl }
+            // 大播放器色盘与全局主题来源无关，只由「播放器取色范围」决定：
+            // 默认 FULL 保持历史行为；关闭时清空色盘并跳过解码。
+            combine(playback.state, playerCoverScopeFlow) { st, scope ->
+                if (scope.appliesToFull()) st.currentTrack?.coverUrl else null
+            }
                 .distinctUntilChanged()
                 .collectLatest { url ->
                     if (url.isNullOrBlank()) {
@@ -1727,6 +1754,19 @@ object AppModel {
     // - 其它字符串 → 解析出的自定义绑定，解析失败才回落到默认。
 
     private const val KEY_SHORTCUT_PREFIX = "shortcut_"
+    private const val KEY_KEYBOARD_SHORTCUTS_ENABLED = "keyboard_shortcuts_enabled"
+
+    private val _keyboardShortcutsEnabled = MutableStateFlow(
+        settings.getString(KEY_KEYBOARD_SHORTCUTS_ENABLED)?.toBooleanStrictOrNull() ?: true,
+    )
+    val keyboardShortcutsEnabledFlow: StateFlow<Boolean> = _keyboardShortcutsEnabled.asStateFlow()
+
+    fun isKeyboardShortcutsEnabled(): Boolean = _keyboardShortcutsEnabled.value
+
+    fun setKeyboardShortcutsEnabled(enabled: Boolean) {
+        settings.putString(KEY_KEYBOARD_SHORTCUTS_ENABLED, enabled.toString())
+        _keyboardShortcutsEnabled.value = enabled
+    }
 
     /** 生效绑定（action id → 绑定；值为 null 表示该动作已解绑）。 */
     private val _shortcutBindings = MutableStateFlow(resolveShortcutBindings())
@@ -2179,6 +2219,8 @@ object AppModel {
         val nickname: String,
         val avatarUrl: String,
         val resourceId: String = uid.toString(),
+        val accountType: String? = null,
+        val expiresAtEpochMs: Long? = null,
     )
 
     private val _userProfile = MutableStateFlow<UserProfile?>(null)
@@ -2203,6 +2245,8 @@ object AppModel {
             resourceId = saved.uid,
             nickname = saved.nickname,
             avatarUrl = saved.avatarUrl,
+            accountType = saved.accountType,
+            expiresAtEpochMs = saved.expiresAtEpochMs,
         )
     }
 
@@ -2264,6 +2308,8 @@ object AppModel {
                             resourceId = uid,
                             nickname = session.nickname.orEmpty(),
                             avatarUrl = session.avatarUrl.orEmpty(),
+                            accountType = session.accountType,
+                            expiresAtEpochMs = session.expiresAtEpochMs,
                         )
                     }
                 is BackendResult.Error -> {
@@ -2283,6 +2329,15 @@ object AppModel {
             cookieStorage.revision(provider.id, "default") != credentialRevision) return null
         if (accountCheck == LoginSessionCheck.LoggedOut) {
             cp.player.app.auth.AccountStore.setActive(provider.id, null)
+        } else if (accountCheck == LoginSessionCheck.LoggedIn && profile != null) {
+            cp.player.app.auth.AccountStore.updateCachedProfile(
+                providerId = provider.id,
+                uid = profile.resourceId,
+                nickname = profile.nickname,
+                avatarUrl = profile.avatarUrl,
+                accountType = profile.accountType,
+                expiresAtEpochMs = profile.expiresAtEpochMs,
+            )
         }
         val finalProfile = when (accountCheck) {
             LoginSessionCheck.NetworkError -> _userProfile.value ?: getCachedUserProfile()

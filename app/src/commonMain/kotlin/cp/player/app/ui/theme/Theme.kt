@@ -43,7 +43,7 @@ fun ThemeMode.displayName(strings: CpStrings): String = when (this) {
  * —— 过渡期间 `MaterialTheme` 的 colorScheme 每帧都变，读色的 composable 会跟着重组。
  * **这个值不能随手调大。**
  */
-private const val ColorTransitionMillis = 600
+internal const val ColorTransitionMillis = 600
 
 /**
  * 应用主题入口。
@@ -149,12 +149,7 @@ fun CpTheme(
     // 收到新目标，持续驱动主题及其下游页面重组。
     val baseScheme = platformScheme ?: generated ?: if (dark) DarkColors else LightColors
     val target = remember(baseScheme, dark, pureBlack) {
-        val adapted = if (dark) {
-            baseScheme.withNeutralSurfaces().withConsistentContainerPairs(dark = true)
-        } else {
-            baseScheme.withStandardLightM3ESurfaces().withConsistentContainerPairs(dark = false)
-        }
-        if (dark && !pureBlack) adapted.withReadableDarkSurfaces() else adapted
+        baseScheme.withAppSurfaceTokens(dark = dark, pureBlack = pureBlack)
     }
 
     // 第 3 段：逐角色插值。
@@ -232,6 +227,22 @@ fun CpTheme(
 }
 
 /**
+ * 表面色族去染色的统一入口，供全局 [CpTheme] 与迷你播放器局部封面配色共用。
+ *
+ * 顺序与原本内联在 [CpTheme] 里的代码逐字一致：先中性化表面（只动 surface 系），
+ * 再修容器 / on 容器配对；纯黑例外额外抬一层可读性。纯黑覆盖仍由调用方在动画**之后**
+ * 单独调用 [withPureBlackSurfaces]，这里不动。
+ */
+internal fun ColorScheme.withAppSurfaceTokens(dark: Boolean, pureBlack: Boolean): ColorScheme {
+    val adapted = if (dark) {
+        withNeutralSurfaces().withConsistentContainerPairs(dark = true)
+    } else {
+        withStandardLightM3ESurfaces().withConsistentContainerPairs(dark = false)
+    }
+    return if (dark && !pureBlack) adapted.withReadableDarkSurfaces() else adapted
+}
+
+/**
  * 把 surface 系列压到 OLED 友好的极暗色阶，**同时保住均匀的层级步长**。
  *
  * ### 为什么不是「把最小那几级压成 #000」
@@ -268,7 +279,7 @@ fun CpTheme(
  * ⚠️ 必须在配色动画**之后**调用：若放在动画之前，`#000` 会被插值成深灰，
  * 切换纯黑时整屏会先亮一下再变黑。
  */
-private fun ColorScheme.withPureBlackSurfaces(): ColorScheme {
+internal fun ColorScheme.withPureBlackSurfaces(): ColorScheme {
     fun oledStep(gray: Int, tint: Float): Color =
         lerp(Color(gray, gray, gray), primary, tint)
 

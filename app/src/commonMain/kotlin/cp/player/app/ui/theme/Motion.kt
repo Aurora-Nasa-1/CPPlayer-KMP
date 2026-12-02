@@ -114,8 +114,14 @@ object CpMotion {
          * @param isPop 是否为出栈 (Pop) 返回操作；false 为进栈 (Push) 前进操作
          */
         fun sharedAxisX(isPop: Boolean): ContentTransform = if (isPop) {
-            (slideInHorizontally(spatialSpec) { -(it * 0.25f).roundToInt() } + fadeIn(effectsSpec)) togetherWith
-                (slideOutHorizontally(spatialSpec) { (it * 0.25f).roundToInt() } + fadeOut(fastEffectsSpec))
+            ((slideInHorizontally(spatialSpec) { -(it * 0.25f).roundToInt() } + fadeIn(effectsSpec)) togetherWith
+                (slideOutHorizontally(spatialSpec) { (it * 0.25f).roundToInt() } + fadeOut(fastEffectsSpec)))
+                .apply {
+                    // 出栈（返回）：当前页在上层滑出，下层目标页从左侧露出，而非新页盖在旧页上。
+                    // Compose 默认 targetContentZIndex=0f 且目标页最后放置、压在旧页之上，
+                    // 二级设置页返回时会出现新页压盖旧页的「奇怪」层级动画；显式压到 -1f 恢复正常叠序。
+                    targetContentZIndex = -1f
+                }
         } else {
             (slideInHorizontally(spatialSpec) { (it * 0.25f).roundToInt() } + fadeIn(effectsSpec)) togetherWith
                 (slideOutHorizontally(spatialSpec) { -(it * 0.25f).roundToInt() } + fadeOut(fastEffectsSpec))

@@ -88,6 +88,7 @@ fun Modifier.cpFluidBackground(
 ): Modifier {
     if (!enabled) return this.background(fallback)
     val style by AppModel.fluidBackgroundStyleFlow.collectAsState()
+    val playerCoverScope by AppModel.playerCoverScopeFlow.collectAsState()
 
     // "Frosted Cover" 模式：直接显示模糊的封面图
     if (style == FluidBackgroundStyle.FROSTED_COVER) {
@@ -113,14 +114,21 @@ fun Modifier.cpFluidBackground(
         } else null
     }
 
-    val effectivePalette: List<Color> = remember(palette, customCoverPalette, currentCoverPalette, primary, base, dark) {
-        val current = currentCoverPalette
-        when {
-            !palette.isNullOrEmpty() -> palette
-            customCoverPalette != null -> customCoverPalette
-            current != null -> current
-            else -> buildFluidPalette(primary, base, dark)
-        }
+    // 大播放器是否吃封面色由「播放器取色范围」决定，与全局 ColorSource 无关。
+    // 显式 palette 始终优先（调用方 / 测试可强指定），allowCover=false 时直接回退主题色板。
+    val allowCover = playerCoverScope.appliesToFull()
+    val effectivePalette: List<Color> = remember(
+        palette, customCoverPalette, currentCoverPalette, primary, base, dark, allowCover,
+    ) {
+        resolveFluidPalette(
+            explicit = palette,
+            cachedCover = customCoverPalette,
+            currentCover = currentCoverPalette,
+            primary = primary,
+            base = base,
+            dark = dark,
+            allowCover = allowCover,
+        )
     }
 
     val targetFps by AppModel.fluidBackgroundFpsFlow.collectAsState()
@@ -164,6 +172,25 @@ fun Modifier.cpFluidBackground(
             drawRect(brush = dither, blendMode = BlendMode.Plus)
         }
         .fluidVignetteAndScrim(isDark = dark, darkOverlay = darkOverlay)
+}
+
+/**
+ * 解析流体背景色板。抽成纯函数是为了让「播放器取色范围」的门控可以单测：
+ * 关闭封面取色时，即便缓存里已有封面色盘也必须回退到主题色板。
+ */
+internal fun resolveFluidPalette(
+    explicit: List<Color>?,
+    cachedCover: List<Color>?,
+    currentCover: List<Color>?,
+    primary: Color,
+    base: Color,
+    dark: Boolean,
+    allowCover: Boolean,
+): List<Color> = when {
+    !explicit.isNullOrEmpty() -> explicit
+    allowCover && cachedCover != null -> cachedCover
+    allowCover && currentCover != null -> currentCover
+    else -> buildFluidPalette(primary, base, dark)
 }
 
 /**
@@ -719,7 +746,7 @@ private val LightBlobChromas = doubleArrayOf(40.0, 34.0, 42.0)
 /**
  * 主题色 → 默认 Apple 风格网格色板（无封面或取色未就绪时的回退）。
  */
-private fun buildFluidPalette(primary: Color, base: Color, dark: Boolean): List<Color> {
+internal fun buildFluidPalette(primary: Color, base: Color, dark: Boolean): List<Color> {
     val hue = Hct.fromInt(primary.toArgb()).hue
     val tones = if (dark) DarkBlobTones else LightBlobTones
     val chromas = if (dark) DarkBlobChromas else LightBlobChromas

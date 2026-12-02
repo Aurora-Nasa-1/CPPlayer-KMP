@@ -123,7 +123,11 @@ object CoverFlight {
      * 保留这个入口是为了不改动十几个页面的 `onClick` 调用点；旧的封面共享元素
      * 只留给 [openPlaylist]（歌单卡 → 详情页头部）使用。
      */
-    fun play(trackId: String, coverUrl: String?) = ParabolicFlight.play(trackId, coverUrl)
+    fun play(trackId: String, coverUrl: String?) {
+        if (ParabolicFlight.play(trackId, coverUrl)) return
+        val spot = freshest(sources, trackKey(trackId)) ?: return
+        ParabolicFlight.launchFromRow(ParabolicFlight.Kind.PLAY, coverUrl, spot.rect, spot.corner)
+    }
 
     /**
      * 打开歌单：以歌单卡封面为起点，飞向详情页头部 [TARGET_PLAYLIST_HEADER]。
@@ -218,9 +222,11 @@ fun Modifier.coverFlightSource(key: String, corner: Dp): Modifier {
         onDispose { CoverFlight.removeSource(key, token) }
     }
     return onGloballyPositioned { coordinates ->
-        val rect = coordinates.boundsInRoot()
-        lastRect = rect
-        CoverFlight.updateSource(key, token, rect, currentCorner)
+        val rect = (coordinates.unclippedBoundsInRoot() ?: coordinates.boundsInRoot())
+        if (rect.width > 1f && rect.height > 1f) {
+            lastRect = rect
+            CoverFlight.updateSource(key, token, rect, currentCorner)
+        }
     }
 }
 
@@ -232,7 +238,10 @@ fun Modifier.coverFlightTarget(key: String, corner: Dp): Modifier {
         onDispose { CoverFlight.removeTarget(key, token) }
     }
     return onGloballyPositioned { coordinates ->
-        CoverFlight.updateTarget(key, token, coordinates.boundsInRoot(), corner)
+        val rect = coordinates.unclippedBoundsInRoot() ?: coordinates.boundsInRoot()
+        if (rect.width > 1f && rect.height > 1f) {
+            CoverFlight.updateTarget(key, token, rect, corner)
+        }
     }
 }
 

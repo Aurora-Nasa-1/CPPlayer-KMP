@@ -6,7 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -26,6 +26,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -33,7 +34,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -45,6 +46,19 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
+ * 读取节点在根坐标系中的**未裁剪**包围盒。
+ *
+ * `LayoutCoordinates.boundsInRoot()` 默认 `clipBounds = true`：列表行左滑时外层容器的
+ * `clip(slotShape)` 会把移出左边界的封面裁剪成 `Rect.Zero`，导致松手时起点失效或从角落飞出。
+ * 改用 `clipBounds = false` 保留真实尺寸与坐标。
+ */
+internal fun LayoutCoordinates.unclippedBoundsInRoot(): Rect? {
+    if (!isAttached) return null
+    val root = runCatching { findRootCoordinates() }.getOrNull() ?: return null
+    return runCatching { root.localBoundingBoxOf(this, clipBounds = false) }.getOrNull()
+}
+
+/**
  * 抛物线动作反馈。
  *
  * 歌曲播放 / 左右滑动入队 / 更多菜单里的入队与下一首，不再走封面共享元素的直线飞行，
@@ -52,8 +66,8 @@ import kotlin.math.roundToInt
  * 12dp 平滑 morph 到目标槽位圆角。
  *
  * 起点规则：
- * - 主列表 SongItem：封面 `onGloballyPositioned` 直接上报 `boundsInRoot()`，以**行实例**
- *   为 key 注册（同曲多行互不覆盖，某行离屏也不会删掉别人的起点）；
+ * - 主列表 SongItem：封面 `onGloballyPositioned` 上报**未裁剪、消除水平滑动位移后的静息根坐标矩形**，
+ *   以**行实例**为 key 注册（同曲多行互不覆盖，某行离屏也不会删掉别人的起点）；
  * - 弹层内动作：ModalBottomSheet 是独立 Popup window，内部控件坐标不能跨 window 用，
  *   由调用方显式走 [launchFromSheet] 取宿主底部中央。
  *
@@ -76,57 +90,41 @@ object ParabolicFlight {
     private val _active = mutableStateOf<Flight?>(null)
     internal val active: State<Flight?> get() = _active
 
-    internal data class Spot(val rect: Rect, val corner: Dp)
+    private data class Source(
+        val rect: () -> Rect?,
+        val corner: () -> Dp,
+    )
 
-    /** 行实例 key → 起点。用行实例而非 trackId，避免同一首歌在多个列表互相覆盖。 */
-    private val sourceRects = HashMap<String, Spot>()
+    private val trackSources = HashMap<String, LinkedHashMap<Any, Source>>()
 
-    /** trackId → 最近注册的行实例 key，供 `CoverFlight.play(trackId)` 之类入口反查。 */
-    private val trackSources = HashMap<String, String>()
-
-    /**
-     * 由 SongItem 在封面布局回调里登记矩形起点。
-     * @param sourceKey 行实例唯一 key（不是 trackId）
-     */
-    fun registerSource(sourceKey: String, trackId: String, rect: Rect, corner: Dp) {
-        sourceRects[sourceKey] = Spot(rect, corner)
-        trackSources[trackId] = sourceKey
+    internal fun registerSource(
+        sourceKey: Any,
+        trackId: String,
+        rect: () -> Rect?,
+        corner: () -> Dp,
+    ) {
+        trackSources.getOrPut(trackId) { LinkedHashMap() }[sourceKey] = Source(rect, corner)
     }
 
-    /** 只移除自己那一行，绝不牵连同一首歌的其他行。 */
-    fun unregisterSource(sourceKey: String, trackId: String) {
-        sourceRects.remove(sourceKey)
-        if (trackSources[trackId] == sourceKey) trackSources.remove(trackId)
+    internal fun unregisterSource(sourceKey: Any, trackId: String) {
+        val sources = trackSources[trackId] ?: return
+        sources.remove(sourceKey)
+        if (sources.isEmpty()) trackSources.remove(trackId)
     }
 
-    private fun spotFor(trackId: String): Spot? =
-        trackSources[trackId]?.let { sourceRects[it] }
-
-    /** 歌曲播放：起点是刚被点击的那一行封面，封面本身动。 */
-    fun play(trackId: String, coverUrl: String?) =
-        launchForTrack(trackId, Kind.PLAY, coverUrl)
-
-    fun playNext(trackId: String, coverUrl: String?) =
-        launchForTrack(trackId, Kind.PLAY_NEXT, coverUrl)
-
-    fun addToQueue(trackId: String, coverUrl: String?) =
-        launchForTrack(trackId, Kind.ADD_TO_QUEUE, coverUrl)
-
-    private fun launchForTrack(trackId: String, kind: Kind, coverUrl: String?) {
-        val spot = spotFor(trackId) ?: return
-        launchSpot(spot, kind, coverUrl)
+    fun play(trackId: String, coverUrl: String?): Boolean {
+        for (source in trackSources[trackId]?.values.orEmpty().toList().asReversed()) {
+            val rect = source.rect() ?: continue
+            if (rect.width <= 1f || rect.height <= 1f) continue
+            launchFromRow(Kind.PLAY, coverUrl, rect, source.corner())
+            return true
+        }
+        return false
     }
 
-    /** 按行实例 key 精确起飞，用于 SongItem 左滑（彻底绕开 trackId 反查的歧义）。 */
-    fun playNextBySource(sourceKey: String, coverUrl: String?) =
-        sourceRects[sourceKey]?.let { launchSpot(it, Kind.PLAY_NEXT, coverUrl) } ?: Unit
-
-    fun addToQueueBySource(sourceKey: String, coverUrl: String?) =
-        sourceRects[sourceKey]?.let { launchSpot(it, Kind.ADD_TO_QUEUE, coverUrl) } ?: Unit
-
-    private fun launchSpot(spot: Spot, kind: Kind, coverUrl: String?) {
-        if (spot.rect.width <= 1f || spot.rect.height <= 1f) return
-        _active.value = Flight(++idCounter, kind, coverUrl, spot.rect, spot.corner)
+    internal fun launchFromRow(kind: Kind, coverUrl: String?, rect: Rect, corner: Dp) {
+        if (!cp.player.app.AppModel.coverFlightAnimation() || rect.width <= 1f || rect.height <= 1f) return
+        _active.value = Flight(++idCounter, kind, coverUrl, rect, corner)
     }
 
     /**
@@ -134,6 +132,7 @@ object ParabolicFlight {
      * 这样无需跨 window 做坐标换算，也不会从屏幕左上角误飞。
      */
     fun launchFromSheet(kind: Kind, coverUrl: String? = null) {
+        if (!cp.player.app.AppModel.coverFlightAnimation()) return
         _active.value = Flight(++idCounter, kind, coverUrl, null, 12.dp)
     }
 
@@ -156,6 +155,7 @@ fun ParabolicFlightHost(modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { hostCoordinates = it },
+        contentAlignment = AbsoluteAlignment.TopLeft,
     ) {
         if (flight != null) {
             key(flight.id) {
@@ -180,17 +180,15 @@ private fun ParabolicRenderer(
         ParabolicFlight.finish(flight.id)
     }
 
-    val hostPos = hostCoordinates?.positionInRoot() ?: Offset.Zero
-    val hostSize = hostCoordinates?.size
+    val host = hostCoordinates?.takeIf { it.isAttached } ?: return
+    val hostPos = host.positionInRoot()
+    val hostSize = host.size
     // 只有弹层触发（from == null）才用宿主底部中央；主列表起点必须来自 SongItem 上报的矩形。
     // 矩形无效时直接不渲染，绝不用 (0,0) 或宿主某个角兜底。
-    val from = flight.from?.takeIf { it.width > 1f && it.height > 1f }
-        ?: run {
+    val from = flight.from ?: run {
             val sheetStartOffset = with(density) { 200.dp.toPx() }
-            val w = hostSize?.width?.toFloat() ?: with(density) { 400.dp.toPx() }
-            val h = hostSize?.height?.toFloat() ?: with(density) { 800.dp.toPx() }
-            val sheetCenter = Offset(w / 2f, h - sheetStartOffset)
             val side = with(density) { 52.dp.toPx() }
+            val sheetCenter = Offset(hostSize.width / 2f, (hostSize.height - sheetStartOffset).coerceAtLeast(side / 2f))
             Rect(
                 left = sheetCenter.x - side / 2f + hostPos.x,
                 top = sheetCenter.y - side / 2f + hostPos.y,
@@ -201,17 +199,8 @@ private fun ParabolicRenderer(
     val start = Offset(from.center.x - hostPos.x, from.center.y - hostPos.y)
     // MiniPlayer 封面槽位注册过就飞向它，同时借用它的尺寸与圆角做 morph。
     val targetSpot = CoverFlight.peekTarget(CoverFlight.TARGET_MINI)
-    val end = if (targetSpot != null) {
-        Offset(
-            targetSpot.rect.center.x - hostPos.x,
-            targetSpot.rect.center.y - hostPos.y,
-        )
-    } else {
-        Offset(
-            start.x + with(density) { 72.dp.toPx() },
-            start.y - with(density) { 110.dp.toPx() },
-        )
-    }
+    val end = targetSpot?.let { it.rect.center - hostPos }
+        ?: Offset(hostSize.width / 2f, (hostSize.height - with(density) { 64.dp.toPx() }).coerceAtLeast(0f))
     val arcPx = with(density) { 96.dp.toPx() }
     val control = Offset(
         (start.x + end.x) / 2f,
@@ -266,7 +255,7 @@ private fun ParabolicRenderer(
             val tailPx = with(density) { tailSize.toPx() }
             Box(
                 Modifier
-                    .offset {
+                    .absoluteOffset {
                         IntOffset(
                             (tail.x - tailPx / 2f).roundToInt(),
                             (tail.y - tailPx / 2f).roundToInt(),
@@ -284,7 +273,7 @@ private fun ParabolicRenderer(
     Box(
         Modifier
             .size(with(density) { width.toDp() }, with(density) { height.toDp() })
-            .offset {
+            .absoluteOffset {
                 IntOffset(
                     (center.x - width / 2f).roundToInt(),
                     (center.y - height / 2f).roundToInt(),
