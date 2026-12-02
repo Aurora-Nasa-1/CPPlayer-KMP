@@ -368,7 +368,7 @@ private fun sanitizeAndBoostPalette(palette: List<Color>, primary: Color, isDark
 /**
  * 叠加在流体背景之上的多段非线性柔和暗角与安全阅读遮罩。
  */
-private fun Modifier.fluidVignetteAndScrim(isDark: Boolean, darkOverlay: State<Boolean>?): Modifier = drawWithCache {
+internal fun Modifier.fluidVignetteAndScrim(isDark: Boolean, darkOverlay: State<Boolean>?): Modifier = drawWithCache {
     val w = size.width
     val h = size.height
     if (w <= 0f || h <= 0f) return@drawWithCache onDrawWithContent { drawContent() }

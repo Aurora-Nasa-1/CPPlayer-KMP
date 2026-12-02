@@ -1,7 +1,6 @@
 package cp.player.app.ui.component
 
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
@@ -9,13 +8,14 @@ import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
 
 internal actual fun frostedCoverBitmap(width: Int, height: Int, pixels: IntArray): ImageBitmap {
+    // Skia 期望预乘字节；ARGB int 转小端内存顺序后正好是 RGBA。
     val bytes = ByteArray(pixels.size * 4)
     for (i in pixels.indices) {
-        val color = pixels[i]
-        val alpha = color ushr 24
-        bytes[i * 4] = premultiply(color ushr 16 and 255, alpha)
-        bytes[i * 4 + 1] = premultiply(color ushr 8 and 255, alpha)
-        bytes[i * 4 + 2] = premultiply(color and 255, alpha)
+        val argb = pixels[i]
+        val alpha = argb ushr 24
+        bytes[i * 4] = premultiply(argb ushr 16 and 255, alpha)
+        bytes[i * 4 + 1] = premultiply(argb ushr 8 and 255, alpha)
+        bytes[i * 4 + 2] = premultiply(argb and 255, alpha)
         bytes[i * 4 + 3] = alpha.toByte()
     }
     return Image.makeRaster(
@@ -25,4 +25,5 @@ internal actual fun frostedCoverBitmap(width: Int, height: Int, pixels: IntArray
     ).use { it.toComposeImageBitmap() }
 }
 
-private fun premultiply(channel: Int, alpha: Int): Byte = ((channel * alpha + 127) / 255).toByte()
+private fun premultiply(channel: Int, alpha: Int): Byte =
+    ((channel * alpha + 127) / 255).toByte()

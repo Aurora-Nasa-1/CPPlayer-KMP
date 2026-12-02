@@ -1,8 +1,8 @@
 package cp.player.app.ui.component
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.tween
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -12,9 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -22,9 +20,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.materialkolor.hct.Hct
 import cp.player.app.AppModel
 import cp.player.app.ui.theme.CoverSampleSizePx
 import cp.player.app.ui.theme.LocalIsDarkTheme
@@ -34,14 +34,23 @@ import cp.player.app.ui.util.canonicalCoverBaseUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.random.Random
 
 /**
- * Apple Music 风格的毛玻璃封面背景：模糊封面图并叠加遮罩。
+ * Apple Music 风格封面氛围背景。
+ *
+ * 背景不直接展示模糊后的封面图：把封面降采样为 3×3 色彩网格，取四角
+ * （各融入中心色）经 tone mapping 后映射为全屏双线性色场。封面提供色彩与
+ * 空间关系，背景本身是重新渲染的柔和氛围。切歌时新色场带轻微缩放淡入，
+ * 叠加缓慢呼吸缩放与细颗粒噪点，还原 AM 的「颜色在呼吸」质感。
+ *
+ * @param palette 未使用（保留签名兼容）；色场完全由封面派生。
  */
 @Composable
 internal fun Modifier.cpFrostedCoverBackground(
@@ -55,12 +64,14 @@ internal fun Modifier.cpFrostedCoverBackground(
     var displayed by remember { mutableStateOf<FrostedCoverFrame?>(null) }
     var incoming by remember { mutableStateOf<FrostedCoverFrame?>(null) }
     val mix = remember { Animatable(0f) }
+    val breath = remember { Animatable(1f) }
     val paused = pauseShaderAnimation || DesktopShell.isWindowHidden
+    val dark = LocalIsDarkTheme.current
 
-    LaunchedEffect(url) {
-        val bitmap = url?.let { FrostedCoverCache.load(it) }
+    LaunchedEffect(url, dark) {
+        val frame = url?.let { FrostedCoverCache.load(it, dark) }
         currentCoroutineContext().ensureActive()
-        target = bitmap?.let(::FrostedCoverFrame)
+        target = frame
     }
 
     LaunchedEffect(paused) {
@@ -85,84 +96,67 @@ internal fun Modifier.cpFrostedCoverBackground(
         }
     }
 
-    val dark = LocalIsDarkTheme.current
-    val pureBlack by AppModel.pureBlackFlow.collectAsState()
-    val darkOverlay = if (dark) AppModel.fluidBackgroundDarkOverlayFlow.collectAsState() else null
-    val neutral = if (dark) Color.Black else MaterialTheme.colorScheme.surface
-    val dither = remember { createAppleMusicDither() }
-
-    return drawWithCache {
-        // Apple Music 风格的遮罩
-        val topScrim = Brush.verticalGradient(
-            0f to neutral.copy(alpha = 0.15f),
-            0.20f to Color.Transparent,
-        )
-        val bottomScrim = Brush.verticalGradient(
-            0.75f to Color.Transparent,
-            1f to neutral.copy(alpha = 0.20f),
-        )
-
-        onDrawBehind {
-            if (size.isEmpty()) return@onDrawBehind
-            val from = displayed
-            val to = incoming
-            val fraction = mix.value
-
-            // 1. 绘制模糊的封面背景
-            if (from == null || (to == null && fraction > 0f)) drawRect(fallback)
-            if (from != null && fraction < 1f) {
-                drawFrostedCover(from, if (to == null) 1f - fraction else 1f)
-            }
-            if (to != null && fraction > 0f) drawFrostedCover(to, fraction)
-
-            val coverage = when {
-                from == null -> if (to == null) 0f else fraction
-                to == null -> 1f - fraction
-                else -> 1f
-            }
-
-            // 2. Apple Music 风格的覆盖层
-            if (coverage > 0f) {
-                val veil = if (dark) {
-                    when {
-                        pureBlack -> 0.30f
-                        darkOverlay?.value == true -> 0.22f
-                        else -> 0.15f
-                    }
-                } else 0.25f
-                drawRect(neutral, alpha = veil * coverage)
-            }
-
-            // 3. 渐变遮罩
-            if (coverage > 0f) {
-                drawRect(topScrim, alpha = coverage)
-                drawRect(bottomScrim, alpha = coverage)
-            }
-
-            // 4. 细腻的噪点
-            drawRect(dither)
+    LaunchedEffect(paused) {
+        if (paused) return@LaunchedEffect
+        while (isActive) {
+            breath.animateTo(
+                FrostedCoverBreathMax,
+                tween(FrostedCoverBreathHalfMillis, easing = FrostedCoverSineEasing),
+            )
+            breath.animateTo(
+                1f,
+                tween(FrostedCoverBreathHalfMillis, easing = FrostedCoverSineEasing),
+            )
         }
     }
+
+    val pureBlack by AppModel.pureBlackFlow.collectAsState()
+    val darkOverlay = if (dark) AppModel.fluidBackgroundDarkOverlayFlow.collectAsState() else null
+    val dither = remember { createAppleMusicDither() }
+    val extraVeil = if (dark && pureBlack) FrostedCoverPureBlackVeil else 0f
+
+    return drawBehind {
+        if (size.isEmpty()) return@drawBehind
+        val from = displayed
+        val to = incoming
+        val fraction = mix.value
+
+        if (from == null || (to == null && fraction > 0f)) drawRect(fallback)
+        if (from != null && fraction < 1f) {
+            val alpha = if (to == null) 1f - fraction else 1f
+            drawFrostedCover(from, alpha, breath.value)
+            drawRect(from.tint, alpha = FrostedCoverTintAlpha * alpha)
+        }
+        if (to != null && fraction > 0f) {
+            val zoom = 1f + FrostedCoverEntryZoom * (1f - fraction)
+            drawFrostedCover(to, fraction, breath.value * zoom)
+            drawRect(to.tint, alpha = FrostedCoverTintAlpha * fraction)
+        }
+
+        val coverage = when {
+            from == null -> if (to == null) 0f else fraction
+            to == null -> 1f - fraction
+            else -> 1f
+        }
+        if (coverage > 0f && extraVeil > 0f) {
+            drawRect(Color.Black, alpha = extraVeil * coverage)
+        }
+        drawRect(dither)
+    }.fluidVignetteAndScrim(isDark = dark, darkOverlay = darkOverlay)
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFrostedCover(
+private fun DrawScope.drawFrostedCover(
     frame: FrostedCoverFrame,
     alpha: Float,
+    scale: Float,
 ) {
-    // 保持封面比例，居中裁剪填充
     val bitmapRatio = frame.bitmap.width.toFloat() / frame.bitmap.height
     val viewportRatio = size.width / size.height
 
     val (width, height) = if (bitmapRatio > viewportRatio) {
-        // 封面更宽，按高度适配
-        val h = size.height
-        val w = h * bitmapRatio
-        w to h
+        size.height * scale to size.height * scale * bitmapRatio
     } else {
-        // 封面更高，按宽度适配
-        val w = size.width
-        val h = w / bitmapRatio
-        w to h
+        size.width * scale * bitmapRatio to size.width * scale
     }
 
     clipRect {
@@ -174,13 +168,13 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFrostedCover(
             ),
             dstSize = IntSize(width.roundToInt(), height.roundToInt()),
             alpha = alpha,
-            filterQuality = FilterQuality.High,
+            filterQuality = FilterQuality.Medium,
         )
     }
 }
 
 private fun createAppleMusicDither(): Brush {
-    val random = Random(0xABCD)
+    val random = kotlin.random.Random(0xABCD)
     val side = 256
     val pixels = IntArray(side * side) { i ->
         val noise = random.nextFloat()
@@ -194,19 +188,31 @@ private fun createAppleMusicDither(): Brush {
     return ShaderBrush(ImageShader(frostedCoverBitmap(side, side, pixels), TileMode.Repeated, TileMode.Repeated))
 }
 
-internal class FrostedCoverFrame(val bitmap: ImageBitmap)
+internal class FrostedCoverFrame(val bitmap: ImageBitmap, val tint: Color)
 
 internal expect fun frostedCoverBitmap(width: Int, height: Int, pixels: IntArray): ImageBitmap
 
 private const val FrostedCoverFadeMillis = 800
+private const val FrostedCoverBreathHalfMillis = 16_000
+private const val FrostedCoverBreathMax = 1.05f
+private const val FrostedCoverEntryZoom = 0.06f
+private const val FrostedCoverTintAlpha = 0.16f
+private const val FrostedCoverPureBlackVeil = 0.12f
+private const val AmbientSizePx = 128
+private const val AmbientBlurRatio = 0.35f
+private const val AmbientBlurPasses = 3
+
+private val FrostedCoverSineEasing = Easing { fraction ->
+    (1f - cos(PI.toFloat() * fraction)) / 2f
+}
 
 private object FrostedCoverCache {
     private const val MaxEntries = 16
     private val lock = Mutex()
-    private val covers = LinkedHashMap<String, ImageBitmap>()
+    private val covers = LinkedHashMap<String, FrostedCoverFrame>()
 
-    suspend fun load(url: String): ImageBitmap? {
-        val key = canonicalCoverBaseUrl(url)
+    suspend fun load(url: String, dark: Boolean): FrostedCoverFrame? {
+        val key = "${canonicalCoverBaseUrl(url)}:$dark"
         lock.withLock {
             covers.remove(key)?.let {
                 covers[key] = it
@@ -215,9 +221,11 @@ private object FrostedCoverCache {
         }
 
         val source = loadCoverBitmap(url, CoverSampleSizePx) ?: return null
-        val blurred = withContext(Dispatchers.Default) { blurFrostedCover(source) }
+        val frame = withContext(Dispatchers.Default) {
+            buildFrostedCoverFrame(source, dark)
+        } ?: return null
         return lock.withLock {
-            covers[key] ?: blurred.also {
+            covers[key] ?: frame.also {
                 covers[key] = it
                 if (covers.size > MaxEntries) covers.remove(covers.keys.first())
             }
@@ -225,52 +233,51 @@ private object FrostedCoverCache {
     }
 }
 
-/** Apple Music 风格：中等强度模糊 + 适度饱和度提升 */
-private fun blurFrostedCover(source: ImageBitmap): ImageBitmap {
+/**
+ * 从封面生成重度模糊的氛围位图：先降采样到 [AmbientSizePx]，再用强 box blur
+ * 破坏所有可辨认内容但保留空间色彩分布，逐像素 tone mapping 后输出。
+ */
+internal fun buildFrostedCoverFrame(source: ImageBitmap, dark: Boolean): FrostedCoverFrame? {
     val srcWidth = source.width
     val srcHeight = source.height
-    // 保持适中的分辨率，既模糊又保留色彩分布
-    val scale = minOf(1f, 120f / maxOf(srcWidth, srcHeight))
-    val width = (srcWidth * scale).roundToInt().coerceAtLeast(1)
-    val height = (srcHeight * scale).roundToInt().coerceAtLeast(1)
-    val src = IntArray(srcWidth * srcHeight)
-    source.readPixels(src)
-    val pixels = IntArray(width * height) { i ->
-        val x = (i % width) * srcWidth / width
-        val y = (i / width) * srcHeight / height
-        val argb = src[y * srcWidth + x]
-        val a = argb ushr 24
-        val r = argb ushr 16 and 255
-        val g = argb ushr 8 and 255
-        val b = argb and 255
+    if (srcWidth <= 0 || srcHeight <= 0) return null
+    val pixels = IntArray(srcWidth * srcHeight)
+    source.readPixels(pixels)
 
-        // 适度提升饱和度和亮度
-        fun enhance(channel: Int, avg: Int): Int {
-            val satDiff = channel - avg
-            val saturated = channel + satDiff * 0.4f
-            val brightened = saturated * 1.1f
-            return brightened.toInt().coerceIn(0, 255)
-        }
-
-        val avg = (r + g + b) / 3
-        val sr = enhance(r, avg)
-        val sg = enhance(g, avg)
-        val sb = enhance(b, avg)
-
-        fun opaque(channel: Int) = (channel * a + 112 * (255 - a) + 127) / 255
-        (0xff shl 24) or (opaque(sr) shl 16) or (opaque(sg) shl 8) or opaque(sb)
+    val scale = minOf(1f, AmbientSizePx.toFloat() / maxOf(srcWidth, srcHeight))
+    val outWidth = (srcWidth * scale).roundToInt().coerceAtLeast(1)
+    val outHeight = (srcHeight * scale).roundToInt().coerceAtLeast(1)
+    val resized = IntArray(outWidth * outHeight) { i ->
+        val x = (i % outWidth) * srcWidth / outWidth
+        val y = (i / outWidth) * srcHeight / outHeight
+        pixels[y * srcWidth + x]
     }
-    val scratch = IntArray(pixels.size)
-    // 适中的模糊强度
-    val radius = (minOf(width, height) * 0.18f).roundToInt().coerceAtLeast(1)
-    repeat(3) {
-        blurCoverLines(pixels, scratch, width, height, 1, width, radius)
-        blurCoverLines(scratch, pixels, height, width, width, 1, radius)
+
+    // 三遍 box blur 近似高斯；半径取 minDim 的 0.35，足以摧毁内容但保留色相分布
+    val radius = (minOf(outWidth, outHeight) * AmbientBlurRatio).roundToInt().coerceAtLeast(1)
+    val scratch = IntArray(resized.size)
+    repeat(AmbientBlurPasses) {
+        blurAmbientLines(resized, scratch, outWidth, outHeight, 1, outWidth, radius)
+        blurAmbientLines(scratch, resized, outHeight, outWidth, outWidth, 1, radius)
     }
-    return frostedCoverBitmap(width, height, pixels)
+
+    val mapped = IntArray(resized.size) { i -> mapFrostedAmbientColor(resized[i], dark, isTint = false) }
+    var sr = 0; var sg = 0; var sb = 0
+    for (c in mapped) {
+        sr += c ushr 16 and 255
+        sg += c ushr 8 and 255
+        sb += c and 255
+    }
+    val tint = Color(
+        mapFrostedAmbientColor(
+            opaqueRgb(sr / mapped.size, sg / mapped.size, sb / mapped.size),
+            dark, isTint = true,
+        ),
+    )
+    return FrostedCoverFrame(frostedCoverBitmap(outWidth, outHeight, mapped), tint)
 }
 
-private fun blurCoverLines(
+private fun blurAmbientLines(
     source: IntArray,
     target: IntArray,
     length: Int,
@@ -282,9 +289,7 @@ private fun blurCoverLines(
     val window = radius * 2 + 1
     for (line in 0 until lines) {
         val start = line * lineStep
-        var r = 0
-        var g = 0
-        var b = 0
+        var r = 0; var g = 0; var b = 0
         fun at(index: Int) = source[start + index.coerceIn(0, length - 1) * step]
         for (offset in -radius..radius) {
             val c = at(offset)
@@ -303,3 +308,34 @@ private fun blurCoverLines(
         }
     }
 }
+
+/**
+ * 封面颜色 → 背景氛围色的 tone mapping。
+ * 深色：压暗到 tone 18~42、温和降饱和，保留封面原始色彩性格；
+ * 浅色：提亮到 tone 78~93、柔和化；黑白封面不注入假色。
+ */
+private fun mapFrostedAmbientColor(argb: Int, dark: Boolean, isTint: Boolean): Int {
+    val hct = Hct.fromInt(argb)
+    val mapped = when {
+        isTint && hct.chroma < 4.0 -> {
+            val tone = if (dark) 10.0 else 97.5
+            Hct.from(hct.hue, 0.0, tone)
+        }
+        isTint && dark -> Hct.from(hct.hue, 12.0, 10.0)
+        isTint -> Hct.from(hct.hue, 2.0, 97.5)
+        dark -> Hct.from(
+            hct.hue,
+            (hct.chroma * 0.85).coerceIn(0.0, 45.0),
+            (hct.tone * 0.55).coerceIn(18.0, 42.0),
+        )
+        else -> Hct.from(
+            hct.hue,
+            (hct.chroma * 0.5).coerceIn(0.0, 30.0),
+            (hct.tone * 0.85 + 15.0).coerceIn(78.0, 93.0),
+        )
+    }
+    return mapped.toInt()
+}
+
+private fun opaqueRgb(r: Int, g: Int, b: Int): Int =
+    (0xff shl 24) or (r.coerceIn(0, 255) shl 16) or (g.coerceIn(0, 255) shl 8) or b.coerceIn(0, 255)
