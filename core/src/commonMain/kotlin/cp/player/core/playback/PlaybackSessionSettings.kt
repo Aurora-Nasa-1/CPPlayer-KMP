@@ -129,6 +129,26 @@ object PlaybackSessionSettings {
         storage.getString(KEY_PRELOAD_NEXT)?.toBooleanStrictOrNull()
             ?: DEFAULT_PRELOAD_NEXT
 
+    // ============ 歌曲缓存 ============
+
+    /**
+     * 歌曲缓存开关。
+     *
+     * 值语义：`"true"` / `"false"`。缺失时按 [DEFAULT_SONG_CACHE_ENABLED] 处理。
+     *
+     * 与「预加载下一首」分开：预加载是为了切歌更快（只缓冲），歌曲缓存则是把
+     * 整首音频落盘，供离线播放与后续命中；后者会额外消耗流量与磁盘。
+     */
+    const val KEY_SONG_CACHE_ENABLED = "playback_song_cache_enabled"
+
+    /** 开关默认值：**开**（恢复桌面端直连流之后的自动落盘行为）。 */
+    const val DEFAULT_SONG_CACHE_ENABLED = true
+
+    /** 读取歌曲缓存开关；缺失或非法值回落到 [DEFAULT_SONG_CACHE_ENABLED]。 */
+    fun songCacheEnabled(storage: SettingsStorage): Boolean =
+        storage.getString(KEY_SONG_CACHE_ENABLED)?.toBooleanStrictOrNull()
+            ?: DEFAULT_SONG_CACHE_ENABLED
+
     // ============ 打开软件自动播放 ============
 
     /**

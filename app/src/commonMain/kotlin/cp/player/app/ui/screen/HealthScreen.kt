@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
@@ -81,6 +82,8 @@ import cp.player.app.diagnostics.ProbeOperation
 import cp.player.app.diagnostics.ProbeResult
 import cp.player.app.i18n.HealthStrings
 import cp.player.app.i18n.cpStrings
+import cp.player.app.platform.openUrl
+import cp.player.app.version.AppVersion
 import cp.player.app.ui.component.CpConfirmHost
 import cp.player.app.ui.component.CpConnectedChoice
 import cp.player.app.ui.component.CpLinearProgress
@@ -96,8 +99,11 @@ import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.theme.cpSemanticColors
 import cp.player.app.ui.util.UiEvents
+import cp.player.core.BackendResult
 import cp.player.core.monitor.HealthMonitor
+import cp.player.core.provider.typed.ProviderDiagnosticsCache
 import cp.player.core.provider.BackendProvider
+import cp.player.core.util.currentTimeMillis
 import cp.player.core.util.localDateTimeOf
 import kotlinx.coroutines.launch
 
@@ -1031,6 +1037,180 @@ internal fun ProviderHealthCard(
                     }
                 }
             }
+
+            provider?.let {
+                Spacer(Modifier.height(10.dp))
+                ProviderDiagnosticActions(it, providerId, stats, s)
+                ProviderIssueList(providerId, s)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProviderIssueList(providerId: String, s: HealthStrings) {
+    val issues = ProviderDiagnosticsCache.latest(providerId)?.issues.orEmpty()
+    if (issues.isEmpty()) return
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = cpNestedSurface(),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                s.providerIssues,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            issues.forEach { issue ->
+                Column {
+                    Text(
+                        "${issue.severity}: ${issue.userMessage ?: issue.message}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (issue.affectedCapabilities.isNotEmpty()) {
+                        Text(
+                            "${s.affectedCapabilities}: ${issue.affectedCapabilities.joinToString(", ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProviderDiagnosticActions(
+    provider: BackendProvider,
+    providerId: String,
+    stats: HealthMonitor.ProviderHealthStats?,
+    s: HealthStrings,
+) {
+    val clipboardManager = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    var running by remember { mutableStateOf(false) }
+    var resultText by remember { mutableStateOf<String?>(null) }
+    val canSelfCheck = AppModel.activeProvider()?.id == providerId
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(
+                onClick = {
+                    clipboardManager.setText(AnnotatedString(buildProviderDiagnosticReport(provider, providerId, stats)))
+                    UiEvents.notify(s.copyReportDone)
+                },
+            ) {
+                Icon(Icons.Filled.ContentCopy, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(s.copyReport, style = MaterialTheme.typography.labelSmall)
+            }
+            if (canSelfCheck) {
+                OutlinedButton(
+                    enabled = !running,
+                    onClick = {
+                        scope.launch {
+                            running = true
+                            resultText = try {
+                                when (val result = AppModel.musicRepository.providerDiagnostics(probeUpstream = true)) {
+                                    is BackendResult.Success -> result.data.summary?.takeIf { it.isNotBlank() }
+                                        ?: "provider.diagnose: ${result.data.status}"
+                                    is BackendResult.Unsupported -> result.message
+                                    is BackendResult.Error -> result.userMessage ?: result.message
+                                }
+                            } finally {
+                                running = false
+                            }
+                            resultText?.let(UiEvents::notify)
+                        }
+                    },
+                ) {
+                    Icon(Icons.Filled.Speed, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (running) s.runningDiagnostics else s.runDiagnostics,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+            provider.supportUrl?.let { url ->
+                OutlinedButton(onClick = { openUrl(url) }) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(s.openProviderSupport, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        resultText?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * Human-readable, credential-free snapshot for a provider bug report.
+ *
+ * Error text has already passed through [cp.player.core.provider.typed.ProviderHost]
+ * redaction; settings/credentials are deliberately never included.
+ */
+private fun buildProviderDiagnosticReport(
+    provider: BackendProvider,
+    providerId: String,
+    stats: HealthMonitor.ProviderHealthStats?,
+): String {
+    fun stamp(epochMs: Long): String = runCatching {
+        val t = localDateTimeOf(epochMs)
+        buildString {
+            append(t.year.toString().padStart(4, '0')); append('-')
+            append(t.month.toString().padStart(2, '0')); append('-')
+            append(t.day.toString().padStart(2, '0')); append(' ')
+            append(t.hour.toString().padStart(2, '0')); append(':')
+            append(t.minute.toString().padStart(2, '0')); append(':')
+            append(t.second.toString().padStart(2, '0'))
+        }
+    }.getOrDefault(epochMs.toString())
+
+    return buildString {
+        appendLine("CPPlayer provider diagnostic report")
+        appendLine("generatedAt=${stamp(currentTimeMillis())}")
+        appendLine("app=${AppVersion.fullVersion}")
+        appendLine("provider=$providerId name=${provider.name} version=${provider.version} type=${provider.type.name}")
+        appendLine("contract=${provider.contract ?: "-"} apiVersion=${provider.apiVersion}")
+        provider.supportUrl?.let { appendLine("supportUrl=$it") }
+        provider.loadError?.let { appendLine("loadError=$it") }
+        stats?.let {
+            appendLine(
+                "health=score=${(it.healthScore * 100).toInt()} calls=${it.totalCalls} " +
+                    "success=${it.successCount} fail=${it.failCount} warning=${it.warningCount} " +
+                    "avgMs=${it.avgResponseMs} p95Ms=${it.p95ResponseMs}",
+            )
+        }
+        val diagnostics = provider.getDiagnostics()
+        if (diagnostics.isNotEmpty()) {
+            appendLine("diagnostics:")
+            diagnostics.toSortedMap().forEach { (key, value) -> appendLine("  $key=$value") }
+        }
+        val failures = HealthMonitor.getRecentRecords(limit = 20, providerId = providerId, onlyFailures = true)
+        if (failures.isNotEmpty()) {
+            appendLine("recentFailures:")
+            failures.forEach { record ->
+                appendLine(
+                    "  ${stamp(record.timestamp)} ${record.operation} level=${record.level} " +
+                        "category=${record.category ?: "-"} reason=${record.reason ?: "-"} " +
+                        "upstream=${record.upstreamCode ?: "-"} message=${record.errorMessage.orEmpty()}",
+                )
+            }
         }
     }
 }
@@ -1814,6 +1994,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.statusTabContent(
                             }
                         }
                     }
+
+                    Spacer(Modifier.height(10.dp))
+                    ProviderDiagnosticActions(provider, provider.id, HealthMonitor.getStats(provider.id, provider.name), s)
+                    ProviderIssueList(provider.id, s)
                 }
             }
         }

@@ -49,6 +49,12 @@ object HealthMonitor {
         val durationMs: Long,
         val level: HealthLevel,
         val errorMessage: String? = null,
+        /** SDK 失败大类（Unsupported/NotFound/Authentication/...），成功时为 null。 */
+        val category: String? = null,
+        /** SDK 细分原因（见 FailureReason），可选。 */
+        val reason: String? = null,
+        /** 上游 HTTP 状态码或业务错误码，可选。 */
+        val upstreamCode: String? = null,
     ) {
         /** 是否拿到结果（`Unsupported` 不算成功，但也不是故障）。 */
         val success: Boolean get() = level == HealthLevel.OK

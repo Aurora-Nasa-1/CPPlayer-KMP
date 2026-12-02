@@ -340,6 +340,9 @@ interface ExtendedMusicSource {
     /** Publish a plain-text post as the active account. Use shareResource for a post with an attached song. Do not retry a publish automatically after an ambiguous failure. Capability: social.events.publish. Tag: 172. Undeclared or unimplemented capabilities fail with Unsupported. */
     suspend fun publishEvent(request: cp.player.sdk.PublishEventRequest): BackendResult<cp.player.sdk.MutationResult> =
         BackendResult.Unsupported("social.events.publish is not supported")
+    /** Run provider-side self-checks and return sanitized status, actionable issues and safe metadata. Capability: provider.diagnose. Tag: 173. Undeclared or unimplemented capabilities fail with Unsupported. */
+    suspend fun diagnose(request: cp.player.sdk.DiagnoseRequest): BackendResult<cp.player.sdk.ProviderDiagnostics> =
+        BackendResult.Unsupported("provider.diagnose is not supported")
 }
 
 abstract class ExtendedMusicSourceBase : ExtendedMusicSource {
@@ -566,4 +569,6 @@ abstract class ExtendedMusicSourceBase : ExtendedMusicSource {
         extendedOperation { it.searchEvents(request) }
     override suspend fun publishEvent(request: cp.player.sdk.PublishEventRequest): BackendResult<cp.player.sdk.MutationResult> =
         extendedOperation { it.publishEvent(request) }
+    override suspend fun diagnose(request: cp.player.sdk.DiagnoseRequest): BackendResult<cp.player.sdk.ProviderDiagnostics> =
+        extendedOperation { it.diagnose(request) }
 }

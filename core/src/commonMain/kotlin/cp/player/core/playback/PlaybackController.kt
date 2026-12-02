@@ -127,6 +127,13 @@ interface PlaybackController {
      */
     fun preloadNext() {}
 
+    /**
+     * 设置是否把播放过的歌曲后台写入磁盘缓存。
+     *
+     * 默认空实现：测试假播放器与最小装配路径无需覆写。
+     */
+    fun setSongCacheEnabled(enabled: Boolean) {}
+
     // ============ 睡眠定时 ============
 
     /**

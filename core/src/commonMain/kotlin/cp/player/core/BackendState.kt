@@ -74,11 +74,25 @@ sealed class BackendResult<out T> {
      * @param message 人类可读错误描述（可直接展示给用户）
      * @param code 错误码（如 HTTP code、API code 或 null）
      * @param cause 原始异常（仅用于日志/调试，不应展示给用户）
+     * @param category SDK 失败大类（Unsupported/NotFound/Authentication/...），可选
+     * @param reason SDK 细分原因（见 FailureReason），可选
+     * @param userMessage 面向终端用户的提示，可选
+     * @param upstreamCode 上游状态码/业务码，可选
+     * @param retryable 是否可安全重试，可选
+     * @param retryAfterMs 建议退避毫秒，可选
+     * @param recoveryAction 宿主引导动作（见 RecoveryAction），可选
      */
     data class Error(
         val message: String,
         val code: Int? = null,
-        val cause: Throwable? = null
+        val cause: Throwable? = null,
+        val category: String? = null,
+        val reason: String? = null,
+        val userMessage: String? = null,
+        val upstreamCode: String? = null,
+        val retryable: Boolean? = null,
+        val retryAfterMs: Long? = null,
+        val recoveryAction: String? = null,
     ) : BackendResult<Nothing>()
 
     /**

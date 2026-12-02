@@ -6,7 +6,15 @@ import java.io.File
 
 actual object PlatformInfo {
     actual val isAndroid: Boolean = true
-    actual val supportedAbis: List<String> = Build.SUPPORTED_ABIS.toList()
+    actual val supportedAbis: List<String> = run {
+        val all = Build.SUPPORTED_ABIS.toList()
+        val compatible = if (android.os.Process.is64Bit()) {
+            Build.SUPPORTED_64_BIT_ABIS.toSet()
+        } else {
+            Build.SUPPORTED_32_BIT_ABIS.toSet()
+        }
+        all.filter { it in compatible }.ifEmpty { all }
+    }
 
     actual fun modulesDirectory(context: PlatformContext): String {
         val ctx = context.androidContext() ?: error("PlatformContext needs Android Context")

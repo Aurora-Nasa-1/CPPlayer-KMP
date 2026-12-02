@@ -27,6 +27,8 @@ data class CurrentAccountSession(
     val userId: String? = null,
     val nickname: String? = null,
     val avatarUrl: String? = null,
+    val accountType: String? = null,
+    val expiresAtEpochMs: Long? = null,
 )
 
 /** Original lyric formats; the playback parser owns format selection and conversion. */

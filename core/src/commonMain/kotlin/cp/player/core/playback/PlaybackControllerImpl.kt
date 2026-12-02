@@ -576,6 +576,10 @@ class PlaybackControllerImpl(
         mediaLoader.preloadNext()
     }
 
+    override fun setSongCacheEnabled(enabled: Boolean) {
+        mediaLoader.setSongCacheEnabled(enabled)
+    }
+
     // ============ 睡眠定时 ============
 
     override fun setSleepTimer(minutes: Int) {

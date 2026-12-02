@@ -43,6 +43,16 @@ data class PlaylistSummary(
         /** 云盘没有服务端歌单 id；这个值只用于本地路由与播放列表上下文。 */
         const val CLOUD_DRIVE_ID: Long = Long.MIN_VALUE
         const val CLOUD_DRIVE_RESOURCE_ID: String = "cloud:self"
+
+        fun cloudDrive(name: String, creatorName: String? = null): PlaylistSummary = PlaylistSummary(
+            id = CLOUD_DRIVE_ID,
+            name = name,
+            coverUrl = null,
+            trackCount = 0,
+            creatorName = creatorName,
+            resourceId = CLOUD_DRIVE_RESOURCE_ID,
+            kind = PlaylistKind.CLOUD_DRIVE,
+        )
     }
 }
 

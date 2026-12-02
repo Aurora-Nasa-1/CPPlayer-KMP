@@ -89,6 +89,16 @@ internal class PlaybackMediaLoader(
     } ?: PlaybackSessionSettings.DEFAULT_PRELOAD_NEXT
         private set
 
+    /**
+     * 是否把播放过的歌曲后台写入磁盘缓存。
+     *
+     * 与 [preloadNextEnabled] 分开：预加载只缓冲下一首，缓存则把整首落盘供离线/复用。
+     */
+    var songCacheEnabled: Boolean = playbackModeSettings?.let {
+        PlaybackSessionSettings.songCacheEnabled(it)
+    } ?: PlaybackSessionSettings.DEFAULT_SONG_CACHE_ENABLED
+        private set
+
     @Volatile var engineReady = false
         private set
 
@@ -146,6 +156,16 @@ internal class PlaybackMediaLoader(
             cancelPreload()
         } else {
             triggerPreloadNext()
+        }
+    }
+
+    fun setSongCacheEnabled(enabled: Boolean) {
+        songCacheEnabled = enabled
+        playbackModeSettings?.putString(PlaybackSessionSettings.KEY_SONG_CACHE_ENABLED, enabled.toString())
+        if (!enabled) {
+            localizeJob?.cancel()
+            localizeJob = null
+            if (getState().isLocalizing) updateState { it.copy(isLocalizing = false) }
         }
     }
 

@@ -7,6 +7,7 @@ import cp.player.core.media.MediaType
 import cp.player.core.provider.BackendProvider
 import cp.player.core.provider.typed.ProviderHost
 import cp.player.core.provider.typed.exchangeLicense
+import cp.player.core.provider.typed.diagnose
 import cp.player.core.provider.typed.resolveDrm
 import cp.player.core.provider.typed.resolveMv
 import cp.player.core.provider.typed.resolveVideo
@@ -64,6 +65,17 @@ class UnifiedMusicSourceImpl private constructor(
     override suspend fun <T> extendedOperation(block: suspend (ProviderHost) -> T): BackendResult<T> = boundary("extendedOperation") {
         val host = sdkHost() ?: return@boundary BackendResult.Error("No active SDK provider")
         BackendResult.Success(block(host))
+    }
+
+    /**
+     * Provider self-check. Successful results are cached for the synchronous
+     * `BackendProvider.getDiagnostics()` block used by HealthScreen.
+     */
+    override suspend fun diagnose(request: DiagnoseRequest): BackendResult<ProviderDiagnostics> = boundary("diagnose") {
+        val host = sdkHost() ?: return@boundary BackendResult.Error("No active SDK provider")
+        val diagnostics = host.diagnose(request)
+        cp.player.core.provider.typed.ProviderDiagnosticsCache.record(host.context.session.providerId, diagnostics)
+        BackendResult.Success(diagnostics)
     }
 
     override suspend fun deleteUserCloudBatch(mediaIds: List<String>): MusicResult<Boolean> = boundary("deleteUserCloudBatch") {
@@ -205,6 +217,8 @@ class UnifiedMusicSourceImpl private constructor(
             userId = session.userId,
             nickname = session.nickname,
             avatarUrl = session.avatarUrl,
+            accountType = session.accountType,
+            expiresAtEpochMs = session.expiresAtEpochMs,
         ))
     }
 
@@ -514,14 +528,42 @@ class UnifiedMusicSourceImpl private constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: ProviderException) {
-            if (e.failure.category == FailureCategory.UNSUPPORTED) BackendResult.Unsupported(e.failure.message)
-            else BackendResult.Error("Provider ${e.failure.category}", cause = e)
+            val problem = e.problem
+            if (e.failure.category == FailureCategory.UNSUPPORTED) {
+                BackendResult.Unsupported(problem?.userMessage ?: e.failure.message)
+            } else {
+                val message = (problem?.userMessage ?: problem?.message ?: e.failure.message)
+                    .ifBlank { "Provider ${e.failure.category} failed" }
+                BackendResult.Error(
+                    message = message,
+                    // The SDK keeps the upstream code as an opaque string; only expose a
+                    // numeric HTTP/business code through the legacy `code` field.
+                    code = problem?.upstreamCode?.toIntOrNull(),
+                    cause = e,
+                    category = e.failure.category,
+                    reason = problem?.reason,
+                    userMessage = problem?.userMessage,
+                    upstreamCode = problem?.upstreamCode,
+                    retryable = problem?.retryable,
+                    retryAfterMs = problem?.retryAfterMs,
+                    recoveryAction = problem?.recoveryAction,
+                )
+            }
         } catch (e: Exception) {
-            BackendResult.Error("Provider request failed", cause = e)
+            BackendResult.Error(
+                "Provider request failed",
+                cause = e,
+                category = FailureCategory.INVALID_RESPONSE,
+            )
         } catch (e: Throwable) {
-            if (e.isNativeLinkageError()) BackendResult.Error("Provider native library error: ${e.message ?: e::class.simpleName}", cause = e)
+            if (e.isNativeLinkageError()) BackendResult.Error(
+                "Provider native library error: ${e.message ?: e::class.simpleName}",
+                cause = e,
+                category = FailureCategory.RUNTIME,
+            )
             else throw e
         }
+        val error = result as? BackendResult.Error
         HealthMonitor.recordCall(
             HealthMonitor.ApiCallRecord(
                 timestamp = startedAt,
@@ -538,6 +580,13 @@ class UnifiedMusicSourceImpl private constructor(
                     is BackendResult.Error -> result.message
                     is BackendResult.Success -> null
                 },
+                category = when (result) {
+                    is BackendResult.Unsupported -> FailureCategory.UNSUPPORTED
+                    is BackendResult.Error -> result.category
+                    is BackendResult.Success -> null
+                },
+                reason = error?.reason,
+                upstreamCode = error?.upstreamCode,
             ),
         )
         return result
