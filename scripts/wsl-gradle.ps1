@@ -679,7 +679,10 @@ fi
                     try {
                         [IO.Directory]::CreateDirectory($wslDepsRoot) | Out-Null
                         [IO.File]::WriteAllBytes($missTar, $missRes.StdoutBytes)
-                        & tar.exe --force-local -xf $missTar -C $wslDepsRoot
+                        & tar.exe --force-local -xf $missTar -C $wslDepsRoot 2>$null
+                        if ($LASTEXITCODE -ne 0) {
+                            & tar.exe -xf $missTar -C $wslDepsRoot
+                        }
                         if ($LASTEXITCODE -ne 0) {
                             throw "Failed to extract missing Gradle cache jars ($LASTEXITCODE)."
                         }
@@ -917,7 +920,13 @@ fi
     $xmlTarPath = Join-Path $reportDir 'test-results.tar'
     if ($xmlRes.StdoutBytes.Length -gt 0) {
         [IO.File]::WriteAllBytes($xmlTarPath, $xmlRes.StdoutBytes)
-        & tar.exe --force-local -xf $xmlTarPath -C $reportDir
+        & tar.exe --force-local -xf $xmlTarPath -C $reportDir 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            & tar.exe -xf $xmlTarPath -C $reportDir
+        }
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to extract test XMLs from WSL2 ($LASTEXITCODE)."
+        }
         Remove-Item -LiteralPath $xmlTarPath -Force
     }
 
