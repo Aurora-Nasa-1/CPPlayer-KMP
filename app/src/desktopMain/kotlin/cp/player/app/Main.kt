@@ -58,25 +58,16 @@ import cp.player.app.ui.component.DesktopTitleBar
 import cp.player.app.ui.component.DesktopCloseDialog
 import cp.player.app.ui.component.DesktopMiniPlayer
 import cp.player.app.ui.util.DesktopShell
-import cp.player.app.ui.util.next
 import cp.player.app.ui.util.popToMainShell
 import cp.player.app.version.AppVersion
 import cp.player.core.MusicBackend
 import cp.player.core.music.TrackSummary
 import cp.player.core.playback.DesktopHiResEngine
-import cp.player.core.playback.PlaybackController
-import cp.player.core.playback.PlaybackUiState
 import cp.player.core.provider.typed.QuickJsWarmup
 import cp.player.app.ui.navigation.socialNavigationState
-import cp.player.app.ui.util.SeekAvailability
-import cp.player.app.shortcut.ShortcutAction
 import cp.player.core.util.PlatformContext
 import cp.player.core.util.defaultSettingsStorage
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -101,9 +92,6 @@ private val DefaultWindowSize = DpSize(1320.dp, 860.dp)
 
 /** 手机版界面预览默认尺寸：现代主流手机屏幕比例（约 20:9，如 412x892dp），处于 Compact 紧凑宽度。 */
 private val MobilePreviewDefaultWindowSize = DpSize(412.dp, 892.dp)
-
-/** 方向键快进/快退步长。 */
-private const val SeekStepMs = 5_000L
 
 /** 窗口尺寸落盘前的静默期：拖动过程中尺寸每帧都在变，停稳了再写。 */
 private const val WindowSizeSaveDelayMs = 400L
@@ -484,19 +472,21 @@ fun runDesktopApp(args: Array<String> = emptyArray(), isMobilePreview: Boolean =
 
             if (isMiniMode) {
                 AppTheme {
-                    DesktopMiniPlayer(
-                        taoWindow = taoWindow,
-                        onRestore = { DesktopShell.isMiniMode = false },
-                        onMinimize = {
-                            if (DesktopTrayState.ensureInstalled()) {
-                                hideToTray()
-                            } else {
-                                windowState.isMinimized = true
-                            }
-                        },
-                        onClose = requestClose,
-                        modifier = Modifier.skiaLifecycleAfterFrame(),
-                    )
+                    cp.player.app.ui.theme.MiniPlayerCoverThemeHost {
+                        DesktopMiniPlayer(
+                            taoWindow = taoWindow,
+                            onRestore = { DesktopShell.isMiniMode = false },
+                            onMinimize = {
+                                if (DesktopTrayState.ensureInstalled()) {
+                                    hideToTray()
+                                } else {
+                                    windowState.isMinimized = true
+                                }
+                            },
+                            onClose = requestClose,
+                            modifier = Modifier.skiaLifecycleAfterFrame(),
+                        )
+                    }
                 }
             } else {
                 val cornerRadiusDp = if (WindowDecorChoice.isMacOsWindowChrome()) {
@@ -781,76 +771,11 @@ private fun handleDesktopShortcut(event: KeyEvent): Boolean {
         DesktopShell.isMobileMode = !DesktopShell.isMobileMode
         return true
     }
-    val action = AppModel.matchShortcut(event) ?: return false
-
-    // 返回键（默认 Esc）等价于安卓返回键，由各页面通过 BackHandler 注册处理器。
-    // 它刻意**不**依赖后端是否就绪：启动过程中按 Esc 也应该能退。
-    if (action == ShortcutAction.BACK) return DesktopBackDispatcher.dispatch()
-
-    if (!AppModel.initialized.value) return false
-    val controller = AppModel.playback
-    return performShortcutAction(action, controller, controller.state.value)
-}
-
-/**
- * 执行一个快捷键动作。
- *
- * @return 是否消费这次按键。**没有可做的事就返回 false**（例如没在播放「收藏」），
- *   把事件让给系统的其它处理器 —— 静默吞掉会让用户以为快捷键坏了。
- */
-private fun performShortcutAction(
-    action: ShortcutAction,
-    controller: PlaybackController,
-    state: PlaybackUiState,
-): Boolean = when (action) {
-    ShortcutAction.PLAY_PAUSE -> { controller.togglePlayPause(); true }
-    ShortcutAction.PREV_TRACK -> { controller.skipPrevious(); true }
-    ShortcutAction.NEXT_TRACK -> { controller.skipNext(); true }
-    ShortcutAction.SEEK_BACKWARD -> seekBy(controller, state, -SeekStepMs)
-    ShortcutAction.SEEK_FORWARD -> seekBy(controller, state, SeekStepMs)
-    ShortcutAction.TOGGLE_SHUFFLE -> { controller.toggleShuffle(); true }
-    ShortcutAction.CYCLE_REPEAT -> { controller.setRepeatMode(state.repeatMode.next()); true }
-    ShortcutAction.TOGGLE_FAVORITE -> if (state.currentTrack == null) {
-        false
-    } else {
-        // `toggleFavorite()` 是 suspend（乐观更新 + 失败回滚），按键回调是同步的，
-        // 所以丢给 [shortcutScope]。作用域挂在桌面 UI 线程（`Dispatchers.Main` = Swing EDT），
-        // 与 `MusicBackend.backendScope` 同一口径，播放状态的读写天然串行。
-        shortcutScope.launch { runCatching { controller.toggleFavorite() } }
-        true
-    }
-    ShortcutAction.OPEN_SETTINGS -> {
-        // ⚠️ 不能直接置 `settingsRequested`：`MainScreen` 被 push 出去的路由页盖住后已经
-        // 离开组合，指令没人消费、还会残留成 true。走这条「先弹回主壳层」的指令，
-        // 由 `App.kt` 的根 Navigator 按顺序执行（理由见 `DesktopShell.openSettingsFromShortcut`）。
-        cp.player.app.ui.util.DesktopShell.openSettingsFromShortcut = true
-        true
-    }
-    // BACK 在上面就分流了；补这条只是为了让 `when` 穷尽，将来加动作时编译器能提醒。
-    ShortcutAction.BACK -> DesktopBackDispatcher.dispatch()
-}
-
-/**
- * 快捷键里 suspend 动作（收藏）用的作用域。
- *
- * 刻意不用 `GlobalScope`：需要一个能被整体取消的父作用域，避免进程退出时还挂着回调。
- * `Dispatchers.Main` 在桌面就是 Swing EDT，与播放状态的写入方同一条线程。
- */
-private val shortcutScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-
-/**
- * 相对当前位置 seek。
- *
- * 时长未知（流媒体元信息未到、直播流）时返回 false 不消费按键——
- * 滑条本身就是禁用的，这里抢走按键只会让用户以为快捷键坏了。
- * 判定复用 [SeekAvailability.isSeekable]，与两处滑条保持同一份规则。
- */
-private fun seekBy(controller: PlaybackController, state: PlaybackUiState, deltaMs: Long): Boolean {
-    val duration = state.durationMs
-    // 无损曲后台落盘期间也一并拦下：引擎放的是不可定位的流，发了也不会动。
-    if (!SeekAvailability.isSeekable(duration, state.isLocalizing)) return false
-    controller.seekTo((state.positionMs + deltaMs).coerceIn(0L, duration))
-    return true
+    return cp.player.app.shortcut.dispatchAppShortcut(
+        event = event,
+        hasHardwareKeyboard = true,
+        requireInitialized = true,
+    )
 }
 
 /**

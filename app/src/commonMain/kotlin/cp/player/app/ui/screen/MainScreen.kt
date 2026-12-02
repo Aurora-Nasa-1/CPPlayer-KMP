@@ -277,8 +277,9 @@ class MainScreen : RoutePage {
                 ?.isWidthAtLeastBreakpoint(
                     androidx.window.core.layout.WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND,
                 ) == true
+        val hasHardwareKeyboard = cp.player.app.ui.util.LocalHardwareKeyboardConnected.current
         val tabletExpanded = expanded &&
-            (cp.player.app.platform.isAndroidPlatform() || cp.player.app.ui.util.DesktopShell.isMobileMode)
+            ((cp.player.app.platform.isAndroidPlatform() && !hasHardwareKeyboard) || cp.player.app.ui.util.DesktopShell.isMobileMode)
         val paneStack = rememberPageStack(DesktopContentRootScreen, "content-routes")
         val contentNavigator = paneStack.takeIf { expanded || medium }
         LaunchedEffect(contentNavigator) {
@@ -440,6 +441,37 @@ class MainScreen : RoutePage {
             }
         }
 
+        val downloadsRequested = cp.player.app.ui.util.DesktopShell.downloadsRequested
+        androidx.compose.runtime.LaunchedEffect(downloadsRequested, expanded, tabletExpanded) {
+            if (downloadsRequested) {
+                cp.player.app.ui.util.DesktopShell.downloadsRequested = false
+                if (expanded && !tabletExpanded) {
+                    desktopPane = DesktopPane.Downloads
+                } else {
+                    (contentAppNavigator ?: rootAppNavigator).push(AppRoute.Downloads())
+                }
+            }
+        }
+
+        val openSearchRequested = cp.player.app.ui.util.DesktopShell.openSearchRequested
+        androidx.compose.runtime.LaunchedEffect(openSearchRequested, isTablet, searchAsTab) {
+            if (openSearchRequested) {
+                cp.player.app.ui.util.DesktopShell.openSearchRequested = false
+                openSearch()
+            }
+        }
+
+        val requestedTabIndex = cp.player.app.ui.util.DesktopShell.requestedTabIndex
+        androidx.compose.runtime.LaunchedEffect(requestedTabIndex, tabs) {
+            val idx = requestedTabIndex
+            if (idx != null) {
+                cp.player.app.ui.util.DesktopShell.requestedTabIndex = null
+                if (idx in tabs.indices) {
+                    selectTab(tabs[idx].key)
+                }
+            }
+        }
+
         // 标题栏全局搜索框投递的关键词：搜索占 tab 时这里**只切 tab、不消费** —— 关键词
         // 要留给 SearchScreen 喂给它自己的 ScreenModel；搜索被动态替代时，则把 SearchScreen
         // 作为内容区路由页推出去，同样由它消费关键词。两个消费者会互相抢，见 DesktopShell 的说明。
@@ -486,6 +518,45 @@ class MainScreen : RoutePage {
             // 但「有没有返回键」必须由这里给出 —— 标题栏只读 pageCanGoBack。
             cp.player.app.ui.util.DesktopShell.pageCanGoBack =
                 desktopPane != DesktopPane.Tabs || contentNavSize > 1
+        }
+
+        val mainSurfaceActive = cp.player.app.ui.util.LocalKeyboardSurfaceActive.current
+        val currentTabs by androidx.compose.runtime.rememberUpdatedState(tabs)
+        val currentSelectedIndex by androidx.compose.runtime.rememberUpdatedState(selectedIndex)
+        val currentSelectTab by androidx.compose.runtime.rememberUpdatedState(selectTab)
+        val mainPagerEntry = remember {
+            cp.player.app.ui.util.PagePagerRegistry.Entry(
+                surfaceActive = mainSurfaceActive && desktopPane == DesktopPane.Tabs && contentNavSize == 1,
+                isVisibleAndLaidOut = true,
+                isFallback = true,
+                step = { direction ->
+                    val list = currentTabs
+                    if (list.size <= 1) false
+                    else {
+                        val delta = if (direction == cp.player.app.ui.util.PagerStepDirection.PREV) -1 else 1
+                        val targetIdx = (currentSelectedIndex + delta).coerceIn(0, list.lastIndex)
+                        if (targetIdx == currentSelectedIndex) false
+                        else {
+                            currentSelectTab(list[targetIdx].key)
+                            true
+                        }
+                    }
+                },
+            )
+        }
+        androidx.compose.runtime.SideEffect {
+            mainPagerEntry.surfaceActive = mainSurfaceActive && desktopPane == DesktopPane.Tabs && contentNavSize == 1
+        }
+        androidx.compose.runtime.DisposableEffect(mainPagerEntry) {
+            cp.player.app.ui.util.PagePagerRegistry.register(mainPagerEntry)
+            onDispose { cp.player.app.ui.util.PagePagerRegistry.unregister(mainPagerEntry) }
+        }
+        if (cp.player.app.platform.isAndroidPlatform()) {
+            cp.player.app.platform.BackHandler(
+                enabled = expanded && !tabletExpanded && desktopPane != DesktopPane.Tabs && !isPlayerOverlayVisible && navigator?.lastItem === this@MainScreen,
+            ) {
+                closeDesktopOverlay()
+            }
         }
 
         // 标题栏上的返回键 → 先弹内嵌内容栈，弹不掉了再收内嵌面板。
@@ -689,9 +760,9 @@ class MainScreen : RoutePage {
                                   },
                                   tabIndex = selectedIndex,
                                   showMessagesAction = showMessages,
-                                  showSearchAction = !searchAsTab,
+                                  showSearchAction = tabs.none { it.key == TAB_SEARCH },
                                   onOpenSearch = openSearch,
-                                  showDynamicAction = dynamicAvailable && !dynamicAsTab,
+                                  showDynamicAction = dynamicAvailable && tabs.none { it.key == TAB_DYNAMIC },
                                   onOpenDynamic = openDynamic,
                                   // 内容区有详情页时收起壳层顶栏：路由页自带 AppScaffold（平板
                                   // 无 chrome），不收就是双顶栏。桌面端 chrome 接管，无此问题。
@@ -714,6 +785,7 @@ class MainScreen : RoutePage {
                                     LocalDesktopTabKey provides selectedTabKey,
                                     LocalDesktopVisitedTabs provides visitedTabsSnapshot.value,
                                     LocalTabletFloatingOverlay provides null,
+                                    cp.player.app.ui.util.LocalKeyboardSurfaceActive provides (mainSurfaceActive && desktopPane == DesktopPane.Tabs),
                                 ) {
                                     EmbeddedContentNavigator(
                                         nav = paneStack,
@@ -742,6 +814,9 @@ class MainScreen : RoutePage {
                                     if (current == DesktopPane.Tabs) {
                                         Box(Modifier.fillMaxSize())
                                     } else {
+                                        CompositionLocalProvider(
+                                            cp.player.app.ui.util.LocalKeyboardSurfaceActive provides (mainSurfaceActive && current == desktopPane),
+                                        ) {
                                         Box(
                                             Modifier.fillMaxSize()
                                                 // 面板与内容区是叠放关系，底色用页面层（不是 `background`），
@@ -780,6 +855,7 @@ class MainScreen : RoutePage {
                                                     )
                                                 DesktopPane.Tabs -> Unit
                                             }
+                                        }
                                         }
                                     }
                                 }
@@ -1213,6 +1289,7 @@ private fun TabContent(
         .takeIf { key -> tabs.any { it.key == key } }
         ?: tabs.firstOrNull()?.key
         ?: TAB_HOME
+    val outerTabSurfaceActive = cp.player.app.ui.util.LocalKeyboardSurfaceActive.current
     val retainedTabs = remember(tabs, visitedTabs, effectiveSelectedKey) {
         buildList {
             for (key in visitedTabs) tabs.firstOrNull { it.key == key }?.let(::add)
@@ -1266,7 +1343,13 @@ private fun TabContent(
                                 alpha = state.alpha.value
                                 translationX = state.slide.value * slideDistance
                             },
-                    ) { tab.screen.Content() }
+                    ) {
+                        CompositionLocalProvider(
+                            cp.player.app.ui.util.LocalKeyboardSurfaceActive provides (outerTabSurfaceActive && tab.key == effectiveSelectedKey),
+                        ) {
+                            tab.screen.Content()
+                        }
+                    }
                 }
             }
         },

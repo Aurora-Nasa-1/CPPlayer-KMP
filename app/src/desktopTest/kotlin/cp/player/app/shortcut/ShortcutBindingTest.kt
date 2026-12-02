@@ -10,11 +10,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * 桌面快捷键模型的不变量。
- *
- * 这一层坏了不会有编译错误 —— 表现是「重启后键位回到默认」「按 Ctrl+Shift+← 却快进了 5 秒」
- * 「两个动作抢同一个键，其中一个永远按不到」。所以逐条钉住：
- * 落盘格式可往返、匹配是**全等**、默认键位互不冲突、解绑与恢复默认是两件事。
+ * 桌面/外接键盘快捷键模型的不变量。
  */
 class ShortcutBindingTest {
 
@@ -38,6 +34,18 @@ class ShortcutBindingTest {
         assertNull(ShortcutKey.ofToken("no_such_key"))
     }
 
+    @Test
+    fun `page operation keys have expected tokens and labels`() {
+        val zh = CpStrings.zh
+        val en = CpStrings.en
+        assertEquals("page_up", ShortcutKey.PAGE_UP.token)
+        assertEquals("page_down", ShortcutKey.PAGE_DOWN.token)
+        assertEquals("home", ShortcutKey.HOME.token)
+        assertEquals("end", ShortcutKey.END.token)
+        assertEquals("PageUp", ShortcutKey.PAGE_UP.labelOf(en))
+        assertEquals("PageDown", ShortcutKey.PAGE_DOWN.labelOf(zh))
+    }
+
     // ---------------------------------------------------------------- 序列化
 
     @Test
@@ -47,6 +55,9 @@ class ShortcutBindingTest {
             ShortcutBinding(ShortcutKey.RIGHT, ctrl = true, shift = true),
             ShortcutBinding(ShortcutKey.LEFT, ctrl = true),
             ShortcutBinding(ShortcutKey.COMMA, ctrl = true),
+            ShortcutBinding(ShortcutKey.COMMA, meta = true),
+            ShortcutBinding(ShortcutKey.PAGE_UP),
+            ShortcutBinding(ShortcutKey.PAGE_DOWN, shift = true),
             ShortcutBinding(ShortcutKey.F5, shift = true, alt = true),
         )
         samples.forEach { binding ->
@@ -77,13 +88,10 @@ class ShortcutBindingTest {
 
     @Test
     fun `key names follow the language`() {
-        // 空格 / 回车 / 退格 是仅有的三个带 CJK 的键；它们在英文界面下必须换词，
-        // 否则会出现 `Ctrl + 空格` 这种混排（这正是把它们移出 label 的原因）。
         val en = CpStrings.en
         assertEquals("Ctrl + Space", ShortcutBinding(ShortcutKey.SPACE, ctrl = true).displayName(en))
         assertEquals("Enter", ShortcutBinding(ShortcutKey.ENTER).displayName(en))
         assertEquals("Backspace", ShortcutBinding(ShortcutKey.BACKSPACE).displayName(en))
-        // 语言无关的键两语言一致（`label` 非空就直接用）。
         assertEquals("F5", ShortcutKey.F5.labelOf(en))
         assertEquals("F5", ShortcutKey.F5.labelOf(CpStrings.zh))
     }
@@ -110,6 +118,7 @@ class ShortcutBindingTest {
         assertTrue(shuffle.matches(Key.S, ctrl = false, shift = false, alt = false))
         assertFalse(shuffle.matches(Key.S, ctrl = true, shift = false, alt = false))
         assertFalse(shuffle.matches(Key.S, ctrl = false, shift = true, alt = false))
+        assertFalse(shuffle.matches(Key.S, ctrl = false, shift = false, alt = false, meta = true))
     }
 
     // ---------------------------------------------------------------- 动作清单
@@ -118,7 +127,7 @@ class ShortcutBindingTest {
     fun `action ids are unique and every hint explains something`() {
         val ids = ShortcutAction.entries.map { it.id }
         assertEquals(ids.size, ids.toSet().size, "动作 id 重复会互相覆盖落盘值：$ids")
-        // 两种语言都查：取值函数漏译在中文下看不出来。
+        val cjk = Regex("[\\u4e00-\\u9fff]")
         listOf(CpStrings.zh, CpStrings.en).forEach { strings ->
             ShortcutAction.entries.forEach { action ->
                 assertTrue(
@@ -129,18 +138,39 @@ class ShortcutBindingTest {
                     action.hintOf(strings).isNotBlank(),
                     "id=${action.id} 在 ${strings.language.screenTitle} 下缺说明",
                 )
+                if (strings === CpStrings.en) {
+                    assertFalse(
+                        cjk.containsMatchIn(action.labelOf(strings)),
+                        "id=${action.id} en label contains CJK: ${action.labelOf(strings)}",
+                    )
+                    assertFalse(
+                        cjk.containsMatchIn(action.hintOf(strings)),
+                        "id=${action.id} en hint contains CJK: ${action.hintOf(strings)}",
+                    )
+                }
             }
             ShortcutCategory.entries.forEach { category ->
                 assertTrue(category.titleOf(strings).isNotBlank(), "分组 ${category.name} 缺标题")
+                if (strings === CpStrings.en) {
+                    assertFalse(
+                        cjk.containsMatchIn(category.titleOf(strings)),
+                        "category=${category.name} en title contains CJK: ${category.titleOf(strings)}",
+                    )
+                }
             }
         }
         assertEquals(ShortcutAction.BACK, ShortcutAction.of("back"))
+        assertTrue(ShortcutCategory.PAGE in ShortcutCategory.entries)
+        assertEquals(ShortcutBinding(ShortcutKey.PAGE_UP), ShortcutAction.PAGE_UP.defaultBinding)
+        assertEquals(ShortcutBinding(ShortcutKey.PAGE_DOWN), ShortcutAction.PAGE_DOWN.defaultBinding)
+        assertEquals(ShortcutBinding(ShortcutKey.HOME), ShortcutAction.SCROLL_TO_TOP.defaultBinding)
+        assertEquals(ShortcutBinding(ShortcutKey.END), ShortcutAction.SCROLL_TO_BOTTOM.defaultBinding)
     }
 
     @Test
-    fun `default bindings do not collide with each other`() {
+    fun `default bindings do not collide with each other on desktop or macOS`() {
         val byBinding = ShortcutAction.entries
-            .mapNotNull { action -> action.defaultBinding?.let { it to action } }
+            .mapNotNull { action -> action.defaultBindingFor(isMacOs = false)?.let { it to action } }
             .groupBy({ it.first }, { it.second })
             .filterValues { it.size > 1 }
         assertTrue(
@@ -151,9 +181,14 @@ class ShortcutBindingTest {
 
     @Test
     fun `every default binding respects the escape-is-back convention`() {
-        // Esc 只给「返回上一级」用：其它动作抢走它，用户按 Esc 想退回时会莫名其妙切歌 / 收藏。
-        val escapeUsers = ShortcutAction.entries.filter { it.defaultBinding?.key == ShortcutKey.ESCAPE }
-        assertEquals(listOf(ShortcutAction.BACK), escapeUsers.map { it })
+        val escapeUsersDesktop = ShortcutAction.entries.filter {
+            it.defaultBindingFor(isMacOs = false)?.key == ShortcutKey.ESCAPE
+        }
+        val escapeUsersMac = ShortcutAction.entries.filter {
+            it.defaultBindingFor(isMacOs = true)?.key == ShortcutKey.ESCAPE
+        }
+        assertEquals(listOf(ShortcutAction.BACK), escapeUsersDesktop)
+        assertEquals(listOf(ShortcutAction.BACK), escapeUsersMac)
     }
 
     // ---------------------------------------------------------------- 冲突检测
@@ -182,14 +217,12 @@ class ShortcutBindingTest {
 
     @Test
     fun `a parsed binding is comparable with a constructed one`() {
-        // 冲突检测靠 data class 的 equals：解析出来的实例必须与构造出来的相等，
-        // 否则「两个动作绑同一个键」永远检测不出来。
         val parsed = assertNotNull(ShortcutBinding.parse("ctrl+shift+right"))
         assertEquals(ShortcutBinding(ShortcutKey.RIGHT, ctrl = true, shift = true), parsed)
     }
 
     @Test
-    fun `macOS uses Command (meta) for default bindings and display names`() {
+    fun `macOS uses Command (meta) for default bindings, display names, and reserves system chords`() {
         val zh = CpStrings.zh
         val en = CpStrings.en
         val macBinding = ShortcutBinding(ShortcutKey.COMMA, meta = true)
@@ -199,11 +232,30 @@ class ShortcutBindingTest {
         assertEquals("⌘ + ,", macBinding.displayName(zh, isMacOs = true))
         assertEquals("Option + ⌘ + ←", ShortcutBinding(ShortcutKey.LEFT, alt = true, meta = true).displayName(en, isMacOs = true))
         assertEquals(macBinding, ShortcutAction.OPEN_SETTINGS.defaultBindingFor(isMacOs = true))
+        assertEquals(ShortcutBinding(ShortcutKey.F, meta = true), ShortcutAction.OPEN_SEARCH.defaultBindingFor(isMacOs = true))
+        assertEquals(ShortcutBinding(ShortcutKey.R, meta = true), ShortcutAction.REFRESH_PAGE.defaultBindingFor(isMacOs = true))
 
         val macDefaults = ShortcutAction.entries
             .mapNotNull { action -> action.defaultBindingFor(isMacOs = true)?.let { it to action } }
             .groupBy({ it.first }, { it.second })
             .filterValues { it.size > 1 }
         assertTrue(macDefaults.isEmpty(), "macOS 默认快捷键不能互相冲突：$macDefaults")
+
+        val reservedMacChords = setOf(
+            ShortcutBinding(ShortcutKey.Q, meta = true),
+            ShortcutBinding(ShortcutKey.W, meta = true),
+            ShortcutBinding(ShortcutKey.M, meta = true),
+            ShortcutBinding(ShortcutKey.H, meta = true),
+            ShortcutBinding(ShortcutKey.F, ctrl = true, meta = true),
+        )
+        ShortcutAction.entries.forEach { action ->
+            val binding = action.defaultBindingFor(isMacOs = true)
+            if (binding != null) {
+                assertFalse(
+                    binding in reservedMacChords,
+                    "macOS 默认快捷键不得占用系统保留组合：$action -> $binding",
+                )
+            }
+        }
     }
 }

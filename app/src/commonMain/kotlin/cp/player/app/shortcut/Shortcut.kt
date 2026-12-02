@@ -13,7 +13,7 @@ import cp.player.app.platform.desktopPlatform
 internal fun isMacOsShortcutPlatform(): Boolean = desktopPlatform() == "macos"
 
 /**
- * 桌面端快捷键的声明（动作清单 / 默认绑定 / 序列化格式）。
+ * 快捷键声明（动作清单 / 默认绑定 / 序列化格式）。
  *
  * 分层设计：
  * 1. [ShortcutKey] —— 可绑定的按键定义与稳定 token；
@@ -153,7 +153,8 @@ fun ShortcutKey.labelOf(strings: CpStrings): String = when {
  *
  * 修饰键包含 Ctrl / Shift / Alt / Meta：
  * - Windows / Linux：Meta（Win 键）默认被系统占用，录制器仅采集 Ctrl / Shift / Alt；
- * - macOS：Meta 对应 Command（⌘），作为默认主修饰键（如 `⌘ + ,`、`⌘ + ←`）。
+ * - macOS：Meta 对应 Command（⌘），作为默认主修饰键（如 `⌘ + ,`、`⌘ + ←`）；
+ * - Android 外接键盘：同时支持 Ctrl / Shift / Alt / Meta。
  *
  * [matches] 是**全等**匹配：绑 `Ctrl+←` 就不会被 `Ctrl+Shift+←` 触发。
  * 这是刻意的 —— 两个动作绑成「一个是另一个的前缀」时，靠全等才能让两个都可达
@@ -244,11 +245,12 @@ data class ShortcutBinding(
  * 设置页里的分组标题。按「用户想干什么」划分，不按代码模块划分。
  *
  * 标题是 `(CpStrings) -> String` 而不是 `String`：枚举构造参数在类加载时就定死，
- * 那里读不到语言状态，写死等于「英文界面下这三个分组标题永远是中文」。
+ * 那里读不到语言状态，写死等于「英文界面下分组标题永远是中文」。
  */
 enum class ShortcutCategory(val titleOf: (CpStrings) -> String) {
     PLAYBACK({ it.shortcuts.categoryPlayback }),
     MODE({ it.shortcuts.categoryMode }),
+    PAGE({ it.shortcuts.categoryPage }),
     NAVIGATION({ it.shortcuts.categoryNavigation }),
 }
 
@@ -303,6 +305,27 @@ enum class ShortcutAction(
         defaultBinding = ShortcutBinding(ShortcutKey.RIGHT, ctrl = true),
         hintOf = { it.shortcuts.seekHint },
     ),
+    VOLUME_UP(
+        id = "volume_up",
+        labelOf = { it.shortcuts.actionVolumeUp },
+        category = ShortcutCategory.PLAYBACK,
+        defaultBinding = ShortcutBinding(ShortcutKey.UP, ctrl = true),
+        hintOf = { it.shortcuts.actionVolumeUpHint },
+    ),
+    VOLUME_DOWN(
+        id = "volume_down",
+        labelOf = { it.shortcuts.actionVolumeDown },
+        category = ShortcutCategory.PLAYBACK,
+        defaultBinding = ShortcutBinding(ShortcutKey.DOWN, ctrl = true),
+        hintOf = { it.shortcuts.actionVolumeDownHint },
+    ),
+    TOGGLE_MUTE(
+        id = "toggle_mute",
+        labelOf = { it.shortcuts.actionToggleMute },
+        category = ShortcutCategory.PLAYBACK,
+        defaultBinding = ShortcutBinding(ShortcutKey.M),
+        hintOf = { it.shortcuts.actionToggleMuteHint },
+    ),
     TOGGLE_FAVORITE(
         id = "toggle_favorite",
         labelOf = { it.shortcuts.actionToggleFavorite },
@@ -324,12 +347,117 @@ enum class ShortcutAction(
         defaultBinding = ShortcutBinding(ShortcutKey.R),
         hintOf = { it.shortcuts.actionCycleRepeatHint },
     ),
+    TOGGLE_LYRICS_TRANSLATION(
+        id = "toggle_lyrics_translation",
+        labelOf = { it.shortcuts.actionToggleLyricsTranslation },
+        category = ShortcutCategory.MODE,
+        defaultBinding = ShortcutBinding(ShortcutKey.T),
+        hintOf = { it.shortcuts.actionToggleLyricsTranslationHint },
+    ),
+    PAGE_UP(
+        id = "page_up",
+        labelOf = { it.shortcuts.actionPageUp },
+        category = ShortcutCategory.PAGE,
+        defaultBinding = ShortcutBinding(ShortcutKey.PAGE_UP),
+        hintOf = { it.shortcuts.actionPageUpHint },
+    ),
+    PAGE_DOWN(
+        id = "page_down",
+        labelOf = { it.shortcuts.actionPageDown },
+        category = ShortcutCategory.PAGE,
+        defaultBinding = ShortcutBinding(ShortcutKey.PAGE_DOWN),
+        hintOf = { it.shortcuts.actionPageDownHint },
+    ),
+    SCROLL_TO_TOP(
+        id = "scroll_to_top",
+        labelOf = { it.shortcuts.actionScrollToTop },
+        category = ShortcutCategory.PAGE,
+        defaultBinding = ShortcutBinding(ShortcutKey.HOME),
+        hintOf = { it.shortcuts.actionScrollToTopHint },
+    ),
+    SCROLL_TO_BOTTOM(
+        id = "scroll_to_bottom",
+        labelOf = { it.shortcuts.actionScrollToBottom },
+        category = ShortcutCategory.PAGE,
+        defaultBinding = ShortcutBinding(ShortcutKey.END),
+        hintOf = { it.shortcuts.actionScrollToBottomHint },
+    ),
+    PREV_SUBPAGE(
+        id = "prev_subpage",
+        labelOf = { it.shortcuts.actionPrevSubpage },
+        category = ShortcutCategory.PAGE,
+        defaultBinding = ShortcutBinding(ShortcutKey.BRACKET_LEFT),
+        hintOf = { it.shortcuts.actionPrevSubpageHint },
+    ),
+    NEXT_SUBPAGE(
+        id = "next_subpage",
+        labelOf = { it.shortcuts.actionNextSubpage },
+        category = ShortcutCategory.PAGE,
+        defaultBinding = ShortcutBinding(ShortcutKey.BRACKET_RIGHT),
+        hintOf = { it.shortcuts.actionNextSubpageHint },
+    ),
+    REFRESH_PAGE(
+        id = "refresh_page",
+        labelOf = { it.shortcuts.actionRefreshPage },
+        category = ShortcutCategory.PAGE,
+        defaultBinding = ShortcutBinding(ShortcutKey.R, ctrl = true),
+        hintOf = { it.shortcuts.actionRefreshPageHint },
+    ),
     BACK(
         id = "back",
         labelOf = { it.shortcuts.actionBack },
         category = ShortcutCategory.NAVIGATION,
         defaultBinding = ShortcutBinding(ShortcutKey.ESCAPE),
         hintOf = { it.shortcuts.actionBackHint },
+    ),
+    TOGGLE_PLAYER(
+        id = "toggle_player",
+        labelOf = { it.shortcuts.actionTogglePlayer },
+        category = ShortcutCategory.NAVIGATION,
+        defaultBinding = ShortcutBinding(ShortcutKey.P),
+        hintOf = { it.shortcuts.actionTogglePlayerHint },
+    ),
+    TOGGLE_QUEUE(
+        id = "toggle_queue",
+        labelOf = { it.shortcuts.actionToggleQueue },
+        category = ShortcutCategory.NAVIGATION,
+        defaultBinding = ShortcutBinding(ShortcutKey.Q),
+        hintOf = { it.shortcuts.actionToggleQueueHint },
+    ),
+    OPEN_SEARCH(
+        id = "open_search",
+        labelOf = { it.shortcuts.actionOpenSearch },
+        category = ShortcutCategory.NAVIGATION,
+        defaultBinding = ShortcutBinding(ShortcutKey.F, ctrl = true),
+        hintOf = { it.shortcuts.actionOpenSearchHint },
+    ),
+    OPEN_DOWNLOADS(
+        id = "open_downloads",
+        labelOf = { it.shortcuts.actionOpenDownloads },
+        category = ShortcutCategory.NAVIGATION,
+        defaultBinding = ShortcutBinding(ShortcutKey.J, ctrl = true),
+        hintOf = { it.shortcuts.actionOpenDownloadsHint },
+    ),
+    SWITCH_TAB_1(
+        id = "switch_tab_1",
+        labelOf = { it.shortcuts.actionSwitchTab1 },
+        category = ShortcutCategory.NAVIGATION,
+        defaultBinding = ShortcutBinding(ShortcutKey.ONE, ctrl = true),
+        hintOf = { it.shortcuts.actionSwitchTabHint },
+    ),
+    SWITCH_TAB_2(
+        id = "switch_tab_2",
+        labelOf = { it.shortcuts.actionSwitchTab2 },
+        category = ShortcutCategory.NAVIGATION,
+        defaultBinding = ShortcutBinding(ShortcutKey.TWO, ctrl = true),
+        hintOf = { it.shortcuts.actionSwitchTabHint },
+    ),
+    SWITCH_TAB_3(
+        id = "switch_tab_3",
+        labelOf = { it.shortcuts.actionSwitchTab3 },
+        category = ShortcutCategory.NAVIGATION,
+        defaultBinding = ShortcutBinding(ShortcutKey.THREE, ctrl = true),
+        hintOf = { it.shortcuts.actionSwitchTabHint },
     ),
     OPEN_SETTINGS(
         id = "open_settings",

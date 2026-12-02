@@ -230,19 +230,6 @@ class HeadlessUiBridge(
         )
     }
 
-    /** 为新页面创建框架无关的云盘呈现器。 */
-    fun createCloudDrivePresenter(
-        scope: CoroutineScope,
-        notify: (String) -> Unit = {},
-        playCoverFlight: (cp.player.core.music.TrackSummary) -> Unit = {},
-    ): cp.player.app.presentation.clouddrive.CloudDrivePresenter {
-        return cp.player.app.presentation.clouddrive.CloudDrivePresenter(
-            scope = scope,
-            notify = notify,
-            playCoverFlight = playCoverFlight,
-        )
-    }
-
     /** 为新页面创建框架无关的用户 / 歌手主页呈现器。 */
     fun createUserProfilePresenter(
         scope: CoroutineScope,

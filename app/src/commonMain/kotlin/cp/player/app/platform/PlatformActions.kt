@@ -225,6 +225,27 @@ expect fun isNetworkMetered(): Boolean
 expect fun networkMeteredChanges(): Flow<Boolean>
 
 /**
+ * 当前是否接入了外接或内置实体硬件键盘。
+ *
+ * Desktop / Wasm 恒为 true；Android 通过 [android.view.InputDevice] 与系统键盘配置检测，
+ * 排除仅音量键/电源键等非字母区物理按键，避免普通触屏手机误判。
+ */
+expect fun isHardwareKeyboardConnected(): Boolean
+
+/**
+ * 实体键盘连接状态流：收集时先发射当前状态，之后每次外接键盘插拔 / 蓝牙键盘重连变化时发射一次。
+ */
+expect fun hardwareKeyboardConnectedChanges(): Flow<Boolean>
+
+/**
+ * 从快捷键等全局入口触发一次应用内「返回上一级」。
+ *
+ * Desktop 转发给 `DesktopBackDispatcher`；Android 转发给已启用回调的
+ * `OnBackPressedDispatcher`（根页面无可退时返回 false，不误杀 Activity）。
+ */
+expect fun dispatchPlatformBack(): Boolean
+
+/**
  * 处理返回键事件。
  * Android 端使用 BackHandler，Desktop 端为空操作。
  *
@@ -260,7 +281,7 @@ expect fun PlatformRenderTuningContent()
  * 桌面端「关闭窗口时的行为」设置行（消息通知设置页里）。
  *
  * 仅桌面端有意义：Android 没有「关闭窗口」这个动作（Activity 生命周期由系统管），
- * 「最小化到托盘 / 直接退出」两档都没有对应概念，故实现为空 ——
+ * 「最小化到托盘 / 直接退出」两档都没有对应概念 ⇒ 空实现 ——
  * 与 [PlatformRenderTuningContent] 同一套做法。
  */
 @Composable
@@ -308,4 +329,3 @@ expect fun platformMemoryInfo(): PlatformMemoryInfo
 /** 将系统状态栏与导航栏图标明暗同步到应用当前主题（仅 Android 生效）。 */
 @Composable
 expect fun SyncSystemBarsEffect(darkTheme: Boolean)
-

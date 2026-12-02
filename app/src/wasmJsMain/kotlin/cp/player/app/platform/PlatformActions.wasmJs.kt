@@ -11,6 +11,12 @@ actual fun isAndroidPlatform(): Boolean = false
 
 actual fun desktopPlatform(): String = "wasm"
 
+actual fun isHardwareKeyboardConnected(): Boolean = true
+
+actual fun hardwareKeyboardConnectedChanges(): Flow<Boolean> = flowOf(true)
+
+actual fun dispatchPlatformBack(): Boolean = false
+
 actual fun defaultFontRoundness(): Int = 0
 
 actual fun saveQrCodeToGallery(base64Image: String, fileName: String): Boolean = false

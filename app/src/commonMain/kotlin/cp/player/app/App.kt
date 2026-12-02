@@ -47,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -143,8 +144,33 @@ fun App(
 
     AppTheme {
         val s = cpStrings()
+        val hardwareKeyboardConnected by cp.player.app.platform.hardwareKeyboardConnectedChanges()
+            .collectAsState(initial = cp.player.app.platform.isHardwareKeyboardConnected())
+        val latestHardwareKeyboard by androidx.compose.runtime.rememberUpdatedState(hardwareKeyboardConnected)
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            cp.player.app.shortcut.AndroidShortcutBridge.onKeyEvent = { keyEvent ->
+                cp.player.app.shortcut.dispatchAppShortcut(keyEvent, hasHardwareKeyboard = latestHardwareKeyboard)
+            }
+            onDispose {
+                cp.player.app.shortcut.AndroidShortcutBridge.onKeyEvent = null
+            }
+        }
+        CompositionLocalProvider(
+            cp.player.app.ui.util.LocalHardwareKeyboardConnected provides hardwareKeyboardConnected,
+        ) {
         Surface(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .onKeyEvent { keyEvent ->
+                    if (cp.player.app.platform.isAndroidPlatform()) {
+                        cp.player.app.shortcut.dispatchAppShortcut(
+                            event = keyEvent,
+                            hasHardwareKeyboard = hardwareKeyboardConnected,
+                        )
+                    } else {
+                        false
+                    }
+                },
             // 整窗底板走「页面层」而不是 `background`：后者与卡片只差 1~2 个 tone，
             // 浅色下卡片会糊在页面上。层级定义见 `cpPageSurface`。
             color = cp.player.app.ui.theme.cpPageSurface(),
@@ -284,6 +310,45 @@ fun App(
                     }
                 }
 
+                val togglePlayerFromShortcut = cp.player.app.ui.util.DesktopShell.togglePlayerFromShortcut
+                LaunchedEffect(togglePlayerFromShortcut, initialized) {
+                    if (togglePlayerFromShortcut) {
+                        cp.player.app.ui.util.DesktopShell.togglePlayerFromShortcut = false
+                        if (initialized) playerOverlay.toggle()
+                    }
+                }
+
+                val openSearchFromShortcut = cp.player.app.ui.util.DesktopShell.openSearchFromShortcut
+                LaunchedEffect(openSearchFromShortcut) {
+                    if (openSearchFromShortcut) {
+                        cp.player.app.ui.util.DesktopShell.openSearchFromShortcut = false
+                        playerOverlay.closeImmediately()
+                        navigator.popToMainShell()
+                        cp.player.app.ui.util.DesktopShell.openSearchRequested = true
+                    }
+                }
+
+                val openDownloadsFromShortcut = cp.player.app.ui.util.DesktopShell.openDownloadsFromShortcut
+                LaunchedEffect(openDownloadsFromShortcut) {
+                    if (openDownloadsFromShortcut) {
+                        cp.player.app.ui.util.DesktopShell.openDownloadsFromShortcut = false
+                        playerOverlay.closeImmediately()
+                        navigator.popToMainShell()
+                        cp.player.app.ui.util.DesktopShell.downloadsRequested = true
+                    }
+                }
+
+                val switchTabIndexFromShortcut = cp.player.app.ui.util.DesktopShell.switchTabIndexFromShortcut
+                LaunchedEffect(switchTabIndexFromShortcut) {
+                    val idx = switchTabIndexFromShortcut
+                    if (idx != null) {
+                        cp.player.app.ui.util.DesktopShell.switchTabIndexFromShortcut = null
+                        playerOverlay.closeImmediately()
+                        navigator.popToMainShell()
+                        cp.player.app.ui.util.DesktopShell.requestedTabIndex = idx
+                    }
+                }
+
                 // 把「窗口是否够宽」发布给**整棵 Navigator**。
                 // 必须在这里 provide 一次：MainScreen 内部也 provide 了同一个 local，
                 // 但 push 出去的路由页与 MainScreen 是 Navigator 里的兄弟节点，拿不到它，
@@ -382,6 +447,7 @@ fun App(
                                                     ) {
                                                         CompositionLocalProvider(
                                                             cp.player.app.ui.anim.LocalNavAnimatedVisibilityScope provides this,
+                                                            cp.player.app.ui.util.LocalKeyboardSurfaceActive provides playerOverlay.isVisibleOnScreen,
                                                         ) {
                                                             independentPlayerPage.Content()
                                                         }
@@ -407,6 +473,9 @@ fun App(
                                                             }
                                                         },
                                                 ) {
+                                                    CompositionLocalProvider(
+                                                        cp.player.app.ui.util.LocalKeyboardSurfaceActive provides !playerOverlay.isVisibleOnScreen,
+                                                    ) {
                                                     RouteDisplay(
                                                         stack = navigator,
                                                         backEnabled = !playerOverlay.isVisibleOnScreen,
@@ -444,6 +513,7 @@ fun App(
                                                             }
                                                         },
                                                     )
+                                                    }
                                                     // 播放页背景压暗遮罩（只读 FloatState 在 Draw 阶段绘制，0 重组）
                                                     if (!desktopPlayerMotion) {
                                                         Box(
@@ -492,6 +562,7 @@ fun App(
                 }
             }
             AppUpdateHost()
+        }
         }
     }
 }
@@ -676,16 +747,18 @@ private fun SharedTransitionScope.GlobalMiniPlayerBar(
     ) {
         val animScope = this
         with(this@GlobalMiniPlayerBar) {
-            MiniPlayer(
-                state = playbackState,
-                animatedVisibilityScope = animScope,
-                isDockedToBottomBar = isDockedToBottomBar,
-                onClick = onClick,
-                onTogglePlay = AppModel.playback::togglePlayPause,
-                onSkipPrev = AppModel.playback::skipPrevious,
-                onSkipNext = AppModel.playback::skipNext,
-                modifier = Modifier.onSizeChanged { onBarHeight(it.height) },
-            )
+            cp.player.app.ui.theme.MiniPlayerCoverThemeHost {
+                MiniPlayer(
+                    state = playbackState,
+                    animatedVisibilityScope = animScope,
+                    isDockedToBottomBar = isDockedToBottomBar,
+                    onClick = onClick,
+                    onTogglePlay = AppModel.playback::togglePlayPause,
+                    onSkipPrev = AppModel.playback::skipPrevious,
+                    onSkipNext = AppModel.playback::skipNext,
+                    modifier = Modifier.onSizeChanged { onBarHeight(it.height) },
+                )
+            }
         }
     }
 }

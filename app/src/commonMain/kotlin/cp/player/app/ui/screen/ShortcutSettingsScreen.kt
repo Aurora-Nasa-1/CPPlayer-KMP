@@ -56,7 +56,10 @@ import cp.player.app.ui.component.SettingsClickItem
 import cp.player.app.ui.component.SettingsConfirmItem
 import cp.player.app.ui.component.SettingsLazyPage
 import cp.player.app.ui.component.SettingsNote
+import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.ui.component.SettingsSection
+import cp.player.app.ui.component.SettingsSwitchItem
+import cp.player.app.ui.util.LocalHardwareKeyboardConnected
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.component.CpText
 
@@ -68,6 +71,8 @@ class ShortcutSettingsScreen : RoutePage {
     override fun Content() {
         val navigator = LocalAppNavigator.current
         val bindings by AppModel.shortcutBindingsFlow.collectAsState()
+        val shortcutsEnabled by AppModel.keyboardShortcutsEnabledFlow.collectAsState()
+        val hardwareKeyboardConnected = LocalHardwareKeyboardConnected.current
         var recording by remember { mutableStateOf<ShortcutAction?>(null) }
 
         val action = recording
@@ -101,6 +106,9 @@ class ShortcutSettingsScreen : RoutePage {
                 bindings = bindings,
                 onEdit = { recording = it },
                 onResetAll = AppModel::resetAllShortcuts,
+                shortcutsEnabled = shortcutsEnabled,
+                onToggleEnabled = AppModel::setKeyboardShortcutsEnabled,
+                hardwareKeyboardConnected = hardwareKeyboardConnected,
             )
         }
     }
@@ -119,6 +127,9 @@ internal fun ShortcutSettingsBody(
     bindings: Map<String, ShortcutBinding?>,
     onEdit: (ShortcutAction) -> Unit,
     onResetAll: () -> Unit,
+    shortcutsEnabled: Boolean = true,
+    onToggleEnabled: ((Boolean) -> Unit)? = null,
+    hardwareKeyboardConnected: Boolean = true,
 ) {
     // 冲突只提示不拦截：派发时取声明顺序靠前的那个，程序不会出错，
     // 但用户会遇到「按下去反应的不是我想的那个」，所以必须可见。
@@ -126,6 +137,28 @@ internal fun ShortcutSettingsBody(
     val s = cpStrings()
 
     SettingsLazyPage(pageModifier) {
+        if (onToggleEnabled != null) {
+            item(key = "shortcut_master_toggle") {
+                SettingsSection(title = s.shortcuts.shortcutsEnabled) {
+                    SettingsSwitchItem(
+                        title = s.shortcuts.shortcutsEnabled,
+                        subtitle = s.shortcuts.shortcutsEnabledNote,
+                        checked = shortcutsEnabled,
+                        onCheckedChange = onToggleEnabled,
+                        index = 0,
+                        total = 1,
+                    )
+                }
+            }
+        }
+        if (isAndroidPlatform()) {
+            item(key = "shortcut_hardware_status") {
+                SettingsNote(
+                    if (hardwareKeyboardConnected) s.shortcuts.hardwareKeyboardStatusConnected
+                    else s.shortcuts.hardwareKeyboardStatusDisconnected,
+                )
+            }
+        }
         ShortcutCategory.entries.forEach { category ->
             val actions = ShortcutAction.entries.filter { it.category == category }
             if (actions.isEmpty()) return@forEach
@@ -278,7 +311,7 @@ private fun ShortcutRecorderDialog(
             ctrl = event.isCtrlPressed,
             shift = event.isShiftPressed,
             alt = event.isAltPressed,
-            meta = isMacOs && event.isMetaPressed,
+            meta = (isMacOs || isAndroidPlatform()) && event.isMetaPressed,
         )
         waiting = false
     }
