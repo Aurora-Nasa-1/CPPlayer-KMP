@@ -17,7 +17,7 @@ hero:
       link: https://github.com/Aurora-Nasa-1/CPPlayer-KMP
     - theme: alt
       text: 软件与文档（QQ 群）
-      link: https://qm.qq.com/q/tW9MdIv18Am
+      link: http://qm.qq.com/cgi-bin/qm/qr?_wv=1027&k=Eyb3q40OHLbQHa_pOmhKw7N3ojysVEfi&authKey=%2BjCJ%2FfJh0xDcfCrrMWKzyTmIxmZdWG8o4NYRFzzvjebkxq67IQveOVvwZGJkSpIb&noverify=0&group_code=1095919920
 
 features:
   - title: 用户指南
@@ -39,13 +39,6 @@ features:
     details: Lyrico 兼容的 JS 插件：manifest、Platform API、取词回退链
     link: /dev/lyrics/LYRICS_PLUGIN
 ---
-
-## 软件与文档
-
-安装包、使用文档与问题交流请加入 QQ 群：
-
-- 加群链接：[https://qm.qq.com/q/tW9MdIv18Am](https://qm.qq.com/q/tW9MdIv18Am)
-- 群号：1095919920
 
 ## 读者路径
 
