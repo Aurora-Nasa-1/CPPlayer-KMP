@@ -303,6 +303,11 @@ ring buffer 剩余量」（EOF 之后剩余时长本来就等于缓冲里还剩�
 
 `native/flick-player-engine/` 由闭源引擎仓库维护。主仓库保留 Kotlin 集成代码与 `app/native/` 下用于本地开发的正式版 DLL。Windows 发布任务从私有 Release 下载指定版本的 DLL，校验后用于打包。测试构建的 DLL 请留在本地，提交正式版 DLL 前请核对版本。
 
+macOS 没有预编译资产，源码放在私有仓库 `Aurora-Nasa-1/CPPlayer-KMP-engine`；
+`desktop-release.yml` 用只读 deploy key 检出并在 macOS runner 上原生编译，
+因此源码不会进入公开仓库历史。该私有仓库是 macOS 构建的**唯一**源码来源，
+本地修复需要同步推送过去（见 7.7）。
+
 ### 7.2 本机构建 Rust
 
 | 项 | 值 |
@@ -460,10 +465,10 @@ Rust 侧也不需要额外分支：vendored `cpal` 自带 CoreAudio 后端，JNI
 export FLICK_VIP_PUBLIC_KEY="$(gh variable get FLICK_VIP_PUBLIC_KEY)"
 cd native/flick-player-engine
 
+# 与 Linux 同一组 feature：uac2（rusb/libusb）只对 Android 生效，桌面构建去掉
 # Apple Silicon
-cargo build --release --lib --target aarch64-apple-darwin
-# Intel（可选）
-cargo build --release --lib --target x86_64-apple-darwin
+cargo build --release --lib --no-default-features --features native_audio \
+  --target aarch64-apple-darwin
 
 # 二选一：单架构直接拷贝，或打成 universal
 cp target/aarch64-apple-darwin/release/librust_lib_flick_player.dylib ../../app/native/
@@ -478,16 +483,20 @@ codesign --force --sign - ../../app/native/librust_lib_flick_player.dylib
 |---|---|
 | Gatekeeper | 未签名的 `.dylib` 随 `.app` 分发会被拦；本地开发可 ad-hoc 签名（`codesign -s -`），发布包需与主程序一起用 Developer ID 签名并公证 |
 | 架构错配 | Universal 包必须用 `lipo` 合并；只放 arm64 库时 Intel Mac 上 JVM 会 dlopen 失败，表现为静音 + `UnsatisfiedLinkError` |
+| Homebrew 依赖 | vendored opus / wavpack 正常是静态链接，`otool -L` 只应出现 `/usr/lib` 与系统 Framework；出现 `/opt/homebrew` 或 `/usr/local` 的库在用户机器上必然加载失败 |
 | 验证范围 | `:core:compileKotlinDesktop` 只证明 Kotlin 侧编译；实际出声、CoreAudio 采样率切换必须在 Mac 上放音核对 |
 
-CI：`desktop-release.yml` 已接入 `platform=macos`（macOS 手动触发可单独构建
-`:app:packageDmg`，runner 固定 `macos-14`）。构建前会从 `FLICK_NATIVE_RELEASE_TAG`
-下载 `librust_lib_flick_player-macos-arm64.dylib`，校验 Mach-O arm64 架构、JNI 符号
-与内嵌公钥；资产缺失或架构不符会**直接失败**，不会打出静音的 Dmg。
+CI：`desktop-release.yml` 已接入 `platform=macos`，并且**不依赖预编译 dylib**：
 
-⚠️ 该资产目前尚未上传，所以默认的 `all` 仍只包含 windows / linux：否则每次 push tag
-都会卡在下载步骤、连带阻塞其它平台发版。把 dylib 传到 Release 后，把 workflow 里
-`choices["all"]` 改成 `[windows, linux, macos]` 即可让 tag 发布自动包含 Dmg。
+1. 用只读 deploy key 检出私有源码仓库 `Aurora-Nasa-1/CPPlayer-KMP-engine`
+   （密钥在公开仓库的 `FLICK_ENGINE_DEPLOY_KEY` secret 里；源码不进入公开历史）；
+2. 在 `macos-14`（Apple Silicon）runner 上执行
+   `cargo build --release --lib --no-default-features --features native_audio --target aarch64-apple-darwin`；
+3. 校验 Mach-O arm64、JNI 入口、内嵌公钥与 `otool -L` 无 Homebrew 依赖，ad-hoc 签名；
+4. `:app:packageDmg` 打包，并断言 app-image 内确实有 `librust_lib_flick_player.dylib`。
+
+默认 `all` 已包含 macos，push tag 会自动产出 Dmg；手动触发可用 `platform=macos`
+只跑这一条腿。私有仓库源码更新后，CI 下次运行即使用最新 `main`。
 
 ### 7.8 Web / wasm：浏览器媒体元素后端
 
