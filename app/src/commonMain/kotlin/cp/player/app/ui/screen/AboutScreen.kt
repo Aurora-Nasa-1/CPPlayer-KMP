@@ -136,7 +136,7 @@ class AboutScreen : RoutePage {
                         icon = Icons.Default.Link,
                         title = s.qqGroup,
                         subtitle = s.qqGroupSubtitle,
-                        onClick = { openUrl("https://qm.qq.com/q/tW9MdIv18Am") },
+                        onClick = { openUrl("http://qm.qq.com/cgi-bin/qm/qr?_wv=1027&k=Eyb3q40OHLbQHa_pOmhKw7N3ojysVEfi&authKey=%2BjCJ%2FfJh0xDcfCrrMWKzyTmIxmZdWG8o4NYRFzzvjebkxq67IQveOVvwZGJkSpIb&noverify=0&group_code=1095919920") },
                     )
                     SettingsClickItem(
                         index = 2,
