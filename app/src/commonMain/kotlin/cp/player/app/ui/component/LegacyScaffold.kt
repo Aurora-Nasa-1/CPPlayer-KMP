@@ -18,8 +18,16 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.unit.dp
+import cp.player.app.shortcut.dispatchAppShortcut
 import cp.player.app.ui.theme.CpShapes
+import cp.player.app.ui.util.KeyboardScrollPriority
+import cp.player.app.ui.util.LocalHardwareKeyboardConnected
+import cp.player.app.ui.util.LocalKeyboardScrollPriority
+import cp.player.app.ui.util.LocalKeyboardSurfaceActive
 import cp.player.app.ui.util.UiEvents
 import kotlinx.coroutines.launch
 
@@ -42,6 +50,7 @@ fun LegacyModalBottomSheet(
     val sheetState = androidx.compose.material3.rememberModalBottomSheetState(
         skipPartiallyExpanded = skipPartiallyExpanded,
     )
+    val hasHardwareKeyboard = LocalHardwareKeyboardConnected.current
     // 把 SheetState 交给内容区：动作点击后要调用原生 hide() 下滑，而不是自己模拟位移动画。
     CompositionLocalProvider(LocalSheetState provides sheetState) {
         ModalBottomSheet(
@@ -59,13 +68,28 @@ fun LegacyModalBottomSheet(
                 )
             },
         ) {
-            androidx.compose.foundation.layout.Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(bottom = bottomPadding),
-                content = content,
-            )
+            CompositionLocalProvider(
+                LocalKeyboardSurfaceActive provides true,
+                LocalKeyboardScrollPriority provides KeyboardScrollPriority.OVERLAY,
+                LocalHardwareKeyboardConnected provides hasHardwareKeyboard,
+            ) {
+                androidx.compose.foundation.layout.Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(bottom = bottomPadding)
+                        .onKeyEvent { event ->
+                            if (event.key == Key.Escape) false
+                            else dispatchAppShortcut(
+                                event = event,
+                                hasHardwareKeyboard = hasHardwareKeyboard,
+                                requireInitialized = false,
+                                modalScrollOnly = true,
+                            )
+                        },
+                    content = content,
+                )
+            }
         }
     }
 }

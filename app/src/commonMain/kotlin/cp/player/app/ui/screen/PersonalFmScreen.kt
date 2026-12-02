@@ -59,7 +59,6 @@ import cp.player.app.ui.component.SongMenuActions
 import cp.player.app.ui.component.SongOptionsSheet
 import cp.player.app.ui.component.StateSurface
 import cp.player.app.ui.component.TopBarAction
-import cp.player.app.ui.component.songContextMenuItems
 import cp.player.app.ui.component.songShareText
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.navigation.RoutePage
@@ -355,7 +354,7 @@ class PersonalFmScreen : RoutePage {
                                         playFrom(track)
                                     },
                                     onOptionsClick = { optionsTrack = track },
-                                    contextMenu = songContextMenuItems(songActions(track)),
+                                    actions = songActions(track),
                                     modifier = Modifier.fillMaxWidth().animateItem(),
                                 )
                             }
@@ -366,23 +365,10 @@ class PersonalFmScreen : RoutePage {
         }
 
         optionsTrack?.let { track ->
-            val actions = songActions(track)
             SongOptionsSheet(
-                songName = track.name,
-                artistName = track.artist,
-                coverUrl = track.coverUrl,
-                isFavorite = actions.isFavorite,
-                isDownloaded = actions.isDownloaded,
+                track = track,
+                actions = songActions(track),
                 onDismiss = { optionsTrack = null },
-                onPlay = requireNotNull(actions.onPlay),
-                onToggleFavorite = requireNotNull(actions.onToggleFavorite),
-                onAddToQueue = requireNotNull(actions.onAddToQueue),
-                onPlayNext = requireNotNull(actions.onPlayNext),
-                onAddToPlaylist = requireNotNull(actions.onAddToPlaylist),
-                onDownload = requireNotNull(actions.onDownload),
-                onShowInfo = requireNotNull(actions.onShowInfo),
-                onShare = requireNotNull(actions.onShare),
-                onDislike = actions.onDislike,
             )
         }
         playlistTrack?.let { track ->

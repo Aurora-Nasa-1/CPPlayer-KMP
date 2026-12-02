@@ -44,6 +44,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -76,7 +77,9 @@ import cp.player.app.ui.anim.coverFlightTarget
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpShapes
 import cp.player.app.ui.theme.cpNestedSurface
+import cp.player.app.ui.util.LocalKeyboardSurfaceActive
 import cp.player.app.ui.util.LyricOffsetManager
+import cp.player.app.ui.util.QueueToggleRegistry
 import cp.player.app.ui.util.SeekAvailability
 import cp.player.app.ui.util.next
 import cp.player.app.ui.util.rememberCoverImageRequest
@@ -238,8 +241,21 @@ fun SharedTransitionScope.MiniPlayer(
         )
     }
 
-    // 队列弹层 / 「更多」弹层的开关（仅桌面分支会用到）。
+    // 队列弹层 / 「更多」弹层的开关。
     var showQueueSheet by remember { mutableStateOf(false) }
+    val keyboardSurfaceActive = LocalKeyboardSurfaceActive.current
+    val queueEntry = remember {
+        QueueToggleRegistry.Entry(
+            surfaceActive = keyboardSurfaceActive,
+            priority = 1,
+            onToggle = { showQueueSheet = !showQueueSheet },
+        )
+    }
+    SideEffect { queueEntry.surfaceActive = keyboardSurfaceActive }
+    DisposableEffect(queueEntry) {
+        QueueToggleRegistry.register(queueEntry)
+        onDispose { QueueToggleRegistry.unregister(queueEntry) }
+    }
     val moreSheets = rememberPlayerMoreSheetState()
     val isDark = LocalIsDarkTheme.current
     val surfaceWidthModifier = if (isTabletFloating) {
@@ -504,22 +520,22 @@ fun SharedTransitionScope.MiniPlayer(
 
     // 弹层挂在卡片**外面**：ModalBottomSheet 自己带一层 scrim 与独立窗口，
     // 塞进带 onClick 的 Surface 里会让它的点击落到底栏的「展开播放页」上。
+    if (showQueueSheet) {
+        // 与 PlayerMoreSheets 同一条纪律：控制器只在这一分支里解析 ——
+        // 离屏渲染 / preview 环境没有后端，急切求值会让整个组件不可组合。
+        val controller = AppModel.playback
+        val scope = rememberCoroutineScope()
+        QueueBottomSheet(
+            queue = state.queue,
+            currentIndex = state.currentIndex,
+            onPlayAt = { index -> scope.launch { controller.playAt(index) } },
+            onRemove = { index -> scope.launch { controller.removeQueueItem(index) } },
+            onMove = { from, to -> scope.launch { controller.moveQueueItem(from, to) } },
+            onClear = { scope.launch { controller.clearQueue() } },
+            onClose = { showQueueSheet = false },
+        )
+    }
     if (desktop) {
-        if (showQueueSheet) {
-            // 与 PlayerMoreSheets 同一条纪律：控制器只在这一分支里解析 ——
-            // 离屏渲染 / preview 环境没有后端，急切求值会让整个组件不可组合。
-            val controller = AppModel.playback
-            val scope = rememberCoroutineScope()
-            QueueBottomSheet(
-                queue = state.queue,
-                currentIndex = state.currentIndex,
-                onPlayAt = { index -> scope.launch { controller.playAt(index) } },
-                onRemove = { index -> scope.launch { controller.removeQueueItem(index) } },
-                onMove = { from, to -> scope.launch { controller.moveQueueItem(from, to) } },
-                onClear = { scope.launch { controller.clearQueue() } },
-                onClose = { showQueueSheet = false },
-            )
-        }
         PlayerMoreSheets(state = state, sheets = moreSheets)
     }
 }

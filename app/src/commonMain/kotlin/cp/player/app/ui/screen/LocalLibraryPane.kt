@@ -117,7 +117,6 @@ import cp.player.app.ui.component.settingsRowContainer
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.theme.cpSheetSurface
-import cp.player.app.ui.component.songContextMenuItems
 import cp.player.app.ui.component.songShareText
 import cp.player.app.ui.model.DownloadsScreenModel
 import cp.player.app.ui.model.DownloadsUiState
@@ -1699,15 +1698,13 @@ internal fun LocalSongRow(
         },
     )
 
-    val menuItems = songContextMenuItems(menuActions)
-
     SongItem(
         track = trackSummary,
         index = index,
         total = total,
         onClick = handlePlay,
         isCurrentlyPlaying = isCurrentlyPlaying,
-        contextMenu = menuItems,
+        actions = menuActions,
         onOptionsClick = onOptionsClick?.let { fn -> { fn(song) } },
         supportingText = subtitle,
         swipeEnabled = !isVideo,

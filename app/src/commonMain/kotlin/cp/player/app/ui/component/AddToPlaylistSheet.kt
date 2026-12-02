@@ -4,21 +4,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -33,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.cpStrings
 import cp.player.app.AppModel
-import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.util.UiEvents
 import cp.player.core.BackendResult
 import cp.player.core.music.PlaylistSummary
@@ -42,7 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * "添加到歌单"底部弹层（1:1 移植旧项目 `AddToPlaylistBottomSheet` 界面）。
+ * 「添加到歌单」底部弹层。
  *
  * 展示当前账号创建的歌单列表（封面行样式），点击即把 [trackIds] 加入对应歌单；
  * 顶部支持输入名称一键新建歌单并加入。结果通过 [UiEvents] 全局提示反馈。
@@ -137,35 +135,54 @@ fun AddToPlaylistSheet(
         }
     }
 
-    LegacyModalBottomSheet(onDismissRequest = onDismiss) {
+    LegacyModalBottomSheet(onDismissRequest = onDismiss, bottomPadding = 16.dp) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            CpText(
-                title ?: s.playlistSheet.addToPlaylistTitle,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-
-            // 新建歌单行
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedTextField(
-                    value = newName,
-                    onValueChange = { newName = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { CpText(s.playlistSheet.newPlaylistNamePlaceholder) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(percent = 50),
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null, Modifier.padding(12.dp).size(24.dp))
+                }
+                CpText(
+                    title ?: s.playlistSheet.addToPlaylistTitle,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
                 )
-                TextButton(onClick = { createAndAdd() }, enabled = newName.isNotBlank() && !busy) {
-                    Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-                    Spacer(Modifier.size(4.dp))
-                    CpText(s.playlistSheet.createShort)
+            }
+
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        enabled = !busy,
+                        modifier = Modifier.weight(1f),
+                        placeholder = { CpText(s.playlistSheet.newPlaylistNamePlaceholder, maxLines = 1) },
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
+                    )
+                    FilledTonalButton(onClick = { createAndAdd() }, enabled = newName.isNotBlank() && !busy) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
+                            CpText(s.playlistSheet.createShort)
+                        }
+                    }
                 }
             }
 
@@ -185,10 +202,12 @@ fun AddToPlaylistSheet(
                     verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
                     contentPadding = PaddingValues(vertical = 4.dp),
                 ) {
-                    itemsIndexed(playlists!!, key = { _, p -> p.resourceId }) { _, playlist ->
+                    items(playlists!!, key = { it.resourceId }) { playlist ->
                         PlaylistPickerRow(
                             playlist = playlist,
                             onClick = { addTo(playlist.resourceId) },
+                            enabled = !busy,
+                            trailingIcon = Icons.Filled.Add,
                         )
                     }
                 }
@@ -203,6 +222,5 @@ fun AddToPlaylistSheet(
     trackId: String,
     onDismiss: () -> Unit,
 ) {
-    val s = cpStrings()
     AddToPlaylistSheet(trackIds = listOf(trackId), onDismiss = onDismiss)
 }

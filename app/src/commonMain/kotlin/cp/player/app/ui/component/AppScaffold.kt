@@ -1,5 +1,7 @@
 package cp.player.app.ui.component
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -27,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
+import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.cpCardSurface
 
@@ -59,13 +62,28 @@ data class TopBarAction(
 fun CpTopBarActionButton(
     action: TopBarAction,
     modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    enabled: Boolean = true,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else cpTopBarButtonSurface(),
+        animationSpec = CpMotion.effects(),
+        label = "topBarActionContainer",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        animationSpec = CpMotion.effects(),
+        label = "topBarActionContent",
+    )
     FilledIconButton(
         onClick = action.onClick,
-        modifier = modifier.size(40.dp).cpPressScale(),
+        enabled = enabled,
+        interactionSource = interactionSource,
+        modifier = modifier.size(40.dp).cpPressScale(interactionSource),
         colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = cpTopBarButtonSurface(),
-            contentColor = MaterialTheme.colorScheme.onSurface,
+            containerColor = containerColor,
+            contentColor = contentColor,
         ),
     ) {
         action.icon()

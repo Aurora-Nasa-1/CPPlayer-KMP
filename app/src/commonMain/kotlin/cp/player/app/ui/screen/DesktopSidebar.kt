@@ -10,6 +10,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -63,7 +64,9 @@ import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -109,6 +112,8 @@ import cp.player.app.ui.theme.LocalPureBlack
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.DesktopShell
+import cp.player.app.ui.util.KeyboardScrollPriority
+import cp.player.app.ui.util.LocalKeyboardScrollPriority
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.model.DownloadStatus
 import cp.player.core.music.PlaylistSummary
@@ -413,6 +418,7 @@ internal fun DesktopSidebar(
                 }
                 Spacer(Modifier.height(if (collapsed) 8.dp else SidebarMetrics.headerGap))
 
+                CompositionLocalProvider(LocalKeyboardScrollPriority provides KeyboardScrollPriority.SIDEBAR) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     AnimatedContent(
                         targetState = collapsed,
@@ -624,6 +630,7 @@ internal fun DesktopSidebar(
                     }
 
                 }
+                }
 
                 if (showSettingsEntry) {
                     Spacer(Modifier.height(8.dp))
@@ -666,18 +673,6 @@ internal fun DesktopSidebar(
 private fun sidebarActiveColors(): Pair<Color, Color> {
     val scheme = MaterialTheme.colorScheme
     return scheme.secondaryContainer to scheme.onSecondaryContainer
-}
-
-/**
- * 条目状态层（hover / press）：
- * - 浅色：`surfaceContainerLow`（T96），在纯白卡片上只退一档轻柔水洗感，不会盖过 `secondaryContainer` 选中胶囊；
- * - 深色：`surfaceContainerHighest`（T22），在 `surfaceContainerHigh`（T17.5）卡片上轻提一档。
- */
-@Composable
-private fun sidebarStateLayer(): Color = if (LocalIsDarkTheme.current) {
-    MaterialTheme.colorScheme.surfaceContainerHighest
-} else {
-    MaterialTheme.colorScheme.surfaceContainerLow
 }
 
 /** 分组间 M3E Inset 水平分割线与上下留白（与标题留白合计 24dp 节奏）。 */
@@ -751,7 +746,6 @@ private fun SidebarPlaylistsHeader(
         )
         if (showAllAction) {
             val interaction = remember { MutableInteractionSource() }
-            val hovered by interaction.collectIsHoveredAsState()
             Box(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
@@ -766,7 +760,9 @@ private fun SidebarPlaylistsHeader(
                 Row(
                     modifier = Modifier
                         .clip(CpShapes.full)
-                        .background(if (hovered) sidebarStateLayer() else Color.Transparent)
+                        // hover / press 统一交给 M3 ripple；涟漪按可见胶囊裁剪，
+                        // 不会盖到 48dp 命中区外圈。
+                        .indication(interaction, ripple())
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1044,7 +1040,8 @@ private fun SidebarAvatar(avatarUrl: String?, sizeDp: Int) {
  * - 高 56dp、图标 24dp、图标与文字间距 12dp、水平内边距 16dp；
  * - 选中：`secondaryContainer` 胶囊（28dp = 条目高度一半，即全圆）+ `onSecondaryContainer`，
  *   图标从 Outlined 换成 Filled；
- * - 未选中：透明底 + `onSurfaceVariant`；hover 铺一层 `surfaceContainerHighest` 状态层；
+ * - 未选中：透明底 + `onSurfaceVariant`；hover / press 只叠 M3 ripple（裁剪在胶囊内），
+ *   不再另画一层自定义状态层底色 —— 侧栏其它入口用的也是 ripple，避免同栏两种悬停样式；
  * - 按压：形状从 16dp 收到 12dp 再弹回，叠加 `cpPressScale` 的微缩。
  *
  * 语义走 `selectable(role = Role.Tab)`：读屏能读到「标签页 / 已选中」，
@@ -1063,9 +1060,7 @@ private fun SidebarNavItemRow(
 ) {
     val isDark = LocalIsDarkTheme.current
     val (activeContainer, activeContent) = sidebarActiveColors()
-    val stateLayer = sidebarStateLayer()
     val interactionSource = remember { MutableInteractionSource() }
-    val hovered by interactionSource.collectIsHoveredAsState()
     val pressed by interactionSource.collectIsPressedAsState()
 
     val rawCorner by animateDpAsState(
@@ -1079,11 +1074,7 @@ private fun SidebarNavItemRow(
     )
     val itemShape = RoundedCornerShape(rawCorner.coerceAtLeast(0.dp))
     val containerColor by animateColorAsState(
-        targetValue = when {
-            selected -> activeContainer
-            hovered || pressed -> stateLayer
-            else -> Color.Transparent
-        },
+        targetValue = if (selected) activeContainer else Color.Transparent,
         animationSpec = CpMotion.effects(),
         label = "sidebarNavItemContainer",
     )
@@ -1105,12 +1096,12 @@ private fun SidebarNavItemRow(
             .clip(itemShape)
             .background(containerColor)
             .cpPressScale(interactionSource, 0.98f)
-            // 选中/状态色已经由 containerColor 画在这一层，外层再挂 ripple 会在胶囊上
-            // 多叠一层状态色，看起来就是「两层选中」。按压反馈交给 cpPressScale。
+            // containerColor 只承载选中底色；hover / press 的视觉反馈统一交给 M3 ripple，
+            // 涟漪由前面的 clip(itemShape) 裁在胶囊内，与选中胶囊完全同形。
             .selectable(
                 selected = selected,
                 interactionSource = interactionSource,
-                indication = null,
+                indication = ripple(),
                 role = Role.Tab,
                 onClick = onClick,
             )
@@ -1181,9 +1172,7 @@ private fun SidebarPlaylistRow(
     val s = cpStrings()
     val isDark = LocalIsDarkTheme.current
     val (activeContainer, activeContent) = sidebarActiveColors()
-    val stateLayer = sidebarStateLayer()
     val interactionSource = remember { MutableInteractionSource() }
-    val hovered by interactionSource.collectIsHoveredAsState()
     val pressed by interactionSource.collectIsPressedAsState()
 
     val rawCorner by animateDpAsState(
@@ -1202,7 +1191,6 @@ private fun SidebarPlaylistRow(
             isPlayingSource -> MaterialTheme.colorScheme.primaryContainer.copy(
                 alpha = if (isDark) 0.28f else 0.34f,
             )
-            hovered || pressed -> stateLayer
             else -> Color.Transparent
         },
         animationSpec = CpMotion.effects(),
@@ -1234,11 +1222,11 @@ private fun SidebarPlaylistRow(
             .clip(rowShape)
             .background(containerColor)
             .cpPressScale(interactionSource, 0.98f)
-            // 同上：containerColor 已包含选中/状态色，不再叠 ripple（避免两层高亮）。
+            // containerColor 只表达「选中 / 正在播放」，hover / press 统一走 M3 ripple。
             .selectable(
                 selected = selected,
                 interactionSource = interactionSource,
-                indication = null,
+                indication = ripple(),
                 role = Role.Tab,
                 onClick = onClick,
             )
@@ -1316,17 +1304,10 @@ private fun CollapsedRailItem(
     showLabel: Boolean = false,
 ) {
     val (activeContainer, activeContent) = sidebarActiveColors()
-    val stateLayer = sidebarStateLayer()
     val interactionSource = remember { MutableInteractionSource() }
-    val hovered by interactionSource.collectIsHoveredAsState()
-    val pressed by interactionSource.collectIsPressedAsState()
 
     val containerColor by animateColorAsState(
-        targetValue = when {
-            selected -> activeContainer
-            hovered || pressed -> stateLayer
-            else -> Color.Transparent
-        },
+        targetValue = if (selected) activeContainer else Color.Transparent,
         animationSpec = CpMotion.effects(),
         label = "railItemContainer",
     )
@@ -1348,9 +1329,8 @@ private fun CollapsedRailItem(
                 .heightIn(min = SidebarMetrics.railItemMinHeight)
                 .clip(RoundedCornerShape(SidebarMetrics.cornerRest))
                 .cpPressScale(interactionSource, 0.95f)
-                // 选中/状态色只画在内层 56×32 指示胶囊上；外层若再挂 ripple，
-                // hover 时会多出一层盖过胶囊的大圆角底色，看起来像「两层选中」。
-                // 按压反馈由 cpPressScale + 胶囊色变化承担。
+                // 整列都是命中区，但 hover / press 的涟漪只画在内层 56×32 指示胶囊上：
+                // 与 M3 NavigationRailItem 一致，也不会盖出一块比胶囊更大的高亮底色。
                 .selectable(
                     selected = selected,
                     interactionSource = interactionSource,
@@ -1366,7 +1346,8 @@ private fun CollapsedRailItem(
                     .width(SidebarMetrics.railIndicatorWidth)
                     .height(SidebarMetrics.railIndicatorHeight)
                     .clip(CpShapes.full)
-                    .background(containerColor),
+                    .background(containerColor)
+                    .indication(interactionSource, ripple()),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -1429,16 +1410,13 @@ private fun CollapsedRailPlaylistItem(
     val s = cpStrings()
     val isDark = LocalIsDarkTheme.current
     val (activeContainer, _) = sidebarActiveColors()
-    val stateLayer = sidebarStateLayer()
     val interactionSource = remember { MutableInteractionSource() }
-    val hovered by interactionSource.collectIsHoveredAsState()
     val pillColor by animateColorAsState(
         targetValue = when {
             selected -> activeContainer
             isPlayingSource -> MaterialTheme.colorScheme.primaryContainer.copy(
                 alpha = if (isDark) 0.28f else 0.34f,
             )
-            hovered -> stateLayer
             else -> Color.Transparent
         },
         animationSpec = CpMotion.effects(),
@@ -1462,7 +1440,7 @@ private fun CollapsedRailPlaylistItem(
                 .heightIn(min = SidebarMetrics.railItemMinHeight)
                 .clip(pillShape)
                 .cpPressScale(interactionSource, 0.95f)
-                // 同上：选中色只在内层胶囊，外层不再挂 ripple，避免两层高亮。
+                // 外层只负责命中区，hover / press 的涟漪与可见胶囊同形（见内层 indication）。
                 .selectable(
                     selected = selected,
                     interactionSource = interactionSource,
@@ -1477,7 +1455,8 @@ private fun CollapsedRailPlaylistItem(
                     .width(SidebarMetrics.railIndicatorWidth)
                     .height(48.dp)
                     .clip(pillShape)
-                    .background(pillColor),
+                    .background(pillColor)
+                    .indication(interactionSource, ripple()),
                 contentAlignment = Alignment.Center,
             ) {
                 CpMorphingPlaylistCover(

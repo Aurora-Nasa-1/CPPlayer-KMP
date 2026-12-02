@@ -61,7 +61,7 @@ class PlaylistDetailScreenModel : ViewModel(), PlaylistDetailContract {
 
     override fun displayTracks(): List<TrackSummary> = presenter.displayTracks()
 
-    override fun enterSelection(trackId: String) = presenter.enterSelection(trackId)
+    override fun enterSelection(trackId: String?) = presenter.enterSelection(trackId)
 
     override fun toggleSelection(trackId: String) = presenter.toggleSelection(trackId)
 

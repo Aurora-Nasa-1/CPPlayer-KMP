@@ -58,6 +58,7 @@ import cp.player.app.ui.component.RenamePlaylistDialog
 import cp.player.app.ui.component.SectionHeader
 import cp.player.app.ui.component.SongDetailInfoDialog
 import cp.player.app.ui.component.SongItem
+import cp.player.app.ui.component.rememberTrackMenuActions
 import cp.player.app.ui.component.SongOptionsSheet
 import cp.player.app.ui.component.songShareText
 import cp.player.app.ui.component.StateSurface
@@ -582,17 +583,19 @@ private fun PlaylistTrackRow(
     val scope = rememberCoroutineScope()
     val track = hit.track
     val mediaIds = allTracks.map { "${AppModel.activeProviderId()}://song/${it.id}" }
+    val play: () -> Unit = {
+        CoverFlight.play(track.id, track.coverUrl)
+        scope.launch { AppModel.playback.playQueue(mediaIds, startIndex = index) }
+    }
     SongItem(
         track = track,
+        actions = rememberTrackMenuActions(track, onPlay = play),
         index = index,
         total = total,
         supportingText = listOfNotNull(hit.playlist.name, track.artist)
             .filter { it.isNotBlank() }
             .joinToString(" · "),
-        onClick = {
-            CoverFlight.play(track.id, track.coverUrl)
-            scope.launch { AppModel.playback.playQueue(mediaIds, startIndex = index) }
-        },
+        onClick = play,
     )
 }
 

@@ -90,6 +90,9 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -106,6 +109,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -123,6 +127,10 @@ import coil3.compose.AsyncImage
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.ui.util.DesktopShell
+import cp.player.app.ui.util.LocalKeyboardSurfaceActive
+import cp.player.app.ui.util.PagePagerRegistry
+import cp.player.app.ui.util.PagerStepDirection
+import cp.player.app.ui.util.QueueToggleRegistry
 import cp.player.app.AppModel
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.anim.LocalNavAnimatedVisibilityScope
@@ -299,6 +307,8 @@ class PlayerScreen : RoutePage {
                     state = effectiveState,
                     positionFlow = positionFlow,
                     initialPositionMs = initialPositionMs,
+                    volume = effectiveState.volume,
+                    onVolumeChange = controller::setVolume,
                     onBack = onClosePlayer,
                     onTogglePlay = controller::togglePlayPause,
                     onSeek = controller::seekTo,
@@ -479,7 +489,13 @@ fun androidx.compose.animation.SharedTransitionScope.PlayerScreenContent(
     // 宿主与动作实现是共享组件 PlayerMoreSheets（本页末尾挂载；桌面播放页
     // DesktopPlayerScreen 同款复用）—— 两套布局互斥切换，各持一份状态。
     var showQueueSheet by remember { mutableStateOf(false) }
-    var showTranslation by remember { mutableStateOf(true) }
+    val playerConfig by AppModel.mobilePlayerCustomConfigFlow.collectAsState()
+    var showTranslation by remember(playerConfig.showTranslation) { mutableStateOf(playerConfig.showTranslation) }
+    val toggleTranslation: () -> Unit = {
+        val next = !showTranslation
+        showTranslation = next
+        AppModel.updateMobilePlayerCustomConfig { it.copy(showTranslation = next) }
+    }
     val moreSheets = rememberPlayerMoreSheetState()
     val playerScope = rememberCoroutineScope()
     val controller = AppModel.playback
@@ -503,6 +519,47 @@ fun androidx.compose.animation.SharedTransitionScope.PlayerScreenContent(
     val pageCount = if (supportsComments) 3 else 2
     val pagerState = rememberPagerState(initialPage = 1) { pageCount }
     val scope = rememberCoroutineScope()
+    val outerSurfaceActive = LocalKeyboardSurfaceActive.current
+    var isLaidOut by remember { mutableStateOf(false) }
+    val pagerEntry = remember(pagerState, pageCount) {
+        PagePagerRegistry.Entry(
+            surfaceActive = outerSurfaceActive,
+            isVisibleAndLaidOut = isLaidOut,
+            isFallback = false,
+            step = { direction ->
+                val delta = if (direction == PagerStepDirection.PREV) -1 else 1
+                val target = (pagerState.currentPage + delta).coerceIn(0, pageCount - 1)
+                if (target == pagerState.currentPage) {
+                    false
+                } else {
+                    scope.launch { pagerState.animateScrollToPage(target) }
+                    true
+                }
+            },
+        )
+    }
+    val queueEntry = remember {
+        QueueToggleRegistry.Entry(
+            surfaceActive = outerSurfaceActive,
+            isVisibleAndLaidOut = isLaidOut,
+            priority = 2,
+            onToggle = { showQueueSheet = !showQueueSheet },
+        )
+    }
+    SideEffect {
+        pagerEntry.surfaceActive = outerSurfaceActive
+        pagerEntry.isVisibleAndLaidOut = isLaidOut
+        queueEntry.surfaceActive = outerSurfaceActive
+        queueEntry.isVisibleAndLaidOut = isLaidOut
+    }
+    DisposableEffect(pagerEntry, queueEntry) {
+        PagePagerRegistry.register(pagerEntry)
+        QueueToggleRegistry.register(queueEntry)
+        onDispose {
+            PagePagerRegistry.unregister(pagerEntry)
+            QueueToggleRegistry.unregister(queueEntry)
+        }
+    }
 
     // 下拉关闭手势（仅播放器页启用）
     var isOnPlayerPage by remember { mutableStateOf(true) }
@@ -635,7 +692,7 @@ fun androidx.compose.animation.SharedTransitionScope.PlayerScreenContent(
                         label = if (showTranslation) s.player.hideLyricsTranslation else s.player.showLyricsTranslation,
                         icon = Icons.Rounded.Translate,
                         isSelected = showTranslation,
-                        onClick = { showTranslation = !showTranslation },
+                        onClick = toggleTranslation,
                     )
                 )
             }
@@ -763,6 +820,9 @@ fun androidx.compose.animation.SharedTransitionScope.PlayerScreenContent(
             Surface(
             modifier = Modifier
                 .fillMaxSize()
+                .onGloballyPositioned { coords ->
+                    isLaidOut = coords.isAttached && coords.size.width > 0 && coords.size.height > 0
+                }
                 .then(
                     if (!isOnPlayerPage) {
                         Modifier
@@ -869,7 +929,7 @@ fun androidx.compose.animation.SharedTransitionScope.PlayerScreenContent(
                                     0 -> {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             IconButton(
-                                                onClick = { showTranslation = !showTranslation },
+                                                onClick = toggleTranslation,
                                                 modifier = Modifier.padding(end = 4.dp)
                                             ) {
                                                 Icon(
@@ -944,6 +1004,7 @@ fun androidx.compose.animation.SharedTransitionScope.PlayerScreenContent(
                                 pageCount = pagerState.pageCount,
                             ),
                     ) { page ->
+                        CompositionLocalProvider(LocalKeyboardSurfaceActive provides (outerSurfaceActive && pagerState.currentPage == page)) {
                         when (page) {
                             0 -> LyricsPage(
                                 state = state,
@@ -976,6 +1037,7 @@ fun androidx.compose.animation.SharedTransitionScope.PlayerScreenContent(
                                 },
                             )
                             2 -> CommentPage(track.id, "music")
+                        }
                         }
                     }
                 }

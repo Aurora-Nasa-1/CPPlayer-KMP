@@ -1,5 +1,9 @@
 package cp.player.app.ui.component
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import cp.player.app.ui.theme.cpElevatedSurface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +51,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.anim.ParabolicFlight
+import cp.player.app.ui.theme.CpMotion
 import kotlin.math.roundToInt
 
 /**
@@ -107,6 +113,11 @@ fun CpContextMenu(
 ) {
     val currentItems by rememberUpdatedState(items)
     var showAt by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+    val visibleState = remember { MutableTransitionState(false) }
+    val dismissMenu = { visibleState.targetState = false }
+    LaunchedEffect(visibleState.currentState, visibleState.targetState) {
+        if (!visibleState.currentState && !visibleState.targetState) showAt = null
+    }
 
     Box(
         modifier.pointerInput(Unit) {
@@ -140,7 +151,10 @@ fun CpContextMenu(
                         event.type == PointerEventType.Release &&
                             !event.buttons.isSecondaryPressed &&
                             pressAt != null -> {
-                            if (currentItems != null) showAt = pressAt
+                            if (currentItems != null) {
+                                showAt = pressAt
+                                visibleState.targetState = true
+                            }
                             pressAt = null
                         }
                         // 右键按下后又拖出了别的手势（滚动取消等），别把过期坐标留给下次释放。
@@ -161,16 +175,22 @@ fun CpContextMenu(
             }
             Popup(
                 popupPositionProvider = positionProvider,
-                onDismissRequest = { showAt = null },
+                onDismissRequest = dismissMenu,
                 // clippingEnabled = true：确保右键菜单完全被约束在宿主软件窗口内，
                 // 结合 CpContextMenuPositionProvider 的动态翻转与安全边距钳制，
                 // 彻底杜绝菜单穿出到系统桌面或被边缘截断的问题。
                 properties = PopupProperties(focusable = true, clippingEnabled = true),
             ) {
-                CpContextMenuPanel(
-                    items = currentItems.orEmpty(),
-                    onDismiss = { showAt = null },
-                )
+                AnimatedVisibility(
+                    visibleState = visibleState,
+                    enter = fadeIn(CpMotion.effectsFast()),
+                    exit = fadeOut(CpMotion.effectsFast()),
+                ) {
+                    CpContextMenuPanel(
+                        items = currentItems.orEmpty(),
+                        onDismiss = dismissMenu,
+                    )
+                }
             }
         }
     }

@@ -129,9 +129,8 @@ import cp.player.app.ui.component.ScrollColumn
 import cp.player.app.ui.component.SectionHeader
 import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.SongItem
-import cp.player.app.ui.component.SongMenuActions
 import cp.player.app.ui.component.SongOptionsSheet
-import cp.player.app.ui.component.songContextMenuItems
+import cp.player.app.ui.component.rememberTrackMenuActions
 import cp.player.app.ui.component.songShareText
 import cp.player.app.platform.shareText
 import cp.player.app.ui.component.StateSurface
@@ -1314,11 +1313,9 @@ internal fun MobileHomeLayout(
                                 total = songs.size,
                                 onClick = { actions.onNewSongPlay(songs, index) },
                                 onOptionsClick = { actions.onTrackOptions(track) },
-                                contextMenu = songContextMenuItems(
-                                    SongMenuActions(
-                                        onPlay = { actions.onNewSongPlay(songs, index) },
-                                        onShare = { shareText(songShareText(track)) },
-                                    )
+                                actions = rememberTrackMenuActions(
+                                    track = track,
+                                    onPlay = { actions.onNewSongPlay(songs, index) },
                                 ),
                             )
                         }
@@ -2482,11 +2479,9 @@ private fun NewSongGrid(
                         total = songs.size,
                         onClick = { onPlay(songs, originalIndex) },
                         onOptionsClick = { onOptions(track) },
-                        contextMenu = songContextMenuItems(
-                            SongMenuActions(
-                                onPlay = { onPlay(songs, originalIndex) },
-                                onShare = { shareText(songShareText(track)) },
-                            )
+                        actions = rememberTrackMenuActions(
+                            track = track,
+                            onPlay = { onPlay(songs, originalIndex) },
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )

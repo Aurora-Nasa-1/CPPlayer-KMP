@@ -37,8 +37,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import cp.player.app.i18n.cpStrings
@@ -53,7 +55,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 弹层内的歌单行（1:1 移植旧项目 `PlaylistItem` 弹层样式）。
+ * 弹层内的歌单行，复用封面和曲目数的展示。
  *
  * 56dp 封面（12dp 圆角）+ 歌单名 + "创建者 · N 首" 副标题，整行可点击。
  */
@@ -62,17 +64,21 @@ fun PlaylistPickerRow(
     playlist: PlaylistSummary,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    trailingIcon: ImageVector? = null,
 ) {
     val s = cpStrings()
     Surface(
         onClick = onClick,
+        enabled = enabled,
         shape = MaterialTheme.shapes.large,
         color = cpSheetInnerSurface(),
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
                 Modifier.size(56.dp).clip(MaterialTheme.shapes.medium)
@@ -94,12 +100,12 @@ fun PlaylistPickerRow(
                     )
                 }
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 CpText(
                     playlist.name,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 val subtitle = buildString {
                     if (!playlist.creatorName.isNullOrBlank()) append(playlist.creatorName)
@@ -113,7 +119,17 @@ fun PlaylistPickerRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+            }
+            if (trailingIcon != null) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ) {
+                    Icon(trailingIcon, null, Modifier.padding(8.dp).size(18.dp))
+                }
             }
         }
     }

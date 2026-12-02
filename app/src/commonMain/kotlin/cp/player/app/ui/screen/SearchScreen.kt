@@ -29,7 +29,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import cp.player.app.ui.component.CpText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,7 +82,6 @@ import cp.player.app.ui.component.StateSurface
 import cp.player.app.ui.component.cpBounceClickable
 import cp.player.app.ui.component.PlaylistItem
 import cp.player.app.ui.component.PlaylistMenuActions
-import cp.player.app.ui.component.songContextMenuItems
 import cp.player.app.ui.component.songShareText
 import cp.player.app.ui.component.playlistShareText
 import cp.player.app.platform.isAndroidPlatform
@@ -152,7 +154,8 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
         // 窄屏触控（Android 手机或桌面手机预览窄屏）：采用 M3E 原生可展开搜索栏，
         // 点击后全屏承接软键盘、实时建议与历史/热搜；桌面与平板宽屏保持原地直输与轻浮层，
         // 避免进页面自动聚焦时弹出模态遮罩打断热搜/历史浏览。
-        val useNativeFullScreenSearch = isAndroidPlatform() || (DesktopShell.isMobileMode && !LocalIsExpanded.current)
+        val hasHardwareKeyboard = cp.player.app.ui.util.LocalHardwareKeyboardConnected.current
+        val useNativeFullScreenSearch = (isAndroidPlatform() && !hasHardwareKeyboard) || (DesktopShell.isMobileMode && !LocalIsExpanded.current)
         var collapseSignal by remember { mutableIntStateOf(0) }
 
         // 桌面标题栏的全局搜索框把关键词投递到这里。它是唯一消费者（MainScreen 只负责切 tab，
@@ -187,20 +190,43 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
         val focusManager = LocalFocusManager.current
         var fieldFocused by remember { mutableStateOf(false) }
         var highlightedSuggestionIndex by remember(state.suggestions) { mutableIntStateOf(-1) }
+        val searchSurfaceActive = cp.player.app.ui.util.LocalKeyboardSurfaceActive.current
+        var searchLaidOut by remember { mutableStateOf(false) }
+        val searchFocusEntry = remember(searchFocusRequester) {
+            cp.player.app.ui.util.PageSearchFocusRegistry.Entry(
+                surfaceActive = searchSurfaceActive && !useNativeFullScreenSearch,
+                isVisibleAndLaidOut = searchLaidOut,
+                onFocusSearch = { runCatching { searchFocusRequester.requestFocus() }.isSuccess },
+            )
+        }
+        SideEffect {
+            searchFocusEntry.surfaceActive = searchSurfaceActive && !useNativeFullScreenSearch
+            searchFocusEntry.isVisibleAndLaidOut = searchLaidOut
+        }
+        DisposableEffect(searchFocusEntry) {
+            cp.player.app.ui.util.PageSearchFocusRegistry.register(searchFocusEntry)
+            onDispose { cp.player.app.ui.util.PageSearchFocusRegistry.unregister(searchFocusEntry) }
+        }
         val suggestionsVisible = !useNativeFullScreenSearch &&
             fieldFocused &&
             state.query.isNotBlank() &&
             state.suggestions.isNotEmpty() &&
             state.result == null
-        // 桌面 / 宽屏平板进到搜索这一页就应当能直接打字（否则还得先在输入框里点一下）。
-        // ⚠️ 触屏与窄屏全屏搜索模式不自动聚焦：进页面就弹软键盘或展开全屏会挡住热搜/历史。
+        // 桌面 / 宽屏平板 / 接入硬件键盘的手机与平板进到搜索这一页就应当能直接打字（否则还得先点一下输入框）。
+        // ⚠️ 纯触屏全屏搜索模式不自动聚焦：进页面就弹软键盘或展开全屏会挡住热搜/历史。
         LaunchedEffect(useNativeFullScreenSearch) {
             if (!useNativeFullScreenSearch) searchFocusRequester.requestFocus()
         }
 
         // 正文整体收进一个 lambda，便于按上面两种角色决定是否套 CpRouteScaffold。
         val routeBody: @Composable (Modifier) -> Unit = { contentModifier ->
-        Column(contentModifier.fillMaxSize()) {
+        Column(
+            contentModifier
+                .fillMaxSize()
+                .onGloballyPositioned { coords ->
+                    searchLaidOut = coords.isAttached && coords.size.width > 0 && coords.size.height > 0
+                },
+        ) {
             if (useNativeFullScreenSearch) {
                 Box(
                     Modifier
@@ -642,41 +668,39 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                                             },
                                             onOptionsClick = { selectedTrack = track },
                                             // 桌面端右键菜单：动作集合与 SongOptionsSheet 对齐
-                                            contextMenu = songContextMenuItems(
-                                                SongMenuActions(
-                                                    onPlay = {
-                                                        CoverFlight.play(track.id, track.coverUrl)
-                                                        scope.launch { AppModel.playback.playQueue(result.songs.map { toMediaId(it.id) }, index) }
-                                                    },
-                                                    onPlayMv = track.mvId?.takeIf { it > 0 }?.let { mvId ->
-                                                        { navigator.push(AppRoute.VideoPlayer("netease://mv/$mvId", title = "${track.name} - MV")) }
-                                                    },
-                                                    isFavorite = track.id in likedIds,
-                                                    onToggleFavorite = {
-                                                        scope.launch {
-                                                            val target = track.id !in likedIds
-                                                            val mediaId = toMediaId(track.id)
-                                                            if (mediaId.startsWith("local://")) {
-                                                                AppModel.toggleFavoriteOf(mediaId)
-                                                            } else {
-                                                                AppModel.playback.toggleFavoriteFor(mediaId)
-                                                            }
-                                                            cp.player.app.ui.util.UiEvents.notify(if (target) "已收藏" else "已取消收藏")
+                                            actions = SongMenuActions(
+                                                onPlay = {
+                                                    CoverFlight.play(track.id, track.coverUrl)
+                                                    scope.launch { AppModel.playback.playQueue(result.songs.map { toMediaId(it.id) }, index) }
+                                                },
+                                                onPlayMv = track.mvId?.takeIf { it > 0 }?.let { mvId ->
+                                                    { navigator.push(AppRoute.VideoPlayer("netease://mv/$mvId", title = "${track.name} - MV")) }
+                                                },
+                                                isFavorite = track.id in likedIds,
+                                                onToggleFavorite = {
+                                                    scope.launch {
+                                                        val target = track.id !in likedIds
+                                                        val mediaId = toMediaId(track.id)
+                                                        if (mediaId.startsWith("local://")) {
+                                                            AppModel.toggleFavoriteOf(mediaId)
+                                                        } else {
+                                                            AppModel.playback.toggleFavoriteFor(mediaId)
                                                         }
-                                                    },
-                                                    onAddToQueue = {
-                                                        scope.launch { AppModel.playback.addToQueue(toMediaId(track.id)) }
-                                                        cp.player.app.ui.util.UiEvents.notify("已加入播放队列")
-                                                    },
-                                                    onPlayNext = {
-                                                        scope.launch { AppModel.playback.addNextToQueue(toMediaId(track.id)) }
-                                                        cp.player.app.ui.util.UiEvents.notify("将在下一首播放")
-                                                    },
-                                                    isDownloaded = AppModel.isDownloaded(track.id),
-                                                    onDownload = { AppModel.downloadTrack(track) },
-                                                    onAddToPlaylist = { addToPlaylistTrack = track },
-                                                    onShare = { shareText(songShareText(track)) },
-                                                )
+                                                        cp.player.app.ui.util.UiEvents.notify(if (target) "已收藏" else "已取消收藏")
+                                                    }
+                                                },
+                                                onAddToQueue = {
+                                                    scope.launch { AppModel.playback.addToQueue(toMediaId(track.id)) }
+                                                    cp.player.app.ui.util.UiEvents.notify("已加入播放队列")
+                                                },
+                                                onPlayNext = {
+                                                    scope.launch { AppModel.playback.addNextToQueue(toMediaId(track.id)) }
+                                                    cp.player.app.ui.util.UiEvents.notify("将在下一首播放")
+                                                },
+                                                isDownloaded = AppModel.isDownloaded(track.id),
+                                                onDownload = { AppModel.downloadTrack(track) },
+                                                onAddToPlaylist = { addToPlaylistTrack = track },
+                                                onShare = { shareText(songShareText(track)) },
                                             ),
                                         )
                                     }

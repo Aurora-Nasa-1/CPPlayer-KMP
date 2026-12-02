@@ -143,8 +143,8 @@ class CpImagePipelineTest {
     @Test
     fun `CoverPrefetcher resolveNextTrackCoverUrl respects repeat mode and distinct covers`() {
         val items = listOf(
-            QueueItem("m1", "t1", "a1", coverUrl = "https://cdn.test/1.jpg"),
-            QueueItem("m2", "t2", "a2", coverUrl = "https://cdn.test/2.jpg"),
+            QueueItem("m1", "t1", "a1", album = null, coverUrl = "https://cdn.test/1.jpg", durationMs = 0L),
+            QueueItem("m2", "t2", "a2", album = null, coverUrl = "https://cdn.test/2.jpg", durationMs = 0L),
         )
         val current = TrackSummary(
             id = "1",

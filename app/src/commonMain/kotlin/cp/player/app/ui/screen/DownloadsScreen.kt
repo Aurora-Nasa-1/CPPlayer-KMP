@@ -45,6 +45,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cp.player.app.ui.navigation.pageModel
@@ -93,6 +97,9 @@ import cp.player.app.ui.model.DownloadsScreenModel
 import cp.player.app.ui.model.DownloadsUiState
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpShapes
+import cp.player.app.ui.util.LocalKeyboardSurfaceActive
+import cp.player.app.ui.util.PagePagerRegistry
+import cp.player.app.ui.util.PagerStepDirection
 import cp.player.app.ui.util.UiEvents
 import cp.player.app.ui.util.formatBytes
 import cp.player.app.ui.util.rememberCoverImageRequest
@@ -165,8 +172,41 @@ private fun DownloadsScreenContent(model: DownloadsScreenModel, modifier: Modifi
         DownloadsTab(s.downloads.tabLocalLibrary, Icons.Filled.FolderOpen, state.localItems.size),
     )
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
+    val outerSurfaceActive = LocalKeyboardSurfaceActive.current
+    var isLaidOut by remember { mutableStateOf(false) }
+    val pagerEntry = remember(pagerState, tabs.size) {
+        PagePagerRegistry.Entry(
+            surfaceActive = outerSurfaceActive,
+            isVisibleAndLaidOut = isLaidOut,
+            isFallback = false,
+            step = { direction ->
+                val delta = if (direction == PagerStepDirection.PREV) -1 else 1
+                val target = (pagerState.currentPage + delta).coerceIn(0, tabs.lastIndex)
+                if (target == pagerState.currentPage) {
+                    false
+                } else {
+                    scope.launch { pagerState.animateScrollToPage(target) }
+                    true
+                }
+            },
+        )
+    }
+    SideEffect {
+        pagerEntry.surfaceActive = outerSurfaceActive
+        pagerEntry.isVisibleAndLaidOut = isLaidOut
+    }
+    DisposableEffect(pagerEntry) {
+        PagePagerRegistry.register(pagerEntry)
+        onDispose { PagePagerRegistry.unregister(pagerEntry) }
+    }
 
-    Column(modifier.fillMaxSize()) {
+    Column(
+        modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                isLaidOut = coords.isAttached && coords.size.width > 0 && coords.size.height > 0
+            },
+    ) {
         // 顶部 Tab 切换（样式与媒体库页一致）。与正文同宽居中 ——
         // 否则宽屏下正文居中、tab 行贴着窗口最左，两段明显错位。
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -224,10 +264,12 @@ private fun DownloadsScreenContent(model: DownloadsScreenModel, modifier: Modifi
                     ),
                 beyondViewportPageCount = 1,
             ) { page ->
-                when (page) {
-                    0 -> ActiveDownloadsTab(tasks = activeTasks, model = model)
-                    1 -> CompletedDownloadsTab(tasks = completedTasks, model = model)
-                    2 -> LocalLibraryTab(state = state, model = model, strings = s)
+                CompositionLocalProvider(LocalKeyboardSurfaceActive provides (outerSurfaceActive && pagerState.currentPage == page)) {
+                    when (page) {
+                        0 -> ActiveDownloadsTab(tasks = activeTasks, model = model)
+                        1 -> CompletedDownloadsTab(tasks = completedTasks, model = model)
+                        2 -> LocalLibraryTab(state = state, model = model, strings = s)
+                    }
                 }
             }
         }

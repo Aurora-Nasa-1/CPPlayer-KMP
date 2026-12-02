@@ -81,6 +81,28 @@ fun formatPublishDate(ms: Long): String {
     return "$yyyy-$mm-$dd"
 }
 
+/** 以系统本地时区显示账号权益的到期时刻。 */
+fun formatExpiryDate(ms: Long): String {
+    if (ms < 0L) return ""
+    val dt = runCatching { localDateTimeOf(ms) }.getOrNull() ?: return ""
+    fun two(value: Int) = value.toString().padStart(2, '0')
+    return "${dt.year}-${two(dt.month)}-${two(dt.day)} ${two(dt.hour)}:${two(dt.minute)}"
+}
+
+/**
+ * 计算距离到期的剩余天数（向上取整，不足 1 天按 1 天计）；已到期返回 0，无效时间戳返回 null。
+ */
+fun remainingDaysUntil(
+    expiresAtEpochMs: Long,
+    nowEpochMs: Long = cp.player.core.util.currentTimeMillis(),
+): Int? {
+    if (expiresAtEpochMs < 0L) return null
+    val diffMs = expiresAtEpochMs - nowEpochMs
+    if (diffMs <= 0L) return 0
+    val dayMs = 86_400_000L
+    return ((diffMs + dayMs - 1L) / dayMs).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+}
+
 /**
  * 字节数的人类可读格式。
  * commonMain 无 String.format / java.util.Locale，用 roundToInt() 手工取整。

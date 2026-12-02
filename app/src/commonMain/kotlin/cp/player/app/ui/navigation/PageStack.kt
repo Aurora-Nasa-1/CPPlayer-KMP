@@ -177,7 +177,12 @@ internal fun RouteDisplay(
                         onBackCompleted = { stack.pop() },
                     )
                 }
-                CompositionLocalProvider(LocalDisplayedRoutePage provides it.page) {
+                val outerKeyboardSurfaceActive = cp.player.app.ui.util.LocalKeyboardSurfaceActive.current
+                val isRouteTop = stack.entries.lastOrNull()?.id == it.id
+                CompositionLocalProvider(
+                    LocalDisplayedRoutePage provides it.page,
+                    cp.player.app.ui.util.LocalKeyboardSurfaceActive provides (outerKeyboardSurfaceActive && isRouteTop),
+                ) {
                     render.value(LocalNavAnimatedContentScope.current, it.page)
                 }
             }

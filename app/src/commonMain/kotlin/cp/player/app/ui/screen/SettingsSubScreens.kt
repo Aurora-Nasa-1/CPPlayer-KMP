@@ -59,6 +59,7 @@ import cp.player.app.ui.model.songCacheCapacityIndex
 import cp.player.app.ui.util.formatBytes
 import cp.player.app.ui.theme.ColorSource
 import cp.player.app.ui.theme.FluidBackgroundStyle
+import cp.player.app.ui.theme.PlayerCoverScope
 import cp.player.app.ui.theme.ThemeMode
 import cp.player.app.ui.theme.description
 import cp.player.app.ui.theme.displayName
@@ -77,6 +78,7 @@ class AppearanceSettingsScreen(
         val s = cpStrings()
         val themeMode by AppModel.themeModeFlow.collectAsState()
         val colorSource by AppModel.colorSourceFlow.collectAsState()
+        val playerCoverScope by AppModel.playerCoverScopeFlow.collectAsState()
         val pureBlack by AppModel.pureBlackFlow.collectAsState()
         val bottomBarAutoHide by AppModel.bottomBarAutoHideFlow.collectAsState()
         val predictiveBackEnabled by AppModel.predictiveBackEnabledFlow.collectAsState()
@@ -119,7 +121,7 @@ class AppearanceSettingsScreen(
                         },
                         modifier = Modifier.settingsSearchTarget("appearance_theme_mode", targetSettingId),
                         index = 0,
-                        total = 3,
+                        total = 4,
                     )
                     SettingsSegmentedItem(
                         title = s.appearance.colorSource,
@@ -131,7 +133,19 @@ class AppearanceSettingsScreen(
                         },
                         modifier = Modifier.settingsSearchTarget("appearance_color_source", targetSettingId),
                         index = 1,
-                        total = 3,
+                        total = 4,
+                    )
+                    SettingsSegmentedItem(
+                        title = s.appearance.playerCoverScope,
+                        subtitle = playerCoverScope.displayName(s),
+                        options = PlayerCoverScope.entries.map { it.displayName(s) },
+                        selectedIndex = PlayerCoverScope.entries.indexOf(playerCoverScope).coerceAtLeast(0),
+                        onSelect = { index ->
+                            PlayerCoverScope.entries.getOrNull(index)?.let(AppModel::setPlayerCoverScope)
+                        },
+                        modifier = Modifier.settingsSearchTarget("appearance_player_cover_scope", targetSettingId),
+                        index = 2,
+                        total = 4,
                     )
                     SettingsSwitchItem(
                         title = s.appearance.pureBlack,
@@ -139,10 +153,11 @@ class AppearanceSettingsScreen(
                         checked = pureBlack,
                         onCheckedChange = AppModel::setPureBlack,
                         modifier = Modifier.settingsSearchTarget("appearance_pure_black", targetSettingId),
-                        index = 2,
-                        total = 3,
+                        index = 3,
+                        total = 4,
                     )
                 }
+                SettingsNote(s.appearance.playerCoverScopeNote)
 
                 // 2. 界面语言
                 val currentLanguage by AppModel.appLanguageFlow.collectAsState()

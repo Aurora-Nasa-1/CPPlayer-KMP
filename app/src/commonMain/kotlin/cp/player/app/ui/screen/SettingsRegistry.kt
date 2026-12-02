@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.i18n.CpStrings
 import cp.player.app.platform.isAndroidPlatform
+import cp.player.app.platform.isHardwareKeyboardConnected
 import cp.player.app.version.AppVersion
 
 /**
@@ -97,6 +98,7 @@ data class SettingsEntry(
     val desktopOnly: Boolean = false,
     val androidOnly: Boolean = false,
     val debugOnly: Boolean = false,
+    val requiresKeyboard: Boolean = false,
     val subItems: List<SettingsSubItem> = emptyList(),
     val screen: (targetSettingId: String?) -> RoutePage,
 )
@@ -124,16 +126,21 @@ data class SettingsSubItem(
     val androidOnly: Boolean = false,
     val debugOnly: Boolean = false,
     val hideOnTablet: Boolean = false,
+    val requiresKeyboard: Boolean = false,
 )
 
 /**
  * 当前平台、布局与渠道下可见的具体设置子项。
  */
-fun SettingsEntry.visibleSubItems(isTablet: Boolean = false): List<SettingsSubItem> = subItems.filter { item ->
+fun SettingsEntry.visibleSubItems(
+    isTablet: Boolean = false,
+    hasHardwareKeyboard: Boolean = isHardwareKeyboardConnected(),
+): List<SettingsSubItem> = subItems.filter { item ->
     (!item.desktopOnly || !isAndroidPlatform()) &&
         (!item.androidOnly || isAndroidPlatform()) &&
         (!item.debugOnly || AppVersion.isDesktopRunOrDebug) &&
-        (!item.hideOnTablet || !isTablet)
+        (!item.hideOnTablet || !isTablet) &&
+        (!item.requiresKeyboard || !isAndroidPlatform() || hasHardwareKeyboard)
 }
 
 /**
@@ -157,7 +164,9 @@ sealed interface SettingsSearchResult {
  *
  * 顺序即渲染顺序：`GENERAL` → `ACCOUNT_AND_PROVIDER` → `CONNECTIVITY` → `OTHER`。
  */
-fun settingsEntries(): List<SettingsEntry> = buildList {
+fun settingsEntries(
+    hasHardwareKeyboard: Boolean = isHardwareKeyboardConnected(),
+): List<SettingsEntry> = buildList {
     addAll(generalEntries())
     addAll(accountEntries())
     addAll(connectivityEntries())
@@ -165,7 +174,8 @@ fun settingsEntries(): List<SettingsEntry> = buildList {
 }.filter { entry ->
     (!entry.desktopOnly || !isAndroidPlatform()) &&
         (!entry.androidOnly || isAndroidPlatform()) &&
-        (!entry.debugOnly || AppVersion.isDesktopRunOrDebug)
+        (!entry.debugOnly || AppVersion.isDesktopRunOrDebug) &&
+        (!entry.requiresKeyboard || !isAndroidPlatform() || hasHardwareKeyboard)
 }
 
 private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
@@ -216,6 +226,23 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                     ).joinToString(" · ")
                 },
                 keywords = listOf("取色", "动态取色", "配色", "莫奈", "Monet", "Material You", "封面取色", "种子色", "color"),
+                sectionOf = { it.appearance.sectionLook },
+            ),
+            SettingsSubItem(
+                id = "appearance_player_cover_scope",
+                titleOf = { it.appearance.playerCoverScope },
+                subtitleOf = {
+                    listOf(
+                        it.appearance.playerCoverScopeOff,
+                        it.appearance.playerCoverScopeMini,
+                        it.appearance.playerCoverScopeFull,
+                        it.appearance.playerCoverScopeBoth,
+                    ).joinToString(" · ")
+                },
+                keywords = listOf(
+                    "取色", "封面", "迷你播放器", "大播放器", "播放器取色", "仅迷你", "仅大",
+                    "player cover", "mini player", "full player",
+                ),
                 sectionOf = { it.appearance.sectionLook },
             ),
             SettingsSubItem(
@@ -691,19 +718,31 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
         icon = Icons.Filled.Keyboard,
         accent = SettingsAccent.SECONDARY,
         keywords = listOf(
-            "快捷键", "键盘", "热键", "组合键", "键位", "shortcut", "hotkey", "keyboard",
+            "快捷键", "键盘", "热键", "组合键", "键位", "翻页", "外接键盘", "蓝牙键盘", "外设", "音量", "搜索", "下载",
+            "shortcut", "hotkey", "keyboard", "pageup", "pagedown", "home", "end",
         ),
         subItems = listOf(
+            SettingsSubItem(
+                id = "shortcuts_enabled",
+                titleOf = { it.shortcuts.shortcutsEnabled },
+                subtitleOf = { it.shortcuts.shortcutsEnabledNote },
+                keywords = listOf("启用快捷键", "键盘开关", "外接键盘", "bluetooth keyboard", "enable shortcuts"),
+                sectionOf = { it.shortcuts.screenTitle },
+                requiresKeyboard = true,
+            ),
             SettingsSubItem(
                 id = "shortcuts_global",
                 titleOf = { it.settings.itemShortcuts.title },
                 subtitleOf = { it.settings.itemShortcuts.subtitle },
-                keywords = listOf("快捷键", "热键", "键盘", "按键", "空格", "全局快捷键", "shortcut", "hotkey"),
+                keywords = listOf(
+                    "快捷键", "热键", "键盘", "按键", "空格", "全局快捷键", "翻页",
+                    "shortcut", "hotkey", "pageup", "pagedown", "home", "end",
+                ),
                 sectionOf = { it.shortcuts.screenTitle },
-                desktopOnly = true,
+                requiresKeyboard = true,
             ),
         ),
-        desktopOnly = true,
+        requiresKeyboard = true,
         screen = { _ -> ShortcutSettingsScreen() },
     ),
     // A2UI 入口暂时下线：与播放器里的两个入口共用同一个开关。

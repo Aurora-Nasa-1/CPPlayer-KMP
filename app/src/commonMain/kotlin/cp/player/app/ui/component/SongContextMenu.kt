@@ -1,7 +1,5 @@
 package cp.player.app.ui.component
 
-import cp.player.app.i18n.cpStrings
-import androidx.compose.runtime.Composable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -22,12 +20,27 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import cp.player.app.AppModel
+import cp.player.app.i18n.cpStrings
+import cp.player.app.platform.shareText
+import cp.player.app.presentation.navigation.AppRoute
+import cp.player.app.ui.navigation.LocalAppNavigator
+import cp.player.app.ui.util.UiEvents
+import cp.player.core.media.LocalMediaItem
+import cp.player.core.media.MediaType
+import cp.player.core.music.CPMediaId
 import cp.player.core.music.TrackSummary
+import cp.player.core.playback.QueueItem
+import kotlinx.coroutines.launch
 
 /**
- * 标准化的「歌曲」右键菜单构建器：把各页面共同的动作集合
+ * 标准化的「歌曲」右键菜单 / 动作契约：把各页面共同的动作集合
  * （播放 / 收藏 / 加入队列 / 下载 / 添加到歌单 / 分享 / 歌曲信息）收成一份，
- * 页面只声明自己**有**的动作，缺省为 null 的动作不出现在菜单里。
+ * 页面只声明自己**有**的动作，缺省为 null 的动作不出现在菜单 / 动作弹层里。
  * 顺序与 [SongOptionsSheet] 的动作瓦片保持一致，用户在两处之间切换
  * 不需要重新找位置。
  */
@@ -61,6 +74,133 @@ data class SongMenuActions(
     val deleteLabel: String? = null,
     val onDislike: (() -> Unit)? = null,
 )
+
+/**
+ * 把播放队列项 [QueueItem] 统一映射为 [TrackSummary]。
+ *
+ * 队列项、私人 FM 与「从播放队列添加到歌单」共用这一份映射，避免各地各自手写后在
+ * `originalMediaId` / 裸 id 归一化上出现分歧。
+ */
+fun QueueItem.toTrackSummary(preserveMediaId: Boolean = false): TrackSummary {
+    val rawId = CPMediaId.toRawResourceId(mediaId).ifBlank { mediaId }
+    val cloudOriginal = mediaId.takeIf { !preserveMediaId && it.contains("://") && !CPMediaId.isLocal(it) }
+    return TrackSummary(
+        id = if (preserveMediaId) mediaId else rawId,
+        name = title,
+        artist = artist,
+        album = album,
+        coverUrl = coverUrl,
+        durationMs = durationMs,
+        originalMediaId = cloudOriginal,
+    )
+}
+
+/** 过滤占位的无效队列项后映射为 [TrackSummary]；有效曲目返回非空。 */
+fun QueueItem.toTrackSummaryOrNull(preserveMediaId: Boolean = true): TrackSummary? {
+    if (title.isBlank() || (title == "加载中…" && artist.isBlank() && durationMs <= 0L)) {
+        return null
+    }
+    return toTrackSummary(preserveMediaId = preserveMediaId)
+}
+
+/** 构造本地媒体条目的标准 `local://{audio|video}/{path}` 媒体标识。 */
+fun LocalMediaItem.mediaUri(): String =
+    if (mediaType == MediaType.VIDEO) "local://video/$path" else "local://audio/$path"
+
+/** 把本地媒体条目 [LocalMediaItem] 统一映射为 [TrackSummary]，确保 `id` 与 `originalMediaId` 完整保留。 */
+fun LocalMediaItem.toTrackSummary(unknownArtist: String = ""): TrackSummary = TrackSummary(
+    id = mediaUri(),
+    name = title,
+    artist = artist?.takeIf { it.isNotBlank() } ?: unknownArtist,
+    album = album,
+    coverUrl = coverUri,
+    durationMs = durationMs,
+    originalMediaId = originalMediaId,
+)
+
+/**
+ * 为标准在线 / 混合歌曲构造统一的 [SongMenuActions]。
+ *
+ * 收口收藏态、下载态、入队/下一首、
+ * MV 跳转、分享文案与详情回调，供 [SongItem] 右键菜单、左右滑动与 [SongOptionsSheet] 共用。
+ */
+@Composable
+fun rememberTrackMenuActions(
+    track: TrackSummary,
+    onPlay: () -> Unit,
+    onAddToPlaylist: (() -> Unit)? = null,
+    onShowInfo: (() -> Unit)? = null,
+    providerId: String? = null,
+    onToggleFavorite: (() -> Unit)? = null,
+    favoriteLabel: String? = null,
+    onAddToQueue: (() -> Unit)? = null,
+    onPlayNext: (() -> Unit)? = null,
+    onDownload: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
+    onRemoveFromPlaylist: (() -> Unit)? = null,
+    onRemoveFromLibrary: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
+    deleteLabel: String? = null,
+    onDislike: (() -> Unit)? = null,
+): SongMenuActions {
+    val s = cpStrings()
+    val scope = rememberCoroutineScope()
+    val navigator = LocalAppNavigator.current
+    val likedIds by AppModel.playback.likedIds.collectAsState()
+    val mediaId = AppModel.toMediaId(track.id, providerId)
+    val isLocal = CPMediaId.isLocal(mediaId)
+    val cloudMediaId = track.originalMediaId ?: mediaId.takeUnless { isLocal }
+    val rawFavId = cloudMediaId?.let { CPMediaId.toRawResourceId(it) }
+    val isFavorite = rawFavId != null && rawFavId in likedIds
+    val resolvedDownloadId = cloudMediaId ?: track.id
+    val downloaded = isLocal || AppModel.isDownloaded(resolvedDownloadId)
+
+    val queue: () -> Unit = {
+        scope.launch {
+            AppModel.playback.addToQueue(mediaId)
+            UiEvents.notify(s.library.queuedToPlay)
+        }
+    }
+    val playNext: () -> Unit = {
+        scope.launch {
+            AppModel.playback.addNextToQueue(mediaId)
+            UiEvents.notify(s.library.playNext)
+        }
+    }
+    return SongMenuActions(
+        onPlay = onPlay,
+        onPlayMv = track.mvId?.takeIf { it > 0 }?.let { mvId ->
+            { navigator.push(AppRoute.VideoPlayer("netease://mv/$mvId", title = "${track.name} - MV")) }
+        },
+        isFavorite = isFavorite,
+        onToggleFavorite = onToggleFavorite ?: cloudMediaId?.let { targetMediaId ->
+            {
+                val target = !isFavorite
+                scope.launch {
+                    AppModel.playback.toggleFavoriteFor(targetMediaId)
+                    UiEvents.notify(if (target) s.library.favorited else s.library.unfavorited)
+                }
+            }
+        },
+        favoriteLabel = favoriteLabel,
+        onAddToQueue = onAddToQueue ?: queue,
+        onPlayNext = onPlayNext ?: playNext,
+        isDownloaded = downloaded,
+        onDownload = onDownload ?: if (!isLocal) {
+            { AppModel.downloadTrack(track) }
+        } else {
+            null
+        },
+        onAddToPlaylist = onAddToPlaylist,
+        onShare = onShare ?: { shareText(songShareText(track)) },
+        onShowInfo = onShowInfo,
+        onRemoveFromPlaylist = onRemoveFromPlaylist,
+        onRemoveFromLibrary = onRemoveFromLibrary,
+        onDelete = onDelete,
+        deleteLabel = deleteLabel,
+        onDislike = onDislike,
+    )
+}
 
 /**
  * 按 [SongOptionsSheet] 的动线顺序构建右键菜单项；没有可用动作时返回空列表。
@@ -142,8 +282,10 @@ fun songContextMenuItems(actions: SongMenuActions): List<CpContextMenuItem> {
  * 歌曲分享文案（桌面端落入剪贴板）。链接形状与 [SongOptionsSheet] /
  * [PlayerMoreBottomSheet] 既有实现一致，均指向网易云页面。
  */
-fun songShareText(track: TrackSummary): String =
-    "「${track.name}」 https://music.163.com/#/song?id=${track.id}"
+fun songShareText(track: TrackSummary): String {
+    val rawId = CPMediaId.toRawResourceId(track.originalMediaId ?: track.id).ifBlank { track.id }
+    return "「${track.name}」 https://music.163.com/#/song?id=$rawId"
+}
 
 /** 歌单分享文案（桌面端落入剪贴板）。 */
 fun playlistShareText(playlistId: Any?, playlistName: String): String =

@@ -53,7 +53,6 @@ import cp.player.app.recent.recentPlayableTracks
 import cp.player.app.recent.recentTrackProviderId
 import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.component.ContentState
-import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LazyScrollColumn
@@ -63,7 +62,6 @@ import cp.player.app.ui.component.SongMenuActions
 import cp.player.app.ui.component.SongOptionsSheet
 import cp.player.app.ui.component.StateSurface
 import cp.player.app.ui.component.TopBarAction
-import cp.player.app.ui.component.songContextMenuItems
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.LocalIsExpanded
 import cp.player.app.ui.component.songShareText
@@ -94,7 +92,7 @@ fun LazyListScope.recentPlaysRows(
     onOptions: (TrackSummary) -> Unit,
     sourceLabelOf: (TrackSummary) -> String,
     playableOf: (TrackSummary) -> Boolean,
-    contextMenu: @Composable (TrackSummary) -> List<CpContextMenuItem>,
+    songActions: @Composable (TrackSummary) -> SongMenuActions,
 ) {
     require(columns >= 1) { "columns 必须 ≥ 1，实际 $columns" }
     // 宽屏两列：一整行只放一首歌时，「歌名」和右端的「更多」按钮相隔上千 dp，
@@ -111,7 +109,7 @@ fun LazyListScope.recentPlaysRows(
                     total = tracks.size,
                     onClick = { onPlay(index) },
                     onOptionsClick = { onOptions(track) },
-                    contextMenu = contextMenu(track),
+                    actions = songActions(track),
                     supportingSource = sourceLabelOf(track),
                     supportingBadge = if (playable) null else cpStrings().insights.recentOtherSourceBadge,
                     supportingBadgeAlert = !playable,
@@ -326,7 +324,7 @@ class RecentPlaysScreen(private val embedded: Boolean = false) : RoutePage {
                                 onOptions = { selectedTrack = it },
                                 sourceLabelOf = sourceLabelOf,
                                 playableOf = { isRecentTrackPlayable(it, provider) },
-                                contextMenu = { track ->
+                                songActions = { track ->
                                     val playable = isRecentTrackPlayable(track, provider)
                                     val isLocal = track.id.startsWith("local://")
                                     val cloudId = track.originalMediaId ?: (if (!isLocal) track.id else null)
@@ -336,73 +334,71 @@ class RecentPlaysScreen(private val embedded: Boolean = false) : RoutePage {
                                     val isLocalFav = localPath != null && localPath in localFavoritePaths
                                     val isFav = if (cloudId != null) isCloudFav else isLocalFav
 
-                                    songContextMenuItems(
-                                        SongMenuActions(
-                                            onPlay = if (playable) {
-                                                {
-                                                    CoverFlight.play(track.id, track.coverUrl)
-                                                    scope.launch {
-                                                        val plan = recentPlaybackPlan(recentTracks, provider, track.id)
-                                                            ?: return@launch
-                                                        AppModel.playback.playQueue(
-                                                            plan.tracks.map { recentMediaId(it, provider) },
-                                                            startIndex = plan.startIndex,
-                                                        )
-                                                    }
-                                                }
-                                            } else null,
-                                            isFavorite = isFav,
-                                            onToggleFavorite = if (playable && cloudId != null) {
-                                                {
-                                                    scope.launch {
-                                                        val target = cloudFavId !in likedIds
-                                                        AppModel.playback.toggleFavoriteFor(cloudId)
-                                                        cp.player.app.ui.util.UiEvents.notify(s.downloads.favoriteCloudDone(target))
-                                                    }
-                                                }
-                                            } else if (playable && localPath != null) {
-                                                {
-                                                    val now = AppModel.localMedia.favorites.toggle(localPath)
-                                                    cp.player.app.ui.util.UiEvents.notify(
-                                                        if (now) s.downloads.addedToFavorites else s.downloads.removedFromFavorites
+                                    SongMenuActions(
+                                        onPlay = if (playable) {
+                                            {
+                                                CoverFlight.play(track.id, track.coverUrl)
+                                                scope.launch {
+                                                    val plan = recentPlaybackPlan(recentTracks, provider, track.id)
+                                                        ?: return@launch
+                                                    AppModel.playback.playQueue(
+                                                        plan.tracks.map { recentMediaId(it, provider) },
+                                                        startIndex = plan.startIndex,
                                                     )
                                                 }
-                                            } else null,
-                                            favoriteLabel = if (cloudId != null) {
-                                                if (isCloudFav) s.downloads.unfavoriteCloud else s.downloads.favoriteCloud
-                                            } else {
-                                                if (isLocalFav) s.downloads.removedFromFavorites else s.downloads.favorite
-                                            },
-                                            onAddToQueue = if (playable) {
-                                                {
-                                                    scope.launch { AppModel.playback.addToQueue(recentMediaId(track, provider)) }
-                                                    cp.player.app.ui.util.UiEvents.notify(s.library.queuedToPlay)
+                                            }
+                                        } else null,
+                                        isFavorite = isFav,
+                                        onToggleFavorite = if (playable && cloudId != null) {
+                                            {
+                                                scope.launch {
+                                                    val target = cloudFavId !in likedIds
+                                                    AppModel.playback.toggleFavoriteFor(cloudId)
+                                                    cp.player.app.ui.util.UiEvents.notify(s.downloads.favoriteCloudDone(target))
                                                 }
-                                            } else null,
-                                            onPlayNext = if (playable) {
-                                                {
-                                                    scope.launch { AppModel.playback.addNextToQueue(recentMediaId(track, provider)) }
-                                                    cp.player.app.ui.util.UiEvents.notify(s.library.playNext)
-                                                }
-                                            } else null,
-                                            isDownloaded = cloudId != null && (isLocal || AppModel.isDownloaded(cloudId)),
-                                            onDownload = if (playable && cloudId != null && !isLocal) {
-                                                { AppModel.downloadTrack(track) }
-                                            } else null,
-                                            onAddToPlaylist = if (playable && cloudId != null) {
-                                                { addToPlaylistTrack = track }
-                                            } else null,
-                                            onAddToLocalPlaylist = if (playable && localPath != null) {
-                                                { addToLocalPlaylistPath = localPath }
-                                            } else null,
-                                            onOpenInFileManager = if (localPath != null) {
-                                                { cp.player.app.ui.util.revealInFileManager(localPath, s.downloads) }
-                                            } else null,
-                                            onShare = if (cloudId != null) {
-                                                { shareText(songShareText(track)) }
-                                            } else null,
-                                            onShowInfo = { showInfoTarget = track },
-                                        )
+                                            }
+                                        } else if (playable && localPath != null) {
+                                            {
+                                                val now = AppModel.localMedia.favorites.toggle(localPath)
+                                                cp.player.app.ui.util.UiEvents.notify(
+                                                    if (now) s.downloads.addedToFavorites else s.downloads.removedFromFavorites
+                                                )
+                                            }
+                                        } else null,
+                                        favoriteLabel = if (cloudId != null) {
+                                            if (isCloudFav) s.downloads.unfavoriteCloud else s.downloads.favoriteCloud
+                                        } else {
+                                            if (isLocalFav) s.downloads.removedFromFavorites else s.downloads.favorite
+                                        },
+                                        onAddToQueue = if (playable) {
+                                            {
+                                                scope.launch { AppModel.playback.addToQueue(recentMediaId(track, provider)) }
+                                                cp.player.app.ui.util.UiEvents.notify(s.library.queuedToPlay)
+                                            }
+                                        } else null,
+                                        onPlayNext = if (playable) {
+                                            {
+                                                scope.launch { AppModel.playback.addNextToQueue(recentMediaId(track, provider)) }
+                                                cp.player.app.ui.util.UiEvents.notify(s.library.playNext)
+                                            }
+                                        } else null,
+                                        isDownloaded = cloudId != null && (isLocal || AppModel.isDownloaded(cloudId)),
+                                        onDownload = if (playable && cloudId != null && !isLocal) {
+                                            { AppModel.downloadTrack(track) }
+                                        } else null,
+                                        onAddToPlaylist = if (playable && cloudId != null) {
+                                            { addToPlaylistTrack = track }
+                                        } else null,
+                                        onAddToLocalPlaylist = if (playable && localPath != null) {
+                                            { addToLocalPlaylistPath = localPath }
+                                        } else null,
+                                        onOpenInFileManager = if (localPath != null) {
+                                            { cp.player.app.ui.util.revealInFileManager(localPath, s.downloads) }
+                                        } else null,
+                                        onShare = if (cloudId != null) {
+                                            { shareText(songShareText(track)) }
+                                        } else null,
+                                        onShowInfo = { showInfoTarget = track },
                                     )
                                 },
                             )

@@ -133,7 +133,7 @@ import kotlinx.coroutines.launch
  *
  * 云盘不再属于这里的分段：它有几十上百首、加载态与空态都和歌单完全不同源，
  * 挤在同一个滚动容器里只会互相干扰（滚动位置共享、入口点了没反应）。
- * 现在云盘是独立路由页 [CloudDriveScreen]，仪表盘上的「云盘」卡直接跳转。
+ * 现在云盘以云盘歌单模型复用歌单详情页 [PlaylistDetailScreen]，仪表盘上的「云盘」卡直接跳转。
  */
 class LibraryScreen(private val initialPlaylistId: Long? = null) : RoutePage {
     @Composable
@@ -245,7 +245,7 @@ private fun LibraryScreenContent(model: LibraryScreenModel) {
                 onInsights = { navigator.push(AppRoute.Insights()) },
                 onDownloads = { navigator.push(AppRoute.Downloads()) },
                 onLocal = { navigator.push(AppRoute.LocalLibrary()) },
-                onCloud = { navigator.push(AppRoute.CloudDrive()) },
+                onCloud = { navigator.push(AppRoute.PlaylistDetail(PlaylistSummary.cloudDrive(s.library.cloudDrive))) },
                 onAlbumWall = { navigator.push(AppRoute.AlbumWall()) },
                 onRetry = model::refresh,
                 onOpenPlaylist = { navigator.push(AppRoute.PlaylistDetail(it)) },
@@ -471,7 +471,7 @@ private fun LibraryDashboard(
         // ── 行 3：偏好设置 + 云盘 + 存储管理（仅 Expanded）──
         // 高度和行 2 对齐（168dp）：以前写的是 176 / 180，肉眼分不出差别，
         // 却让两行卡片的下边缘差 4dp —— 正是这种「说不清哪里歪」的错位在拖观感。
-        // 云盘卡 = 真跳转（push [CloudDriveScreen]）——旧版只做 selectTab，而曲库在
+        // 云盘卡 = 真跳转（以云盘歌单模型 push [PlaylistDetailScreen]）——旧版只做 selectTab，而曲库在
         // 仪表盘之下，点完屏幕上什么也不变，等于一张假按钮。
         // 窄屏已整行移除：偏好/存储属于设置类入口（顶栏可达），云盘进了快捷入口行。
         if (expanded) {

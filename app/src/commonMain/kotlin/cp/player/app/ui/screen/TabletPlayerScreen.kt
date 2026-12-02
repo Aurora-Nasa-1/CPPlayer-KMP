@@ -52,6 +52,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -108,6 +110,9 @@ import cp.player.app.ui.component.rememberPlayerMoreSheetState
 import cp.player.app.ui.feedback.CpHaptic
 import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.navigation.LocalAppNavigator
+import cp.player.app.ui.util.LocalHardwareKeyboardConnected
+import cp.player.app.ui.util.LocalKeyboardSurfaceActive
+import cp.player.app.ui.util.QueueToggleRegistry
 import cp.player.app.ui.theme.CpMotion
 import cp.player.core.music.ArtistSummary
 import cp.player.core.playback.PlaybackUiState
@@ -143,6 +148,8 @@ fun TabletPlayerScreen(
     onMove: (Int, Int) -> Unit,
     onRemoveQueue: (Int) -> Unit = {},
     onClearQueue: () -> Unit = {},
+    volume: Float = state.volume,
+    onVolumeChange: ((Float) -> Unit)? = null,
     transitionRunning: Boolean = false,
     containerModifier: Modifier = Modifier,
     artworkModifier: Modifier = Modifier,
@@ -155,6 +162,8 @@ fun TabletPlayerScreen(
         positionFlow = positionFlow,
         initialPositionMs = initialPositionMs,
         moreSheets = moreSheets,
+        volume = volume,
+        onVolumeChange = onVolumeChange,
         onBack = onBack,
         onTogglePlay = onTogglePlay,
         onSeek = onSeek,
@@ -185,6 +194,8 @@ internal fun TabletPlayerLayout(
     positionFlow: Flow<Long>? = null,
     initialPositionMs: Long = state.positionMs,
     moreSheets: PlayerMoreSheetState = rememberPlayerMoreSheetState(),
+    volume: Float = state.volume,
+    onVolumeChange: ((Float) -> Unit)? = null,
     onBack: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
@@ -215,7 +226,23 @@ internal fun TabletPlayerLayout(
 
     var showTranslation by remember(config.showTranslation) { mutableStateOf(config.showTranslation) }
     var lyricsExpanded by rememberSaveable { mutableStateOf(false) }
+    val hasHardwareKeyboard = LocalHardwareKeyboardConnected.current
+    val keyboardSurfaceActive = LocalKeyboardSurfaceActive.current
     var playerSheet by rememberSaveable { mutableStateOf<PlayerSheet?>(null) }
+    val queueEntry = remember {
+        QueueToggleRegistry.Entry(
+            surfaceActive = keyboardSurfaceActive,
+            priority = 2,
+            onToggle = {
+                playerSheet = if (playerSheet == PlayerSheet.Queue) null else PlayerSheet.Queue
+            },
+        )
+    }
+    SideEffect { queueEntry.surfaceActive = keyboardSurfaceActive }
+    DisposableEffect(queueEntry) {
+        QueueToggleRegistry.register(queueEntry)
+        onDispose { QueueToggleRegistry.unregister(queueEntry) }
+    }
     var isImmersiveActive by remember { mutableStateOf(false) }
     var lastInteractionMs by remember { mutableLongStateOf(currentTimeMillis()) }
 
@@ -233,7 +260,7 @@ internal fun TabletPlayerLayout(
         moreSheets.showSongInfo || moreSheets.showDevicePicker ||
         moreSheets.showLyricOffset || moreSheets.showDjDesk
 
-    val isImmersive = isAndroidPlatform() && isImmersiveActive && !anySheetOpen
+    val isImmersive = isAndroidPlatform() && !hasHardwareKeyboard && isImmersiveActive && !anySheetOpen
 
     val fallbackColors = remember(
         colors.surfaceContainerHigh,
@@ -355,10 +382,10 @@ internal fun TabletPlayerLayout(
             // 只有竖屏主动展开歌词后才启用自动沉浸。
             LaunchedEffect(
                 isLandscapeSplit, lyricsExpanded, anySheetOpen, isImmersiveActive, lastInteractionMs,
-                config.lyricsImmersiveEnabled, config.lyricsImmersiveTimeoutSeconds,
+                config.lyricsImmersiveEnabled, config.lyricsImmersiveTimeoutSeconds, hasHardwareKeyboard,
             ) {
                 if (isLandscapeSplit || !lyricsExpanded || anySheetOpen || isImmersiveActive ||
-                    !config.lyricsImmersiveEnabled || !isAndroidPlatform()
+                    !config.lyricsImmersiveEnabled || !isAndroidPlatform() || hasHardwareKeyboard
                 ) return@LaunchedEffect
                 val timeoutMs = config.lyricsImmersiveTimeoutSeconds.coerceIn(2, 15) * 1000L
                 delay((timeoutMs - (currentTimeMillis() - lastInteractionMs)).coerceAtLeast(0L))
@@ -374,6 +401,8 @@ internal fun TabletPlayerLayout(
                 TabletLandscapeContent(
                     state = state,
                     track = track,
+                    volume = volume,
+                    onVolumeChange = onVolumeChange,
                     positionFlow = positionFlow,
                     initialPositionMs = initialPositionMs,
                     supportsComments = supportsComments,
@@ -409,6 +438,8 @@ internal fun TabletPlayerLayout(
                 TabletPortraitContent(
                     state = state,
                     track = track,
+                    volume = volume,
+                    onVolumeChange = onVolumeChange,
                     positionFlow = positionFlow,
                     initialPositionMs = initialPositionMs,
                     lyricsExpanded = lyricsExpanded,
@@ -476,6 +507,8 @@ internal fun TabletPlayerLayout(
 private fun TabletLandscapeContent(
     state: PlaybackUiState,
     track: cp.player.core.music.TrackSummary,
+    volume: Float,
+    onVolumeChange: ((Float) -> Unit)?,
     positionFlow: Flow<Long>?,
     initialPositionMs: Long,
     supportsComments: Boolean,
@@ -518,11 +551,12 @@ private fun TabletLandscapeContent(
         val leftWidth = (contentWidth * 0.40f).coerceIn(280.dp, 420.dp)
         val bodyHeight = maxHeight - (if (isImmersive) 0.dp else CpSpacing.touchTarget)
         val showMetaChips = !isImmersive && bodyHeight >= 540.dp
+        val showHardwareVolume = isAndroidPlatform() && LocalHardwareKeyboardConnected.current && onVolumeChange != null && !isImmersive
         val showQuickDock = !isImmersive && bodyHeight >= 460.dp
         val transportScale = (leftWidth / 380.dp).coerceIn(0.90f, 1.08f)
         val artGap = if (bodyHeight < 460.dp) 8.dp else 16.dp
         val controlsBudget = 124.dp + 62.dp * transportScale + artGap +
-            (if (showMetaChips) 28.dp else 0.dp) + (if (showQuickDock) 56.dp else 0.dp)
+            (if (showMetaChips) 28.dp else 0.dp) + (if (showHardwareVolume) 36.dp else 0.dp) + (if (showQuickDock) 56.dp else 0.dp)
         val artSize = minOf(leftWidth, (bodyHeight - controlsBudget).coerceAtLeast(72.dp), 400.dp)
 
         Column(Modifier.width(contentWidth).fillMaxHeight()) {
@@ -624,6 +658,15 @@ private fun TabletLandscapeContent(
                             modifier = Modifier.fillMaxWidth(),
                         )
 
+                        if (showHardwareVolume) {
+                            Spacer(Modifier.height(6.dp))
+                            DesktopVolumeControl(
+                                volume = volume,
+                                onVolumeChange = onVolumeChange!!,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
                         if (showQuickDock) {
                             Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -699,6 +742,8 @@ private val TabletPortraitControlsWidth = 440.dp
 private fun TabletPortraitContent(
     state: PlaybackUiState,
     track: cp.player.core.music.TrackSummary,
+    volume: Float,
+    onVolumeChange: ((Float) -> Unit)?,
     positionFlow: Flow<Long>?,
     initialPositionMs: Long,
     lyricsExpanded: Boolean,
@@ -948,6 +993,14 @@ private fun TabletPortraitContent(
                     subtle = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (isAndroidPlatform() && LocalHardwareKeyboardConnected.current && onVolumeChange != null) {
+                    Spacer(Modifier.height(6.dp))
+                    DesktopVolumeControl(
+                        volume = volume,
+                        onVolumeChange = onVolumeChange,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),

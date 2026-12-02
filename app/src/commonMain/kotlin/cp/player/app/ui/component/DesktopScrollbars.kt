@@ -1,6 +1,7 @@
 package cp.player.app.ui.component
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -22,13 +23,27 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import cp.player.app.ui.util.LocalKeyboardScrollPriority
+import cp.player.app.ui.util.LocalKeyboardSurfaceActive
+import cp.player.app.ui.util.PageScrollDirection
+import cp.player.app.ui.util.PageScrollRegistry
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * 桌面端滚动条。
@@ -114,9 +129,70 @@ fun ScrollColumn(
     // 而不是「把视口裁短」—— 后者会让浮在上面的小播放器坐进一条空白带里，
     // 看起来像它自带了背景。详见 MiniPlayerTailSpace。
     val shellTail = LocalMiniPlayerTailSpace.current
+    val priority = LocalKeyboardScrollPriority.current
+    val surfaceActive = LocalKeyboardSurfaceActive.current
+    val scope = rememberCoroutineScope()
+    var isLaidOut by remember { mutableStateOf(false) }
+    var hasFocus by remember { mutableStateOf(false) }
+    var viewportHeightPx by remember { mutableFloatStateOf(0f) }
+
+    val scrollEntry = remember(state, userScrollEnabled) {
+        PageScrollRegistry.Entry(
+            priority = priority,
+            surfaceActive = surfaceActive,
+            canScrollUp = { state.canScrollBackward },
+            canScrollDown = { state.canScrollForward },
+            perform = { direction ->
+                if (!userScrollEnabled) return@Entry false
+                val viewport = state.viewportSize.takeIf { it > 0 }?.toFloat() ?: viewportHeightPx
+                val step = (viewport * 0.85f).coerceAtLeast(120f).roundToInt()
+                when (direction) {
+                    PageScrollDirection.PAGE_UP -> {
+                        if (!state.canScrollBackward) return@Entry false
+                        val target = (state.value - step).coerceAtLeast(0)
+                        scope.launch { state.animateScrollTo(target) }
+                        true
+                    }
+                    PageScrollDirection.PAGE_DOWN -> {
+                        if (!state.canScrollForward) return@Entry false
+                        val target = (state.value + step).coerceAtMost(state.maxValue)
+                        scope.launch { state.animateScrollTo(target) }
+                        true
+                    }
+                    PageScrollDirection.TOP -> {
+                        if (!state.canScrollBackward) return@Entry false
+                        scope.launch { state.animateScrollTo(0) }
+                        true
+                    }
+                    PageScrollDirection.BOTTOM -> {
+                        if (!state.canScrollForward) return@Entry false
+                        scope.launch { state.animateScrollTo(state.maxValue) }
+                        true
+                    }
+                }
+            },
+        )
+    }
+    SideEffect {
+        scrollEntry.priority = priority
+        scrollEntry.surfaceActive = surfaceActive && userScrollEnabled
+        scrollEntry.isVisibleAndLaidOut = isLaidOut
+        scrollEntry.hasFocusedChild = hasFocus
+    }
+    DisposableEffect(scrollEntry) {
+        PageScrollRegistry.register(scrollEntry)
+        onDispose { PageScrollRegistry.unregister(scrollEntry) }
+    }
+
     val hoverSource = remember { MutableInteractionSource() }
     val hovered by hoverSource.collectIsHoveredAsState()
-    val containerModifier = if (autoHideScrollbar) modifier.hoverable(hoverSource) else modifier
+    val trackedModifier = modifier
+        .onGloballyPositioned { coords ->
+            isLaidOut = coords.isAttached && coords.size.width > 0 && coords.size.height > 0
+            viewportHeightPx = coords.size.height.toFloat()
+        }
+        .onFocusChanged { hasFocus = it.hasFocus }
+    val containerModifier = if (autoHideScrollbar) trackedModifier.hoverable(hoverSource) else trackedModifier
     Box(containerModifier) {
         Column(
             modifier = Modifier
@@ -155,9 +231,75 @@ fun LazyScrollColumn(
     scrollbarBottomPadding: Dp = 0.dp,
     content: LazyListScope.() -> Unit,
 ) {
+    val priority = LocalKeyboardScrollPriority.current
+    val surfaceActive = LocalKeyboardSurfaceActive.current
+    val scope = rememberCoroutineScope()
+    var isLaidOut by remember { mutableStateOf(false) }
+    var hasFocus by remember { mutableStateOf(false) }
+    var viewportHeightPx by remember { mutableFloatStateOf(0f) }
+
+    val scrollEntry = remember(state, userScrollEnabled) {
+        PageScrollRegistry.Entry(
+            priority = priority,
+            surfaceActive = surfaceActive,
+            canScrollUp = { state.canScrollBackward },
+            canScrollDown = { state.canScrollForward },
+            perform = { direction ->
+                if (!userScrollEnabled) return@Entry false
+                val viewport = state.layoutInfo.viewportSize.height.takeIf { it > 0 }?.toFloat() ?: viewportHeightPx
+                val step = (viewport * 0.85f).coerceAtLeast(120f)
+                when (direction) {
+                    PageScrollDirection.PAGE_UP -> {
+                        if (!state.canScrollBackward) return@Entry false
+                        scope.launch { state.animateScrollBy(-step) }
+                        true
+                    }
+                    PageScrollDirection.PAGE_DOWN -> {
+                        if (!state.canScrollForward) return@Entry false
+                        scope.launch { state.animateScrollBy(step) }
+                        true
+                    }
+                    PageScrollDirection.TOP -> {
+                        if (!state.canScrollBackward) return@Entry false
+                        scope.launch { state.animateScrollToItem(0) }
+                        true
+                    }
+                    PageScrollDirection.BOTTOM -> {
+                        if (!state.canScrollForward) return@Entry false
+                        val total = state.layoutInfo.totalItemsCount
+                        if (total <= 0) return@Entry false
+                        scope.launch {
+                            state.animateScrollToItem(total - 1)
+                            if (state.canScrollForward) {
+                                state.animateScrollBy(viewport.coerceAtLeast(240f))
+                            }
+                        }
+                        true
+                    }
+                }
+            },
+        )
+    }
+    SideEffect {
+        scrollEntry.priority = priority
+        scrollEntry.surfaceActive = surfaceActive && userScrollEnabled
+        scrollEntry.isVisibleAndLaidOut = isLaidOut
+        scrollEntry.hasFocusedChild = hasFocus
+    }
+    DisposableEffect(scrollEntry) {
+        PageScrollRegistry.register(scrollEntry)
+        onDispose { PageScrollRegistry.unregister(scrollEntry) }
+    }
+
     val hoverSource = remember { MutableInteractionSource() }
     val hovered by hoverSource.collectIsHoveredAsState()
-    val containerModifier = if (autoHideScrollbar) modifier.hoverable(hoverSource) else modifier
+    val trackedModifier = modifier
+        .onGloballyPositioned { coords ->
+            isLaidOut = coords.isAttached && coords.size.width > 0 && coords.size.height > 0
+            viewportHeightPx = coords.size.height.toFloat()
+        }
+        .onFocusChanged { hasFocus = it.hasFocus }
+    val containerModifier = if (autoHideScrollbar) trackedModifier.hoverable(hoverSource) else trackedModifier
     Box(containerModifier) {
         // 这里刻意只 `fillMaxWidth` 而不是 `fillMaxSize`：几个底部弹层用的是
         // `heightIn(max = …)`（高度该由内容决定），`fillMaxSize` 会把它们撑到上限高度。

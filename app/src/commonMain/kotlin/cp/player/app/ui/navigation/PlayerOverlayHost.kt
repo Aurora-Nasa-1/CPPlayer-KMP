@@ -77,6 +77,14 @@ class PlayerOverlayController internal constructor(
         isExpanded = true
     }
 
+    fun close() {
+        isExpanded = false
+    }
+
+    fun toggle() {
+        isExpanded = !isExpanded
+    }
+
     fun closeImmediately() {
         if (isExpanded || isVisibleOnScreen) {
             isExpanded = false

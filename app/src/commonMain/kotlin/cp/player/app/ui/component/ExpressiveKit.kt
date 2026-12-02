@@ -89,7 +89,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -123,6 +126,9 @@ import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.theme.cpPageSurface
 import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.DesktopShell
+import cp.player.app.ui.util.LocalKeyboardSurfaceActive
+import cp.player.app.ui.util.PageRefreshRegistry
+import androidx.compose.ui.layout.onGloballyPositioned
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -1763,11 +1769,32 @@ fun CpRefreshablePage(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val surfaceActive = LocalKeyboardSurfaceActive.current
+    val currentOnRefresh by rememberUpdatedState(onRefresh)
+    var isLaidOut by remember { mutableStateOf(false) }
+    val refreshEntry = remember {
+        PageRefreshRegistry.Entry(
+            surfaceActive = surfaceActive,
+            isVisibleAndLaidOut = isLaidOut,
+            onRefresh = { currentOnRefresh() },
+        )
+    }
+    SideEffect {
+        refreshEntry.surfaceActive = surfaceActive
+        refreshEntry.isVisibleAndLaidOut = isLaidOut
+    }
+    DisposableEffect(refreshEntry) {
+        PageRefreshRegistry.register(refreshEntry)
+        onDispose { PageRefreshRegistry.unregister(refreshEntry) }
+    }
+    val trackedModifier = modifier.onGloballyPositioned { coords ->
+        isLaidOut = coords.isAttached && coords.size.width > 0 && coords.size.height > 0
+    }
     if (cp.player.app.platform.isAndroidPlatform()) {
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = onRefresh,
-            modifier = modifier,
+            modifier = trackedModifier,
         ) {
             content()
         }
@@ -1783,6 +1810,6 @@ fun CpRefreshablePage(
                 add(CpContextMenuItem(refresh, Icons.Filled.Refresh, onClick = onRefresh))
             }
         }
-        CpContextMenu(items = menuItems, modifier = modifier, passive = true, content = content)
+        CpContextMenu(items = menuItems, modifier = trackedModifier, passive = true, content = content)
     }
 }

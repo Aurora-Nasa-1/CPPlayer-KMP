@@ -124,7 +124,7 @@ class AboutScreen : RoutePage {
                 SettingsSection(s.projectSection) {
                     SettingsClickItem(
                         index = 0,
-                        total = 2,
+                        total = 3,
                         icon = Icons.Default.Link,
                         title = s.githubProject,
                         subtitle = "${AppVersion.REPO_OWNER}/${AppVersion.REPO_NAME}",
@@ -132,7 +132,15 @@ class AboutScreen : RoutePage {
                     )
                     SettingsClickItem(
                         index = 1,
-                        total = 2,
+                        total = 3,
+                        icon = Icons.Default.Link,
+                        title = s.qqGroup,
+                        subtitle = s.qqGroupSubtitle,
+                        onClick = { openUrl("https://qm.qq.com/q/tW9MdIv18Am") },
+                    )
+                    SettingsClickItem(
+                        index = 2,
+                        total = 3,
                         icon = Icons.Default.Info,
                         title = s.licensesAndThanks,
                         subtitle = s.licensesAndThanksSubtitle,

@@ -1,6 +1,10 @@
 package cp.player.app.ui.component
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import cp.player.app.ui.util.KeyboardScrollPriority
+import cp.player.app.ui.util.LocalKeyboardScrollPriority
+import cp.player.app.ui.util.LocalKeyboardSurfaceActive
 import cp.player.core.playback.PlaybackUiState
 
 internal enum class PlayerSheet { Queue, Comments }
@@ -18,23 +22,28 @@ internal fun PlayerSecondarySheet(
     onRepeat: () -> Unit,
     onClose: () -> Unit,
 ) {
-    when (sheet) {
-        PlayerSheet.Queue -> QueueBottomSheet(
-            queue = state.queue,
-            currentIndex = state.currentIndex,
-            onPlayAt = onPlayAt,
-            onRemove = onRemoveQueue,
-            onMove = onMove,
-            onClear = onClearQueue,
-            onClose = onClose,
-            shuffleEnabled = state.shuffleEnabled,
-            repeatMode = state.repeatMode,
-            onShuffle = onShuffle,
-            onRepeat = onRepeat,
-        )
-        PlayerSheet.Comments -> if (supportsComments) {
-            state.currentTrack?.let { ModernCommentBottomSheet(it.id, onClose) }
+    if (sheet == null) return
+    CompositionLocalProvider(
+        LocalKeyboardSurfaceActive provides true,
+        LocalKeyboardScrollPriority provides KeyboardScrollPriority.OVERLAY,
+    ) {
+        when (sheet) {
+            PlayerSheet.Queue -> QueueBottomSheet(
+                queue = state.queue,
+                currentIndex = state.currentIndex,
+                onPlayAt = onPlayAt,
+                onRemove = onRemoveQueue,
+                onMove = onMove,
+                onClear = onClearQueue,
+                onClose = onClose,
+                shuffleEnabled = state.shuffleEnabled,
+                repeatMode = state.repeatMode,
+                onShuffle = onShuffle,
+                onRepeat = onRepeat,
+            )
+            PlayerSheet.Comments -> if (supportsComments) {
+                state.currentTrack?.let { ModernCommentBottomSheet(it.id, onClose) }
+            }
         }
-        null -> Unit
     }
 }

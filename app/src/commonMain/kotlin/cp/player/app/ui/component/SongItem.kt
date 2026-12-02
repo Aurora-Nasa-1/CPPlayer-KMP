@@ -6,18 +6,20 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,13 +29,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -45,27 +46,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import cp.player.app.AppModel
-import cp.player.app.i18n.cpStrings
-import cp.player.app.platform.isAndroidPlatform
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import cp.player.app.AppModel
+import cp.player.app.i18n.cpStrings
+import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.presentation.navigation.AppRoute
-import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.anim.ParabolicFlight
-import cp.player.app.ui.anim.coverFlightSource
+import cp.player.app.ui.anim.unclippedBoundsInRoot
 import cp.player.app.ui.feedback.CpHaptic
 import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.navigation.LocalAppNavigator
@@ -74,8 +75,8 @@ import cp.player.app.ui.theme.CpShapes
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.DesktopShell
-import cp.player.app.ui.util.UiEvents
 import cp.player.app.ui.util.rememberCoverImageRequest
+import cp.player.core.music.CPMediaId
 import cp.player.core.music.TrackSummary
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -88,11 +89,22 @@ import kotlin.math.exp
 private val SongSwipeThresholdDp = 76.dp
 private val SongSwipeOvershootDp = 44.dp
 
+private fun matchesTrackId(candidateId: String?, targetId: String): Boolean {
+    if (candidateId.isNullOrBlank() || targetId.isBlank()) return false
+    if (candidateId == targetId) return true
+    if (CPMediaId.isLocal(candidateId) || CPMediaId.isLocal(targetId)) {
+        return false
+    }
+    return AppModel.toMediaId(candidateId) == AppModel.toMediaId(targetId)
+}
+
 /**
  * M3 Expressive 风格歌曲列表项。
  *
  * 封面 52dp + 歌名/歌手 + 右侧 MoreVert 圆形按钮。
  * 点击主体区域触发 [onClick]，点击 MoreVert 触发 [onOptionsClick]。
+ * 优先建议通过 [actions] 传入统一的 [SongMenuActions]，由组件自动推导桌面右键菜单与
+ * 触屏左右滑动回调，避免页面上菜单、弹层与滑动各写一份逻辑而发生漂移。
  * [selectionMode] 为 true 时以 Checkbox 替代封面、隐藏 MoreVert，用于多选场景。
  * 在 Android 与平板界面下（非桌面端）且全局开关开启时，支持向右滑动「下一首播放」、向左滑动「添加到队列」。
  */
@@ -110,12 +122,6 @@ fun SongItem(
     selectionMode: Boolean = false,
     isSelected: Boolean = false,
     /**
-     * 右键菜单项（桌面端）。非空且非多选时，整行包在 [CpContextMenu] 里，
-     * 右键弹出标准动作菜单；构建方法见 [songContextMenuItems]。
-     * 多选模式下忽略（长按已被多选语义占用，右键同时弹菜单会打架）。
-     */
-    contextMenu: List<CpContextMenuItem>? = null,
-    /**
      * 是否在副标题显示所属专辑。传 null 时跟随系统全局设置 [AppModel.showSongAlbumFlow]（默认关闭）。
      */
     showAlbum: Boolean? = null,
@@ -131,12 +137,10 @@ fun SongItem(
      */
     supportingBadge: String? = null,
     supportingBadgeAlert: Boolean = false,
-    /** 向右滑动触发「下一首播放」；为 null 时默认将本曲插入当前曲目之后。 */
-    onPlayNext: (() -> Unit)? = null,
-    /** 向左滑动触发「添加到队列」；为 null 时默认将本曲追加到队列末尾。 */
-    onAddToQueue: (() -> Unit)? = null,
     /** 是否允许本行响应左右滑动快捷操作（内部还会叠加平台与全局设置开关）。 */
     swipeEnabled: Boolean = true,
+    /** 统一的歌曲动作契约；提供时自动接通右键菜单与滑动入队/下一首语义。 */
+    actions: SongMenuActions? = null,
 ) {
     val s = cpStrings()
     val globalShowAlbum by AppModel.showSongAlbumFlow.collectAsState()
@@ -153,8 +157,9 @@ fun SongItem(
             AppModel.playback.state
                 .map { st ->
                     val currentMediaId = st.queue.getOrNull(st.currentIndex)?.mediaId
-                    val isCurr = isCurrentlyPlaying || st.currentTrack?.id == track.id ||
-                        currentMediaId == track.id || currentMediaId?.substringAfterLast('/') == track.id
+                    val isCurr = isCurrentlyPlaying ||
+                        matchesTrackId(st.currentTrack?.id, track.id) ||
+                        matchesTrackId(currentMediaId, track.id)
                     isCurr to (isCurr && st.isPlaying)
                 }
                 .distinctUntilChanged()
@@ -163,17 +168,17 @@ fun SongItem(
     val isCurrent = activeState.first
     val isActivelyPlaying = activeState.second
 
-    val hasContextMenu = !contextMenu.isNullOrEmpty()
+    val effectiveContextMenu = actions?.let { songContextMenuItems(it) }
+    val hasContextMenu = !effectiveContextMenu.isNullOrEmpty()
     val showMoreButton = !selectionMode && (onOptionsClick != null || hasContextMenu)
     // 桌面端（窗口 chrome 接管）且传入了菜单项 ⇒ MoreVert 走锚定菜单；
-    // 移动端若未传入专用的 onOptionsClick 弹层，只要提供了 contextMenu，
+    // 移动端若未传入专用的 onOptionsClick 弹层，只要提供了 actions，
     // 同样走具备自适应底部抽屉能力（CpContextMenuBottomSheet）的 CpAnchoredMenu。
     val useAnchoredMenu = hasContextMenu && (LocalWindowChromeActive.current || onOptionsClick == null)
 
     // 「勾中」与「当前播放」是**两个不同的语义**，用两个角色，不能共用一支颜色：
     // - 勾中 = 主色强调块（primaryContainer），是用户正在施加的操作；
     // - 当前播放 = 选中态（secondaryContainer），与导航栏指示器、设置页选中行同义。
-    // 旧版两处都用 primaryContainer，只靠 α=0.5 区分 —— 同一行上根本看不出差别。
     val targetContainerColor = when {
         selectionMode && isSelected -> MaterialTheme.colorScheme.primaryContainer
         isCurrent -> MaterialTheme.colorScheme.secondaryContainer
@@ -205,12 +210,44 @@ fun SongItem(
     )
     val coverShape = remember(coverCorner) { RoundedCornerShape(coverCorner) }
 
-    // 起点按「行实例」注册：同一首歌在多个列表同时出现时各行互不覆盖；某一行滚出组合
-    // 也只删自己的起点，不会把别的行变成 Rect.Zero（那会表现为从屏幕角落飞出或没动画）。
-    val sourceKey = remember { "song-row:${track.id}:${Any().hashCode()}" }
+    // 起点按「行实例 + track.id」绑定：同一首歌在多个列表同时出现时互不覆盖；
+    // 列表项原地复用换歌时同步刷新 sourceKey 并清理旧曲注册，避免闭包持有失效 key。
+    val sourceKey = remember(track.id) { Any() }
     val inSheet = LocalSheetState.current != null
     val currentCoverCorner by rememberUpdatedState(coverCorner)
-    DisposableEffect(sourceKey, track.id) {
+
+    var rowCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var movingContentCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var coverCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+    fun resolveRestingCoverRect(): Rect? {
+        val cover = coverCoords?.takeIf { it.isAttached } ?: return null
+        if (cover.size.width <= 1 || cover.size.height <= 1) return null
+        val content = movingContentCoords?.takeIf { it.isAttached }
+        val row = rowCoords?.takeIf { it.isAttached }
+        if (content == null || row == null) return cover.unclippedBoundsInRoot()
+        // 封面和内容同属一个平移图层。先取图层内部的相对坐标，再投射到静止行壳。
+        val coverInContent = content.localBoundingBoxOf(cover, clipBounds = false)
+        return Rect(
+            row.localToRoot(coverInContent.topLeft),
+            row.localToRoot(coverInContent.bottomRight),
+        )
+    }
+
+    fun launchQueueFlight(kind: ParabolicFlight.Kind) {
+        if (inSheet) {
+            ParabolicFlight.launchFromSheet(kind, track.coverUrl)
+        } else {
+            resolveRestingCoverRect()?.let { rect ->
+                ParabolicFlight.launchFromRow(kind, track.coverUrl, rect, currentCoverCorner)
+            }
+        }
+    }
+
+    DisposableEffect(sourceKey, track.id, inSheet, selectionMode) {
+        if (!inSheet && !selectionMode) {
+            ParabolicFlight.registerSource(sourceKey, track.id, ::resolveRestingCoverRect) { currentCoverCorner }
+        }
         onDispose { ParabolicFlight.unregisterSource(sourceKey, track.id) }
     }
 
@@ -243,18 +280,7 @@ fun SongItem(
                         Box(
                             Modifier.size(52.dp).aspectRatio(1f).clip(coverShape)
                                 .background(cpNestedSurface())
-                                .coverFlightSource(CoverFlight.trackKey(track.id), coverCorner)
-                                .onGloballyPositioned { coordinates ->
-                                    // 弹层是独立 Popup window，内部 boundsInRoot() 不能跨 window 用。
-                                    if (!inSheet) {
-                                        ParabolicFlight.registerSource(
-                                            sourceKey,
-                                            track.id,
-                                            coordinates.boundsInRoot(),
-                                            currentCoverCorner,
-                                        )
-                                    }
-                                },
+                                .onGloballyPositioned { coverCoords = it },
                             contentAlignment = Alignment.Center,
                         ) {
                             CpCoverPlaceholder(
@@ -283,11 +309,8 @@ fun SongItem(
                 }
             },
             // CpText 而不是 Text：歌名 / 歌手被截断后仍可读全（悬停浮出完整文本）。
-            // 静态观感与治理前一致 —— 默认走尾部省略，且只在真的溢出时才挂额外能力。
-            //
-            // ⚠️ 只有**正在播放**的那一行是焦点位（emphasized）：列表里若每行都滚，
-            // 一屏十几个动画同时跑既吃帧率又像屏保。isCurrent 在一次渲染里
-            // 天然只有一个为真，跑马灯等于自带限流（见 CpTextReveal.Marquee）。
+            // ⚠️ 只有正在播放的那一行是焦点位（emphasized）：列表里若每行都滚，
+            // 一屏十几个动画同时跑既吃帧率又像屏保。
             headlineContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CpText(
@@ -369,27 +392,35 @@ fun SongItem(
             },
             trailingContent = if (showMoreButton) {{
             // 桌面端：MoreVert 点击弹出锚定菜单（与右键同一份 items，见 CpAnchoredMenu），
-            // 不再走底部弹层；移动端保持 SongOptionsSheet 动线不变。
-            // 移动端若未提供 onOptionsClick（如本地歌曲场景），回退到自适应底部弹层 CpContextMenuBottomSheet。
+            // 不再走底部弹层；移动端若未提供 onOptionsClick（如本地歌曲场景），
+            // 回退到自适应底部弹层 CpContextMenuBottomSheet。
             var menuExpanded by remember { mutableStateOf(false) }
+            val moreContainerColor = when {
+                isCurrent -> MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.08f)
+                else -> cpNestedSurface()
+            }
+            val moreTint = when {
+                isCurrent -> MaterialTheme.colorScheme.onSecondaryContainer
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
             CpAnchoredMenu(
                 expanded = menuExpanded,
                 onDismiss = { menuExpanded = false },
-                items = contextMenu,
+                items = effectiveContextMenu,
             ) {
                 IconButton(
                     onClick = {
                         if (useAnchoredMenu) menuExpanded = true else onOptionsClick?.invoke()
                     },
-                    colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
-                        containerColor = cpNestedSurface(),
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = moreContainerColor,
                     ),
                     modifier = Modifier.size(40.dp),
                 ) {
                     Icon(
                         Icons.Filled.MoreVert,
                         contentDescription = s.contextMenu.moreActions,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = moreTint,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -398,52 +429,50 @@ fun SongItem(
         )
     }
 
+    val resolvedOnPlayNext = actions?.onPlayNext
+    val resolvedOnAddToQueue = actions?.onAddToQueue
+
     val swipeSettingEnabled by AppModel.songItemSwipeActionsFlow.collectAsState()
     val actualSwipeEnabled = swipeEnabled && !selectionMode &&
+        (resolvedOnPlayNext != null || resolvedOnAddToQueue != null) &&
         (isAndroidPlatform() || DesktopShell.isMobileMode) &&
         swipeSettingEnabled
-
-    val resolvedOnPlayNext: () -> Unit = onPlayNext ?: {
-        if (AppModel.initialized.value) {
-            AppModel.modelScope.launch {
-                runCatching { AppModel.playback.addNextToQueue(AppModel.toMediaId(track.id)) }
-            }
-        }
-        UiEvents.notify(s.library.playNext)
-    }
-    val resolvedOnAddToQueue: () -> Unit = onAddToQueue ?: {
-        if (AppModel.initialized.value) {
-            AppModel.modelScope.launch {
-                runCatching { AppModel.playback.addToQueue(AppModel.toMediaId(track.id)) }
-            }
-        }
-        UiEvents.notify(s.library.queuedToPlay)
-    }
 
     val rowContent: @Composable (Modifier) -> Unit = { contentModifier ->
         if (actualSwipeEnabled) {
             SwipeableSongRow(
                 trackId = track.id,
-                trackCoverUrl = track.coverUrl,
-                sourceKey = sourceKey,
                 index = index,
                 total = total,
                 playNextLabel = s.contextMenu.playNext,
                 addToQueueLabel = s.contextMenu.addToQueue,
-                onPlayNext = resolvedOnPlayNext,
-                onAddToQueue = resolvedOnAddToQueue,
+                playNextEnabled = resolvedOnPlayNext != null,
+                addToQueueEnabled = resolvedOnAddToQueue != null,
+                onPlayNext = {
+                    launchQueueFlight(ParabolicFlight.Kind.PLAY_NEXT)
+                    resolvedOnPlayNext?.invoke()
+                },
+                onAddToQueue = {
+                    launchQueueFlight(ParabolicFlight.Kind.ADD_TO_QUEUE)
+                    resolvedOnAddToQueue?.invoke()
+                },
+                onContentPositioned = { movingContentCoords = it },
+                onOuterPositioned = { rowCoords = it },
                 modifier = contentModifier,
             ) { swiping ->
                 row(Modifier, swiping)
             }
         } else {
-            row(contentModifier, false)
+            row(
+                contentModifier.onGloballyPositioned { rowCoords = it },
+                false,
+            )
         }
     }
 
-    // 桌面右键菜单：非多选且传入了菜单项时才生效（见参数 KDoc）。
-    if (contextMenu != null && !selectionMode) {
-        CpContextMenu(items = contextMenu, modifier = modifier) {
+    // 桌面右键菜单：非多选且有有效菜单项时才生效（见参数 KDoc）。
+    if (!effectiveContextMenu.isNullOrEmpty() && !selectionMode) {
+        CpContextMenu(items = effectiveContextMenu, modifier = modifier) {
             rowContent(Modifier)
         }
     } else {
@@ -460,27 +489,29 @@ fun SongItem(
 @Composable
 private fun SwipeableSongRow(
     trackId: String,
-    trackCoverUrl: String?,
-    sourceKey: String,
     index: Int,
     total: Int,
     playNextLabel: String,
     addToQueueLabel: String,
+    playNextEnabled: Boolean,
+    addToQueueEnabled: Boolean,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
+    onContentPositioned: (LayoutCoordinates) -> Unit,
+    onOuterPositioned: (LayoutCoordinates) -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable (swiping: Boolean) -> Unit,
 ) {
     val density = LocalDensity.current
     val haptics = LocalCpHaptics.current
-    // 在 Composable 作用域读出「是否处于弹层」，供非 Composable 的 pointerInput 协程使用。
-    val inSheet = LocalSheetState.current != null
     val coroutineScope = rememberCoroutineScope()
     val offsetX = remember { Animatable(0f) }
     var isDragging by remember { mutableStateOf(false) }
     // 锁定单次滑动方向，防止回弹 spring 微微过冲过 0 时背景颜色/图标闪切到另一侧。
     var activeDirection by remember { mutableIntStateOf(0) }
 
+    val currentPlayNextEnabled by rememberUpdatedState(playNextEnabled)
+    val currentAddToQueueEnabled by rememberUpdatedState(addToQueueEnabled)
     val currentOnPlayNext by rememberUpdatedState(onPlayNext)
     val currentOnAddToQueue by rememberUpdatedState(onAddToQueue)
     val currentHaptics by rememberUpdatedState(haptics)
@@ -502,7 +533,7 @@ private fun SwipeableSongRow(
         legacySegmentShape(index.coerceAtLeast(0), total.coerceAtLeast(1))
     }
 
-    val gestureModifier = Modifier.pointerInput(thresholdPx, extraPx) {
+    val gestureModifier = Modifier.pointerInput(trackId, thresholdPx, extraPx) {
         val touchSlop = viewConfiguration.touchSlop
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
@@ -512,6 +543,12 @@ private fun SwipeableSongRow(
             var lastDamped = 0f
             var wasArmed = false
             var pointerUp = false
+
+            fun clampDirection(rawDx: Float): Float = when {
+                rawDx > 0f && !currentPlayNextEnabled -> 0f
+                rawDx < 0f && !currentAddToQueueEnabled -> 0f
+                else -> rawDx
+            }
 
             try {
                 while (true) {
@@ -540,12 +577,13 @@ private fun SwipeableSongRow(
                             abortedForScroll = true
                             break
                         }
-                        if (absDx > touchSlop && absDx > absDy * 1.2f) {
+                        val dirAllowed = (dx > 0f && currentPlayNextEnabled) || (dx < 0f && currentAddToQueueEnabled)
+                        if (absDx > touchSlop && absDx > absDy * 1.2f && dirAllowed) {
                             horizontalLocked = true
                             isDragging = true
                             activeDirection = if (dx >= 0f) 1 else -1
                             change.consume()
-                            val damped = applySwipeResistance(dx, thresholdPx, extraPx)
+                            val damped = applySwipeResistance(clampDirection(dx), thresholdPx, extraPx)
                             lastDamped = damped
                             val armedNow = abs(damped) >= thresholdPx
                             if (armedNow && !wasArmed) {
@@ -558,11 +596,11 @@ private fun SwipeableSongRow(
                         }
                     } else {
                         change.consume()
-                        val dx = change.position.x - down.position.x
-                        if (dx != 0f) {
-                            activeDirection = if (dx >= 0f) 1 else -1
+                        val rawDx = clampDirection(change.position.x - down.position.x)
+                        if (rawDx != 0f) {
+                            activeDirection = if (rawDx >= 0f) 1 else -1
                         }
-                        val damped = applySwipeResistance(dx, thresholdPx, extraPx)
+                        val damped = applySwipeResistance(rawDx, thresholdPx, extraPx)
                         lastDamped = damped
                         val armedNow = abs(damped) >= thresholdPx
                         if (armedNow != wasArmed) {
@@ -580,21 +618,11 @@ private fun SwipeableSongRow(
                 if (horizontalLocked) {
                     isDragging = false
                     val completedNormally = pointerUp && !abortedForScroll
-                    if (completedNormally && lastDamped >= thresholdPx) {
+                    if (currentPlayNextEnabled && completedNormally && lastDamped >= thresholdPx) {
                         currentHaptics.perform(CpHaptic.Confirm)
-                        if (inSheet) {
-                            ParabolicFlight.launchFromSheet(ParabolicFlight.Kind.PLAY_NEXT, trackCoverUrl)
-                        } else {
-                            ParabolicFlight.playNextBySource(sourceKey, trackCoverUrl)
-                        }
                         currentOnPlayNext()
-                    } else if (completedNormally && lastDamped <= -thresholdPx) {
+                    } else if (currentAddToQueueEnabled && completedNormally && lastDamped <= -thresholdPx) {
                         currentHaptics.perform(CpHaptic.Confirm)
-                        if (inSheet) {
-                            ParabolicFlight.launchFromSheet(ParabolicFlight.Kind.ADD_TO_QUEUE, trackCoverUrl)
-                        } else {
-                            ParabolicFlight.addToQueueBySource(sourceKey, trackCoverUrl)
-                        }
                         currentOnAddToQueue()
                     }
                     coroutineScope.launch {
@@ -612,6 +640,7 @@ private fun SwipeableSongRow(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .onGloballyPositioned { onOuterPositioned(it) }
             .then(if (isVisualActive) Modifier.clip(slotShape) else Modifier)
             .then(gestureModifier),
     ) {
@@ -728,7 +757,8 @@ private fun SwipeableSongRow(
         }
 
         Box(
-            modifier = Modifier.graphicsLayer { translationX = currentOffset },
+            modifier = Modifier.graphicsLayer { translationX = offsetX.value }
+                .onGloballyPositioned(onContentPositioned),
         ) {
             content(isVisualActive)
         }

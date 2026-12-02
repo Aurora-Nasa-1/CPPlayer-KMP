@@ -71,6 +71,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
@@ -1655,6 +1656,7 @@ fun SettingsSearchBar(
     onQueryChange: (String) -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
 ) {
     CpSearchField(
         query = query,
@@ -1662,6 +1664,7 @@ fun SettingsSearchBar(
         onSubmit = {},
         placeholder = placeholder,
         textStyle = MaterialTheme.typography.bodyMedium,
+        focusRequester = focusRequester,
         height = 48.dp,
         modifier = modifier.fillMaxWidth(),
     )

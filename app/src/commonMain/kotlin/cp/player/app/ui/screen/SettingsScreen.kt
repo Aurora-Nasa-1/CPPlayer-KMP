@@ -6,15 +6,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.i18n.cpStrings
@@ -35,7 +41,6 @@ import cp.player.app.ui.component.SettingsSection
 import cp.player.app.ui.component.settingsRowContainer
 import cp.player.app.ui.component.settingsRowHighlightContent
 import cp.player.app.ui.theme.cpNestedSurface
-import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.ui.component.CpText
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
@@ -56,23 +61,51 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
     val navigator = LocalAppNavigator.current
     val strings = cpStrings()
     val isTablet = cp.player.app.ui.component.isTabletLayout()
-    val entries = remember { settingsEntries() }
+    val hasHardwareKeyboard = cp.player.app.ui.util.LocalHardwareKeyboardConnected.current
+    val entries = remember(hasHardwareKeyboard) { settingsEntries(hasHardwareKeyboard = hasHardwareKeyboard) }
     var searchQuery by remember { mutableStateOf("") }
     var targetRequestKey by remember { mutableStateOf(0L) }
     var selectedId by remember { mutableStateOf(entries.firstOrNull()?.id) }
+    LaunchedEffect(entries) {
+        if (entries.none { it.id == selectedId }) selectedId = entries.firstOrNull()?.id
+    }
     var selectedTargetId by remember { mutableStateOf<String?>(null) }
     val adaptiveNavigator = rememberListDetailPaneScaffoldNavigator<Unit>()
 
-    // 安卓端进入设置页时，系统会把初始焦点交给页内第一个可聚焦节点 —— 恰好是顶部搜索框，
-    // 于是软键盘一进页面就弹出来。这里在挂载后主动清掉焦点，输入法随之收起；
-    // 桌面端没有软键盘，也不存在这种自动聚焦，保持原样。
-    // 与 SearchScreen 的策略一致：安卓不自动聚焦输入框，用户要点一下才打字。
-    val focusManager = LocalFocusManager.current
-    LaunchedEffect(Unit) {
-        if (isAndroidPlatform()) focusManager.clearFocus()
+    // 进设置页时不要把焦点交给顶部搜索框。
+    //
+    // Compose 在多个时机会把初始焦点交给「第一个可聚焦节点」，而搜索框正好排在它们前列：
+    //   - 安卓端进页时系统把初始焦点交给页内第一个可聚焦节点，软键盘跟着弹出来；
+    //   - 桌面端窗口获得 / 重新获得焦点时，也会把焦点交给第一个可聚焦节点；
+    // 而且「挂载后 clearFocus()」只清一次，赶不上这些焦点事件、也挡不住窗口再聚焦时重新分配焦点。
+    //
+    // 改为在页面里挂一个不绘制、不可点击、无焦点指示的「页面锚点」焦点目标，
+    // 让它排在搜索框之前，并在挂载后主动把焦点交给它。搜索框要用，用户自己点一下（或用 Tab 进入）即可。
+    val pageFocus = remember { FocusRequester() }
+    val searchFocusRequester = remember { FocusRequester() }
+    val surfaceActive = cp.player.app.ui.util.LocalKeyboardSurfaceActive.current
+    var isLaidOut by remember { mutableStateOf(false) }
+    val searchFocusEntry = remember(searchFocusRequester) {
+        cp.player.app.ui.util.PageSearchFocusRegistry.Entry(
+            surfaceActive = surfaceActive,
+            isVisibleAndLaidOut = isLaidOut,
+            onFocusSearch = { runCatching { searchFocusRequester.requestFocus() }.isSuccess },
+        )
     }
+    SideEffect {
+        searchFocusEntry.surfaceActive = surfaceActive
+        searchFocusEntry.isVisibleAndLaidOut = isLaidOut
+    }
+    DisposableEffect(searchFocusEntry) {
+        cp.player.app.ui.util.PageSearchFocusRegistry.register(searchFocusEntry)
+        onDispose { cp.player.app.ui.util.PageSearchFocusRegistry.unregister(searchFocusEntry) }
+    }
+    // ⚠️ 必须传显式方向：`requestFocus()` 无参等价于 `FocusDirection.Enter`，
+    // 对**容器**焦点目标而言会把焦点再移进它的第一个可聚焦子节点 —— 也就是顶部搜索框！
+    // `FocusDirection.Next` 才是只聚焦锚点本身。
+    LaunchedEffect(Unit) { runCatching { pageFocus.requestFocus(FocusDirection.Next) } }
 
-    val searchResults = remember(searchQuery, entries, strings, isTablet) {
+    val searchResults = remember(searchQuery, entries, strings, isTablet, hasHardwareKeyboard) {
         val q = searchQuery.trim().lowercase()
         if (q.isEmpty()) emptyList()
         else {
@@ -81,7 +114,7 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
 
             // 1. 优先搜索所有具体设置子项 (SubItemMatch)
             entries.forEach { entry ->
-                entry.visibleSubItems(isTablet).forEach { subItem ->
+                entry.visibleSubItems(isTablet, hasHardwareKeyboard).forEach { subItem ->
                     val title = subItem.titleOf(strings).lowercase()
                     val subtitle = subItem.subtitleOf?.invoke(strings)?.lowercase().orEmpty()
                     val section = subItem.sectionOf?.invoke(strings)?.lowercase().orEmpty()
@@ -122,7 +155,13 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
     val scaffoldContent: @Composable (Modifier) -> Unit = { scaffoldModifier ->
         CpAdaptiveListDetailScaffold(
             navigator = adaptiveNavigator,
-            modifier = scaffoldModifier,
+            // 页面锚点焦点目标挂在页根上：见 [pageFocus]。不占布局，不画任何指示。
+            modifier = scaffoldModifier
+                .onGloballyPositioned { coords ->
+                    isLaidOut = coords.isAttached && coords.size.width > 0 && coords.size.height > 0
+                }
+                .focusRequester(pageFocus)
+                .focusable(),
             listPane = { detailVisible ->
                 if (detailVisible) {
                     CompositionLocalProvider(LocalMiniPlayerTailSpace provides 0.dp) {
@@ -140,6 +179,7 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
                                 query = searchQuery,
                                 onQueryChange = { searchQuery = it },
                                 placeholder = strings.settings.searchPlaceholder,
+                                focusRequester = searchFocusRequester,
                             )
                             if (searchQuery.isNotBlank()) {
                                 SettingsSearchResults(
@@ -171,6 +211,7 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
                             query = searchQuery,
                             onQueryChange = { searchQuery = it },
                             placeholder = strings.settings.searchPlaceholder,
+                            focusRequester = searchFocusRequester,
                         )
                         if (searchQuery.isNotBlank()) {
                             SettingsSearchResults(
@@ -194,12 +235,16 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
                 }
             },
             detailPane = {
-                val entry = entries.firstOrNull { it.id == selectedId } ?: entries.firstOrNull()
-                if (entry != null) {
-                    val screen = remember(entry.id, selectedTargetId, targetRequestKey) {
-                        entry.screen(selectedTargetId)
+                CompositionLocalProvider(
+                    cp.player.app.ui.util.LocalKeyboardScrollPriority provides cp.player.app.ui.util.KeyboardScrollPriority.DETAIL,
+                ) {
+                    val entry = entries.firstOrNull { it.id == selectedId } ?: entries.firstOrNull()
+                    if (entry != null) {
+                        val screen = remember(entry.id, selectedTargetId, targetRequestKey) {
+                            entry.screen(selectedTargetId)
+                        }
+                        screen.Content()
                     }
-                    screen.Content()
                 }
             },
         )

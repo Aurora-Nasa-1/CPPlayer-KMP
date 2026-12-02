@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +45,8 @@ import cp.player.app.ui.feedback.CpHaptic
 import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.model.CommentScreenModel
 import cp.player.app.ui.navigation.LocalAppNavigator
+import cp.player.app.ui.util.LocalKeyboardSurfaceActive
+import cp.player.app.ui.util.QueueToggleRegistry
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.core.music.ArtistSummary
@@ -81,6 +85,19 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
     val supportsComments = rememberActiveProviderSupports(ProviderCapability.COMMENTS)
     var lyricsExpanded by rememberSaveable { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
+    val keyboardSurfaceActive = LocalKeyboardSurfaceActive.current
+    val queueEntry = remember {
+        QueueToggleRegistry.Entry(
+            surfaceActive = keyboardSurfaceActive,
+            priority = 2,
+            onToggle = { showQueue = !showQueue },
+        )
+    }
+    SideEffect { queueEntry.surfaceActive = keyboardSurfaceActive }
+    DisposableEffect(queueEntry) {
+        QueueToggleRegistry.register(queueEntry)
+        onDispose { QueueToggleRegistry.unregister(queueEntry) }
+    }
     var showComments by remember { mutableStateOf(false) }
     val more = rememberPlayerMoreSheetState()
     var isImmersiveActive by remember { mutableStateOf(false) }

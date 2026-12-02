@@ -2,8 +2,10 @@
 
 package cp.player.app.ui.component
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -22,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BugReport
@@ -38,17 +40,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,8 +86,7 @@ fun AppUpdateDialog(
     val parsedChangelog = remember(result.changelog) { parseReleaseChangelog(result.changelog) }
     val mergedChangelog = remember(parsedChangelog) { mergeChangelogBlocks(parsedChangelog.blocks) }
     val versionCount = maxOf(result.includedVersions.size, parsedChangelog.blocks.size)
-    val hasMultipleVersions = parsedChangelog.blocks.size > 1
-    var showByVersion by remember(result.versionName, result.changelog) { mutableStateOf(false) }
+    val publishedAt = result.publishedAt?.takeIf { it.isNotBlank() }?.take(10)
 
     CpAlertDialog(
         onDismissRequest = onDismiss,
@@ -140,55 +137,14 @@ fun AppUpdateDialog(
             }
         },
         text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 520.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (hasMultipleVersions) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CpToggleChip(
-                            checked = !showByVersion,
-                            onCheckedChange = { checked -> if (checked) showByVersion = false },
-                            label = s.viewModeMerged,
-                            containerColor = cpSheetInnerSurface(),
-                        )
-                        CpToggleChip(
-                            checked = showByVersion,
-                            onCheckedChange = { checked -> if (checked) showByVersion = true },
-                            label = s.viewModeByVersion,
-                            badge = "${parsedChangelog.blocks.size}",
-                            containerColor = cpSheetInnerSurface(),
-                        )
-                    }
-                }
-
-                ChangelogSectionCard(
-                    parsed = parsedChangelog,
-                    merged = mergedChangelog,
-                    showByVersion = showByVersion,
-                    defaultText = s.defaultChangelog,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .heightIn(min = 56.dp),
-                )
-
-                result.publishedAt?.takeIf { it.isNotBlank() }?.take(10)?.let { date ->
-                    ExpressiveMetaChip(
-                        icon = Icons.Default.CalendarToday,
-                        text = s.publishedAt(date),
-                    )
-                }
-
-                if (installTypes.isNotEmpty()) {
-                    UpdateInstallPackages(s.installPackage, installTypes, onDownloadAsset)
-                }
-            }
+            UpdateDialogBody(
+                parsed = parsedChangelog,
+                merged = mergedChangelog,
+                publishedAt = publishedAt,
+                defaultText = s.defaultChangelog,
+                installTypes = installTypes,
+                onDownloadAsset = onDownloadAsset,
+            )
         },
         confirmButton = {
             AppUpdateActions(
@@ -201,109 +157,124 @@ fun AppUpdateDialog(
     )
 }
 
+/**
+ * 弹窗正文：**一整块**滚动区域，触摸拖动、鼠标滚轮与桌面端滚动条共用同一个状态。
+ *
+ * 早期版本把更新日志塞进一张固定高度的卡片里，卡片再自己滚 —— 手势要落在卡片内才生效，
+ * 且桌面端根本没有滚动条。现在正文只有一层 [verticalScroll]，滚动条叠在右边缘（安卓端不画）。
+ */
 @Composable
-private fun ChangelogSectionCard(
+private fun UpdateDialogBody(
     parsed: ParsedReleaseChangelog,
     merged: ParsedChangelog,
-    showByVersion: Boolean,
+    publishedAt: String?,
     defaultText: String,
-    modifier: Modifier = Modifier,
+    installTypes: List<UpdateInstallType>,
+    onDownloadAsset: (AppUpdateChecker.UpdateAsset) -> Unit,
+) {
+    val s = cpStrings().update
+    val colors = MaterialTheme.colorScheme
+    val scrollState = rememberScrollState()
+    val hoverSource = remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 440.dp)
+            .hoverable(hoverSource),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                // 桌面端给滚动条留一条槽位（安卓端为 0dp，行为不变）。
+                .padding(end = desktopScrollbarGutter)
+                .verticalScroll(scrollState),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            publishedAt?.let { date ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CalendarToday,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    CpText(
+                        text = s.publishedAt(date),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+
+            ProvideCpTextFullDisplay {
+                ChangelogContent(
+                    parsed = parsed,
+                    merged = merged,
+                    defaultText = defaultText,
+                )
+            }
+
+            if (installTypes.isNotEmpty()) {
+                UpdateInstallPackages(s.installPackage, installTypes, onDownloadAsset)
+            }
+        }
+
+        DesktopVerticalScrollbar(
+            state = scrollState,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight(),
+            autoHide = true,
+            isContainerHovered = hovered,
+        )
+    }
+}
+
+/**
+ * 更新日志正文（不含滚动）：多版本默认合并展示，条目上保留来源版本标签；
+ * 单版本直接铺开，弹窗标题已经写明版本号，不再重复一条版本横幅。
+ */
+@Composable
+private fun ChangelogContent(
+    parsed: ParsedReleaseChangelog,
+    merged: ParsedChangelog,
+    defaultText: String,
 ) {
     val colors = MaterialTheme.colorScheme
-    val mergedScrollState = rememberScrollState()
-    val byVersionScrollState = rememberScrollState()
-    val useMergedView = !showByVersion && parsed.blocks.size > 1
+    val useMergedView = parsed.blocks.size != 1
 
-    Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.large,
-        color = cpSheetInnerSurface(),
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.35f)),
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        ProvideCpTextFullDisplay {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(if (useMergedView) mergedScrollState else byVersionScrollState)
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (parsed.blocks.isEmpty()) {
-                    CpText(
-                        text = defaultText,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 15.sp,
-                            lineHeight = 23.sp,
-                        ),
-                        color = colors.onSurface.copy(alpha = 0.9f),
-                        maxLines = Int.MAX_VALUE,
-                    )
-                } else if (useMergedView) {
-                    for (section in merged.sections) {
-                        ExpressiveCategorySection(section)
-                    }
+        if (parsed.blocks.isEmpty()) {
+            CpText(
+                text = defaultText,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 15.sp,
+                    lineHeight = 23.sp,
+                ),
+                color = colors.onSurface.copy(alpha = 0.9f),
+                maxLines = Int.MAX_VALUE,
+            )
+        } else {
+            val single = parsed.blocks.firstOrNull()?.takeIf { !useMergedView }
+            val sections = single?.sections ?: merged.sections
+            val uncategorized = single?.uncategorized ?: merged.uncategorized
 
-                    if (merged.uncategorized.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (item in merged.uncategorized) {
-                                ChangelogItemRow(
-                                    item = item,
-                                    dotColor = colors.primary,
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    val showVersionHeaders = parsed.blocks.size > 1 ||
-                        parsed.blocks.any { !it.version.isNullOrBlank() }
-                    parsed.blocks.forEachIndexed { blockIdx, block ->
-                        if (blockIdx > 0) {
-                            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
-                        }
+            for (section in sections) {
+                ExpressiveCategorySection(section)
+            }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (showVersionHeaders && !block.version.isNullOrBlank()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Surface(
-                                        shape = MaterialTheme.shapes.small,
-                                        color = colors.primaryContainer,
-                                        contentColor = colors.onPrimaryContainer,
-                                    ) {
-                                        CpText(
-                                            text = block.version,
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontSize = 13.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                            ),
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                                        )
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.weight(1f),
-                                        color = colors.outlineVariant.copy(alpha = 0.3f),
-                                    )
-                                }
-                            }
-
-                            for (section in block.sections) {
-                                ExpressiveCategorySection(section)
-                            }
-
-                            if (block.uncategorized.isNotEmpty()) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    for (item in block.uncategorized) {
-                                        ChangelogItemRow(
-                                            item = item,
-                                            dotColor = colors.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+            if (uncategorized.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (item in uncategorized) {
+                        ChangelogItemRow(item = item, dotColor = colors.primary)
                     }
                 }
             }
@@ -311,6 +282,7 @@ private fun ChangelogSectionCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UpdateInstallPackages(
     title: String,
@@ -319,59 +291,36 @@ private fun UpdateInstallPackages(
 ) {
     val colors = MaterialTheme.colorScheme
 
-    Surface(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = cpSheetInnerSurface(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            CpText(
-                text = title,
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp),
-                color = colors.onSurfaceVariant,
-                maxLines = Int.MAX_VALUE,
-                modifier = Modifier.padding(start = 4.dp),
-            )
+        CpText(
+            text = title,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant,
+        )
 
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             for (installType in installTypes) {
-                OutlinedButton(
+                val size = installType.asset.size?.takeIf { it > 0L }
+                FilledTonalButton(
                     onClick = { onDownloadAsset(installType.asset) },
-                    modifier = Modifier.fillMaxWidth(),
                     shapes = ButtonDefaults.shapes(),
-                    border = BorderStroke(1.dp, colors.outlineVariant),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Download,
                         contentDescription = null,
-                        tint = colors.primary,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                     )
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        CpText(
-                            text = installType.label,
-                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp),
-                            maxLines = Int.MAX_VALUE,
-                        )
-                        installType.asset.size?.takeIf { it > 0L }?.let { size ->
-                            CpText(
-                                text = formatBytes(size),
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                    }
                     Spacer(Modifier.width(8.dp))
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                        contentDescription = null,
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(12.dp),
+                    CpText(
+                        text = if (size != null) "${installType.label} · ${formatBytes(size)}" else installType.label,
+                        style = MaterialTheme.typography.labelLarge,
                     )
                 }
             }
@@ -474,7 +423,7 @@ private fun resolveInstallTypes(
 }
 
 /**
- * 分类章节区块：胶囊标题 + 条目数 + 列表项。
+ * 分类章节区块：胶囊标题 + 列表项（条目数不再单独占一颗角标）。
  */
 @Composable
 private fun ExpressiveCategorySection(
@@ -485,50 +434,30 @@ private fun ExpressiveCategorySection(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = meta.accentColor().copy(alpha = 0.12f),
         ) {
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = meta.accentColor().copy(alpha = 0.14f),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    Icon(
-                        imageVector = meta.icon,
-                        contentDescription = null,
-                        tint = meta.accentColor(),
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    CpText(
-                        text = section.title,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = meta.accentColor(),
-                    )
-                }
-            }
-
-            Surface(
-                shape = CircleShape,
-                color = cpSheetSurface(),
-            ) {
+                Icon(
+                    imageVector = meta.icon,
+                    contentDescription = null,
+                    tint = meta.accentColor(),
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(5.dp))
                 CpText(
-                    text = "${section.items.size}",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
+                    text = section.title,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
                     ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    color = meta.accentColor(),
                 )
             }
         }
@@ -587,44 +516,6 @@ private fun ChangelogItemRow(
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
-        }
-    }
-}
-
-/**
- * 紧凑表现力元数据胶囊。
- */
-@Composable
-private fun ExpressiveMetaChip(
-    icon: ImageVector,
-    text: String,
-    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    containerColor: Color = cpSheetInnerSurface(),
-) {
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = containerColor,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(14.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            CpText(
-                text = text,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-                color = tint,
-                maxLines = 1,
-            )
         }
     }
 }

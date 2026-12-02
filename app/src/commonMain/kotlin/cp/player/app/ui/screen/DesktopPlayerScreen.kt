@@ -76,6 +76,7 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -124,6 +125,8 @@ import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.cpNestedSurface
+import cp.player.app.ui.util.LocalKeyboardSurfaceActive
+import cp.player.app.ui.util.QueueToggleRegistry
 import cp.player.app.ui.util.SeekAvailability
 import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.rememberCoverImageRequest
@@ -358,6 +361,21 @@ internal fun DesktopPlayerLayout(
     }
     val moreSheets = rememberPlayerMoreSheetState()
     var playerSheet by remember { mutableStateOf<PlayerSheet?>(null) }
+    val keyboardSurfaceActive = LocalKeyboardSurfaceActive.current
+    val queueEntry = remember {
+        QueueToggleRegistry.Entry(
+            surfaceActive = keyboardSurfaceActive,
+            priority = 2,
+            onToggle = {
+                playerSheet = if (playerSheet == PlayerSheet.Queue) null else PlayerSheet.Queue
+            },
+        )
+    }
+    SideEffect { queueEntry.surfaceActive = keyboardSurfaceActive }
+    DisposableEffect(queueEntry) {
+        QueueToggleRegistry.register(queueEntry)
+        onDispose { QueueToggleRegistry.unregister(queueEntry) }
+    }
     var isZenMode by remember { mutableStateOf(false) }
     val desktopVolumeVisible by AppModel.desktopPlayerVolumeVisibleFlow.collectAsState()
     val showVolume = !isZenMode && (!desktop || desktopVolumeVisible)
