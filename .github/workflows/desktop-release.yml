@@ -139,17 +139,17 @@ jobs:
           }
           # macOS 走 JVM 产物（GraalVM Native Image 只在 Windows 注册）。
           #
-          # ⚠️ 只能用 Intel runner `macos-13`：本仓库实测 `macos-14`（arm64）会直接
-          # cancelled，注解为 "The configuration 'macos-14-arm64-us-default' is not
-          # supported" —— arm64 macOS runner 需要付费/更大 runner。因此 Dmg 是
-          # x86_64，Apple Silicon 通过 Rosetta 运行；要原生 arm64 需先把 runner
-          # 换成可用的 arm64 标签，并把下面三处 target/cputype 同步改成 aarch64。
+          # ⚠️ 只能用 Intel runner `macos-15-intel`：本仓库实测 `macos-14`（arm64）会
+          # 直接 cancelled，注解为 "The configuration 'macos-14-arm64-us-default' is
+          # not supported"；`macos-13` 已于 2025-12-04 退役，任务会永远 queued。
+          # 因此 Dmg 是 x86_64，Apple Silicon 通过 Rosetta 运行；要原生 arm64 需先
+          # 换成可用的 arm64 标签（macos-15 / macos-26），并同步改 target/cputype。
           #
           # macOS 的 FlickEngine **不依赖预编译资产**：job 内用只读 deploy key 检出
           # 私有仓库 Aurora-Nasa-1/CPPlayer-KMP-engine，在 runner 上原生编译。
           # 因此 all 现在包含 macos，tag 发布与手动触发都能出 Dmg。
           macos = {
-              "os": "macos-13",
+              "os": "macos-15-intel",
               "platform": "macos",
               "gradleTasks": ":app:packageDmg",
               "assetPaths": "app/build/compose/binaries/main/dmg/*.dmg",
