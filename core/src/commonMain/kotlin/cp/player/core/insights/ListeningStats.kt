@@ -250,7 +250,8 @@ object Insights {
             day.playCount += 1
             day.tracks.add(r.mediaId)
             // putIfAbsent 返回 null ⇒ 这是该曲目在全量历史中的首次出现（按 startedAt 升序遍历）。
-            if (firstSeen.putIfAbsent(r.mediaId, date) == null) {
+            if (!firstSeen.containsKey(r.mediaId)) {
+                firstSeen[r.mediaId] = date
                 day.newTracks += 1
             }
         }
@@ -284,8 +285,10 @@ object Insights {
     fun streaks(daily: List<DailyAgg>, todayKey: String): Pair<Int, Int> {
         val hitDays = daily.filter { it.playedMs >= STREAK_MIN_MS }
             .mapNotNull { dayNumberOf(it.date) }
-            .toSortedSet()
+            .distinct()
+            .sorted()
         if (hitDays.isEmpty()) return 0 to 0
+        val hitSet = hitDays.toHashSet()
 
         val today = dayNumberOf(todayKey) ?: return 0 to 0
 
@@ -299,10 +302,10 @@ object Insights {
         }
 
         // 当前连续：从今天或昨天起锚，往前逐日检查。
-        val anchor = if (today in hitDays) today else today - 1
+        val anchor = if (today in hitSet) today else today - 1
         var current = 0
         var cursor = anchor
-        while (cursor in hitDays) {
+        while (cursor in hitSet) {
             current++
             cursor--
         }

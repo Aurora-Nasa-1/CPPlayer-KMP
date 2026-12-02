@@ -7,6 +7,7 @@ import cp.player.core.music.UnifiedMusicSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.concurrent.Volatile
 import kotlin.random.Random
 
 /**

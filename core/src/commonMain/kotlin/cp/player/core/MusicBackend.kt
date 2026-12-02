@@ -1,6 +1,8 @@
 package cp.player.core
 
 import cp.player.core.api.AmllTtmlClient
+import cp.player.core.util.isNativeLinkageError
+import kotlin.concurrent.Volatile
 import cp.player.core.api.LyricsSourceMode
 import cp.player.core.control.ExternalPusher
 import cp.player.core.control.LocalServer
@@ -889,10 +891,11 @@ class MusicBackend private constructor(
         } catch (e: cp.player.sdk.ProviderException) {
             if (e.failure.category == cp.player.sdk.FailureCategory.UNSUPPORTED) BackendResult.Unsupported(e.failure.message)
             else BackendResult.Error("Provider ${e.failure.category}", cause = e)
-        } catch (e: LinkageError) {
-            BackendResult.Error("Provider native library error", cause = e)
         } catch (e: Exception) {
             BackendResult.Error("Provider credential check failed", cause = e)
+        } catch (e: Throwable) {
+            if (e.isNativeLinkageError()) BackendResult.Error("Provider native library error", cause = e)
+            else throw e
         }
 
     /** 主动裁剪当前 SDK 会话 Host 中的非热点读缓存，配合托盘/低内存收缩。 */

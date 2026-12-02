@@ -14,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.Volatile
 
 /**
  * 播放媒体装载、格式解析、网络/本地回退、流缓存与预加载协同管理组件。
@@ -781,7 +782,7 @@ internal class PlaybackMediaLoader(
                 throw e
             } catch (e: Throwable) {
                 if (restartIfSourceChanged(mediaId, namespace, gen)) return@launch
-                val msg = e.message ?: e.javaClass.simpleName
+                val msg = e.message ?: e::class.simpleName ?: "Playback error"
                 if (schedulePlaybackRetry(mediaId, gen, msg, requirePlatformError = false)) {
                     emit(getState().copy(isBuffering = true, error = null))
                     return@launch

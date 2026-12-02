@@ -111,11 +111,7 @@ class AmllTtmlClient(
     private val json = Json { ignoreUnknownKeys = true }
 
     /** 内存 LRU：key → TTML 原文 */
-    private val memo = object : LinkedHashMap<String, String>(32, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {
-            return size > MAX_MEMO_SIZE
-        }
-    }
+    private val memo = cp.player.core.util.LruMap<String, String>(MAX_MEMO_SIZE)
 
     /** 已知不存在的 key，避免重复打 404。**只收「上游明确说没有」的结论**，见 [Lookup]。 */
     private val notFound = mutableSetOf<String>()

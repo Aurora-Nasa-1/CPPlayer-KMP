@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import com.mocharealm.accompanist.lyrics.ui.composable.list.rememberLyricsLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.MaterialTheme
@@ -44,8 +43,6 @@ import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeAlignment
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeSyllable
 import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
-import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeLyricsView
-import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsFade
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpElevatedSurface
@@ -61,7 +58,6 @@ import cp.player.core.playback.PlaybackUiState
 import cp.player.core.playback.SyncedLyricLine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 
 /**
@@ -160,15 +156,6 @@ fun LyricContent(
     }
 
     val currentTrackId = state.currentTrack?.id
-    val listState = rememberLyricsLazyListState()
-
-    // 曲目切换时重置列表滚动至顶部，避免继承上一首歌的滚动偏移
-    LaunchedEffect(currentTrackId) {
-        if (currentTrackId != null) {
-            runCatching { listState.scrollToItem(0) }
-        }
-    }
-
     // ⚠️ 逐字（Karaoke）动画的帧率**完全由这个位置源决定**。这里有两件事要同时做对，
     // 缺一件就只剩 5 Hz：
     //
@@ -258,9 +245,6 @@ fun LyricContent(
     // 逐 run 的字体路由（唯一实例：库按它切分组，每次重组新建会让整份歌词重新测量）。
     // 注入 japaneseLyrics，使分词后的单个日文汉字词/音节均能准确路由到 Noto Sans JP。
     val latinFamily = currentTextStyle.fontFamily
-    val scriptProfiles = remember(appFonts, japaneseLyrics, latinFamily) {
-        listOf(ScriptFontLyricsProfile(appFonts, japaneseLyrics, latinFamily))
-    }
 
     val lyricOffsetMs = if (!currentTrackId.isNullOrBlank()) {
         cp.player.app.ui.util.LyricOffsetManager.getOffset(currentTrackId)
@@ -276,26 +260,23 @@ fun LyricContent(
     val isDark = LocalIsDarkTheme.current
 
     Box(modifier.fillMaxSize()) {
-        KaraokeLyricsView(
-            listState = listState,
-            lyrics = syncedLyrics,
-            currentPosition = currentPositionProvider,
+        PlatformKaraokeLyricsView(
+            currentTrackId = currentTrackId,
+            syncedLyrics = syncedLyrics,
+            currentPositionProvider = currentPositionProvider,
             onLineClicked = { line -> onSeek((line.start.toLong() - lyricOffsetMs).coerceAtLeast(0L)) },
-            onLinePressed = { },
-            normalLineTextStyle = normalStyle,
-            accompanimentLineTextStyle = accompanimentStyle,
+            normalStyle = normalStyle,
+            accompanimentStyle = accompanimentStyle,
             phoneticTextStyle = phoneticTextStyle,
-            // The renderer dims inactive rows to 40%. SrcOver preserves that contrast.
             textColor = if (focusedPaneStyle && isDark) Color.White else MaterialTheme.colorScheme.onSurface,
-            blendMode = if (isDark && !focusedPaneStyle) BlendMode.Plus else BlendMode.SrcOver,
-            topFade = if (focusedPaneStyle) LyricsFade.Fraction(0.10f) else LyricsFade.ToAnchor(16.dp),
-            bottomFade = LyricsFade.Fraction(if (focusedPaneStyle) 0.14f else 0.50f),
+            focusedPaneStyle = focusedPaneStyle,
+            isDark = isDark,
             showTranslation = showTranslation,
             showPhonetic = hasRuby,
-            useBlurEffect = false,
-            // 逐 run 字体路由：与内置 CJK / 拉丁 profile 并存，只接含汉字或假名的音节。
-            renderProfiles = scriptProfiles,
-            modifier = Modifier.fillMaxSize()
+            appFonts = appFonts,
+            japaneseLyrics = japaneseLyrics,
+            latinFamily = latinFamily,
+            modifier = Modifier.fillMaxSize(),
         )
 
         // 若当前曲目设置了歌词偏移，在右上角提供轻量提示胶囊
@@ -583,7 +564,7 @@ private fun rubySyllables(
  */
 internal class SmoothPositionSource(
     /** 单调时钟读数（纳秒）。测试注入假时钟；生产用 [cp.player.core.util.monotonicTimeNanos]。 */
-    private val nowNanos: () -> Long = cp.player.core.util::monotonicTimeNanos,
+    private val nowNanos: () -> Long = { cp.player.core.util.monotonicTimeNanos() },
 ) {
 
     /** 最近一次权威采样值（毫秒）。 */
@@ -678,3 +659,23 @@ internal class SmoothPositionSource(
         const val DecayTauMs = 300.0
     }
 }
+
+@Composable
+internal expect fun PlatformKaraokeLyricsView(
+    currentTrackId: String?,
+    syncedLyrics: SyncedLyrics,
+    currentPositionProvider: () -> Int,
+    onLineClicked: (ISyncedLine) -> Unit,
+    normalStyle: TextStyle,
+    accompanimentStyle: TextStyle,
+    phoneticTextStyle: TextStyle,
+    textColor: Color,
+    focusedPaneStyle: Boolean,
+    isDark: Boolean,
+    showTranslation: Boolean,
+    showPhonetic: Boolean,
+    appFonts: cp.player.app.ui.theme.AppFontFamilies,
+    japaneseLyrics: Boolean,
+    latinFamily: FontFamily?,
+    modifier: Modifier,
+)

@@ -21,6 +21,7 @@ import cp.player.core.monitor.HealthMonitor
 import cp.player.core.playback.supportedDrmKeySystems
 import cp.player.core.util.PlatformSupport
 import cp.player.core.util.currentTimeMillis
+import cp.player.core.util.isNativeLinkageError
 import cp.player.sdk.*
 import kotlinx.coroutines.CancellationException
 
@@ -515,10 +516,11 @@ class UnifiedMusicSourceImpl private constructor(
         } catch (e: ProviderException) {
             if (e.failure.category == FailureCategory.UNSUPPORTED) BackendResult.Unsupported(e.failure.message)
             else BackendResult.Error("Provider ${e.failure.category}", cause = e)
-        } catch (e: LinkageError) {
-            BackendResult.Error("Provider native library error: ${e.message ?: e::class.simpleName}", cause = e)
         } catch (e: Exception) {
             BackendResult.Error("Provider request failed", cause = e)
+        } catch (e: Throwable) {
+            if (e.isNativeLinkageError()) BackendResult.Error("Provider native library error: ${e.message ?: e::class.simpleName}", cause = e)
+            else throw e
         }
         HealthMonitor.recordCall(
             HealthMonitor.ApiCallRecord(

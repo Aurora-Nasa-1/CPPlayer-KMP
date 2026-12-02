@@ -16,6 +16,8 @@ actual fun monotonicTimeNanos(): Long = monotonicOrigin.elapsedNow().inWholeNano
 
 actual fun platformProperty(name: String): String? = null
 
+internal actual fun Throwable.isNativeLinkageError(): Boolean = false
+
 internal actual fun executeBlockingOrDirect(
     blocking: suspend () -> Unit,
     direct: () -> Unit,

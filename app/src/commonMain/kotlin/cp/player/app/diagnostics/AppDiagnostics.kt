@@ -859,7 +859,7 @@ object AppDiagnostics {
     fun formatDiagnosticReportMarkdown(report: DiagnosticReport): String {
         val timeStr = runCatching {
             val t = localDateTimeOf(report.timestamp)
-            "%04d-%02d-%02d %02d:%02d:%02d".format(t.year, t.month, t.day, t.hour, t.minute, t.second)
+            "${t.year.toString().padStart(4, '0')}-${t.month.toString().padStart(2, '0')}-${t.day.toString().padStart(2, '0')} ${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')}:${t.second.toString().padStart(2, '0')}"
         }.getOrDefault("未知时间")
 
         return buildString {

@@ -14,7 +14,7 @@ internal object CoverPrefetcher {
 
     private const val MAX_DEDUP_ENTRIES = 192
     private val lock = Any()
-    private val recentKeys = LinkedHashMap<String, Unit>(MAX_DEDUP_ENTRIES, 0.75f, true)
+    private val recentKeys = LinkedHashMap<String, Unit>()
 
     fun clear() {
         cp.player.core.util.platformSynchronized(lock) { recentKeys.clear() }
@@ -32,7 +32,10 @@ internal object CoverPrefetcher {
         val canonical = canonicalCoverBaseUrl(url)
         val dedupKey = "$canonical|$bucket"
         cp.player.core.util.platformSynchronized(lock) {
-            if (recentKeys.containsKey(dedupKey)) return
+            if (recentKeys.remove(dedupKey) != null) {
+                recentKeys[dedupKey] = Unit
+                return
+            }
             recentKeys[dedupKey] = Unit
             while (recentKeys.size > MAX_DEDUP_ENTRIES) {
                 recentKeys.remove(recentKeys.keys.first())

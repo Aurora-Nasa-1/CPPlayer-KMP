@@ -537,7 +537,7 @@ fun ISyncedLine.toSyncedLyricLine(): SyncedLyricLine? {
                         }
                     }.trim().takeIf { it.isNotEmpty() },
                 alignment = alignment.toLyricAlignment(),
-                accompaniments = accompanimentLines.mapNotNull { it.toSyncedLyricLine() },
+                accompaniments = accompanimentLines?.mapNotNull { it.toSyncedLyricLine() }.orEmpty(),
             )
         }
         is SyncedLine -> {

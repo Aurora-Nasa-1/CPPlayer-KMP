@@ -234,7 +234,7 @@ internal object TtmlCompat {
             val span = Node("span").apply {
                 attrs += "begin" to formatTime(line.begin)
                 attrs += "end" to formatTime(line.end)
-                if (visible.isNotEmpty()) children += visible
+                if (visible.isNotEmpty()) this.children += visible
             }
             line.node.children.clear()
             line.node.children += span
@@ -327,7 +327,7 @@ internal object TtmlCompat {
                     val span = Node("span").apply {
                         attrs += "begin" to formatTime(parentBegin)
                         attrs += "end" to formatTime(parentEnd)
-                        children += visible
+                        this.children += visible
                     }
                     parent.children.clear()
                     parent.children += span
@@ -343,7 +343,7 @@ internal object TtmlCompat {
                 val span = Node("span").apply {
                     attrs += "begin" to formatTime(parentBegin)
                     attrs += "end" to formatTime(parentEnd)
-                    children += visible
+                    this.children += visible
                 }
                 val annotations = children.filter(::isAnnotation)
                 parent.children.clear()

@@ -1,5 +1,7 @@
 package cp.player.core.playback
 
+import kotlin.concurrent.Volatile
+
 /**
  * 待定 seek 的**唯一**状态机。
  *

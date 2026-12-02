@@ -137,7 +137,7 @@ internal fun PosterWallCanvas(
     }.value
 
     fun rotated(offset: Offset, degrees: Float): Offset {
-        val radians = degrees * Math.PI.toFloat() / 180f
+        val radians = degrees * kotlin.math.PI.toFloat() / 180f
         return Offset(
             offset.x * cos(radians) - offset.y * sin(radians),
             offset.x * sin(radians) + offset.y * cos(radians)
@@ -396,7 +396,7 @@ internal fun PosterWallCanvas(
                     scaleY = camera.scale
                     transformOrigin = TransformOrigin(0f, 0f)
                     rotationZ = geometry.rotation(placement.index)
-                    val angle = rotationZ * Math.PI.toFloat() / 180f
+                    val angle = rotationZ * kotlin.math.PI.toFloat() / 180f
                     val cx = rect.width * density * camera.scale / 2f
                     val cy = rect.height * density * camera.scale / 2f
                     translationX = cx - (cx * cos(angle) - cy * sin(angle))

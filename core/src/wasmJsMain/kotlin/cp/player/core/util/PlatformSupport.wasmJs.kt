@@ -44,7 +44,7 @@ actual object PlatformSupport {
 
     actual fun findAvailablePort(startPort: Int, maxAttempts: Int): Int? = null
 
-    actual fun modulesDirectory(context: PlatformContext): String = PlatformInfo.modulesDirectory(context)
+    actual fun modulesDir(context: PlatformContext): String = PlatformInfo.modulesDirectory(context)
 
     actual fun defaultDownloadsDir(context: PlatformContext): String = PlatformInfo.downloadsDirectory(context)
 

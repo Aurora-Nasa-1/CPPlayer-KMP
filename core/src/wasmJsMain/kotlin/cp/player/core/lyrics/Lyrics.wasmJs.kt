@@ -3,24 +3,9 @@ package cp.player.core.lyrics
 import cp.player.core.api.AmllTtmlClient
 import cp.player.core.api.LrclibLyricsClient
 import cp.player.core.lyricsplugin.LyricsPluginService
-import cp.player.core.lyricsplugin.LyricsPluginSourceInfo
 import cp.player.core.music.UnifiedMusicSource
 import cp.player.core.util.PlatformContext
 import cp.player.core.util.SettingsStorage
-
-private class WebLyricsPluginService : LyricsPluginService {
-    override suspend fun listSources(): List<LyricsPluginSourceInfo> = emptyList()
-    override suspend fun setEnabled(id: String, enabled: Boolean) {}
-    override suspend fun importPluginZip(zipPath: String): List<String> = emptyList()
-    override suspend fun deletePlugin(id: String): Boolean = false
-    override suspend fun pluginConfig(id: String): Map<String, String> = emptyMap()
-    override suspend fun setPluginConfigValue(id: String, key: String, value: String) {}
-    override fun listSourcesSync(): List<LyricsPluginSourceInfo> = emptyList()
-    override fun close() {}
-}
-
-actual fun createLyricsPluginService(context: PlatformContext, cacheDir: String?): LyricsPluginService =
-    WebLyricsPluginService()
 
 private class WebLyricsSourceRegistry(
     amllClient: AmllTtmlClient?,

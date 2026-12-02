@@ -9,6 +9,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlin.concurrent.Volatile
 
 /** A session identity, never a credential. A new revision requires a new host. */
 data class ProviderSessionKey(val providerId: String, val accountId: String, val revision: Long) {
@@ -51,7 +52,7 @@ class ProviderHost(
     @Volatile
     private var cachedCapabilities: Capabilities? = null
     private val cacheLock = Any()
-    private val readCache = LinkedHashMap<ReadKey, CachedReadEntry>(48, 0.75f, true)
+    private val readCache = cp.player.core.util.LruMap<ReadKey, CachedReadEntry>()
     private val inflightReads = HashMap<ReadKey, InflightRead>()
     private var disposed = false
     val isActive: Boolean get() = sessionJob.isActive
@@ -67,14 +68,8 @@ class ProviderHost(
     fun trimCache() {
         val now = currentTimeMillis()
         cp.player.core.util.platformSynchronized(cacheLock) {
-            val iter = readCache.entries.iterator()
-            while (iter.hasNext()) {
-                val e = iter.next().value
-                if (now - e.storedAtMs >= e.staleGraceMs) iter.remove()
-            }
-            while (readCache.size > MAX_TRIMMED_READ_CACHE_ENTRIES) {
-                readCache.remove(readCache.keys.first())
-            }
+            readCache.removeAllValues { now - it.storedAtMs >= it.staleGraceMs }
+            readCache.trimTo(MAX_TRIMMED_READ_CACHE_ENTRIES)
         }
     }
 
@@ -180,9 +175,7 @@ class ProviderHost(
                         cp.player.core.util.platformSynchronized(cacheLock) {
                             if (ttlMs > 0 && inflightReads[cacheKey] === created && sessionJob.isActive && isCurrent()) {
                                 readCache[cacheKey] = CachedReadEntry(value, currentTimeMillis(), ttlMs, staleGraceMs)
-                                while (readCache.size > MAX_READ_CACHE_ENTRIES) {
-                                    readCache.remove(readCache.keys.first())
-                                }
+                                readCache.trimTo(MAX_READ_CACHE_ENTRIES)
                             }
                         }
                         value

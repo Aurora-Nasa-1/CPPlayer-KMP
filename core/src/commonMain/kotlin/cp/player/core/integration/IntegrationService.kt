@@ -186,7 +186,7 @@ class IntegrationService(
         mediaIds.forEach { raw ->
             val kind = validateMediaId(raw)
             if (kind != null) invalid[raw] = kind.message
-            else validCanonical.putIfAbsent(raw, raw)
+            else validCanonical.getOrPut(raw) { raw }
         }
 
         // 上游返回的是 TrackSummary，其 id 未必等于请求里的 id（大小写/规范化差异），

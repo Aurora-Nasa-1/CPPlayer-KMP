@@ -1,6 +1,7 @@
 package cp.player.core.playback
 
 import cp.player.core.util.SettingsStorage
+import kotlin.concurrent.Volatile
 
 /**
  * Flick 引擎硬件输出选项的持久化契约与运行时快照。

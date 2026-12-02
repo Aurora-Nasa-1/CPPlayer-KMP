@@ -115,7 +115,10 @@ private val hostJbrPlatform: String? = run {
     when {
         os.contains("win") -> "windows"
         os.contains("linux") -> "linux"
-        else -> null // macOS 未支持：本仓库的 desktop 产物只有 Msi / Deb。
+        // macOS：暂不钉 JBR —— 直接在 macOS 宿主上用当前 JDK 构建，
+        // jpackage Dmg 会自带该 JDK 的 jlink 运行时。要换 JBR 时在这里补
+        // osx-x64 / osx-aarch64 两种归档与实测 sha256，不能靠猜测哈希。
+        else -> null
     }
 }
 
@@ -471,6 +474,10 @@ tasks.withType<JavaCompile>().configureEach {
             dependsOn(commonMain.get())
             dependencies {
                 implementation(libs.coil.network.okhttp)
+                implementation(libs.accompanist.lyrics.ui)
+                implementation(libs.a2ui.material3.kmp)
+                implementation(libs.a2ui.compose.runtime.kmp)
+                implementation(libs.a2ui.model.kmp)
             }
         }
         val commonMain by getting {
@@ -498,16 +505,12 @@ tasks.withType<JavaCompile>().configureEach {
                 implementation(libs.ktor.client.core)
                 implementation(libs.ktor.client.content.negotiation)
                 implementation(libs.ktor.serialization.json)
-                implementation(libs.accompanist.lyrics.ui)
                 implementation(libs.accompanist.lyrics.core)
                 // 跨平台 Material You：seed 色 → M3 ColorScheme（含逐角色过渡动画）
                 implementation(libs.materialkolor)
                 // 封面 / 壁纸取色：Material You 官方的量化 + 打分算法（与系统 Monet 同源）
                 implementation(libs.material.color.utilities)
                 // A2UI：协议解析、数据绑定与 Material 3 基础目录都由社区 KMP 移植提供。
-                implementation(libs.a2ui.material3.kmp)
-                implementation(libs.a2ui.compose.runtime.kmp)
-                implementation(libs.a2ui.model.kmp)
             }
         }
         val androidMain by getting {
@@ -561,7 +564,7 @@ tasks.withType<JavaCompile>().configureEach {
             }
         }
         val wasmJsMain by getting {
-            dependsOn(commonMain.get())
+            dependsOn(commonMain)
             dependencies {
                 implementation(libs.ktor.client.js)
                 implementation(libs.coil.network.ktor3)

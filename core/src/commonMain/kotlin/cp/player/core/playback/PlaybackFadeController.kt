@@ -2,6 +2,7 @@ package cp.player.core.playback
 
 import cp.player.core.util.SettingsStorage
 import kotlinx.coroutines.CoroutineScope
+import kotlin.concurrent.Volatile
 
 /**
  * 音频平滑过渡与淡入淡出协同组件。

@@ -1645,7 +1645,7 @@ internal fun CallRecordItem(
 
     val timeStr = runCatching {
         val t = localDateTimeOf(record.timestamp)
-        "%02d:%02d:%02d".format(t.hour, t.minute, t.second)
+        "${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')}:${t.second.toString().padStart(2, '0')}"
     }.getOrDefault("--:--:--")
 
     Surface(

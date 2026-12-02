@@ -1,5 +1,7 @@
 package cp.player.core.playback
 
+import kotlin.concurrent.Volatile
+
 /**
  * 音频输出「静音门」——实现 [OutputMode.SERVER_ONLY] 所需的「本机不出声」。
  *

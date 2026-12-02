@@ -16,6 +16,8 @@ actual fun monotonicTimeNanos(): Long = System.nanoTime()
 
 actual fun platformProperty(name: String): String? = System.getProperty(name)
 
+internal actual fun Throwable.isNativeLinkageError(): Boolean = this is LinkageError
+
 internal actual fun executeBlockingOrDirect(
     blocking: suspend () -> Unit,
     direct: () -> Unit,

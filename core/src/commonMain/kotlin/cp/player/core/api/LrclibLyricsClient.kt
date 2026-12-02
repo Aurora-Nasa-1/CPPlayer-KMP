@@ -52,10 +52,7 @@ class LrclibLyricsClient(
     private val client: HttpClient by lazy { createHttpClient() }
     private val json = Json { ignoreUnknownKeys = true }
 
-    private val memo = object : LinkedHashMap<String, String>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
-            size > MAX_MEMO_SIZE
-    }
+    private val memo = cp.player.core.util.LruMap<String, String>(MAX_MEMO_SIZE)
 
     /**
      * 取同步 LRC 原文。

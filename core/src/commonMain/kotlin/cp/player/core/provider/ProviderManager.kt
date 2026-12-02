@@ -5,6 +5,7 @@ import cp.player.core.util.SettingsStorage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.concurrent.Volatile
 
 internal interface CandidateCredentialProvider : BackendProvider {
     fun createCandidateSdkProvider(context: cp.player.sdk.ProviderContext): cp.player.sdk.MusicProvider?
@@ -108,7 +109,7 @@ class ProviderManager(
 
     @Suppress("UNUSED_PARAMETER")
     fun switchProvider(provider: BackendProvider?, context: PlatformContext? = null, save: Boolean = true): Boolean {
-        val listenersSnapshot: List<(BackendProvider?) -> Unit>
+        var listenersSnapshot: List<(BackendProvider?) -> Unit> = emptyList()
         cp.player.core.util.platformSynchronized(switchLock) {
             if (provider != null && provider === currentProvider && provider.isReady()) {
                 lastSwitchError = null

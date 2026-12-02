@@ -12,6 +12,8 @@ expect fun monotonicTimeNanos(): Long
 
 expect fun platformProperty(name: String): String?
 
+internal expect fun Throwable.isNativeLinkageError(): Boolean
+
 internal expect fun executeBlockingOrDirect(
     blocking: suspend () -> Unit,
     direct: () -> Unit,

@@ -87,17 +87,22 @@ internal fun extractSeedColor(pixels: IntArray, width: Int, height: Int): Color?
  * 一条协程不会与自己并发，因此不需要额外同步。**不要从别处调用它。**
  */
 internal object CoverSeedCache {
-    private val entries = object : LinkedHashMap<String, Color>(CacheCapacity, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Color>?): Boolean =
-            size > CacheCapacity
-    }
+    private val entries = LinkedHashMap<String, Color>()
 
     /** 命中返回缓存色；未命中返回 null（调用方自己去解码 + 量化，然后 [put]）。 */
-    fun get(url: String): Color? = entries[url]
+    fun get(url: String): Color? {
+        val hit = entries.remove(url) ?: return null
+        entries[url] = hit
+        return hit
+    }
 
     /** 写入成功结果。传 null 无意义 —— 失败不缓存，见类 KDoc。 */
     fun put(url: String, color: Color) {
+        entries.remove(url)
         entries[url] = color
+        if (entries.size > CacheCapacity) {
+            entries.remove(entries.keys.first())
+        }
     }
 
     /** 仅供测试与「清空缓存」设置项。 */
@@ -206,15 +211,22 @@ internal fun extractCoverFluidPalette(
  * 封面流体色盘缓存（key = "$url:$dark"）。
  */
 internal object CoverFluidPaletteCache {
-    private val entries = object : LinkedHashMap<String, List<Color>>(CacheCapacity, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Color>>?): Boolean =
-            size > CacheCapacity
+    private val entries = LinkedHashMap<String, List<Color>>()
+
+    fun get(url: String, dark: Boolean): List<Color>? {
+        val key = "$url:$dark"
+        val hit = entries.remove(key) ?: return null
+        entries[key] = hit
+        return hit
     }
 
-    fun get(url: String, dark: Boolean): List<Color>? = entries["$url:$dark"]
-
     fun put(url: String, dark: Boolean, palette: List<Color>) {
-        entries["$url:$dark"] = palette
+        val key = "$url:$dark"
+        entries.remove(key)
+        entries[key] = palette
+        if (entries.size > CacheCapacity) {
+            entries.remove(entries.keys.first())
+        }
     }
 
     fun clear() = entries.clear()

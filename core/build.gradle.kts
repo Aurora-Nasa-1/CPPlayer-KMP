@@ -136,6 +136,7 @@ kotlin {
         }
         wasmJsMain.dependencies {
             implementation(libs.ktor.client.js)
+            implementation(libs.kotlinx.browser)
         }
         androidMain.dependencies {
             implementation(libs.kotlinx.coroutines.android)
