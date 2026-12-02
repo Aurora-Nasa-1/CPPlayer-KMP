@@ -1,0 +1,113 @@
+name: FlickEngine macOS Build
+
+# macOS 的 FlickEngine 没有预编译资产，而 Windows 无法交叉产出 Mach-O。
+# 这个工作流是**按需**构建：源码在私有仓库 CPPlayer-KMP-engine，产物
+# librust_lib_flick_player-macos-arm64.dylib 上传到 FLICK_NATIVE_RELEASE_TAG
+# 的 Release。desktop-release.yml 的 macOS 腿只下载该资产，不再每次 cargo build。
+#
+# 触发时机：
+# - 引擎源码（私有仓库）有更新时，手动 dispatch 一次，上传新 dylib（--clobber）；
+# - 日常发版完全不需要运行本工作流。
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "上传到哪个 Release；留空则用 FLICK_NATIVE_RELEASE_TAG"
+        required: false
+        default: ""
+      source_ref:
+        description: "私有引擎仓库的 ref（分支 / tag / SHA）"
+        required: false
+        default: "main"
+      upload:
+        description: "构建后上传到 Release（关闭则只保留 workflow artifact）"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout private FlickEngine source
+        uses: actions/checkout@v4
+        with:
+          repository: Aurora-Nasa-1/CPPlayer-KMP-engine
+          ref: ${{ github.event.inputs.source_ref }}
+          path: flick-engine
+          ssh-key: ${{ secrets.FLICK_ENGINE_DEPLOY_KEY }}
+          persist-credentials: false
+
+      - name: Build arm64 dylib
+        working-directory: flick-engine
+        shell: bash
+        env:
+          FLICK_VIP_PUBLIC_KEY: ${{ vars.FLICK_VIP_PUBLIC_KEY }}
+          FLICK_VIP_LEASE_URL: ${{ vars.FLICK_VIP_LEASE_URL }}
+        run: |
+          set -euo pipefail
+          : "${FLICK_VIP_PUBLIC_KEY:?Missing FLICK_VIP_PUBLIC_KEY}"
+          uname -m
+          rustup target add aarch64-apple-darwin
+          cargo --version
+          cargo build --release --lib \
+            --no-default-features --features native_audio \
+            --target aarch64-apple-darwin
+
+          dylib="target/aarch64-apple-darwin/release/librust_lib_flick_player.dylib"
+          test -s "$dylib" || { echo "::error::macOS 引擎库未产出"; exit 1; }
+
+          # Mach-O 64-bit little-endian: magic = cf fa ed fe；CPU type arm64 = 0c 00 00 01。
+          magic="$(od -An -tx1 -N4 "$dylib" | tr -d ' \n')"
+          cputype="$(od -An -tx1 -j4 -N4 "$dylib" | tr -d ' \n')"
+          [[ "$magic" == "cffaedfe" && "$cputype" == "0c000001" ]] || {
+            echo "::error::不是 arm64 Mach-O 动态库（magic=$magic cputype=$cputype）"
+            exit 1
+          }
+          grep -aFq -- 'Java_cp_player_core_playback_DesktopHiResEngine_nativeSetVipLicenseV2' "$dylib" || {
+            echo "::error::macOS 引擎库缺 nativeSetVipLicenseV2 JNI 入口"
+            exit 1
+          }
+          grep -aFq -- "$FLICK_VIP_PUBLIC_KEY" "$dylib" || {
+            echo "::error::macOS 引擎库内嵌公钥与 FLICK_VIP_PUBLIC_KEY 不一致"
+            exit 1
+          }
+          # Dmg 会装到没有 Homebrew 的机器上：出现 /opt/homebrew 或 /usr/local
+          # 依赖就是必然的 dlopen 失败。
+          if otool -L "$dylib" | grep -E '/(opt/homebrew|usr/local)/'; then
+            echo "::error::macOS 引擎库依赖 Homebrew / 本地路径"
+            otool -L "$dylib"
+            exit 1
+          fi
+
+          codesign --force --sign - "$dylib"
+          out="$RUNNER_TEMP/librust_lib_flick_player-macos-arm64.dylib"
+          cp "$dylib" "$out"
+          sha256sum "$out"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: librust_lib_flick_player-macos-arm64
+          path: ${{ runner.temp }}/librust_lib_flick_player-macos-arm64.dylib
+          if-no-files-found: error
+
+      - name: Upload to Flick release
+        if: ${{ inputs.upload }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ github.event.inputs.release_tag }}
+          DEFAULT_TAG: ${{ vars.FLICK_NATIVE_RELEASE_TAG }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$DEFAULT_TAG}"
+          : "${tag:?Missing release tag (input release_tag and FLICK_NATIVE_RELEASE_TAG are both empty)}"
+          gh release view "$tag" >/dev/null
+          gh release upload "$tag" \
+            "$RUNNER_TEMP/librust_lib_flick_player-macos-arm64.dylib" --clobber
+          gh release view "$tag" --json assets --jq \
+            '.assets[] | select(.name=="librust_lib_flick_player-macos-arm64.dylib") | "uploaded \(.name) \(.size) bytes"'

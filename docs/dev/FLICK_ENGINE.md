@@ -303,10 +303,10 @@ ring buffer 剩余量」（EOF 之后剩余时长本来就等于缓冲里还剩�
 
 `native/flick-player-engine/` 由闭源引擎仓库维护。主仓库保留 Kotlin 集成代码与 `app/native/` 下用于本地开发的正式版 DLL。Windows 发布任务从私有 Release 下载指定版本的 DLL，校验后用于打包。测试构建的 DLL 请留在本地，提交正式版 DLL 前请核对版本。
 
-macOS 没有预编译资产，源码放在私有仓库 `Aurora-Nasa-1/CPPlayer-KMP-engine`；
-`desktop-release.yml` 用只读 deploy key 检出并在 macOS runner 上原生编译，
-因此源码不会进入公开仓库历史。该私有仓库是 macOS 构建的**唯一**源码来源，
-本地修复需要同步推送过去（见 7.7）。
+macOS 的 dylib 是 Release 资产 `librust_lib_flick_player-macos-arm64.dylib`：
+由 `flick-engine-macos.yml` 按需从私有仓库 `Aurora-Nasa-1/CPPlayer-KMP-engine`
+编译并上传，`desktop-release.yml` 只下载。源码不进入公开仓库历史；私有仓库只在
+重建引擎时使用（见 7.7）。
 
 ### 7.2 本机构建 Rust
 
@@ -489,17 +489,16 @@ codesign --force --sign - ../../app/native/librust_lib_flick_player.dylib
 | Homebrew 依赖 | vendored opus / wavpack 正常是静态链接，`otool -L` 只应出现 `/usr/lib` 与系统 Framework；出现 `/opt/homebrew` 或 `/usr/local` 的库在用户机器上必然加载失败 |
 | 验证范围 | `:core:compileKotlinDesktop` 只证明 Kotlin 侧编译；实际出声、CoreAudio 采样率切换必须在 Mac 上放音核对 |
 
-CI：`desktop-release.yml` 已接入 `platform=macos`，并且**不依赖预编译 dylib**：
+macOS 的 FlickEngine 分成**按需构建**与**日常发布**两条链，引擎不会每次发版都编译：
 
-1. 用只读 deploy key 检出私有源码仓库 `Aurora-Nasa-1/CPPlayer-KMP-engine`
-   （密钥在公开仓库的 `FLICK_ENGINE_DEPLOY_KEY` secret 里；源码不进入公开历史）；
-2. 在 `macos-15`（Apple Silicon / arm64）runner 上执行
-   `cargo build --release --lib --no-default-features --features native_audio --target aarch64-apple-darwin`；
-3. 校验 Mach-O arm64、JNI 入口、内嵌公钥与 `otool -L` 无 Homebrew 依赖，ad-hoc 签名；
-4. `:app:packageDmg` 打包，并断言 app-image 内确实有 `librust_lib_flick_player.dylib`。
+| 工作流 | 触发 | 做什么 |
+|---|---|---|
+| `flick-engine-macos.yml` | 手动 dispatch（引擎源码变化时） | 用只读 deploy key 检出私有仓库 `Aurora-Nasa-1/CPPlayer-KMP-engine`，在 `macos-15`（arm64）上 `cargo build --release --lib --no-default-features --features native_audio --target aarch64-apple-darwin`；校验 Mach-O arm64 / JNI / 内嵌公钥 / `otool -L` 无 Homebrew 依赖，ad-hoc 签名后把 `librust_lib_flick_player-macos-arm64.dylib` 上传到 `FLICK_NATIVE_RELEASE_TAG` 的 Release（`--clobber`） |
+| `desktop-release.yml` 的 macOS 腿 | tag push / 手动 `platform=macos` | 从同一个 Release **下载** `librust_lib_flick_player-macos-arm64.dylib`，再做一次架构 / JNI / 公钥校验，落盘后 `:app:packageDmg`；不检出私有源码、不运行 cargo |
 
 默认 `all` 已包含 macos，push tag 会自动产出 Dmg；手动触发可用 `platform=macos`
-只跑这一条腿。私有仓库源码更新后，CI 下次运行即使用最新 `main`。
+只跑这一条腿。只有引擎源码变化时才需要运行 `FlickEngine macOS Build`；
+日常 Kotlin / UI 发版直接复用 Release 里的 dylib。
 
 ⚠️ 为什么用 `macos-15`：`macos-14` 这个标签在当前 GitHub 上会直接 cancelled
 （`The configuration 'macos-14-arm64-us-default' is not supported`，标签已过时），

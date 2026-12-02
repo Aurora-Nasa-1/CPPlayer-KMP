@@ -145,9 +145,10 @@ jobs:
           # `macos-13` 已于 2025-12-04 退役。`macos-15` 是 arm64，因此 Rust target
           # 与 Mach-O CPU 校验都用 aarch64。
           #
-          # macOS 的 FlickEngine **不依赖预编译资产**：job 内用只读 deploy key 检出
-          # 私有仓库 Aurora-Nasa-1/CPPlayer-KMP-engine，在 runner 上原生编译。
-          # 因此 all 现在包含 macos，tag 发布与手动触发都能出 Dmg。
+          # macOS 的 FlickEngine 与 Windows/Linux 一样是 Release 资产：
+          # `librust_lib_flick_player-macos-arm64.dylib` 由独立的
+          # `FlickEngine macOS Build` 工作流按需构建并上传，本发布流程只下载。
+          # 因此 all 现在包含 macos，tag 发布与手动触发都能出 Dmg，且不需要每次编译引擎。
           macos = {
               "os": "macos-15",
               "platform": "macos",
@@ -353,41 +354,29 @@ jobs:
           mkdir -p app/native
           cp "$so" app/native/librust_lib_flick_player.so
 
-      # macOS 的 FlickEngine 没有预编译资产：源码放私有仓库
-      # Aurora-Nasa-1/CPPlayer-KMP-engine（与公开主仓库分离，闭源实现不进入公开历史）。
-      # 用只读 deploy key 检出后在 runner 上原生编译；不下载任何预编译 dylib。
-      - name: Checkout private FlickEngine source
+      # macOS 的 FlickEngine 构建产物是 Release 资产，不再每次发布都编译：
+      # 源码只由 flick-engine-macos.yml 按需构建并上传（私有仓库 + 只读 deploy key）。
+      # 这里与 Windows/Linux 一样只下载、校验、落盘。
+      - name: Fetch FLICK macOS runtime from release
         if: matrix.platform == 'macos'
-        uses: actions/checkout@v4
-        with:
-          repository: Aurora-Nasa-1/CPPlayer-KMP-engine
-          path: native/flick-player-engine
-          ssh-key: ${{ secrets.FLICK_ENGINE_DEPLOY_KEY }}
-          persist-credentials: false
-
-      # 与 Linux 交叉编译同一组 feature：--no-default-features 去掉 uac2（rusb/libusb
-      # 只对 Android 生效），native_audio 保留 cpal CoreAudio + Symphonia + DSD。
-      # FLICK_VIP_PUBLIC_KEY 在编译期由 option_env! 内嵌，缺了会生成一个永远验签
-      # 失败的库；这里与 Windows/Linux 使用同一个仓库变量。
-      - name: Build FLICK macOS runtime
-        if: matrix.platform == 'macos'
-        working-directory: native/flick-player-engine
-        shell: bash
         env:
-          FLICK_VIP_PUBLIC_KEY: ${{ vars.FLICK_VIP_PUBLIC_KEY }}
-          FLICK_VIP_LEASE_URL: ${{ vars.FLICK_VIP_LEASE_URL }}
+          GH_TOKEN: ${{ github.token }}
+          FLICK_TAG: ${{ vars.FLICK_NATIVE_RELEASE_TAG }}
+        shell: bash
         run: |
           set -euo pipefail
+          : "${FLICK_TAG:?Missing FLICK_NATIVE_RELEASE_TAG}"
           : "${FLICK_VIP_PUBLIC_KEY:?Missing FLICK_VIP_PUBLIC_KEY}"
-          rustup target add aarch64-apple-darwin
-          cargo --version
-          # 不传 --locked：Cargo.lock 可能缺 macOS 专属依赖（coreaudio-sys 等），
-          # 让 cargo 在 runner 的临时检出里补全；不会回写公开仓库。
-          cargo build --release --lib \
-            --no-default-features --features native_audio \
-            --target aarch64-apple-darwin
-          dylib="target/aarch64-apple-darwin/release/librust_lib_flick_player.dylib"
-          test -s "$dylib" || { echo "::error::macOS 引擎库未产出"; exit 1; }
+          dir="$RUNNER_TEMP/flick-macos"
+          mkdir -p "$dir"
+          if ! gh release download "$FLICK_TAG" --repo "$GITHUB_REPOSITORY" --dir "$dir" \
+              --pattern librust_lib_flick_player-macos-arm64.dylib; then
+            echo "::error::Release $FLICK_TAG 缺 librust_lib_flick_player-macos-arm64.dylib；" \
+              "先运行 FlickEngine macOS Build 工作流上传资产。"
+            exit 1
+          fi
+          dylib="$dir/librust_lib_flick_player-macos-arm64.dylib"
+          test -s "$dylib" || { echo "::error::macOS 引擎资产为空"; exit 1; }
           # Mach-O 64-bit little-endian: magic = cf fa ed fe；CPU type arm64 = 0c 00 00 01。
           magic="$(od -An -tx1 -N4 "$dylib" | tr -d ' \n')"
           cputype="$(od -An -tx1 -j4 -N4 "$dylib" | tr -d ' \n')"
@@ -404,17 +393,16 @@ jobs:
             exit 1
           }
           # Dmg 会装到没有 Homebrew 的机器上：出现 /opt/homebrew 或 /usr/local
-          # 依赖就是必然的 dlopen 失败。opus / wavpack 是 vendored 静态编译，
-          # 正常只应看到 /usr/lib 与 /System/Library 的系统库。
+          # 依赖就是必然的 dlopen 失败。opus / wavpack 是 vendored 静态编译。
           if otool -L "$dylib" | grep -E '/(opt/homebrew|usr/local)/'; then
             echo "::error::macOS 引擎库依赖 Homebrew / 本地路径"
             otool -L "$dylib"
             exit 1
           fi
           codesign --force --sign - "$dylib"
-          mkdir -p ../../app/native
-          cp "$dylib" ../../app/native/librust_lib_flick_player.dylib
-          sha256sum ../../app/native/librust_lib_flick_player.dylib
+          mkdir -p app/native
+          cp "$dylib" app/native/librust_lib_flick_player.dylib
+          sha256sum app/native/librust_lib_flick_player.dylib
 
       - name: Build desktop package
         shell: bash
