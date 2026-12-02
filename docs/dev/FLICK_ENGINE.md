@@ -469,7 +469,7 @@ cd native/flick-player-engine
 # Apple Silicon（本机构建）
 cargo build --release --lib --no-default-features --features native_audio \
   --target aarch64-apple-darwin
-# Intel（CI 使用这一条）
+# Intel（可选）
 cargo build --release --lib --no-default-features --features native_audio \
   --target x86_64-apple-darwin
 
@@ -493,21 +493,20 @@ CI：`desktop-release.yml` 已接入 `platform=macos`，并且**不依赖预编�
 
 1. 用只读 deploy key 检出私有源码仓库 `Aurora-Nasa-1/CPPlayer-KMP-engine`
    （密钥在公开仓库的 `FLICK_ENGINE_DEPLOY_KEY` secret 里；源码不进入公开历史）；
-2. 在 `macos-15-intel`（Intel）runner 上执行
-   `cargo build --release --lib --no-default-features --features native_audio --target x86_64-apple-darwin`；
-3. 校验 Mach-O x86_64、JNI 入口、内嵌公钥与 `otool -L` 无 Homebrew 依赖，ad-hoc 签名；
+2. 在 `macos-15`（Apple Silicon / arm64）runner 上执行
+   `cargo build --release --lib --no-default-features --features native_audio --target aarch64-apple-darwin`；
+3. 校验 Mach-O arm64、JNI 入口、内嵌公钥与 `otool -L` 无 Homebrew 依赖，ad-hoc 签名；
 4. `:app:packageDmg` 打包，并断言 app-image 内确实有 `librust_lib_flick_player.dylib`。
 
 默认 `all` 已包含 macos，push tag 会自动产出 Dmg；手动触发可用 `platform=macos`
 只跑这一条腿。私有仓库源码更新后，CI 下次运行即使用最新 `main`。
 
-⚠️ 为什么是 Intel：本仓库实测 `macos-14`（arm64）任务会直接 cancelled，注解为
-`The configuration 'macos-14-arm64-us-default' is not supported`；`macos-13` 已于
-2025-12-04 退役，任务会永远排队。因此使用当前可用的 Intel 标签 `macos-15-intel`
-（GitHub 承诺支持到 2027 年秋），发布 Dmg 是 **x86_64**，Apple Silicon 通过 Rosetta
-运行。要原生 arm64，需要先把 `matrix` 的 `os` 换成可用的 arm64 标签（`macos-15` /
-`macos-26`），并把 workflow 里的三处 target / cputype 改回
-`aarch64-apple-darwin` / `0c000001`。
+⚠️ 为什么用 `macos-15`：`macos-14` 这个标签在当前 GitHub 上会直接 cancelled
+（`The configuration 'macos-14-arm64-us-default' is not supported`，标签已过时），
+`macos-13` 已于 2025-12-04 退役。`macos-15` 是当前可用的 arm64 标准标签，
+因此 Dmg 面向 **Apple Silicon**。Intel Mac 需要单独用 `macos-15-intel` 构建
+x86_64 版本（把 workflow 里的 os / target / cputype 三处同步改成
+`macos-15-intel` / `x86_64-apple-darwin` / `07000001`）。
 
 ### 7.8 Web / wasm：浏览器媒体元素后端
 
