@@ -38,6 +38,12 @@ data class AuthActionResult(
     val verifyUrl: String? = null,
     val isVerificationChallenge: Boolean = false,
     val reason: String? = null,
+    /** 宿主引导动作（见 cp.player.sdk.RecoveryAction），可选。 */
+    val recoveryAction: String? = null,
+    /** 该失败是否可安全重试，可选。 */
+    val retryable: Boolean? = null,
+    /** 限流退避建议（毫秒），可选。 */
+    val retryAfterMs: Long? = null,
 )
 
 data class CaptchaImageResult(
@@ -54,7 +60,7 @@ sealed interface LoginSessionCheck {
 }
 
 internal fun BackendResult.Error.toLoginSessionCheck(): LoginSessionCheck =
-    when ((cause as? ProviderException)?.failure?.category) {
+    when (category ?: (cause as? ProviderException)?.failure?.category) {
         FailureCategory.AUTHENTICATION -> LoginSessionCheck.LoggedOut
         FailureCategory.NETWORK, FailureCategory.TIMEOUT, FailureCategory.RATE_LIMIT -> LoginSessionCheck.NetworkError
         else -> LoginSessionCheck.Unavailable
@@ -82,17 +88,17 @@ class AuthRepository(
     }
 
     suspend fun getQrKey(): QrKeyResult {
-        val result = authenticate(AuthActionRequest(action = AuthAction.QR_KEY, md5 = false))
+        val result = authenticate(AuthActionRequest(action = AuthAction.QR_KEY, md5 = false)).resultOrNull()
         return QrKeyResult(result?.key)
     }
 
     suspend fun createQrCode(key: String): QrCodeResult {
-        val result = authenticate(AuthActionRequest(action = AuthAction.QR_CREATE, key = key, md5 = false))
+        val result = authenticate(AuthActionRequest(action = AuthAction.QR_CREATE, key = key, md5 = false)).resultOrNull()
         return QrCodeResult(url = result?.url, imageBase64 = result?.imageBase64)
     }
 
     suspend fun checkQrStatus(key: String): QrStatusResult? {
-        val result = authenticate(AuthActionRequest(action = AuthAction.QR_CHECK, key = key, md5 = false))
+        val result = authenticate(AuthActionRequest(action = AuthAction.QR_CHECK, key = key, md5 = false)).resultOrNull()
             ?: return null
         val code = result.status ?: result.code
         if (!result.success && (code == 408 || code == 429 || (code != null && code in 500..599))) return null
@@ -155,7 +161,7 @@ class AuthRepository(
 
     /** 取音源的图形验证码；`ok` 只有在真正拿到图片时才为 true。 */
     suspend fun getCaptchaImage(): CaptchaImageResult {
-        val result = authenticate(AuthActionRequest(action = AuthAction.CAPTCHA_IMAGE, md5 = false))
+        val result = authenticate(AuthActionRequest(action = AuthAction.CAPTCHA_IMAGE, md5 = false)).resultOrNull()
         val image = result?.imageBase64
         return CaptchaImageResult(
             ok = result?.success == true && !image.isNullOrBlank(),
@@ -168,24 +174,57 @@ class AuthRepository(
         toActionResult(authenticate(AuthActionRequest(action = AuthAction.LOGIN_ANONYMOUS, md5 = false)))
 
     suspend fun logout(): Boolean =
-        authenticate(AuthActionRequest(action = AuthAction.LOGOUT, md5 = false))?.success == true
+        authenticate(AuthActionRequest(action = AuthAction.LOGOUT, md5 = false)).resultOrNull()?.success == true
 
     // ======================== 映射 ========================
 
-    private suspend fun authenticate(request: AuthActionRequest): ProviderAuthResult? =
+    private sealed interface AuthCall {
+        data class Ok(val result: ProviderAuthResult) : AuthCall
+        data object Unsupported : AuthCall
+        data class Failed(
+            val message: String,
+            val reason: String? = null,
+            val recoveryAction: String? = null,
+            val retryable: Boolean? = null,
+            val retryAfterMs: Long? = null,
+        ) : AuthCall
+    }
+
+    private suspend fun authenticate(request: AuthActionRequest): AuthCall =
         when (val result = source?.authenticate(request)) {
-            is BackendResult.Success -> result.data
-            is BackendResult.Error, is BackendResult.Unsupported, null -> null
+            is BackendResult.Success -> AuthCall.Ok(result.data)
+            is BackendResult.Unsupported, null -> AuthCall.Unsupported
+            is BackendResult.Error -> AuthCall.Failed(
+                message = (result.userMessage ?: result.message).ifBlank { "登录失败" },
+                reason = result.reason,
+                recoveryAction = result.recoveryAction,
+                retryable = result.retryable,
+                retryAfterMs = result.retryAfterMs,
+            )
         }
 
-    private fun toActionResult(result: ProviderAuthResult?): AuthActionResult {
-        if (result == null) return AuthActionResult(ok = false, reason = "当前音源不支持该登录方式")
-        return AuthActionResult(
-            ok = result.success && !result.challenge,
-            cookie = result.cookie,
-            verifyUrl = result.verifyUrl,
-            isVerificationChallenge = result.challenge,
-            reason = result.message,
+    private fun AuthCall.resultOrNull(): ProviderAuthResult? = (this as? AuthCall.Ok)?.result
+
+    private fun toActionResult(call: AuthCall): AuthActionResult = when (call) {
+        is AuthCall.Ok -> {
+            val result = call.result
+            AuthActionResult(
+                ok = result.success && !result.challenge,
+                cookie = result.cookie,
+                verifyUrl = result.verifyUrl,
+                isVerificationChallenge = result.challenge,
+                reason = result.message,
+            )
+        }
+        // 只有真正「未实现该能力」才提示不支持；网络/限流/风控必须保留原错误。
+        is AuthCall.Unsupported -> AuthActionResult(ok = false, reason = "当前音源不支持该登录方式")
+        is AuthCall.Failed -> AuthActionResult(
+            ok = false,
+            isVerificationChallenge = call.reason == cp.player.sdk.FailureReason.CHALLENGE_REQUIRED,
+            reason = call.message,
+            recoveryAction = call.recoveryAction,
+            retryable = call.retryable,
+            retryAfterMs = call.retryAfterMs,
         )
     }
 

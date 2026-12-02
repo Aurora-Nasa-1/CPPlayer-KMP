@@ -3,16 +3,21 @@ package cp.player.app.platform
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.hardware.input.InputManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Base64
+import android.view.InputDevice
 import androidx.compose.runtime.Composable
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.channels.awaitClose
@@ -24,10 +29,75 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.delay
 
 actual fun isAndroidPlatform(): Boolean = true
 actual fun desktopPlatform(): String = "android"
+
+private val keyboardStateListeners = CopyOnWriteArrayList<() -> Unit>()
+
+@Volatile
+private var platformBackDispatcher: (() -> Boolean)? = null
+
+fun setPlatformBackDispatcher(dispatcher: (() -> Boolean)?) {
+    platformBackDispatcher = dispatcher
+}
+
+fun notifyHardwareKeyboardChanged() {
+    keyboardStateListeners.forEach { it() }
+}
+
+fun dispatchAndroidShortcutKeyEvent(event: android.view.KeyEvent): Boolean =
+    cp.player.app.shortcut.AndroidShortcutBridge.onKeyEvent?.invoke(
+        androidx.compose.ui.input.key.KeyEvent(event),
+    ) == true
+
+private fun detectHardwareKeyboard(ctx: Context?): Boolean = runCatching {
+    val hasExternalAlphabeticKeyboard = InputDevice.getDeviceIds().any { id ->
+        val device = InputDevice.getDevice(id) ?: return@any false
+        val enabled = if (Build.VERSION.SDK_INT >= 27) device.isEnabled else true
+        enabled &&
+            !device.isVirtual &&
+            (device.sources and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD &&
+            device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+    }
+    if (hasExternalAlphabeticKeyboard) return@runCatching true
+    val config = ctx?.resources?.configuration ?: return@runCatching false
+    config.keyboard == Configuration.KEYBOARD_QWERTY &&
+        config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
+}.getOrDefault(false)
+
+actual fun isHardwareKeyboardConnected(): Boolean = detectHardwareKeyboard(ctxOrNull)
+
+actual fun hardwareKeyboardConnectedChanges(): Flow<Boolean> = callbackFlow {
+    trySend(isHardwareKeyboardConnected())
+    val inputManager = ctxOrNull?.applicationContext?.getSystemService(Context.INPUT_SERVICE) as? InputManager
+    val configListener: () -> Unit = { trySend(isHardwareKeyboardConnected()) }
+    keyboardStateListeners.add(configListener)
+    val deviceListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) {
+            trySend(isHardwareKeyboardConnected())
+        }
+
+        override fun onInputDeviceRemoved(deviceId: Int) {
+            trySend(isHardwareKeyboardConnected())
+        }
+
+        override fun onInputDeviceChanged(deviceId: Int) {
+            trySend(isHardwareKeyboardConnected())
+        }
+    }
+    runCatching {
+        inputManager?.registerInputDeviceListener(deviceListener, Handler(Looper.getMainLooper()))
+    }
+    awaitClose {
+        keyboardStateListeners.remove(configListener)
+        runCatching { inputManager?.unregisterInputDeviceListener(deviceListener) }
+    }
+}.distinctUntilChanged()
+
+actual fun dispatchPlatformBack(): Boolean = platformBackDispatcher?.invoke() == true
 
 /** 当前活动网络是否计费（蜂窝 / 计费热点）。读不到系统服务时按非计费处理。 */
 actual fun isNetworkMetered(): Boolean = runCatching {
@@ -719,4 +789,3 @@ actual fun SyncSystemBarsEffect(darkTheme: Boolean) {
         }
     }
 }
-

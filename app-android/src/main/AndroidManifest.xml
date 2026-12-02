@@ -168,6 +168,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation"
             android:exported="true"
             android:label="CPPlayer"
             android:theme="@android:style/Theme.Material.Light.NoActionBar">

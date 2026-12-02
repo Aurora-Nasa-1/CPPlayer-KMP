@@ -61,7 +61,6 @@ import cp.player.app.ui.component.PlaylistItem
 import cp.player.app.ui.component.SectionHeader
 import cp.player.app.ui.component.SongItem
 import cp.player.app.ui.component.SongMenuActions
-import cp.player.app.ui.component.songContextMenuItems
 import cp.player.app.ui.component.songShareText
 import cp.player.app.ui.component.playlistShareText
 import cp.player.app.platform.shareText
@@ -256,37 +255,35 @@ private fun UserProfileContent(
                             },
                             onOptionsClick = { songOptionsTarget = track },
                             // 桌面端右键菜单
-                            contextMenu = songContextMenuItems(
-                                SongMenuActions(
-                                    onPlay = {
-                                        CoverFlight.play(track.id, track.coverUrl)
-                                        scope.launch { AppModel.playback.playQueue(mediaIds, index) }
-                                    },
-                                    onPlayMv = track.mvId?.takeIf { it > 0 }?.let { mvId ->
-                                        { navigator.push(AppRoute.VideoPlayer("netease://mv/$mvId", title = "${track.name} - MV")) }
-                                    },
-                                    isFavorite = track.id in likedIds,
-                                    onToggleFavorite = {
-                                        scope.launch {
-                                            val target = track.id !in likedIds
-                                            AppModel.playback.toggleFavoriteFor("$provider://song/${track.id}")
-                                            UiEvents.notify(if (target) s.album.liked else s.album.unliked)
-                                        }
-                                    },
-                                    onAddToQueue = {
-                                        scope.launch { AppModel.playback.addToQueue("$provider://song/${track.id}") }
-                                        UiEvents.notify(s.library.queuedToPlay)
-                                    },
-                                    onPlayNext = {
-                                        scope.launch { AppModel.playback.addNextToQueue("$provider://song/${track.id}") }
-                                        UiEvents.notify(s.library.playNext)
-                                    },
-                                    isDownloaded = AppModel.isDownloaded(track.id),
-                                    onDownload = { AppModel.downloadTrack(track) },
-                                    onAddToPlaylist = { addToPlaylistTrack = track },
-                                    onShowInfo = { showInfoTarget = track },
-                                    onShare = { shareText(songShareText(track)) },
-                                )
+                            actions = SongMenuActions(
+                                onPlay = {
+                                    CoverFlight.play(track.id, track.coverUrl)
+                                    scope.launch { AppModel.playback.playQueue(mediaIds, index) }
+                                },
+                                onPlayMv = track.mvId?.takeIf { it > 0 }?.let { mvId ->
+                                    { navigator.push(AppRoute.VideoPlayer("netease://mv/$mvId", title = "${track.name} - MV")) }
+                                },
+                                isFavorite = track.id in likedIds,
+                                onToggleFavorite = {
+                                    scope.launch {
+                                        val target = track.id !in likedIds
+                                        AppModel.playback.toggleFavoriteFor("$provider://song/${track.id}")
+                                        UiEvents.notify(if (target) s.album.liked else s.album.unliked)
+                                    }
+                                },
+                                onAddToQueue = {
+                                    scope.launch { AppModel.playback.addToQueue("$provider://song/${track.id}") }
+                                    UiEvents.notify(s.library.queuedToPlay)
+                                },
+                                onPlayNext = {
+                                    scope.launch { AppModel.playback.addNextToQueue("$provider://song/${track.id}") }
+                                    UiEvents.notify(s.library.playNext)
+                                },
+                                isDownloaded = AppModel.isDownloaded(track.id),
+                                onDownload = { AppModel.downloadTrack(track) },
+                                onAddToPlaylist = { addToPlaylistTrack = track },
+                                onShowInfo = { showInfoTarget = track },
+                                onShare = { shareText(songShareText(track)) },
                             ),
                         )
                     }

@@ -18,6 +18,7 @@ import cp.player.app.repository.LoginSessionCheck
 import cp.player.app.repository.QrStatusKind
 import cp.player.app.repository.toLoginSessionCheck
 import cp.player.core.BackendResult
+import cp.player.sdk.RecoveryAction
 import cp.player.core.provider.ProviderCapability
 import cp.player.core.util.currentTimeMillis
 import cp.player.core.util.runCatchingExceptCancellation
@@ -66,6 +67,38 @@ class AccountPresenter(
     val imageCaptcha = MutableStateFlow("")
     val verifyUrl = MutableStateFlow<String?>(null)
     private var captchaSessionCookie: String? = null
+
+    /** Structured recovery hint from the provider's last failed auth action. */
+    data class AuthRecovery(val action: String, val retryAfterMs: Long? = null)
+
+    val recovery = MutableStateFlow<AuthRecovery?>(null)
+    val canRetry = MutableStateFlow(false)
+    private var lastAuthAttempt: (() -> Unit)? = null
+
+    private fun applyAuthFailure(
+        reason: String?,
+        action: String?,
+        retryAfterMs: Long?,
+        retryable: Boolean?,
+        format: (String) -> String = { account.loginFailed(it) },
+    ) {
+        val text = reason?.takeIf { it.isNotBlank() } ?: account.pleaseRetry
+        message.value = format(text)
+        val effective = (action ?: if (retryable == true) RecoveryAction.RETRY_LATER else null)
+            ?.takeIf { it != RecoveryAction.NONE }
+        recovery.value = effective?.let { AuthRecovery(it, retryAfterMs) }
+        canRetry.value = effective == RecoveryAction.RETRY_LATER && lastAuthAttempt != null
+    }
+
+    fun retryLast() {
+        if (canRetry.value) lastAuthAttempt?.invoke()
+    }
+
+    fun clearRecovery() {
+        recovery.value = null
+        canRetry.value = false
+        lastAuthAttempt = null
+    }
 
     private var qrJob: Job? = null
 
@@ -253,6 +286,8 @@ class AccountPresenter(
                 nickname = profile.nickname,
                 avatarUrl = profile.avatarUrl,
                 cookie = AppModel.cookieStorage.getCookie(providerId) ?: "",
+                accountType = profile.accountType,
+                expiresAtEpochMs = profile.expiresAtEpochMs,
             )
         } else {
             stored
@@ -430,6 +465,7 @@ class AccountPresenter(
 
     fun loginEmail(email: String, password: String) {
         if (email.isBlank() || password.isBlank()) return
+        lastAuthAttempt = { loginEmail(email, password) }
         cancelQrPolling()
         scope.launch {
             val binding = bindProvider()
@@ -444,9 +480,15 @@ class AccountPresenter(
                         message.value = account.verifyRequired
                         return@launch
                     }
-                    message.value = account.loginFailed(actionResult.reason ?: account.pleaseRetry)
+                    applyAuthFailure(
+                        reason = actionResult.reason,
+                        action = actionResult.recoveryAction,
+                        retryAfterMs = actionResult.retryAfterMs,
+                        retryable = actionResult.retryable,
+                    )
                     return@launch
                 }
+                clearRecovery()
                 onLoginSucceeded(actionResult.cookie, binding = binding)
             } catch (e: CancellationException) {
                 throw e
@@ -467,6 +509,7 @@ class AccountPresenter(
         countryCode: String? = null,
     ) {
         if (phone.isBlank()) return
+        lastAuthAttempt = { loginPhone(phone, codeOrPass, useSmsCode, countryCode) }
         cancelQrPolling()
         scope.launch {
             val binding = bindProvider()
@@ -487,10 +530,16 @@ class AccountPresenter(
                         message.value = account.verifyRequired
                         return@launch
                     }
-                    message.value = account.loginFailed(actionResult.reason ?: account.pleaseRetry)
+                    applyAuthFailure(
+                        reason = actionResult.reason,
+                        action = actionResult.recoveryAction,
+                        retryAfterMs = actionResult.retryAfterMs,
+                        retryable = actionResult.retryable,
+                    )
                     fetchCaptchaImage()
                     return@launch
                 }
+                clearRecovery()
                 onLoginSucceeded(actionResult.cookie, binding = binding)
             } catch (e: CancellationException) {
                 throw e
@@ -523,6 +572,7 @@ class AccountPresenter(
     }
 
     fun sendCaptcha(phone: String, countryCode: String? = null) {
+        lastAuthAttempt = { sendCaptcha(phone, countryCode) }
         scope.launch {
             val binding = bindProvider()
             val actionResult = try {
@@ -540,6 +590,7 @@ class AccountPresenter(
             }
             if (!binding.isCurrent()) return@launch
             if (actionResult.ok) {
+                clearRecovery()
                 message.value = account.captchaSent
             } else {
                 if (actionResult.verifyUrl != null || actionResult.isVerificationChallenge) {
@@ -547,7 +598,13 @@ class AccountPresenter(
                     message.value = account.verifyRequired
                     return@launch
                 }
-                message.value = account.captchaSendFailed(actionResult.reason ?: account.pleaseRetry)
+                applyAuthFailure(
+                    reason = actionResult.reason,
+                    action = actionResult.recoveryAction,
+                    retryAfterMs = actionResult.retryAfterMs,
+                    retryable = actionResult.retryable,
+                    format = { account.captchaSendFailed(it) },
+                )
                 fetchCaptchaImage()
             }
         }
@@ -602,10 +659,22 @@ class AccountPresenter(
             nickname = session.nickname.orEmpty(),
             avatarUrl = session.avatarUrl.orEmpty(),
             resourceId = uid,
+            accountType = session.accountType,
+            expiresAtEpochMs = session.expiresAtEpochMs,
         )
         val providerId = binding.providerId
         AppModel.cookieStorage.saveCookie(providerId, credential)
-        AccountStore.save(providerId, AccountStore.SavedAccount(uid, profile.nickname, profile.avatarUrl, credential))
+        AccountStore.save(
+            providerId,
+            AccountStore.SavedAccount(
+                uid = uid,
+                nickname = profile.nickname,
+                avatarUrl = profile.avatarUrl,
+                cookie = credential,
+                accountType = profile.accountType,
+                expiresAtEpochMs = profile.expiresAtEpochMs,
+            ),
+        )
         QrLoginStore.clear(providerId)
         val committed = binding.copy(credentialRevision = AppModel.cookieStorage.revision(providerId, "default"))
         isLogged.value = true

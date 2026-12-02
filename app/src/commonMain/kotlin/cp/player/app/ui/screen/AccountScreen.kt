@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 
@@ -69,13 +70,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -92,6 +96,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import cp.player.app.ui.navigation.pageModel
@@ -116,10 +121,16 @@ import cp.player.app.ui.component.SettingsPage
 import cp.player.app.ui.component.SettingsSection
 import cp.player.app.ui.component.rememberConfirmState
 import cp.player.app.ui.component.settingsRowHighlightContent
+import cp.player.app.ui.component.bentoOutline
 import cp.player.app.ui.theme.cpCardSurface
+import cp.player.app.ui.util.formatExpiryDate
+import cp.player.app.ui.util.remainingDaysUntil
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.navigation.LocalAppNavigator
+import cp.player.core.util.currentTimeMillis
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import cp.player.sdk.RecoveryAction
 
 /**
  * 账号与登录界面（遵循 Material 3 Expressive 规范重构）。
@@ -160,6 +171,8 @@ class AccountScreen : RoutePage {
         val isLoading by model.isLoading.collectAsState()
         val message by model.message.collectAsState()
         val verifyUrl by model.verifyUrl.collectAsState()
+        val recovery by model.recovery.collectAsState()
+        val canRetry by model.canRetry.collectAsState()
         val qrRestored by model.qrRestored.collectAsState()
         val accounts by model.accounts.collectAsState()
         val showForm by model.showForm.collectAsState()
@@ -173,6 +186,82 @@ class AccountScreen : RoutePage {
                 // 状态消息提醒
                 message?.let {
                     SettingsNote(it, color = MaterialTheme.colorScheme.primary)
+                }
+
+                recovery?.let { hint ->
+                    var remaining by remember(hint) {
+                        mutableStateOf(((hint.retryAfterMs ?: 0L) / 1000).toInt())
+                    }
+                    LaunchedEffect(hint) {
+                        while (remaining > 0) {
+                            delay(1000)
+                            remaining--
+                        }
+                    }
+                    val actionLabel = when (hint.action) {
+                        RecoveryAction.RELOGIN -> s.account.recoveryRelogin
+                        RecoveryAction.OPEN_SETTINGS -> s.account.recoveryOpenSettings
+                        RecoveryAction.SWITCH_QUALITY -> s.account.recoverySwitchQuality
+                        RecoveryAction.UPDATE_PROVIDER -> s.account.recoveryUpdateProvider
+                        RecoveryAction.RETRY_LATER -> s.account.recoveryRetryLater
+                        else -> s.account.pleaseRetry
+                    }
+                    val schema = provider?.settingsSchema?.takeIf { it.isNotEmpty() }
+                    OutlinedCard(Modifier.fillMaxWidth()) {
+                        Column(
+                            Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                s.account.recoveryHint,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(actionLabel, style = MaterialTheme.typography.bodyMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                when (hint.action) {
+                                    RecoveryAction.RELOGIN -> OutlinedButton(
+                                        onClick = { model.clearRecovery(); model.startAddAccount() },
+                                    ) { Text(actionLabel) }
+                                    RecoveryAction.OPEN_SETTINGS -> {
+                                        val current = provider
+                                        if (current != null && schema != null) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    model.clearRecovery()
+                                                    navigator.push(AppRoute.ProviderCustomSettings(current.id, current.name, schema))
+                                                },
+                                            ) { Text(actionLabel) }
+                                        }
+                                    }
+                                    RecoveryAction.SWITCH_QUALITY -> OutlinedButton(
+                                        onClick = {
+                                            model.clearRecovery()
+                                            navigator.push(AppRoute.PlaybackSettings())
+                                        },
+                                    ) { Text(actionLabel) }
+                                    RecoveryAction.UPDATE_PROVIDER -> OutlinedButton(
+                                        onClick = {
+                                            model.clearRecovery()
+                                            navigator.push(AppRoute.PluginHub())
+                                        },
+                                    ) { Text(actionLabel) }
+                                    RecoveryAction.RETRY_LATER -> OutlinedButton(
+                                        enabled = canRetry && remaining <= 0,
+                                        onClick = { model.retryLastAuth() },
+                                    ) {
+                                        Text(
+                                            if (remaining > 0) "${s.account.recoveryRetryNow} (${remaining}s)"
+                                            else s.account.recoveryRetryNow,
+                                        )
+                                    }
+                                }
+                                OutlinedButton(onClick = { model.clearRecovery() }) {
+                                    Text(s.account.recoveryDismiss)
+                                }
+                            }
+                        }
+                    }
                 }
 
                 verifyUrl?.let { url ->
@@ -234,6 +323,8 @@ class AccountScreen : RoutePage {
                             avatarUrl = me.avatarUrl,
                             uid = me.resourceId,
                             providerName = provider?.name ?: s.account.currentProvider,
+                            accountType = me.accountType,
+                            expiresAtEpochMs = me.expiresAtEpochMs,
                             onOpenProfile = { navigator.push(AppRoute.UserProfile(me.uid, me.nickname, me.resourceId)) },
                             onOpenMessages = { navigator.push(AppRoute.Messages) },
                         )
@@ -258,6 +349,15 @@ class AccountScreen : RoutePage {
                                 title = account.nickname.ifBlank { s.account.unknownAccount },
                                 subtitle = buildString {
                                     append(s.account.accountId(account.uid))
+                                    val accountType = account.accountType?.takeIf { it.isNotBlank() }
+                                    if (accountType != null) {
+                                        append(" · ")
+                                        append(accountType)
+                                    }
+                                    account.expiresAtEpochMs?.let(::formatExpiryDate)?.takeIf { it.isNotEmpty() }?.let {
+                                        append(" · ")
+                                        append(s.account.expiresOnDate(it))
+                                    }
                                     if (isActive) append(s.account.activeSuffix)
                                 },
                                 index = index,
@@ -1245,6 +1345,8 @@ private fun AccountHeroCard(
     avatarUrl: String?,
     uid: String?,
     providerName: String,
+    accountType: String?,
+    expiresAtEpochMs: Long?,
     onOpenProfile: () -> Unit,
     onOpenMessages: () -> Unit,
 ) {
@@ -1319,6 +1421,114 @@ private fun AccountHeroCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                 )
+            }
+
+            val normalizedType = accountType?.takeIf { it.isNotBlank() }
+            val validExpiresAtMs = expiresAtEpochMs?.takeIf { it >= 0L }
+            if (normalizedType != null || validExpiresAtMs != null) {
+                var nowEpochMs by remember(validExpiresAtMs) { mutableStateOf(currentTimeMillis()) }
+                LaunchedEffect(validExpiresAtMs) {
+                    if (validExpiresAtMs != null) {
+                        while (nowEpochMs < validExpiresAtMs) {
+                            delay((validExpiresAtMs - nowEpochMs).coerceAtMost(60_000L))
+                            nowEpochMs = currentTimeMillis()
+                        }
+                    }
+                }
+                val remainingDays = validExpiresAtMs?.let { remainingDaysUntil(it, nowEpochMs) }
+                val formattedExpiry = validExpiresAtMs?.let { formatExpiryDate(it).takeIf { d -> d.isNotEmpty() } }
+                val isExpired = remainingDays == 0
+                val isExpiringSoon = remainingDays != null && remainingDays in 1..7
+
+                val badgeContainerColor = when {
+                    isExpired -> MaterialTheme.colorScheme.errorContainer
+                    isExpiringSoon -> MaterialTheme.colorScheme.tertiaryContainer
+                    else -> MaterialTheme.colorScheme.primaryContainer
+                }
+                val badgeContentColor = when {
+                    isExpired -> MaterialTheme.colorScheme.onErrorContainer
+                    isExpiringSoon -> MaterialTheme.colorScheme.onTertiaryContainer
+                    else -> MaterialTheme.colorScheme.onPrimaryContainer
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = cpNestedSurface(),
+                    border = bentoOutline(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = badgeContainerColor,
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.WorkspacePremium,
+                                    contentDescription = null,
+                                    tint = badgeContentColor,
+                                    modifier = Modifier.size(CpIconSize.list),
+                                )
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            CpText(
+                                text = normalizedType ?: s.account.accountTypeDefault,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val secondaryText = when {
+                                formattedExpiry != null && isExpired -> s.account.expiredOnDate(formattedExpiry)
+                                formattedExpiry != null -> s.account.expiresOnDate(formattedExpiry)
+                                else -> s.account.accountTierNote
+                            }
+                            CpText(
+                                text = secondaryText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        if (remainingDays != null) {
+                            val statusText = when {
+                                isExpired -> s.account.expiryStatusExpired
+                                isExpiringSoon -> s.account.expiryRemainingDays(remainingDays)
+                                else -> s.account.expiryStatusActive
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = badgeContainerColor,
+                            ) {
+                                CpText(
+                                    text = statusText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = badgeContentColor,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             Spacer(Modifier.height(16.dp))
@@ -1428,11 +1638,15 @@ class AccountScreenModel(account: AccountStrings) : ViewModel() {
     val captchaImage get() = presenter.captchaImage
     val imageCaptcha get() = presenter.imageCaptcha
     val verifyUrl get() = presenter.verifyUrl
+    val recovery get() = presenter.recovery
+    val canRetry get() = presenter.canRetry
 
     fun providerId(): String = presenter.providerId()
     fun setChannel(channel: LoginChannel) = presenter.setChannel(channel)
     fun openVerifyUrl() = presenter.openVerifyUrl()
     fun clearVerifyUrl() = presenter.clearVerifyUrl()
+    fun retryLastAuth() = presenter.retryLast()
+    fun clearRecovery() = presenter.clearRecovery()
     fun fetchCaptchaImage() = presenter.fetchCaptchaImage()
     fun startAddAccount() = presenter.startAddAccount()
     fun cancelAddAccount() = presenter.cancelAddAccount()

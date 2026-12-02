@@ -3,22 +3,28 @@ package cp.player.app
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import android.content.Intent
 import android.os.IBinder
+import android.view.KeyEvent as AndroidKeyEvent
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.media3.session.MediaSessionService
-import cp.player.app.version.AppVersion
+import cp.player.app.platform.dispatchAndroidShortcutKeyEvent
 import cp.player.app.platform.handleMessageNotificationIntent
+import cp.player.app.platform.notifyHardwareKeyboardChanged
 import cp.player.app.platform.notifyMediaReadPermissionGranted
 import cp.player.app.platform.provideAppContext
 import cp.player.app.platform.setMediaPermissionRequester
 import cp.player.app.platform.setNotificationPermissionRequester
+import cp.player.app.platform.setPlatformBackDispatcher
+import cp.player.app.version.AppVersion
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -27,6 +33,14 @@ class MainActivity : ComponentActivity() {
         instance = this
 
         provideAppContext(this)
+        setPlatformBackDispatcher {
+            if (onBackPressedDispatcher.hasEnabledCallbacks()) {
+                onBackPressedDispatcher.onBackPressed()
+                true
+            } else {
+                false
+            }
+        }
         // 把媒体权限申请入口注册给 app 层（本地扫描 permissionDenied 时经此触发系统授权弹窗）
         setMediaPermissionRequester { requestMediaReadPermission() }
         // 私信通知的权限入口同理：用户在消息页开启某个联系人的推送、但系统通知被关掉时，
@@ -99,8 +113,44 @@ class MainActivity : ComponentActivity() {
         handleMessageNotificationIntent(intent)
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        notifyHardwareKeyboardChanged()
+    }
+
+    override fun dispatchKeyEvent(event: AndroidKeyEvent): Boolean {
+        if (super.dispatchKeyEvent(event)) return true
+        if (event.action != AndroidKeyEvent.ACTION_DOWN) return false
+        when (event.keyCode) {
+            AndroidKeyEvent.KEYCODE_BACK,
+            AndroidKeyEvent.KEYCODE_HOME,
+            AndroidKeyEvent.KEYCODE_MENU,
+            AndroidKeyEvent.KEYCODE_POWER,
+            AndroidKeyEvent.KEYCODE_VOLUME_UP,
+            AndroidKeyEvent.KEYCODE_VOLUME_DOWN,
+            AndroidKeyEvent.KEYCODE_VOLUME_MUTE,
+            AndroidKeyEvent.KEYCODE_HEADSETHOOK,
+            AndroidKeyEvent.KEYCODE_MEDIA_PLAY,
+            AndroidKeyEvent.KEYCODE_MEDIA_PAUSE,
+            AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            AndroidKeyEvent.KEYCODE_MEDIA_NEXT,
+            AndroidKeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            AndroidKeyEvent.KEYCODE_MEDIA_STOP,
+            -> return false
+        }
+        val hasModifier = event.isCtrlPressed || event.isAltPressed || event.isMetaPressed
+        if (!hasModifier && event.keyCode != AndroidKeyEvent.KEYCODE_ESCAPE) {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            if (imm?.isAcceptingText == true) return false
+        }
+        return dispatchAndroidShortcutKeyEvent(event)
+    }
+
     override fun onDestroy() {
-        if (instance === this) instance = null
+        if (instance === this) {
+            instance = null
+            setPlatformBackDispatcher(null)
+        }
         // 解绑媒体会话服务。服务本身由 startService 的 START_STICKY 语义与
         // 「正在播放」的前台资格保活，会话不随 Activity 销毁而消失。
         runCatching { unbindService(mediaSessionConnection) }

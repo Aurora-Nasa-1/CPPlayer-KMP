@@ -24,6 +24,8 @@ object AccountStore {
         val avatarUrl: String = "",
         /** 该账号自己的登录态；切换回来时直接写回 Cookie 存储，无需重新扫码。 */
         val cookie: String = "",
+        val accountType: String? = null,
+        val expiresAtEpochMs: Long? = null,
     )
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -47,6 +49,27 @@ object AccountStore {
         val merged = (listOf(account) + current.filterNot { it.uid == account.uid }).take(8)
         putList(providerId, merged)
         setActive(providerId, account.uid)
+    }
+
+    /** 刷新已保存账号的展示资料与权益信息（保留原 cookie，未变化时不写盘）。 */
+    fun updateCachedProfile(
+        providerId: String,
+        uid: String,
+        nickname: String,
+        avatarUrl: String,
+        accountType: String?,
+        expiresAtEpochMs: Long?,
+    ) {
+        val current = list(providerId)
+        val existing = current.firstOrNull { it.uid == uid } ?: return
+        val updated = existing.copy(
+            nickname = nickname.ifBlank { existing.nickname },
+            avatarUrl = avatarUrl.ifBlank { existing.avatarUrl },
+            accountType = accountType,
+            expiresAtEpochMs = expiresAtEpochMs,
+        )
+        if (updated == existing) return
+        putList(providerId, current.map { if (it.uid == uid) updated else it })
     }
 
     /** 标记当前账号；传 null 表示该音源当前未登录。 */
