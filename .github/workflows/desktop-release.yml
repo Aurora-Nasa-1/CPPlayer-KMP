@@ -137,15 +137,19 @@ jobs:
               "gradleTasks": ":app:packageDeb :app:packageLinuxTarGz",
               "assetPaths": "app/build/compose/binaries/main/deb/*.deb\napp/build/compose/binaries/main/targz/*.tar.gz",
           }
-          # macOS 走 JVM 产物（GraalVM Native Image 只在 Windows 注册）。runner 必须是
-          # Apple Silicon：FlickEngine 的 dylib 与 jlink 运行时都按 arm64 产出，x86_64
-          # runner 上 dlopen arm64 库必失败。
+          # macOS 走 JVM 产物（GraalVM Native Image 只在 Windows 注册）。
+          #
+          # ⚠️ 只能用 Intel runner `macos-13`：本仓库实测 `macos-14`（arm64）会直接
+          # cancelled，注解为 "The configuration 'macos-14-arm64-us-default' is not
+          # supported" —— arm64 macOS runner 需要付费/更大 runner。因此 Dmg 是
+          # x86_64，Apple Silicon 通过 Rosetta 运行；要原生 arm64 需先把 runner
+          # 换成可用的 arm64 标签，并把下面三处 target/cputype 同步改成 aarch64。
           #
           # macOS 的 FlickEngine **不依赖预编译资产**：job 内用只读 deploy key 检出
           # 私有仓库 Aurora-Nasa-1/CPPlayer-KMP-engine，在 runner 上原生编译。
           # 因此 all 现在包含 macos，tag 发布与手动触发都能出 Dmg。
           macos = {
-              "os": "macos-14",
+              "os": "macos-13",
               "platform": "macos",
               "gradleTasks": ":app:packageDmg",
               "assetPaths": "app/build/compose/binaries/main/dmg/*.dmg",
@@ -375,20 +379,20 @@ jobs:
         run: |
           set -euo pipefail
           : "${FLICK_VIP_PUBLIC_KEY:?Missing FLICK_VIP_PUBLIC_KEY}"
-          rustup target add aarch64-apple-darwin
+          rustup target add x86_64-apple-darwin
           cargo --version
           # 不传 --locked：Cargo.lock 可能缺 macOS 专属依赖（coreaudio-sys 等），
           # 让 cargo 在 runner 的临时检出里补全；不会回写公开仓库。
           cargo build --release --lib \
             --no-default-features --features native_audio \
-            --target aarch64-apple-darwin
-          dylib="target/aarch64-apple-darwin/release/librust_lib_flick_player.dylib"
+            --target x86_64-apple-darwin
+          dylib="target/x86_64-apple-darwin/release/librust_lib_flick_player.dylib"
           test -s "$dylib" || { echo "::error::macOS 引擎库未产出"; exit 1; }
-          # Mach-O 64-bit little-endian: magic = cf fa ed fe；CPU type arm64 = 0c 00 00 01。
+          # Mach-O 64-bit little-endian: magic = cf fa ed fe；CPU type x86_64 = 07 00 00 01。
           magic="$(od -An -tx1 -N4 "$dylib" | tr -d ' \n')"
           cputype="$(od -An -tx1 -j4 -N4 "$dylib" | tr -d ' \n')"
-          [[ "$magic" == "cffaedfe" && "$cputype" == "0c000001" ]] || {
-            echo "::error::不是 arm64 Mach-O 动态库（magic=$magic cputype=$cputype）"
+          [[ "$magic" == "cffaedfe" && "$cputype" == "07000001" ]] || {
+            echo "::error::不是 x86_64 Mach-O 动态库（magic=$magic cputype=$cputype）"
             exit 1
           }
           grep -aFq -- 'Java_cp_player_core_playback_DesktopHiResEngine_nativeSetVipLicenseV2' "$dylib" || {
