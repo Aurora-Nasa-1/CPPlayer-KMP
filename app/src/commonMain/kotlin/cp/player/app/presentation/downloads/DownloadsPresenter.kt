@@ -444,7 +444,7 @@ class DownloadsPresenter(
         if (_state.value.importing) return
         scope.launch {
             _state.value = _state.value.copy(importing = true)
-            val added = withContext(Dispatchers.IO) {
+            val added = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 runCatching { AppModel.localMedia.importFolder(uri) }.getOrDefault(-1)
             }
             _state.value = _state.value.copy(importing = false)

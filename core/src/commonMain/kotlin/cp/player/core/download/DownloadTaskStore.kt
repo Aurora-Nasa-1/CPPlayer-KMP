@@ -30,7 +30,7 @@ class DownloadTaskStore(private val filePath: String) {
     private val writeMutex = Mutex()
 
     /** 加载任务清单；文件缺失/损坏时返回空列表。 */
-    suspend fun load(): List<DownloadTask> = withContext(Dispatchers.IO) {
+    suspend fun load(): List<DownloadTask> = withContext(cp.player.core.util.PlatformDispatchers.IO) {
         val raw = PlatformSupport.readTextFile(filePath)
         if (raw.isNullOrBlank()) return@withContext emptyList()
         val tasks = runCatching { json.decodeFromString<List<DownloadTask>>(raw) }
@@ -46,7 +46,7 @@ class DownloadTaskStore(private val filePath: String) {
 
     /** 保存任务清单（超限时先裁剪）。 */
     suspend fun save(tasks: List<DownloadTask>) {
-        withContext(Dispatchers.IO) {
+        withContext(cp.player.core.util.PlatformDispatchers.IO) {
             writeMutex.withLock {
                 val trimmed = trimToLimit(tasks)
                 val tmpPath = "$filePath.tmp"

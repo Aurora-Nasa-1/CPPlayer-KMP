@@ -63,7 +63,7 @@ object CpStringsZh : CpStrings {
         )
         override val itemPlayback = CpTextPair(
             title = "播放与音质",
-            subtitle = "默认音质与睡眠定时",
+            subtitle = "默认音质、音频输出与淡入淡出",
         )
         override val itemStorage = CpTextPair(
             title = "下载与存储",
@@ -105,6 +105,31 @@ object CpStringsZh : CpStrings {
             title = "重看新手引导",
             subtitle = "重新走一遍首次使用引导",
         )
+
+        override val searchPlaceholder = "搜索设置项与功能..."
+        override fun searchNoMatch(query: String) = "未找到与「$query」相匹配的设置项，请尝试其他关键词。"
+        override fun searchSubItemsTitle(count: Int) = "具体设置项 ($count)"
+        override fun searchCategoriesTitle(count: Int) = "设置分类 ($count)"
+
+        override val clearHttpCacheTitle = "清空网络接口数据缓存"
+        override val clearHttpCacheNote = "清除歌单、歌曲详情及搜索结果的临时网络数据缓存"
+        override val desktopBehaviorSection = "桌面行为"
+        override val autoStartTitle = "开机自动启动"
+        override val autoStartNote = "随电脑开机自动启动并在后台托盘静默运行"
+        override val lyricPushSystemSection = "系统歌词"
+        override val lyricPushStatusBarTitle = "状态栏与灵动岛实时通知歌词"
+        override val lyricPushStatusBarNote = "在系统状态栏、灵动岛/超级岛及通知中心胶囊显示歌词"
+        override val lyricPushFloatingTitle = "悬浮桌面歌词"
+        override val lyricPushFloatingNote = "在屏幕最上层显示半透明浮窗歌词，支持锁定与位置调节"
+        override val lyricPushLockScreenTitle = "锁屏歌词显示"
+        override val lyricPushLockScreenNote = "熄屏与锁屏界面下同步展示当前播放歌曲歌词"
+        override val renderTuningSection = "渲染性能"
+        override val renderTuningBackendTitle = "Skia 图形渲染后端"
+        override val renderTuningBackendNote = "DirectX / OpenGL / Vulkan / 纯软件光栅渲染"
+        override val renderTuningVsyncTitle = "垂直同步 (V-Sync)"
+        override val renderTuningVsyncNote = "画面帧率与显示器刷新率同步，防止画面撕裂"
+        override val renderTuningVrrTitle = "VRR / G-SYNC（逐程序）"
+        override val renderTuningVrrNote = "把本程序在 NVIDIA 驱动里设为「固定刷新率」，避免刷新率随界面跳动导致闪烁"
     }
 
     override val common: CommonStrings = object : CommonStrings {
@@ -226,6 +251,7 @@ object CpStringsZh : CpStrings {
         override val songSwipeActionsNote = "右滑添加到下一首播放，左滑添加到播放队列"
 
         override val fontRoundness = "字体圆滑度"
+        override val fontRoundnessNote = "选择字体的圆滑或方正形态"
         override val fontRoundnessRounded = "圆滑"
         override val fontRoundnessSquare = "方正"
 
@@ -1336,6 +1362,13 @@ object CpStringsZh : CpStrings {
     override val update: AppUpdateStrings = object : AppUpdateStrings {
         override val title = "发现新版本"
         override fun titleWithVersion(version: String) = "发现新版本 v$version"
+        override fun versionRange(currentVersion: String, targetVersion: String) =
+            "v$currentVersion → v$targetVersion"
+        override fun versionUpgradeSummary(currentVersion: String, targetVersion: String, versionCount: Int) =
+            "v$currentVersion → v$targetVersion · 已合并 $versionCount 个版本更新"
+        override fun combinedVersionsCount(versionCount: Int) = "已合并 $versionCount 个版本更新日志"
+        override val viewModeMerged = "合并日志"
+        override val viewModeByVersion = "按版本"
         override val changelogTitle = "更新日志"
         override val defaultChangelog = "此版本包含常规体验优化、性能改进与问题修复。\n建议保持更新以获得最佳使用体验。"
         override val viewDiffOnGithub = "在 GitHub 上查看完整代码差异对比"

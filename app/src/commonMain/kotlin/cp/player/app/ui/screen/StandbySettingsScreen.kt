@@ -146,10 +146,7 @@ class StandbySettingsScreen : RoutePage {
                     }
                     InfoRow(
                         s.standby.lastReceived,
-                        stats.lastRecvAt?.let {
-                            java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
-                                .toLocalTime().toString()
-                        } ?: "—",
+                        stats.lastRecvAt?.let { formatLocalHms(it) } ?: "—",
                     )
                 }
 
@@ -193,10 +190,7 @@ class StandbySettingsScreen : RoutePage {
                     )
                     InfoRow(
                         s.standby.lastSync,
-                        lanSyncState.lastSyncAt?.let {
-                            java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
-                                .toLocalTime().toString()
-                        } ?: "—",
+                        lanSyncState.lastSyncAt?.let { formatLocalHms(it) } ?: "—",
                     )
                 }
 
@@ -333,6 +327,17 @@ class StandbySettingsScreen : RoutePage {
                     MaterialTheme.colorScheme.onSurface
                 },
             )
+        }
+    }
+
+    private fun formatLocalHms(epochMillis: Long): String {
+        val parts = cp.player.core.util.localDateTimeOf(epochMillis)
+        return buildString(8) {
+            append(parts.hour.toString().padStart(2, '0'))
+            append(':')
+            append(parts.minute.toString().padStart(2, '0'))
+            append(':')
+            append(parts.second.toString().padStart(2, '0'))
         }
     }
 }

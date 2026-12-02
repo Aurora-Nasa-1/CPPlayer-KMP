@@ -33,6 +33,7 @@ import cp.player.app.ui.component.SettingsPage
 import cp.player.app.ui.component.SettingsSearchBar
 import cp.player.app.ui.component.SettingsSection
 import cp.player.app.ui.component.settingsRowContainer
+import cp.player.app.ui.component.settingsRowHighlightContent
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.ui.component.CpText
@@ -138,7 +139,7 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
                             SettingsSearchBar(
                                 query = searchQuery,
                                 onQueryChange = { searchQuery = it },
-                                placeholder = "搜索设置项与功能...",
+                                placeholder = strings.settings.searchPlaceholder,
                             )
                             if (searchQuery.isNotBlank()) {
                                 SettingsSearchResults(
@@ -169,7 +170,7 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
                         SettingsSearchBar(
                             query = searchQuery,
                             onQueryChange = { searchQuery = it },
-                            placeholder = "搜索设置项与功能...",
+                            placeholder = strings.settings.searchPlaceholder,
                         )
                         if (searchQuery.isNotBlank()) {
                             SettingsSearchResults(
@@ -223,8 +224,9 @@ private fun SettingsSearchResults(
     onSelectEntry: (SettingsEntry, String?) -> Unit,
     query: String,
 ) {
+    val strings = cpStrings()
     if (results.isEmpty()) {
-        SettingsNote("未找到与「$query」相匹配的设置项，请尝试其他关键词。")
+        SettingsNote(strings.settings.searchNoMatch(query))
         return
     }
 
@@ -236,7 +238,7 @@ private fun SettingsSearchResults(
     }
 
     if (subItemMatches.isNotEmpty()) {
-        SettingsSection("具体设置项 (${subItemMatches.size})") {
+        SettingsSection(strings.settings.searchSubItemsTitle(subItemMatches.size)) {
             subItemMatches.forEachIndexed { index, match ->
                 SettingsSubItemRow(
                     entry = match.entry,
@@ -251,7 +253,7 @@ private fun SettingsSearchResults(
     }
 
     if (entryMatches.isNotEmpty()) {
-        SettingsSection("设置分类 (${entryMatches.size})") {
+        SettingsSection(strings.settings.searchCategoriesTitle(entryMatches.size)) {
             entryMatches.forEachIndexed { index, match ->
                 SettingsRow(
                     entry = match.entry,
@@ -294,7 +296,7 @@ private fun SettingsSubItemRow(
         selected = isSelected,
         showChevron = true,
         leadingContent = {
-            // 选中态只留一层容器，图标取鲜艳的 primary 主色单色展示。
+            // 选中态只留一层容器，图标跟随高亮内容色，避免同色系撞色。
             MonetIcon(
                 icon = entry.icon,
                 containerColor = if (isSelected) {
@@ -303,7 +305,7 @@ private fun SettingsSubItemRow(
                     entry.accent.container()
                 },
                 contentColor = if (isSelected) {
-                    MaterialTheme.colorScheme.primary
+                    settingsRowHighlightContent()
                 } else {
                     entry.accent.content()
                 },
@@ -313,7 +315,7 @@ private fun SettingsSubItemRow(
             Surface(
                 shape = MaterialTheme.shapes.small,
                 color = if (isSelected) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                    settingsRowHighlightContent().copy(alpha = 0.12f)
                 } else {
                     cpNestedSurface()
                 },
@@ -323,7 +325,7 @@ private fun SettingsSubItemRow(
                     text = breadcrumb,
                     style = MaterialTheme.typography.labelSmall,
                     color = if (isSelected) {
-                        MaterialTheme.colorScheme.primary
+                        settingsRowHighlightContent()
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
@@ -386,7 +388,7 @@ private fun SettingsRow(
         selected = isSelected,
         showChevron = true,
         leadingContent = {
-            // 选中态与 SettingsSubItemRow 一致：图标块透明化只留鲜艳的主色图标。
+            // 选中态与 SettingsSubItemRow 一致：图标块透明化，图标跟随高亮内容色。
             MonetIcon(
                 icon = entry.icon,
                 containerColor = if (isSelected) {
@@ -395,7 +397,7 @@ private fun SettingsRow(
                     entry.accent.container()
                 },
                 contentColor = if (isSelected) {
-                    MaterialTheme.colorScheme.primary
+                    settingsRowHighlightContent()
                 } else {
                     entry.accent.content()
                 },

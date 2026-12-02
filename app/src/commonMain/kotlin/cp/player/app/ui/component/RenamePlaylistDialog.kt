@@ -67,7 +67,7 @@ fun RenamePlaylistDialog(
                 onClick = {
                     busy = true
                     scope.launch {
-                        val ok = withContext(Dispatchers.IO) {
+                        val ok = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                             runCatching {
                                 AppModel.musicRepository.renamePlaylist(playlistId, trimmed)
                             }.getOrDefault(false)

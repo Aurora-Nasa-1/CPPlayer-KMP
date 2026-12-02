@@ -150,7 +150,10 @@ class AppearanceSettingsScreen(
                 SettingsSection(s.language.screenTitle) {
                     SettingsSegmentedItem(
                         title = s.language.screenTitle,
-                        subtitle = currentLanguage.displayName(s) + " · " + currentLanguage.displayNote(s),
+                        subtitle = listOfNotNull(
+                            currentLanguage.displayName(s),
+                            currentLanguage.displayNote(s),
+                        ).joinToString(" · "),
                         options = languageOptions.map { it.displayName(s) },
                         selectedIndex = languageOptions.indexOf(currentLanguage).coerceAtLeast(0),
                         onSelect = { index ->

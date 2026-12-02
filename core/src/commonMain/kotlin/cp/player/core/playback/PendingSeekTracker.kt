@@ -32,7 +32,7 @@ package cp.player.core.playback
 internal class PendingSeekTracker(
     private val enginePositionMs: () -> Long,
     private val dispatchSeek: (Long) -> Boolean,
-    private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val clockMs: () -> Long = { cp.player.core.util.currentTimeMillis() },
 ) {
 
     /** 当前待定目标；null 表示没有待定 seek，对外应直接采信引擎位置。 */

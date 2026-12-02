@@ -83,4 +83,110 @@ class AppUpdateCheckerTest {
         assertEquals("", AppUpdateChecker.extractUpdateNotes(emptyBody))
     }
 
+    @Test
+    fun `extractUpdateNotes preserves emoji headings and same-depth category headings`() {
+        val body = """
+            ## ✨ 更新内容 (What's Changed)
+
+            ## 功能新增
+            - 新增多版本更新日志合并
+
+            ## 问题修复
+            - 修复分类标题被截断的问题
+
+            ## 下载
+            | 平台 | 文件 |
+        """.trimIndent()
+
+        assertEquals(
+            "## 功能新增\n- 新增多版本更新日志合并\n\n## 问题修复\n- 修复分类标题被截断的问题",
+            AppUpdateChecker.extractUpdateNotes(body),
+        )
+    }
+
+    @Test
+    fun `buildChangelog combines all releases from current to latest in descending SemVer order`() {
+        val releases = listOf(
+            // Deliberately out of order (e.g. hotfix / backport creation order)
+            AppUpdateChecker.GitHubRelease(
+                tagName = "v1.13.1",
+                body = "## 更新内容 (What's Changed)\n\n- 修复了一个旧版本问题\n\n## 下载\n...",
+                htmlUrl = "https://example.com/v1.13.1",
+            ),
+            AppUpdateChecker.GitHubRelease(
+                tagName = "v1.14.2",
+                body = "## 更新内容 (What's Changed)\n\n- 修复了桌面端样式",
+                htmlUrl = "https://example.com/v1.14.2",
+            ),
+            AppUpdateChecker.GitHubRelease(
+                tagName = "v1.14.0",
+                body = "## 更新内容 (What's Changed)\n\n- 新增了搜索建议导航",
+                htmlUrl = "https://example.com/v1.14.0",
+            ),
+            AppUpdateChecker.GitHubRelease(
+                tagName = "v1.13.0",
+                body = "## 更新内容 (What's Changed)\n\n- 当前版本不应出现",
+                htmlUrl = "https://example.com/v1.13.0",
+            ),
+            AppUpdateChecker.GitHubRelease(
+                tagName = "v1.12.5",
+                body = "## 更新内容 (What's Changed)\n\n- 更早版本不应出现",
+                htmlUrl = "https://example.com/v1.12.5",
+            ),
+        )
+
+        val combined = AppUpdateChecker.buildChangelog(releases, currentVersion = "1.13.0", targetVersion = "1.14.2")
+        assertEquals(
+            """
+            ### v1.14.2
+
+            - 修复了桌面端样式
+
+            ### v1.14.0
+
+            - 新增了搜索建议导航
+
+            ### v1.13.1
+
+            - 修复了一个旧版本问题
+            """.trimIndent(),
+            combined,
+        )
+    }
+
+    @Test
+    fun `buildChangelog deduplicates debug and stable releases for same version`() {
+        val releases = listOf(
+            AppUpdateChecker.GitHubRelease(
+                tagName = "debug-v1.14.2",
+                prerelease = true,
+                body = "## 更新内容 (What's Changed)\n\n- 修复了问题 A",
+                htmlUrl = "https://example.com/debug-v1.14.2",
+            ),
+            AppUpdateChecker.GitHubRelease(
+                tagName = "v1.14.2",
+                prerelease = false,
+                body = "## 更新内容 (What's Changed)\n\n- 修复了问题 A",
+                htmlUrl = "https://example.com/v1.14.2",
+            ),
+            AppUpdateChecker.GitHubRelease(
+                tagName = "v1.14.1",
+                prerelease = false,
+                body = "## 更新内容 (What's Changed)\n\n- 优化了性能",
+                htmlUrl = "https://example.com/v1.14.1",
+            ),
+        )
+
+        val combined = AppUpdateChecker.buildChangelog(releases, currentVersion = "1.14.0", targetVersion = "1.14.2")
+        assertTrue(combined.contains("### v1.14.2"))
+        assertFalse(combined.contains("debug-v1.14.2"))
+        assertTrue(combined.contains("### v1.14.1"))
+    }
+
+    @Test
+    fun `compareVersions strips debug prefix and ignores build metadata`() {
+        assertEquals(0, AppUpdateChecker.compareVersions("debug-v1.14.2+12", "1.14.2"))
+        assertTrue(AppUpdateChecker.compareVersions("debug-v1.14.3", "1.14.2") > 0)
+    }
+
 }

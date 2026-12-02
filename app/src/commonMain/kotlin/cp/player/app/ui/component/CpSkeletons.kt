@@ -306,12 +306,12 @@ fun CpCardRowSkeleton(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // 块底色抬到 Highest：卡片是 Low，块若是默认的 High，两者只差一档，
-                    // 出图后整条卡片看起来就是一块纯色（离屏核对时抓到的）。
+                    // 卡片底是 cpCardSurface（浅色 T100 / 深色 T17.5），骨架块用 surfaceContainer（浅色 T94 / 深色 T13.5）
+                    // 配 surfaceBright 高光，柔和且不会在纯白卡片上显得灰重。
                     CpShimmerBox(
                         modifier = Modifier.size(thumbSize),
                         shape = if (circular) CircleShape else RoundedCornerShape(12.dp),
-                        base = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        base = MaterialTheme.colorScheme.surfaceContainer,
                         highlight = MaterialTheme.colorScheme.surfaceBright,
                     )
                     Column(
@@ -322,13 +322,13 @@ fun CpCardRowSkeleton(
                         CpShimmerBox(
                             modifier = Modifier.fillMaxWidth(0.5f + (index % 3) * 0.08f).height(14.dp),
                             shape = MaterialTheme.shapes.extraSmall,
-                            base = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            base = MaterialTheme.colorScheme.surfaceContainer,
                             highlight = MaterialTheme.colorScheme.surfaceBright,
                         )
                         CpShimmerBox(
                             modifier = Modifier.fillMaxWidth(0.32f + (index % 2) * 0.1f).height(11.dp),
                             shape = MaterialTheme.shapes.extraSmall,
-                            base = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            base = MaterialTheme.colorScheme.surfaceContainer,
                             highlight = MaterialTheme.colorScheme.surfaceBright,
                         )
                     }

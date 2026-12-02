@@ -1,11 +1,11 @@
 package cp.player.core.playback
 
+import cp.player.core.util.PlatformDispatchers
 import cp.player.core.util.SettingsStorage
+import cp.player.core.util.executeBlockingOrDirect
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -103,9 +103,10 @@ internal class PlaybackSessionStore(
         val remove = !isKeepLastPlaybackEnabled()
         val snapshot = if (remove) null else snapshotSupplier()
         val encoded = if (snapshot == null) null else encodeSession(snapshot)
-        runBlocking {
-            writeSessionInOrder(storage, remove || encoded == null, encoded)
-        }
+        executeBlockingOrDirect(
+            blocking = { writeSessionInOrder(storage, remove || encoded == null, encoded) },
+            direct = { writeSession(storage, remove || encoded == null, encoded) },
+        )
     }
 
     /**
@@ -115,7 +116,7 @@ internal class PlaybackSessionStore(
      */
     private suspend fun writeSessionInOrder(storage: SettingsStorage, remove: Boolean, encoded: String?) {
         persistMutex.lock()
-        withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+        withContext(PlatformDispatchers.IO + kotlinx.coroutines.NonCancellable) {
             try {
                 writeSession(storage, remove, encoded)
             } finally {

@@ -46,6 +46,35 @@ interface NavigationStrings {
 
     /** 侧栏歌单副标题「N 首」。 */
     fun playlistTrackCount(count: Int): String
+
+    // —— 界面设置：导航与音源支持 ——
+    val settingsSectionMainTab: String
+    val settingsReplaceSearchTitle: String
+    val settingsReplaceSearchOff: String
+    val settingsReplaceSearchOn: String
+    val settingsReplaceSearchHidden: String
+    fun settingsReplaceSearchPending(status: String): String
+    val settingsReplaceSearchHint: String
+    val settingsSectionVisibility: String
+    val settingsHideDynamicTitle: String
+    val settingsHideDynamicHint: String
+    val settingsHideMessagesTitle: String
+    val settingsHideMessagesHint: String
+    val settingsVisibilityNote: String
+    val settingsSectionProviderSupport: String
+    val settingsSupportTitle: String
+    val settingsSupportHint: String
+    val settingsFeatureDynamic: String
+    val settingsFeatureMessages: String
+    val settingsFeatureSearch: String
+    val settingsFeatureMainDynamic: String
+    val settingsFeatureConversationList: String
+    val settingsProviderSupportNote: String
+    val providerStatusLoading: String
+    val providerStatusNoProvider: String
+    val providerStatusError: String
+    fun providerStatusUnsupported(feature: String): String
+    fun providerStatusAvailable(feature: String): String
 }
 
 object NavigationStringsZh : NavigationStrings {
@@ -80,6 +109,37 @@ object NavigationStringsZh : NavigationStrings {
     override fun allPlaylists(count: Int) = "查看全部 $count 个歌单"
 
     override fun playlistTrackCount(count: Int) = "$count 首"
+
+    override val settingsSectionMainTab = "主 tab"
+    override val settingsReplaceSearchTitle = "用「动态」替代「搜索」tab"
+    override val settingsReplaceSearchOff = "关闭时保留搜索 tab"
+    override val settingsReplaceSearchOn = "已生效，搜索位于顶栏"
+    override val settingsReplaceSearchHidden = "暂未生效：动态入口已隐藏"
+    override fun settingsReplaceSearchPending(status: String) = "暂未生效：$status"
+    override val settingsReplaceSearchHint = "第 2 个 tab 变成动态，搜索移到顶栏动作位"
+    override val settingsSectionVisibility = "入口可见性"
+    override val settingsHideDynamicTitle = "隐藏「动态」入口"
+    override val settingsHideDynamicHint = "导航入口隐藏，动态数据与页面仍然可用"
+    override val settingsHideMessagesTitle = "隐藏「消息」入口"
+    override val settingsHideMessagesHint = "隐藏顶栏 / 侧栏 / 底栏的消息入口"
+    override val settingsVisibilityNote =
+        "入口隐藏只影响导航，不影响账号、收藏或历史记录；关掉开关入口即回来。"
+    override val settingsSectionProviderSupport = "当前音源的功能支持"
+    override val settingsSupportTitle = "音源功能支持清单"
+    override val settingsSupportHint = "列出动态 / 消息 / 搜索在当前音源是否可用；不支持时对应入口直接隐藏"
+    override val settingsFeatureDynamic = "社交动态"
+    override val settingsFeatureMessages = "私信与消息"
+    override val settingsFeatureSearch = "搜索"
+    override val settingsFeatureMainDynamic = "主动态"
+    override val settingsFeatureConversationList = "会话列表"
+    override val settingsProviderSupportNote =
+        "音源不声明某项能力时，对应入口会被物理隐藏（不占位、不显示「敬请期待」）。" +
+            "切换音源后这份清单会立即刷新。"
+    override val providerStatusLoading = "正在初始化音源"
+    override val providerStatusNoProvider = "未启用在线音源"
+    override val providerStatusError = "音源初始化失败"
+    override fun providerStatusUnsupported(feature: String) = "当前音源不提供$feature"
+    override fun providerStatusAvailable(feature: String) = "当前音源支持$feature"
 }
 
 object NavigationStringsEn : NavigationStrings {
@@ -114,4 +174,35 @@ object NavigationStringsEn : NavigationStrings {
     override fun allPlaylists(count: Int) = if (count == 1) "View 1 playlist" else "View all $count playlists"
 
     override fun playlistTrackCount(count: Int) = if (count == 1) "1 song" else "$count songs"
+
+    override val settingsSectionMainTab = "Main tabs"
+    override val settingsReplaceSearchTitle = "Replace \"Search\" tab with \"Feed\""
+    override val settingsReplaceSearchOff = "Keep the Search tab when off"
+    override val settingsReplaceSearchOn = "Active — Search is in the top bar"
+    override val settingsReplaceSearchHidden = "Inactive: Feed entry is hidden"
+    override fun settingsReplaceSearchPending(status: String) = "Inactive: $status"
+    override val settingsReplaceSearchHint = "Second tab becomes Feed; Search moves to a top bar action"
+    override val settingsSectionVisibility = "Entry visibility"
+    override val settingsHideDynamicTitle = "Hide \"Feed\" entry"
+    override val settingsHideDynamicHint = "Hides the navigation entry while keeping Feed data and pages available"
+    override val settingsHideMessagesTitle = "Hide \"Messages\" entry"
+    override val settingsHideMessagesHint = "Hides Messages from the top bar, sidebar, and bottom bar"
+    override val settingsVisibilityNote =
+        "Hiding an entry only affects navigation, not your account, favorites, or history. Turn the switch off to bring it back."
+    override val settingsSectionProviderSupport = "Current source feature support"
+    override val settingsSupportTitle = "Source capability list"
+    override val settingsSupportHint = "Shows whether Feed, Messages, and Search are available on the active source; unsupported entries are hidden"
+    override val settingsFeatureDynamic = "Social feed"
+    override val settingsFeatureMessages = "Direct messages"
+    override val settingsFeatureSearch = "Search"
+    override val settingsFeatureMainDynamic = "Main feed"
+    override val settingsFeatureConversationList = "Conversations"
+    override val settingsProviderSupportNote =
+        "When a source does not declare a capability, its entry is hidden completely instead of showing a placeholder. " +
+            "This list refreshes immediately when you switch sources."
+    override val providerStatusLoading = "Initializing music source"
+    override val providerStatusNoProvider = "No online music source enabled"
+    override val providerStatusError = "Music source initialization failed"
+    override fun providerStatusUnsupported(feature: String) = "Current source does not provide $feature"
+    override fun providerStatusAvailable(feature: String) = "Current source supports $feature"
 }

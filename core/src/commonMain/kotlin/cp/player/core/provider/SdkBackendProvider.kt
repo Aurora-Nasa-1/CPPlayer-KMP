@@ -30,23 +30,23 @@ class SdkBackendProvider(
     }
     override fun retireSessions() = retire()
     private fun retire() {
-        val snapshot = synchronized(listeners) { listeners.toList().also { listeners.clear() } }
+        val snapshot = cp.player.core.util.platformSynchronized(listeners) { listeners.toList().also { listeners.clear() } }
         snapshot.forEach { it() }
     }
-    override fun isReady() = synchronized(listeners) { !disposed }
+    override fun isReady() = cp.player.core.util.platformSynchronized(listeners) { !disposed }
     override fun onSdkSessionRetired(listener: () -> Unit): () -> Unit {
-        val notify = synchronized(listeners) {
+        val notify = cp.player.core.util.platformSynchronized(listeners) {
             if (disposed) true else { listeners.add(listener); false }
         }
         if (notify) listener()
         return {
-            synchronized(listeners) {
+            cp.player.core.util.platformSynchronized(listeners) {
                 listeners.remove(listener)
             }
         }
     }
     override fun close() {
-        synchronized(listeners) { disposed = true }
+        cp.player.core.util.platformSynchronized(listeners) { disposed = true }
         retire()
     }
     override fun updateCustomSetting(key: String, value: String) {

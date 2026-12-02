@@ -34,6 +34,7 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -49,6 +50,7 @@ import cp.player.app.shortcut.ShortcutBinding
 import cp.player.app.shortcut.ShortcutCategory
 import cp.player.app.shortcut.ShortcutKey
 import cp.player.app.shortcut.findShortcutConflicts
+import cp.player.app.shortcut.isMacOsShortcutPlatform
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.SettingsClickItem
 import cp.player.app.ui.component.SettingsConfirmItem
@@ -250,15 +252,22 @@ private fun ShortcutRecorderDialog(
     /** 捕获一次按键。返回 true 表示已处理（始终消费，避免按键漏到别处）。 */
     fun capture(event: KeyEvent) {
         if (event.type != KeyEventType.KeyDown) return
+        val isMacOs = isMacOsShortcutPlatform()
         // Esc（不带修饰）= 取消录制。
-        if (event.key == Key.Escape && !event.isCtrlPressed && !event.isShiftPressed && !event.isAltPressed) {
+        if (event.key == Key.Escape &&
+            !event.isCtrlPressed &&
+            !event.isShiftPressed &&
+            !event.isAltPressed &&
+            !event.isMetaPressed
+        ) {
             onDismiss()
             return
         }
         // 只按下修饰键：还不能构成绑定，继续等主键。
         if (event.key == Key.CtrlLeft || event.key == Key.CtrlRight ||
             event.key == Key.ShiftLeft || event.key == Key.ShiftRight ||
-            event.key == Key.AltLeft || event.key == Key.AltRight
+            event.key == Key.AltLeft || event.key == Key.AltRight ||
+            event.key == Key.MetaLeft || event.key == Key.MetaRight
         ) {
             return
         }
@@ -269,6 +278,7 @@ private fun ShortcutRecorderDialog(
             ctrl = event.isCtrlPressed,
             shift = event.isShiftPressed,
             alt = event.isAltPressed,
+            meta = isMacOs && event.isMetaPressed,
         )
         waiting = false
     }

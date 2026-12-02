@@ -33,6 +33,14 @@ object WindowDecorChoice {
     fun useSystemDecorations(mode: Mode, isWindows: Boolean, jbrSupported: Boolean): Boolean =
         mode != Mode.UNDECORATED && (jbrSupported || isWindows)
 
+    /** 当前是否应采用 macOS 风格窗口修饰（左上角红绿灯 + 圆角轮廓）。 */
+    fun isMacOsWindowChrome(osName: String = System.getProperty("os.name").orEmpty()): Boolean =
+        osName.contains("mac", ignoreCase = true)
+
+    /** macOS 浮动窗口的圆角半径（全屏/最大化时收起为 0）。 */
+    fun macOsCornerRadiusDp(isFullscreenOrMaximized: Boolean): Float =
+        if (isFullscreenOrMaximized) 0f else 12f
+
     /** 自救通道：JVM 系统属性与环境变量名。 */
     const val PROP: String = "cp.player.windowDecor"
     const val ENV: String = "CPPLAYER_WINDOW_DECOR"

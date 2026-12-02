@@ -69,10 +69,29 @@ object HlsPlaylistNormalizer {
         ) {
             return value
         }
-        return try {
-            java.net.URI(base).resolve(value).toString()
-        } catch (_: Exception) {
-            value
-        }
+        return runCatching {
+            val cleanBase = base.substringBefore('#').substringBefore('?')
+            val schemeIdx = cleanBase.indexOf("://")
+            if (schemeIdx < 0) return value
+            val scheme = cleanBase.substring(0, schemeIdx)
+            if (value.startsWith("//")) return "$scheme:$value"
+            val authorityEnd = cleanBase.indexOf('/', schemeIdx + 3).let { if (it < 0) cleanBase.length else it }
+            val origin = cleanBase.substring(0, authorityEnd)
+            if (value.startsWith("/")) return "$origin$value"
+            val basePath = cleanBase.substring(authorityEnd).ifEmpty { "/" }
+            val dir = basePath.substringBeforeLast('/', "") + "/"
+            val rawQuery = value.substringAfter('?', "").let { if ('?' in value) "?$it" else "" }
+            val pathPart = value.substringBefore('?')
+            val stack = mutableListOf<String>()
+            for (seg in (dir + pathPart).split('/')) {
+                when (seg) {
+                    "", "." -> Unit
+                    ".." -> if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
+                    else -> stack.add(seg)
+                }
+            }
+            val trailingSlash = if (pathPart.endsWith("/") && stack.isNotEmpty()) "/" else ""
+            "$origin/${stack.joinToString("/")}$trailingSlash$rawQuery"
+        }.getOrDefault(value)
     }
 }

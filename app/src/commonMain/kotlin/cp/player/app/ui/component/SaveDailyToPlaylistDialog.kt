@@ -117,7 +117,7 @@ fun SaveDailyToPlaylistDialog(
                 onClick = {
                     val playlistName = name.trim()
                     busy = true
-                    scope.launch(Dispatchers.IO) {
+                    scope.launch(cp.player.core.util.PlatformDispatchers.IO) {
                         val active = AppModel.activeProvider()
                         if (active != null) {
                             val createResult = runCatching {

@@ -1702,7 +1702,7 @@ private fun HeroNowPlaying(
                 CpText(
                     track.artist,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f),
                     maxLines = 1,
                 )
             }
@@ -1739,12 +1739,12 @@ private fun HeroNowPlaying(
             CpText(
                 formatTimeMs(positionMs),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f),
             )
             CpText(
                 if (durationMs > 0L) formatTimeMs(durationMs) else "--:--",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f),
             )
         }
     }

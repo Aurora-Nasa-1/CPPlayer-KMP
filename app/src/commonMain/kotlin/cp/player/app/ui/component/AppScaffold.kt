@@ -1,6 +1,5 @@
 package cp.player.app.ui.component
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -28,41 +27,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
-import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.cpCardSurface
-import cp.player.app.ui.theme.cpPageSurface
 
 /**
  * 当前顶栏是否处于滚动收缩 / 吸顶态。
- *
- * 浅色模式下顶栏吸顶后会切到 `surfaceContainerLowest`（纯白），
- * 此时顶栏按钮（返回、搜索、更多等）若仍使用同色的 `cpCardSurface()` 会与背景融成一体。
- * 供 [cpTopBarButtonSurface] 读取以自动拉开对比层级。
  */
 internal val LocalTopBarCollapsed = compositionLocalOf { false }
 
 /**
  * 顶栏圆形按钮及搜索胶囊的背景色：
- * 未收缩时用 [cpCardSurface] 浮在页面底色之上；
- * 浅色模式下顶栏收缩成纯白 `surfaceContainerLowest` 后切到 [cpPageSurface]，避免同色隐身。
+ * 统一走 [cpCardSurface] —— 浅色下吸顶顶栏已切为 `surfaceContainerLow`（T96），
+ * 纯白圆形按钮（T100）在展开与吸顶态下都能稳稳浮出，不再来回翻转颜色。
  */
 @Composable
-internal fun cpTopBarButtonSurface(): Color {
-    val isCollapsed = LocalTopBarCollapsed.current
-    val isDark = LocalIsDarkTheme.current
-    val target = if (!isDark && isCollapsed) {
-        cpPageSurface()
-    } else {
-        cpCardSurface()
-    }
-    val animated by animateColorAsState(
-        targetValue = target,
-        animationSpec = CpMotion.effectsFast(),
-        label = "topBarButtonSurface",
-    )
-    return animated
-}
+internal fun cpTopBarButtonSurface(): Color = cpCardSurface()
 
 data class TopBarAction(
     val icon: @Composable () -> Unit,
@@ -165,7 +144,7 @@ fun AppScaffold(
                         scrolledContainerColor = if (LocalIsDarkTheme.current) {
                             MaterialTheme.colorScheme.surfaceContainer
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainerLowest
+                            MaterialTheme.colorScheme.surfaceContainerLow
                         },
                     )
                 )

@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
+import cp.player.app.i18n.cpStrings
 import cp.player.app.presentation.SocialAvailability
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
@@ -37,15 +38,18 @@ import cp.player.core.provider.ProviderCapability
 internal fun NavigationSettingsSections(targetSettingId: String?) {
     val provider by AppModel.activeProviderFlow.collectAsState()
     val navigation = socialNavigationState(provider)
+    val navStrings = cpStrings().navigation
 
-    SettingsSection("主 tab") {
+    SettingsSection(navStrings.settingsSectionMainTab) {
         SettingsSwitchItem(
-            title = "用「动态」替代「搜索」tab",
+            title = navStrings.settingsReplaceSearchTitle,
             subtitle = when {
-                !navigation.replaceSearch -> "关闭时保留搜索 tab"
-                navigation.dynamicAsTab -> "已生效，搜索位于顶栏"
-                navigation.hideDynamic -> "暂未生效：动态入口已隐藏"
-                else -> "暂未生效：${navigation.feed.statusText("主动态")}"
+                !navigation.replaceSearch -> navStrings.settingsReplaceSearchOff
+                navigation.dynamicAsTab -> navStrings.settingsReplaceSearchOn
+                navigation.hideDynamic -> navStrings.settingsReplaceSearchHidden
+                else -> navStrings.settingsReplaceSearchPending(
+                    navigation.feed.statusText(navStrings.settingsFeatureMainDynamic, navStrings),
+                )
             },
             checked = navigation.replaceSearch,
             onCheckedChange = AppModel::setDynamicReplacesSearch,
@@ -56,10 +60,10 @@ internal fun NavigationSettingsSections(targetSettingId: String?) {
         )
     }
 
-    SettingsSection("入口可见性") {
+    SettingsSection(navStrings.settingsSectionVisibility) {
         SettingsSwitchItem(
-            title = "隐藏「动态」入口",
-            subtitle = navigation.feed.statusText("主动态"),
+            title = navStrings.settingsHideDynamicTitle,
+            subtitle = navigation.feed.statusText(navStrings.settingsFeatureMainDynamic, navStrings),
             checked = navigation.hideDynamic,
             onCheckedChange = AppModel::setHideDynamicEntry,
             modifier = Modifier.settingsSearchTarget("navigation_hide_dynamic", targetSettingId),
@@ -68,8 +72,8 @@ internal fun NavigationSettingsSections(targetSettingId: String?) {
             total = 2,
         )
         SettingsSwitchItem(
-            title = "隐藏「消息」入口",
-            subtitle = navigation.inbox.statusText("会话列表"),
+            title = navStrings.settingsHideMessagesTitle,
+            subtitle = navigation.inbox.statusText(navStrings.settingsFeatureConversationList, navStrings),
             checked = navigation.hideMessages,
             onCheckedChange = AppModel::setHideMessagesEntry,
             modifier = Modifier.settingsSearchTarget("navigation_hide_messages", targetSettingId),
@@ -78,25 +82,23 @@ internal fun NavigationSettingsSections(targetSettingId: String?) {
             total = 2,
         )
     }
-    SettingsNote(
-        "入口隐藏只影响导航，不影响账号、收藏或历史记录；关掉开关入口即回来。",
-    )
+    SettingsNote(navStrings.settingsVisibilityNote)
 
     Column(Modifier.settingsSearchTarget("navigation_provider_support", targetSettingId)) {
-        SettingsSection("当前音源的功能支持") {
+        SettingsSection(navStrings.settingsSectionProviderSupport) {
             ProviderFeatureRow(
                 icon = Icons.Filled.DynamicFeed,
-                title = "社交动态",
+                title = navStrings.settingsFeatureDynamic,
                 availability = navigation.feed,
             )
             ProviderFeatureRow(
                 icon = Icons.Filled.Forum,
-                title = "私信与消息",
+                title = navStrings.settingsFeatureMessages,
                 availability = navigation.inbox,
             )
             ProviderFeatureRow(
                 icon = Icons.Filled.Search,
-                title = "搜索",
+                title = navStrings.settingsFeatureSearch,
                 availability = when (provider?.isFeatureAvailable(ProviderCapability.SEARCH)) {
                     true -> SocialAvailability.Available
                     false -> SocialAvailability.Unsupported
@@ -105,10 +107,7 @@ internal fun NavigationSettingsSections(targetSettingId: String?) {
             )
         }
     }
-    SettingsNote(
-        "音源不声明某项能力时，对应入口会被物理隐藏（不占位、不显示「敬请期待」）。" +
-            "切换音源后这份清单会立即刷新。",
-    )
+    SettingsNote(navStrings.settingsProviderSupportNote)
 }
 
 @Composable
@@ -117,6 +116,7 @@ private fun ProviderFeatureRow(
     title: String,
     availability: SocialAvailability,
 ) {
+    val navStrings = cpStrings().navigation
     val supported = availability == SocialAvailability.Available
     Row(
         modifier = Modifier
@@ -137,7 +137,7 @@ private fun ProviderFeatureRow(
         Column(Modifier.weight(1f)) {
             CpText(title, style = MaterialTheme.typography.bodyLarge)
             CpText(
-                text = availability.statusText(title),
+                text = availability.statusText(title, navStrings),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

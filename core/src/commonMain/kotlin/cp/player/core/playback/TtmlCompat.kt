@@ -60,6 +60,7 @@ internal object TtmlCompat {
                 translation = decode(line.translation),
                 romanization = decode(line.romanization),
                 words = line.words.map { it.copy(text = decode(it.text).orEmpty()) },
+                accompaniments = decodeNumericEntities(line.accompaniments),
             )
         }
     }
@@ -87,8 +88,16 @@ internal object TtmlCompat {
         val globalEnd = listOf(durationMs, bodyEnd).maxOrNull()?.takeIf { it > 0 } ?: Long.MAX_VALUE
         val clock = Clock(frameRate, durationMs)
 
+        val bodyAgent = agentOf(body)
         val rawLines = mutableListOf<RawLine>()
-        collectLines(body, bodyBegin, bodyEnd.takeIf { it > bodyBegin } ?: globalEnd, clock, rawLines)
+        collectLines(
+            node = body,
+            containerBegin = bodyBegin,
+            containerEnd = bodyEnd.takeIf { it > bodyBegin } ?: globalEnd,
+            inheritedAgent = bodyAgent,
+            clock = clock,
+            out = rawLines,
+        )
         if (rawLines.isEmpty()) return null
 
         // 顺序推导：缺 begin 的行接在上一条的 **end** 之后。
@@ -101,12 +110,12 @@ internal object TtmlCompat {
             val begin = (explicitBegin ?: previousEnd).coerceAtLeast(0L)
             line.begin = begin
             // end 优先级：显式 end → dur → 最后一个子 span 的 end → 下一行 begin → 容器/曲目末尾。
+            // 对唱同时开口（不同 agent 在 <800ms 内相继起唱）时不截断前一位演唱者。
             val explicitEnd = timeAttr(line.node, "end", line.containerBegin, clock)
             val dur = durationAttr(line.node, "dur", frameRate)
             val childEnd = lastChildEnd(line.node, begin, clock)
-            val nextBegin = rawLines.getOrNull(i + 1)
-                ?.let { timeAttr(it.node, "begin", it.containerBegin, clock) }
-                ?.takeIf { it > begin }
+            val lineAgent = line.agent
+            val nextBegin = inferNextLineBegin(rawLines, i, begin, lineAgent, clock)
             val containerEnd = line.containerEnd.takeIf { it > begin && it != Long.MAX_VALUE }
             val end = explicitEnd
                 ?: dur?.let { begin + it }
@@ -123,13 +132,15 @@ internal object TtmlCompat {
             normalizeLine(line, clock)
         }
 
+        val headNode = ensureHeadAgents(tt.firstChild("head"), rawLines)
+
         return buildString {
             append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n")
             append("<tt xmlns=\"http://www.w3.org/ns/ttml\"")
             append(" xmlns:ttm=\"http://www.w3.org/ns/ttml#metadata\"")
             append(" xmlns:itunes=\"http://music.apple.com/lyric-ttml-internal\"")
             append(" xmlns:amll=\"http://www.example.com/ns/amll\">\n")
-            tt.firstChild("head")?.let { head ->
+            headNode?.let { head ->
                 append("  ")
                 appendNode(head)
                 append('\n')
@@ -150,10 +161,39 @@ internal object TtmlCompat {
 
     // ============ 行/span 归一化 ============
 
+    private fun inferNextLineBegin(
+        rawLines: List<RawLine>,
+        index: Int,
+        begin: Long,
+        lineAgent: String?,
+        clock: Clock,
+    ): Long? {
+        val immediate = rawLines.getOrNull(index + 1) ?: return null
+        val immediateBegin = timeAttr(immediate.node, "begin", immediate.containerBegin, clock)
+            ?.takeIf { it > begin }
+        if (lineAgent == null || immediate.agent == null || immediate.agent == lineAgent) {
+            return immediateBegin
+        }
+        // 不同演唱者几乎同时开口（< 800ms）视为对唱重叠，不拿对方起点截断本行。
+        if (immediateBegin != null && immediateBegin - begin >= DUET_OVERLAP_GUARD_MS) {
+            return immediateBegin
+        }
+        for (j in (index + 1) until rawLines.size) {
+            val candidate = rawLines[j]
+            val candidateBegin = timeAttr(candidate.node, "begin", candidate.containerBegin, clock) ?: continue
+            if (candidateBegin <= begin) continue
+            if (candidate.agent == null || candidate.agent == lineAgent || candidateBegin - begin >= DUET_OVERLAP_GUARD_MS) {
+                return candidateBegin
+            }
+        }
+        return null
+    }
+
     private fun collectLines(
         node: Node,
         containerBegin: Long,
         containerEnd: Long,
+        inheritedAgent: String?,
         clock: Clock,
         out: MutableList<RawLine>,
     ) {
@@ -164,9 +204,16 @@ internal object TtmlCompat {
                     val end = timeAttr(child, "end", containerBegin, clock)
                         ?: durationAttr(child, "dur", clock.frameRate)?.let { begin + it }
                         ?: containerEnd
-                    collectLines(child, begin, end, clock, out)
+                    val divAgent = agentOf(child) ?: inheritedAgent
+                    collectLines(child, begin, end, divAgent, clock, out)
                 }
-                "p" -> out += RawLine(child, containerBegin, containerEnd)
+                "p" -> {
+                    val pAgent = agentOf(child) ?: inheritedAgent
+                    if (pAgent != null && agentOf(child) == null) {
+                        child.attrs += "ttm:agent" to pAgent
+                    }
+                    out += RawLine(child, containerBegin, containerEnd, pAgent)
+                }
                 else -> Unit
             }
         }
@@ -174,6 +221,7 @@ internal object TtmlCompat {
 
     private fun normalizeLine(line: RawLine, clock: Clock) {
         val node = line.node
+        replaceBrNodes(node)
         val spans = node.childNodes().filter { it.localName() == "span" }
         // 没有任何结构（或只有不带时间的 span）：整行作为**一行**输出。
         // 包成单个覆盖全行的 span，库才会走 syllable 分支，从而不把空白压掉；
@@ -271,7 +319,40 @@ internal object TtmlCompat {
         line: RawLine,
     ) {
         val children = parent.childNodes().filter { it.localName() == "span" }
-        if (children.isEmpty()) return
+        if (children.isEmpty()) {
+            // `x-bg` 只有裸文本（没有子 span）：包一层 span，防止 TTMLParser 忽略或压空格。
+            if (roleOf(parent) == "x-bg") {
+                val visible = parent.allText(exclude = ::isAnnotation).trim().replace(WHITESPACE, " ")
+                if (visible.isNotEmpty()) {
+                    val span = Node("span").apply {
+                        attrs += "begin" to formatTime(parentBegin)
+                        attrs += "end" to formatTime(parentEnd)
+                        children += visible
+                    }
+                    parent.children.clear()
+                    parent.children += span
+                    line.spanTimings[span] = longArrayOf(parentBegin, parentEnd)
+                }
+            }
+            return
+        }
+        val nonAnnotationChildren = children.filterNot(::isAnnotation)
+        if (roleOf(parent) == "x-bg" && nonAnnotationChildren.isEmpty()) {
+            val visible = parent.allText(exclude = ::isAnnotation).trim().replace(WHITESPACE, " ")
+            if (visible.isNotEmpty()) {
+                val span = Node("span").apply {
+                    attrs += "begin" to formatTime(parentBegin)
+                    attrs += "end" to formatTime(parentEnd)
+                    children += visible
+                }
+                val annotations = children.filter(::isAnnotation)
+                parent.children.clear()
+                parent.children += span
+                parent.children.addAll(annotations)
+                line.spanTimings[span] = longArrayOf(parentBegin, parentEnd)
+            }
+            return
+        }
         var previousEnd = parentBegin
         for ((index, span) in children.withIndex()) {
             if (roleOf(span) != null) continue
@@ -289,6 +370,24 @@ internal object TtmlCompat {
             previousEnd = safeEnd
             normalizeNestedSpans(span, begin, safeEnd, clock, line)
         }
+    }
+
+    private fun replaceBrNodes(node: Node) {
+        if (node.children.isEmpty()) return
+        val out = mutableListOf<Any>()
+        for (child in node.children) {
+            if (child is Node && child.localName() == "br") {
+                val prevStr = out.lastOrNull() as? String
+                if (prevStr?.lastOrNull()?.isWhitespace() != true) {
+                    out += " "
+                }
+            } else {
+                if (child is Node) replaceBrNodes(child)
+                out += child
+            }
+        }
+        node.children.clear()
+        node.children.addAll(out)
     }
 
     private fun lastChildEnd(node: Node, parentBegin: Long, clock: Clock): Long? {
@@ -309,6 +408,10 @@ internal object TtmlCompat {
             .asSequence()
             .filter { it.localName() == "span" && roleOf(it) == null }
             .firstNotNullOfOrNull { timeAttr(it, "begin", parentBegin, clock) }
+            ?: node.childNodes()
+                .asSequence()
+                .filter { it.localName() == "span" && roleOf(it) == "x-bg" }
+                .firstNotNullOfOrNull { timeAttr(it, "begin", parentBegin, clock) }
 
     private fun nestedLastEnd(node: Node, parentBegin: Long, clock: Clock): Long? {
         var max = Long.MIN_VALUE
@@ -366,13 +469,496 @@ internal object TtmlCompat {
         append(" begin=\"").append(formatTime(begin)).append("\" end=\"").append(formatTime(end)).append('"')
     }
 
-    private fun StringBuilder.appendOtherAttrs(node: Node) {
-        for ((name, value) in node.attrs) {
-            val local = name.substringAfterLast(':')
+    private fun appendOtherAttrs(node: Node, out: StringBuilder) {
+        for ((rawName, value) in node.attrs) {
+            val local = rawName.substringAfterLast(':')
             if (local == "begin" || local == "end" || local == "dur") continue
-            append(' ').append(name).append("=\"").append(escape(value)).append('"')
+            val name = normalizeAttrName(rawName)
+            out.append(' ').append(name).append("=\"").append(escape(value)).append('"')
         }
     }
+
+    private fun StringBuilder.appendOtherAttrs(node: Node) {
+        appendOtherAttrs(node, this)
+    }
+
+    private fun normalizeAttrName(rawName: String): String {
+        val colon = rawName.indexOf(':')
+        val prefix = if (colon >= 0) rawName.substring(0, colon) else ""
+        val local = if (colon >= 0) rawName.substring(colon + 1) else rawName
+        if (prefix in KNOWN_PREFIXES) return rawName
+        return when (local) {
+            "agent" -> "ttm:agent"
+            "role" -> "ttm:role"
+            "key" -> "itunes:key"
+            "songPart" -> "itunes:songPart"
+            else -> rawName
+        }
+    }
+
+    private fun ensureHeadAgents(head: Node?, rawLines: List<RawLine>): Node? {
+        val referenced = rawLines.mapNotNull { it.agent?.takeIf(String::isNotBlank) }.distinct()
+        if (referenced.isEmpty()) return head
+
+        val declared = mutableSetOf<String>()
+        head?.let { collectDeclaredAgentIds(it, declared) }
+        val missing = referenced.filter { it !in declared }
+        if (missing.isEmpty()) return head
+
+        val headCopy = head ?: Node("head")
+        val metadata = headCopy.firstChild("metadata") ?: Node("metadata").also { headCopy.children += it }
+        for (id in missing) {
+            val type = if (isGroupAgentId(id)) "group" else "person"
+            metadata.children += Node("ttm:agent").apply {
+                attrs += "type" to type
+                attrs += "xml:id" to id
+            }
+        }
+        return headCopy
+    }
+
+    private fun collectDeclaredAgentIds(node: Node, out: MutableSet<String>) {
+        if (node.localName() == "agent") {
+            node.attrAny("xml:id", "id")?.takeIf { it.isNotBlank() }?.let(out::add)
+        }
+        for (child in node.childNodes()) {
+            collectDeclaredAgentIds(child, out)
+        }
+    }
+
+    // ============ TTML 高级特性元信息提取与兜底解析 ============
+
+    fun applyHints(parsed: List<SyncedLyricLine>, ttmlXml: String): List<SyncedLyricLine> {
+        val hints = extractHints(ttmlXml)
+        if (hints.isEmpty()) return parsed
+        if (parsed.isEmpty()) return hints.map { it.toFallbackLine() }
+
+        val used = BooleanArray(hints.size)
+        return parsed.map { line ->
+            val normText = normalizeMatchText(line.text)
+            val matchIdx = findMatchingHintIndex(hints, used, line.time, normText)
+            if (matchIdx < 0) return@map line
+            used[matchIdx] = true
+            val hint = hints[matchIdx]
+
+            val resolvedAlignment = when {
+                hint.isGroup -> LyricAlignment.UNSPECIFIED
+                hint.alignment != null -> hint.alignment
+                else -> line.alignment
+            }
+            val resolvedBg = line.isBackground || hint.isBackground
+            val resolvedAgent = line.agentId ?: hint.agentId
+            val resolvedAccompaniments = mergeAccompaniments(
+                parsed = line.accompaniments,
+                hints = hint.accompaniments,
+                parentAlignment = resolvedAlignment,
+                parentAgentId = resolvedAgent,
+            )
+
+            line.copy(
+                translation = line.translation ?: hint.translation,
+                romanization = line.romanization ?: hint.romanization,
+                alignment = resolvedAlignment,
+                isBackground = resolvedBg,
+                accompaniments = resolvedAccompaniments,
+                agentId = resolvedAgent,
+            )
+        }
+    }
+
+    private fun mergeAccompaniments(
+        parsed: List<SyncedLyricLine>,
+        hints: List<SyncedLyricLine>,
+        parentAlignment: LyricAlignment,
+        parentAgentId: String?,
+    ): List<SyncedLyricLine> {
+        if (parsed.isEmpty()) {
+            return hints.map {
+                it.copy(
+                    alignment = if (it.alignment != LyricAlignment.UNSPECIFIED) it.alignment else parentAlignment,
+                    agentId = it.agentId ?: parentAgentId,
+                    isBackground = true,
+                )
+            }
+        }
+        if (hints.isEmpty()) {
+            return parsed.map {
+                it.copy(
+                    alignment = if (it.alignment != LyricAlignment.UNSPECIFIED) it.alignment else parentAlignment,
+                    agentId = it.agentId ?: parentAgentId,
+                    isBackground = true,
+                )
+            }
+        }
+        val usedHints = BooleanArray(hints.size)
+        return parsed.map { bg ->
+            val normBg = normalizeMatchText(bg.text)
+            var matched: SyncedLyricLine? = null
+            for (i in hints.indices) {
+                if (usedHints[i]) continue
+                val h = hints[i]
+                if (kotlin.math.abs(h.time - bg.time) <= 100L && normalizeMatchText(h.text) == normBg) {
+                    usedHints[i] = true
+                    matched = h
+                    break
+                }
+            }
+            bg.copy(
+                translation = bg.translation ?: matched?.translation,
+                romanization = bg.romanization ?: matched?.romanization,
+                alignment = matched?.alignment?.takeIf { it != LyricAlignment.UNSPECIFIED } ?: parentAlignment,
+                agentId = matched?.agentId ?: parentAgentId,
+                isBackground = true,
+            )
+        }
+    }
+
+    private fun findMatchingHintIndex(
+        hints: List<TtmlLineHint>,
+        used: BooleanArray,
+        timeMs: Long,
+        normText: String,
+    ): Int {
+        for (i in hints.indices) {
+            if (used[i]) continue
+            val h = hints[i]
+            if (kotlin.math.abs(h.begin - timeMs) <= 20L && normalizeMatchText(h.text) == normText) {
+                return i
+            }
+        }
+        var bestIdx = -1
+        var bestDiff = Long.MAX_VALUE
+        for (i in hints.indices) {
+            if (used[i]) continue
+            val h = hints[i]
+            val diff = kotlin.math.abs(h.begin - timeMs)
+            if (diff <= 100L && diff < bestDiff && normalizeMatchText(h.text) == normText) {
+                bestDiff = diff
+                bestIdx = i
+            }
+        }
+        return bestIdx
+    }
+
+    private fun normalizeMatchText(text: String): String =
+        text.trim().replace(WHITESPACE, " ")
+
+    private class TtmlLineHint(
+        val begin: Long,
+        val end: Long,
+        val text: String,
+        val words: List<SyncedLyricLine.SyncedWord>,
+        val translation: String?,
+        val romanization: String?,
+        val agentId: String?,
+        val alignment: LyricAlignment?,
+        val isGroup: Boolean,
+        val isBackground: Boolean,
+        val accompaniments: List<SyncedLyricLine>,
+    ) {
+        fun toFallbackLine(): SyncedLyricLine = SyncedLyricLine(
+            time = begin,
+            text = text,
+            endTime = end,
+            translation = translation,
+            romanization = romanization,
+            words = words,
+            alignment = if (isGroup) LyricAlignment.UNSPECIFIED else (alignment ?: LyricAlignment.UNSPECIFIED),
+            isBackground = isBackground,
+            accompaniments = accompaniments,
+            agentId = agentId,
+        )
+    }
+
+    private fun extractHints(ttmlXml: String): List<TtmlLineHint> {
+        val text = sanitize(ttmlXml)
+        if (!looksLikeTtml(text)) return emptyList()
+        val root = runCatching { XmlParser(text).parse() }.getOrNull() ?: return emptyList()
+        val tt = if (root.localName() == "tt") root else root.firstDescendant("tt") ?: return emptyList()
+        val body = tt.firstChild("body") ?: return emptyList()
+
+        val frameRate = tt.attrAny("frameRate", "ttp:frameRate")?.toDoubleOrNull()?.takeIf { it > 0 } ?: 30.0
+        val clock = Clock(frameRate)
+        val bodyBegin = timeAttr(body, "begin", 0L, clock) ?: 0L
+        val bodyEnd = timeAttr(body, "end", 0L, clock)
+            ?: durationAttr(body, "dur", frameRate)?.let { bodyBegin + it }
+            ?: Long.MAX_VALUE
+
+        val head = tt.firstChild("head")
+        val declaredAgents = linkedMapOf<String, String>()
+        head?.let { collectDeclaredAgentsWithTypes(it, declaredAgents) }
+
+        val iTunesTranslations = mutableMapOf<String, String>()
+        val iTunesTransliterations = mutableMapOf<String, String>()
+        head?.let { collectITunesMetadata(it, iTunesTranslations, iTunesTransliterations) }
+
+        val rawLines = mutableListOf<RawLine>()
+        collectLines(body, bodyBegin, bodyEnd, agentOf(body), clock, rawLines)
+        if (rawLines.isEmpty()) return emptyList()
+
+        val personOrder = mutableListOf<String>()
+        for ((id, type) in declaredAgents) {
+            if (!isGroupTypeOrId(id, type) && id !in personOrder) {
+                personOrder += id
+            }
+        }
+        for (line in rawLines) {
+            val id = line.agent ?: continue
+            val type = declaredAgents[id]
+            if (!isGroupTypeOrId(id, type) && id !in personOrder) {
+                personOrder += id
+            }
+        }
+
+        val alignmentByAgent = mutableMapOf<String, LyricAlignment>()
+        val hasMultiplePersons = personOrder.size >= 2
+        val hasGroup = declaredAgents.any { (id, type) -> isGroupTypeOrId(id, type) } ||
+            rawLines.any { line -> line.agent != null && isGroupTypeOrId(line.agent, declaredAgents[line.agent]) }
+
+        for ((idx, id) in personOrder.withIndex()) {
+            alignmentByAgent[id] = when {
+                hasMultiplePersons -> when {
+                    idx == 0 -> LyricAlignment.START
+                    idx == 1 -> LyricAlignment.END
+                    SECOND_AGENT_REGEX.matches(id) -> LyricAlignment.END
+                    FIRST_AGENT_REGEX.matches(id) -> LyricAlignment.START
+                    idx % 2 == 0 -> LyricAlignment.START
+                    else -> LyricAlignment.END
+                }
+                SECOND_AGENT_REGEX.matches(id) -> LyricAlignment.END
+                hasGroup && FIRST_AGENT_REGEX.matches(id) -> LyricAlignment.START
+                else -> LyricAlignment.UNSPECIFIED
+            }
+        }
+
+        return rawLines.mapNotNull { rawLine ->
+            val p = rawLine.node
+            val begin = timeAttr(p, "begin", rawLine.containerBegin, clock)
+                ?: firstChildBegin(p, rawLine.containerBegin, clock)
+                ?: return@mapNotNull null
+            val end = timeAttr(p, "end", rawLine.containerBegin, clock)
+                ?: durationAttr(p, "dur", frameRate)?.let { begin + it }
+                ?: lastChildEnd(p, begin, clock)
+                ?: (begin + DEFAULT_LINE_MS)
+
+            val agentId = rawLine.agent
+            val isGroup = agentId != null && isGroupTypeOrId(agentId, declaredAgents[agentId])
+            val resolvedAlign = when {
+                agentId == null -> null
+                isGroup -> LyricAlignment.UNSPECIFIED
+                else -> alignmentByAgent[agentId]?.takeIf { it != LyricAlignment.UNSPECIFIED }
+            }
+
+            val mainWords = mutableListOf<SyncedLyricLine.SyncedWord>()
+            val mainText = StringBuilder()
+            var inlineTrans: String? = null
+            var inlineRoman: String? = null
+            val accompaniments = mutableListOf<SyncedLyricLine>()
+
+            for (child in p.children) {
+                if (child is String) {
+                    mainText.append(child)
+                    continue
+                }
+                val node = child as Node
+                if (node.localName() == "br") {
+                    if (mainText.isNotEmpty() && !mainText.last().isWhitespace()) mainText.append(' ')
+                    continue
+                }
+                if (node.localName() != "span") continue
+                when (roleOf(node)) {
+                    "x-translation" -> {
+                        val t = node.allText { false }.trim()
+                        if (t.isNotEmpty() && inlineTrans == null) inlineTrans = t
+                    }
+                    "x-roman" -> {
+                        val r = node.allText { false }.trim()
+                        if (r.isNotEmpty() && inlineRoman == null) inlineRoman = r
+                    }
+                    "x-bg" -> {
+                        extractAccompaniment(
+                            bgSpan = node,
+                            parentBegin = begin,
+                            parentEnd = end,
+                            clock = clock,
+                            parentAgent = agentId,
+                            parentAlignment = if (isGroup) LyricAlignment.UNSPECIFIED else (resolvedAlign ?: LyricAlignment.UNSPECIFIED),
+                        )?.let(accompaniments::add)
+                    }
+                    else -> {
+                        val wBegin = timeAttr(node, "begin", begin, clock) ?: begin
+                        val wEnd = timeAttr(node, "end", begin, clock)
+                            ?: durationAttr(node, "dur", frameRate)?.let { wBegin + it }
+                            ?: end
+                        val wText = node.allText(::isAnnotation)
+                        if (wText.isNotEmpty()) {
+                            mainText.append(wText)
+                            mainWords += SyncedLyricLine.SyncedWord(wText, wBegin, maxOf(wBegin, wEnd))
+                        }
+                    }
+                }
+            }
+
+            val textStr = mainText.toString().trim()
+            if (textStr.isEmpty()) return@mapNotNull null
+
+            val effectiveWords = if (
+                mainWords.size == 1 &&
+                mainWords[0].beginTime == begin &&
+                mainWords[0].endTime == end
+            ) {
+                emptyList()
+            } else {
+                mainWords
+            }
+
+            val key = p.attrAny("itunes:key", "key")
+            val finalTrans = inlineTrans ?: key?.let { iTunesTranslations[it] }
+            val finalRoman = inlineRoman ?: key?.let { iTunesTransliterations[it] }
+
+            TtmlLineHint(
+                begin = begin,
+                end = maxOf(begin, end),
+                text = textStr,
+                words = effectiveWords,
+                translation = finalTrans,
+                romanization = finalRoman,
+                agentId = agentId,
+                alignment = resolvedAlign,
+                isGroup = isGroup,
+                isBackground = roleOf(p) == "x-bg",
+                accompaniments = accompaniments,
+            )
+        }
+    }
+
+    private fun extractAccompaniment(
+        bgSpan: Node,
+        parentBegin: Long,
+        parentEnd: Long,
+        clock: Clock,
+        parentAgent: String?,
+        parentAlignment: LyricAlignment,
+    ): SyncedLyricLine? {
+        val bgBegin = timeAttr(bgSpan, "begin", parentBegin, clock) ?: parentBegin
+        val bgEnd = timeAttr(bgSpan, "end", parentBegin, clock)
+            ?: durationAttr(bgSpan, "dur", clock.frameRate)?.let { bgBegin + it }
+            ?: parentEnd
+
+        val words = mutableListOf<SyncedLyricLine.SyncedWord>()
+        val text = StringBuilder()
+        var bgTrans: String? = null
+        var bgRoman: String? = null
+
+        for (child in bgSpan.children) {
+            if (child is String) {
+                text.append(child)
+                continue
+            }
+            val node = child as Node
+            if (node.localName() == "br") {
+                if (text.isNotEmpty() && !text.last().isWhitespace()) text.append(' ')
+                continue
+            }
+            if (node.localName() != "span") continue
+            when (roleOf(node)) {
+                "x-translation" -> {
+                    val t = node.allText { false }.trim()
+                    if (t.isNotEmpty() && bgTrans == null) bgTrans = t
+                }
+                "x-roman" -> {
+                    val r = node.allText { false }.trim()
+                    if (r.isNotEmpty() && bgRoman == null) bgRoman = r
+                }
+                else -> {
+                    val wBegin = timeAttr(node, "begin", bgBegin, clock) ?: bgBegin
+                    val wEnd = timeAttr(node, "end", bgBegin, clock)
+                        ?: durationAttr(node, "dur", clock.frameRate)?.let { wBegin + it }
+                        ?: bgEnd
+                    val wText = node.allText(::isAnnotation)
+                    if (wText.isNotEmpty()) {
+                        text.append(wText)
+                        words += SyncedLyricLine.SyncedWord(wText, wBegin, maxOf(wBegin, wEnd))
+                    }
+                }
+            }
+        }
+
+        val fullText = text.toString().trim()
+        if (fullText.isEmpty()) return null
+        val effectiveWords = if (words.size == 1 && words[0].beginTime == bgBegin && words[0].endTime == bgEnd) {
+            emptyList()
+        } else {
+            words
+        }
+        return SyncedLyricLine(
+            time = bgBegin,
+            text = fullText,
+            endTime = maxOf(bgBegin, bgEnd),
+            translation = bgTrans,
+            romanization = bgRoman,
+            words = effectiveWords,
+            alignment = parentAlignment,
+            isBackground = true,
+            agentId = agentOf(bgSpan) ?: parentAgent,
+        )
+    }
+
+    private fun collectDeclaredAgentsWithTypes(node: Node, out: MutableMap<String, String>) {
+        if (node.localName() == "agent") {
+            val id = node.attrAny("xml:id", "id")?.takeIf { it.isNotBlank() }
+            if (id != null && id !in out) {
+                out[id] = node.attr("type").orEmpty().lowercase()
+            }
+        }
+        for (child in node.childNodes()) {
+            collectDeclaredAgentsWithTypes(child, out)
+        }
+    }
+
+    private fun collectITunesMetadata(
+        node: Node,
+        translations: MutableMap<String, String>,
+        transliterations: MutableMap<String, String>,
+    ) {
+        when (node.localName()) {
+            "translation" -> {
+                for (textNode in node.childNodes()) {
+                    if (textNode.localName() == "text") {
+                        val key = textNode.attr("for")?.takeIf { it.isNotBlank() } ?: continue
+                        val value = textNode.allText(::isAnnotation).trim()
+                        if (value.isNotEmpty() && key !in translations) {
+                            translations[key] = value
+                        }
+                    }
+                }
+                return
+            }
+            "transliteration" -> {
+                for (textNode in node.childNodes()) {
+                    if (textNode.localName() == "text") {
+                        val key = textNode.attr("for")?.takeIf { it.isNotBlank() } ?: continue
+                        val value = textNode.allText(::isAnnotation).trim()
+                        if (value.isNotEmpty() && key !in transliterations) {
+                            transliterations[key] = value
+                        }
+                    }
+                }
+                return
+            }
+        }
+        for (child in node.childNodes()) {
+            collectITunesMetadata(child, translations, transliterations)
+        }
+    }
+
+    private fun isGroupTypeOrId(id: String?, type: String?): Boolean {
+        val t = type?.lowercase().orEmpty()
+        if (t == "group" || t == "other") return true
+        return id != null && isGroupAgentId(id)
+    }
+
+    private fun isGroupAgentId(id: String): Boolean = GROUP_AGENT_REGEX.matches(id.trim())
 
     // ============ 时间 ============
 
@@ -468,6 +1054,7 @@ internal object TtmlCompat {
         val node: Node,
         val containerBegin: Long,
         val containerEnd: Long,
+        val agent: String? = null,
     ) {
         var begin: Long = 0L
         var end: Long = 0L
@@ -699,11 +1286,21 @@ internal object TtmlCompat {
     private fun roleOf(node: Node): String? =
         node.attrs.firstOrNull { it.first == "ttm:role" || it.first == "role" || it.first.endsWith(":role") }?.second
 
+    private fun agentOf(node: Node): String? =
+        node.attrs.firstOrNull {
+            it.first == "ttm:agent" || it.first == "agent" || it.first.endsWith(":agent")
+        }?.second?.trim()?.takeIf { it.isNotEmpty() }
+
     private fun isAnnotation(node: Node): Boolean =
         when (roleOf(node)) {
             "x-translation", "x-roman" -> true
             else -> false
         }
 
+    private val KNOWN_PREFIXES = setOf("ttm", "itunes", "xml", "xmlns", "tts", "ttp", "amll")
+    private val GROUP_AGENT_REGEX = Regex("""^(?:v?1000|group|both|all|chorus|duet|together)$""", RegexOption.IGNORE_CASE)
+    private val FIRST_AGENT_REGEX = Regex("""^(?:v?1|singer1|person1|left)$""", RegexOption.IGNORE_CASE)
+    private val SECOND_AGENT_REGEX = Regex("""^(?:v?2|singer2|person2|right)$""", RegexOption.IGNORE_CASE)
+    private const val DUET_OVERLAP_GUARD_MS = 800L
     private const val DEFAULT_LINE_MS = 4_000L
 }

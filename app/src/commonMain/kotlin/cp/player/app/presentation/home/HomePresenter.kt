@@ -276,7 +276,7 @@ class HomePresenter(
                 )
                 return@launch
             }
-            val result = withContext(Dispatchers.IO) {
+            val result = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 safe { AppModel.musicRepository.getPersonalFmBatch(targetSize = 18) }
             }
             val songs = (result as? BackendResult.Success)?.data.orEmpty()
@@ -336,7 +336,7 @@ class HomePresenter(
         // `isServerPlaylist` 而不是内联 `id <= 0`：判据与「要不要出菜单」共用一条。
         if (!isServerPlaylist(playlist)) return
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
+            val result = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 safe { AppModel.musicRepository.getPlaylistDetail(playlist.resourceId) }
             }
             val detail = (result as? BackendResult.Success)?.data
@@ -384,7 +384,7 @@ class HomePresenter(
     override fun deleteOrUnsubscribePlaylist(playlist: PlaylistSummary, strings: CpStrings) {
         val owner = isPlaylistOwner(playlist)
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
+            val ok = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 runCatching {
                     if (owner) AppModel.musicRepository.deletePlaylist(playlist.resourceId)
                     else AppModel.musicRepository.unsubscribePlaylist(playlist.resourceId)
@@ -426,7 +426,7 @@ class HomePresenter(
             _refreshing.value = true
             try {
                 if (!silent) _state.value = _state.value.copy(loading = true, error = null)
-                val next = withContext(Dispatchers.IO) {
+                val next = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                     if (loadDiscovery) loadDiscoveryHome(gen) else loadUserLibraryOnly(gen)
                 }
                 // 已被更新的刷新取代（或本协程刚被取消）—— 丢弃过期结果，别覆盖新数据。
@@ -478,7 +478,7 @@ class HomePresenter(
             if (cached == null) {
                 _state.value = _state.value.copy(playlistSourceLoading = true)
             }
-            val result = withContext(Dispatchers.IO) {
+            val result = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 safe {
                     when (source) {
                         PlaylistSource.Hot -> AppModel.musicRepository.getTopPlaylists(
@@ -527,7 +527,7 @@ class HomePresenter(
             val sourceGen = AppModel.sourceGeneration.value
             val accountGen = AppModel.accountGeneration.value
             if (cached == null) _state.value = _state.value.copy(newSongsLoading = true)
-            val result = withContext(Dispatchers.IO) {
+            val result = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 safe {
                     AppModel.musicRepository.getNewSongsByRegion(
                         region.type,

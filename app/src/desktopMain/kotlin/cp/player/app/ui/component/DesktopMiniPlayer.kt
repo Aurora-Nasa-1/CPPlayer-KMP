@@ -57,6 +57,7 @@ import dev.nucleusframework.window.windowDragArea
 import coil3.compose.AsyncImage
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
+import cp.player.app.platform.desktopPlatform
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.containsKana
@@ -91,6 +92,7 @@ fun DesktopMiniPlayer(
     modifier: Modifier = Modifier,
 ) {
     val s = cpStrings()
+    val isMacOs = desktopPlatform() == "macos"
     val isDark = LocalIsDarkTheme.current
     val density = LocalDensity.current
 
@@ -138,13 +140,16 @@ fun DesktopMiniPlayer(
     )
     val coverShape = remember(coverCorner) { RoundedCornerShape(coverCorner) }
 
+    val surfaceShape = remember(isMacOs) {
+        if (isMacOs) RoundedCornerShape(12.dp) else RectangleShape
+    }
     Surface(
         modifier = modifier.fillMaxSize(),
-        shape = RectangleShape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = surfaceShape,
+        color = cp.player.app.ui.theme.cpCardSurface(),
         border = BorderStroke(
             width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.12f else 0.25f),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.16f else 0.28f),
         ),
     ) {
         Box(
@@ -161,12 +166,20 @@ fun DesktopMiniPlayer(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                // 顶栏：拖拽手柄区（左/中）与美化控制按钮组（右，彻底摆脱 Windows 原生三按钮）
+                // 顶栏：macOS 左侧红绿灯 + 拖拽手柄区（左/中）+ 右侧控制按钮组
                 Row(
                     modifier = Modifier.fillMaxWidth().height(26.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
+                    if (isMacOs) {
+                        MacosTrafficLights(
+                            onClose = onClose,
+                            onMinimize = onMinimize,
+                            onZoom = onRestore,
+                            compact = true,
+                        )
+                    }
                     // 左侧与中间可拖拽区域：胶囊微徽标与标题
                     Box(
                         modifier = Modifier
@@ -238,27 +251,29 @@ fun DesktopMiniPlayer(
                             }
                         }
 
-                        // 最小化（收起到托盘 / 最小化）
-                        MiniWindowActionButton(
-                            icon = Icons.Filled.Remove,
-                            contentDescription = "最小化",
-                            onClick = onMinimize,
-                        )
+                        if (!isMacOs) {
+                            // 最小化（收起到托盘 / 最小化）
+                            MiniWindowActionButton(
+                                icon = Icons.Filled.Remove,
+                                contentDescription = "最小化",
+                                onClick = onMinimize,
+                            )
 
-                        // 还原完整主窗口
-                        MiniWindowActionButton(
-                            icon = Icons.Filled.CropSquare,
-                            contentDescription = s.player.miniModeRestore,
-                            onClick = onRestore,
-                        )
+                            // 还原完整主窗口
+                            MiniWindowActionButton(
+                                icon = Icons.Filled.CropSquare,
+                                contentDescription = s.player.miniModeRestore,
+                                onClick = onRestore,
+                            )
 
-                        // 关闭按钮（悬停 M3 危险色反馈）
-                        MiniWindowActionButton(
-                            icon = Icons.Filled.Close,
-                            contentDescription = "关闭",
-                            isDanger = true,
-                            onClick = onClose,
-                        )
+                            // 关闭按钮（悬停 M3 危险色反馈）
+                            MiniWindowActionButton(
+                                icon = Icons.Filled.Close,
+                                contentDescription = "关闭",
+                                isDanger = true,
+                                onClick = onClose,
+                            )
+                        }
                     }
                 }
 

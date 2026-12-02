@@ -1105,7 +1105,7 @@ private fun AppTopBar(
     val scrolledChromeColor = if (LocalIsDarkTheme.current) {
         MaterialTheme.colorScheme.surfaceContainer
     } else {
-        MaterialTheme.colorScheme.surfaceContainerLowest
+        MaterialTheme.colorScheme.surfaceContainerLow
     }
     val colors = TopAppBarDefaults.topAppBarColors(
         containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0f),
@@ -1351,7 +1351,7 @@ private fun AppNavigationBar(
             containerColor = if (LocalIsDarkTheme.current) {
                 MaterialTheme.colorScheme.surfaceContainer
             } else {
-                MaterialTheme.colorScheme.surfaceContainerLowest
+                MaterialTheme.colorScheme.surfaceContainerLow
             },
         ) {
         val haptics = cp.player.app.ui.feedback.LocalCpHaptics.current
@@ -1391,9 +1391,9 @@ private fun AppNavigationBar(
                     )
                 },
                 colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
@@ -1423,7 +1423,7 @@ internal fun AppNavigationRail(
     val s = cpStrings()
     val density = LocalDensity.current
     NavigationRail(
-        containerColor = cp.player.app.ui.theme.cpPageSurface(),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         val haptics = cp.player.app.ui.feedback.LocalCpHaptics.current
         // ⚠️ rail 内**不能**用 fillMaxWidth：NavigationRail 只把 minWidth 钉在 80dp，
@@ -1512,9 +1512,9 @@ internal fun AppNavigationRail(
                                 },
                                 alwaysShowLabel = true,
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 ),

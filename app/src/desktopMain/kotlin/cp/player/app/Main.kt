@@ -1,6 +1,7 @@
 package cp.player.app
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -12,6 +13,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -22,6 +24,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
@@ -48,6 +51,7 @@ import cp.player.app.platform.WindowDecorChoice
 import cp.player.app.platform.WindowsWindowCorners
 import cp.player.app.platform.WindowsNvapiVrr
 import cp.player.app.platform.WindowsSmtcControls
+import cp.player.app.platform.desktopPlatform
 import cp.player.app.platform.installDesktopImageCacheLimit
 import cp.player.app.monitoring.DesktopMonitoring
 import cp.player.app.ui.component.DesktopTitleBar
@@ -136,16 +140,24 @@ private val WindowEdgeHairlineInk = Color(0x1A808080)
  * 而 Compose 的 dp 与系统缩放同一把尺，所以两层圆弧能对得上。
  * 画在内容的绘制末尾，纯绘制、不参与布局，不会挤动任何页面。
  */
-private fun Modifier.windowEdgeHairline(): Modifier = drawWithContent {
-    drawContent()
-    val stroke = 1.dp.toPx()
-    drawRoundRect(
-        color = WindowEdgeHairlineInk,
-        topLeft = Offset(stroke / 2f, stroke / 2f),
-        size = Size(size.width - stroke, size.height - stroke),
-        cornerRadius = CornerRadius(8.dp.toPx() - stroke / 2f),
-        style = Stroke(width = stroke),
-    )
+private fun Modifier.windowEdgeHairline(cornerRadiusDp: Float = 8f): Modifier {
+    val clipped = if (WindowDecorChoice.isMacOsWindowChrome() && cornerRadiusDp > 0f) {
+        this.clip(RoundedCornerShape(cornerRadiusDp.dp))
+    } else {
+        this
+    }
+    return clipped.drawWithContent {
+        drawContent()
+        if (cornerRadiusDp <= 0f) return@drawWithContent
+        val stroke = 1.dp.toPx()
+        drawRoundRect(
+            color = WindowEdgeHairlineInk,
+            topLeft = Offset(stroke / 2f, stroke / 2f),
+            size = Size(size.width - stroke, size.height - stroke),
+            cornerRadius = CornerRadius((cornerRadiusDp.dp.toPx() - stroke / 2f).coerceAtLeast(0f)),
+            style = Stroke(width = stroke),
+        )
+    }
 }
 
 private fun Modifier.skiaLifecycleAfterFrame(): Modifier = drawWithContent {
@@ -342,7 +354,14 @@ fun runDesktopApp(args: Array<String> = emptyArray(), isMobilePreview: Boolean =
             icon = AppWindowIcon.painter,
             alwaysOnTop = isMiniMode && isMiniPinned,
             resizable = !isMiniMode,
-            onKeyEvent = ::handleDesktopShortcut,
+            onKeyEvent = { event ->
+                handleMacosWindowShortcut(
+                    event = event,
+                    windowState = windowState,
+                    onCloseWindow = requestClose,
+                    onQuit = ::exitApplication,
+                ) || handleDesktopShortcut(event)
+            },
             // ⚠️ 固定 `undecorated = true`：Tao 后端下 `false` 时 Nucleus 会在窗口
             // 顶部再画一套 CSD 标题栏（最小化 / 最大化 / 关闭），与 DesktopTitleBar
             // 的三颗窗口钮**叠在同一位置** —— 点击落到哪一层取决于绘制顺序。
@@ -369,6 +388,7 @@ fun runDesktopApp(args: Array<String> = emptyArray(), isMobilePreview: Boolean =
             // 原来的 AWT 路有一模一样的调用，Tao 迁移时被连带删掉了，才出现「圆角没了」。
             // 窗口 map 出来之前按 PID 找不到句柄，所以带重试；试满就放弃（圆角只是外观）。
             LaunchedEffect(Unit) {
+                if (desktopPlatform() != "windows") return@LaunchedEffect
                 repeat(WindowCornerRetryAttempts) {
                     if (WindowsWindowCorners.applyRoundCorners()) return@LaunchedEffect
                     delay(WindowCornerRetryDelayMs)
@@ -479,8 +499,16 @@ fun runDesktopApp(args: Array<String> = emptyArray(), isMobilePreview: Boolean =
                     )
                 }
             } else {
+                val cornerRadiusDp = if (WindowDecorChoice.isMacOsWindowChrome()) {
+                    WindowDecorChoice.macOsCornerRadiusDp(
+                        windowState.placement == WindowPlacement.Maximized ||
+                            windowState.placement == WindowPlacement.Fullscreen,
+                    )
+                } else {
+                    8f
+                }
                 androidx.compose.foundation.layout.Column(
-                    androidx.compose.ui.Modifier.fillMaxSize().windowEdgeHairline().skiaLifecycleAfterFrame(),
+                    androidx.compose.ui.Modifier.fillMaxSize().windowEdgeHairline(cornerRadiusDp).skiaLifecycleAfterFrame(),
                 ) {
                     if (isMobileMode) {
                         cp.player.app.ui.component.MobilePreviewTitleBar(
@@ -689,6 +717,52 @@ private fun windowTitleOf(track: TrackSummary?, isMobilePreview: Boolean = false
     if (track == null) return "CPPlayer$suffix"
     val artist = track.artist.trim()
     return if (artist.isEmpty()) "${track.name} · CPPlayer$suffix" else "${track.name} - $artist · CPPlayer$suffix"
+}
+
+/**
+ * macOS 系统级窗口与宿主快捷键（在用户自定义快捷键之前拦截）。
+ *
+ * - `⌘ + Q`：退出应用
+ * - `⌘ + W`：关闭/隐藏当前窗口（走统一的 [onCloseWindow] 策略）
+ * - `⌘ + M` / `⌘ + H`：最小化窗口
+ * - `Ctrl + ⌘ + F`：切换原生全屏 / 浮动窗口
+ */
+private fun handleMacosWindowShortcut(
+    event: KeyEvent,
+    windowState: androidx.compose.ui.window.WindowState,
+    onCloseWindow: () -> Unit,
+    onQuit: () -> Unit,
+): Boolean {
+    if (desktopPlatform() != "macos" || event.type != KeyEventType.KeyDown) return false
+    if (!event.isMetaPressed || event.isAltPressed || event.isShiftPressed) return false
+    if (!event.isCtrlPressed) {
+        return when (event.key) {
+            androidx.compose.ui.input.key.Key.Q -> {
+                onQuit()
+                true
+            }
+            androidx.compose.ui.input.key.Key.W -> {
+                onCloseWindow()
+                true
+            }
+            androidx.compose.ui.input.key.Key.M,
+            androidx.compose.ui.input.key.Key.H,
+            -> {
+                windowState.isMinimized = true
+                true
+            }
+            else -> false
+        }
+    }
+    if (event.key == androidx.compose.ui.input.key.Key.F) {
+        windowState.placement = if (windowState.placement == WindowPlacement.Fullscreen) {
+            WindowPlacement.Floating
+        } else {
+            WindowPlacement.Fullscreen
+        }
+        return true
+    }
+    return false
 }
 
 /**

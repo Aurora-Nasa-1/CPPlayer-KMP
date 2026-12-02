@@ -60,7 +60,7 @@ object CpStringsEn : CpStrings {
         )
         override val itemPlayback = CpTextPair(
             title = "Playback & Quality",
-            subtitle = "Default audio quality and sleep timer",
+            subtitle = "Default quality, audio output, and crossfade",
         )
         override val itemStorage = CpTextPair(
             title = "Downloads & Storage",
@@ -102,6 +102,31 @@ object CpStringsEn : CpStrings {
             title = "Replay Onboarding",
             subtitle = "Walk through first-time setup again",
         )
+
+        override val searchPlaceholder = "Search settings and features..."
+        override fun searchNoMatch(query: String) = "No settings found matching \"$query\". Try another keyword."
+        override fun searchSubItemsTitle(count: Int) = "Settings ($count)"
+        override fun searchCategoriesTitle(count: Int) = "Categories ($count)"
+
+        override val clearHttpCacheTitle = "Clear network API data cache"
+        override val clearHttpCacheNote = "Clear temporary network data cached for playlists, track details, and search results"
+        override val desktopBehaviorSection = "Desktop behavior"
+        override val autoStartTitle = "Launch at system startup"
+        override val autoStartNote = "Start automatically when the computer boots and run quietly in the system tray"
+        override val lyricPushSystemSection = "System lyrics"
+        override val lyricPushStatusBarTitle = "Status bar & Live Update lyrics"
+        override val lyricPushStatusBarNote = "Show lyrics in the system status bar, Super Island, and notification pills"
+        override val lyricPushFloatingTitle = "Floating desktop lyrics"
+        override val lyricPushFloatingNote = "Display a translucent floating lyric overlay on top of the screen with lock and position controls"
+        override val lyricPushLockScreenTitle = "Lock-screen lyrics"
+        override val lyricPushLockScreenNote = "Show the currently playing song's lyrics on the lock screen"
+        override val renderTuningSection = "Rendering performance"
+        override val renderTuningBackendTitle = "Skia graphics rendering backend"
+        override val renderTuningBackendNote = "DirectX / OpenGL / Vulkan / Software rasterizer"
+        override val renderTuningVsyncTitle = "Vertical sync (V-Sync)"
+        override val renderTuningVsyncNote = "Synchronize frame rate with display refresh rate to prevent tearing"
+        override val renderTuningVrrTitle = "VRR / G-SYNC (per-app)"
+        override val renderTuningVrrNote = "Set this app to Fixed Refresh Rate in the NVIDIA driver to avoid flicker when frame rates fluctuate"
     }
 
     override val common: CommonStrings = object : CommonStrings {
@@ -233,6 +258,7 @@ object CpStringsEn : CpStrings {
             "Swipe right to play next, swipe left to add to queue"
 
         override val fontRoundness = "Font roundness"
+        override val fontRoundnessNote = "Choose rounded or square letterforms"
         override val fontRoundnessRounded = "Rounded"
         override val fontRoundnessSquare = "Square"
 
@@ -1411,6 +1437,13 @@ object CpStringsEn : CpStrings {
     override val update: AppUpdateStrings = object : AppUpdateStrings {
         override val title = "New Version Available"
         override fun titleWithVersion(version: String) = "New version v$version available"
+        override fun versionRange(currentVersion: String, targetVersion: String) =
+            "v$currentVersion → v$targetVersion"
+        override fun versionUpgradeSummary(currentVersion: String, targetVersion: String, versionCount: Int) =
+            "v$currentVersion → v$targetVersion · $versionCount versions combined"
+        override fun combinedVersionsCount(versionCount: Int) = "Combined notes from $versionCount versions"
+        override val viewModeMerged = "Combined"
+        override val viewModeByVersion = "By version"
         override val changelogTitle = "Release notes"
         override val defaultChangelog = "This release includes routine experience optimizations, performance improvements, and bug fixes.\nKeeping updated is recommended for the best experience."
         override val viewDiffOnGithub = "View complete code diff on GitHub"

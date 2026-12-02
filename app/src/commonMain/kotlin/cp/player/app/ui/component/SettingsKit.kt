@@ -91,7 +91,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.theme.cpCardSurface
-import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpText
 import cp.player.app.ui.theme.LocalIsDarkTheme
@@ -194,6 +193,18 @@ private data class NoteStyle(
 )
 
 /**
+ * 组外 INFO 提示与只读字段组的柔和底色：
+ * 必须落在页面底色（浅色 `T94` / 深色 `T7`）与卡片之间或略沉于页面底色，
+ * 避免浅色下比页面还亮而与交互卡片抢视觉权重。
+ */
+@Composable
+private fun settingsNoteInfoContainer(): Color = if (LocalIsDarkTheme.current) {
+    MaterialTheme.colorScheme.surfaceContainerLow
+} else {
+    MaterialTheme.colorScheme.surfaceContainerHigh
+}
+
+/**
  * 组外的说明 / 状态文字。
  *
  * 采用 Material 3 Expressive 容器化 Callout 设计：
@@ -253,7 +264,7 @@ fun SettingsNote(
             iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
         )
         SettingsNoteEmphasis.INFO -> NoteStyle(
-            container = cpNestedSurface(),
+            container = settingsNoteInfoContainer(),
             content = MaterialTheme.colorScheme.onSurfaceVariant,
             icon = Icons.Default.Info,
             iconTint = MaterialTheme.colorScheme.primary,
@@ -376,7 +387,7 @@ fun SettingsNoteGroup(
             iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
         )
         SettingsNoteEmphasis.INFO -> NoteStyle(
-            container = cpNestedSurface(),
+            container = settingsNoteInfoContainer(),
             content = MaterialTheme.colorScheme.onSurfaceVariant,
             icon = Icons.Default.Info,
             iconTint = MaterialTheme.colorScheme.primary,
@@ -561,20 +572,16 @@ fun settingsRowContainer(): Color = cpCardSurface()
 /**
  * 「**当前生效 / 当前选中**」的行容器色。
  *
- * 选中的行使用高反差且通透柔和的主题色高光底色，
- * 避免大块低饱和度的实体容器（如旧版的 `secondaryContainer`）造成底色混浊发脏；
- * 文字使用鲜艳饱满的 [settingsRowHighlightContent]（即 `primary` 主色），
- * 字重加粗，保证在浅色与深色主题下都鲜亮夺目、层次分明。
+ * 采用 M3E 标准不透明次级容器 `secondaryContainer` / `onSecondaryContainer`：
+ * 浅色下不再用半透明底色透出页面灰底而破坏分组卡片的完整度，且与侧边栏、导航栏、
+ * 歌曲当前播放行的选中语言完全一致，对比度有严格保证。
  */
 @Composable
-fun settingsRowHighlight(): Color {
-    val isDark = LocalIsDarkTheme.current
-    return MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.10f)
-}
+fun settingsRowHighlight(): Color = MaterialTheme.colorScheme.secondaryContainer
 
-/** 与 [settingsRowHighlight] 配套的内容色：鲜艳纯正的强调主色。 */
+/** 与 [settingsRowHighlight] 配套的内容色：`onSecondaryContainer`。 */
 @Composable
-fun settingsRowHighlightContent(): Color = MaterialTheme.colorScheme.primary
+fun settingsRowHighlightContent(): Color = MaterialTheme.colorScheme.onSecondaryContainer
 
 @Composable
 private fun resolveContainer(containerColor: Color): Color =
@@ -729,7 +736,7 @@ fun SettingsClickItem(
     val titleColor = if (highlight) settingsRowHighlightContent() else MaterialTheme.colorScheme.onSurface
     val titleFontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Medium
     val subtitleColor = if (highlight) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
+        settingsRowHighlightContent().copy(alpha = 0.80f)
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -1417,8 +1424,8 @@ fun SettingsFieldGroup(
 ) {
     Surface(
         shape = MaterialTheme.shapes.largeIncreased,
-        // 字段组是卡片内部的次级容器：与卡片同色就分不出层级（见 cpNestedSurface）。
-        color = cp.player.app.ui.theme.cpNestedSurface(),
+        // 只读字段组直接放在设置页底色上，走柔和静默容器色以区分可交互白卡。
+        color = settingsNoteInfoContainer(),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(

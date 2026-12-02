@@ -8,6 +8,7 @@
  */
 package cp.player.core.lyricsplugin
 
+import cp.player.core.playback.LyricAlignment
 import cp.player.core.playback.LyricsParser
 import cp.player.core.playback.SyncedLyricLine
 import kotlinx.serialization.json.Json
@@ -157,8 +158,8 @@ class LyricsPluginJsonParser(private val json: Json = pluginJson) {
                     PluginLyricsPayloadType.RAW_TTML -> LyricsParser.parseTtml(raw)
                     PluginLyricsPayloadType.RAW_ENHANCED_LRC,
                     PluginLyricsPayloadType.RAW_VERBATIM_LRC,
-                    PluginLyricsPayloadType.RAW_MULTI_PERSON_ENHANCED_LRC,
                     -> LyricsParser.parseEnhancedLrc(raw)
+                    PluginLyricsPayloadType.RAW_MULTI_PERSON_ENHANCED_LRC -> parseMultiPersonEnhancedLrc(raw)
                     else -> LyricsParser.parseLrc(raw)
                 }
             }
@@ -177,6 +178,52 @@ class LyricsPluginJsonParser(private val json: Json = pluginJson) {
                 )
             }
         }
+
+        private fun parseMultiPersonEnhancedLrc(raw: String): List<SyncedLyricLine> {
+            val tagPattern = Regex("""^(\s*\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?]\s*)(?:\[(v\d+|bg|both|all)]|(v\d+|bg|both|all)\s*:)\s*(.*)$""", RegexOption.IGNORE_CASE)
+            val tagsByIndex = mutableListOf<String?>()
+            val cleanedLines = raw.lineSequence().map { line ->
+                val match = tagPattern.matchEntire(line)
+                if (match != null) {
+                    val tag = (match.groupValues[2].ifEmpty { match.groupValues[3] }).lowercase()
+                    val body = match.groupValues[4]
+                    if (body.isNotBlank()) tagsByIndex += tag
+                    match.groupValues[1] + body
+                } else {
+                    val trimmed = line.trim()
+                    if (trimmed.startsWith("[") && !META_LINE.matches(trimmed) && trimmed.substringAfter(']', "").isNotBlank()) {
+                        tagsByIndex += null
+                    }
+                    line
+                }
+            }.joinToString("\n")
+
+            val parsed = LyricsParser.parseEnhancedLrc(cleanedLines)
+            if (tagsByIndex.none { it != null } || parsed.size != tagsByIndex.size) {
+                return parsed
+            }
+            return parsed.mapIndexed { idx, line ->
+                when (val tag = tagsByIndex[idx]) {
+                    "v1" -> line.copy(alignment = LyricAlignment.START, agentId = tag)
+                    "v2" -> line.copy(alignment = LyricAlignment.END, agentId = tag)
+                    "bg" -> line.copy(isBackground = true, agentId = tag)
+                    "both", "all" -> line.copy(alignment = LyricAlignment.UNSPECIFIED, agentId = tag)
+                    null -> line
+                    else -> {
+                        val num = tag.removePrefix("v").toIntOrNull()
+                        val align = when {
+                            num == null -> LyricAlignment.UNSPECIFIED
+                            num >= 1000 -> LyricAlignment.UNSPECIFIED
+                            num % 2 == 1 -> LyricAlignment.START
+                            else -> LyricAlignment.END
+                        }
+                        line.copy(alignment = align, agentId = tag)
+                    }
+                }
+            }
+        }
+
+        private val META_LINE = Regex("""^\[[a-z]{1,6}:.*]$""", RegexOption.IGNORE_CASE)
     }
 }
 

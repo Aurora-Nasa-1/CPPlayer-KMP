@@ -1736,10 +1736,11 @@ object AppModel {
 
     /** 某个动作当前生效的绑定；null 表示未绑定。 */
     fun shortcutBinding(action: ShortcutAction): ShortcutBinding? {
+        val fallback = action.defaultBindingFor()
         val raw = settings.getString(KEY_SHORTCUT_PREFIX + action.id)
-            ?: return action.defaultBinding
+            ?: return fallback
         if (raw == UNBOUND_SHORTCUT_MARKER) return null
-        return ShortcutBinding.parse(raw) ?: action.defaultBinding
+        return ShortcutBinding.parse(raw) ?: fallback
     }
 
     fun setShortcutBinding(action: ShortcutAction, binding: ShortcutBinding) {
@@ -2110,7 +2111,7 @@ object AppModel {
 
     /** 下载单首歌曲（解析 mediaId/title/artist/coverUrl，AUDIO 入队）并提示「已加入下载」。 */
     fun downloadTrack(track: cp.player.core.music.TrackSummary, level: String = playbackQuality()) {
-        modelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        modelScope.launch(cp.player.core.util.PlatformDispatchers.IO) {
             val task = runCatching {
                 downloads.enqueue(
                     mediaId = resolveDownloadMediaId(track.id),
@@ -2141,7 +2142,7 @@ object AppModel {
             cp.player.app.platform.sendPlatformToast("没有可下载的歌曲")
             return
         }
-        modelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        modelScope.launch(cp.player.core.util.PlatformDispatchers.IO) {
             var count = 0
             var fromCache = 0
             tracks.forEach { track ->
@@ -2223,7 +2224,7 @@ object AppModel {
         if (_userProfile.value == null) {
             _userProfile.value = getCachedUserProfile()
         }
-        profileRefreshJob = modelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        profileRefreshJob = modelScope.launch(cp.player.core.util.PlatformDispatchers.IO) {
             refreshUserProfileAwait()
         }
     }
@@ -2341,7 +2342,7 @@ object AppModel {
             socialAvailability(SocialFeature.Inbox) != SocialAvailability.Available
         ) return
         unreadRefreshJob = modelScope.launch {
-            val count = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val count = kotlinx.coroutines.withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 runCatching { socialRepository.getUnreadCount() }.getOrDefault(0)
             }
             if (activeProvider() === provider && sourceGeneration.value == generation &&
@@ -2691,7 +2692,7 @@ object AppModel {
     fun startRecentTracksEnrich() {
         if (recentEnrichStarted) return
         recentEnrichStarted = true
-        modelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        modelScope.launch(cp.player.core.util.PlatformDispatchers.IO) {
             runCatching {
                 val current = _recentTracks.value
                 if (current.isEmpty()) return@runCatching
@@ -2836,7 +2837,7 @@ object AppModel {
     fun startListeningRecorder() {
         if (listeningRecorderStarted) return
         listeningRecorderStarted = true
-        modelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        modelScope.launch(cp.player.core.util.PlatformDispatchers.IO) {
             // 先把历史读进内存，让习惯页首帧就有数（否则要先播一首才看得到东西）。
             runCatching { insightsStore.loadAll() }
                 .onSuccess { _listeningRecords.value = it.records }
@@ -3317,7 +3318,7 @@ object AppModel {
         _handoffState.value = HandoffState.Starting(deviceName)
         modelScope.launch(kotlinx.coroutines.Dispatchers.Main) {
             try {
-                val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val result = kotlinx.coroutines.withContext(cp.player.core.util.PlatformDispatchers.IO) {
                     cp.player.core.sync.SyncTransport.handoff(
                         address,
                         cp.player.core.sync.HandoffRequest(
@@ -3406,7 +3407,7 @@ object AppModel {
         // 没有发现层就拿不到对端 IP —— 同步依赖它，这里顺手确保它在跑。
         startDeviceDiscovery()
         if (syncLoopJob == null) {
-            syncLoopJob = modelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            syncLoopJob = modelScope.launch(cp.player.core.util.PlatformDispatchers.IO) {
                 // 先立刻交换一次：这就是「启动时自动尝试同步」。
                 syncWithOnlinePeers()
                 while (true) {
@@ -3427,7 +3428,7 @@ object AppModel {
 
     /** 与当前所有在线设备各交换一次（双向：先拉并合并，再把并集推回去）。 */
     fun syncNow() {
-        modelScope.launch(kotlinx.coroutines.Dispatchers.IO) { syncWithOnlinePeers() }
+        modelScope.launch(cp.player.core.util.PlatformDispatchers.IO) { syncWithOnlinePeers() }
     }
 
     private suspend fun syncWithOnlinePeers() {

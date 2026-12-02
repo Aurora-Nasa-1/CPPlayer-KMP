@@ -24,6 +24,13 @@ object AppUpdateChecker {
         val size: Long?,
     )
 
+    data class VersionChangelog(
+        val versionName: String,
+        val tagName: String,
+        val changelog: String,
+        val publishedAt: String? = null,
+    )
+
     data class UpdateResult(
         val versionName: String,
         val versionCode: Int,
@@ -37,6 +44,9 @@ object AppUpdateChecker {
         val availableAssets: List<UpdateAsset> = emptyList(),
         val announcement: RemoteAnnouncement? = null,
         val destructivePolicy: DestructiveUpdatePolicy? = null,
+        val currentVersion: String? = null,
+        val includedVersions: List<String> = emptyList(),
+        val versionChangelogs: List<VersionChangelog> = emptyList(),
     )
 
     @Serializable
@@ -71,7 +81,7 @@ object AppUpdateChecker {
     )
 
     @Serializable
-    private data class GitHubRelease(
+    internal data class GitHubRelease(
         @SerialName("tag_name") val tagName: String,
         val name: String? = null,
         val body: String? = null,
@@ -83,13 +93,16 @@ object AppUpdateChecker {
     )
 
     @Serializable
-    private data class GitHubAsset(
+    internal data class GitHubAsset(
         val name: String,
         @SerialName("browser_download_url") val browserDownloadUrl: String,
         @SerialName("content_type") val contentType: String? = null,
         val size: Long? = null,
         val digest: String? = null,
     )
+
+    private const val RELEASE_PAGE_SIZE = 100
+    private const val MAX_RELEASE_PAGES = 5
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -115,7 +128,7 @@ object AppUpdateChecker {
      * `["debug-v1", "2", "3"]` —— 数字段解析失败全部回落 0，变成 `[0, 2, 3]`。
      * 结果：`0.0.x` 的构建会把这个「版本」当成更新推给用户。
      */
-    private fun GitHubRelease.versionName(): String =
+    internal fun GitHubRelease.versionName(): String =
         tagName.removePrefix("debug-v").removePrefix("v")
 
     /**
@@ -126,9 +139,8 @@ object AppUpdateChecker {
      *   会把 debug 预发布排在正式版前面，不过滤就会拿预发布去比版本号。
      * - `debug` / 其他非 stable 渠道才允许看到预发布。
      */
-    private fun GitHubRelease.isCandidate(): Boolean {
+    internal fun GitHubRelease.isCandidate(isDebugChannel: Boolean = AppVersion.isDebugBuild): Boolean {
         if (draft) return false
-        val isDebugChannel = AppVersion.isDebugBuild
         return when {
             stableTag.matches(tagName) -> !prerelease || isDebugChannel
             debugTag.matches(tagName) -> isDebugChannel
@@ -146,17 +158,7 @@ object AppUpdateChecker {
         val remoteManifest = fetchRemoteManifest()
         val announcement = remoteManifest?.announcements
             ?.firstOrNull { it.isVisibleFor(AppVersion.versionName) }
-        val fetched = try {
-            val response = client.get(AppVersion.RELEASES_API) {
-                header("Accept", "application/vnd.github.v3+json")
-                header("User-Agent", "CPPlayer/${AppVersion.versionName}")
-                header("Cache-Control", "no-cache")
-                parameter("per_page", "100")
-            }
-            if (!response.status.isSuccess()) emptyList() else response.body<List<GitHubRelease>>()
-        } catch (_: Exception) {
-            emptyList()
-        }
+        val fetched = fetchReleases()
 
         val releases = fetched.filter { it.isCandidate() }
         val latest = releases.reduceOrNull { acc, release -> newer(acc, release) }
@@ -168,11 +170,18 @@ object AppUpdateChecker {
                 matchesDestructivePolicy(it, AppVersion.versionName, targetVersion)
             }
             val asset = selectPlatformAsset(release.assets)
+            val orderedPending = collectPendingReleases(releases, AppVersion.versionName, targetVersion)
+            val versionChangelogs = buildVersionChangelogs(orderedPending)
+            val includeVersionHeadings = shouldIncludeVersionHeadings(
+                entries = versionChangelogs,
+                pendingCount = orderedPending.size,
+                targetVersion = targetVersion,
+            )
             UpdateResult(
                 versionName = targetVersion,
                 versionCode = 0,
                 downloadUrl = asset?.browserDownloadUrl,
-                changelog = buildChangelog(releases, AppVersion.versionName),
+                changelog = formatCombinedChangelog(versionChangelogs, includeVersionHeadings),
                 publishedAt = release.publishedAt,
                 releaseUrl = release.htmlUrl,
                 assetName = asset?.name,
@@ -188,9 +197,35 @@ object AppUpdateChecker {
                 },
                 announcement = announcement,
                 destructivePolicy = policy,
+                currentVersion = AppVersion.versionName,
+                includedVersions = orderedPending.map { it.versionName() },
+                versionChangelogs = versionChangelogs,
             )
         }
         return UpdateStatus(update = update, announcement = announcement)
+    }
+
+    private suspend fun fetchReleases(): List<GitHubRelease> {
+        val all = mutableListOf<GitHubRelease>()
+        for (page in 1..MAX_RELEASE_PAGES) {
+            val pageItems = try {
+                val response = client.get(AppVersion.RELEASES_API) {
+                    header("Accept", "application/vnd.github.v3+json")
+                    header("User-Agent", "CPPlayer/${AppVersion.versionName}")
+                    header("Cache-Control", "no-cache")
+                    parameter("per_page", RELEASE_PAGE_SIZE.toString())
+                    parameter("page", page.toString())
+                }
+                if (!response.status.isSuccess()) break
+                response.body<List<GitHubRelease>>()
+            } catch (_: Exception) {
+                break
+            }
+            if (pageItems.isEmpty()) break
+            all += pageItems
+            if (pageItems.size < RELEASE_PAGE_SIZE) break
+        }
+        return all
     }
 
     private suspend fun fetchRemoteManifest(): RemoteUpdateManifest? = try {
@@ -251,28 +286,74 @@ object AppUpdateChecker {
         }
     }
 
-    private fun buildChangelog(releases: List<GitHubRelease>, currentVersion: String): String {
-        // 先只留比当前版本新的，再按 SemVer 从新到旧排。
-        // 接口给的是**创建时间序**，不重排的话「补发旧版本」「并行 workflow」
-        // 都会把顺序打乱，日志就会缺条目或多出不该有的条目。
-        val pending = releases
-            .filter { compareVersions(it.versionName(), currentVersion) > 0 }
-            .toMutableList()
-        val ordered = mutableListOf<GitHubRelease>()
-        while (pending.isNotEmpty()) {
-            val newest = pending.reduce { acc, r -> newer(acc, r) }
-            pending.remove(newest)
-            ordered += newest
+    internal fun collectPendingReleases(
+        releases: List<GitHubRelease>,
+        currentVersion: String,
+        targetVersion: String,
+    ): List<GitHubRelease> {
+        // 先只留 (currentVersion, targetVersion] 区间内的候选版本，按版本号去重后再按 SemVer 从新到旧排。
+        // 接口给的是创建时间序，且 debug 渠道可能同时存在 vX.Y.Z 与 debug-vX.Y.Z，不去重/重排会乱序或重复。
+        val byVersion = linkedMapOf<String, GitHubRelease>()
+        for (release in releases) {
+            val ver = release.versionName()
+            if (compareVersions(ver, currentVersion) <= 0 || compareVersions(ver, targetVersion) > 0) continue
+            val existing = byVersion[ver]
+            if (existing == null || isPreferredRelease(candidate = release, existing = existing)) {
+                byVersion[ver] = release
+            }
         }
+        return byVersion.values.sortedWith { a, b ->
+            compareVersions(b.versionName(), a.versionName())
+        }
+    }
 
-        val entries = ordered.mapNotNull { release ->
+    private fun isPreferredRelease(candidate: GitHubRelease, existing: GitHubRelease): Boolean {
+        val candidateHasNotes = !candidate.body?.let(::extractUpdateNotes).isNullOrBlank()
+        val existingHasNotes = !existing.body?.let(::extractUpdateNotes).isNullOrBlank()
+        if (candidateHasNotes != existingHasNotes) return candidateHasNotes
+        if (candidate.prerelease != existing.prerelease) return !candidate.prerelease
+        return false
+    }
+
+    internal fun buildVersionChangelogs(orderedReleases: List<GitHubRelease>): List<VersionChangelog> =
+        orderedReleases.mapNotNull { release ->
             val notes = release.body?.let(::extractUpdateNotes)?.takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
-            release.tagName to notes
+            VersionChangelog(
+                versionName = release.versionName(),
+                tagName = release.tagName,
+                changelog = notes,
+                publishedAt = release.publishedAt,
+            )
         }
-        return entries.joinToString("\n\n") { (tag, notes) ->
-            if (entries.size > 1) "### $tag\n\n$notes" else notes
-        }
+
+    private fun shouldIncludeVersionHeadings(
+        entries: List<VersionChangelog>,
+        pendingCount: Int,
+        targetVersion: String,
+    ): Boolean = entries.size > 1 ||
+        pendingCount > 1 ||
+        (entries.size == 1 && compareVersions(entries.single().versionName, targetVersion) != 0)
+
+    private fun formatCombinedChangelog(
+        entries: List<VersionChangelog>,
+        includeVersionHeadings: Boolean,
+    ): String = entries.joinToString("\n\n") { entry ->
+        if (includeVersionHeadings) "### ${entry.tagName}\n\n${entry.changelog}" else entry.changelog
+    }
+
+    internal fun buildChangelog(
+        releases: List<GitHubRelease>,
+        currentVersion: String,
+        targetVersion: String? = null,
+    ): String {
+        val resolvedTarget = targetVersion
+            ?: releases.reduceOrNull { acc, release -> newer(acc, release) }?.versionName()
+            ?: return ""
+        val ordered = collectPendingReleases(releases, currentVersion, resolvedTarget)
+        val entries = buildVersionChangelogs(ordered)
+        val includeHeadings = shouldIncludeVersionHeadings(entries, ordered.size, resolvedTarget)
+        return formatCombinedChangelog(entries, includeHeadings)
     }
 
     private val releaseHeading = Regex("""^(#{1,6})\s+(.+?)\s*#*\s*$""")
@@ -286,27 +367,86 @@ object AppUpdateChecker {
     )
     private val horizontalRule = Regex("""^(?:-{3,}|\*{3,}|_{3,})$""")
 
+    private fun stripHeadingEmojis(text: String): String {
+        val sb = StringBuilder(text.length)
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            if (c.isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate()) {
+                val codePoint = 0x10000 + ((c.code - 0xD800) shl 10) + (text[i + 1].code - 0xDC00)
+                if (codePoint !in 0x1F000..0x1FAFF) {
+                    sb.append(c).append(text[i + 1])
+                }
+                i += 2
+            } else {
+                val code = c.code
+                val isEmoji = (code in 0x2600..0x27BF) || (code in 0xFE00..0xFE0F) || code == 0x200D
+                if (!isEmoji) sb.append(c)
+                i += 1
+            }
+        }
+        return sb.toString().replace(Regex("""[ \t]{2,}"""), " ").trim()
+    }
+
+    private fun isTerminalSectionHeading(title: String): Boolean =
+        title == "下载" ||
+            title == "安装" ||
+            title == "校验" ||
+            title.equals("Download", ignoreCase = true) ||
+            title.equals("Downloads", ignoreCase = true) ||
+            title.equals("Assets", ignoreCase = true) ||
+            title.equals("Checksums", ignoreCase = true) ||
+            title.equals("New Contributors", ignoreCase = true)
+
+    private fun isChangelogSubheading(title: String): Boolean =
+        title.contains("新功能") ||
+            title.contains("新特性") ||
+            title.contains("功能新增") ||
+            title.contains("Features", ignoreCase = true) ||
+            title.contains("Bug 修复") ||
+            title.contains("问题修复") ||
+            title.contains("缺陷修复") ||
+            title.contains("Fixes", ignoreCase = true) ||
+            title.contains("性能") ||
+            title.contains("Performance", ignoreCase = true) ||
+            title.contains("优化") ||
+            title.contains("Improvements", ignoreCase = true) ||
+            title.contains("界面") ||
+            title.contains("交互") ||
+            title.contains("UI", ignoreCase = true) ||
+            title.contains("破坏性") ||
+            title.contains("重要") ||
+            title.contains("警告") ||
+            title.contains("Breaking", ignoreCase = true) ||
+            title.contains("其他") ||
+            title.contains("调整") ||
+            title.contains("Maintenance", ignoreCase = true) ||
+            title.contains("更新说明")
+
     internal fun extractUpdateNotes(body: String): String {
         val lines = body.lines()
-        val headings = lines.map { releaseHeading.matchEntire(it.trim()) }
-        val start = headings.indexOfFirst { heading ->
-            heading != null && updateNotesHeading.matches(heading.groupValues[2])
+        val headings = lines.map { line ->
+            releaseHeading.matchEntire(line.trim())?.let { match ->
+                match.groupValues[1].length to stripHeadingEmojis(match.groupValues[2])
+            }
         }
-        val sectionDepth = headings.getOrNull(start)?.groupValues?.get(1)?.length
+        val start = headings.indexOfFirst { heading ->
+            heading != null && updateNotesHeading.matches(heading.second)
+        }
+        val sectionDepth = headings.getOrNull(start)?.first
 
         // 旧版可能没有「更新内容」标题，仍保留比较链接和下载说明之前的正文。
         val rawNotes = lines.indices.asSequence()
             .drop(start + 1)
             .takeWhile { index ->
                 val heading = headings[index]
-                val title = heading?.groupValues?.get(2)?.trim()
+                val title = heading?.second?.trim()
+                val depthAllowed = sectionDepth == null || heading == null ||
+                    heading.first > sectionDepth ||
+                    (heading.first == sectionDepth && title != null && isChangelogSubheading(title))
                 !releaseFooter.containsMatchIn(lines[index].trimStart()) &&
-                    title != "下载" &&
-                    title != "安装" &&
-                    !title.equals("Download", ignoreCase = true) &&
-                    !title.equals("Downloads", ignoreCase = true) &&
-                    !title.equals("New Contributors", ignoreCase = true) &&
-                    (sectionDepth == null || heading == null || heading.groupValues[1].length > sectionDepth)
+                    (title == null || !isTerminalSectionHeading(title)) &&
+                    depthAllowed
             }
             .map { lines[it].trimEnd() }
             .toList()
@@ -326,7 +466,10 @@ object AppUpdateChecker {
 
     fun compareVersions(v1: String, v2: String): Int {
         fun parseVersion(version: String): Pair<List<Int>, String?> {
-            val v = version.removePrefix("v")
+            val v = version.trim()
+                .removePrefix("debug-v")
+                .removePrefix("v")
+                .substringBefore('+')
             val dash = v.indexOf('-')
             val numeric = if (dash >= 0) v.substring(0, dash) else v
             val pre = if (dash >= 0) v.substring(dash + 1) else null

@@ -188,7 +188,7 @@ class CommentPresenter(
         if (!AppModel.activeProviderSupports(ProviderCapability.COMMENTS)) return
         recommendProbeStarted = true
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
+            val result = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 runCatching {
                     AppModel.musicRepository.getComments(
                         rawId = extractRawId(id),
@@ -266,7 +266,7 @@ class CommentPresenter(
 
         loadJob = scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) {
+                val result = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                     runCatching {
                         AppModel.musicRepository.getComments(
                             rawId = extractRawId(id),
@@ -329,7 +329,7 @@ class CommentPresenter(
         _state.update { it.copy(loadingMore = true) }
         loadJob = scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) {
+                val result = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                     runCatching {
                         AppModel.musicRepository.getComments(
                             rawId = extractRawId(id),

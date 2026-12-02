@@ -47,12 +47,12 @@ internal class SwrCache<T : Any>(
      */
     fun peek(key: String, allowStale: Boolean = true): CachePeek<T>? {
         val now = nowMs()
-        return synchronized(lock) {
-            val entry = entries[key] ?: return@synchronized null
+        return cp.player.core.util.platformSynchronized(lock) {
+            val entry = entries[key] ?: return@platformSynchronized null
             val age = now - entry.fetchedAt
             val fresh = age < freshTtlMs
             if (!fresh && (!allowStale || age >= staleTtlMs)) {
-                return@synchronized null
+                return@platformSynchronized null
             }
             entries.remove(key)
             entries[key] = entry
@@ -71,7 +71,7 @@ internal class SwrCache<T : Any>(
         onRefresh: ((MusicResult<T>) -> Unit)? = null,
         fetch: suspend () -> MusicResult<T>,
     ): MusicResult<T> {
-        val snapshot = synchronized(lock) {
+        val snapshot = cp.player.core.util.platformSynchronized(lock) {
             val entry = entries.remove(key)
             if (entry != null) entries[key] = entry
             entry to generation
@@ -93,7 +93,7 @@ internal class SwrCache<T : Any>(
                             null
                         }
                         if (result != null) {
-                            val stillValid = synchronized(lock) { generation == snapshot.second }
+                            val stillValid = cp.player.core.util.platformSynchronized(lock) { generation == snapshot.second }
                             if (stillValid) {
                                 runCatching { onRefresh?.invoke(result) }
                             }
@@ -113,7 +113,7 @@ internal class SwrCache<T : Any>(
 
     /** 失效所有满足 [predicate] 的 key，例如某个歌单的所有分页和排序。 */
     suspend fun invalidateMatching(predicate: (String) -> Boolean) {
-        synchronized(lock) {
+        cp.player.core.util.platformSynchronized(lock) {
             generation++
             entries.keys.filter(predicate).forEach(entries::remove)
             inflight.keys.filter(predicate).forEach(inflight::remove)
@@ -123,7 +123,7 @@ internal class SwrCache<T : Any>(
     /** 清理已超过 stale 窗口的条目，并在超过 [maxKeep] 时按 LRU 裁剪，压缩常驻存活集。 */
     suspend fun trimTo(maxKeep: Int) {
         val now = nowMs()
-        synchronized(lock) {
+        cp.player.core.util.platformSynchronized(lock) {
             val iter = entries.entries.iterator()
             while (iter.hasNext()) {
                 val entry = iter.next().value
@@ -146,8 +146,8 @@ internal class SwrCache<T : Any>(
     ): MusicResult<T> {
         class Plan(val deferred: CompletableDeferred<MusicResult<T>>, val isLeader: Boolean, val gen: Int)
 
-        val plan = synchronized(lock) {
-            if (expectedGeneration != null && generation != expectedGeneration) return@synchronized null
+        val plan = cp.player.core.util.platformSynchronized(lock) {
+            if (expectedGeneration != null && generation != expectedGeneration) return@platformSynchronized null
             val running = inflight[key]
             if (running != null) {
                 Plan(running, isLeader = false, gen = generation)
@@ -166,7 +166,7 @@ internal class SwrCache<T : Any>(
         } catch (cancelled: CancellationException) {
             val error = BackendResult.Error(cancelled.message ?: "请求已取消", cause = cancelled)
             plan.deferred.complete(error)
-            synchronized(lock) { if (inflight[key] === plan.deferred) inflight.remove(key) }
+            cp.player.core.util.platformSynchronized(lock) { if (inflight[key] === plan.deferred) inflight.remove(key) }
             throw cancelled
         } catch (t: Throwable) {
             BackendResult.Error(t.message ?: "请求失败", cause = t)
@@ -174,7 +174,7 @@ internal class SwrCache<T : Any>(
 
         // 只有发起时的代际未变才入库；失败响应不会覆盖旧的有效值。
         if (result is BackendResult.Success && shouldCache(result.data)) {
-            synchronized(lock) {
+            cp.player.core.util.platformSynchronized(lock) {
                 if (generation == plan.gen) {
                     entries.remove(key)
                     entries[key] = Entry(result.data, nowMs())
@@ -183,7 +183,7 @@ internal class SwrCache<T : Any>(
             }
         }
         plan.deferred.complete(result)
-        synchronized(lock) { if (inflight[key] === plan.deferred) inflight.remove(key) }
+        cp.player.core.util.platformSynchronized(lock) { if (inflight[key] === plan.deferred) inflight.remove(key) }
         return result
     }
 }

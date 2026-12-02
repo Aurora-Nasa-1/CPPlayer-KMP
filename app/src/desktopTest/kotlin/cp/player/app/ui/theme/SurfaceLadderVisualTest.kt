@@ -29,6 +29,7 @@ import cp.player.app.i18n.ProvideCpStrings
 import cp.player.app.ui.component.bentoOutline
 import cp.player.app.ui.component.MonetIcon
 import cp.player.app.ui.component.SettingsClickItem
+import cp.player.app.ui.component.settingsRowHighlightContent
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -315,7 +316,7 @@ private fun LadderProbe() {
                     MonetIcon(
                         icon = Icons.Rounded.Tune,
                         containerColor = Color.Transparent,
-                        contentColor = MaterialTheme.colorScheme.primary,
+                        contentColor = settingsRowHighlightContent(),
                     )
                 },
             )

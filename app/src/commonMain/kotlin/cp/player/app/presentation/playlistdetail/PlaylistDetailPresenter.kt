@@ -327,7 +327,7 @@ class PlaylistDetailPresenter(
         }
 
         scope.launch {
-            val results = withContext(Dispatchers.IO) {
+            val results = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 runCatching {
                     coroutineScope {
                         val detail = async {
@@ -426,7 +426,7 @@ class PlaylistDetailPresenter(
         }
         loadLiked()
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
+            val result = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 runCatching {
                     AppModel.musicRepository.getCloudDriveTracks(
                         limit = PAGE_SIZE,
@@ -559,7 +559,7 @@ class PlaylistDetailPresenter(
         val sortKey = _state.value.sortType.name
         scope.launch {
             val offset = _state.value.nextOffset
-            val result = withContext(Dispatchers.IO) {
+            val result = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 runCatching {
                     if (isCloudDrive) {
                         AppModel.musicRepository.getCloudDriveTracks(
@@ -777,7 +777,7 @@ class PlaylistDetailPresenter(
         val playlist = _state.value.summary ?: return
         val owner = isOwner()
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
+            val ok = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 runCatching {
                     if (owner) AppModel.musicRepository.deletePlaylist(playlist.resourceId)
                     else AppModel.musicRepository.unsubscribePlaylist(playlist.resourceId)
@@ -802,7 +802,7 @@ class PlaylistDetailPresenter(
         if (newTracks.isEmpty()) return
         scope.launch {
             if (!isOwner()) {
-                val freshNick = withContext(Dispatchers.IO) {
+                val freshNick = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                     runCatching { AppModel.refreshUserProfileAwait()?.nickname }.getOrNull()
                 }
                 if (freshNick == null || playlist.creatorName != freshNick) {
@@ -823,7 +823,7 @@ class PlaylistDetailPresenter(
                 val chunks = ids.chunked(100)
                 var allOk = true
                 for (chunk in chunks) {
-                    val ok = withContext(Dispatchers.IO) {
+                    val ok = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                         runCatching { AppModel.musicRepository.addTracksToPlaylist(playlist.resourceId, chunk) }
                             .getOrDefault(false)
                     }
@@ -861,7 +861,7 @@ class PlaylistDetailPresenter(
         scope.launch {
             isSelfModifying = true
             try {
-                val ok = withContext(Dispatchers.IO) {
+                val ok = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                     runCatching { AppModel.musicRepository.removeTracksFromPlaylist(playlist.resourceId, trackIds) }
                         .getOrDefault(false)
                 }
@@ -895,7 +895,7 @@ class PlaylistDetailPresenter(
         scope.launch {
             isSelfModifying = true
             try {
-                val ok = withContext(Dispatchers.IO) {
+                val ok = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                     runCatching { AppModel.musicRepository.deleteUserCloudBatch(ids) }
                         .getOrDefault(false)
                 }
@@ -935,7 +935,7 @@ class PlaylistDetailPresenter(
     /** 拉取当前用户收藏列表（顶层 "ids" 数组）；任何异常静默置空集。 */
     private fun loadLiked() {
         scope.launch {
-            val ids = withContext(Dispatchers.IO) {
+            val ids = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 when (val result = runCatching { AppModel.musicRepository.getLikeList() }.getOrNull()) {
                     is BackendResult.Success -> result.data
                     else -> emptySet()
@@ -949,7 +949,7 @@ class PlaylistDetailPresenter(
     override fun toggleLike(track: TrackSummary, strings: CpStrings) {
         val liked = _state.value.likedIds.contains(track.id)
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
+            val ok = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 runCatching { AppModel.musicRepository.likeSong(track.id, !liked) }.getOrDefault(false)
             }
             if (ok) {
@@ -982,7 +982,7 @@ class PlaylistDetailPresenter(
         val target = !current
         val playlistId = _state.value.summary?.resourceId ?: return
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
+            val ok = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 runCatching { AppModel.musicRepository.subscribePlaylist(playlistId, target) }.getOrDefault(false)
             }
             if (ok) {

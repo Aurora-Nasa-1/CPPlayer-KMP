@@ -201,7 +201,7 @@ class ImportPlaylistPresenter(
                 entries.chunked(RESOLVE_BATCH).forEach { batch ->
                     val resolved = coroutineScope {
                         batch.map { entry ->
-                            async(Dispatchers.IO) { entry to resolveEntry(entry) }
+                            async(cp.player.core.util.PlatformDispatchers.IO) { entry to resolveEntry(entry) }
                         }.awaitAll()
                     }
                     resolved.forEach { (entry, track) ->
@@ -259,7 +259,7 @@ class ImportPlaylistPresenter(
             _state.update {
                 it.copy(importing = true, importDone = 0, importTotal = ids.size, error = null, outcome = null)
             }
-            val created = withContext(Dispatchers.IO) {
+            val created = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 runCatchingExceptCancellation {
                     AppModel.musicRepository.createPlaylistResource(name)
                 }.getOrNull()
@@ -294,7 +294,7 @@ class ImportPlaylistPresenter(
     override fun subscribeSource(s: CpStrings) {
         val source = _state.value.sourcePlaylist ?: return
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
+            val ok = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 runCatchingExceptCancellation {
                     AppModel.musicRepository.subscribePlaylist(source.resourceId, true)
                 }.getOrDefault(false)
@@ -314,7 +314,7 @@ class ImportPlaylistPresenter(
         var added = 0
         var failedChunks = 0
         ids.chunked(ADD_CHUNK).forEach { chunk ->
-            val ok = withContext(Dispatchers.IO) {
+            val ok = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 runCatchingExceptCancellation {
                     AppModel.musicRepository.addTracksToPlaylist(playlistId, chunk)
                 }.getOrDefault(false)

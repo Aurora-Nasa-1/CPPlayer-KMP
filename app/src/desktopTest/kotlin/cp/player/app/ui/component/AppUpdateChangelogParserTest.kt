@@ -217,4 +217,88 @@ class AppUpdateChangelogParserTest {
             cleanChangelogLine("支持 [查看文档](https://example.com/docs) 说明 (a1b2c3d4)"),
         )
     }
+
+    @Test
+    fun testMergeMultiVersionChangelogBlocksCombinesCategoriesAndPreservesVersionTags() {
+        val aggregated = """
+            ### v1.14.2
+
+            - 修复了桌面端悬浮态问题
+            - 例行维护与稳定性改进
+
+            ### v1.14.0
+
+            - 新增了搜索建议键盘导航
+            - 优化了浅色主题表面色阶
+            - 修复了交叉淡化排队竞态
+            - 修复了桌面端悬浮态问题
+
+            ### v1.13.1
+
+            - 新增了更新弹窗分组展示
+              支持按分类聚合与过滤内部提交
+        """.trimIndent()
+
+        val parsed = parseReleaseChangelog(aggregated)
+        assertEquals(3, parsed.blocks.size)
+
+        val merged = mergeChangelogBlocks(parsed.blocks)
+        // Expected ordered sections: FEATURE, IMPROVEMENT, BUGFIX, GENERAL (from uncategorized "例行维护与稳定性改进")
+        assertEquals(4, merged.sections.size)
+
+        val features = merged.sections[0]
+        assertEquals(ChangelogCategory.FEATURE, features.category)
+        assertEquals(3, features.items.size)
+        assertEquals("新增了搜索建议键盘导航", features.items[0].text)
+        assertEquals("v1.14.0", features.items[0].versionTag)
+        assertEquals("新增了更新弹窗分组展示", features.items[1].text)
+        assertEquals("v1.13.1", features.items[1].versionTag)
+        assertTrue(features.items[2].isSubItem)
+        assertEquals(null, features.items[2].versionTag)
+
+        val improvements = merged.sections[1]
+        assertEquals(ChangelogCategory.IMPROVEMENT, improvements.category)
+        assertEquals(1, improvements.items.size)
+        assertEquals("v1.14.0", improvements.items[0].versionTag)
+
+        val bugfixes = merged.sections[2]
+        assertEquals(ChangelogCategory.BUGFIX, bugfixes.category)
+        // Duplicate "修复了桌面端悬浮态问题" deduplicated, keeping newer v1.14.2
+        assertEquals(2, bugfixes.items.size)
+        assertEquals("修复了桌面端悬浮态问题", bugfixes.items[0].text)
+        assertEquals("v1.14.2", bugfixes.items[0].versionTag)
+        assertEquals("修复了交叉淡化排队竞态", bugfixes.items[1].text)
+        assertEquals("v1.14.0", bugfixes.items[1].versionTag)
+
+        val general = merged.sections[3]
+        assertEquals(ChangelogCategory.GENERAL, general.category)
+        assertEquals(1, general.items.size)
+        assertEquals("例行维护与稳定性改进", general.items[0].text)
+        assertEquals("v1.14.2", general.items[0].versionTag)
+    }
+
+    @Test
+    fun testParseReleaseChangelogContinuesAfterTerminalSectionBetweenVersions() {
+        val raw = """
+            ### v1.14.2
+
+            - 修复了问题 A
+
+            ## 下载
+
+            | 平台 | 文件 |
+            |---|---|
+            | Android | apk |
+
+            ### v1.14.1
+
+            - 新增了功能 B
+        """.trimIndent()
+
+        val parsed = parseReleaseChangelog(raw)
+        assertEquals(2, parsed.blocks.size)
+        assertEquals("v1.14.2", parsed.blocks[0].version)
+        assertEquals("v1.14.1", parsed.blocks[1].version)
+        assertEquals(ChangelogCategory.FEATURE, parsed.blocks[1].sections.single().category)
+    }
 }

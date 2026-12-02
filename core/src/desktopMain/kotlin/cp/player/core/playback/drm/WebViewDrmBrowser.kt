@@ -32,6 +32,19 @@ object WebViewDrmBrowser {
         "/usr/bin/chromium-browser",
     )
 
+    /** macOS 桌面兜底（Chrome / Edge / Chromium）。 */
+    private val macosCandidates: List<String> = buildList {
+        val home = System.getProperty("user.home").orEmpty()
+        add("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+        add("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")
+        add("/Applications/Chromium.app/Contents/MacOS/Chromium")
+        if (home.isNotBlank()) {
+            add("$home/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+            add("$home/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")
+            add("$home/Applications/Chromium.app/Contents/MacOS/Chromium")
+        }
+    }
+
     /** 版本号目录家族：<root>/<version>/<exeRelative>，取最高版本。 */
     private val windowsVersionedFamilies: List<VersionedBrowserFamily> = listOf(
         VersionedBrowserFamily(
@@ -115,6 +128,7 @@ object WebViewDrmBrowser {
         val os = System.getProperty("os.name", "").lowercase()
         return when {
             os.contains("win") -> windowsCandidates
+            os.contains("mac") -> macosCandidates
             os.contains("linux") -> linuxCandidates
             else -> emptyList()
         }

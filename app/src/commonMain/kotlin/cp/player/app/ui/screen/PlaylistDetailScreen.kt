@@ -742,7 +742,7 @@ fun PlaylistDetailContent(
         SourceSongsSelectionSheet(
             sourceName = source.name,
             fetchSongs = {
-                withContext(Dispatchers.IO) {
+                withContext(cp.player.core.util.PlatformDispatchers.IO) {
                     val page = AppModel.musicRepository.getPlaylistTracks(source.id, limit = 300, offset = 0)
                     (page as? BackendResult.Success)?.data?.tracks.orEmpty()
                 }
@@ -788,7 +788,7 @@ fun PlaylistDetailContent(
     showInfoTarget?.let { track ->
         var info by remember(track.id) { mutableStateOf<SongDetailInfo?>(null) }
         LaunchedEffect(track.id) {
-            info = withContext(Dispatchers.IO) {
+            info = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 val fallback = SongDetailInfo(
                     songId = track.id,
                     name = track.name,

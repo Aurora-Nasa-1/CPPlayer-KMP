@@ -57,7 +57,7 @@ class DownloadEngine(
     private val onTaskCompleted: ((DownloadTask) -> Unit)? = null
 ) {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("DownloadEngine"))
+    private val scope = CoroutineScope(SupervisorJob() + cp.player.core.util.PlatformDispatchers.IO + CoroutineName("DownloadEngine"))
     private val semaphore = Semaphore(config.maxConcurrent)
 
     private val jobsMutex = Mutex()
@@ -256,7 +256,7 @@ class DownloadEngine(
             PlatformSupport.writeTextFile("$reserved.part", "")
             reserved
         }
-        return withContext(Dispatchers.IO) {
+        return withContext(cp.player.core.util.PlatformDispatchers.IO) {
             val parentDir = targetPath.substringBeforeLast('/', "")
             if (parentDir.isNotBlank()) PlatformSupport.ensureDir(parentDir)
             val partPath = "$targetPath.part"

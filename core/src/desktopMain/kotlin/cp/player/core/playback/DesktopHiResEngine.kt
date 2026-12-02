@@ -193,6 +193,11 @@ object DesktopHiResEngine {
                     searchCandidates += File(appRoot, "lib/app/resources/$libFileName")
                     searchCandidates += File(appRoot, "lib/$libFileName")
                     searchCandidates += File(appRoot, "lib/runtime/lib/$libFileName")
+                    // macOS `.app` bundle：可执行文件在 Contents/MacOS/CPPlayer，
+                    // jpackage / Nucleus 资源通常位于 Contents/app/、Contents/app/resources/ 或 Contents/Frameworks/。
+                    searchCandidates += File(appRoot, "../app/$libFileName")
+                    searchCandidates += File(appRoot, "../app/resources/$libFileName")
+                    searchCandidates += File(appRoot, "../Frameworks/$libFileName")
                 }
             }
         } catch (_: Throwable) {

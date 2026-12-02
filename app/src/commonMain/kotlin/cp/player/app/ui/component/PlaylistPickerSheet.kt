@@ -156,7 +156,7 @@ fun PlaylistPickerSheet(
 
     val playlistGen by AppModel.playlistGeneration.collectAsState()
     LaunchedEffect(playlistGen) {
-        playlists = withContext(Dispatchers.IO) {
+        playlists = withContext(cp.player.core.util.PlatformDispatchers.IO) {
             runCatching { fetchOwnedPlaylists() }.getOrDefault(emptyList())
         }
     }

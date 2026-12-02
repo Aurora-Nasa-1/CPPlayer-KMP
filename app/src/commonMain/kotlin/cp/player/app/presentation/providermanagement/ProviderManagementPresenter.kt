@@ -134,7 +134,7 @@ class ProviderManagementPresenter(
         }
         scope.launch {
             busy.value = strings.importing
-            val result = withContext(Dispatchers.IO) { AppModel.importModule(zipPath) }
+            val result = withContext(cp.player.core.util.PlatformDispatchers.IO) { AppModel.importModule(zipPath) }
             busy.value = null
             message.value = when (result) {
                 is ImportResult.Activated -> if (result.isUpdate) {
@@ -163,7 +163,7 @@ class ProviderManagementPresenter(
         }
         scope.launch {
             busy.value = strings.updating(provider.name)
-            val result = withContext(Dispatchers.IO) { AppModel.updateModule(zipPath, provider.id) }
+            val result = withContext(cp.player.core.util.PlatformDispatchers.IO) { AppModel.updateModule(zipPath, provider.id) }
             busy.value = null
             message.value = when (result) {
                 is ImportResult.Activated -> strings.updatedAndActivated(result.provider.name)
@@ -205,7 +205,7 @@ class ProviderManagementPresenter(
 
     fun delete(id: String, strings: ProviderManagementStrings) {
         scope.launch {
-            val result = withContext(Dispatchers.IO) { AppModel.deleteProvider(id) }
+            val result = withContext(cp.player.core.util.PlatformDispatchers.IO) { AppModel.deleteProvider(id) }
             message.value = when (result) {
                 is BackendResult.Success<*> -> strings.deleted(id)
                 is BackendResult.Error -> result.message

@@ -66,7 +66,7 @@ class ProviderHost(
     /** 释放非热点只读元缓存，降低托盘后台常驻存活集。 */
     fun trimCache() {
         val now = currentTimeMillis()
-        synchronized(cacheLock) {
+        cp.player.core.util.platformSynchronized(cacheLock) {
             val iter = readCache.entries.iterator()
             while (iter.hasNext()) {
                 val e = iter.next().value
@@ -79,7 +79,7 @@ class ProviderHost(
     }
 
     internal fun clearReadCache() {
-        synchronized(cacheLock) {
+        cp.player.core.util.platformSynchronized(cacheLock) {
             readCache.clear()
             // Existing callers can finish, but new readers must not join a pre-mutation read.
             inflightReads.clear()
@@ -155,7 +155,7 @@ class ProviderHost(
         val staleGraceMs = ttlMs * 3L
         val deferBackground = HostTrafficPolicy.shouldDeferNetworkFallback()
 
-        val entry = synchronized(cacheLock) {
+        val entry = cp.player.core.util.platformSynchronized(cacheLock) {
             val entry = readCache[cacheKey]
             if (entry != null) {
                 val age = now - entry.storedAtMs
@@ -177,7 +177,7 @@ class ProviderHost(
                 created.task = scope.async(start = CoroutineStart.LAZY) {
                     try {
                         val value = call { block() }
-                        synchronized(cacheLock) {
+                        cp.player.core.util.platformSynchronized(cacheLock) {
                             if (ttlMs > 0 && inflightReads[cacheKey] === created && sessionJob.isActive && isCurrent()) {
                                 readCache[cacheKey] = CachedReadEntry(value, currentTimeMillis(), ttlMs, staleGraceMs)
                                 while (readCache.size > MAX_READ_CACHE_ENTRIES) {
@@ -187,7 +187,7 @@ class ProviderHost(
                         }
                         value
                     } finally {
-                        synchronized(cacheLock) {
+                        cp.player.core.util.platformSynchronized(cacheLock) {
                             if (inflightReads[cacheKey] === created) inflightReads.remove(cacheKey)
                         }
                     }
@@ -203,7 +203,7 @@ class ProviderHost(
             fence()
             return result
         } finally {
-            val cancel = synchronized(cacheLock) {
+            val cancel = cp.player.core.util.platformSynchronized(cacheLock) {
                 entry.waiters--
                 (entry.waiters == 0 && !deferred.isCompleted).also {
                     if (it && inflightReads[cacheKey] === entry) inflightReads.remove(cacheKey)

@@ -68,6 +68,7 @@ import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
+import cp.player.app.platform.desktopPlatform
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.app.version.AppVersion
@@ -221,22 +222,27 @@ fun DesktopTitleBar(
     // 判据用「不是沉浸态」或「alpha 还没走到 0」：摘得太早会看不到淡出，摘得太晚
     // 会留下一排看不见但仍可悬停 / 可点的控件（光标与小手的来源）。
     val showChrome = !immersive || chromeAlpha > 0.01f
+    val isMacOs = desktopPlatform() == "macos"
     val maximized = windowState.placement == WindowPlacement.Maximized
+    val fullscreen = windowState.placement == WindowPlacement.Fullscreen
     val toggleMaximize: () -> Unit = {
         windowState.placement = if (maximized) WindowPlacement.Floating else WindowPlacement.Maximized
     }
+    val toggleMacosZoom: () -> Unit = {
+        windowState.placement = if (fullscreen || maximized) WindowPlacement.Floating else WindowPlacement.Fullscreen
+    }
 
     // 右侧按钮组总宽：账号 + 消息 + 动态 + (仅 desktopRun/debug: 手机预览)
-    // + 设置 + 分隔线 + 四颗窗口钮。消息 / 动态被隐藏时**连槽位一起消失**，
-    // 否则搜索框会为一个看不见的按钮保留 44dp，左右不再对称。
+    // + 设置 + 分隔线 + 窗口控制钮（Windows/Linux 4 颗；macOS 仅迷你播放器 1 颗，红绿灯在左上角）。
     val showMobilePreview = AppVersion.isDesktopRunOrDebug
     val businessSlots = 1 +
         (if (showMessages) 1 else 0) +
         (if (showDynamic) 1 else 0) +
         (if (showMobilePreview) 1 else 0) +
         (if (showSettings) 1 else 0)
+    val rightWindowSlots = if (isMacOs) 1 else 4
     val rightGroupWidth =
-        ChromeSlotWidth * (businessSlots + 4) + ChromeSeparatorWidth
+        ChromeSlotWidth * (businessSlots + rightWindowSlots) + ChromeSeparatorWidth
 
     Box(
         modifier = modifier
@@ -250,7 +256,18 @@ fun DesktopTitleBar(
     ) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (isMacOs) {
+                    MacosTrafficLights(
+                        onClose = onClose,
+                        onMinimize = { windowState.isMinimized = true },
+                        onZoom = toggleMacosZoom,
+                        modifier = Modifier.fillMaxHeight(),
+                    )
+                }
                 if (showChrome) {
+                    if (isMacOs) {
+                        ChromeSeparator(Modifier.chromeFade(chromeAlpha, interactive = !immersive))
+                    }
                     val animatedBackSlotWidth by animateDpAsState(
                         targetValue = if (canGoBack) ChromeSlotWidth else 0.dp,
                         animationSpec = tween(durationMillis = 200),
@@ -280,13 +297,15 @@ fun DesktopTitleBar(
 
                     // 标题 + 左侧拖拽空白。
                     //
-                    // 宽度 = 右侧按钮组宽度（若显示了返回键就减掉它占的那格）—— 两侧等宽，中间的
-                    // 搜索框才是**真正居中**。标题是纯 Text，不吃指针事件，可以待在拖拽区里。
-                    //
+                    // 宽度 = 右侧按钮组宽度（若显示了返回键或 macOS 红绿灯就减掉对应占用）—— 两侧等宽，
+                    // 中间的搜索框才是**真正居中**。标题是纯 Text，不吃指针事件，可以待在拖拽区里。
+                    val leftOccupiedWidth = animatedBackSlotWidth +
+                        if (isMacOs) (MacosTrafficLightsWidth + ChromeSeparatorWidth) else 0.dp
+                    val minTitleDragWidth = if (isMacOs) 120.dp else 0.dp
                     WindowDragRegion(
                         taoWindow = taoWindow,
                         modifier = Modifier
-                            .width((rightGroupWidth - animatedBackSlotWidth).coerceAtLeast(0.dp))
+                            .width((rightGroupWidth - leftOccupiedWidth).coerceAtLeast(minTitleDragWidth))
                             .fillMaxHeight()
                             // 拖拽区跟随淡出：沉浸态下节点会被摘掉，只留可视的窗口钮。
                             .chromeFade(chromeAlpha, interactive = !immersive),
@@ -383,9 +402,14 @@ fun DesktopTitleBar(
                     // 摘掉就必须自己把宽度补回来 —— 这一段决定了右侧窗口钮的横向位置。
                     // 左侧块 = 右侧按钮组宽度，中间是原来的 weight(1f)，
                     // 右侧业务槽按 businessSlots 补。沉浸态下窗口顶边仍然可以拖。
+                    val leftSpacerWidth = if (isMacOs) {
+                        (rightGroupWidth - MacosTrafficLightsWidth).coerceAtLeast(0.dp)
+                    } else {
+                        rightGroupWidth
+                    }
                     WindowDragRegion(
                         taoWindow = taoWindow,
-                        modifier = Modifier.width(rightGroupWidth).fillMaxHeight(),
+                        modifier = Modifier.width(leftSpacerWidth).fillMaxHeight(),
                     )
                     WindowDragRegion(
                         taoWindow = taoWindow,
@@ -399,16 +423,18 @@ fun DesktopTitleBar(
                 ChromeSeparator(Modifier.chromeFade(chromeAlpha, interactive = true))
 
                 WindowControlButton(Icons.Filled.PictureInPictureAlt, s.player.miniPlayer, onClick = onToggleMiniMode)
-                // ⚠️ 刻意用 `Remove`（居中横线）而不是 `Minimize`：后者的横线贴在该字形框
-                // 底部，与相邻的 CropSquare / Close 不在同一条水平线上（实测低了约 5px，
-                // 肉眼扫过去只是「有点歪」，量像素才看得出来）。
-                WindowControlButton(Icons.Filled.Remove, "最小化") { windowState.isMinimized = true }
-                WindowControlButton(
-                    icon = if (maximized) Icons.Filled.FilterNone else Icons.Filled.CropSquare,
-                    contentDescription = if (maximized) "向下还原" else "最大化",
-                    onClick = toggleMaximize,
-                )
-                WindowControlButton(Icons.Filled.Close, "关闭", danger = true, onClick = onClose)
+                if (!isMacOs) {
+                    // ⚠️ 刻意用 `Remove`（居中横线）而不是 `Minimize`：后者的横线贴在该字形框
+                    // 底部，与相邻的 CropSquare / Close 不在同一条水平线上（实测低了约 5px，
+                    // 肉眼扫过去只是「有点歪」，量像素才看得出来）。
+                    WindowControlButton(Icons.Filled.Remove, "最小化") { windowState.isMinimized = true }
+                    WindowControlButton(
+                        icon = if (maximized) Icons.Filled.FilterNone else Icons.Filled.CropSquare,
+                        contentDescription = if (maximized) "向下还原" else "最大化",
+                        onClick = toggleMaximize,
+                    )
+                    WindowControlButton(Icons.Filled.Close, "关闭", danger = true, onClick = onClose)
+                }
             }
             // 标题栏与正文在浅色主题下都接近白色，靠 1dp 分隔线划出层次。
             // 沉浸态跟着底栏一起淡掉：留一条灰线压在播放页的渐变上，比什么都没有更显脏。

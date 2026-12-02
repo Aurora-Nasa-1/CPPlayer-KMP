@@ -67,7 +67,7 @@ fun CreatePlaylistDialog(
                 onClick = {
                     val playlistName = name.trim()
                     busy = true
-                    scope.launch(Dispatchers.IO) {
+                    scope.launch(cp.player.core.util.PlatformDispatchers.IO) {
                         val newId = (runCatching {
                             AppModel.musicRepository.createPlaylistResource(playlistName)
                         }.getOrNull() as? BackendResult.Success)?.data

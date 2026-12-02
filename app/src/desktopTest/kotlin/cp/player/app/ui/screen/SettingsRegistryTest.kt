@@ -1,5 +1,6 @@
 package cp.player.app.ui.screen
 
+import cp.player.app.i18n.CpStringsEn
 import cp.player.app.i18n.CpStringsZh
 import cp.player.app.version.AppVersion
 import kotlin.test.Test
@@ -169,14 +170,55 @@ class SettingsRegistryTest {
 
     @Test
     fun `every subItem has keywords and title`() {
-        val s = CpStringsZh
+        val locales = listOf("zh" to CpStringsZh, "en" to CpStringsEn)
+        val cjk = Regex("[\\u4e00-\\u9fff]")
         withReleaseChannel("debug") {
             settingsEntries().forEach { entry ->
-                entry.subItems.forEach { subItem ->
+                locales.forEach { (lang, s) ->
                     assertTrue(
-                        subItem.titleOf(s).isNotBlank(),
-                        "subItem id=${subItem.id} 标题不能为空",
+                        entry.titleOf(s).isNotBlank(),
+                        "[$lang] entry id=${entry.id} 标题不能为空",
                     )
+                    assertTrue(
+                        entry.subtitleOf(s).isNotBlank(),
+                        "[$lang] entry id=${entry.id} 副标题不能为空",
+                    )
+                    if (lang == "en") {
+                        assertFalse(
+                            cjk.containsMatchIn(entry.titleOf(s)),
+                            "[en] entry id=${entry.id} title contains CJK: ${entry.titleOf(s)}",
+                        )
+                        assertFalse(
+                            cjk.containsMatchIn(entry.subtitleOf(s)),
+                            "[en] entry id=${entry.id} subtitle contains CJK: ${entry.subtitleOf(s)}",
+                        )
+                    }
+                }
+                entry.subItems.forEach { subItem ->
+                    locales.forEach { (lang, s) ->
+                        assertTrue(
+                            subItem.titleOf(s).isNotBlank(),
+                            "[$lang] subItem id=${subItem.id} 标题不能为空",
+                        )
+                        if (lang == "en") {
+                            assertFalse(
+                                cjk.containsMatchIn(subItem.titleOf(s)),
+                                "[en] subItem id=${subItem.id} title contains CJK: ${subItem.titleOf(s)}",
+                            )
+                            subItem.subtitleOf?.invoke(s)?.let { sub ->
+                                assertFalse(
+                                    cjk.containsMatchIn(sub),
+                                    "[en] subItem id=${subItem.id} subtitle contains CJK: $sub",
+                                )
+                            }
+                            subItem.sectionOf?.invoke(s)?.let { sec ->
+                                assertFalse(
+                                    cjk.containsMatchIn(sec),
+                                    "[en] subItem id=${subItem.id} section contains CJK: $sec",
+                                )
+                            }
+                        }
+                    }
                     assertTrue(
                         subItem.keywords.isNotEmpty(),
                         "subItem id=${subItem.id} 缺搜索关键词",

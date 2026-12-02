@@ -23,7 +23,7 @@ class BackendErrorPresenter(
         if (zipPath == null) { actionMessage.value = strings.noFileSelected; return }
         scope.launch {
             busy.value = strings.importing
-            val result = withContext(Dispatchers.IO) { AppModel.importModule(zipPath) }
+            val result = withContext(cp.player.core.util.PlatformDispatchers.IO) { AppModel.importModule(zipPath) }
             busy.value = null
             actionMessage.value = when (result) {
                 is ImportResult.Activated -> if (result.isUpdate) {
@@ -48,7 +48,7 @@ class BackendErrorPresenter(
     fun delete(id: String, strings: ProviderManagementStrings) {
         scope.launch {
             busy.value = strings.deleting(id)
-            val result = withContext(Dispatchers.IO) { AppModel.deleteProvider(id) }
+            val result = withContext(cp.player.core.util.PlatformDispatchers.IO) { AppModel.deleteProvider(id) }
             busy.value = null
             actionMessage.value = when (result) {
                 is cp.player.core.BackendResult.Success -> strings.deleted(id)

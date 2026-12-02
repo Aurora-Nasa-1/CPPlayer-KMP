@@ -1,5 +1,6 @@
 package cp.player.core.lyrics
 
+import cp.player.core.playback.LyricAlignment
 import cp.player.core.playback.SyncedLyricLine
 
 /**
@@ -70,6 +71,16 @@ object TtmlSerializer {
         if (!artist.isNullOrBlank()) {
             appendLine("      <ttm:agent>${escapeXml(artist)}</ttm:agent>")
         }
+        val agents = linkedMapOf<String, String>()
+        for (line in lines) {
+            val agent = resolvedAgentId(line) ?: continue
+            if (agent !in agents) {
+                agents[agent] = if (agent == "v1000") "group" else "person"
+            }
+        }
+        for ((id, type) in agents) {
+            appendLine("      <ttm:agent type=\"$type\" xml:id=\"${escapeXml(id)}\"/>")
+        }
         appendLine("    </metadata>")
         appendLine("  </head>")
         appendLine("  <body>")
@@ -87,8 +98,10 @@ object TtmlSerializer {
 
             val pBegin = formatTime(beginMs)
             val pEnd = formatTime(safeEndMs)
+            val agentAttr = resolvedAgentId(line)?.let { " ttm:agent=\"${escapeXml(it)}\"" }.orEmpty()
+            val bgAttr = if (line.isBackground) " ttm:role=\"x-bg\"" else ""
 
-            append("      <p begin=\"$pBegin\" end=\"$pEnd\">")
+            append("      <p begin=\"$pBegin\" end=\"$pEnd\"$agentAttr$bgAttr>")
 
             if (line.words.isNotEmpty()) {
                 // 逐字歌词行
@@ -100,6 +113,28 @@ object TtmlSerializer {
             } else {
                 // 普通行级歌词
                 append(escapeXml(line.text))
+            }
+
+            for (bg in line.accompaniments) {
+                val bgBegin = formatTime(bg.time.coerceAtLeast(0L))
+                val bgEnd = formatTime(maxOf(bg.time, bg.endTime ?: safeEndMs).coerceAtLeast(0L))
+                append("<span ttm:role=\"x-bg\" begin=\"$bgBegin\" end=\"$bgEnd\">")
+                if (bg.words.isNotEmpty()) {
+                    for (word in bg.words) {
+                        val wBegin = formatTime(word.beginTime.coerceAtLeast(0L))
+                        val wEnd = formatTime(maxOf(word.beginTime, word.endTime).coerceAtLeast(0L))
+                        append("<span begin=\"$wBegin\" end=\"$wEnd\">${escapeXml(word.text)}</span>")
+                    }
+                } else {
+                    append("<span begin=\"$bgBegin\" end=\"$bgEnd\">${escapeXml(bg.text)}</span>")
+                }
+                if (!bg.translation.isNullOrBlank()) {
+                    append("<span ttm:role=\"x-translation\" xml:lang=\"zh-Hans\">${escapeXml(bg.translation)}</span>")
+                }
+                if (!bg.romanization.isNullOrBlank()) {
+                    append("<span ttm:role=\"x-roman\">${escapeXml(bg.romanization)}</span>")
+                }
+                append("</span>")
             }
 
             // 行内辅助轨道：翻译
@@ -119,6 +154,13 @@ object TtmlSerializer {
         appendLine("  </body>")
         append("</tt>")
     }
+
+    private fun resolvedAgentId(line: SyncedLyricLine): String? =
+        line.agentId?.takeIf { it.isNotBlank() } ?: when (line.alignment) {
+            LyricAlignment.START -> "v1"
+            LyricAlignment.END -> "v2"
+            LyricAlignment.UNSPECIFIED -> null
+        }
 
     /**
      * 将歌词列表转换为标准 LRC 文本。

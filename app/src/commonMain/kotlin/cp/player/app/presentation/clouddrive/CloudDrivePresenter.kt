@@ -77,7 +77,7 @@ class CloudDrivePresenter(
             _state.value = _state.value.copy(loading = true, error = null)
             _refreshing.value = true
             try {
-                val result = withContext(Dispatchers.IO) {
+                val result = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                     runCatching {
                         AppModel.musicRepository.getCloudDriveTracks(
                             limit = PAGE_SIZE,
@@ -111,7 +111,7 @@ class CloudDrivePresenter(
         moreJob?.cancel()
         moreJob = scope.launch {
             _state.update { it.copy(loadingMore = true, loadMoreError = null) }
-            val result = withContext(Dispatchers.IO) {
+            val result = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 runCatching {
                     AppModel.musicRepository.getCloudDriveTracks(limit = PAGE_SIZE, offset = s.songs.size)
                 }.getOrNull()
