@@ -9,7 +9,7 @@ plugins {
     alias(libs.plugins.compose) apply false
     alias(libs.plugins.android.kotlin.multiplatform.library) apply false
     alias(libs.plugins.nucleus) apply false
-    id("org.sonarqube") version "6.0.1.5171"
+    id("org.sonarqube") version "7.1.0.6387"
 }
 sonar {
     properties {
