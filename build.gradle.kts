@@ -17,6 +17,15 @@ sonar {
         property("sonar.organization", "aurora-nasa-1")
         property("sonar.host.url", "https://sonarcloud.io")
         property("sonar.gradle.skipCompile", "true")
+// 手动补充 :app-android 的源码与编译产物路径，确保 Android 端一行代码不漏
+        property("sonar.sources", "app-android/src/main")
+        property("sonar.java.binaries", "app-android/build/tmp/kotlin-classes/debug,app-android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes")
+    
+    }
+}
+project(":app-android") {
+    sonar {
+        isSkipProject = true
     }
 }
 // =============================================================================
