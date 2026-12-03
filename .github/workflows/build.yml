@@ -37,9 +37,14 @@ jobs:
         id: auth
 
       # 先编译桌面端和安卓端生成字节码，再执行 Sonar 扫描
-      - name: Compile and Run SonarQube Analysis
+
+      - name: Build Debug APK and Run SonarQube
         env:
           SONAR_TOKEN: ${{ steps.auth.outputs.token }}
           SONAR_HOST_URL: https://sonarcloud.io
         run: |
-         ./gradlew :core:classes :app:classes :app-android:compileDebugKotlinAndroid sonar --no-configuration-cache --stacktrace
+          ./gradlew :app-android:assembleDebug sonar \
+            --no-daemon \
+            --no-configuration-cache \
+            -Papp.versionName="${{ steps.meta.outputs.version || '1.0.0-debug' }}" \
+            -Papp.releaseChannel=debug
