@@ -1,0 +1,45 @@
+name: SonarQube
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  build-and-analyze:
+    name: Build and analyze
+    runs-on: ubuntu-latest # 若你的桌面端构建必须依赖 Windows 原生工具链，可改回 windows-latest
+    permissions:
+      contents: read
+      id-token: write # 支持 SonarQube Cloud OIDC 免密认证
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # 必须关闭浅克隆，否则 SonarQube 无法准确计算新增代码和变更作者
+
+      - name: Set up JDK 25 # 若项目使用 JDK 17，请将此处改为 '17'
+        uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      # 认证方式 A（默认）：使用 SonarQube Cloud OIDC 自动签发临时 Token（无需手动配 Secret）
+      - name: SonarQube Cloud Auth
+        uses: SonarSource/sonarqube-auth-action@v1.2
+        id: auth
+
+      # 先编译桌面端和安卓端生成字节码，再执行 Sonar 扫描
+      - name: Compile and Run SonarQube Analysis
+        env:
+          SONAR_TOKEN: ${{ steps.auth.outputs.token }}
+          SONAR_HOST_URL: https://sonarcloud.io
+        run: |
+          ./gradlew :app:compileKotlinJvm :app-android:compileDebugKotlinAndroid sonar --no-configuration-cache --stacktrace
