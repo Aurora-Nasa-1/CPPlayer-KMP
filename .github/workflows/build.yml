@@ -42,4 +42,4 @@ jobs:
           SONAR_TOKEN: ${{ steps.auth.outputs.token }}
           SONAR_HOST_URL: https://sonarcloud.io
         run: |
-          ./gradlew :app:compileKotlinJvm :app-android:compileDebugKotlinAndroid sonar --no-configuration-cache --stacktrace
+         ./gradlew :core:classes :app:classes :app-android:compileDebugKotlinAndroid sonar --no-configuration-cache --stacktrace
