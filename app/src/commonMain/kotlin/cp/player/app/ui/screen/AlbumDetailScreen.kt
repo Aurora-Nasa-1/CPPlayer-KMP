@@ -1,20 +1,31 @@
 package cp.player.app.ui.screen
 
 import cp.player.app.ui.component.CpText
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Deselect
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
@@ -26,7 +37,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import cp.player.app.ui.navigation.pageModel
@@ -34,11 +49,15 @@ import androidx.lifecycle.viewModelScope
 import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.i18n.cpStrings
 import cp.player.app.AppModel
+import cp.player.app.platform.BackHandler
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.component.AddToPlaylistSheet
+import cp.player.app.ui.component.AlbumMenuActions
+import cp.player.app.ui.component.AlbumOptionsSheet
 import cp.player.app.ui.component.ContentState
+import cp.player.app.ui.component.CpContextMenu
 import cp.player.app.ui.component.CpDetailHeroSkeleton
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpAdaptiveListDetailScaffold
@@ -46,13 +65,22 @@ import cp.player.app.ui.component.CpSectionHeaderSkeleton
 import cp.player.app.ui.component.CpSkeletonCaption
 import cp.player.app.ui.component.CpSongRowSkeleton
 import cp.player.app.ui.component.CpSpacing
+import cp.player.app.ui.component.CpTopBarActionButton
 import cp.player.app.ui.component.LazyScrollColumn
+import cp.player.app.ui.component.LocalMiniPlayerTailSpace
+import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.ScrollColumn
 import cp.player.app.ui.component.SectionHeader
 import cp.player.app.ui.component.SongItem
+import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.component.SongMenuActions
 import cp.player.app.ui.component.SongOptionsSheet
+import cp.player.app.ui.component.TopBarAction
+import cp.player.app.ui.component.TrackSelectionFloatingBar
+import cp.player.app.ui.component.albumContextMenuItems
+import cp.player.app.ui.component.albumShareText
+import cp.player.app.ui.component.rememberBackContextMenuItem
 import cp.player.app.ui.component.songShareText
 import cp.player.app.platform.shareText
 import cp.player.app.ui.util.UiEvents
@@ -71,7 +99,7 @@ class AlbumDetailScreen(
     @Composable
     override fun Content() {
         val navigator = LocalAppNavigator.current
-        val resolvedId = fallback?.resourceId ?: albumId.toString()
+        val resolvedId = fallback?.resourceId?.takeIf { it.isNotBlank() } ?: albumId.toString()
         AlbumDetailContent(
             albumId = resolvedId,
             fallback = fallback,
@@ -99,8 +127,12 @@ private class AlbumDetailModel : ViewModel() {
 
     fun primeFromCache(albumId: String): Boolean = presenter.primeFromCache(albumId)
     fun resolvedProviderId(): String = presenter.resolvedProviderId()
-    fun load(albumId: String, fallback: AlbumSummary?) = presenter.load(albumId, fallback)
+    fun load(albumId: String, fallback: AlbumSummary?, force: Boolean = false) = presenter.load(albumId, fallback, force)
     fun toggleFavorite() = presenter.toggleFavorite()
+    fun enterSelection(trackId: String? = null) = presenter.enterSelection(trackId)
+    fun toggleSelection(trackId: String) = presenter.toggleSelection(trackId)
+    fun toggleSelectAll() = presenter.toggleSelectAll()
+    fun exitSelection() = presenter.exitSelection()
 }
 
 @Composable
@@ -120,12 +152,21 @@ private fun AlbumDetailContent(
     val currentTrackId = playbackState.currentTrack?.id
     val likedIds by AppModel.playback.likedIds.collectAsState()
     var optionsTarget by remember { mutableStateOf<TrackSummary?>(null) }
-    var addToPlaylistTrack by remember { mutableStateOf<TrackSummary?>(null) }
+    var addToPlaylistIds by remember { mutableStateOf<List<String>?>(null) }
     // 「歌曲信息」的目标：与其余页面同款，走共享的 SongDetailInfoDialog。
     var showInfoTarget by remember { mutableStateOf<TrackSummary?>(null) }
+    var showAlbumSheet by remember { mutableStateOf(false) }
+    var moreMenuExpanded by remember { mutableStateOf(false) }
+    val windowChromeActive = LocalWindowChromeActive.current
 
     var searchQuery by remember { mutableStateOf("") }
     var isSearchActive by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = state.selectionMode) { model.exitSelection() }
+    BackHandler(enabled = isSearchActive && !state.selectionMode) {
+        isSearchActive = false
+        searchQuery = ""
+    }
 
     // 取消收藏的二次确认。**可恢复**操作 ⇒ destructive = false（确认键不走 error 色，
     // 见 AGENTS.md §6）。收藏（加法）不需要确认，只有取消才问。
@@ -158,7 +199,7 @@ private fun AlbumDetailContent(
             (track.album?.contains(q, ignoreCase = true) == true)
         }
     }
-    val mediaIds = filteredTracks.map { "$provider://song/${it.id}" }
+    val mediaIds = filteredTracks.map { AppModel.toMediaId(it.id, provider) }
 
     val playAt: (Int) -> Unit = { index ->
         filteredTracks.getOrNull(index)?.let { CoverFlight.play(it.id, it.coverUrl) }
@@ -181,6 +222,111 @@ private fun AlbumDetailContent(
             UiEvents.notify(s.library.queuedToPlay)
         }
     }
+    val toggleSearch: () -> Unit = {
+        isSearchActive = !isSearchActive
+        if (!isSearchActive) searchQuery = ""
+    }
+    val toggleSelectionMode: () -> Unit = {
+        if (state.selectionMode) model.exitSelection()
+        else model.enterSelection()
+    }
+    val confirmDownloadAll: () -> Unit = {
+        val albumName = detail?.name ?: fallback?.name ?: ""
+        confirm.requestDownloadAll(s, albumName, allTracks.size) {
+            AppModel.downloadTracks(allTracks)
+        }
+    }
+    val validArtistResId = detail?.artistResourceId?.takeIf { it.isNotBlank() && it != "0" }
+        ?: detail?.artistId?.takeIf { it > 0L }?.toString()
+    val validArtistId = detail?.artistId?.takeIf { it > 0L }
+    val albumActions = detail?.let { currentDetail ->
+        AlbumMenuActions(
+            isFavorite = state.isFavorite,
+            onPlay = if (allTracks.isNotEmpty()) {
+                { playAt(0) }
+            } else {
+                null
+            },
+            onPlayNext = if (allTracks.isNotEmpty()) {
+                {
+                    scope.launch {
+                        allTracks.asReversed().forEach {
+                            AppModel.playback.addNextToQueue(AppModel.toMediaId(it.id, provider))
+                        }
+                        UiEvents.notify(s.contextMenu.albumPlayNext(currentDetail.name))
+                    }
+                }
+            } else {
+                null
+            },
+            onAddToQueue = if (allTracks.isNotEmpty()) queueAll else null,
+            onDownload = if (allTracks.isNotEmpty()) confirmDownloadAll else null,
+            onOpenArtist = if (validArtistResId != null) {
+                {
+                    navigator.push(
+                        AppRoute.UserProfile(
+                            uid = validArtistId ?: 0L,
+                            displayName = currentDetail.artistName,
+                            resourceId = validArtistResId,
+                        )
+                    )
+                }
+            } else {
+                null
+            },
+            onToggleFavorite = requestToggleFavorite,
+            onShare = {
+                shareText(albumShareText(currentDetail.resourceId.ifBlank { albumId }, currentDetail.name))
+            },
+        )
+    }
+    val albumMenuItems = albumActions?.let { albumContextMenuItems(it) }
+    val openMore: () -> Unit = {
+        if (windowChromeActive && !albumMenuItems.isNullOrEmpty()) {
+            moreMenuExpanded = true
+        } else if (albumActions != null) {
+            showAlbumSheet = true
+        }
+    }
+    val narrowListState = rememberLazyListState()
+    val detailListState = rememberLazyListState()
+    LaunchedEffect(isSearchActive) {
+        if (isSearchActive) {
+            runCatching { detailListState.animateScrollToItem(0) }
+        }
+    }
+
+    val buildSongActions: @Composable (TrackSummary, Int) -> SongMenuActions = { track, index ->
+        val trackMediaId = AppModel.toMediaId(track.id, provider)
+        SongMenuActions(
+            onPlay = { playAt(index) },
+            onPlayMv = track.mvId?.takeIf { it > 0 }?.let { mvId ->
+                { navigator.push(AppRoute.VideoPlayer(AppModel.toMvMediaId(mvId, provider, track.id), title = "${track.name} - MV")) }
+            },
+            isFavorite = AppModel.isTrackLiked(track.id, likedIds),
+            onToggleFavorite = {
+                val target = !AppModel.isTrackLiked(track.id, likedIds)
+                scope.launch {
+                    AppModel.playback.toggleFavoriteFor(trackMediaId)
+                    UiEvents.notify(if (target) s.album.liked else s.album.unliked)
+                }
+            },
+            onAddToQueue = {
+                scope.launch { AppModel.playback.addToQueue(trackMediaId) }
+                UiEvents.notify(s.library.queuedToPlay)
+            },
+            onPlayNext = {
+                scope.launch { AppModel.playback.addNextToQueue(trackMediaId) }
+                UiEvents.notify(s.library.playNext)
+            },
+            isDownloaded = AppModel.isDownloaded(track.id),
+            onDownload = { AppModel.downloadTrack(track) },
+            onAddToPlaylist = { addToPlaylistIds = listOf(track.id) },
+            onShowInfo = { showInfoTarget = track },
+            onShare = { shareText(songShareText(track)) },
+        )
+    }
+
     val adaptiveNavigator = rememberListDetailPaneScaffoldNavigator<Unit>()
     val albumHeader: @Composable (wide: Boolean) -> Unit = { wide ->
         AlbumHeader(
@@ -194,11 +340,19 @@ private fun AlbumDetailContent(
             onPlayAll = { playAt(0) },
             onShuffle = shufflePlay,
             onAddToQueue = queueAll,
-            onDownloadAll = { AppModel.downloadTracks(allTracks) },
+            onDownloadAll = confirmDownloadAll,
+            searchActive = isSearchActive,
+            onToggleSearch = toggleSearch,
+            selectionMode = state.selectionMode,
+            onToggleSelection = toggleSelectionMode,
+            onMore = if (albumActions != null) openMore else null,
+            moreMenuItems = albumMenuItems,
+            moreMenuExpanded = moreMenuExpanded,
+            onDismissMoreMenu = { moreMenuExpanded = false },
         )
     }
     val albumTrackItems: LazyListScope.() -> Unit = {
-        item {
+        item(key = "album-tracks-header") {
             SectionHeader(
                 title = s.album.tracks,
                 supportingText = if (allTracks.isEmpty()) {
@@ -209,15 +363,10 @@ private fun AlbumDetailContent(
                     s.album.trackCount(allTracks.size)
                 },
                 action = {
-                    if (allTracks.isNotEmpty()) {
-                        androidx.compose.material3.IconButton(
-                            onClick = {
-                                isSearchActive = !isSearchActive
-                                if (!isSearchActive) searchQuery = ""
-                            },
-                        ) {
+                    if (allTracks.isNotEmpty() && !state.selectionMode) {
+                        androidx.compose.material3.IconButton(onClick = toggleSearch) {
                             androidx.compose.material3.Icon(
-                                imageVector = if (isSearchActive) androidx.compose.material.icons.Icons.Filled.Close else androidx.compose.material.icons.Icons.Filled.Search,
+                                imageVector = if (isSearchActive) Icons.Filled.Close else Icons.Filled.Search,
                                 contentDescription = s.album.searchAlbum,
                                 tint = if (isSearchActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -228,7 +377,11 @@ private fun AlbumDetailContent(
             )
         }
         if (isSearchActive) {
-            item {
+            item(key = "album-search-bar") {
+                val searchFocusRequester = remember { FocusRequester() }
+                LaunchedEffect(Unit) {
+                    runCatching { searchFocusRequester.requestFocus() }
+                }
                 androidx.compose.material3.Surface(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     shape = androidx.compose.foundation.shape.CircleShape,
@@ -236,10 +389,10 @@ private fun AlbumDetailContent(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        androidx.compose.material3.Icon(
-                            imageVector = androidx.compose.material.icons.Icons.Filled.Search,
+                        Icon(
+                            imageVector = Icons.Filled.Search,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp),
@@ -248,21 +401,26 @@ private fun AlbumDetailContent(
                         androidx.compose.foundation.text.BasicTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).focusRequester(searchFocusRequester),
                             textStyle = MaterialTheme.typography.bodyMedium.copy(
                                 color = MaterialTheme.colorScheme.onSurface,
                             ),
                             singleLine = true,
                             cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
                             decorationBox = { innerTextField ->
-                                if (searchQuery.isEmpty()) {
-                                    CpText(
-                                        text = s.album.searchAlbum,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    if (searchQuery.isEmpty()) {
+                                        CpText(
+                                            text = s.album.searchAlbum,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    innerTextField()
                                 }
-                                innerTextField()
                             },
                         )
                         if (searchQuery.isNotEmpty()) {
@@ -270,8 +428,8 @@ private fun AlbumDetailContent(
                                 onClick = { searchQuery = "" },
                                 modifier = Modifier.size(24.dp),
                             ) {
-                                androidx.compose.material3.Icon(
-                                    imageVector = androidx.compose.material.icons.Icons.Filled.Close,
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp),
@@ -283,11 +441,11 @@ private fun AlbumDetailContent(
             }
         }
         if (filteredTracks.isEmpty()) {
-            item {
+            item(key = "album-empty-state") {
                 ContentState(
                     title = s.album.emptyTracks,
                     message = if (searchQuery.isNotBlank()) {
-                        "没有匹配 \"$searchQuery\" 的曲目"
+                        s.album.noSearchMatch(searchQuery)
                     } else {
                         state.error ?: s.album.emptyTracksNote
                     },
@@ -301,41 +459,132 @@ private fun AlbumDetailContent(
                     index = index,
                     total = filteredTracks.size,
                     isCurrentlyPlaying = track.id == currentTrackId,
+                    selectionMode = state.selectionMode,
+                    isSelected = track.id in state.selectedIds,
                     modifier = Modifier.animateItem(),
-                    onClick = { playAt(index) },
-                    onOptionsClick = { optionsTarget = track },
-                    actions = SongMenuActions(
-                        onPlay = { playAt(index) },
-                        onPlayMv = track.mvId?.takeIf { it > 0 }?.let { mvId ->
-                            { navigator.push(AppRoute.VideoPlayer("netease://mv/$mvId", title = "${track.name} - MV")) }
-                        },
-                        isFavorite = track.id in likedIds,
-                        onToggleFavorite = {
-                            val target = track.id !in likedIds
-                            scope.launch {
-                                AppModel.playback.toggleFavoriteFor("$provider://song/${track.id}")
-                                UiEvents.notify(if (target) s.album.liked else s.album.unliked)
-                            }
-                        },
-                        onAddToQueue = {
-                            scope.launch { AppModel.playback.addToQueue("$provider://song/${track.id}") }
-                            UiEvents.notify(s.library.queuedToPlay)
-                        },
-                        onPlayNext = {
-                            scope.launch { AppModel.playback.addNextToQueue("$provider://song/${track.id}") }
-                            UiEvents.notify(s.library.playNext)
-                        },
-                        isDownloaded = AppModel.isDownloaded(track.id),
-                        onDownload = { AppModel.downloadTrack(track) },
-                        onAddToPlaylist = { addToPlaylistTrack = track },
-                        onShare = { shareText(songShareText(track)) },
-                    ),
+                    onClick = {
+                        if (state.selectionMode) model.toggleSelection(track.id)
+                        else playAt(index)
+                    },
+                    onOptionsClick = if (!state.selectionMode) {
+                        { optionsTarget = track }
+                    } else null,
+                    onLongClick = if (!state.selectionMode) {
+                        { model.enterSelection(track.id) }
+                    } else null,
+                    actions = if (!state.selectionMode) buildSongActions(track, index) else null,
                 )
             }
         }
     }
 
-    CpRouteScaffold(title = detail?.name ?: fallback?.name ?: s.album.fallbackTitle, onBack = onBack) { pageModifier ->
+    val allSelected = allTracks.isNotEmpty() && allTracks.all { it.id in state.selectedIds }
+    val miniTail = LocalMiniPlayerTailSpace.current.coerceAtLeast(0.dp)
+    val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().coerceAtLeast(0.dp)
+    val floatingBottomOffset = (navInset + if (miniTail > 0.dp) miniTail + 8.dp else 16.dp).coerceAtLeast(0.dp)
+    val selectionExtraBottom by animateDpAsState(
+        targetValue = if (state.selectionMode) 76.dp else 0.dp,
+        animationSpec = CpMotion.spatial(),
+        label = "albumSelectionExtraBottom",
+    )
+    val safeSelectionExtra = selectionExtraBottom.coerceAtLeast(0.dp)
+
+    val queueSelectedTracks: () -> Unit = {
+        val selectedTracks = allTracks.filter { it.id in state.selectedIds }
+        if (selectedTracks.isNotEmpty()) {
+            scope.launch {
+                selectedTracks.forEach { AppModel.playback.addToQueue(AppModel.toMediaId(it.id, provider)) }
+                UiEvents.notify(s.library.queuedToPlay)
+            }
+            model.exitSelection()
+        }
+    }
+    val downloadSelectedTracks: () -> Unit = {
+        val selectedTracks = allTracks.filter { it.id in state.selectedIds }
+        if (selectedTracks.isNotEmpty()) {
+            AppModel.downloadTracks(selectedTracks)
+            model.exitSelection()
+        }
+    }
+
+    val mobileTopBarActions = if (!windowChromeActive && detail != null) {
+        if (state.selectionMode) {
+            listOf(
+                TopBarAction(
+                    icon = {
+                        Icon(
+                            imageVector = if (allSelected) Icons.Filled.Deselect else Icons.Filled.SelectAll,
+                            contentDescription = if (allSelected) s.library.deselectAll else s.library.selectAll,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = { model.toggleSelectAll() },
+                ),
+            )
+        } else {
+            buildList {
+                if (allTracks.isNotEmpty()) {
+                    add(
+                        TopBarAction(
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Search,
+                                    contentDescription = s.common.search,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            onClick = toggleSearch,
+                        ),
+                    )
+                    add(
+                        TopBarAction(
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Filled.SelectAll,
+                                    contentDescription = s.library.multiSelect,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            onClick = toggleSelectionMode,
+                        ),
+                    )
+                }
+                add(
+                    TopBarAction(
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = s.library.moreOptions,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        onClick = openMore,
+                    ),
+                )
+            }
+        }
+    } else {
+        emptyList()
+    }
+
+    val backItem = rememberBackContextMenuItem()
+    val railMenu = albumMenuItems?.let { items ->
+        if (backItem == null) items else listOf(backItem) + items
+    }
+
+    CpRouteScaffold(
+        title = if (state.selectionMode && !windowChromeActive) {
+            s.library.selectedCount(state.selectedIds.size)
+        } else {
+            detail?.name ?: fallback?.name ?: s.album.fallbackTitle
+        },
+        onBack = if (state.selectionMode && !windowChromeActive) {
+            { model.exitSelection() }
+        } else {
+            onBack
+        },
+        topBarActions = mobileTopBarActions,
+    ) { pageModifier ->
         CpAdaptiveListDetailScaffold(
             navigator = adaptiveNavigator,
             modifier = pageModifier,
@@ -363,21 +612,57 @@ private fun AlbumDetailContent(
                         actionLabel = s.album.retry,
                         onAction = { model.load(albumId, fallback) },
                     )
-                    else -> LazyScrollColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = CpSpacing.pageHorizontal,
-                            end = CpSpacing.pageHorizontal,
-                            bottom = CpSpacing.formBottomInset,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
-                    ) {
-                        if (isDetailVisible) {
+                    isDetailVisible -> CpContextMenu(items = railMenu, modifier = Modifier.fillMaxSize()) {
+                        LazyScrollColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = CpSpacing.pageHorizontal,
+                                end = CpSpacing.pageHorizontal,
+                                bottom = CpSpacing.formBottomInset,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                        ) {
                             item { albumHeader(true) }
-                        } else {
-                            item { albumHeader(false) }
-                            albumTrackItems()
                         }
+                    }
+                    else -> Box(Modifier.fillMaxSize()) {
+                        Column(Modifier.fillMaxSize()) {
+                            if (windowChromeActive && state.selectionMode) {
+                                AlbumSelectionTopHeader(
+                                    selectedCount = state.selectedIds.size,
+                                    onExitSelection = { model.exitSelection() },
+                                )
+                            }
+                            LazyScrollColumn(
+                                state = narrowListState,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                contentPadding = PaddingValues(
+                                    start = CpSpacing.pageHorizontal,
+                                    end = CpSpacing.pageHorizontal,
+                                    bottom = CpSpacing.formBottomInset + safeSelectionExtra,
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                                scrollbarBottomPadding = safeSelectionExtra,
+                            ) {
+                                if (!state.selectionMode) {
+                                    item { albumHeader(false) }
+                                }
+                                albumTrackItems()
+                            }
+                        }
+                        TrackSelectionFloatingBar(
+                            visible = state.selectionMode,
+                            allSelected = allSelected,
+                            canSelectAll = allTracks.isNotEmpty(),
+                            hasSelection = state.selectedIds.isNotEmpty(),
+                            onToggleSelectAll = { model.toggleSelectAll() },
+                            onQueueSelected = queueSelectedTracks,
+                            onDownloadSelected = downloadSelectedTracks,
+                            onAddSelectedToPlaylist = { addToPlaylistIds = state.selectedIds.toList() },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = floatingBottomOffset),
+                        )
                     }
                 }
             },
@@ -404,60 +689,77 @@ private fun AlbumDetailContent(
                         onAction = { model.load(albumId, fallback) },
                     )
                 } else {
-                    LazyScrollColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = CpSpacing.pageHorizontal,
-                            end = CpSpacing.pageHorizontal,
-                            bottom = CpSpacing.formBottomInset,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
-                        content = albumTrackItems,
-                    )
+                    Box(Modifier.fillMaxSize()) {
+                        Column(Modifier.fillMaxSize()) {
+                            if (state.selectionMode) {
+                                AlbumSelectionTopHeader(
+                                    selectedCount = state.selectedIds.size,
+                                    onExitSelection = { model.exitSelection() },
+                                )
+                            }
+                            LazyScrollColumn(
+                                state = detailListState,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                contentPadding = PaddingValues(
+                                    start = CpSpacing.pageHorizontal,
+                                    end = CpSpacing.pageHorizontal,
+                                    bottom = CpSpacing.formBottomInset + safeSelectionExtra,
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                                scrollbarBottomPadding = safeSelectionExtra,
+                                content = albumTrackItems,
+                            )
+                        }
+                        TrackSelectionFloatingBar(
+                            visible = state.selectionMode,
+                            allSelected = allSelected,
+                            canSelectAll = allTracks.isNotEmpty(),
+                            hasSelection = state.selectedIds.isNotEmpty(),
+                            onToggleSelectAll = { model.toggleSelectAll() },
+                            onQueueSelected = queueSelectedTracks,
+                            onDownloadSelected = downloadSelectedTracks,
+                            onAddSelectedToPlaylist = { addToPlaylistIds = state.selectedIds.toList() },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = floatingBottomOffset),
+                        )
+                    }
                 }
             },
+        )
+    }
+
+    if (showAlbumSheet && detail != null && albumActions != null) {
+        AlbumOptionsSheet(
+            album = AlbumSummary(
+                id = detail.id,
+                name = detail.name,
+                coverUrl = detail.coverUrl,
+                artistName = detail.artistName,
+                trackCount = allTracks.size,
+                publishTimeMs = detail.publishTimeMs,
+                artistId = detail.artistId,
+                resourceId = detail.resourceId.ifBlank { albumId },
+                artistResourceId = detail.artistResourceId,
+            ),
+            actions = albumActions,
+            onDismiss = { showAlbumSheet = false },
         )
     }
 
     optionsTarget?.let { track ->
         SongOptionsSheet(
-            songName = track.name,
-            artistName = track.artist,
-            coverUrl = track.coverUrl,
-            isFavorite = track.id in likedIds,
-            isDownloaded = AppModel.isDownloaded(track.id),
+            track = track,
+            actions = buildSongActions(
+                track,
+                filteredTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0),
+            ),
             onDismiss = { optionsTarget = null },
-            onPlay = {
-                playAt(allTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0))
-                optionsTarget = null
-            },
-            onToggleFavorite = {
-                val target = track.id !in likedIds
-                scope.launch {
-                    AppModel.playback.toggleFavoriteFor("$provider://song/${track.id}")
-                    UiEvents.notify(if (target) s.album.liked else s.album.unliked)
-                }
-            },
-            onAddToQueue = {
-                scope.launch { AppModel.playback.addToQueue("$provider://song/${track.id}") }
-                UiEvents.notify(s.library.queuedToPlay)
-            },
-            onPlayNext = {
-                scope.launch { AppModel.playback.addNextToQueue("$provider://song/${track.id}") }
-                UiEvents.notify(s.library.playNext)
-            },
-            onAddToPlaylist = { addToPlaylistTrack = track },
-            onDownload = { AppModel.downloadTrack(track) },
-            onShowInfo = { showInfoTarget = track },
-            onShare = { shareText(songShareText(track)) },
-            onPlayMv = track.mvId?.takeIf { it > 0 }?.let { mvId ->
-                { navigator.push(AppRoute.VideoPlayer("netease://mv/$mvId", title = "${track.name} - MV")) }
-            },
         )
     }
 
-    addToPlaylistTrack?.let { track ->
-        AddToPlaylistSheet(trackId = track.id, onDismiss = { addToPlaylistTrack = null })
+    addToPlaylistIds?.let { ids ->
+        AddToPlaylistSheet(trackIds = ids, onDismiss = { addToPlaylistIds = null })
     }
 
     showInfoTarget?.let { track ->
@@ -469,6 +771,41 @@ private fun AlbumDetailContent(
 
     // 确认框宿主放在页面组合**末尾**（与其余弹层同级）——见 CpConfirmHost 的约定。
     cp.player.app.ui.component.CpConfirmHost(confirm)
+}
+
+@Composable
+private fun AlbumSelectionTopHeader(
+    selectedCount: Int,
+    onExitSelection: () -> Unit,
+) {
+    val s = cpStrings()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = CpSpacing.pageHorizontal, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CpTopBarActionButton(
+            action = TopBarAction(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = s.library.exitSelection,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                onClick = onExitSelection,
+            ),
+        )
+        Spacer(Modifier.width(12.dp))
+        CpText(
+            text = s.library.selectedCount(selectedCount),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+    }
 }
 
 // 头部（封面 / 标题 / 元信息 / 说明 / 收藏 / 动作组）在 `AlbumHeaderParts.kt`：

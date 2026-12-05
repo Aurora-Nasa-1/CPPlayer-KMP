@@ -40,6 +40,22 @@ interface ContextMenuStrings {
     val refreshPlaylist: String
     val sortBy: String
     val sortDefaultShort: String
+
+    // —— 专辑 / 歌手 ——
+    val shareAlbum: String
+    val viewArtist: String
+    val playTopSongs: String
+    val downloadTopSongs: String
+    val shareArtist: String
+    val viewArtistProfile: String
+    val emptyAlbumTracks: String
+    val albumLoadFailed: String
+    fun albumQueued(name: String): String
+    fun albumPlayNext(name: String): String
+    val emptyArtistTopSongs: String
+    val artistLoadFailed: String
+    fun artistQueued(name: String): String
+    fun artistPlayNext(name: String): String
 }
 
 object ContextMenuStringsZh : ContextMenuStrings {
@@ -71,6 +87,21 @@ object ContextMenuStringsZh : ContextMenuStrings {
     override val refreshPlaylist = "刷新歌单"
     override val sortBy = "排序方式"
     override val sortDefaultShort = "默认"
+
+    override val shareAlbum = "分享专辑"
+    override val viewArtist = "查看歌手"
+    override val playTopSongs = "播放热门歌曲"
+    override val downloadTopSongs = "下载热门歌曲"
+    override val shareArtist = "分享歌手"
+    override val viewArtistProfile = "查看歌手主页"
+    override val emptyAlbumTracks = "这张专辑暂无可播放的曲目"
+    override val albumLoadFailed = "加载专辑失败"
+    override fun albumQueued(name: String) = "已将「$name」加入播放队列"
+    override fun albumPlayNext(name: String) = "已将「$name」添加到下一首播放"
+    override val emptyArtistTopSongs = "暂无该歌手的热门歌曲"
+    override val artistLoadFailed = "加载歌手歌曲失败"
+    override fun artistQueued(name: String) = "已将 $name 的热门歌曲加入播放队列"
+    override fun artistPlayNext(name: String) = "已将 $name 的热门歌曲添加到下一首播放"
 }
 
 object ContextMenuStringsEn : ContextMenuStrings {
@@ -102,4 +133,19 @@ object ContextMenuStringsEn : ContextMenuStrings {
     override val refreshPlaylist = "Refresh playlist"
     override val sortBy = "Sort by"
     override val sortDefaultShort = "Default"
+
+    override val shareAlbum = "Share album"
+    override val viewArtist = "View artist"
+    override val playTopSongs = "Play top songs"
+    override val downloadTopSongs = "Download top songs"
+    override val shareArtist = "Share artist"
+    override val viewArtistProfile = "View artist"
+    override val emptyAlbumTracks = "No playable tracks in this album"
+    override val albumLoadFailed = "Failed to load album"
+    override fun albumQueued(name: String) = "Added \"$name\" to queue"
+    override fun albumPlayNext(name: String) = "\"$name\" will play next"
+    override val emptyArtistTopSongs = "No top songs found for this artist"
+    override val artistLoadFailed = "Failed to load artist songs"
+    override fun artistQueued(name: String) = "Added $name's top songs to queue"
+    override fun artistPlayNext(name: String) = "$name's top songs will play next"
 }

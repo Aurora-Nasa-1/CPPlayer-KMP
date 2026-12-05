@@ -65,6 +65,8 @@ import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.anim.ParabolicFlight
 import cp.player.app.ui.theme.cpSheetInnerSurface
 import cp.player.app.ui.util.rememberCoverImageRequest
+import cp.player.core.music.AlbumSummary
+import cp.player.core.music.ArtistSummary
 import cp.player.core.music.TrackSummary
 
 /** Playlist sort order shared by the playlist options sheet and screen models. */
@@ -661,6 +663,256 @@ fun PlaylistOptionsSheet(
     }
 }
 
+/**
+ * 专辑「更多」弹层 —— 手机 / 触屏形态。
+ *
+ * 与 [SongOptionsSheet] / [PlaylistOptionsSheet] 共用同一套 M3E 弹层构件，
+ * 桌面端对应 [albumContextMenuItems]。
+ */
+@Composable
+fun AlbumOptionsSheet(
+    album: AlbumSummary,
+    actions: AlbumMenuActions,
+    onDismiss: () -> Unit,
+) {
+    val s = cpStrings()
+    val feedback = rememberSheetFeedback(onDismiss)
+    val headerSourceKey = remember(album.resourceId) { "source/album-sheet:${album.resourceId}" }
+    val subtitle = albumSubtitle(album, s).ifEmpty { s.album.fallbackTitle }
+    LegacyModalBottomSheet(onDismissRequest = onDismiss) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.widthIn(max = 640.dp).fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = SheetHorizontalPadding)
+                    .padding(top = 4.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                SheetHeader(
+                    title = album.name,
+                    subtitle = subtitle,
+                    coverUrl = album.coverUrl,
+                    circleCover = false,
+                    sourceKey = headerSourceKey,
+                )
+
+                if (actions.onPlay != null || actions.onToggleFavorite != null || actions.onShare != null) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (actions.onPlay != null) {
+                            SheetHeroButton(
+                                label = s.library.playAll,
+                                icon = Icons.Filled.PlayArrow,
+                                onClick = { feedback.run(s.library.playAll, { actions.onPlay.invoke() }, true) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                        if (actions.onToggleFavorite != null) {
+                            val favLabel = if (actions.isFavorite) {
+                                s.album.unfavoriteAlbumAction
+                            } else {
+                                s.album.favoriteAlbum
+                            }
+                            SheetIconButton(
+                                icon = if (actions.isFavorite) Icons.Filled.Bookmark else Icons.Filled.BookmarkAdd,
+                                label = favLabel,
+                                onClick = { feedback.run(favLabel, { actions.onToggleFavorite.invoke() }, true) },
+                                containerColor = if (actions.isFavorite) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    cpSheetInnerSurface()
+                                },
+                                contentColor = if (actions.isFavorite) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                        if (actions.onShare != null) {
+                            SheetIconButton(
+                                icon = Icons.Filled.Share,
+                                label = s.contextMenu.shareAlbum,
+                                onClick = { feedback.run(s.contextMenu.shareAlbum, { actions.onShare.invoke() }, true) },
+                                containerColor = cpSheetInnerSurface(),
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                shape = CircleShape,
+                            )
+                        }
+                    }
+                }
+
+                val actionRows = buildList {
+                    actions.onPlayNext?.let { onPlayNext ->
+                        add(
+                            SheetAction(
+                                label = s.contextMenu.playNext,
+                                icon = Icons.Filled.SkipNext,
+                                sourceKey = headerSourceKey,
+                                flightKind = ParabolicFlight.Kind.PLAY_NEXT,
+                                coverUrl = album.coverUrl,
+                                onClick = { feedback.run(s.library.playNext, onPlayNext, true) },
+                            )
+                        )
+                    }
+                    actions.onAddToQueue?.let { onAddToQueue ->
+                        add(
+                            SheetAction(
+                                label = s.contextMenu.addToQueue,
+                                icon = Icons.AutoMirrored.Filled.QueueMusic,
+                                sourceKey = headerSourceKey,
+                                flightKind = ParabolicFlight.Kind.ADD_TO_QUEUE,
+                                coverUrl = album.coverUrl,
+                                onClick = { feedback.run(s.library.queuedToPlay, onAddToQueue, true) },
+                            )
+                        )
+                    }
+                    actions.onDownload?.let { onDownload ->
+                        add(
+                            SheetAction(
+                                label = s.library.downloadAll,
+                                icon = Icons.Filled.Download,
+                                onClick = { feedback.run(s.library.downloadAll, onDownload, true) },
+                            )
+                        )
+                    }
+                    actions.onOpenArtist?.let { onOpenArtist ->
+                        add(
+                            SheetAction(
+                                label = s.contextMenu.viewArtist,
+                                icon = Icons.Filled.Person,
+                                onClick = { feedback.run(s.contextMenu.viewArtist, onOpenArtist, true) },
+                            )
+                        )
+                    }
+                }
+                if (actionRows.isNotEmpty()) {
+                    SheetActionGroup(actionRows)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 歌手「更多」弹层 —— 手机 / 触屏形态。
+ *
+ * 与 [SongOptionsSheet] / [PlaylistOptionsSheet] 共用同一套 M3E 弹层构件，
+ * 桌面端对应 [artistContextMenuItems]。
+ */
+@Composable
+fun ArtistOptionsSheet(
+    artist: ArtistSummary,
+    actions: ArtistMenuActions,
+    onDismiss: () -> Unit,
+    subtitle: String? = null,
+) {
+    val s = cpStrings()
+    val feedback = rememberSheetFeedback(onDismiss)
+    val headerSourceKey = remember(artist.resourceId) { "source/artist-sheet:${artist.resourceId}" }
+    LegacyModalBottomSheet(onDismissRequest = onDismiss) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.widthIn(max = 640.dp).fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = SheetHorizontalPadding)
+                    .padding(top = 4.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                SheetHeader(
+                    title = artist.name,
+                    subtitle = subtitle ?: s.playlistSheet.artistFallback,
+                    coverUrl = artist.avatarUrl,
+                    circleCover = true,
+                    sourceKey = headerSourceKey,
+                )
+
+                if (actions.onPlay != null || actions.onAddToQueue != null || actions.onShare != null) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (actions.onPlay != null) {
+                            SheetHeroButton(
+                                label = s.contextMenu.playTopSongs,
+                                icon = Icons.Filled.PlayArrow,
+                                onClick = { feedback.run(s.contextMenu.playTopSongs, { actions.onPlay.invoke() }, true) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                        if (actions.onAddToQueue != null) {
+                            SheetIconButton(
+                                icon = Icons.AutoMirrored.Filled.QueueMusic,
+                                label = s.library.addToQueue,
+                                sourceKey = headerSourceKey,
+                                flightKind = ParabolicFlight.Kind.ADD_TO_QUEUE,
+                                coverUrl = artist.avatarUrl,
+                                onClick = { feedback.run(s.library.queuedToPlay, { actions.onAddToQueue.invoke() }, true) },
+                                containerColor = cpSheetInnerSurface(),
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (actions.onShare != null) {
+                            SheetIconButton(
+                                icon = Icons.Filled.Share,
+                                label = s.contextMenu.shareArtist,
+                                onClick = { feedback.run(s.contextMenu.shareArtist, { actions.onShare.invoke() }, true) },
+                                containerColor = cpSheetInnerSurface(),
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                shape = CircleShape,
+                            )
+                        }
+                    }
+                }
+
+                val actionRows = buildList {
+                    actions.onPlayNext?.let { onPlayNext ->
+                        add(
+                            SheetAction(
+                                label = s.contextMenu.playNext,
+                                icon = Icons.Filled.SkipNext,
+                                sourceKey = headerSourceKey,
+                                flightKind = ParabolicFlight.Kind.PLAY_NEXT,
+                                coverUrl = artist.avatarUrl,
+                                onClick = { feedback.run(s.library.playNext, onPlayNext, true) },
+                            )
+                        )
+                    }
+                    actions.onDownload?.let { onDownload ->
+                        add(
+                            SheetAction(
+                                label = s.contextMenu.downloadTopSongs,
+                                icon = Icons.Filled.Download,
+                                onClick = { feedback.run(s.contextMenu.downloadTopSongs, onDownload, true) },
+                            )
+                        )
+                    }
+                    actions.onOpenProfile?.let { onOpenProfile ->
+                        add(
+                            SheetAction(
+                                label = s.contextMenu.viewArtistProfile,
+                                icon = Icons.Filled.Person,
+                                onClick = { feedback.run(s.contextMenu.viewArtistProfile, onOpenProfile, true) },
+                            )
+                        )
+                    }
+                }
+                if (actionRows.isNotEmpty()) {
+                    SheetActionGroup(actionRows)
+                }
+            }
+        }
+    }
+}
+
 // ============================================================
 // M3E 动作弹层构件
 // ============================================================
@@ -689,7 +941,7 @@ private fun SheetHeader(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Surface(
             modifier = Modifier.size(SheetHeroSize),
-            shape = if (circleCover) CircleShape else RoundedCornerShape(18.dp),
+            shape = if (circleCover) CircleShape else MaterialTheme.shapes.large,
             color = cpSheetInnerSurface(),
         ) {
             if (!coverUrl.isNullOrBlank()) {
@@ -702,7 +954,7 @@ private fun SheetHeader(
             } else {
                 CpCoverPlaceholder(
                     modifier = Modifier.fillMaxSize(),
-                    corner = if (circleCover) 36.dp else 18.dp,
+                    corner = if (circleCover) 36.dp else 16.dp,
                     animated = false,
                 )
             }

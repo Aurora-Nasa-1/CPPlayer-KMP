@@ -1501,6 +1501,8 @@ interface LibraryStrings {
     val exitSelection: String
     val selectAll: String
     val deselectAll: String
+    val multiSelect: String
+    val more: String
 
     // —— 排序 ——
     val sortDefault: String
@@ -1644,6 +1646,7 @@ interface AlbumStrings {
     val liked: String
     val unliked: String
     val searchAlbum: String
+    fun noSearchMatch(query: String): String
 
     /** 专辑详情头部的收藏开关（未收藏态）。 */
     val favoriteAlbum: String

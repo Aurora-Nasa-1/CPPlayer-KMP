@@ -1313,6 +1313,8 @@ object CpStringsEn : CpStrings {
         override val exitSelection = "Exit selection"
         override val selectAll = "Select all"
         override val deselectAll = "Deselect all"
+        override val multiSelect = "Select"
+        override val more = "More"
 
         override val sortDefault = "Default order"
         override val sortByName = "By title"
@@ -1421,6 +1423,7 @@ object CpStringsEn : CpStrings {
         override val liked = "Added to favorites"
         override val unliked = "Removed from favorites"
         override val searchAlbum = "Search album tracks…"
+        override fun noSearchMatch(query: String) = "No tracks matching \"$query\""
 
         override val favoriteAlbum = "Favorite album"
         override val favoriteAlbumActive = "Album favorited"

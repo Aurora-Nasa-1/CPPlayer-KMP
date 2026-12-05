@@ -1,5 +1,6 @@
 package cp.player.app.ui.screen
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,14 +13,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import cp.player.app.ui.theme.CoverFluidPaletteCache
+import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.cpNestedSurface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +84,15 @@ internal fun PlaylistHeaderInfo(
     isFavorite: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val highlightBorder = remember(isDark) {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (isDark) 0.18f else 0.50f),
+                Color.White.copy(alpha = if (isDark) 0.03f else 0.12f),
+            ),
+        )
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -88,6 +105,7 @@ internal fun PlaylistHeaderInfo(
             shape = MaterialTheme.shapes.large,
             color = cpNestedSurface(),
             shadowElevation = 4.dp,
+            border = BorderStroke(1.dp, highlightBorder),
         ) {
             Box(Modifier.fillMaxSize()) {
                 CpCoverPlaceholder(
@@ -127,7 +145,7 @@ internal fun PlaylistHeaderInfo(
                 )
                 if (isFavorite) {
                     Icon(
-                        Icons.Filled.Bookmark,
+                        Icons.Rounded.Bookmark,
                         contentDescription = cpStrings().library.favorited,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp),
@@ -200,6 +218,21 @@ internal fun PlaylistInfoRail(
     onExitSelection: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val primary = MaterialTheme.colorScheme.primary
+    val ambientTint = remember(summary.coverUrl, isDark, primary) {
+        summary.coverUrl?.takeIf { it.isNotBlank() }?.let {
+            CoverFluidPaletteCache.get(it, isDark)?.firstOrNull()
+        } ?: primary
+    }
+    val highlightBorder = remember(isDark) {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (isDark) 0.18f else 0.50f),
+                Color.White.copy(alpha = if (isDark) 0.03f else 0.12f),
+            ),
+        )
+    }
     ScrollColumn(
         modifier = modifier.fillMaxSize().padding(
             horizontal = 24.dp,
@@ -209,30 +242,50 @@ internal fun PlaylistInfoRail(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(8.dp))
-        // 桌面端宽屏大封面（208dp，extraLarge 28dp 圆角，8dp 阴影）
-        Surface(
-            modifier = Modifier.size(208.dp),
-            shape = MaterialTheme.shapes.extraLarge,
-            color = cpNestedSurface(),
-            shadowElevation = 8.dp,
-        ) {
-            Box(Modifier.fillMaxSize()) {
-                CpCoverPlaceholder(
-                    modifier = Modifier.fillMaxSize(),
-                    corner = 28.dp,
-                    animated = false,
+        // 桌面端宽屏大封面（208dp，extraLarge 28dp 圆角，8dp 阴影 + 柔和封面环境光晕）
+        Box(
+            modifier = Modifier.drawBehind {
+                val center = Offset(size.width / 2f, size.height * 0.52f)
+                val radius = size.maxDimension * 0.92f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0f to ambientTint.copy(alpha = if (isDark) 0.22f else 0.12f),
+                        0.6f to ambientTint.copy(alpha = if (isDark) 0.07f else 0.04f),
+                        1f to Color.Transparent,
+                        center = center,
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = center,
                 )
-                if (!summary.coverUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = rememberCoverImageRequest(
-                            summary.coverUrl,
-                            targetSizeDp = 208.dp,
-                            placeholderBucketPx = 256,
-                        ),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                modifier = Modifier.size(208.dp),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = cpNestedSurface(),
+                shadowElevation = 8.dp,
+                border = BorderStroke(1.dp, highlightBorder),
+            ) {
+                Box(Modifier.fillMaxSize()) {
+                    CpCoverPlaceholder(
                         modifier = Modifier.fillMaxSize(),
+                        corner = 28.dp,
+                        animated = false,
                     )
+                    if (!summary.coverUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = rememberCoverImageRequest(
+                                summary.coverUrl,
+                                targetSizeDp = 208.dp,
+                                placeholderBucketPx = 256,
+                            ),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
         }
@@ -259,7 +312,7 @@ internal fun PlaylistInfoRail(
                 )
                 if (isFavorite) {
                     Icon(
-                        Icons.Filled.Bookmark,
+                        Icons.Rounded.Bookmark,
                         contentDescription = cpStrings().library.favorited,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(22.dp),

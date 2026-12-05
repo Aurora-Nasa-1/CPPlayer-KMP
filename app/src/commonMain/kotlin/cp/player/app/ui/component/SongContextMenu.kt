@@ -1,5 +1,14 @@
 package cp.player.app.ui.component
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -14,21 +23,37 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.shareText
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.navigation.LocalAppNavigator
+import cp.player.app.ui.theme.CpMotion
+import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.UiEvents
 import cp.player.core.media.LocalMediaItem
 import cp.player.core.media.MediaType
@@ -170,7 +195,7 @@ fun rememberTrackMenuActions(
     return SongMenuActions(
         onPlay = onPlay,
         onPlayMv = track.mvId?.takeIf { it > 0 }?.let { mvId ->
-            { navigator.push(AppRoute.VideoPlayer("netease://mv/$mvId", title = "${track.name} - MV")) }
+            { navigator.push(AppRoute.VideoPlayer(AppModel.toMvMediaId(mvId, providerId, track.id), title = "${track.name} - MV")) }
         },
         isFavorite = isFavorite,
         onToggleFavorite = onToggleFavorite ?: cloudMediaId?.let { targetMediaId ->
@@ -364,5 +389,191 @@ fun playlistContextMenuItems(actions: PlaylistMenuActions): List<CpContextMenuIt
         if (actions.isOwner && actions.onDelete != null) {
             add(CpContextMenuItem(s.library.deletePlaylist, Icons.Filled.Delete, actions.onDelete, danger = true))
         }
+    }
+}
+
+/** 专辑分享文案（桌面端落入剪贴板）。 */
+fun albumShareText(albumId: Any?, albumName: String): String {
+    val rawId = albumId?.toString()?.let { CPMediaId.toRawResourceId(it).ifBlank { it } } ?: ""
+    return "「$albumName」 https://music.163.com/#/album?id=$rawId"
+}
+
+/** 歌手分享文案（桌面端落入剪贴板）。 */
+fun artistShareText(artistId: Any?, artistName: String): String {
+    val rawId = artistId?.toString()?.let { CPMediaId.toRawResourceId(it).ifBlank { it } } ?: ""
+    return "「$artistName」 https://music.163.com/#/artist?id=$rawId"
+}
+
+/**
+ * 标准化的「专辑」右键菜单 / 更多动作契约，供 [AlbumItem] 与 [AlbumOptionsSheet] 共用。
+ */
+data class AlbumMenuActions(
+    val isFavorite: Boolean = false,
+    val onPlay: (() -> Unit)? = null,
+    val onPlayNext: (() -> Unit)? = null,
+    val onAddToQueue: (() -> Unit)? = null,
+    val onDownload: (() -> Unit)? = null,
+    val onOpenArtist: (() -> Unit)? = null,
+    val onToggleFavorite: (() -> Unit)? = null,
+    val onShare: (() -> Unit)? = null,
+)
+
+/** 按 [AlbumOptionsSheet] 的动线顺序构建专辑右键 / 更多菜单项。 */
+@Composable
+fun albumContextMenuItems(actions: AlbumMenuActions): List<CpContextMenuItem> {
+    val s = cpStrings()
+    return buildList {
+        actions.onPlay?.let {
+            add(CpContextMenuItem(s.library.playAll, Icons.Filled.PlayArrow, it))
+        }
+        actions.onPlayNext?.let {
+            add(CpContextMenuItem(s.contextMenu.playNext, Icons.Filled.SkipNext, it))
+        }
+        actions.onAddToQueue?.let {
+            add(CpContextMenuItem(s.library.addToQueue, Icons.AutoMirrored.Filled.QueueMusic, it))
+        }
+        actions.onDownload?.let {
+            add(CpContextMenuItem(s.library.downloadAll, Icons.Filled.Download, it))
+        }
+        if (size > 0 && (actions.onOpenArtist != null || actions.onToggleFavorite != null || actions.onShare != null)) {
+            add(CpContextMenuSeparator)
+        }
+        actions.onOpenArtist?.let {
+            add(CpContextMenuItem(s.contextMenu.viewArtist, Icons.Filled.Person, it))
+        }
+        actions.onToggleFavorite?.let {
+            add(
+                CpContextMenuItem(
+                    if (actions.isFavorite) s.album.unfavoriteAlbumAction else s.album.favoriteAlbum,
+                    if (actions.isFavorite) Icons.Filled.BookmarkRemove else Icons.Filled.BookmarkAdd,
+                    it,
+                )
+            )
+        }
+        actions.onShare?.let {
+            add(CpContextMenuItem(s.contextMenu.shareAlbum, Icons.Filled.Share, it))
+        }
+    }
+}
+
+/**
+ * 标准化的「歌手」右键菜单 / 更多动作契约，供 [ArtistItem] 与 [ArtistOptionsSheet] 共用。
+ */
+data class ArtistMenuActions(
+    val onPlay: (() -> Unit)? = null,
+    val onPlayNext: (() -> Unit)? = null,
+    val onAddToQueue: (() -> Unit)? = null,
+    val onDownload: (() -> Unit)? = null,
+    val onOpenProfile: (() -> Unit)? = null,
+    val onShare: (() -> Unit)? = null,
+)
+
+/** 按 [ArtistOptionsSheet] 的动线顺序构建歌手右键 / 更多菜单项。 */
+@Composable
+fun artistContextMenuItems(actions: ArtistMenuActions): List<CpContextMenuItem> {
+    val s = cpStrings()
+    return buildList {
+        actions.onPlay?.let {
+            add(CpContextMenuItem(s.contextMenu.playTopSongs, Icons.Filled.PlayArrow, it))
+        }
+        actions.onPlayNext?.let {
+            add(CpContextMenuItem(s.contextMenu.playNext, Icons.Filled.SkipNext, it))
+        }
+        actions.onAddToQueue?.let {
+            add(CpContextMenuItem(s.library.addToQueue, Icons.AutoMirrored.Filled.QueueMusic, it))
+        }
+        actions.onDownload?.let {
+            add(CpContextMenuItem(s.contextMenu.downloadTopSongs, Icons.Filled.Download, it))
+        }
+        if (size > 0 && (actions.onOpenProfile != null || actions.onShare != null)) {
+            add(CpContextMenuSeparator)
+        }
+        actions.onOpenProfile?.let {
+            add(CpContextMenuItem(s.contextMenu.viewArtistProfile, Icons.Filled.Person, it))
+        }
+        actions.onShare?.let {
+            add(CpContextMenuItem(s.contextMenu.shareArtist, Icons.Filled.Share, it))
+        }
+    }
+}
+
+/** 列表行尾「更多」圆形按钮，桌面端走锚定下拉菜单，移动端可切到底部弹层。 */
+@Composable
+internal fun RowMoreOptionsButton(
+    menuItems: List<CpContextMenuItem>?,
+    useAnchoredMenu: Boolean,
+    onOptionsClick: (() -> Unit)?,
+    containerColor: Color = cpNestedSurface(),
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    contentDescription: String = cpStrings().contextMenu.moreActions,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    CpAnchoredMenu(
+        expanded = menuExpanded,
+        onDismiss = { menuExpanded = false },
+        items = menuItems,
+    ) {
+        IconButton(
+            onClick = {
+                if (useAnchoredMenu) menuExpanded = true else onOptionsClick?.invoke()
+            },
+            colors = IconButtonDefaults.iconButtonColors(
+                containerColor = containerColor,
+            ),
+            modifier = Modifier.size(40.dp),
+        ) {
+            Icon(
+                Icons.Rounded.MoreVert,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+/** 桌面端列表行封面悬停播放遮罩。 */
+@Composable
+internal fun BoxScope.HoverPlayOverlay(
+    visible: Boolean,
+    onPlay: (() -> Unit)? = null,
+    contentDescription: String? = null,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(CpMotion.effectsFast()),
+        exit = fadeOut(CpMotion.effectsFast()),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.44f))
+                .then(if (onPlay != null) Modifier.clickable(onClick = onPlay) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PlayArrow,
+                contentDescription = contentDescription,
+                tint = Color.White,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+/** 根据菜单项是否为空决定是否包一层桌面端右键菜单。 */
+@Composable
+internal fun ContextMenuRowContainer(
+    menuItems: List<CpContextMenuItem>?,
+    modifier: Modifier = Modifier,
+    content: @Composable (Modifier) -> Unit,
+) {
+    if (!menuItems.isNullOrEmpty()) {
+        CpContextMenu(items = menuItems, modifier = modifier) {
+            content(Modifier)
+        }
+    } else {
+        content(modifier)
     }
 }

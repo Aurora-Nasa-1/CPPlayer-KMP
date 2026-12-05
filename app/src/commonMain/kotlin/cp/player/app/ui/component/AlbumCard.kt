@@ -1,7 +1,17 @@
 package cp.player.app.ui.component
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,105 +23,127 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import cp.player.app.i18n.cpStrings
+import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.rememberCoverImageRequest
-import cp.player.app.ui.util.resized
 import cp.player.core.music.AlbumSummary
 
 /**
- * 专辑列表项（搜索结果 / 歌手主页 / 新碟上架）。
+ * M3 Expressive 风格专辑列表项（与 [SongItem] 对齐）。
  *
- * 与 [PlaylistItem] 长得**刻意接近但不相同**：都是「方封面 + 标题 + 副标题 + 行尾按钮」，
- * 区别在图标与副标题语义。两者不能合并成一个组件 —— 专辑没有「创建者」，
- * 歌单没有「发行年份」，硬塞一个 `isAlbum: Boolean` 会让内部分支比两个组件加起来还长。
+ * 52dp 圆角封面 + 专辑名/歌手与发行信息 + 右侧 MoreVert 圆形按钮，
+ * 按 [index] / [total] 拼接分段圆角并支持桌面端悬停播放遮罩、锚定更多菜单与右键菜单。
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AlbumItem(
     album: AlbumSummary,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
     onOptionsClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    index: Int = 0,
+    total: Int = 0,
+    onLongClick: (() -> Unit)? = null,
+    actions: AlbumMenuActions? = null,
 ) {
     val s = cpStrings()
-    // 缩略图圆角取 `shapes.medium`(12dp)。写成 Dp 常量是因为要同时喂给 clip 与占位块。
+    val effectiveContextMenu = actions?.let { albumContextMenuItems(it) }
+    val hasContextMenu = !effectiveContextMenu.isNullOrEmpty()
+    val showMoreButton = onOptionsClick != null || hasContextMenu
+    val useAnchoredMenu = hasContextMenu && (LocalWindowChromeActive.current || onOptionsClick == null)
+
+    val hoverEnabled = LocalWindowChromeActive.current
+    val hoverInteraction = remember { MutableInteractionSource() }
+    val isHovered by hoverInteraction.collectIsHoveredAsState()
+
     val thumbCorner = 12.dp
-    Surface(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.largeIncreased,
-        color = cpCardSurface(),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AlbumCoverThumb(
-                coverUrl = album.coverUrl,
-                corner = thumbCorner,
-                modifier = Modifier.size(60.dp),
-            )
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
+    val subtitle = albumSubtitle(album, s)
+
+    ContextMenuRowContainer(menuItems = effectiveContextMenu, modifier = modifier) { rowModifier ->
+        LegacyListItem(
+            index = index.coerceAtLeast(0),
+            total = total.coerceAtLeast(1),
+            onClick = onClick,
+            onLongClick = onLongClick,
+            modifier = if (hoverEnabled) rowModifier.hoverable(hoverInteraction) else rowModifier,
+            containerColor = cpCardSurface(),
+            leadingContent = {
+                Box(
+                    Modifier
+                        .size(52.dp)
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(thumbCorner))
+                        .background(cpNestedSurface()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AlbumCoverThumb(
+                        coverUrl = album.coverUrl,
+                        corner = thumbCorner,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    if (hoverEnabled && actions?.onPlay != null) {
+                        HoverPlayOverlay(
+                            visible = isHovered,
+                            onPlay = actions.onPlay,
+                            contentDescription = s.library.playAll,
+                        )
+                    }
+                }
+            },
+            headlineContent = {
                 CpText(
-                    album.name,
+                    text = album.name,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Normal,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                 )
-                // 副标题可能全空（歌手、曲目数、发行年份都没有）。那时**不画这一行** ——
-                // 画一个空 Text 会在标题下面留一条与行高同高的空白，整行看着像没对齐。
-                val subtitle = albumSubtitle(album, s)
-                if (subtitle.isNotEmpty()) {
-                    Spacer(Modifier.height(2.dp))
+            },
+            supportingContent = if (subtitle.isNotEmpty()) {
+                {
                     CpText(
-                        subtitle,
+                        text = subtitle,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
                 }
-            }
-            if (onOptionsClick != null) {
-                Spacer(Modifier.width(8.dp))
-                IconButton(onClick = onOptionsClick) {
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = cpNestedSurface(),
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Filled.MoreVert,
-                                contentDescription = s.contextMenu.moreActions,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
+            } else {
+                null
+            },
+            trailingContent = if (showMoreButton) {
+                {
+                    RowMoreOptionsButton(
+                        menuItems = effectiveContextMenu,
+                        useAnchoredMenu = useAnchoredMenu,
+                        onOptionsClick = onOptionsClick,
+                    )
                 }
-            }
-        }
+            } else {
+                null
+            },
+        )
     }
 }
 
@@ -127,16 +159,64 @@ fun AlbumCoverCard(
     modifier: Modifier = Modifier,
     fillWidth: Boolean = false,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val imageScale by animateFloatAsState(
+        targetValue = if (isHovered) 1.045f else 1f,
+        animationSpec = CpMotion.spatialFast(),
+        label = "albumCoverHoverScale",
+    )
     Column(
         modifier = modifier
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(160.dp))
-            .clickable(onClick = onClick),
+            .cpPressScale(interactionSource, pressedScale = 0.96f)
+            .clip(MaterialTheme.shapes.extraLarge)
+            .hoverable(interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            ),
     ) {
-        AlbumCoverThumb(
-            coverUrl = album.coverUrl,
-            corner = 24.dp,
-            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(MaterialTheme.shapes.extraLarge),
+        ) {
+            AlbumCoverThumb(
+                coverUrl = album.coverUrl,
+                corner = 28.dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = imageScale
+                        scaleY = imageScale
+                    },
+            )
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isHovered,
+                enter = fadeIn(CpMotion.effectsFast()) + scaleIn(CpMotion.spatialFast(), initialScale = 0.72f),
+                exit = fadeOut(CpMotion.effectsFast()) + scaleOut(CpMotion.spatialFast(), targetScale = 0.72f),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(8.dp))
         // 标题放在封面**下方**而不是压在图上：专辑名普遍比歌单名长（常带版本后缀），
         // 压在图里两行截断会把关键信息吃掉。
@@ -181,7 +261,7 @@ fun AlbumCoverThumb(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            Icons.Filled.Album,
+            Icons.Rounded.Album,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(28.dp),

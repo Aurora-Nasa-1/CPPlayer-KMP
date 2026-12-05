@@ -21,6 +21,8 @@ data class AlbumUiState(
     val isFavorite: Boolean = false,
     /** 收藏请求在途：按钮置灰，避免连点叠出互相取消的请求。 */
     val favoritePending: Boolean = false,
+    val selectionMode: Boolean = false,
+    val selectedIds: Set<String> = emptySet(),
 )
 
 /**
@@ -90,14 +92,23 @@ class AlbumDetailPresenter(
         return true
     }
 
-    fun load(albumId: String, fallback: AlbumSummary?) {
-        if (loadedId == albumId && _state.value.detail != null) return
+    fun load(albumId: String, fallback: AlbumSummary?, force: Boolean = false) {
+        if (!force && loadedId == albumId && _state.value.detail != null) return
+        val switchingAlbum = loadedId != albumId
         loadedId = albumId
         val requestedProviderId = AppModel.activeProviderId()
-        val peek = AppModel.musicRepository.peekAlbumDetail(albumId)
+        val peek = if (!force) AppModel.musicRepository.peekAlbumDetail(albumId) else null
         if (peek != null) {
             detailProviderId = requestedProviderId
-            _state.update { it.copy(loading = false, detail = peek.value, error = null) }
+            _state.update {
+                it.copy(
+                    loading = false,
+                    detail = peek.value,
+                    error = null,
+                    selectionMode = if (switchingAlbum) false else it.selectionMode,
+                    selectedIds = if (switchingAlbum) emptySet() else it.selectedIds,
+                )
+            }
             scope.launch {
                 syncFavoriteState()
                 if (!peek.isFresh) {
@@ -212,5 +223,40 @@ class AlbumDetailPresenter(
                 notify(strings.album.favoriteAlbumFailed)
             }
         }
+    }
+
+    /** 进入多选模式；若传入 [trackId]，初始勾选该曲目。 */
+    fun enterSelection(trackId: String? = null) {
+        val tracks = _state.value.detail?.tracks.orEmpty()
+        if (tracks.isEmpty()) return
+        val initial = if (!trackId.isNullOrBlank() && tracks.any { it.id == trackId }) {
+            setOf(trackId)
+        } else {
+            emptySet()
+        }
+        _state.update { it.copy(selectionMode = true, selectedIds = initial) }
+    }
+
+    /** 切换单个曲目的选中态，保持处于多选模式。 */
+    fun toggleSelection(trackId: String) {
+        _state.update { s ->
+            val next = if (trackId in s.selectedIds) s.selectedIds - trackId else s.selectedIds + trackId
+            s.copy(selectionMode = true, selectedIds = next)
+        }
+    }
+
+    /** 全选 / 取消全选当前专辑的全部曲目。 */
+    fun toggleSelectAll() {
+        _state.update { s ->
+            val allIds = s.detail?.tracks.orEmpty().mapTo(LinkedHashSet()) { it.id }
+            val isAllSelected = allIds.isNotEmpty() && s.selectedIds.containsAll(allIds)
+            val next = if (isAllSelected) emptySet() else allIds
+            s.copy(selectionMode = true, selectedIds = next)
+        }
+    }
+
+    /** 退出多选模式并清空已选项。 */
+    fun exitSelection() {
+        _state.update { it.copy(selectionMode = false, selectedIds = emptySet()) }
     }
 }

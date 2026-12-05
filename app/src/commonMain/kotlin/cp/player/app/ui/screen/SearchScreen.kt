@@ -57,7 +57,11 @@ import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.component.AlbumItem
+import cp.player.app.ui.component.AlbumMenuActions
+import cp.player.app.ui.component.AlbumOptionsSheet
 import cp.player.app.ui.component.ArtistItem
+import cp.player.app.ui.component.ArtistMenuActions
+import cp.player.app.ui.component.ArtistOptionsSheet
 import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.CpAnimatedSuggestionDropdown
 import cp.player.app.ui.component.CpCardRowSkeleton
@@ -82,16 +86,27 @@ import cp.player.app.ui.component.StateSurface
 import cp.player.app.ui.component.cpBounceClickable
 import cp.player.app.ui.component.PlaylistItem
 import cp.player.app.ui.component.PlaylistMenuActions
+import cp.player.app.ui.component.albumShareText
+import cp.player.app.ui.component.artistShareText
 import cp.player.app.ui.component.songShareText
 import cp.player.app.ui.component.playlistShareText
+import cp.player.app.ui.component.toTrackSummary
 import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.platform.shareText
 import cp.player.app.ui.model.SearchScreenModel
 import cp.player.app.repository.SearchType
 import cp.player.app.ui.theme.CpShapes
 import cp.player.app.ui.util.DesktopShell
+import cp.player.app.ui.util.UiEvents
+import cp.player.core.BackendResult
+import cp.player.core.media.MediaType
+import cp.player.core.music.AlbumSummary
+import cp.player.core.music.ArtistSummary
+import cp.player.core.music.TrackSummary
 import cp.player.core.music.isRemote
+import cp.player.core.util.PlatformDispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 搜索框与它上方那条边的距离。
@@ -143,6 +158,29 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
         var playlistOptionsTarget by androidx.compose.runtime.remember {
             androidx.compose.runtime.mutableStateOf<cp.player.core.music.PlaylistSummary?>(null)
         }
+        var albumOptionsTarget by androidx.compose.runtime.remember {
+            androidx.compose.runtime.mutableStateOf<AlbumSummary?>(null)
+        }
+        var artistOptionsTarget by androidx.compose.runtime.remember {
+            androidx.compose.runtime.mutableStateOf<ArtistSummary?>(null)
+        }
+        var favoriteAlbumIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+        val userProfile by AppModel.userProfileFlow.collectAsState()
+        val albumFavoriteGeneration by AppModel.albumFavoriteGeneration.collectAsState()
+        val sourceGeneration by AppModel.sourceGeneration.collectAsState()
+        val accountGeneration by AppModel.accountGeneration.collectAsState()
+        LaunchedEffect(state.searchType, userProfile, albumFavoriteGeneration, sourceGeneration, accountGeneration) {
+            if (userProfile == null) {
+                favoriteAlbumIds = emptySet()
+            } else if (state.searchType == SearchType.ALBUM) {
+                val res = withContext(PlatformDispatchers.IO) {
+                    runCatching { AppModel.musicRepository.getUserAlbums(limit = 300) }.getOrNull()
+                }
+                if (res is BackendResult.Success) {
+                    favoriteAlbumIds = res.data.map { it.resourceId }.toSet()
+                }
+            }
+        }
 
         // 本页有**两种角色**：
         //  (a) 「搜索」tab 的根内容 —— 由 TabContent 渲染，外壳已经画了顶栏（标题=tab 名），
@@ -181,6 +219,220 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
         }
         // 「清空搜索历史」的二次确认：一键即生效会把积累的搜索痕迹一次抹掉。
         val confirm = cp.player.app.ui.component.rememberConfirmState()
+        val buildAlbumMenuActions: (AlbumSummary) -> AlbumMenuActions = { album ->
+            val isRemoteAlbum = activeProvider != null
+            val isAlbumFavorite = album.resourceId in favoriteAlbumIds
+            val resolveAlbumTracks: suspend () -> Pair<List<TrackSummary>, Boolean> = {
+                if (isRemoteAlbum) {
+                    val res = withContext(PlatformDispatchers.IO) {
+                        runCatching { AppModel.musicRepository.getAlbumDetail(album.resourceId) }.getOrNull()
+                    }
+                    val tracks = (res as? BackendResult.Success)?.data?.tracks.orEmpty()
+                    tracks to (res is BackendResult.Success)
+                } else {
+                    val tracks = AppModel.localMedia.items().value
+                        .filter { it.mediaType == MediaType.AUDIO && it.album == album.name }
+                        .map { it.toTrackSummary(s.downloads.unknownArtist) }
+                    tracks to true
+                }
+            }
+            val validArtistId = album.artistId?.takeIf { it > 0L }
+            val validArtistResId = album.artistResourceId
+                ?.takeIf { it.isNotBlank() && it != "0" }
+                ?: validArtistId?.toString()
+            val toggleAlbumFavorite: (Boolean) -> Unit = { target ->
+                scope.launch {
+                    val ok = withContext(PlatformDispatchers.IO) {
+                        runCatching { AppModel.musicRepository.subscribeAlbum(album.resourceId, target) }
+                            .getOrDefault(false)
+                    }
+                    if (ok) {
+                        favoriteAlbumIds = if (target) {
+                            favoriteAlbumIds + album.resourceId
+                        } else {
+                            favoriteAlbumIds - album.resourceId
+                        }
+                        UiEvents.notify(s.album.favoriteAlbumDone(target))
+                    } else {
+                        UiEvents.notify(s.album.favoriteAlbumFailed)
+                    }
+                }
+            }
+            AlbumMenuActions(
+                isFavorite = isAlbumFavorite,
+                onPlay = {
+                    scope.launch {
+                        val (tracks, loaded) = resolveAlbumTracks()
+                        if (tracks.isEmpty()) {
+                            UiEvents.notify(if (loaded) s.contextMenu.emptyAlbumTracks else s.contextMenu.albumLoadFailed)
+                            return@launch
+                        }
+                        CoverFlight.play(tracks.first().id, album.coverUrl ?: tracks.first().coverUrl)
+                        AppModel.playback.playQueue(
+                            tracks.map { toMediaId(it.id) },
+                            startIndex = 0,
+                            sourceId = album.resourceId,
+                        )
+                    }
+                },
+                onPlayNext = {
+                    scope.launch {
+                        val (tracks, loaded) = resolveAlbumTracks()
+                        if (tracks.isEmpty()) {
+                            UiEvents.notify(if (loaded) s.contextMenu.emptyAlbumTracks else s.contextMenu.albumLoadFailed)
+                            return@launch
+                        }
+                        tracks.asReversed().forEach { AppModel.playback.addNextToQueue(toMediaId(it.id)) }
+                        UiEvents.notify(s.contextMenu.albumPlayNext(album.name))
+                    }
+                },
+                onAddToQueue = {
+                    scope.launch {
+                        val (tracks, loaded) = resolveAlbumTracks()
+                        if (tracks.isEmpty()) {
+                            UiEvents.notify(if (loaded) s.contextMenu.emptyAlbumTracks else s.contextMenu.albumLoadFailed)
+                            return@launch
+                        }
+                        tracks.forEach { AppModel.playback.addToQueue(toMediaId(it.id)) }
+                        UiEvents.notify(s.contextMenu.albumQueued(album.name))
+                    }
+                },
+                onDownload = if (isRemoteAlbum) {
+                    {
+                        confirm.requestDownloadAll(s, album.name, album.trackCount) {
+                            scope.launch {
+                                val (tracks, loaded) = resolveAlbumTracks()
+                                if (tracks.isEmpty()) {
+                                    UiEvents.notify(if (loaded) s.contextMenu.emptyAlbumTracks else s.contextMenu.albumLoadFailed)
+                                } else {
+                                    AppModel.downloadTracks(tracks)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
+                onOpenArtist = if (isRemoteAlbum && validArtistResId != null) {
+                    {
+                        navigator.push(
+                            AppRoute.UserProfile(
+                                uid = validArtistId ?: 0L,
+                                displayName = album.artistName,
+                                resourceId = validArtistResId,
+                            )
+                        )
+                    }
+                } else {
+                    null
+                },
+                onToggleFavorite = if (isRemoteAlbum) {
+                    {
+                        if (userProfile == null) {
+                            UiEvents.notify(s.album.favoriteAlbumNeedLogin)
+                        } else if (isAlbumFavorite) {
+                            confirm.request(
+                                title = s.album.unfavoriteAlbumAction,
+                                message = s.album.unfavoriteAlbumMessage(album.name),
+                                confirmLabel = s.album.unfavoriteAlbumAction,
+                                destructive = false,
+                                onConfirm = { toggleAlbumFavorite(false) },
+                            )
+                        } else {
+                            toggleAlbumFavorite(true)
+                        }
+                    }
+                } else {
+                    null
+                },
+                onShare = if (isRemoteAlbum) {
+                    { shareText(albumShareText(album.resourceId, album.name)) }
+                } else {
+                    null
+                },
+            )
+        }
+        val buildArtistMenuActions: (ArtistSummary) -> ArtistMenuActions = { artist ->
+            val isRemoteArtist = activeProvider != null
+            val resolveArtistTracks: suspend () -> Pair<List<TrackSummary>, Boolean> = {
+                if (isRemoteArtist) {
+                    val res = withContext(PlatformDispatchers.IO) {
+                        runCatching { AppModel.musicRepository.getArtistTopSongs(artist.resourceId) }.getOrNull()
+                    }
+                    val tracks = (res as? BackendResult.Success)?.data.orEmpty()
+                    tracks to (res is BackendResult.Success)
+                } else {
+                    val tracks = AppModel.localMedia.items().value
+                        .filter { it.mediaType == MediaType.AUDIO && it.artist == artist.name }
+                        .map { it.toTrackSummary(s.downloads.unknownArtist) }
+                    tracks to true
+                }
+            }
+            ArtistMenuActions(
+                onPlay = {
+                    scope.launch {
+                        val (tracks, loaded) = resolveArtistTracks()
+                        if (tracks.isEmpty()) {
+                            UiEvents.notify(if (loaded) s.contextMenu.emptyArtistTopSongs else s.contextMenu.artistLoadFailed)
+                            return@launch
+                        }
+                        CoverFlight.play(tracks.first().id, artist.avatarUrl ?: tracks.first().coverUrl)
+                        AppModel.playback.playQueue(
+                            tracks.map { toMediaId(it.id) },
+                            startIndex = 0,
+                        )
+                    }
+                },
+                onPlayNext = {
+                    scope.launch {
+                        val (tracks, loaded) = resolveArtistTracks()
+                        if (tracks.isEmpty()) {
+                            UiEvents.notify(if (loaded) s.contextMenu.emptyArtistTopSongs else s.contextMenu.artistLoadFailed)
+                            return@launch
+                        }
+                        tracks.asReversed().forEach { AppModel.playback.addNextToQueue(toMediaId(it.id)) }
+                        UiEvents.notify(s.contextMenu.artistPlayNext(artist.name))
+                    }
+                },
+                onAddToQueue = {
+                    scope.launch {
+                        val (tracks, loaded) = resolveArtistTracks()
+                        if (tracks.isEmpty()) {
+                            UiEvents.notify(if (loaded) s.contextMenu.emptyArtistTopSongs else s.contextMenu.artistLoadFailed)
+                            return@launch
+                        }
+                        tracks.forEach { AppModel.playback.addToQueue(toMediaId(it.id)) }
+                        UiEvents.notify(s.contextMenu.artistQueued(artist.name))
+                    }
+                },
+                onDownload = if (isRemoteArtist) {
+                    {
+                        scope.launch {
+                            val (tracks, loaded) = resolveArtistTracks()
+                            if (tracks.isEmpty()) {
+                                UiEvents.notify(if (loaded) s.contextMenu.emptyArtistTopSongs else s.contextMenu.artistLoadFailed)
+                            } else {
+                                confirm.requestDownloadAll(s, artist.name, tracks.size) {
+                                    AppModel.downloadTracks(tracks)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
+                onOpenProfile = if (isRemoteArtist) {
+                    { navigator.push(AppRoute.UserProfile(artist.id, artist.name, artist.resourceId)) }
+                } else {
+                    null
+                },
+                onShare = if (isRemoteArtist) {
+                    { shareText(artistShareText(artist.resourceId, artist.name)) }
+                } else {
+                    null
+                },
+            )
+        }
         // 最近搜索默认只铺 9 条；`+N` 卡片展开后显示全部（模型最多保留 30 条）。
         var historyExpanded by remember { mutableStateOf(false) }
 
@@ -215,7 +467,9 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
         // 桌面 / 宽屏平板 / 接入硬件键盘的手机与平板进到搜索这一页就应当能直接打字（否则还得先点一下输入框）。
         // ⚠️ 纯触屏全屏搜索模式不自动聚焦：进页面就弹软键盘或展开全屏会挡住热搜/历史。
         LaunchedEffect(useNativeFullScreenSearch) {
-            if (!useNativeFullScreenSearch) searchFocusRequester.requestFocus()
+            if (!useNativeFullScreenSearch) {
+                runCatching { searchFocusRequester.requestFocus() }
+            }
         }
 
         // 正文整体收进一个 lambda，便于按上面两种角色决定是否套 CpRouteScaffold。
@@ -500,14 +754,19 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                         }
                         item {
                             when (state.searchType) {
-                                // 歌曲是裸行（无卡片、48dp 方形封面）；
-                                // 专辑 / 歌单是卡片行 + 60dp 圆角封面；歌手是卡片行 + 56dp 圆头像。
-                                // 三种结果的行高与行内结构完全不同，映射错了数据回来时整屏都会跳。
+                                // 歌曲 / 专辑 / 歌手同属 `LegacyListItem` 分段行（52dp 封面/头像）；
+                                // 歌单保持独立大卡片（60dp 封面）。
                                 SearchType.SONG -> CpSongRowSkeleton(rows = 8)
+                                SearchType.ALBUM -> CpCardRowSkeleton(
+                                    rows = 6,
+                                    thumbSize = 52.dp,
+                                    segmented = true,
+                                )
                                 SearchType.ARTIST -> CpCardRowSkeleton(
                                     rows = 6,
-                                    thumbSize = 56.dp,
+                                    thumbSize = 52.dp,
                                     circular = true,
+                                    segmented = true,
                                 )
                                 else -> CpCardRowSkeleton(rows = 6, thumbSize = 60.dp)
                             }
@@ -674,12 +933,12 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                                                     scope.launch { AppModel.playback.playQueue(result.songs.map { toMediaId(it.id) }, index) }
                                                 },
                                                 onPlayMv = track.mvId?.takeIf { it > 0 }?.let { mvId ->
-                                                    { navigator.push(AppRoute.VideoPlayer("netease://mv/$mvId", title = "${track.name} - MV")) }
+                                                    { navigator.push(AppRoute.VideoPlayer(AppModel.toMvMediaId(mvId, provider, track.id), title = "${track.name} - MV")) }
                                                 },
-                                                isFavorite = track.id in likedIds,
+                                                isFavorite = AppModel.isTrackLiked(track.id, likedIds),
                                                 onToggleFavorite = {
                                                     scope.launch {
-                                                        val target = track.id !in likedIds
+                                                        val target = !AppModel.isTrackLiked(track.id, likedIds)
                                                         val mediaId = toMediaId(track.id)
                                                         if (mediaId.startsWith("local://")) {
                                                             AppModel.toggleFavoriteOf(mediaId)
@@ -704,12 +963,16 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                                             ),
                                         )
                                     }
-                                    SearchType.ALBUM -> itemsIndexed(result.albums, key = { _, album -> "album-${album.resourceId}" }) { _, album ->
+                                    SearchType.ALBUM -> itemsIndexed(result.albums, key = { _, album -> "album-${album.resourceId}" }) { index, album ->
                                         AlbumItem(
                                             album = album,
+                                            index = index,
+                                            total = result.albums.size,
                                             modifier = Modifier.animateItem(),
                                             // 进得去真正的专辑详情页 —— 这一条以前是**打不开任何东西**的。
                                             onClick = { navigator.push(AppRoute.AlbumDetail(album.id, album)) },
+                                            onOptionsClick = { albumOptionsTarget = album },
+                                            actions = buildAlbumMenuActions(album),
                                         )
                                     }
                                     SearchType.PLAYLIST -> itemsIndexed(result.playlists, key = { _, playlist -> "playlist-${playlist.resourceId}" }) { _, playlist ->
@@ -749,12 +1012,16 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                                             menuActions = menuActions,
                                         )
                                     }
-                                    SearchType.ARTIST -> itemsIndexed(result.artists, key = { _, artist -> "artist-${artist.resourceId}" }) { _, artist ->
+                                    SearchType.ARTIST -> itemsIndexed(result.artists, key = { _, artist -> "artist-${artist.resourceId}" }) { index, artist ->
                                         ArtistItem(
                                             artist = artist,
-                                            subtitle = "歌手",
+                                            index = index,
+                                            total = result.artists.size,
+                                            subtitle = s.playlistSheet.artistFallback,
                                             modifier = Modifier.animateItem(),
                                             onClick = { navigator.push(AppRoute.UserProfile(artist.id, artist.name, artist.resourceId)) },
+                                            onOptionsClick = { artistOptionsTarget = artist },
+                                            actions = buildArtistMenuActions(artist),
                                         )
                                     }
                                 }
@@ -779,39 +1046,44 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
         }
 
         selectedTrack?.let { track ->
+            val mediaId = toMediaId(track.id)
             cp.player.app.ui.component.SongOptionsSheet(
                 songName = track.name,
                 artistName = track.artist,
                 coverUrl = track.coverUrl,
-                isFavorite = track.id in likedIds,
+                isFavorite = AppModel.isTrackLiked(track.id, likedIds),
                 isDownloaded = AppModel.isDownloaded(track.id),
                 onDismiss = { selectedTrack = null },
                 onPlay = {
                     CoverFlight.play(track.id, track.coverUrl)
                     scope.launch {
-                        AppModel.playback.playQueue(listOf("$provider://song/${track.id}"), startIndex = 0)
+                        AppModel.playback.playQueue(listOf(mediaId), startIndex = 0)
                     }
                 },
                 onToggleFavorite = {
                     scope.launch {
-                        val target = track.id !in likedIds
-                        AppModel.playback.toggleFavoriteFor("$provider://song/${track.id}")
+                        val target = !AppModel.isTrackLiked(track.id, likedIds)
+                        if (mediaId.startsWith("local://")) {
+                            AppModel.toggleFavoriteOf(mediaId)
+                        } else {
+                            AppModel.playback.toggleFavoriteFor(mediaId)
+                        }
                         cp.player.app.ui.util.UiEvents.notify(if (target) "已收藏" else "已取消收藏")
                     }
                 },
                 onAddToQueue = {
-                    scope.launch { AppModel.playback.addToQueue("$provider://song/${track.id}") }
+                    scope.launch { AppModel.playback.addToQueue(mediaId) }
                     cp.player.app.ui.util.UiEvents.notify("已加入播放队列")
                 },
                 onPlayNext = {
-                    scope.launch { AppModel.playback.addNextToQueue("$provider://song/${track.id}") }
+                    scope.launch { AppModel.playback.addNextToQueue(mediaId) }
                     cp.player.app.ui.util.UiEvents.notify("将在下一首播放")
                 },
                 onAddToPlaylist = { addToPlaylistTrack = track },
                 onDownload = { AppModel.downloadTrack(track) },
                 onShowInfo = { showInfoTarget = track },
                 onPlayMv = track.mvId?.takeIf { it > 0 }?.let { mvId ->
-                    { navigator.push(AppRoute.VideoPlayer("netease://mv/$mvId", title = "${track.name} - MV")) }
+                    { navigator.push(AppRoute.VideoPlayer(AppModel.toMvMediaId(mvId, provider, track.id), title = "${track.name} - MV")) }
                 },
             )
         }
@@ -856,6 +1128,23 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                 },
                 onShare = { shareText(playlistShareText(playlist.resourceId, playlist.name)) },
                 coverUrl = playlist.coverUrl,
+            )
+        }
+
+        albumOptionsTarget?.let { album ->
+            AlbumOptionsSheet(
+                album = album,
+                onDismiss = { albumOptionsTarget = null },
+                actions = buildAlbumMenuActions(album),
+            )
+        }
+
+        artistOptionsTarget?.let { artist ->
+            ArtistOptionsSheet(
+                artist = artist,
+                subtitle = s.playlistSheet.artistFallback,
+                onDismiss = { artistOptionsTarget = null },
+                actions = buildArtistMenuActions(artist),
             )
         }
 

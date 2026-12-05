@@ -1233,6 +1233,8 @@ object CpStringsZh : CpStrings {
         override val exitSelection = "退出多选"
         override val selectAll = "全选"
         override val deselectAll = "取消全选"
+        override val multiSelect = "多选"
+        override val more = "更多"
 
         override val sortDefault = "默认顺序"
         override val sortByName = "按名称"
@@ -1339,6 +1341,7 @@ object CpStringsZh : CpStrings {
         override val liked = "已收藏"
         override val unliked = "已取消收藏"
         override val searchAlbum = "搜索专辑曲目…"
+        override fun noSearchMatch(query: String) = "没有匹配 \"$query\" 的曲目"
 
         override val favoriteAlbum = "收藏专辑"
         override val favoriteAlbumActive = "已收藏专辑"

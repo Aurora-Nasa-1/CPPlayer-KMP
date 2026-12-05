@@ -1,18 +1,11 @@
 package cp.player.app.ui.screen
 
 import cp.player.app.ui.component.CpText
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,30 +14,23 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -52,8 +38,6 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
@@ -67,16 +51,17 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SortByAlpha
+import cp.player.app.ui.component.AdaptiveSecondaryActionsFlow
 import cp.player.app.ui.component.CpAlertDialog
-import cp.player.app.ui.component.CpHoverReveal
 import cp.player.app.ui.component.LocalMiniPlayerTailSpace
+import cp.player.app.ui.component.SecondaryActionChip
+import cp.player.app.ui.component.SecondaryActionItem
+import cp.player.app.ui.component.TrackSelectionFloatingBar
 import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.theme.CpMotion
-import cp.player.app.ui.theme.cpElevatedSurface
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
@@ -93,15 +78,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.Placeable
-import androidx.compose.ui.layout.SubcomposeLayout
 import cp.player.app.ui.component.CpSpacing
-import cp.player.app.ui.component.cpBounceClickable
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpPageSurface
 import cp.player.app.ui.theme.cpNestedSurface
@@ -376,7 +356,7 @@ fun PlaylistDetailContent(
         SongMenuActions(
             onPlay = if (index >= 0) ({ model.playAt(index) }) else null,
             onPlayMv = track.mvId?.takeIf { it > 0 }?.let { mvId ->
-                { navigator.push(AppRoute.VideoPlayer("netease://mv/$mvId", title = "${track.name} - MV")) }
+                { navigator.push(AppRoute.VideoPlayer(AppModel.toMvMediaId(mvId, trackId = track.id), title = "${track.name} - MV")) }
             },
             isFavorite = model.isLiked(track.id),
             onToggleFavorite = { model.toggleLike(track, s) },
@@ -969,7 +949,7 @@ private fun NarrowLayout(
                                     transformOrigin = TransformOrigin(0f, 0.5f)
                                 }
                                 .coverFlightTarget(CoverFlight.TARGET_PLAYLIST_HEADER, 12.dp),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = MaterialTheme.shapes.medium,
                             color = cpNestedSurface(),
                             shadowElevation = if (coverFraction > 0.01f) (2 * coverFraction).dp else 0.dp,
                         ) {
@@ -1159,13 +1139,13 @@ private fun NarrowLayout(
                     onSaveDailyToPlaylist = onSaveDailyToPlaylist,
                 )
 
-                PlaylistSelectionFloatingBar(
+                TrackSelectionFloatingBar(
                     visible = state.selectionMode,
                     allSelected = allSelected,
                     canSelectAll = displayTracks.isNotEmpty(),
                     hasSelection = state.selectedIds.isNotEmpty(),
                     canDeleteTracks = canDeleteTracks,
-                    isCloudDrive = isCloudDrive,
+                    deleteLabel = if (isCloudDrive) s.account.cloudDelete else s.library.removeFromPlaylist,
                     onToggleSelectAll = { model.toggleSelectAll() },
                     onQueueSelected = {
                         model.queueSelected(s)
@@ -1519,13 +1499,13 @@ private fun WideLayout(
                     )
                 }
 
-                PlaylistSelectionFloatingBar(
+                TrackSelectionFloatingBar(
                     visible = state.selectionMode,
                     allSelected = allSelected,
                     canSelectAll = displayTracks.isNotEmpty(),
                     hasSelection = state.selectedIds.isNotEmpty(),
                     canDeleteTracks = canDeleteTracks,
-                    isCloudDrive = isCloudDrive,
+                    deleteLabel = if (isCloudDrive) s.account.cloudDelete else s.library.removeFromPlaylist,
                     onToggleSelectAll = { model.toggleSelectAll() },
                     onQueueSelected = {
                         model.queueSelected(s)
@@ -1931,153 +1911,6 @@ private fun M3EPlayShufflePillGroup(
 /**
  * M3E 次级横向快捷操作轨。
  * 包含添加、分享、删除（创建者红底）、取消收藏（非创建者红底）/收藏、搜索、排序、下载全部、多选、更多。
- * 支持在宽屏侧边栏折行平铺（[useFlowLayout] = true），彻底解决按钮被截断隐藏的问题。
- */
-private data class SecondaryActionItem(
-    val id: String,
-    val label: String,
-    val icon: ImageVector,
-    val onClick: () -> Unit,
-    val containerColor: Color? = null,
-    val contentColor: Color? = null,
-)
-
-/**
- * 响应式动作胶囊流式布局：
- * 若折成两行且第二行仅多出 1 个或 2 个选项时，将“更多”按钮的文字去掉（变为紧凑圆形胶囊），
- * 并自动塞入上一行（第一行末尾）。
- */
-@Composable
-private fun AdaptiveSecondaryActionsFlow(
-    items: List<SecondaryActionItem>,
-    moreItem: SecondaryActionItem,
-    modifier: Modifier = Modifier,
-) {
-    SubcomposeLayout(modifier = modifier.fillMaxWidth()) { constraints ->
-        val maxW = constraints.maxWidth
-        val spacing = 8.dp.roundToPx()
-        val rowGap = 8.dp.roundToPx()
-
-        // 1. 测量全部常规选项 + 标准带字样的"更多"按钮
-        val normalPlaceables = subcompose("normal_items") {
-            items.forEach { item ->
-                ActionChip(
-                    label = item.label,
-                    icon = item.icon,
-                    onClick = item.onClick,
-                    containerColor = item.containerColor ?: cpCardSurface(),
-                    contentColor = item.contentColor ?: MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
-
-        val standardMorePlaceable = subcompose("standard_more") {
-            ActionChip(
-                label = moreItem.label,
-                icon = moreItem.icon,
-                onClick = moreItem.onClick,
-                containerColor = moreItem.containerColor ?: cpCardSurface(),
-                contentColor = moreItem.contentColor ?: MaterialTheme.colorScheme.onSurface,
-            )
-        }.first().measure(constraints.copy(minWidth = 0, minHeight = 0))
-
-        val allStandard = normalPlaceables + standardMorePlaceable
-
-        // 模拟标准折行
-        val rows = mutableListOf<MutableList<Placeable>>()
-        var curRow = mutableListOf<Placeable>()
-        var curRowW = 0
-
-        for (p in allStandard) {
-            val needed = if (curRow.isEmpty()) p.width else spacing + p.width
-            if (curRow.isNotEmpty() && curRowW + needed > maxW) {
-                rows.add(curRow)
-                curRow = mutableListOf(p)
-                curRowW = p.width
-            } else {
-                curRow.add(p)
-                curRowW += needed
-            }
-        }
-        if (curRow.isNotEmpty()) rows.add(curRow)
-
-        // 判断：如果变成两行，且第二行多出来 1 个或 2 个
-        val secondRowExtraCount = if (rows.size == 2) rows[1].size else 0
-        val shouldCompactMore = rows.size == 2 && (secondRowExtraCount == 1 || secondRowExtraCount == 2)
-
-        if (!shouldCompactMore) {
-            val totalHeight = rows.indices.sumOf { r -> rows[r].maxOf { it.height } } + (rows.size - 1).coerceAtLeast(0) * rowGap
-            layout(maxW, totalHeight) {
-                var y = 0
-                for (row in rows) {
-                    var x = 0
-                    val rowH = row.maxOf { it.height }
-                    for (p in row) {
-                        p.placeRelative(x, y + (rowH - p.height) / 2)
-                        x += p.width + spacing
-                    }
-                    y += rowH + rowGap
-                }
-            }
-        } else {
-            // 需要紧凑化：更多按钮去掉"更多"字样（纯图标圆形胶囊），塞进上一行
-            val compactMorePlaceable = subcompose("compact_more") {
-                ActionChip(
-                    label = "", // 去掉"更多"字样
-                    icon = moreItem.icon,
-                    onClick = moreItem.onClick,
-                    containerColor = moreItem.containerColor ?: cpCardSurface(),
-                    contentColor = moreItem.contentColor ?: MaterialTheme.colorScheme.onSurface,
-                )
-            }.first().measure(constraints.copy(minWidth = 0, minHeight = 0))
-
-            val row1Items = mutableListOf<Placeable>()
-            val row2Items = mutableListOf<Placeable>()
-
-            val origRow1Count = rows[0].size
-            for (i in 0 until origRow1Count) {
-                row1Items.add(normalPlaceables[i])
-            }
-
-            if (secondRowExtraCount == 1) {
-                // 第二行只有 1 个（即更多）：直接去掉文字塞进第一行末尾，第二行清空消除
-                row1Items.add(compactMorePlaceable)
-            } else if (secondRowExtraCount == 2) {
-                // 第二行有 2 个（例如多选 + 更多）
-                val secondRowNormalItem = normalPlaceables.last()
-                val row1WidthWithBoth = row1Items.sumOf { it.width } + secondRowNormalItem.width + compactMorePlaceable.width + (row1Items.size + 1) * spacing
-                if (row1WidthWithBoth <= maxW) {
-                    // 第一行剩余空间能够同时容纳两者：全部收敛进第一行
-                    row1Items.add(secondRowNormalItem)
-                    row1Items.add(compactMorePlaceable)
-                } else {
-                    // 更多按钮塞进第一行末尾，剩余 1 个在第二行
-                    row1Items.add(compactMorePlaceable)
-                    row2Items.add(secondRowNormalItem)
-                }
-            }
-
-            val finalRows = listOf(row1Items, row2Items).filter { it.isNotEmpty() }
-            val totalHeight = finalRows.indices.sumOf { r -> finalRows[r].maxOf { it.height } } + (finalRows.size - 1).coerceAtLeast(0) * rowGap
-            layout(maxW, totalHeight) {
-                var y = 0
-                for (row in finalRows) {
-                    var x = 0
-                    val rowH = row.maxOf { it.height }
-                    for (p in row) {
-                        p.placeRelative(x, y + (rowH - p.height) / 2)
-                        x += p.width + spacing
-                    }
-                    y += rowH + rowGap
-                }
-            }
-        }
-    }
-}
-
-/**
- * M3E 次级横向快捷操作轨。
- * 包含添加、分享、删除（创建者红底）、取消收藏（非创建者红底）/收藏、搜索、排序、下载全部、多选、更多。
  * 支持在宽屏侧边栏折行平铺（[useFlowLayout] = true）。
  * 移动端若折成两行且第二行多出 1 或 2 个选项时，自适应将“更多”文字去掉变为紧凑图标圆钮并塞入上一行。
  */
@@ -2212,7 +2045,7 @@ private fun M3ESecondaryActionsRail(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             items.forEach { item ->
-                ActionChip(
+                SecondaryActionChip(
                     label = item.label,
                     icon = item.icon,
                     onClick = item.onClick,
@@ -2220,7 +2053,7 @@ private fun M3ESecondaryActionsRail(
                     contentColor = item.contentColor ?: MaterialTheme.colorScheme.onSurface,
                 )
             }
-            ActionChip(
+            SecondaryActionChip(
                 label = moreItem.label,
                 icon = moreItem.icon,
                 onClick = moreItem.onClick,
@@ -2231,179 +2064,12 @@ private fun M3ESecondaryActionsRail(
     }
 }
 
-@Composable
-private fun ActionChip(
-    label: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    containerColor: Color = cpCardSurface(),
-    contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        shape = CircleShape,
-        color = containerColor,
-        modifier = modifier
-            .height(36.dp)
-            .cpBounceClickable(shape = CircleShape, onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = if (label.isEmpty()) 9.dp else 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label.ifEmpty { "更多" },
-                tint = contentColor,
-                modifier = Modifier.size(if (label.isEmpty()) 18.dp else 16.dp),
-            )
-            if (label.isNotEmpty()) {
-                Spacer(Modifier.width(6.dp))
-                CpText(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                    color = contentColor,
-                )
-            }
-        }
-    }
-}
-
 /**
  * 顶栏无缝伸缩搜索栏（对标 Material 3 Expressive 动画）。
  *
  * 未激活时：作为一个普通的 40dp 纯图标圆钮嵌入顶栏右侧动作区，不为展开态预留固定空间（避免截断歌单标题文字）；
  * 点击激活时：随 [progress] 平滑向左扩展成带输入框、清空按钮、结果计数徽标与关闭按钮的完整搜索栏。
  */
-@Composable
-private fun PlaylistSelectionFloatingBar(
-    visible: Boolean,
-    allSelected: Boolean,
-    canSelectAll: Boolean,
-    hasSelection: Boolean,
-    canDeleteTracks: Boolean,
-    isCloudDrive: Boolean,
-    onToggleSelectAll: () -> Unit,
-    onQueueSelected: () -> Unit,
-    onDownloadSelected: () -> Unit,
-    onAddSelectedToPlaylist: () -> Unit,
-    onRemoveSelected: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val s = cpStrings()
-    AnimatedVisibility(
-        visible = visible,
-        enter = slideInVertically(animationSpec = CpMotion.spatial(), initialOffsetY = { it }) + fadeIn(CpMotion.effects()),
-        exit = slideOutVertically(animationSpec = CpMotion.spatial(), targetOffsetY = { it }) + fadeOut(CpMotion.effects()),
-        modifier = modifier,
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = cpElevatedSurface(),
-            shadowElevation = 6.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-        ) {
-            Row(
-                modifier = Modifier.height(56.dp).padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                SelectionFloatingToolButton(
-                    icon = if (allSelected) Icons.Filled.Deselect else Icons.Filled.SelectAll,
-                    label = if (allSelected) s.library.deselectAll else s.library.selectAll,
-                    enabled = canSelectAll,
-                    selected = allSelected,
-                    onClick = onToggleSelectAll,
-                )
-                Box(
-                    Modifier
-                        .padding(horizontal = 4.dp)
-                        .size(width = 2.dp, height = 22.dp)
-                        .clip(RoundedCornerShape(1.dp))
-                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
-                )
-                SelectionFloatingToolButton(
-                    icon = Icons.AutoMirrored.Filled.QueueMusic,
-                    label = s.library.addToQueue,
-                    enabled = hasSelection,
-                    onClick = onQueueSelected,
-                )
-                SelectionFloatingToolButton(
-                    icon = Icons.Filled.Download,
-                    label = s.player.download,
-                    enabled = hasSelection,
-                    onClick = onDownloadSelected,
-                )
-                SelectionFloatingToolButton(
-                    icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-                    label = s.player.addToPlaylist,
-                    enabled = hasSelection,
-                    onClick = onAddSelectedToPlaylist,
-                )
-                if (canDeleteTracks) {
-                    SelectionFloatingToolButton(
-                        icon = Icons.Filled.Delete,
-                        label = if (isCloudDrive) s.account.cloudDelete else s.library.removeFromPlaylist,
-                        enabled = hasSelection,
-                        danger = true,
-                        onClick = onRemoveSelected,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SelectionFloatingToolButton(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    selected: Boolean = false,
-    danger: Boolean = false,
-) {
-    val colors = MaterialTheme.colorScheme
-    val contentColor = when {
-        !enabled -> colors.onSurface.copy(alpha = 0.38f)
-        selected -> colors.onPrimaryContainer
-        danger -> colors.error
-        else -> colors.onSurface
-    }
-    val interactionSource = remember { MutableInteractionSource() }
-    CpHoverReveal(fullText = label) {
-        Box(
-            modifier = modifier
-                .size(44.dp)
-                .then(if (enabled) Modifier.cpPressScale(interactionSource) else Modifier),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected && enabled) {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(colors.primaryContainer),
-                )
-            }
-            IconButton(
-                onClick = onClick,
-                enabled = enabled,
-                interactionSource = interactionSource,
-                modifier = Modifier.size(44.dp).clip(CircleShape),
-                colors = IconButtonDefaults.iconButtonColors(
-                    contentColor = contentColor,
-                    disabledContentColor = colors.onSurface.copy(alpha = 0.38f),
-                ),
-            ) {
-                Icon(icon, contentDescription = label, modifier = Modifier.size(22.dp))
-            }
-        }
-    }
-}
-
 @Composable
 private fun PlaylistTopBarSearchBar(
     query: String,
