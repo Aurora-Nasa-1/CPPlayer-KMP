@@ -1,6 +1,9 @@
 package cp.player.app.ui.screen
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -10,32 +13,36 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Radio
-import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -55,6 +62,9 @@ import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpWavyProgress
 import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.rememberActiveProviderSupports
+import cp.player.app.ui.theme.CpText
+import cp.player.app.ui.theme.CpTypography
+import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.rememberCoverImageRequest
@@ -66,7 +76,7 @@ import cp.player.core.provider.ProviderCapability
 internal fun LandingArtwork(url: String?, modifier: Modifier = Modifier) {
     Box(modifier.background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
         Icon(
-            Icons.Filled.MusicNote, null,
+            Icons.Rounded.MusicNote, null,
             Modifier.fillMaxSize(0.3f), tint = MaterialTheme.colorScheme.onSecondaryContainer,
         )
         if (!url.isNullOrBlank()) {
@@ -87,13 +97,36 @@ internal fun DailySelectionFocus(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val glowTint = MaterialTheme.colorScheme.tertiary
     Surface(
         onClick = actions.onOpenDaily,
-        modifier = modifier,
+        modifier = modifier.cpPressScale(interactionSource, pressedScale = 0.985f),
         shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.primaryContainer,
+        interactionSource = interactionSource,
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = CpSpacing.pageHorizontal, vertical = 16.dp)) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val center = Offset(size.width * 0.82f, size.height * 0.45f)
+                    val radius = size.maxDimension * 0.65f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            0f to glowTint.copy(alpha = if (isDark) 0.18f else 0.14f),
+                            0.6f to glowTint.copy(alpha = if (isDark) 0.06f else 0.04f),
+                            1f to Color.Transparent,
+                            center = center,
+                            radius = radius,
+                        ),
+                        radius = radius,
+                        center = center,
+                    )
+                }
+                .padding(horizontal = CpSpacing.pageHorizontal, vertical = 16.dp),
+        ) {
             val small = maxWidth < 440.dp
             val extraCompact = maxWidth < 280.dp
             val artworkSize = if (compact || small) CpSpacing.musicArtworkCompact else CpSpacing.musicArtwork
@@ -112,11 +145,11 @@ internal fun DailySelectionFocus(
                         CpText(
                             "每日推荐",
                             style = when {
-                                extraCompact -> MaterialTheme.typography.titleLarge
-                                small -> MaterialTheme.typography.headlineSmall
-                                else -> MaterialTheme.typography.headlineMedium
+                                extraCompact -> CpText.titleLargeEmphasized
+                                small -> CpText.headlineSmallEmphasized
+                                else -> CpText.headlineMediumEmphasized
                             },
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             maxLines = 2,
                         )
@@ -124,25 +157,93 @@ internal fun DailySelectionFocus(
                             if (extraCompact) "${songs.size} 首好歌" else "${songs.size} 首 · 每天更新",
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 2,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
                         )
                     }
-                    CpExpressiveArtwork(Modifier.size(artworkSize)) {
-                        LandingArtwork(songs.firstOrNull()?.coverUrl, Modifier.fillMaxSize())
-                    }
+                    DailyRecordStack(
+                        songs = songs,
+                        artworkSize = artworkSize,
+                        isDark = isDark,
+                    )
                 }
                 CpSplitButton(
                     onLeadingClick = { songs.firstOrNull()?.let(actions.onPlayDailyTrack) },
                     leadingContent = {
-                        Icon(Icons.Filled.PlayArrow, null, Modifier.size(22.dp))
+                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp))
                         Spacer(Modifier.width(8.dp))
                         CpText("播放推荐", fontWeight = FontWeight.SemiBold)
                     },
                     onTrailingClick = actions.onOpenDaily,
-                    trailingContent = { Icon(Icons.Filled.ChevronRight, "查看每日推荐") },
+                    trailingContent = { Icon(Icons.Rounded.ChevronRight, "查看每日推荐") },
                     modifier = Modifier.width(if (compact) 224.dp else 256.dp).height(CpSpacing.touchTarget),
                     colors = ButtonDefaults.buttonColors(),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DailyRecordStack(
+    songs: List<TrackSummary>,
+    artworkSize: Dp,
+    isDark: Boolean,
+) {
+    val highlightBorder = remember(isDark) {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (isDark) 0.22f else 0.55f),
+                Color.White.copy(alpha = if (isDark) 0.04f else 0.14f),
+            ),
+        )
+    }
+    val hasStack = songs.size >= 2
+    Box(
+        modifier = Modifier.size(
+            width = if (hasStack) artworkSize + 18.dp else artworkSize,
+            height = artworkSize,
+        ),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        songs.getOrNull(2)?.let { third ->
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = 2.dp, y = (-3).dp)
+                    .size(artworkSize * 0.78f)
+                    .graphicsLayer {
+                        rotationZ = -9f
+                        alpha = 0.78f
+                    },
+                shape = MaterialTheme.shapes.large,
+                shadowElevation = 2.dp,
+            ) {
+                LandingArtwork(third.coverUrl, Modifier.fillMaxSize())
+            }
+        }
+        songs.getOrNull(1)?.let { second ->
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = 9.dp, y = 3.dp)
+                    .size(artworkSize * 0.86f)
+                    .graphicsLayer {
+                        rotationZ = 7f
+                        alpha = 0.90f
+                    },
+                shape = MaterialTheme.shapes.large,
+                shadowElevation = 4.dp,
+            ) {
+                LandingArtwork(second.coverUrl, Modifier.fillMaxSize())
+            }
+        }
+        Box(Modifier.size(artworkSize)) {
+            CpExpressiveArtwork(
+                Modifier
+                    .fillMaxSize()
+                    .border(BorderStroke(1.dp, highlightBorder), MaterialTheme.shapes.large),
+            ) {
+                LandingArtwork(songs.firstOrNull()?.coverUrl, Modifier.fillMaxSize())
             }
         }
     }
@@ -155,18 +256,20 @@ internal fun LandingNowPlaying(
     modifier: Modifier = Modifier,
 ) {
     val track = snapshot.track ?: return
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         onClick = actions.onOpenPlayer,
-        modifier = modifier,
+        modifier = modifier.cpPressScale(interactionSource, pressedScale = 0.985f),
         shape = MaterialTheme.shapes.extraLarge,
         color = cpCardSurface(),
+        interactionSource = interactionSource,
     ) {
         Column(
             Modifier.fillMaxSize().padding(horizontal = CpSpacing.pageHorizontal, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Equalizer, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Rounded.Equalizer, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(6.dp))
                 CpText(
                     if (snapshot.isPlaying) "正在播放" else "继续收听",
@@ -209,7 +312,7 @@ internal fun LandingNowPlaying(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     CpText(
                         "${formatTimeMs(snapshot.positionMs)} / ${if (snapshot.durationMs > 0) formatTimeMs(snapshot.durationMs) else "--:--"}",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = CpTypography.timecode(MaterialTheme.typography.labelSmall),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
@@ -227,16 +330,16 @@ internal fun LandingRadioActions(actions: HomeActions, compact: Boolean = false,
     val items = buildList {
         if (local || recommend) add(CpActionGroupItem(
             if (local) "本地随机" else "私人 FM",
-            if (local) Icons.Filled.Shuffle else Icons.Filled.Radio,
+            if (local) Icons.Rounded.Shuffle else Icons.Rounded.Radio,
             actions.onPlayPersonalFm,
         ))
         add(CpActionGroupItem(
             if (local) "本地曲库" else "心动模式",
-            if (local) Icons.Filled.FolderOpen else Icons.Filled.Favorite,
+            if (local) Icons.Rounded.FolderOpen else Icons.Rounded.Favorite,
             actions.onOpenIntelligence,
             enabled = local || dailyAvailable,
         ))
-        add(CpActionGroupItem("最近播放", Icons.Filled.History, actions.onOpenRecentPlays))
+        add(CpActionGroupItem("最近播放", Icons.Rounded.History, actions.onOpenRecentPlays))
     }
     if (!compact) {
         CpActionButtonGroup(items, Modifier.fillMaxWidth())
@@ -283,8 +386,8 @@ internal fun LandingTrackRow(
     val container = if (current) MaterialTheme.colorScheme.secondaryContainer else cpCardSurface()
     CpContextMenu(
         items = listOf(
-            CpContextMenuItem("播放", Icons.Filled.PlayArrow, onClick = onPlay),
-            CpContextMenuItem("更多", Icons.Filled.MoreHoriz, onClick = onOptions),
+            CpContextMenuItem("播放", Icons.Rounded.PlayArrow, onClick = onPlay),
+            CpContextMenuItem("更多", Icons.Rounded.MoreHoriz, onClick = onOptions),
         ),
         modifier = modifier,
     ) {
@@ -307,10 +410,10 @@ internal fun LandingTrackRow(
                 if (current) CpPlayingEqualizer(
                     isPlaying = snapshot.isPlaying, modifier = Modifier.size(18.dp),
                     barColor = MaterialTheme.colorScheme.primary,
-                    scrimColor = androidx.compose.ui.graphics.Color.Transparent,
+                    scrimColor = Color.Transparent,
                 )
                 IconButton(onClick = onOptions, modifier = Modifier.size(CpSpacing.touchTarget)) {
-                    Icon(Icons.Filled.MoreHoriz, "更多", Modifier.size(20.dp))
+                    Icon(Icons.Rounded.MoreHoriz, "更多", Modifier.size(20.dp))
                 }
             }
         }

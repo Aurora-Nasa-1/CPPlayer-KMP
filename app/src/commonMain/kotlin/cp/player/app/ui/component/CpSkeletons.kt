@@ -95,91 +95,83 @@ fun CpSectionHeaderSkeleton(
 }
 
 /**
- * 详情页 hero（专辑 / 歌单）：封面 + 标题 + 元信息 + 摘要 + 动作组 + 收藏胶囊。
+ * 详情页 hero（专辑）：居中封面 + 标题 + 元信息药丸 + 摘要 + 主拆分按钮 + 次级胶囊。
  *
- * 宽屏与窄屏**分两套**，因为真组件就是两套：[AlbumHeader] 宽屏把封面放在左侧
- * 220dp 固定栏、文字占右侧；窄屏是竖排，封面宽度 `min(280dp, 62% 屏宽)`。
- * 用同一套骨架套两边，切到宽屏时会看到「封面突然从上方跳到左边」。
+ * 与 [AlbumHeader] 同构：桌面双栏左栏与移动单栏均采用纵向居中 Hero 排版，
+ * 避免加载结束切换瞬间布局跳变。
  *
- * @param wide 与 [CpBreakpoints.isExpanded] 同源，调用方传入。
- * @param coverSize 宽屏封面边长 —— 专辑 220dp；歌单若无封面，传 0 即整块省略。
+ * @param wide 与 `isDetailVisible` 同源，调用方传入。
+ * @param coverSize 宽屏封面边长 —— 专辑 208dp；若无封面，传 0 即整块省略。
  */
 @Composable
 fun CpDetailHeroSkeleton(
     wide: Boolean,
     modifier: Modifier = Modifier,
-    coverSize: Dp = 220.dp,
+    coverSize: Dp = 208.dp,
     coverCorner: Dp = 28.dp,
 ) {
     val hasCover = coverSize > 0.dp
-    if (wide) {
-        Row(
-            modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
-        ) {
-            if (hasCover) {
-                CpShimmerBox(
-                    modifier = Modifier.size(coverSize),
-                    shape = RoundedCornerShape(coverCorner),
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                CpShimmerBox(
-                    modifier = Modifier.fillMaxWidth(0.55f).height(32.dp),
-                    shape = MaterialTheme.shapes.small,
-                )
-                Spacer(Modifier.height(10.dp))
-                CpShimmerBox(
-                    modifier = Modifier.fillMaxWidth(0.4f).height(14.dp),
-                    shape = MaterialTheme.shapes.extraSmall,
-                )
-                Spacer(Modifier.height(14.dp))
-                TextBlockSkeleton(lines = 3, lastLineFraction = 0.45f)
-                Spacer(Modifier.height(18.dp))
-                CpShimmerBox(
-                    modifier = Modifier.fillMaxWidth().height(56.dp),
-                    shape = MaterialTheme.shapes.large,
-                )
-                Spacer(Modifier.height(10.dp))
-                CpShimmerBox(
-                    modifier = Modifier.width(112.dp).height(32.dp),
-                    shape = CircleShape,
-                )
-            }
-        }
-    } else {
-        Column(modifier = modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-            if (hasCover) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (hasCover) {
+            val coverMod = if (wide) {
+                Modifier.size(coverSize)
+            } else {
                 // ⚠️ `widthIn` 必须在 `fillMaxWidth` **之前**，否则约束已被钉死、
                 // `widthIn` 变成空操作（同 [AlbumHeader] 里那条注释）。
-                CpShimmerBox(
-                    modifier = Modifier
-                        .widthIn(max = 280.dp)
-                        .fillMaxWidth(0.62f)
-                        .aspectRatio(1f),
-                    shape = RoundedCornerShape(coverCorner),
-                )
-                Spacer(Modifier.height(16.dp))
+                Modifier
+                    .widthIn(max = 280.dp)
+                    .fillMaxWidth(0.62f)
+                    .aspectRatio(1f)
             }
             CpShimmerBox(
-                modifier = Modifier.fillMaxWidth(0.7f).height(26.dp),
-                shape = MaterialTheme.shapes.small,
+                modifier = coverMod,
+                shape = RoundedCornerShape(coverCorner),
             )
-            Spacer(Modifier.height(8.dp))
-            CpShimmerBox(
-                modifier = Modifier.fillMaxWidth(0.5f).height(14.dp),
-                shape = MaterialTheme.shapes.extraSmall,
-            )
-            Spacer(Modifier.height(14.dp))
-            TextBlockSkeleton(lines = 3, lastLineFraction = 0.5f)
             Spacer(Modifier.height(16.dp))
+        }
+        CpShimmerBox(
+            modifier = Modifier.fillMaxWidth(0.62f).height(28.dp),
+            shape = MaterialTheme.shapes.small,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             CpShimmerBox(
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.width(88.dp).height(24.dp),
+                shape = CircleShape,
             )
-            Spacer(Modifier.height(10.dp))
             CpShimmerBox(
-                modifier = Modifier.width(112.dp).height(32.dp),
+                modifier = Modifier.width(104.dp).height(24.dp),
+                shape = CircleShape,
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        TextBlockSkeleton(lines = 3, lastLineFraction = 0.55f)
+        Spacer(Modifier.height(16.dp))
+        CpShimmerBox(
+            modifier = Modifier.fillMaxWidth().height(if (wide) 56.dp else 52.dp),
+            shape = CircleShape,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CpShimmerBox(
+                modifier = Modifier.width(108.dp).height(40.dp),
+                shape = CircleShape,
+            )
+            CpShimmerBox(
+                modifier = Modifier.width(104.dp).height(40.dp),
+                shape = CircleShape,
+            )
+            CpShimmerBox(
+                modifier = Modifier.width(96.dp).height(40.dp),
                 shape = CircleShape,
             )
         }
@@ -287,30 +279,34 @@ fun CpCardRowSkeleton(
     rows: Int = 6,
     thumbSize: Dp = 60.dp,
     circular: Boolean = false,
+    segmented: Boolean = false,
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
     ) {
         repeat(rows) { index ->
-                // ⚠️ 卡片底必须比骨架块**低一档**（Low 而不是 High）：
-                // `CpShimmerBox` 的底色就是 `surfaceContainerHigh`，卡片也用 High 的话
-                // 块与卡片完全同色 —— 出图后是一整条纯色长条，什么都看不见。
-                // （与 `MobileHomeSkeleton` 里卡片用 Low 是同一条理由。）
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.largeIncreased,
-                    color = cpCardSurface(),
-                ) {
+            // ⚠️ 卡片底必须比骨架块**低一档**（Low 而不是 High）：
+            // `CpShimmerBox` 的底色就是 `surfaceContainerHigh`，卡片也用 High 的话
+            // 块与卡片完全同色 —— 出图后是一整条纯色长条，什么都看不见。
+            // （与 `MobileHomeSkeleton` 里卡片用 Low 是同一条理由。）
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = if (segmented) legacySegmentShape(index, rows) else MaterialTheme.shapes.largeIncreased,
+                color = cpCardSurface(),
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(
+                        horizontal = 16.dp,
+                        vertical = if (segmented) 10.dp else 12.dp,
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // 卡片底是 cpCardSurface（浅色 T100 / 深色 T17.5），骨架块用 surfaceContainer（浅色 T94 / 深色 T13.5）
                     // 配 surfaceBright 高光，柔和且不会在纯白卡片上显得灰重。
                     CpShimmerBox(
                         modifier = Modifier.size(thumbSize),
-                        shape = if (circular) CircleShape else RoundedCornerShape(12.dp),
+                        shape = if (circular) CircleShape else MaterialTheme.shapes.medium,
                         base = MaterialTheme.colorScheme.surfaceContainer,
                         highlight = MaterialTheme.colorScheme.surfaceBright,
                     )

@@ -203,7 +203,7 @@ class PersonalFmScreen : RoutePage {
             return SongMenuActions(
                 onPlay = { playFrom(track) },
                 onPlayMv = track.mvId?.takeIf { it > 0 }?.let { mvId ->
-                    { navigator.push(AppRoute.VideoPlayer("netease://mv/$mvId", title = "${track.name} - MV")) }
+                    { navigator.push(AppRoute.VideoPlayer(AppModel.toMvMediaId(mvId, trackId = track.id), title = "${track.name} - MV")) }
                 },
                 isFavorite = CPMediaId.parse(mediaId).resourceId in likedIds,
                 onToggleFavorite = { scope.launch { AppModel.playback.toggleFavoriteFor(mediaId) } },

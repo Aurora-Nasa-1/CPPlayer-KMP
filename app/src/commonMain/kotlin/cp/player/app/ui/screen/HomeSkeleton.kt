@@ -190,7 +190,7 @@ fun DesktopHomeSkeleton(modifier: Modifier = Modifier) {
                                     ) {
                                         CpShimmerBox(
                                             modifier = Modifier.size(48.dp),
-                                            shape = RoundedCornerShape(12.dp),
+                                            shape = MaterialTheme.shapes.medium,
                                         )
                                         Column(
                                             modifier = Modifier.weight(1f),

@@ -895,13 +895,13 @@ private fun QrLoginPanel(
         // 二维码白底容器：避免深色主题反色导致摄像头无法扫码
         Surface(
             color = Color.White,
-            shape = RoundedCornerShape(16.dp),
+            shape = MaterialTheme.shapes.large,
             modifier = Modifier
                 .size(220.dp)
                 .border(
                     width = 1.dp,
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                 ),
         ) {
             Box(Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.Center) {

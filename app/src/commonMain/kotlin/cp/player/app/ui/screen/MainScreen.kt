@@ -1536,7 +1536,7 @@ internal fun AppNavigationRail(
                                     modifier = Modifier
                                         .size(52.dp)
                                         .cpPressScale(),
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = MaterialTheme.shapes.large,
                                     color = MaterialTheme.colorScheme.primaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     shadowElevation = 2.dp,

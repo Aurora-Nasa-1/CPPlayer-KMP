@@ -90,6 +90,7 @@ import cp.player.app.AppModel
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.i18n.HomeStrings
 import cp.player.app.i18n.cpStrings
+import cp.player.app.recent.RecentPlaybackPlan
 import cp.player.app.recent.isRecentTrackPlayable
 import cp.player.app.recent.recentMediaId
 import cp.player.app.recent.recentPlaybackPlan
@@ -232,14 +233,12 @@ private fun HomeScreenContent(model: HomeScreenModel) {
 
     // 点歌统一走 [AppModel.playTrackClicked]：一起听进行中 = 「下一首播放」，
     // 否则原样立即播放（下同，不再逐处注释）。
-    val playRecentAt: (Int) -> Unit = { index ->
-        val track = recentTracks.getOrNull(index)
-        val plan = track?.let { recentPlaybackPlan(recentTracks, provider, it.id) }
-        if (track == null || plan == null) {
-            if (track != null) {
-                cp.player.app.ui.util.UiEvents.notify(strings.insights.recentOtherSourceBlocked)
-            }
+    val playRecentTrack: (TrackSummary) -> Unit = { track ->
+        if (!isRecentTrackPlayable(track, provider)) {
+            cp.player.app.ui.util.UiEvents.notify(strings.insights.recentOtherSourceBlocked)
         } else {
+            val plan = recentPlaybackPlan(recentTracks, provider, track.id)
+                ?: RecentPlaybackPlan(tracks = listOf(track), startIndex = 0)
             CoverFlight.play(track.id, track.coverUrl)
             val ids = plan.tracks.map { recentMediaId(it, provider) }
             AppModel.playTrackClicked(recentMediaId(track, provider)) {
@@ -248,9 +247,9 @@ private fun HomeScreenContent(model: HomeScreenModel) {
         }
     }
     val playRecentAll: () -> Unit = {
-        val firstPlayable = recentTracks.indexOfFirst { isRecentTrackPlayable(it, provider) }
-        if (firstPlayable >= 0) {
-            playRecentAt(firstPlayable)
+        val firstPlayable = recentTracks.firstOrNull { isRecentTrackPlayable(it, provider) }
+        if (firstPlayable != null) {
+            playRecentTrack(firstPlayable)
         } else if (recentTracks.isNotEmpty()) {
             cp.player.app.ui.util.UiEvents.notify(strings.insights.recentOtherSourceBlocked)
         }
@@ -368,7 +367,7 @@ private fun HomeScreenContent(model: HomeScreenModel) {
         // 归属播放页（桌面「相似」页签 / 窄屏第 4 页，见 SimilarSongsPanel）。
         // 首页这个位置换成「最近播放」入口 —— 不依赖登录与日推数据，且与
         // 桌面焦点区有在播时的「继续收听」卡同一语义族。
-        onRecentTrackClick = { _, index -> playRecentAt(index) },
+        onRecentTrackClick = { track, _ -> playRecentTrack(track) },
         onRecentPlayAll = playRecentAll,
         onOpenRecentPlays = { navigator.push(AppRoute.RecentPlays()) },
         onNewSongPlay = playTracks,
@@ -441,9 +440,13 @@ private fun HomeScreenContent(model: HomeScreenModel) {
             isDownloaded = AppModel.isDownloaded(track.id),
             onDismiss = { selectedTrack = null },
             onPlay = {
-                CoverFlight.play(track.id, track.coverUrl)
-                scope.launch {
-                    AppModel.playback.playQueue(listOf(toMediaId(track.id)), startIndex = 0)
+                if (!isRecentTrackPlayable(track, provider)) {
+                    cp.player.app.ui.util.UiEvents.notify(strings.insights.recentOtherSourceBlocked)
+                } else {
+                    CoverFlight.play(track.id, track.coverUrl)
+                    scope.launch {
+                        AppModel.playback.playQueue(listOf(recentMediaId(track, provider)), startIndex = 0)
+                    }
                 }
             },
             onToggleFavorite = {
@@ -593,7 +596,14 @@ internal fun TabletHomeLayout(
                     title = home.title,
                     subtitle = home.subtitle,
                     action = {
-                        FilledTonalButton(onClick = actions.onOpenAlbumWall) {
+                        FilledTonalButton(
+                            onClick = actions.onOpenAlbumWall,
+                            modifier = Modifier.cpPressScale(),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            ),
+                        ) {
                             Icon(PosterWallIcon, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             CpText(home.posterWall)
@@ -833,8 +843,8 @@ internal fun DesktopHomeLayout(
                             shape = MaterialTheme.shapes.large,
                             modifier = Modifier.cpPressScale(),
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = cpCardSurface(),
-                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                             ),
                         ) {
                             Icon(PosterWallIcon, null, Modifier.size(18.dp))
@@ -1406,11 +1416,13 @@ internal fun BannerCarousel(
             // 同 DailyMixCard：白字只在图**真的画出来**之后才用。否则浅色主题下
             // 标题是白字压浅色容器，等于没有。
             var loaded by remember(banner.imageUrl) { mutableStateOf(false) }
+            val bannerInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             Surface(
                 onClick = { onClick(banner) },
-                modifier = Modifier.fillMaxSize().cpBounceClickable(shape = MaterialTheme.shapes.extraLarge) { onClick(banner) },
+                modifier = Modifier.fillMaxSize().cpPressScale(bannerInteraction, pressedScale = 0.97f),
                 shape = MaterialTheme.shapes.extraLarge,
                 color = cpCardSurface(),
+                interactionSource = bannerInteraction,
             ) {
                 Box(Modifier.fillMaxSize()) {
                     // 占位块常驻底层：图没到 / 挂了时横幅仍是一块有内容的色块，
@@ -1870,11 +1882,13 @@ private fun HeroQuickTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tileInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Surface(
         onClick = onClick,
-        modifier = modifier.cpBounceClickable(shape = MaterialTheme.shapes.largeIncreased, onClick = onClick),
+        modifier = modifier.cpPressScale(tileInteraction, pressedScale = 0.96f),
         shape = MaterialTheme.shapes.largeIncreased,
         color = cpCardSurface(),
+        interactionSource = tileInteraction,
     ) {
         Column(
             Modifier.fillMaxWidth().padding(vertical = 14.dp),
@@ -2272,11 +2286,13 @@ private fun RankingRow(
         onClick()
     }
 
+    val rankingInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Surface(
         onClick = handleRankingClick,
-        modifier = Modifier.fillMaxWidth().cpBounceClickable(shape = MaterialTheme.shapes.large, onClick = handleRankingClick),
+        modifier = Modifier.fillMaxWidth().cpPressScale(rankingInteraction, pressedScale = 0.98f),
         shape = MaterialTheme.shapes.large,
         color = containerColor,
+        interactionSource = rankingInteraction,
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),

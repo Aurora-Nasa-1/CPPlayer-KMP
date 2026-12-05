@@ -2,15 +2,21 @@
 
 package cp.player.app.ui.component
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,9 +32,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -251,13 +259,17 @@ fun SongItem(
         onDispose { ParabolicFlight.unregisterSource(sourceKey, track.id) }
     }
 
+    val hoverEnabled = !selectionMode && LocalWindowChromeActive.current
+    val hoverInteraction = remember { MutableInteractionSource() }
+    val isHovered by hoverInteraction.collectIsHoveredAsState()
+
     val row: @Composable (Modifier, Boolean) -> Unit = { rowModifier, swiping ->
         LegacyListItem(
             index = index.coerceAtLeast(0),
             total = total.coerceAtLeast(1),
             onClick = onClick,
             onLongClick = onLongClick,
-            modifier = rowModifier,
+            modifier = if (hoverEnabled) rowModifier.hoverable(hoverInteraction) else rowModifier,
             emphasized = isCurrent,
             swiping = swiping,
             containerColor = animatedContainerColor,
@@ -304,6 +316,28 @@ fun SongItem(
                                     modifier = Modifier.align(Alignment.BottomStart).padding(4.dp),
                                 )
                             }
+                            if (hoverEnabled && !isCurrent) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = isHovered,
+                                    enter = fadeIn(CpMotion.effectsFast()),
+                                    exit = fadeOut(CpMotion.effectsFast()),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color.Black.copy(alpha = 0.44f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayArrow,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -331,7 +365,7 @@ fun SongItem(
                             color = MaterialTheme.colorScheme.surfaceContainerLowest,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable {
-                                nav.push(AppRoute.VideoPlayer("netease://mv/$mvId", title = "${track.name} - MV"))
+                                nav.push(AppRoute.VideoPlayer(AppModel.toMvMediaId(mvId, trackId = track.id), title = "${track.name} - MV"))
                             },
                         ) {
                             CpText(
@@ -418,7 +452,7 @@ fun SongItem(
                     modifier = Modifier.size(40.dp),
                 ) {
                     Icon(
-                        Icons.Filled.MoreVert,
+                        Icons.Rounded.MoreVert,
                         contentDescription = s.contextMenu.moreActions,
                         tint = moreTint,
                         modifier = Modifier.size(20.dp),
@@ -733,7 +767,7 @@ private fun SwipeableSongRow(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = if (isRight) Icons.Filled.SkipNext else Icons.AutoMirrored.Filled.QueueMusic,
+                                    imageVector = if (isRight) Icons.Rounded.SkipNext else Icons.AutoMirrored.Rounded.QueueMusic,
                                     contentDescription = null,
                                     tint = iconTint,
                                     modifier = Modifier.size(18.dp),

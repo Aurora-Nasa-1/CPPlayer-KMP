@@ -1,7 +1,17 @@
 package cp.player.app.ui.component
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,9 +26,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,11 +53,10 @@ import cp.player.core.music.PlaylistSummary
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.anim.coverFlightSource
+import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
-import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.rememberCoverImageRequest
-import cp.player.app.ui.util.resized
 
 /**
  * 媒体库歌单列表项（Library 页面使用）。
@@ -106,7 +116,7 @@ fun PlaylistItem(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        Icons.AutoMirrored.Filled.QueueMusic, null,
+                        Icons.AutoMirrored.Rounded.QueueMusic, null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(28.dp),
                     )
@@ -155,7 +165,7 @@ fun PlaylistItem(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    Icons.Filled.MoreVert,
+                                    Icons.Rounded.MoreVert,
                                     contentDescription = s.contextMenu.moreActions,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp),
@@ -200,17 +210,32 @@ fun PlaylistCoverCard(
     fillWidth: Boolean = false,
 ) {
     val overImage = !playlist.coverUrl.isNullOrBlank()
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val imageScale by animateFloatAsState(
+        targetValue = if (isHovered) 1.045f else 1f,
+        animationSpec = CpMotion.spatialFast(),
+        label = "playlistCoverHoverScale",
+    )
     Column(
         modifier = modifier
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(160.dp))
-            .clickable {
-                CoverFlight.openPlaylist(playlist.resourceId, playlist.coverUrl)
-                onClick()
-            },
+            .cpPressScale(interactionSource, pressedScale = 0.96f)
+            .clip(MaterialTheme.shapes.extraLarge)
+            .hoverable(interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = {
+                    CoverFlight.openPlaylist(playlist.resourceId, playlist.coverUrl)
+                    onClick()
+                },
+            ),
     ) {
         Box(
             modifier = Modifier.fillMaxWidth().aspectRatio(1f)
-                .coverFlightSource(CoverFlight.playlistKey(playlist.resourceId), 24.dp),
+                .clip(MaterialTheme.shapes.extraLarge)
+                .coverFlightSource(CoverFlight.playlistKey(playlist.resourceId), 28.dp),
         ) {
             // 占位块**常驻最底层**，而不是「没有封面时才画」。
             //
@@ -229,7 +254,12 @@ fun PlaylistCoverCard(
                 AsyncImage(
                     model = rememberCoverImageRequest(playlist.coverUrl, targetPx = 256),
                     contentDescription = null,
-                    modifier = Modifier.fillMaxSize().clip(MaterialTheme.shapes.extraLarge),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = imageScale
+                            scaleY = imageScale
+                        },
                     contentScale = ContentScale.Crop,
                 )
                 // 底部压暗遮罩，只为了让压在图上的白字可读。
@@ -248,6 +278,28 @@ fun PlaylistCoverCard(
                             )
                         ),
                 )
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isHovered,
+                enter = fadeIn(CpMotion.effectsFast()) + scaleIn(CpMotion.spatialFast(), initialScale = 0.72f),
+                exit = fadeOut(CpMotion.effectsFast()) + scaleOut(CpMotion.spatialFast(), targetScale = 0.72f),
+                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
             }
             CpText(
                 text = playlist.name,

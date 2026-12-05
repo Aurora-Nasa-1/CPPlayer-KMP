@@ -194,6 +194,7 @@ class AudioEffectSettingsScreen : RoutePage {
                                     onCheckedChange = { on ->
                                         commit(draft.copy(equalizer = eq.copy(enabled = on)))
                                     },
+                                    thumbContent = cp.player.app.ui.component.cpSwitchThumbContent(eq.enabled),
                                 )
                             }
                         }

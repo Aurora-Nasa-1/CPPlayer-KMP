@@ -582,7 +582,8 @@ private fun PlaylistTrackRow(
 ) {
     val scope = rememberCoroutineScope()
     val track = hit.track
-    val mediaIds = allTracks.map { "${AppModel.activeProviderId()}://song/${it.id}" }
+    val provider = AppModel.activeProviderId()
+    val mediaIds = allTracks.map { AppModel.toMediaId(it.id, provider) }
     val play: () -> Unit = {
         CoverFlight.play(track.id, track.coverUrl)
         scope.launch { AppModel.playback.playQueue(mediaIds, startIndex = index) }
