@@ -46,8 +46,12 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -155,12 +159,43 @@ fun App(
                 cp.player.app.shortcut.AndroidShortcutBridge.onKeyEvent = null
             }
         }
+        var activeTextInputSessions by androidx.compose.runtime.remember {
+            androidx.compose.runtime.mutableIntStateOf(0)
+        }
+        @OptIn(ExperimentalComposeUiApi::class)
+        val textInputInterceptor = remember {
+            PlatformTextInputInterceptor { request, nextHandler ->
+                activeTextInputSessions++
+                try {
+                    nextHandler.startInputMethod(request)
+                } finally {
+                    activeTextInputSessions--
+                }
+            }
+        }
         CompositionLocalProvider(
             cp.player.app.ui.util.LocalHardwareKeyboardConnected provides hardwareKeyboardConnected,
         ) {
+        @OptIn(ExperimentalComposeUiApi::class)
+        InterceptPlatformTextInput(textInputInterceptor) {
         Surface(
             modifier = Modifier
                 .fillMaxSize()
+                // 桌面端在预览阶段先分流非输入态快捷键：避免 LazyColumn/ScrollColumn/LazyRow 的
+                // ScrollableNode 先吞掉 PageUp/PageDown，或获得初始焦点的按钮吞掉 Space。
+                // 输入框聚焦期间（activeTextInputSessions > 0）及 Esc 返回键仍交给下层优先处理，
+                // 未消费的组合键再回落到窗口级 onKeyEvent。
+                .onPreviewKeyEvent { keyEvent ->
+                    if (!cp.player.app.platform.isAndroidPlatform() && activeTextInputSessions == 0) {
+                        cp.player.app.shortcut.dispatchAppShortcut(
+                            event = keyEvent,
+                            hasHardwareKeyboard = hardwareKeyboardConnected,
+                            handleBack = false,
+                        )
+                    } else {
+                        false
+                    }
+                }
                 .onKeyEvent { keyEvent ->
                     if (cp.player.app.platform.isAndroidPlatform()) {
                         cp.player.app.shortcut.dispatchAppShortcut(
@@ -564,6 +599,7 @@ fun App(
                 }
             }
             AppUpdateHost()
+        }
         }
         }
     }

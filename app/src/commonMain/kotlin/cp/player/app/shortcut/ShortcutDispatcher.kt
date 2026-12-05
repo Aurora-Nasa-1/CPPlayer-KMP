@@ -36,6 +36,7 @@ fun dispatchAppShortcut(
     hasHardwareKeyboard: Boolean = true,
     requireInitialized: Boolean = true,
     modalScrollOnly: Boolean = false,
+    handleBack: Boolean = true,
 ): Boolean {
     if (event.type != KeyEventType.KeyDown) return false
     if (!AppModel.isKeyboardShortcutsEnabled()) return false
@@ -55,7 +56,7 @@ fun dispatchAppShortcut(
     if (modalScrollOnly) return false
 
     if (action == ShortcutAction.BACK) {
-        return dispatchPlatformBack()
+        return if (handleBack) dispatchPlatformBack() else false
     }
 
     when (action) {
