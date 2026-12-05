@@ -27,6 +27,6 @@ internal actual fun rememberA2uiMessageProcessor(): androidx.a2ui.model.processo
             audioPlayer = MaterialA2uiBasicCatalogV1Defaults.audioPlayer { _, _, _, _ -> },
             functions = A2uiBasicCatalogV1.Functions(Context()),
         )
-        androidx.a2ui.compose.ui.A2uiMessageProcessor(catalogs = listOf(catalog))
+        androidx.a2ui.compose.runtime.A2uiMessageProcessor(catalogs = listOf(catalog))
     }
 }

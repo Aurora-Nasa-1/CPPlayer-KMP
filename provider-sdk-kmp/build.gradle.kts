@@ -32,7 +32,7 @@ kotlin {
         browser()
     }
     sourceSets {
-        val jvmMain by creating
+        val jvmMain = create("jvmMain")
         jvmMain.dependsOn(commonMain.get())
         androidMain.get().dependsOn(jvmMain)
         getByName("desktopMain").dependsOn(jvmMain)

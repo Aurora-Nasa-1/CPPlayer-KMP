@@ -470,30 +470,19 @@ tasks.withType<JavaCompile>().configureEach {
 
 
     sourceSets {
-        val jvmMain by creating {
-            dependsOn(commonMain.get())
-            dependencies {
-                implementation(libs.coil.network.okhttp)
-                implementation(libs.accompanist.lyrics.ui)
-                implementation(libs.a2ui.material3.kmp)
-                implementation(libs.a2ui.compose.runtime.kmp)
-                implementation(libs.a2ui.model.kmp)
-            }
-        }
-        val commonMain by getting {
+        val commonMain = getByName("commonMain") {
             dependencies {
                 api(project(":core"))
-                implementation(compose.runtime)
-                implementation(compose.foundation)
-                implementation(compose.material3)
-                // 把 material3 顶到 1.13.0-rc01（对齐 AndroidX Material 3 1.5.0-rc01/1.5.0 轨道；
+                implementation(libs.compose.runtime)
+                implementation(libs.compose.foundation)
+                implementation(libs.compose.ui)
+                // 把 material3 顶到 1.13.0（对齐 AndroidX Material 3 1.5.0 轨道；
                 // 插件默认的 compose.material3 只有 1.9.0，缺少 M3 Expressive 的全部 API）。
-                // 版本冲突时 Gradle 取高者，所以这一行足以覆盖插件给的 1.9.0。
                 implementation(libs.material3)
                 implementation(libs.compose.material3.adaptive)
                 implementation(libs.compose.material3.adaptive.layout)
                 implementation(libs.compose.material3.adaptive.navigation)
-                implementation(compose.materialIconsExtended)
+                implementation(libs.compose.material.icons.extended)
                 implementation(libs.compose.components.resources)
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.serialization.json)
@@ -513,7 +502,17 @@ tasks.withType<JavaCompile>().configureEach {
                 // A2UI：协议解析、数据绑定与 Material 3 基础目录都由社区 KMP 移植提供。
             }
         }
-        val androidMain by getting {
+        val jvmMain = create("jvmMain") {
+            dependsOn(commonMain)
+            dependencies {
+                implementation(libs.coil.network.okhttp)
+                implementation(libs.accompanist.lyrics.ui)
+                implementation(libs.a2ui.material3.kmp)
+                implementation(libs.a2ui.compose.runtime.kmp)
+                implementation(libs.a2ui.model.kmp)
+            }
+        }
+        getByName("androidMain") {
             dependsOn(jvmMain)
             dependencies {
                 implementation(libs.androidx.activity.compose)
@@ -533,12 +532,12 @@ tasks.withType<JavaCompile>().configureEach {
                 implementation(libs.hidden.api.bypass)
             }
         }
-        val desktopMain by getting {
+        getByName("desktopMain") {
             dependsOn(jvmMain)
             dependencies {
-                implementation(compose.desktop.currentOs)
                 implementation(libs.nucleus.application)
-                implementation(libs.nucleus.decorated.window.tao)
+                implementation(libs.nucleus.window.core)
+                implementation(libs.nucleus.window.runtime)
                 implementation(libs.nucleus.graalvm.runtime)
                 // 无 AWT 托盘与原生系统通知。通知模块按平台分支，两者都只在对应 OS 上加载
                 // 自己的 JNI 库（`isAvailable` 为假时是纯 no-op），所以可以同时挂在类路径上。
@@ -555,15 +554,15 @@ tasks.withType<JavaCompile>().configureEach {
                 runtimeOnly(files("graalvm/substitutions/icu-substitutions.jar"))
             }
         }
-        val desktopTest by getting {
+        getByName("desktopTest") {
             dependencies {
                 implementation(kotlin("test"))
                 // Compose UI 测试（`runComposeUiTest`）：语义层级令牌需要在真实
                 // 组合里读 `MaterialTheme`，纯 JVM 断言拿不到配色。
-                implementation(compose.desktop.uiTestJUnit4)
+                implementation(libs.compose.ui.test.junit4)
             }
         }
-        val wasmJsMain by getting {
+        getByName("wasmJsMain") {
             dependsOn(commonMain)
             dependencies {
                 implementation(libs.ktor.client.js)

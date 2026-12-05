@@ -51,7 +51,7 @@ versionCode = major * 1_000_000 + minor * 1_000 + patch
 | `v1.2.3` | `stable` | 正式 | `CPPlayer-1.2.3-android.apk` |
 | `debug-v1.2.3` | `debug` | 预发布 | `CPPlayer-1.2.3-android-debug.apk` |
 
-桌面资产两个通道相同：`CPPlayer-<version>-win-Setup.exe`（Windows，Velopack）、`CPPlayer-<version>.deb`（Linux）、`CPPlayer-<version>.dmg`（macOS arm64 / Apple Silicon）。macOS 的 Dmg 在 CI 内从私有引擎源码原生编译，不依赖预编译 dylib；详见 [FLICK_ENGINE](FLICK_ENGINE.md) §7.7。
+桌面资产两个通道相同：`CPPlayer-<version>-win-Setup.exe`（Windows，Velopack）、`CPPlayer-<version>.deb`（Linux）、`CPPlayer-<version>.dmg`（macOS arm64 / Apple Silicon）。macOS 的 Dmg 复用 `FlickEngine macOS Build` 上传到 Release 的 arm64 dylib，不每次发版都编译引擎；详见 [FLICK_ENGINE](FLICK_ENGINE.md) §7.7。
 
 | 规则 | 内容 |
 |---|---|

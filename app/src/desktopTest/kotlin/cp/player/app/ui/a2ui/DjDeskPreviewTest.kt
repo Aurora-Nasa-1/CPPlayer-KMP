@@ -112,7 +112,7 @@ class DjDeskPreviewTest {
             audioPlayer = MaterialA2uiBasicCatalogV1Defaults.audioPlayer { _, _, _, _ -> },
             functions = A2uiBasicCatalogV1.Functions(Context()),
         )
-        return androidx.a2ui.compose.ui.A2uiMessageProcessor(catalogs = listOf(catalog))
+        return androidx.a2ui.compose.runtime.A2uiMessageProcessor(catalogs = listOf(catalog))
     }
 
     private fun write(path: String, bytes: ByteArray) {

@@ -119,7 +119,10 @@ android {
         }
     }
     buildFeatures { buildConfig = true }
-    sourceSets.getByName("main").jniLibs.setSrcDirs(listOf(flickJniDir.get()))
+    sourceSets.getByName("main").jniLibs.directories.apply {
+        clear()
+        add(flickJniDir.get().absolutePath)
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21

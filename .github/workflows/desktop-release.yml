@@ -139,18 +139,18 @@ jobs:
           }
           # macOS 走 JVM 产物（GraalVM Native Image 只在 Windows 注册）。
           #
-          # 用当前可用的 arm64 标准标签 `macos-15`（Apple Silicon）。曾经用过的
-          # `macos-14` 在本仓库会直接 cancelled（"configuration
+          # 用当前可用的 arm64 标准标签 `macos-26`（Apple Silicon / macOS Tahoe）。
+          # 历史上的 `macos-14` 在本仓库会直接 cancelled（"configuration
           # 'macos-14-arm64-us-default' is not supported"，标签已过时），
-          # `macos-13` 已于 2025-12-04 退役。`macos-15` 是 arm64，因此 Rust target
-          # 与 Mach-O CPU 校验都用 aarch64。
+          # `macos-13` 已于 2025-12-04 退役；此前短暂用过的 `macos-15` 同为 arm64。
+          # `macos-26` 也是 arm64，因此 Rust target 与 Mach-O CPU 校验都用 aarch64。
           #
           # macOS 的 FlickEngine 与 Windows/Linux 一样是 Release 资产：
           # `librust_lib_flick_player-macos-arm64.dylib` 由独立的
           # `FlickEngine macOS Build` 工作流按需构建并上传，本发布流程只下载。
           # 因此 all 现在包含 macos，tag 发布与手动触发都能出 Dmg，且不需要每次编译引擎。
           macos = {
-              "os": "macos-15",
+              "os": "macos-26",
               "platform": "macos",
               "gradleTasks": ":app:packageDmg",
               "assetPaths": "app/build/compose/binaries/main/dmg/*.dmg",

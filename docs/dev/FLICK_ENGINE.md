@@ -493,19 +493,19 @@ macOS 的 FlickEngine 分成**按需构建**与**日常发布**两条链，引�
 
 | 工作流 | 触发 | 做什么 |
 |---|---|---|
-| `flick-engine-macos.yml` | 手动 dispatch（引擎源码变化时） | 用只读 deploy key 检出私有仓库 `Aurora-Nasa-1/CPPlayer-KMP-engine`，在 `macos-15`（arm64）上 `cargo build --release --lib --no-default-features --features native_audio --target aarch64-apple-darwin`；校验 Mach-O arm64 / JNI / 内嵌公钥 / `otool -L` 无 Homebrew 依赖，ad-hoc 签名后把 `librust_lib_flick_player-macos-arm64.dylib` 上传到 `FLICK_NATIVE_RELEASE_TAG` 的 Release（`--clobber`） |
+| `flick-engine-macos.yml` | 手动 dispatch（引擎源码变化时） | 用只读 deploy key 检出私有仓库 `Aurora-Nasa-1/CPPlayer-KMP-engine`，在 `macos-26`（arm64）上 `cargo build --release --lib --no-default-features --features native_audio --target aarch64-apple-darwin`；校验 Mach-O arm64 / JNI / 内嵌公钥 / `otool -L` 无 Homebrew 依赖，ad-hoc 签名后把 `librust_lib_flick_player-macos-arm64.dylib` 上传到 `FLICK_NATIVE_RELEASE_TAG` 的 Release（`--clobber`） |
 | `desktop-release.yml` 的 macOS 腿 | tag push / 手动 `platform=macos` | 从同一个 Release **下载** `librust_lib_flick_player-macos-arm64.dylib`，再做一次架构 / JNI / 公钥校验，落盘后 `:app:packageDmg`；不检出私有源码、不运行 cargo |
 
 默认 `all` 已包含 macos，push tag 会自动产出 Dmg；手动触发可用 `platform=macos`
 只跑这一条腿。只有引擎源码变化时才需要运行 `FlickEngine macOS Build`；
 日常 Kotlin / UI 发版直接复用 Release 里的 dylib。
 
-⚠️ 为什么用 `macos-15`：`macos-14` 这个标签在当前 GitHub 上会直接 cancelled
+⚠️ 为什么用 `macos-26`：`macos-14` 这个标签在当前 GitHub 上会直接 cancelled
 （`The configuration 'macos-14-arm64-us-default' is not supported`，标签已过时），
-`macos-13` 已于 2025-12-04 退役。`macos-15` 是当前可用的 arm64 标准标签，
-因此 Dmg 面向 **Apple Silicon**。Intel Mac 需要单独用 `macos-15-intel` 构建
-x86_64 版本（把 workflow 里的 os / target / cputype 三处同步改成
-`macos-15-intel` / `x86_64-apple-darwin` / `07000001`）。
+`macos-13` 已于 2025-12-04 退役；此前短暂用过的 `macos-15` 同为 arm64。
+`macos-26` 是当前可用的 arm64 标准标签，因此 Dmg 面向 **Apple Silicon**。
+Intel Mac 需要单独用 `macos-26-intel` 构建 x86_64 版本（把 workflow 里的
+os / target / cputype 三处同步改成 `macos-26-intel` / `x86_64-apple-darwin` / `07000001`）。
 
 ### 7.8 Web / wasm：浏览器媒体元素后端
 

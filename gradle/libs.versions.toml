@@ -1,22 +1,22 @@
 [versions]
-agp = "9.1.1"
+agp = "9.5.3"
 kotlin = "2.4.21"
 coroutines = "1.11.0"
-serialization = "1.7.3"
-ktor = "3.6.1"
+serialization = "1.13.0"
+ktor = "3.6.2"
 datetime = "0.6.1"
-kotlinx-browser = "0.5.0"
-# 1.12.2 = 当前 stable 线最新。这一行同时**决定 skiko 版本**（1.11.1→0.144.6，1.12.x→0.150.1），
+kotlinx-browser = "0.6.1"
+# 1.13.0 = 当前 stable 线最新（skiko 0.156.1）。
 # 而 skiko 又是 Coil 选型的分水岭（见下面 coil 的注释）：两边一致时 compose 插件才不会报
 # "Skiko dependencies' versions are incompatible"。
-compose = "1.13.0-rc01"
-nucleus = "3.0.0-dev-202611222143"
+compose = "1.13.0"
+nucleus = "3.0.1"
 # Nucleus 同作者的无 AWT 托盘库：托盘图标与右键菜单都走平台原生 API
 # （Windows Shell_NotifyIcon / macOS NSStatusItem / Linux AppIndicator），
 # 不创建 `java.awt.SystemTray` / `TrayIcon`。
 composenativetray = "2.1.7"
 adaptive = "1.4.0-alpha01"
-a2ui = "1.0.0-alpha02"
+a2ui = "1.0.0-alpha03"
 # 2.2.21-1.10.3 是「Kotlin 2.2.21 + Compose 1.10.3」的兼容性标记，不是语义版本。
 # 升它之前担心的「跨大版本破坏」经 javap 逐类核对**不成立**：61 个公共类一个没删，
 # 全部差异只是接口默认实现的 JVM 呈现方式变了 —— 旧的 `-Xjvm-default=disable`
@@ -25,7 +25,7 @@ a2ui = "1.0.0-alpha02"
 # 所以「同类 Screen 共享 ScreenModel」那条结论不受影响（见 MEMORY「关键坑」）。
 navigation3 = "1.2.0"
 navigation3-lifecycle = "2.11.0"
-androidx-activity = "1.9.3"
+androidx-activity = "1.13.0"
 androidx-profileinstaller = "1.4.1"
 qrose = "1.3.1"
 # 1.11.1：从 1.4.1 跨了 7 个 minor，但逐类 javap 核对后**项目用到的 API 全部保留** ——
@@ -49,7 +49,7 @@ media3 = "1.11.1"
 coil = "3.6.3"
 sentry = "8.3.0"
 # QuickJS-kt：支持 Android 与 JVM 桌面端的现代化 QuickJS KMP 引擎（ES2023、原生 async/await、协程支持）
-quickjs = "1.0.18"
+quickjs = "1.1.1"
 # —— 歌词对外投放（系统级歌词渠道）——
 # 这四个都是 AAR，且**只在 androidMain 用**：桌面端没有对应生态，commonMain 只留
 # 「纯协议层」（OPlus 的 LRC/JSON 构建、节流与重试策略），才能在 desktopTest 里单测。
@@ -70,7 +70,7 @@ shizuku = "13.1.5"
 # HiddenApiBypass：豁免隐藏 API 限制（`IConnectivityManager` 的 TRANSACTION_* 常量、
 # `ServiceManager.getService` 都要反射读）。**进程级、非永久**，进程重建后要重装。
 hiddenApiBypass = "6.2"
-accompanist-lyrics-ui = "2.0.0-rc.4"
+accompanist-lyrics-ui = "2.0.0"
 accompanist-lyrics-core = "0.5.1"
 # ⚠️ material-kolor 必须与上面的 compose 行保持一致：5.0.0 依赖 compose 1.11.1，
 # 5.0.1 依赖 compose 1.12.0 + material3 1.12.0-alpha03。一旦错配，它会把整个项目的
@@ -88,8 +88,8 @@ material-color-utilities = "5.0.1"
 # （见 compose-gradle-plugin 里的 ComposeBuildConfig），而 1.9.0 缺少 M3 Expressive 的
 # 标志性 API —— `MaterialShapes` / `WavyProgressIndicator` / `LoadingIndicator` /
 # `ToggleButton` / `ButtonGroup` / `FloatingToolbar` / `SplitButton` 全都不在。
-# 这里显式声明 1.13.0-rc01 把它顶上去（对齐 AndroidX Material 3 1.5.0-rc01 / 1.5.0 轨道）。
-material3 = "1.13.0-rc01"
+# 这里显式声明 1.13.0 把它顶上去（对齐 AndroidX Material 3 1.5.0 轨道）。
+material3 = "1.13.0"
 # 核心库脱糖（core library desugaring）：把 `java.time` / `java.util.stream` /
 # `java.util.function` / `java.util.Optional` 这些 **Java 8+ 才有的 JDK API**
 # 打包进 APK，让 minSdk 24（Android 7.0）也能跑。
@@ -125,9 +125,14 @@ compose-material3-adaptive-navigation = { module = "org.jetbrains.compose.materi
 a2ui-material3-kmp = { module = "ai.littlepress.a2ui:material3-a2ui", version.ref = "a2ui" }
 a2ui-compose-runtime-kmp = { module = "ai.littlepress.a2ui:compose-runtime", version.ref = "a2ui" }
 a2ui-model-kmp = { module = "ai.littlepress.a2ui:a2ui-model", version.ref = "a2ui" }
-# compose 插件 1.11.x 起 `compose.components.resources` 访问器已标 deprecated
-# （编译时警告 "'val resources: String' is deprecated. Specify dependency directly."），
-# 显式按坐标声明，版本与插件一致。
+# compose 插件 1.11.x+ 起 `compose.components.resources`、`compose.runtime`、
+# `compose.foundation`、`compose.materialIconsExtended`、`compose.desktop.currentOs`
+# 与 `compose.desktop.uiTestJUnit4` 访问器已标 deprecated，显式按坐标声明。
+compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose" }
+compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "compose" }
+compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "compose" }
+compose-ui-test-junit4 = { module = "org.jetbrains.compose.ui:ui-test-junit4", version.ref = "compose" }
+compose-material-icons-extended = { module = "org.jetbrains.compose.material:material-icons-extended", version = "1.7.3" }
 compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "compose" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
@@ -146,7 +151,7 @@ ktor-server-core = { module = "io.ktor:ktor-server-core", version.ref = "ktor" }
 ktor-server-cio = { module = "io.ktor:ktor-server-cio", version.ref = "ktor" }
 ktor-server-websockets = { module = "io.ktor:ktor-server-websockets", version.ref = "ktor" }
 ktor-client-websockets = { module = "io.ktor:ktor-client-websockets", version.ref = "ktor" }
-androidx-core-ktx = { module = "androidx.core:core-ktx", version = "1.17.0" }
+androidx-core-ktx = { module = "androidx.core:core-ktx", version = "1.19.1" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity" }
 androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "androidx-profileinstaller" }
 navigation3-ui = { module = "org.jetbrains.androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
@@ -182,7 +187,8 @@ sentry-android-core = { module = "io.sentry:sentry-android-core", version.ref = 
 sentry-android-ndk = { module = "io.sentry:sentry-android-ndk", version.ref = "sentry" }
 sentry-core = { module = "io.sentry:sentry", version.ref = "sentry" }
 nucleus-application = { module = "dev.nucleusframework:nucleus.nucleus-application", version.ref = "nucleus" }
-nucleus-decorated-window-tao = { module = "dev.nucleusframework:nucleus.decorated-window-tao", version.ref = "nucleus" }
+nucleus-window-core = { module = "dev.nucleusframework:nucleus.window-core", version.ref = "nucleus" }
+nucleus-window-runtime = { module = "dev.nucleusframework:nucleus.window-runtime", version.ref = "nucleus" }
 nucleus-graalvm-runtime = { module = "dev.nucleusframework:nucleus.graalvm-runtime", version.ref = "nucleus" }
 nucleus-notification-windows = { module = "dev.nucleusframework:nucleus.notification-windows", version.ref = "nucleus" }
 nucleus-notification-linux = { module = "dev.nucleusframework:nucleus.notification-linux", version.ref = "nucleus" }
