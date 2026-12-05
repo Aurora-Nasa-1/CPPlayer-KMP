@@ -611,6 +611,10 @@ class MusicBackend private constructor(
             override suspend fun pause() = playbackController.pause()
             override suspend fun next() = playbackController.skipNext()
             override suspend fun previous() = playbackController.skipPrevious()
+            override suspend fun playQueue(mediaIds: List<String>, startIndex: Int) =
+                playbackController.playQueue(mediaIds, startIndex)
+            override suspend fun addToQueue(mediaId: String) = playbackController.addToQueue(mediaId)
+            override suspend fun addNextToQueue(mediaId: String) = playbackController.addNextToQueue(mediaId)
         }
 
     /**

@@ -21,6 +21,9 @@ object IntegrationRoutes {
     const val PLAYBACK = "$API_PREFIX/playback"
     const val PLAYBACK_LYRICS = "$API_PREFIX/playback/lyrics"
     const val PLAYBACK_ACTION = "$API_PREFIX/playback/{action}"
+
+    /** 字面段 `queue` 优先于 `{action}` 参数段匹配，二者不冲突；`queue` 因此不能再当动作名。 */
+    const val PLAYBACK_QUEUE = "$API_PREFIX/playback/queue"
     const val EVENTS = "$API_PREFIX/events"
 }
 

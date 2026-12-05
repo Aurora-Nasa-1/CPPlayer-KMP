@@ -16,8 +16,10 @@
 | `GET /api/v1/playback` | GET | 播放状态快照 | 数据面 |
 | `GET /api/v1/playback/lyrics` | GET | 当前歌词（TTML / LRC） | 数据面 |
 | `POST /api/v1/playback/{action}` | POST | 播控写操作 | 数据面 + 远程播控 |
+| `POST /api/v1/playback/queue` | POST | 点播 / 入队 | 数据面 + 远程播控 |
 | `GET /api/v1/events` | GET | 播放状态 SSE | 数据面 |
 | `GET /stream` | GET | 媒体面字节直通 | 媒体面（默认开） |
+| `GET /web/…` | GET | 网页遥控器 / 本机播放页面（静态文件） | 数据面 |
 
 ## 2. 先读：契约边界
 
@@ -204,6 +206,7 @@ Authorization: Bearer <accessToken>     ← 推荐，日志友好
 | `playback` | 播放状态（只读） |
 | `playbackLyrics` | 当前歌词与逐字数据（只读） |
 | `playbackControl` | 播控写操作，随 `local_server_allow_remote_control` 变化 |
+| `playbackQueue` | 点播 / 入队（`POST /playback/queue`），与 `playbackControl` 同一道开关 |
 | `events` | 播放状态事件流（SSE） |
 | `stream` | 媒体面可用，随 `local_server_expose_stream` 变化 |
 
@@ -430,6 +433,28 @@ POST /api/v1/playback/previous
 
 `stop` 返回 `400` 并在错误信息里指路 `pause`。播放内核没有非破坏性的停止，只有 `pause()` 与 `clearQueue()`；把 `stop` 映射到 `clearQueue()` 等于一次远程调用静默销毁用户攒的队列且不可撤销。宁可给一个明确的 `400`。
 
+## 12.1 `POST /api/v1/playback/queue`
+
+点播 / 入队，与第 12 节同一道 `local_server_allow_remote_control` 开关；能力清单里对应 `playbackQueue`。字面段 `queue` 优先于 `{action}` 匹配，因此 `queue` 不能当动作名。
+
+```json
+{ "mediaIds": ["netease://song/1", "netease://song/2"], "startIndex": 0, "mode": "replace" }
+```
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `mediaIds` | 是 | 曲目 id，1 ~ 200 个（与 `tracks/batch` 同一上限，防放大） |
+| `startIndex` | 否 | 仅 `replace` 有效，缺省 0，越界返回 `400` |
+| `mode` | 否 | `replace`（缺省，替换队列并开始播放）/ `append`（追加到队尾，不打断）/ `next`（插到当前曲目之后，保持相对顺序） |
+
+成功返回 `200`，响应体是动作之后的播放状态快照（结构同第 10 节）。
+
+| 状态 | `code` | 场景 |
+|---|---|---|
+| `403` | `face_disabled` | 未打开远程播控；被拒的请求不会触碰播放器 |
+| `400` | `bad_request` | `mediaIds` 为空 / 超限 / 含非法 id、`mode` 不认识、`startIndex` 越界；**校验失败时队列保持原样** |
+| `501` | `unsupported` | 当前播放内核不支持队列写入 |
+
 ## 13. `GET /api/v1/events`（SSE）
 
 播放状态变化事件流，与其它数据端点同一套鉴权与开关。
@@ -479,6 +504,32 @@ GET /stream?mediaId=<URL 编码的 mediaId>&token=<token>
 `mediaId` 形如 `{providerId}://{resourceType}/{resourceId}`，例如 `netease://song/12345`、`local://audio//abs/path`；含 `://` 与 `/`，必须 URL 编码。
 
 本地曲目走白名单查找（只在已扫描入库的条目里找），`mediaId=local://audio//任意路径` 读不到任意文件。
+
+## 14.1 `GET /web/…`（网页客户端）
+
+原生服务同源托管的静态页面，把浏览器变成遥控器或播放终端。**页面本身不含任何数据**，
+所以不校验令牌；它只在数据面开启时挂载（`exposeDataApi = false` 时返回 `403`）。
+
+```text
+http://<host>:<port>/web/#token=<token>
+```
+
+| 项 | 内容 |
+|---|---|
+| 令牌位置 | **片段**（`#` 之后）。片段不随请求发出，也不进访问日志 / 反向代理日志；放 query 会以明文落到每一层日志 |
+| 模式 A（遥控原生端） | 页面只发 `/api/v1/playback/...` 指令，声音在原生端出；需要 `allowRemoteControl` |
+| 模式 B（本机播放） | 页面把 `/stream?mediaId=…&token=…` 交给 `<audio>`，由浏览器解码出声；需要媒体面开启 |
+| 状态刷新 | 1 秒轮询 `/api/v1/playback`；SSE 推送是后续优化 |
+| 中文字体 | Compose Wasm 没有系统字体回退。部署者把字体放到 `web/fonts/cjk.ttf`，页面自动加载；缺失时中文显示为方块 |
+
+**局域网发现做不了**：浏览器不暴露 mDNS / 广播，所以「配对」只能是扫码或复制链接，
+把 `host:port` 与令牌一次性交给手机。
+
+**部署**：页面是 `wasmJsBrowserDistribution` 的产物，两种给法 ——
+① 把产物拷进桌面端类路径的 `web/`（安装包内置）；② 开发期用
+`-Dcpplayer.web.root=<产物目录>` 指过去（例如 `app/build/dist/wasmJs/productionExecutable`），
+免重新打包。资源按 `web/<相对路径>` 从类路径读取，`.wasm` 会被标成 `application/wasm`
+以启用浏览器的流式编译。
 
 ## 15. 明确不做
 

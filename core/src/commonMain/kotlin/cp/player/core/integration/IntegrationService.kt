@@ -317,6 +317,65 @@ class IntegrationService(
         return IntegrationResult.Ok(playback())
     }
 
+    // ============ 写：队列 ============
+
+    /**
+     * 点播 / 入队。与 [playbackAction] 同一道 `allowRemoteControl` 开关与同一条线程纪律。
+     *
+     * 校验全部在**动作前**完成：校验失败时队列一点都不能被改动，
+     * 否则「第 7 个 id 非法」会留下一个被改了一半的队列。
+     */
+    suspend fun playbackQueue(request: QueueRequestDto): IntegrationResult<PlaybackDto> {
+        if (!config().allowRemoteControl) {
+            return IntegrationResult.Failure(
+                FailureKind.FACE_DISABLED,
+                "未开放远程播控（allowRemoteControl=false）。集成方只能读，不能改播放状态。",
+            )
+        }
+
+        val mode = request.mode ?: QueueMode.REPLACE
+        if (mode !in QueueMode.SUPPORTED) {
+            return IntegrationResult.Failure(
+                FailureKind.BAD_REQUEST,
+                "不支持的 mode：$mode。可用：${QueueMode.SUPPORTED.joinToString(", ")}",
+            )
+        }
+        val ids = request.mediaIds
+        if (ids.isEmpty()) {
+            return IntegrationResult.Failure(FailureKind.BAD_REQUEST, "mediaIds 不能为空")
+        }
+        if (ids.size > MAX_TRACK_BATCH_SIZE) {
+            return IntegrationResult.Failure(
+                FailureKind.BAD_REQUEST,
+                "mediaIds 最多 $MAX_TRACK_BATCH_SIZE 个，收到 ${ids.size} 个",
+            )
+        }
+        ids.firstNotNullOfOrNull { validateMediaId(it) }?.let { return it }
+
+        val startIndex = request.startIndex ?: 0
+        if (mode == QueueMode.REPLACE && startIndex !in ids.indices) {
+            return IntegrationResult.Failure(
+                FailureKind.BAD_REQUEST,
+                "startIndex 越界：$startIndex（mediaIds 共 ${ids.size} 个）",
+            )
+        }
+
+        val control = playbackControl()
+        try {
+            withContext(controlDispatcher) {
+                when (mode) {
+                    QueueMode.REPLACE -> control.playQueue(ids, startIndex)
+                    QueueMode.APPEND -> ids.forEach { control.addToQueue(it) }
+                    // 每个都「插到当前之后」，所以要倒序插入才能保持 mediaIds 的相对顺序
+                    else -> ids.asReversed().forEach { control.addNextToQueue(it) }
+                }
+            }
+        } catch (e: UnsupportedOperationException) {
+            return IntegrationResult.Failure(FailureKind.UNSUPPORTED, "当前播放内核不支持队列写入")
+        }
+        return IntegrationResult.Ok(playback())
+    }
+
     // ============ 内部 ============
 
     /**

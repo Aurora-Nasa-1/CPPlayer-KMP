@@ -152,7 +152,7 @@ class IntegrationRoutingTest {
         )
         // 播控是**第二道**开关：数据面开着也可能没有写能力
         assertEquals(
-            dataFace + listOf("stream", "playbackControl"),
+            dataFace + listOf("stream", "playbackControl", "playbackQueue"),
             IntegrationCapabilities.of(config(exposeStream = true, allowRemoteControl = true)),
             "开放远程播控后应声明 playbackControl",
         )
@@ -177,6 +177,7 @@ class IntegrationRoutingTest {
         assertEquals("/api/v1/playback", IntegrationRoutes.PLAYBACK)
         assertEquals("/api/v1/playback/lyrics", IntegrationRoutes.PLAYBACK_LYRICS)
         assertEquals("/api/v1/playback/{action}", IntegrationRoutes.PLAYBACK_ACTION)
+        assertEquals("/api/v1/playback/queue", IntegrationRoutes.PLAYBACK_QUEUE)
         assertEquals("/api/v1/events", IntegrationRoutes.EVENTS)
     }
 

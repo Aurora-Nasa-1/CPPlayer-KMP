@@ -85,6 +85,13 @@ object IntegrationCapabilities {
      */
     const val PLAYBACK_CONTROL = "playbackControl"
 
+    /**
+     * 点播 / 入队（`POST /api/v1/playback/queue`）。
+     *
+     * 与 [PLAYBACK_CONTROL] 同一道开关（`allowRemoteControl`）：它也是对播放状态的写操作。
+     */
+    const val PLAYBACK_QUEUE = "playbackQueue"
+
     /** 播放状态事件流（SSE，`/api/v1/events`）。 */
     const val EVENTS = "events"
 
@@ -106,7 +113,10 @@ object IntegrationCapabilities {
         add(PLAYBACK_LYRICS)
         add(EVENTS)
         if (config.exposeStream) add(STREAM)
-        if (config.allowRemoteControl) add(PLAYBACK_CONTROL)
+        if (config.allowRemoteControl) {
+            add(PLAYBACK_CONTROL)
+            add(PLAYBACK_QUEUE)
+        }
     }
 }
 
@@ -301,6 +311,36 @@ object PlaybackAction {
             "所以 stop 刻意不实现。需要停止播放请用 pause。",
     )
 }
+
+// ============ POST /api/v1/playback/queue ============
+
+/**
+ * 队列写入方式。字符串是线上契约，同 [PlaybackAction] 的理由。
+ */
+object QueueMode {
+    /** 用 `mediaIds` 替换整个队列并从 `startIndex` 开始播放（默认）。 */
+    const val REPLACE = "replace"
+
+    /** 追加到队尾，不打断当前播放。 */
+    const val APPEND = "append"
+
+    /** 插到当前曲目之后（「下一首播放」），保持 `mediaIds` 的相对顺序。 */
+    const val NEXT = "next"
+
+    val SUPPORTED: List<String> = listOf(REPLACE, APPEND, NEXT)
+}
+
+/**
+ * @property mediaIds 曲目 id，上限 [MAX_TRACK_BATCH_SIZE]，与批量端点同理（防放大）。
+ * @property startIndex 仅 [QueueMode.REPLACE] 有效；缺省 0。
+ * @property mode [QueueMode] 之一；缺省 [QueueMode.REPLACE]。
+ */
+@Serializable
+data class QueueRequestDto(
+    val mediaIds: List<String>,
+    val startIndex: Int? = null,
+    val mode: String? = null,
+)
 
 // ============ 错误响应 ============
 

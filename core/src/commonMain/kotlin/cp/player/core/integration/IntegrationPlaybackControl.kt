@@ -33,4 +33,24 @@ interface IntegrationPlaybackControl {
 
     /** 上一首。 */
     suspend fun previous()
+
+    /**
+     * 用 [mediaIds] 替换队列并从 [startIndex] 开始播放。
+     *
+     * 有默认实现（抛 [UnsupportedOperationException]，由用例层映射成 `unsupported`）：
+     * 这三个队列方法是后加的，不该让既有实现 / 测试替身被迫跟着改。
+     */
+    suspend fun playQueue(mediaIds: List<String>, startIndex: Int) {
+        throw UnsupportedOperationException("playQueue")
+    }
+
+    /** 追加到队尾，不打断当前播放。 */
+    suspend fun addToQueue(mediaId: String) {
+        throw UnsupportedOperationException("addToQueue")
+    }
+
+    /** 插到当前曲目之后。 */
+    suspend fun addNextToQueue(mediaId: String) {
+        throw UnsupportedOperationException("addNextToQueue")
+    }
 }
