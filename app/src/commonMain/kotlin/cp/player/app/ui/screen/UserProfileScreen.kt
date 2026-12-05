@@ -171,7 +171,7 @@ private fun UserProfileContent(
 
     val bundle = state.bundle
     val songs = bundle?.songs.orEmpty()
-    val mediaIds = remember(songs, provider) { songs.map { "$provider://song/${it.id}" } }
+    val mediaIds = remember(songs, provider) { songs.map { AppModel.toMediaId(it.id, provider) } }
     val isMe = me?.resourceId == uid
     // 热门歌曲最多 50 首，默认全展开会把下面的「专辑」推到很远的滚动位置。
     var songsExpanded by remember(uid) { mutableStateOf(false) }
@@ -249,7 +249,7 @@ private fun UserProfileContent(
                                 CoverFlight.play(track.id, track.coverUrl)
                                 // 点第 N 首时把**完整**列表交给播放器：否则播完折叠出来的
                                 // 10 首队列就断了，用户会以为「这个歌手的歌只有 10 首」。
-                                AppModel.playTrackClicked("$provider://song/${track.id}") {
+                                AppModel.playTrackClicked(AppModel.toMediaId(track.id, provider)) {
                                     AppModel.playback.playQueue(mediaIds, index)
                                 }
                             },
@@ -261,22 +261,25 @@ private fun UserProfileContent(
                                     scope.launch { AppModel.playback.playQueue(mediaIds, index) }
                                 },
                                 onPlayMv = track.mvId?.takeIf { it > 0 }?.let { mvId ->
-                                    { navigator.push(AppRoute.VideoPlayer("netease://mv/$mvId", title = "${track.name} - MV")) }
+                                    { navigator.push(AppRoute.VideoPlayer(AppModel.toMvMediaId(mvId, provider, track.id), title = "${track.name} - MV")) }
                                 },
-                                isFavorite = track.id in likedIds,
+                                isFavorite = AppModel.isTrackLiked(track.id, likedIds),
                                 onToggleFavorite = {
+                                    val trackMediaId = AppModel.toMediaId(track.id, provider)
                                     scope.launch {
-                                        val target = track.id !in likedIds
-                                        AppModel.playback.toggleFavoriteFor("$provider://song/${track.id}")
+                                        val target = !AppModel.isTrackLiked(track.id, likedIds)
+                                        AppModel.playback.toggleFavoriteFor(trackMediaId)
                                         UiEvents.notify(if (target) s.album.liked else s.album.unliked)
                                     }
                                 },
                                 onAddToQueue = {
-                                    scope.launch { AppModel.playback.addToQueue("$provider://song/${track.id}") }
+                                    val trackMediaId = AppModel.toMediaId(track.id, provider)
+                                    scope.launch { AppModel.playback.addToQueue(trackMediaId) }
                                     UiEvents.notify(s.library.queuedToPlay)
                                 },
                                 onPlayNext = {
-                                    scope.launch { AppModel.playback.addNextToQueue("$provider://song/${track.id}") }
+                                    val trackMediaId = AppModel.toMediaId(track.id, provider)
+                                    scope.launch { AppModel.playback.addNextToQueue(trackMediaId) }
                                     UiEvents.notify(s.library.playNext)
                                 },
                                 isDownloaded = AppModel.isDownloaded(track.id),
@@ -453,35 +456,36 @@ private fun UserProfileContent(
     // 与右键同一份 items），那时 onOptionsClick **根本不会被回调**；因此这里无需再按
     // `LocalWindowChromeActive` 分流 —— 只有「没有锚定菜单」的形态才会走到这里。
     songOptionsTarget?.let { track ->
+        val trackMediaId = AppModel.toMediaId(track.id, provider)
         SongOptionsSheet(
             songName = track.name,
             artistName = track.artist,
             coverUrl = track.coverUrl,
-            isFavorite = track.id in likedIds,
+            isFavorite = AppModel.isTrackLiked(track.id, likedIds),
             isDownloaded = AppModel.isDownloaded(track.id),
             onDismiss = { songOptionsTarget = null },
             onPlay = {
                 CoverFlight.play(track.id, track.coverUrl)
                 // 与行内点击走**同一条**播放动线：一起听「跟随」开启时点「播放」是
                 // 「下一首播放」，直接 playQueue 会绕过那个语义。
-                AppModel.playTrackClicked("$provider://song/${track.id}") {
+                AppModel.playTrackClicked(trackMediaId) {
                     val index = songs.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
                     AppModel.playback.playQueue(mediaIds, index)
                 }
             },
             onToggleFavorite = {
                 scope.launch {
-                    val target = track.id !in likedIds
-                    AppModel.playback.toggleFavoriteFor("$provider://song/${track.id}")
+                    val target = !AppModel.isTrackLiked(track.id, likedIds)
+                    AppModel.playback.toggleFavoriteFor(trackMediaId)
                     UiEvents.notify(if (target) s.album.liked else s.album.unliked)
                 }
             },
             onAddToQueue = {
-                scope.launch { AppModel.playback.addToQueue("$provider://song/${track.id}") }
+                scope.launch { AppModel.playback.addToQueue(trackMediaId) }
                 UiEvents.notify(s.library.queuedToPlay)
             },
             onPlayNext = {
-                scope.launch { AppModel.playback.addNextToQueue("$provider://song/${track.id}") }
+                scope.launch { AppModel.playback.addNextToQueue(trackMediaId) }
                 UiEvents.notify(s.library.playNext)
             },
             onAddToPlaylist = { addToPlaylistTrack = track },
@@ -489,7 +493,7 @@ private fun UserProfileContent(
             onShowInfo = { showInfoTarget = track },
             onShare = { shareText(songShareText(track)) },
             onPlayMv = track.mvId?.takeIf { it > 0 }?.let { mvId ->
-                { navigator.push(AppRoute.VideoPlayer("netease://mv/$mvId", title = "${track.name} - MV")) }
+                { navigator.push(AppRoute.VideoPlayer(AppModel.toMvMediaId(mvId, provider, track.id), title = "${track.name} - MV")) }
             },
         )
     }

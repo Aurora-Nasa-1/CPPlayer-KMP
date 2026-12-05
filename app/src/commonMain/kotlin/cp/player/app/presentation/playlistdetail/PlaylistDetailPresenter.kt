@@ -952,14 +952,15 @@ class PlaylistDetailPresenter(
 
     /** 切换收藏状态（乐观本地翻转在 API 成功后执行）。 */
     override fun toggleLike(track: TrackSummary, strings: CpStrings) {
-        val liked = _state.value.likedIds.contains(track.id)
+        val rawId = cp.player.core.music.CPMediaId.toRawResourceId(track.id).ifBlank { track.id }
+        val liked = _state.value.likedIds.contains(rawId)
         scope.launch {
             val ok = withContext(cp.player.core.util.PlatformDispatchers.IO) {
                 runCatching { AppModel.musicRepository.likeSong(track.id, !liked) }.getOrDefault(false)
             }
             if (ok) {
                 _state.update { s ->
-                    s.copy(likedIds = if (liked) s.likedIds - track.id else s.likedIds + track.id)
+                    s.copy(likedIds = if (liked) s.likedIds - rawId else s.likedIds + rawId)
                 }
             } else {
                 notify(strings.library.operationFailed)
@@ -967,7 +968,10 @@ class PlaylistDetailPresenter(
         }
     }
 
-    override fun isLiked(trackId: String): Boolean = _state.value.likedIds.contains(trackId)
+    override fun isLiked(trackId: String): Boolean {
+        val rawId = cp.player.core.music.CPMediaId.toRawResourceId(trackId).ifBlank { trackId }
+        return _state.value.likedIds.contains(rawId)
+    }
 
     /** 检查当前歌单是否已被当前用户收藏（订阅）。 */
     private fun checkSubscribed(playlistId: String) {

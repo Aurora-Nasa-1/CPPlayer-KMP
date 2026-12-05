@@ -467,18 +467,22 @@ fun QueueContent(
         // 后端只在真实启动时初始化：把收藏态订阅收敛到弹层展开分支，
         // 否则预览 / 离屏出图环境组合 QueueContent 会抛 MusicBackend.init() not called。
         val likedIds by cp.player.app.AppModel.playback.likedIds.collectAsState()
-        val track = item.toTrackSummary()
+        val track = item.toTrackSummary(preserveMediaId = true)
+        val isLocal = item.mediaId.startsWith("local://")
         SongOptionsSheet(
             songName = item.title,
             artistName = item.artist,
-            isFavorite = track.id in likedIds,
-            isDownloaded = cp.player.app.AppModel.isDownloaded(track.id),
+            isFavorite = !isLocal && cp.player.app.AppModel.isTrackLiked(item.mediaId, likedIds),
+            isDownloaded = isLocal || cp.player.app.AppModel.isDownloaded(item.mediaId),
             onDismiss = { optionsTarget = null },
             onPlay = { onPlayAt(index) },
             onToggleFavorite = {
-                val target = track.id !in likedIds
                 scope.launch {
-                    runCatching { cp.player.app.AppModel.musicRepository.likeSong(track.id, target) }
+                    if (isLocal) {
+                        cp.player.app.AppModel.toggleFavoriteOf(item.mediaId)
+                    } else {
+                        cp.player.app.AppModel.playback.toggleFavoriteFor(item.mediaId)
+                    }
                 }
             },
             onAddToQueue = {

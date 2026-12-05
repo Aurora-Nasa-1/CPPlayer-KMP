@@ -73,4 +73,35 @@ class RecentPlaybackTest {
         assertEquals("netease", recentTrackProviderId(track("12345"), "netease"))
         assertEquals("netease://song/12345", recentMediaId(track("12345"), "netease"))
     }
+
+    @Test
+    fun `history recorder rejects stale currentTrack when queue index already moved`() {
+        val previous = track("netease://song/100").copy(name = "Song A")
+        assertNull(resolveRecentTrackToRecord(previous, "netease://song/200"))
+        assertNull(resolveRecentTrackToRecord(track("100"), "netease://song/200"))
+        assertNull(resolveRecentTrackToRecord(track("local://audio/a.mp3"), "local://audio/b.mp3"))
+    }
+
+    @Test
+    fun `history recorder accepts matching canonical, originalMediaId, and legacy bare ids`() {
+        val canonical = track("netease://song/200").copy(name = "Song B")
+        assertEquals(canonical, resolveRecentTrackToRecord(canonical, "netease://song/200"))
+
+        val bare = track("200").copy(name = "Song B")
+        assertEquals(
+            "netease://song/200",
+            resolveRecentTrackToRecord(bare, "netease://song/200")?.id,
+        )
+
+        val downloaded = track("local://audio/200.flac").copy(
+            name = "Song B",
+            originalMediaId = "netease://song/200",
+        )
+        assertEquals(
+            "netease://song/200",
+            resolveRecentTrackToRecord(downloaded, "netease://song/200")?.id,
+        )
+
+        assertEquals(canonical, resolveRecentTrackToRecord(canonical, null))
+    }
 }

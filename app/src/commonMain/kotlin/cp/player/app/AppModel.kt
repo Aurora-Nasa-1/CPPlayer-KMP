@@ -351,6 +351,29 @@ object AppModel {
     fun toRawTrackId(idOrMediaId: String): String =
         cp.player.core.music.CPMediaId.toRawResourceId(idOrMediaId)
 
+    /**
+     * 将 MV ID 规范化为 `{providerId}://mv/{mvId}`，避免硬编码 `"netease"` 导致其它音源或自定义 ID 音源报错。
+     */
+    fun toMvMediaId(mvId: Long, providerId: String? = null, trackId: String? = null): String {
+        val trackProvider = trackId?.let { cp.player.core.music.CPMediaId.parseOrNull(it)?.providerId }
+            ?.takeIf { it.isNotBlank() && it != "local" }
+        val provider = providerId?.takeIf { it.isNotBlank() && it != "local" }
+            ?: trackProvider
+            ?: activeProviderId()
+        return "$provider://mv/$mvId"
+    }
+
+    /**
+     * 判断曲目是否处于收藏集合 [likedIds] 中。
+     * [likedIds] 仅存裸资源 ID，而 [cp.player.core.music.TrackSummary.id] 可能是完整 mediaId；
+     * 本地曲目（`local://`）不参与云端收藏匹配。
+     */
+    fun isTrackLiked(idOrMediaId: String, likedIds: Set<String>): Boolean {
+        if (idOrMediaId.isBlank() || cp.player.core.music.CPMediaId.isLocal(idOrMediaId)) return false
+        val rawId = toRawTrackId(idOrMediaId)
+        return rawId.isNotBlank() && rawId in likedIds
+    }
+
     val health: HealthMonitor get() = backend.health
 
     /** 播放控制器（前端唯一播放入口；UI 只 collect 其 state）。 */
@@ -2624,16 +2647,11 @@ object AppModel {
         modelScope.launch {
             var lastRecordedId: String? = null
             playback.state.collect { st ->
-                val track = st.currentTrack
-                // 队列条目持有的是规范 mediaId；用它覆盖裸 id，后续切源后
-                // 才能仅凭最近播放条目判断它属于哪个音源。
                 val queueMediaId = st.queue.getOrNull(st.currentIndex)?.mediaId
-                val recordedId = queueMediaId?.takeIf { it.isNotBlank() } ?: track?.id
-                if (track != null && st.isPlaying && recordedId != null && recordedId != lastRecordedId) {
-                    lastRecordedId = recordedId
-                    recordRecentTrack(
-                        if (recordedId == track.id) track else track.copy(id = recordedId),
-                    )
+                val resolved = cp.player.app.recent.resolveRecentTrackToRecord(st.currentTrack, queueMediaId)
+                if (resolved != null && st.isPlaying && resolved.id != lastRecordedId) {
+                    lastRecordedId = resolved.id
+                    recordRecentTrack(resolved)
                 }
             }
         }

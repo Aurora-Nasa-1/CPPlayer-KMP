@@ -139,7 +139,8 @@ class LibraryPresenter(
         scope.launch {
             val result = AppModel.musicRepository.getPlaylistDetail(playlist.resourceId)
             if (result !is BackendResult.Success) return@launch
-            val ids = result.data.tracks.map { "${AppModel.activeProviderId()}://song/${it.id}" }
+            val provider = AppModel.activeProviderId()
+            val ids = result.data.tracks.map { AppModel.toMediaId(it.id, provider) }
             if (ids.isEmpty()) return@launch
             if (addOnly) {
                 ids.forEach { AppModel.playback.addToQueue(it) }

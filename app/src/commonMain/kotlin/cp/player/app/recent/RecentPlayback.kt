@@ -47,6 +47,34 @@ internal fun mergeRecentTrack(
 ): List<TrackSummary> =
     (listOf(track) + current.filter { it.id != track.id }).take(limit.coerceAtLeast(1))
 
+/**
+ * 校验并规范化即将写入「最近播放」的曲目。
+ *
+ * 切歌时队列的 `currentIndex` 会先于 `currentTrack` 刷新，导致短暂出现
+ * 「`queueMediaId` 已指向下一首，但 `currentTrack` 还是上一首」的中间态。
+ * 此时直接拿 `track.copy(id = queueMediaId)` 落盘，会把上一首的歌名/封面写到
+ * 下一首的 id 上（首页最近播放显示 A，点开却播 B）。
+ * 仅当 `track` 确实对应 `queueMediaId` 时才允许记录。
+ */
+internal fun resolveRecentTrackToRecord(
+    track: TrackSummary?,
+    queueMediaId: String?,
+): TrackSummary? {
+    if (track == null) return null
+    val targetId = queueMediaId?.trim()?.takeIf { it.isNotEmpty() }
+        ?: return track.takeIf { it.id.isNotBlank() }
+    if (track.id == targetId || track.originalMediaId == targetId) {
+        return track.copy(id = targetId)
+    }
+    if (CPMediaId.parseOrNull(track.id) == null) {
+        val parsedTarget = CPMediaId.parseOrNull(targetId)
+        if (parsedTarget != null && !CPMediaId.isLocal(targetId) && parsedTarget.resourceId == track.id.trim()) {
+            return track.copy(id = targetId)
+        }
+    }
+    return null
+}
+
 /** 点击最近列表某一首后，实际应排入队列的曲目与起始下标。 */
 internal data class RecentPlaybackPlan(
     val tracks: List<TrackSummary>,
