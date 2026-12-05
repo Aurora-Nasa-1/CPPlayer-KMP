@@ -1,7 +1,17 @@
-name: Deploy docs to GitHub Pages
+name: Deploy docs & web client to GitHub Pages
 
-# 文档站构建与部署。源文档是 docs/ 下的 Markdown（唯一事实源），
-# 站点由 VitePress 构建，产物在 docs/.vitepress/dist。
+# 一个仓库只有一个 Pages 站点，所以文档站与网页客户端必须**同一次部署**：
+#   /            文档站（VitePress）
+#   /web/        Wasm 网页客户端（`wasmJsBrowserDistribution` 产物）
+#
+# ⚠️ 不要另开一个「只部署 web client」的工作流：两个 workflow 会互相覆盖整站，
+# 谁后跑谁赢，docs 会周期性 404。
+#
+# 网页客户端在 Pages 上是**跨源**运行（页面在 github.io，后端在用户局域网），因此：
+#   1. 后端必须配置访问令牌（跨源请求只在这种情况下被允许，见 LocalServer 的 CORS 注释）；
+#   2. HTTPS 页面访问 http:// 局域网地址会被浏览器按混合内容拦掉 ——
+#      只有 http://127.0.0.1 / localhost 例外（即「在跑服务的那台电脑上打开」）。
+#      手机走局域网请直接用 CPPlayer 自己托管的 /web/，或等隧道/HTTPS 那一版。
 #
 # 仓库需在 Settings → Pages → Source 选 "GitHub Actions" 才会生效。
 
@@ -11,6 +21,13 @@ on:
     paths:
       - "docs/**"
       - "scripts/check-docs-links.mjs"
+      - "app/src/wasmJsMain/**"
+      - "app/src/commonMain/**"
+      - "core/src/wasmJsMain/**"
+      - "core/src/commonMain/**"
+      - "kotlin-js-store/**"
+      - "**.gradle.kts"
+      - "gradle/**"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -23,8 +40,38 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+env:
+  JAVA_VERSION: "25"
+
 jobs:
+  # 网页客户端：Wasm 产物体积大（约 28MB）、构建也慢，单独一个 job 便于看清失败原因。
+  web-client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@v3
+
+      # production 编译比 dev 编译吃内存得多：3072m 会 GC overhead limit exceeded。
+      - name: Build wasm web client
+        run: >
+          ./gradlew :app:wasmJsBrowserDistribution
+          '-Pkotlin.daemon.jvmargs=-Xmx6144m'
+          --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-client
+          path: app/build/dist/wasmJs/productionExecutable
+          if-no-files-found: error
+
   build:
+    needs: web-client
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,6 +92,12 @@ jobs:
       # VitePress 只校验页面是否存在；锚点由本脚本兜底
       - name: Validate links and anchors
         run: node scripts/check-docs-links.mjs
+
+      # 客户端挂在文档站根下的 /web/，与「由 CPPlayer 自己托管」共用同一套页面。
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-client
+          path: docs/.vitepress/dist/web
 
       - uses: actions/upload-pages-artifact@v3
         with:

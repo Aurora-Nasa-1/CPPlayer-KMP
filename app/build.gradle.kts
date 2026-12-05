@@ -1269,6 +1269,42 @@ val packageLinuxTarGz = tasks.register<Tar>("packageLinuxTarGz") {
 }
 
 // ---------------------------------------------------------------------------
+// 网页客户端（Wasm）分发
+//
+// 产物只有两份，别的地方不要再自己拼：
+//   1. `packageWebClientZip` —— 只含 `web/`。丢到任意静态站（GitHub Pages / Netlify）
+//      即可打开；页面通过 fragment 里的令牌连回原生端。跨源请求需要服务端配置令牌
+//      （见 `LocalServer.jvm.kt` 的 `installCrossOriginSupport`）。
+//   2. `packageWebBundleZip` —— 便携包 = jpackage 应用镜像 + 同级 `web/`。
+//      后端按「可执行文件同级 /web」读取（`WebClientRoutes.jvm.kt`），解压双击即用，
+//      不需要 `-Dcpplayer.web.root`。
+//
+// ⚠️ 为什么页面不塞进 jar：Windows 发布走 GraalVM Native Image，类路径资源必须靠
+// `-H:IncludeResources` 显式注册；放在 exe 同级既不用改原生构建配置，也方便用户替换页面。
+// ---------------------------------------------------------------------------
+val webClientDist = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
+
+val packageWebClientZip = tasks.register<Zip>("packageWebClientZip") {
+    group = "compose desktop"
+    description = "把 wasm 网页客户端产物打成 zip（内含 web/，可直接部署到静态站或 GitHub Pages）"
+    dependsOn("wasmJsBrowserDistribution")
+    from(webClientDist) { into("web") }
+    archiveFileName.set("$cpPackageName-web-$appVersionName.zip")
+    destinationDirectory.set(layout.buildDirectory.dir("compose/binaries/main/web"))
+}
+
+val packageWebBundleZip = tasks.register<Zip>("packageWebBundleZip") {
+    group = "compose desktop"
+    description = "便携包：应用镜像 + 同级 web/（解压即用，网页由后端自己在 /web/ 提供）"
+    dependsOn(tasks.named("createDistributable"), "wasmJsBrowserDistribution")
+    val appImage = layout.buildDirectory.dir("compose/binaries/main/app/$cpPackageName")
+    from(appImage) { into(cpPackageName) }
+    from(webClientDist) { into("$cpPackageName/web") }
+    archiveFileName.set("$cpPackageName-$appVersionName-portable-web.zip")
+    destinationDirectory.set(layout.buildDirectory.dir("compose/binaries/main/web"))
+}
+
+// ---------------------------------------------------------------------------
 // Windows 安装包（Velopack）：把 createDistributable 的 Windows 应用镜像打成
 // `CPPlayer-<version>-win-Setup.exe`，并产出更新源（`*.nupkg` + `RELEASES`）。
 //
@@ -1359,6 +1395,9 @@ val packageWindowsVelopack = tasks.register<Exec>("packageWindowsVelopack") {
         } else {
             dependsOn(tasks.named("createDistributable"))
         }
+        // 安装包里直接带上网页客户端：装完 `/web/` 就可用，用户不需要再摆弄
+        // `-Dcpplayer.web.root`。见下面 doFirst 里的 `web/` 注入。
+        dependsOn("wasmJsBrowserDistribution")
     }
 
     val vpkOverride = (project.findProperty("cp.vpkPath") as String?)?.trim()?.ifBlank { null }
@@ -1456,6 +1495,17 @@ val packageWindowsVelopack = tasks.register<Exec>("packageWindowsVelopack") {
         check(appDir.resolve("$packageName.exe").isFile) {
             "未找到主程序 $packageName.exe（路径：${appDir.absolutePath}）。"
         }
+
+        // 网页客户端（Wasm）放到 exe 同级：`WebClientRoutes.jvm.kt` 会按
+        // 「可执行文件同级 /web」找资源，所以安装后 `http://127.0.0.1:<port>/web/` 开箱可用。
+        // ⚠️ 必须在装配完 GraalVM 镜像之后拷贝 —— 上面 `copyRecursively` 会把目录覆盖掉。
+        val webDistDir = buildDirFile.resolve("dist/wasmJs/productionExecutable")
+        check(webDistDir.resolve("index.html").isFile) {
+            "网页客户端产物不存在：${webDistDir.absolutePath}\n" +
+                "先跑 `:app:wasmJsBrowserDistribution`（本任务已声明依赖，出现这句说明产物被清理过）。"
+        }
+        webDistDir.copyRecursively(appDir.resolve("web"), overwrite = true)
+        logger.lifecycle("已注入网页客户端: ${webDistDir.absolutePath} -> ${appDir.resolve("web").absolutePath}")
 
         // 打包前将预编译原生动态库（如 rust_lib_flick_player.dll）注入到 app-image 多重关键位置（exe 同级、app 目录、native 目录、JRE bin 目录）
         val nativeFiles = listOf(

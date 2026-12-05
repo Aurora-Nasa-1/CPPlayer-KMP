@@ -416,6 +416,9 @@ jobs:
             # Windows native build uses GraalVM's Serial GC / Native Image options,
             # not JVM GC flags or a JVM AOT Cache.
             gradle_args+=("-Pcp.vpkPath=${{ github.workspace }}/.tools/vpk.exe")
+            # 安装包里现在带 Wasm 网页客户端（packageWindowsVelopack → wasmJsBrowserDistribution）。
+            # production wasm 编译比 dev 编译吃内存得多：项目默认 3072m 会 GC overhead limit exceeded。
+            gradle_args+=("-Pkotlin.daemon.jvmargs=-Xmx6144m")
           elif [[ "${{ matrix.platform }}" == "linux" ]]; then
             # Linux 产物用最小 OpenJ9 运行时；HotSpot 的 GC/CompactHeaders/preview 参数
             # 由 app/build.gradle.kts 按厂商自动门禁，不再在这里传。

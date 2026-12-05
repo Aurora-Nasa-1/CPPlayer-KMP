@@ -525,11 +525,24 @@ http://<host>:<port>/web/#token=<token>
 **局域网发现做不了**：浏览器不暴露 mDNS / 广播，所以「配对」只能是扫码或复制链接，
 把 `host:port` 与令牌一次性交给手机。
 
-**部署**：页面是 `wasmJsBrowserDistribution` 的产物，两种给法 ——
-① 把产物拷进桌面端类路径的 `web/`（安装包内置）；② 开发期用
-`-Dcpplayer.web.root=<产物目录>` 指过去（例如 `app/build/dist/wasmJs/productionExecutable`），
-免重新打包。资源按 `web/<相对路径>` 从类路径读取，`.wasm` 会被标成 `application/wasm`
-以启用浏览器的流式编译。
+**部署**：页面是 `wasmJsBrowserDistribution` 的产物，三种给法 ——
+① **安装包内置**（Windows 正式包自动带上，见 `packageWindowsVelopack` 的 `web/` 注入）；
+② **便携包**：`./gradlew :app:packageWebBundleZip` → 解压得到 `CPPlayer/CPPlayer.exe` 与同级 `CPPlayer/web/`，
+后端按「可执行文件同级 /web」读取，解压即用；
+③ **开发期**：`-Dcpplayer.web.root=<产物目录>`（例如 `app/build/dist/wasmJs/productionExecutable`）指过去，免重新打包。
+资源按 `web/<相对路径>` 读取，`.wasm` 会被标成 `application/wasm` 以启用浏览器的流式编译。
+
+**托管到别的源（GitHub Pages 等）**：`./gradlew :app:packageWebClientZip` 产出只含 `web/` 的 zip，
+静态站直接部署即可；仓库里 `docs.yml` 会把它挂在文档站的 `/web/` 下。此时页面与后端**跨源**：
+
+| 前提 | 原因 |
+|---|---|
+| 后端必须配置访问令牌 | 跨源响应头只在有令牌时下发（否则任意网页都能读本机数据面） |
+| 页面要能填「服务地址」 | 页面不在 CPPlayer 上，只能由用户填 `host:port`（也可直接粘贴整条配对链接） |
+| HTTPS 页面只能连 `http://127.0.0.1` | 浏览器把 https → http 局域网地址判为混合内容并拦截；回环地址是唯一例外 |
+
+也就是说：GitHub Pages 版页面在**同一台电脑**上可用，手机上用它连局域网里的后端会被混合内容拦，
+除非后端已经有 HTTPS（隧道那一版再说）。手机请优先扫桌面端给出的 `http://<host>:<port>/web/` 链接。
 
 ## 15. 明确不做
 
