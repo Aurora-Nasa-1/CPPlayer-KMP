@@ -55,7 +55,11 @@ internal fun MessageNotifySheet(
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f),
                 )
-                Switch(checked = enabled, onCheckedChange = onToggle)
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onToggle,
+                    thumbContent = cpSwitchThumbContent(enabled),
+                )
             }
             Spacer(Modifier.height(8.dp))
             CpText(

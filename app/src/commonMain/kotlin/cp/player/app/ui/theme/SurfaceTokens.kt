@@ -63,6 +63,19 @@ object CpSurfaceTokens {
     @Composable
     fun grouped(): Color = canvas()
 
+    /**
+     * 窗口 chrome（自绘标题栏 / 常驻导航面板）底色。
+     *
+     * 与 `DesktopTitleBar` 取同一个角色（`surfaceContainerLow`）：两者在窗口左上角相接，
+     * **同色才连成一整块外壳**，否则就是两个色块拼在窗口里。
+     *
+     * 层级上低于 [standardCard]、高于 [canvas] —— 导航属于背景级，浮起层留给内容卡片。
+     * 侧栏一旦取 [standardCard]，浅色下它会成为整窗最大最亮的一块白，把视线从内容上拽走，
+     * 层级正好反了。这条只给「常驻」chrome 用，临时浮层仍走 [overlay]。
+     */
+    @Composable
+    fun chrome(): Color = MaterialTheme.colorScheme.surfaceContainerLow
+
     /** 模式 A 内容流卡片：浮于 [canvas] 之上。 */
     @Composable
     fun standardCard(): Color = cardSurface()
@@ -115,6 +128,10 @@ fun cpGroupedSurface(): Color = CpSurfaceTokens.grouped()
 /** 卡片 / 列表行 / 分组块的底色 */
 @Composable
 fun cpCardSurface(): Color = CpSurfaceTokens.groupedCard()
+
+/** 窗口 chrome（自绘标题栏 / 常驻导航面板）底色 */
+@Composable
+fun cpChromeSurface(): Color = CpSurfaceTokens.chrome()
 
 /** 卡片内部的次级容器 (嵌套卡、输入框底、chip) */
 @Composable

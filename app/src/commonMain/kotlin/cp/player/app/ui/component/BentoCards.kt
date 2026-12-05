@@ -165,7 +165,7 @@ fun BentoHeroCard(
                     .align(Alignment.CenterEnd)
                     .padding(end = 20.dp)
                     .size(96.dp)
-                    .clip(MaterialTheme.shapes.extraLarge)
+                    .clip(CpCookie9Shape)
                     .background(contentColor.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
@@ -339,9 +339,8 @@ fun BentoMiniTile(
     Surface(
         onClick = onClick,
         modifier = modifier.then(pressModifier),
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.medium,
         color = cpNestedSurface(),
-        border = bentoOutline(),
         interactionSource = interactionSource,
     ) {
         Column(

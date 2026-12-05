@@ -202,7 +202,7 @@ private fun CpContextMenuPanel(
     onDismiss: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.medium,
         color = cpElevatedSurface(),
         tonalElevation = 0.dp,
         shadowElevation = 8.dp,
@@ -230,7 +230,7 @@ private fun CpContextMenuPanel(
                 }
                 Row(
                     Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(MaterialTheme.shapes.small)
                         .background(
                             when {
                                 item.danger -> MaterialTheme.colorScheme.error.copy(alpha = 0.06f)
@@ -315,7 +315,7 @@ private fun CpContextMenuBottomSheet(
                 }
                 Row(
                     Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(MaterialTheme.shapes.medium)
                         .background(
                             when {
                                 item.danger -> MaterialTheme.colorScheme.error.copy(alpha = 0.08f)

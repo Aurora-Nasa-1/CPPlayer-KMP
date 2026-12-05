@@ -154,6 +154,22 @@ object CpText {
     //      表现是「同一个页面里两套字体」。
     //   代价是它们变成 @Composable（要读 MaterialTheme.typography），只能在 composable 里取。
 
+    val displaySmallEmphasized: TextStyle
+        @Composable
+        get() = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Medium)
+
+    val headlineLargeEmphasized: TextStyle
+        @Composable
+        get() = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Medium)
+
+    val headlineMediumEmphasized: TextStyle
+        @Composable
+        get() = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Medium)
+
+    val headlineSmallEmphasized: TextStyle
+        @Composable
+        get() = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium)
+
     val titleLargeEmphasized: TextStyle
         @Composable
         get() = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium)

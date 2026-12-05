@@ -249,7 +249,7 @@ fun AddSongsOptionsSheet(
             // 从其他歌单导入
             Surface(
                 onClick = onImportFromPlaylist,
-                shape = RoundedCornerShape(20.dp),
+                shape = MaterialTheme.shapes.largeIncreased,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
             ) {
@@ -273,7 +273,7 @@ fun AddSongsOptionsSheet(
             // 从当前播放队列添加
             Surface(
                 onClick = onAddFromQueue,
-                shape = RoundedCornerShape(20.dp),
+                shape = MaterialTheme.shapes.largeIncreased,
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
             ) {
@@ -404,7 +404,7 @@ fun SourceSongsSelectionSheet(
                         val picked = songs.orEmpty().filter { it.id in selectedIds }
                         onAddSelected(picked)
                     },
-                    shape = RoundedCornerShape(20.dp),
+                    shape = MaterialTheme.shapes.largeIncreased,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp).height(52.dp),
                 ) {

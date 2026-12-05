@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -66,6 +67,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -75,6 +77,7 @@ import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.SplitButtonDefaults
 import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.PlainTooltip
@@ -841,6 +844,44 @@ fun CpMinimalSeekBar(
 // ---------------------------------------------------------------- 形状
 
 /**
+ * 静态 M3E 九瓣波浪有机几何形状（`MaterialShapes.Cookie9Sided`）。
+ *
+ * 用于 Bento 英雄卡装饰底块等静态场景，零帧率开销。
+ */
+private val Cookie9StaticMorph = Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Cookie9Sided)
+
+val CpCookie9Shape: Shape = object : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val path = Cookie9StaticMorph.toPath(0f, Path())
+        val bounds = path.getBounds()
+        if (bounds.width > 0f && bounds.height > 0f) {
+            path.transform(
+                Matrix().apply {
+                    scale(size.width / bounds.width, size.height / bounds.height)
+                    translate(-bounds.left, -bounds.top)
+                },
+            )
+        }
+        return Outline.Generic(path)
+    }
+}
+
+/**
+ * M3E 标准开关拇指内容：开启态在拇指内显示勾选图标，关闭态为空。
+ */
+fun cpSwitchThumbContent(checked: Boolean): (@Composable () -> Unit)? = if (checked) {
+    {
+        Icon(
+            imageVector = Icons.Filled.Check,
+            contentDescription = null,
+            modifier = Modifier.size(SwitchDefaults.IconSize),
+        )
+    }
+} else {
+    null
+}
+
+/**
  * 持续变形的装饰形状。
  *
  * 用途：空状态、加载占位、封面缺省图、播放页的呼吸背景。**纯装饰**，不要拿它承载信息。
@@ -1111,10 +1152,11 @@ fun CpViewSwitcher(
 
 @Composable
 private fun SwitcherBadge(text: String, checked: Boolean) {
+    val contentInk = LocalContentColor.current
     Surface(
         shape = CircleShape,
         color = if (checked) {
-            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.18f)
+            contentInk.copy(alpha = 0.16f)
         } else {
             cpNestedSurface()
         },
@@ -1123,7 +1165,7 @@ private fun SwitcherBadge(text: String, checked: Boolean) {
             text = text,
             style = MaterialTheme.typography.labelSmall,
             color = if (checked) {
-                MaterialTheme.colorScheme.onPrimary
+                contentInk
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
@@ -1299,10 +1341,11 @@ fun CpPlayPauseButton(
                     color = contentColor,
                 )
             } else {
+                val effectsFast = CpMotion.effectsFast<Float>()
                 AnimatedContent(
                     targetState = isPlaying,
                     transitionSpec = {
-                        fadeIn(tween(140)) togetherWith fadeOut(tween(140))
+                        fadeIn(effectsFast) togetherWith fadeOut(effectsFast)
                     },
                     label = "cpPlayPauseIcon",
                 ) { playing ->
@@ -1604,11 +1647,12 @@ private fun RowScope.ChipContent(
     }
     CpText(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     if (badge != null) {
+        val contentInk = LocalContentColor.current
         Spacer(Modifier.width(6.dp))
         Surface(
             shape = CircleShape,
             color = if (checked) {
-                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.18f)
+                contentInk.copy(alpha = 0.16f)
             } else {
                 unselectedBadgeColor
             },
@@ -1617,7 +1661,7 @@ private fun RowScope.ChipContent(
                 badge,
                 style = MaterialTheme.typography.labelSmall,
                 color = if (checked) {
-                    MaterialTheme.colorScheme.onPrimary
+                    contentInk
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
