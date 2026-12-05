@@ -90,18 +90,18 @@ kotlin {
     sourceSets {
         // Retired WIP sources may remain on disk in shared workspaces; never ship them.
         commonMain.get().kotlin.exclude("cp/player/core/provider/compat/**")
-        val jvmMain by creating
+        val jvmMain = create("jvmMain")
         jvmMain.dependsOn(commonMain.get())
         jvmMain.kotlin.srcDir(generateFlickLicenseKey)
         androidMain.get().dependsOn(jvmMain)
-        val desktopMain by getting
+        val desktopMain = getByName("desktopMain")
         desktopMain.dependsOn(jvmMain)
         desktopMain.kotlin.exclude("cp/player/core/provider/FfmProvider.kt")
-        val wasmJsMain by getting {
+        getByName("wasmJsMain") {
             dependsOn(commonMain.get())
         }
 
-        val desktopTest by getting {
+        getByName("desktopTest") {
             kotlin.srcDir(rootProject.file("provider-sdk-kmp/examples/kotlin"))
             kotlin.srcDir(rootProject.file("provider-sdk-kmp/examples/jni/kotlin"))
             dependencies {
