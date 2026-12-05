@@ -133,7 +133,7 @@ fun QualitySectionCard(
 
     Surface(
         color = cpSheetInnerSurface(),
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.largeIncreased,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(

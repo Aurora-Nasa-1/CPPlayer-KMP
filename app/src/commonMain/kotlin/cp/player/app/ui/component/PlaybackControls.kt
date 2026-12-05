@@ -254,9 +254,10 @@ private fun PlayPauseSurface(
                     color = MaterialTheme.colorScheme.onPrimary,
                 )
             } else {
+                val effectsFast = CpMotion.effectsFast<Float>()
                 AnimatedContent(
                     targetState = isPlaying,
-                    transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(140)) },
+                    transitionSpec = { fadeIn(effectsFast) togetherWith fadeOut(effectsFast) },
                     label = "playPauseIcon",
                 ) { playing ->
                     Icon(

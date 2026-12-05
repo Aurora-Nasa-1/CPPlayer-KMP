@@ -246,7 +246,7 @@ fun VideoPlayerView(
             ) {
                 Surface(
                     color = Color.Black.copy(alpha = 0.85f),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
                     modifier = Modifier.padding(24.dp),
                 ) {
@@ -257,7 +257,7 @@ fun VideoPlayerView(
                         CpText(
                             text = state.errorMessage ?: s.playbackFailed,
                             color = MaterialTheme.colorScheme.error,
-                            fontSize = 14.sp,
+                            style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                         )
                         Spacer(modifier = Modifier.height(16.dp))
@@ -270,7 +270,7 @@ fun VideoPlayerView(
                                     onClick = onBackClick,
                                     shape = RoundedCornerShape(50),
                                 ) {
-                                    CpText(common.back, fontSize = 13.sp)
+                                    CpText(common.back, style = MaterialTheme.typography.bodyMedium)
                                 }
                             }
                             FilledTonalButton(
@@ -279,7 +279,7 @@ fun VideoPlayerView(
                             ) {
                                 Icon(Icons.Filled.Refresh, contentDescription = s.retry, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                CpText(s.retry, fontSize = 13.sp)
+                                CpText(s.retry, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                     }
@@ -295,7 +295,7 @@ fun VideoPlayerView(
             ) {
                 Surface(
                     color = Color.Black.copy(alpha = 0.75f),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.medium,
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
@@ -312,7 +312,7 @@ fun VideoPlayerView(
                             text = "${(currentVolumeValue * 100).toInt()}%",
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
+                            style = MaterialTheme.typography.titleMedium,
                         )
                     }
                 }
@@ -327,7 +327,7 @@ fun VideoPlayerView(
             ) {
                 Surface(
                     color = Color.Black.copy(alpha = 0.8f),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = MaterialTheme.shapes.medium,
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
@@ -337,7 +337,7 @@ fun VideoPlayerView(
                             text = "${formatVideoMs(seekPreviewMs)} / ${formatVideoMs(state.durationMs)}",
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
+                            style = MaterialTheme.typography.titleMedium,
                         )
                     }
                 }
@@ -402,7 +402,7 @@ fun VideoPlayerView(
                         CpText(
                             text = title ?: state.currentMedia?.title ?: s.videoTitle,
                             color = Color.White,
-                            fontSize = 15.sp,
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                         )
@@ -410,7 +410,7 @@ fun VideoPlayerView(
                             CpText(
                                 text = artist,
                                 color = Color.White.copy(alpha = 0.75f),
-                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
                             )
                         }
@@ -472,7 +472,7 @@ fun VideoPlayerView(
                         modifier = Modifier
                             .align(Alignment.Center)
                             .padding(horizontal = 24.dp),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = MaterialTheme.shapes.large,
                         color = Color.Black.copy(alpha = 0.85f),
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
                     ) {
@@ -484,14 +484,14 @@ fun VideoPlayerView(
                             CpText(
                                 text = "${s.nowPlaying}: ${state.currentMedia?.title ?: s.videoTitle}",
                                 color = Color.White,
-                                fontSize = 15.sp,
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                             )
                             CpText(
                                 text = "${s.resolvedQuality}: ${state.currentQuality?.label ?: s.standardQuality} • ${s.desktopPlayerHint}",
                                 color = Color.White.copy(alpha = 0.75f),
-                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.bodySmall,
                             )
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -512,7 +512,7 @@ fun VideoPlayerView(
                                 ) {
                                     Icon(Icons.AutoMirrored.Filled.OpenInNew, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    CpText(s.openInSystemPlayer, fontSize = 13.sp)
+                                    CpText(s.openInSystemPlayer, style = MaterialTheme.typography.bodyMedium)
                                 }
 
                                 FilledTonalButton(
@@ -524,7 +524,7 @@ fun VideoPlayerView(
                                     },
                                     shape = RoundedCornerShape(50),
                                 ) {
-                                    CpText(if (copied) s.copiedDirectLink else s.copyDirectLink, fontSize = 13.sp)
+                                    CpText(if (copied) s.copiedDirectLink else s.copyDirectLink, style = MaterialTheme.typography.bodyMedium)
                                 }
                             }
                         }
@@ -582,7 +582,7 @@ fun VideoPlayerView(
                             CpText(
                                 text = "${formatVideoMs(state.positionMs)} / $durText",
                                 color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(start = 4.dp),
                             )
                         }
@@ -601,7 +601,7 @@ fun VideoPlayerView(
                                     CpText(
                                         text = qualityLabel,
                                         color = Color.White,
-                                        fontSize = 12.sp,
+                                        style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.Medium,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                     )

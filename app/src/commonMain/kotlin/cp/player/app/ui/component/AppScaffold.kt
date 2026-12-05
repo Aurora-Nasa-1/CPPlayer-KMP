@@ -199,7 +199,9 @@ fun AppScaffold(
         title = {
             CpText(
                 text = title,
-                maxLines = 1)
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                maxLines = 1,
+            )
         },
         onBackPressed = onBackPressed,
         navigationIcon = navigationIcon,

@@ -175,6 +175,27 @@ object DesktopShell {
     /** 桌面消息面板打开会话时隐藏根层 MiniPlayer，避免遮住固定输入栏。 */
     var miniPlayerBlockedByChat by mutableStateOf(false)
 
+    private val miniPlayerHideClaims = mutableStateListOf<Any>()
+
+    /** 当前是否有全屏浮层（如专辑墙全屏歌词剧场、全屏墙）请求自动隐藏根层 MiniPlayer。 */
+    val isMiniPlayerHiddenByOverlay: Boolean
+        get() = miniPlayerHideClaims.isNotEmpty()
+
+    /**
+     * 声明「当前正在展示全屏浮层」，在组合期间自动隐藏根层 MiniPlayer。
+     *
+     * 采用身份对象登记表而非布尔量：转场淡入 / 淡出交叉期间新旧节点可能短暂共存，
+     * 身份登记不会因后进先出的 dispose 顺序互相覆盖。
+     */
+    @Composable
+    fun HideMiniPlayerEffect() {
+        val claim = remember { Any() }
+        DisposableEffect(claim) {
+            miniPlayerHideClaims.add(claim)
+            onDispose { miniPlayerHideClaims.remove(claim) }
+        }
+    }
+
     /**
      * 桌面侧栏当前实际占用宽度（px），由 `DesktopSidebar` 发布。
      *

@@ -3,6 +3,8 @@ package cp.player.app.ui.component
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -15,6 +17,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -697,28 +702,47 @@ private fun PlayerIconButton(
     showSelectionContainer: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
-    IconButton(
-        onClick = onClick,
-        modifier = modifier.size(CpSpacing.touchTarget).semantics {
-            if (selected != null) this.selected = selected
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val isActiveContainer = selected == true && showSelectionContainer
+    val corner by animateDpAsState(
+        targetValue = when {
+            pressed -> 12.dp
+            isActiveContainer -> 14.dp
+            else -> CpSpacing.touchTarget / 2
         },
-        colors = IconButtonDefaults.iconButtonColors(
-            // 选中态用 M3 的「filled tonal icon button」：容器 primaryContainer、
-            // 内容 onPrimaryContainer。旧版是 `onSurface.copy(alpha = 0.09f)` 叠层 ——
-            // 那是**按压态 state layer** 的透明度，不是选中容器，在浅色下几乎看不见，
-            // 而且与队列工具条（primaryContainer 圆形底）不是一套。
-            containerColor = if (selected == true && showSelectionContainer) {
-                colors.primaryContainer
-            } else {
-                Color.Transparent
+        animationSpec = CpMotion.spatialFast(),
+        label = "playerIconCorner",
+    )
+    val containerColor by animateColorAsState(
+        targetValue = if (isActiveContainer) colors.primaryContainer else Color.Transparent,
+        animationSpec = CpMotion.effectsFast(),
+        label = "playerIconContainer",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            selected != true -> colors.onSurface
+            showSelectionContainer -> colors.onPrimaryContainer
+            else -> colors.primary
+        },
+        animationSpec = CpMotion.effectsFast(),
+        label = "playerIconContent",
+    )
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .size(CpSpacing.touchTarget)
+            .cpPressScale(interactionSource, pressedScale = 0.88f)
+            .semantics {
+                if (selected != null) this.selected = selected
             },
-            contentColor = when {
-                selected != true -> colors.onSurface
-                showSelectionContainer -> colors.onPrimaryContainer
-                else -> colors.primary
-            },
-        ),
+        shape = RoundedCornerShape(corner.coerceAtLeast(0.dp)),
+        color = containerColor,
+        contentColor = contentColor,
+        interactionSource = interactionSource,
     ) {
-        Icon(icon, label, Modifier.size(iconSize))
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, label, Modifier.size(iconSize))
+        }
     }
 }

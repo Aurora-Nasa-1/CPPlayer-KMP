@@ -7,7 +7,7 @@ import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
@@ -77,7 +77,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -86,6 +92,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
@@ -97,6 +104,7 @@ import cp.player.app.ui.component.CpContextMenuSeparator
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpMorphingPlaylistCover
 import cp.player.app.ui.component.CpPlayingEqualizer
+import cp.player.app.ui.component.CpShellCornerRadius
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LocalWindowChromeActive
@@ -109,7 +117,7 @@ import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpShapes
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.LocalPureBlack
-import cp.player.app.ui.theme.cpCardSurface
+import cp.player.app.ui.theme.cpChromeSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.DesktopShell
 import cp.player.app.ui.util.KeyboardScrollPriority
@@ -132,16 +140,23 @@ private const val SIDEBAR_PLAYLIST_LIMIT = 8
  */
 private object SidebarMetrics {
 
-    /** 展开态总宽：M3E 展开导航栏 220–260dp 档取 256dp。 */
-    val expandedWidth = 256.dp
+    /**
+     * 展开态总宽 240dp（M3E 展开导航栏 220–260dp 档）。
+     *
+     * 悬浮卡片时代这里写 256，外面再扣掉 12+4 的 gutter，条目实际宽 216；
+     * 贴边后不再有 gutter，写 240 才能让条目宽度与改造前**完全一致** ——
+     * 换外壳不该顺带改变内容密度。
+     */
+    val expandedWidth = 240.dp
 
     /**
-     * 折叠态总宽 88dp = M3 导航轨 80dp + 容器两侧各 4dp 呼吸。
+     * 折叠态总宽 80dp：M3 导航轨标准宽度。
      *
-     * 卡片（`extraLarge` 28dp 圆角）自身宽 72dp，内部再留 8dp ⇒ 指示器正好 56dp。
-     * 压到 80dp 会把两侧留白挤成 0，pill 直接贴住卡片圆角 —— 数值对上了，观感反而碎。
+     * 悬浮卡片时代是 88（80 + 两侧各 4dp 呼吸），贴边后那 4dp 没有意义 ——
+     * 左边就是窗口边缘，右侧由 1dp 分隔线收边。80dp 内条目撑满可用宽，
+     * 56dp 指示器居中 ⇒ 两侧各 12dp，与 `NavigationRail` 一致。
      */
-    val collapsedWidth = 88.dp
+    val collapsedWidth = 80.dp
 
     /** 导航条目高度（M3 导航栏条目规格）。 */
     val itemHeight = 56.dp
@@ -203,14 +218,19 @@ private object SidebarMetrics {
 }
 
 /**
- * 桌面宽屏 M3 Expressive 可折叠导航容器（参照 `WideNavigationRail` + 分组表面阶梯）：
- * - 表面阶梯与 `BentoCard` / `MiniPlayer` 同源：[cpCardSurface] 浮在 [cpPageSurface] 画布之上，
- *   `extraLarge`（28dp）圆角配轻量描边，无多余阴影脏边；
- * - 顶部遵循 M3E `WideNavigationRail` 结构：左上角固定位置折叠开关 + 无边框色调化账号名片胶囊；
- * - 导航项统一采用 M3E 胶囊指示器（按压微形变 + Outlined/Filled 图标切换 + 高对比强调色）；
+ * 桌面宽屏 M3 Expressive 可折叠导航面板（`WideNavigationRail` 形态）：
+ * - **贴窗口左边缘**：零 gutter、零圆角、无描边，与标题栏同取 chrome 档（[cpChromeSurface]），
+ *   右侧 1dp 分隔线是它与内容区之间唯一的边界。桌面端左边缘是一条「无限宽」的命中区，
+ *   gutter 会把它变成点不中的死区；而且 28dp 圆角 + 四周留白会让侧栏比窗口矮一截，
+ *   与标题栏、底栏错位成三个色块 —— 那套形态属于**临时**抽屉（modal drawer），
+ *   常驻侧栏用它在 M3 里没有对应物；
+ * - 顶部遵循 M3E 结构：左上角固定位置折叠开关 + 无边框色调化账号名片胶囊；
+ * - 导航项统一采用 M3E 胶囊指示器（按压微形变 + Outlined/Filled 图标切换 + 高对比强调色）
+ *   —— 表达力留在条目与动效上，容器本身保持稳定矩形；
  * - 「我的歌单」采用同心圆角（`largeIncreased` 20dp 容器 + `medium` 12dp 封面），正在播放时
  *   封面形变为 `Cookie9Sided` 并附带动态均衡器波纹；
- * - 底部留白与柔和渐变遮罩贴合悬浮 MiniPlayer，纤细悬浮滚动条悬停/滚动时渐显。
+ * - 滚动内容直通底边（MiniPlayer 已按 `DesktopShell.sidebarOccupiedWidthPx` 让位），
+ *   纤细悬浮滚动条悬停/滚动时渐显。
  */
 @Composable
 internal fun DesktopSidebar(
@@ -366,17 +386,25 @@ internal fun DesktopSidebar(
     )
     val horizontalPadding = rawHorizontalPadding.coerceAtLeast(0.dp)
 
-    val sidebarContainerColor = cpCardSurface()
+    // 外壳取 chrome 档（surfaceContainerLow，与标题栏同色），而不是卡片档：
+    // 导航是背景层，浮起层留给内容卡片。取卡片色时它是整窗最亮的一块白，
+    // 浅色下比内容卡还抢眼 —— 层级会整个反过来。
+    val sidebarContainerColor = cpChromeSurface()
+    // 贴边后这条 1dp 是侧栏与内容区之间唯一的边界，透明度比「浮卡描边」时提一档，
+    // 否则分隔线会被两侧接近的明度吃掉。
     val sidebarBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(
         alpha = when {
-            pureBlack -> 0.45f
-            isDark -> 0.28f
-            else -> 0.35f
+            pureBlack -> 0.55f
+            isDark -> 0.45f
+            else -> 0.50f
         },
     )
+    // 只有自绘标题栏在场才有「外壳内角」可言 —— 平板 / 手机版没有那条顶栏，
+    // 侧栏顶上直接就是内容，硬画一段弧只会在半空里悬着一根线。
+    val shellCornerActive = LocalWindowChromeActive.current
     // MiniPlayer 已被限制在侧栏右侧的内容区（见 DesktopShell.sidebarOccupiedWidthPx），
     // 侧栏不再需要为它让出底边，也不需要渐变遮罩掩盖穿到栏底的内容。
-    val sidebarBottomPadding = 12.dp
+    // 贴边后连外层 bottom gutter 也一并去掉：底边直通窗口下沿，与标题栏构成完整外壳。
 
     val fadeInSpec = CpMotion.effects<Float>()
     val fadeOutSpec = CpMotion.effectsFast<Float>()
@@ -385,13 +413,20 @@ internal fun DesktopSidebar(
         modifier = Modifier
             .width(sidebarWidth)
             .fillMaxHeight()
-            .padding(start = 12.dp, top = 8.dp, bottom = sidebarBottomPadding, end = 4.dp),
+            // 贴窗口左边缘：不留 gutter。桌面端左边缘是一条「无限宽」的命中区，
+            // 留白会把它变成点不中的死区（Fitts），也避免侧栏比窗口矮一截、
+            // 与标题栏和底栏错位成三个色块。
+            .background(sidebarContainerColor)
+            // 抬一层：右上角那个「外壳内角」要画到侧栏**外面**的一小格里（见下方 Canvas），
+            // 而 Row 里侧栏排在内容区前面，不抬 z 就会被 Scaffold 盖掉。
+            .zIndex(1f),
     ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
-            shape = MaterialTheme.shapes.extraLarge,
+            // 常驻导航用矩形：M3 里只有临时抽屉（modal drawer）才有圆角，
+            // `WideNavigationRail` / `NavigationDrawer` 都是贴边直角面板。
+            shape = RectangleShape,
             color = sidebarContainerColor,
-            border = BorderStroke(1.dp, sidebarBorderColor),
         ) {
             Column(
                 modifier = Modifier
@@ -657,6 +692,58 @@ internal fun DesktopSidebar(
                 }
             }
             CpConfirmHost(confirm)
+        }
+        // 侧栏与内容区之间唯一的边界。画在 Surface 之后（同级、后绘制在上层），
+        // 所以不会被内容 Column 的内边距吃掉，也不随折叠宽度动画抖动。
+        // 顶部让出内角半径：竖线上端要接在圆弧的终点上 —— 直插进圆角里会留一小段硬边，
+        // 那条 1dp 的直线就会从优雅的弧里「穿」出来。
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .padding(top = if (shellCornerActive) CpShellCornerRadius else 0.dp)
+                .width(1.dp)
+                .background(sidebarBorderColor),
+        )
+        if (shellCornerActive) {
+            // 外壳内角（inverted corner）：内容区左上角的四分之一圆被外壳色「咬」掉，
+            // 标题栏的底边与侧栏的右边于是不是硬直角相交，而是经这段圆弧转折 ——
+            // 视觉上标题栏与侧栏仍是同一块外壳，只是内角被磨圆了。
+            //
+            // 本格画在侧栏**之外**（x ∈ [自身宽, 自身宽 + r]），靠上面的 zIndex 压在内容区之上。
+            // 圆心就落在角点上（本格左上角）：弧从 (r, 0) 走到 (0, r)，
+            // 恰好接住标题栏那条水平线的左端与侧栏那条竖线的上端，三条线段拼成同一个转折。
+            Canvas(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = CpShellCornerRadius)
+                    .size(CpShellCornerRadius),
+            ) {
+                val radius = size.width
+                val quarter = Path().apply {
+                    moveTo(0f, 0f)
+                    lineTo(radius, 0f)
+                    arcTo(
+                        rect = Rect(-radius, -radius, radius, radius),
+                        startAngleDegrees = 0f,
+                        sweepAngleDegrees = 90f,
+                        forceMoveTo = false,
+                    )
+                    close()
+                }
+                // 圆盘填外壳色：把内容区的直角切掉，剩下的就是「外壳包住内容」。
+                drawPath(quarter, sidebarContainerColor)
+                // 弧线画在与分隔线同一档的 1dp 上，转折处才不会粗细跳一下。
+                drawArc(
+                    color = sidebarBorderColor,
+                    startAngle = 0f,
+                    sweepAngle = 90f,
+                    useCenter = false,
+                    topLeft = Offset(-radius, -radius),
+                    size = Size(radius * 2f, radius * 2f),
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+            }
         }
     }
 }

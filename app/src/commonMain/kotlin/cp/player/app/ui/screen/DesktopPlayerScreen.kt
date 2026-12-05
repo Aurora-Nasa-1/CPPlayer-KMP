@@ -123,6 +123,7 @@ import cp.player.app.ui.component.rememberActiveProviderSupports
 import cp.player.app.ui.component.rememberPlayerMoreSheetState
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.theme.CpMotion
+import cp.player.app.ui.theme.CpTypography
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.LocalKeyboardSurfaceActive
@@ -556,7 +557,7 @@ internal fun DesktopPlayerLayout(
                         CpContextMenuItem(
                             label = s.player.playMv,
                             icon = Icons.Rounded.SmartDisplay,
-                            onClick = { navigator.push(AppRoute.VideoPlayer("netease://mv/$mvId")) },
+                            onClick = { navigator.push(AppRoute.VideoPlayer(AppModel.toMvMediaId(mvId, trackId = track.id))) },
                         ),
                     )
                 }
@@ -705,7 +706,7 @@ internal fun DesktopPlayerLayout(
                                 artistStyle = artistStyle,
                                 onArtistClick = onArtistClick,
                                 onLike = onLike,
-                                onOpenMv = { mvId -> navigator.push(AppRoute.VideoPlayer("netease://mv/$mvId")) },
+                                onOpenMv = { mvId -> navigator.push(AppRoute.VideoPlayer(AppModel.toMvMediaId(mvId, trackId = track.id))) },
                                 onOpenAudioEngine = { navigator.push(AppRoute.AudioEngineSettings) },
                                 showMetaChips = metrics.showMetaChips && !isZenMode,
                                 touchFriendly = false,
@@ -776,39 +777,73 @@ internal fun DesktopPlayerLayout(
                             visible = !isZenMode,
                             enter = fadeIn(CpMotion.effects()) + expandVertically(CpMotion.spatial()),
                             exit = fadeOut(CpMotion.effects()) + shrinkVertically(CpMotion.spatial()),
-                            modifier = Modifier.align(Alignment.TopEnd),
+                            modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-                                verticalAlignment = Alignment.CenterVertically,
+                            val glassBorder = remember(isDark) {
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = if (isDark) 0.16f else 0.50f),
+                                        Color.White.copy(alpha = if (isDark) 0.03f else 0.10f),
+                                    ),
+                                )
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(
+                                    alpha = if (isDark) 0.42f else 0.62f,
+                                ),
+                                border = BorderStroke(1.dp, glassBorder),
                             ) {
-                                if (supportsComments) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (supportsComments) {
+                                        PlayerInlineActionButton(
+                                            icon = Icons.AutoMirrored.Rounded.Comment,
+                                            label = s.player.songComments,
+                                            onClick = { playerSheet = PlayerSheet.Comments },
+                                        )
+                                    }
                                     PlayerInlineActionButton(
-                                        icon = Icons.AutoMirrored.Rounded.Comment,
-                                        label = s.player.songComments,
-                                        onClick = { playerSheet = PlayerSheet.Comments },
+                                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                        label = s.player.queue,
+                                        onClick = { playerSheet = PlayerSheet.Queue },
+                                    )
+                                    PlayerInlineActionButton(
+                                        icon = Icons.Rounded.MoreHoriz,
+                                        label = s.player.more,
+                                        onClick = { moreSheets.showMoreMenu = true },
                                     )
                                 }
-                                PlayerInlineActionButton(
-                                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                                    label = s.player.queue,
-                                    onClick = { playerSheet = PlayerSheet.Queue },
-                                )
-                                PlayerInlineActionButton(
-                                    icon = Icons.Rounded.MoreHoriz,
-                                    label = s.player.more,
-                                    onClick = { moreSheets.showMoreMenu = true },
-                                )
                             }
                         }
                         Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
-                            PlayerInlineActionButton(
-                                icon = Icons.Rounded.Translate,
-                                label = if (showTranslation) s.player.hideLyricsTranslation else s.player.showLyricsTranslation,
-                                active = showTranslation,
-                                onClick = toggleTranslation,
-                            )
+                            val glassBorder = remember(isDark) {
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = if (isDark) 0.16f else 0.50f),
+                                        Color.White.copy(alpha = if (isDark) 0.03f else 0.10f),
+                                    ),
+                                )
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(
+                                    alpha = if (isDark) 0.42f else 0.62f,
+                                ),
+                                border = BorderStroke(1.dp, glassBorder),
+                            ) {
+                                Box(Modifier.padding(2.dp)) {
+                                    PlayerInlineActionButton(
+                                        icon = Icons.Rounded.Translate,
+                                        label = if (showTranslation) s.player.hideLyricsTranslation else s.player.showLyricsTranslation,
+                                        active = showTranslation,
+                                        onClick = toggleTranslation,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -948,14 +983,15 @@ private fun DesktopProgressSection(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val formattedPosition = remember(positionMs / 1000) { formatTimeMs(positionMs) }
+        val timeStyle = CpTypography.timecode(MaterialTheme.typography.labelMedium)
         CpText(
             formattedPosition,
-            style = MaterialTheme.typography.labelMedium,
+            style = timeStyle,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         CpText(
             SeekAvailability.durationLabel(duration),
-            style = MaterialTheme.typography.labelMedium,
+            style = timeStyle,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -1042,7 +1078,11 @@ private fun PlayerModeButton(
 ) {
     // 只保留激活态；hover / press 反馈统一交给 Surface 自带的 M3 ripple。
     val container by animateColorAsState(
-        targetValue = if (active && !subtle) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        targetValue = if (active) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (subtle) 0.85f else 1f)
+        } else {
+            Color.Transparent
+        },
         animationSpec = CpMotion.effectsFast(),
         label = "modeButtonContainer",
     )
@@ -1057,10 +1097,10 @@ private fun PlayerModeButton(
                 imageVector = icon,
                 contentDescription = label,
                 modifier = Modifier.size(size * 0.5f),
-                tint = when {
-                    active && subtle -> MaterialTheme.colorScheme.primary
-                    active -> MaterialTheme.colorScheme.onPrimaryContainer
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                tint = if (active) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
                 },
             )
         }
@@ -1100,11 +1140,13 @@ private fun PlayerPlayPauseButton(
 ) {
     val s = cpStrings()
     val colors = MaterialTheme.colorScheme
-    val iconColor = if (subtle) colors.onSurface else colors.onPrimary
+    val isDark = LocalIsDarkTheme.current
+    val iconColor = if (subtle) colors.onPrimaryContainer else colors.onPrimary
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val idleCorner = if (isPlaying) size / 2f else size * 0.34f
     val corner by animateDpAsState(
-        targetValue = if (pressed) size * 0.32f else size / 2,
+        targetValue = if (pressed) size * 0.28f else idleCorner,
         animationSpec = CpMotion.spatialFast(),
         label = "desktopPlayCorner",
     )
@@ -1113,12 +1155,28 @@ private fun PlayerPlayPauseButton(
         animationSpec = CpMotion.spatialFast(),
         label = "desktopPlayIconScale",
     )
+    val subtleBorder = remember(subtle, isDark) {
+        if (subtle) {
+            BorderStroke(
+                1.dp,
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (isDark) 0.16f else 0.45f),
+                        Color.Transparent,
+                    ),
+                ),
+            )
+        } else {
+            null
+        }
+    }
     Surface(
         onClick = onClick,
         modifier = Modifier.size(size).cpPressScale(interaction, pressedScale = 0.96f),
         shape = RoundedCornerShape(corner),
-        color = if (subtle) colors.onSurface.copy(alpha = 0.09f) else colors.primary,
+        color = if (subtle) colors.primaryContainer else colors.primary,
         contentColor = iconColor,
+        border = subtleBorder,
         interactionSource = interaction,
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1128,9 +1186,10 @@ private fun PlayerPlayPauseButton(
                     color = iconColor,
                 )
             } else {
+                val effectsFast = CpMotion.effectsFast<Float>()
                 AnimatedContent(
                     targetState = isPlaying,
-                    transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(140)) },
+                    transitionSpec = { fadeIn(effectsFast) togetherWith fadeOut(effectsFast) },
                     label = "desktopPlayIcon",
                 ) { playing ->
                     Icon(

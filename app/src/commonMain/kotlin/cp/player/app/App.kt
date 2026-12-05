@@ -432,6 +432,8 @@ fun App(
                                                     lastItem = navigator.lastItem,
                                                     miniPlayerBlockedByChat =
                                                         cp.player.app.ui.util.DesktopShell.miniPlayerBlockedByChat,
+                                                    miniPlayerHiddenByOverlay =
+                                                        cp.player.app.ui.util.DesktopShell.isMiniPlayerHiddenByOverlay,
                                                 ),
                                                 mainScreenVisible = navigator.lastItem is MainScreen,
                                                 playerTransition = playerTransition,
@@ -605,13 +607,15 @@ internal fun shouldShowGlobalMiniPlayer(
     lastItem: Any?,
     miniPlayerBlockedByChat: Boolean,
     playerExpanded: Boolean = false,
+    miniPlayerHiddenByOverlay: Boolean = false,
 ): Boolean = startDestination is AppStartDestination.Main &&
     !playerExpanded &&
     lastItem !is PlayerScreen &&
     lastItem !is ChatScreen &&
     lastItem !is cp.player.app.ui.screen.VideoPlayerScreen &&
     lastItem !is OnboardingScreen &&
-    !miniPlayerBlockedByChat
+    !miniPlayerBlockedByChat &&
+    !miniPlayerHiddenByOverlay
 
 /**
  * 全局 MiniPlayer 宿主（根 Navigator 上的路由页通用底栏；MainScreen 自己有一份）。

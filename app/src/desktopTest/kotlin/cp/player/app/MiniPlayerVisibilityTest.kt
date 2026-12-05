@@ -81,4 +81,16 @@ class MiniPlayerVisibilityTest {
             ),
         )
     }
+
+    @Test
+    fun `fullscreen overlay claim hides mini player`() {
+        assertFalse(
+            shouldShowGlobalMiniPlayer(
+                startDestination = AppStartDestination.Main,
+                lastItem = MainScreen(),
+                miniPlayerBlockedByChat = false,
+                miniPlayerHiddenByOverlay = true,
+            ),
+        )
+    }
 }

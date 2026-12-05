@@ -7,8 +7,10 @@ import cp.player.app.ui.theme.LocalIsDarkTheme
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,18 +28,18 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.automirrored.filled.VolumeDown
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.RepeatOne
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -56,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -220,7 +223,13 @@ fun SharedTransitionScope.MiniPlayer(
         (screenCorner - targetStartMargin).coerceAtLeast(0.dp)
     }
     val defaultCorner = if (isTabletFloating) 22.dp else floatingCorner
-    val targetBottomCorner = if (desktop || isDocked) 16.dp else defaultCorner
+    // 只有手机端贴靠在底部导航栏上方时才用「上圆下略方」的不对称圆角；
+    // 桌面端独立悬浮，保持四角对称 28.dp（extraLarge），与侧边栏视觉重量一致。
+    val targetBottomCorner = when {
+        isDocked -> 16.dp
+        desktop -> 28.dp
+        else -> defaultCorner
+    }
     val targetTopCorner = if (desktop || isDocked) 28.dp else defaultCorner
     val animatedBottomCorner by animateDpAsState(
         targetValue = targetBottomCorner,
@@ -262,6 +271,21 @@ fun SharedTransitionScope.MiniPlayer(
         Modifier.widthIn(min = 280.dp, max = 368.dp).fillMaxWidth()
     } else {
         Modifier.fillMaxWidth()
+    }
+
+    val outlineColor = MaterialTheme.colorScheme.outlineVariant
+    val glassBorderBrush = remember(isDark, isTabletFloating, outlineColor) {
+        val bottomAlpha = when {
+            isTabletFloating -> if (isDark) 0.14f else 0.22f
+            isDark -> 0.10f
+            else -> 0.18f
+        }
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (isDark) 0.16f else 0.55f),
+                outlineColor.copy(alpha = bottomAlpha),
+            ),
+        )
     }
 
     Surface(
@@ -318,13 +342,7 @@ fun SharedTransitionScope.MiniPlayer(
         },
         border = BorderStroke(
             width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(
-                alpha = when {
-                    isTabletFloating -> if (isDark) 0.18f else 0.24f
-                    isDark -> 0.12f
-                    else -> 0.20f
-                },
-            ),
+            brush = glassBorderBrush,
         ),
     ) {
         Column {
@@ -447,7 +465,7 @@ fun SharedTransitionScope.MiniPlayer(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             MiniBarIconButton(
-                                icon = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 contentDescription = if (isFavorite) s.player.unlike else s.player.like,
                                 onClick = { AppModel.toggleFavoriteOf(track.id) },
                                 active = isFavorite,
@@ -455,7 +473,7 @@ fun SharedTransitionScope.MiniPlayer(
                                 iconSize = if (isTabletFloating) 18.dp else 20.dp,
                             )
                             MiniBarIconButton(
-                                icon = Icons.Filled.SkipPrevious,
+                                icon = Icons.Rounded.SkipPrevious,
                                 contentDescription = s.player.previousTrack,
                                 onClick = onSkipPrev,
                                 size = actionBtnSize,
@@ -469,7 +487,7 @@ fun SharedTransitionScope.MiniPlayer(
                                 isLoading = state.isBuffering,
                             )
                             MiniBarIconButton(
-                                icon = Icons.Filled.SkipNext,
+                                icon = Icons.Rounded.SkipNext,
                                 contentDescription = s.player.nextTrack,
                                 onClick = onSkipNext,
                                 size = actionBtnSize,
@@ -666,7 +684,7 @@ internal fun MiniPlayerDesktopBar(
                     }
                     Spacer(Modifier.weight(1f))
                     MiniBarIconButton(
-                        icon = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = if (isFavorite) s.player.unlike else s.player.like,
                         onClick = onLike,
                         active = isFavorite,
@@ -682,13 +700,13 @@ internal fun MiniPlayerDesktopBar(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 MiniBarIconButton(
-                    icon = Icons.Filled.Shuffle,
+                    icon = Icons.Rounded.Shuffle,
                     contentDescription = s.player.shuffle,
                     onClick = onShuffle,
                     active = state.shuffleEnabled,
                 )
                 MiniBarIconButton(
-                    icon = Icons.Filled.SkipPrevious,
+                    icon = Icons.Rounded.SkipPrevious,
                     contentDescription = s.player.previousTrack,
                     onClick = onSkipPrev,
                     tint = MaterialTheme.colorScheme.onSurface,
@@ -700,13 +718,13 @@ internal fun MiniPlayerDesktopBar(
                     isLoading = state.isBuffering,
                 )
                 MiniBarIconButton(
-                    icon = Icons.Filled.SkipNext,
+                    icon = Icons.Rounded.SkipNext,
                     contentDescription = s.player.nextTrack,
                     onClick = onSkipNext,
                     tint = MaterialTheme.colorScheme.onSurface,
                 )
                 MiniBarIconButton(
-                    icon = if (state.repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                    icon = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                     contentDescription = s.player.repeat,
                     onClick = onRepeat,
                     active = state.repeatMode != RepeatMode.OFF,
@@ -768,7 +786,7 @@ private fun MiniRightCluster(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         MiniBarIconButton(
-            icon = Icons.AutoMirrored.Filled.QueueMusic,
+            icon = Icons.AutoMirrored.Rounded.QueueMusic,
             contentDescription = s.player.queue,
             onClick = onQueue,
         )
@@ -781,7 +799,7 @@ private fun MiniRightCluster(
             QualityMenuChip(level = qualityLevel, onSelect = onQualityChange)
         }
         MiniBarIconButton(
-            icon = Icons.Filled.MoreVert,
+            icon = Icons.Rounded.MoreVert,
             contentDescription = s.player.more,
             onClick = onMore,
         )
@@ -806,22 +824,40 @@ private fun MiniBarIconButton(
     active: Boolean = false,
     tint: Color? = null,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val containerColor by animateColorAsState(
+        targetValue = if (active) {
+            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = CpMotion.effectsFast(),
+        label = "miniBarBtnBg",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = when {
+            active -> MaterialTheme.colorScheme.onSecondaryContainer
+            tint != null -> tint
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = CpMotion.effectsFast(),
+        label = "miniBarBtnTint",
+    )
     Surface(
         onClick = onClick,
-        modifier = modifier.size(size),
+        modifier = modifier
+            .size(size)
+            .cpPressScale(interactionSource, pressedScale = 0.90f),
         shape = CircleShape,
-        color = Color.Transparent,
+        color = containerColor,
+        interactionSource = interactionSource,
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 modifier = Modifier.size(iconSize),
-                tint = when {
-                    active -> MaterialTheme.colorScheme.primary
-                    tint != null -> tint
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                },
+                tint = iconTint,
             )
         }
     }
@@ -851,9 +887,9 @@ private fun MiniVolumeControl(
     var expanded by remember { mutableStateOf(false) }
     val muted = volume <= 0.001f
     val icon = when {
-        muted -> Icons.AutoMirrored.Filled.VolumeOff
-        volume < 0.5f -> Icons.AutoMirrored.Filled.VolumeDown
-        else -> Icons.AutoMirrored.Filled.VolumeUp
+        muted -> Icons.AutoMirrored.Rounded.VolumeOff
+        volume < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
+        else -> Icons.AutoMirrored.Rounded.VolumeUp
     }
     Box(modifier.miniPlayerMouseWheel(handleConsumed = true, onScroll = onVolumeWheel)) {
         MiniBarIconButton(
@@ -901,7 +937,7 @@ internal fun MiniVolumePopupCard(
     val muted = volume <= 0.001f
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.largeIncreased,
         color = cpSheetSurface(),
         tonalElevation = 0.dp,
         shadowElevation = 8.dp,
@@ -913,7 +949,7 @@ internal fun MiniVolumePopupCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             MiniBarIconButton(
-                icon = if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                icon = if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                 contentDescription = if (muted) s.player.unmute else s.player.mute,
                 onClick = { onVolumeChange(if (muted) lastNonZero else 0f) },
                 active = muted,

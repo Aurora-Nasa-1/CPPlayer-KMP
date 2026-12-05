@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
@@ -70,6 +71,7 @@ import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.desktopPlatform
 import cp.player.app.ui.theme.CpMotion
+import cp.player.app.ui.util.DesktopShell
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.app.version.AppVersion
 import dev.nucleusframework.window.tao.TaoWindow
@@ -437,9 +439,21 @@ fun DesktopTitleBar(
                 }
             }
             // 标题栏与正文在浅色主题下都接近白色，靠 1dp 分隔线划出层次。
+            // ⚠️ 起点从桌面侧栏右缘开始：侧栏与标题栏同取 chrome 档（`cpChromeSurface`），
+            // 在窗口左上角连成一整块外壳；线要是横穿过去，就等于在外壳中间划一道，
+            // 反而把它切成两段。侧栏折叠 / 展开时宽度是动画值，这里跟着逐帧走。
             // 沉浸态跟着底栏一起淡掉：留一条灰线压在播放页的渐变上，比什么都没有更显脏。
+            val sidebarInset = with(LocalDensity.current) {
+                DesktopShell.sidebarOccupiedWidthPx.toDp()
+            }
+            // 侧栏在场时再让出内角半径：这条水平线的左端要正好落在外壳内角圆弧的起点
+            // (侧栏宽 + r) 上。断在侧栏右缘就会与弧错开一小截，拐角处露白。
+            // 没有侧栏（窗口偏窄 / 侧栏未组合）时保持全宽，否则顶栏左侧会凭空缺一段线。
+            val titleBarRuleInset =
+                if (sidebarInset > 0.dp) sidebarInset + CpShellCornerRadius else 0.dp
             Box(
                 Modifier.fillMaxWidth().height(1.dp)
+                    .padding(start = titleBarRuleInset)
                     .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f * chromeAlpha)),
             )
         }

@@ -191,7 +191,7 @@ class PlayerScreen : RoutePage {
 
     @OptIn(ExperimentalMaterial3Api::class, androidx.compose.animation.ExperimentalSharedTransitionApi::class)
     @Composable
-    override fun Content() {
+    override fun Content() = cp.player.app.ui.theme.FullPlayerCoverThemeHost {
         val controller = AppModel.playback
         // PlaybackController folds the 200ms position tick into PlaybackUiState. Keep that
         // high-frequency field out of the page root: otherwise every tick re-enters the
@@ -710,7 +710,7 @@ fun androidx.compose.animation.SharedTransitionScope.PlayerScreenContent(
                     CpContextMenuItem(
                         label = s.player.playMv,
                         icon = Icons.Rounded.SmartDisplay,
-                        onClick = { navigator.push(AppRoute.VideoPlayer("netease://mv/$mvId")) },
+                        onClick = { navigator.push(AppRoute.VideoPlayer(AppModel.toMvMediaId(mvId, trackId = track.id))) },
                     )
                 )
             }
@@ -878,7 +878,7 @@ fun androidx.compose.animation.SharedTransitionScope.PlayerScreenContent(
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .clip(MaterialTheme.shapes.small)
                                             .clickable(
                                                 interactionSource = remember { MutableInteractionSource() },
                                                 indication = ripple(),
@@ -1243,7 +1243,7 @@ private fun androidx.compose.animation.SharedTransitionScope.PlayerPage(
             )
             val coverScale by animateFloatAsState(
                 targetValue = if (state.isPlaying) 1f else 0.95f,
-                animationSpec = tween(260),
+                animationSpec = CpMotion.spatial(),
                 label = "coverScale",
             )
             val allowSharedBounds = LocalPlayerAllowSharedBounds.current
@@ -1341,7 +1341,7 @@ private fun androidx.compose.animation.SharedTransitionScope.PlayerPage(
                         val nav = LocalAppNavigator.current
                         IconButton(
                             onClick = {
-                                nav.push(AppRoute.VideoPlayer("netease://mv/$mvId"))
+                                nav.push(AppRoute.VideoPlayer(AppModel.toMvMediaId(mvId, trackId = track.id)))
                             },
                         ) {
                             Icon(

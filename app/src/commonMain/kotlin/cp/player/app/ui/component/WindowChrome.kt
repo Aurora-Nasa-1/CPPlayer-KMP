@@ -21,6 +21,17 @@ import androidx.compose.ui.unit.dp
 val CpTitleBarHeight: Dp = 44.dp
 
 /**
+ * 桌面「外壳内角」半径：标题栏与常驻侧栏在窗口左上角连成一块外壳，内角用这个圆角过渡。
+ *
+ * 三个常量共用一份（[DesktopTitleBar] 画水平分隔线、`DesktopSidebar` 画竖线与弧）——
+ * 谁要是自己写个数，三条线段就接不上，拐角处会露出断口。
+ *
+ * 取 16dp：等于 M3 `large`，与内容卡片的 16 / 20dp 圆角同族；也不超过 [CpTitleBarHeight]
+ * 的一半，拐角不会吃掉标题栏的拖拽高度。
+ */
+val CpShellCornerRadius: Dp = 16.dp
+
+/**
  * 桌面窗口顶栏是否处于「播放页沉浸态」。
  *
  * 为真时标题栏把背景让给播放页的流体渐变，并且**除最小化 / 最大化 / 关闭三颗窗口钮以外**
