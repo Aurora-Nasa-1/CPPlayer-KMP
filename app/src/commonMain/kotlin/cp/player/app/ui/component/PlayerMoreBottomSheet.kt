@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Timer
@@ -64,6 +65,7 @@ import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.platform.shareText
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.navigation.LocalAppNavigator
+import cp.player.app.ui.poster.LyricPosterStudioDialog
 import cp.player.app.ui.util.UiEvents
 import cp.player.app.ui.util.LyricOffsetManager
 import cp.player.app.ui.util.formatTimeMs
@@ -93,6 +95,7 @@ fun PlayerMoreBottomSheet(
     onListenTogether: () -> Unit,
     onHandoff: () -> Unit,
     onOpenDjDesk: () -> Unit = {},
+    onOpenLyricPoster: () -> Unit = {},
     /** 当前全局音质档位（落盘 level，不是展示名）—— 由 [PlayerMoreSheets] 从 AppModel 传入。 */
     qualityLevel: String = "",
     onSelectQuality: (String) -> Unit = {},
@@ -123,6 +126,7 @@ fun PlayerMoreBottomSheet(
             onToggleImmersiveLyrics = onToggleImmersiveLyrics,
             onOpenPlayerSettings = onOpenPlayerSettings,
             onOpenDjDesk = onOpenDjDesk,
+            onOpenLyricPoster = onOpenLyricPoster,
             onClose = onDismiss,
         )
     }
@@ -152,6 +156,7 @@ fun PlayerMoreContent(
     onListenTogether: () -> Unit,
     onHandoff: () -> Unit,
     onOpenDjDesk: () -> Unit = {},
+    onOpenLyricPoster: () -> Unit = {},
     qualityLevel: String = "",
     onSelectQuality: (String) -> Unit = {},
     immersiveLyrics: Boolean = false,
@@ -485,14 +490,40 @@ fun PlayerMoreContent(
             }
 
             if (onToggleImmersiveLyrics != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    PlayerPillButton(
+                        modifier = Modifier.weight(1f),
+                        text = s.player.lyricPoster,
+                        icon = Icons.Filled.Palette,
+                        bgColor = colors.secondaryContainer,
+                        textColor = colors.onSecondaryContainer,
+                        onClick = {
+                            feedback.run(s.player.lyricPoster, { onOpenLyricPoster() }, true)
+                        },
+                    )
+                    PlayerPillButton(
+                        modifier = Modifier.weight(1f),
+                        text = s.player.songInfo,
+                        icon = Icons.Filled.Info,
+                        bgColor = cpSheetInnerSurface(),
+                        textColor = MaterialTheme.colorScheme.onSurface,
+                        onClick = {
+                            feedback.run(s.player.songInfo, { onShowInfo() }, true)
+                        },
+                    )
+                }
+            } else {
                 PlayerPillButton(
                     modifier = Modifier.fillMaxWidth(),
-                    text = s.player.songInfo,
-                    icon = Icons.Filled.Info,
-                    bgColor = cpSheetInnerSurface(),
-                    textColor = MaterialTheme.colorScheme.onSurface,
+                    text = s.player.lyricPoster,
+                    icon = Icons.Filled.Palette,
+                    bgColor = colors.secondaryContainer,
+                    textColor = colors.onSecondaryContainer,
                     onClick = {
-                        feedback.run(s.player.songInfo, { onShowInfo() }, true)
+                        feedback.run(s.player.lyricPoster, { onOpenLyricPoster() }, true)
                     },
                 )
             }
@@ -553,6 +584,7 @@ class PlayerMoreSheetState {
     var showSimilarSongs by mutableStateOf(false)
     var showLyricOffset by mutableStateOf(false)
     var showDjDesk by mutableStateOf(false)
+    var showLyricPoster by mutableStateOf(false)
 }
 
 @Composable
@@ -633,6 +665,7 @@ fun PlayerMoreSheets(
                 appNavigator.pushRoot(AppRoute.MobilePlayerSettings())
             },
             onOpenDjDesk = { sheets.showDjDesk = true },
+            onOpenLyricPoster = { sheets.showLyricPoster = true },
         )
     }
 
@@ -693,6 +726,17 @@ fun PlayerMoreSheets(
         LyricOffsetDialog(
             track = track,
             onDismiss = { sheets.showLyricOffset = false },
+        )
+    }
+
+    if (sheets.showLyricPoster) {
+        LyricPosterStudioDialog(
+            track = track,
+            lyricsState = state.lyrics,
+            activeLyricIndex = state.activeLyricIndex,
+            formatInfo = state.formatInfo,
+            sourceQualityLabel = state.sourceQualityLabel,
+            onDismiss = { sheets.showLyricPoster = false },
         )
     }
 }

@@ -1333,6 +1333,29 @@ interface PlayerStrings {
     val playerSettings: String
     fun lyricOffsetChipValue(label: String, seconds: String): String
 
+    // —— 词境工坊（歌词海报） ——
+    val lyricPoster: String
+    val lyricPosterTitle: String
+    val lyricPosterTabStyle: String
+    val lyricPosterTabLyrics: String
+    val lyricPosterTemplateCinema: String
+    val lyricPosterTemplateVinyl: String
+    val lyricPosterTemplateFluid: String
+    val lyricPosterTemplateEditorial: String
+    val lyricPosterDarkTone: String
+    val lyricPosterShowTranslation: String
+    val lyricPosterShowQuality: String
+    val lyricPosterShowQr: String
+    val lyricPosterShowTimestamp: String
+    fun lyricPosterSelectedCount(count: Int, max: Int): String
+    val lyricPosterNoLyricsHint: String
+    val lyricPosterSave: String
+    val lyricPosterSaving: String
+    val lyricPosterSaveDialogTitle: String
+    val lyricPosterSaved: String
+    fun lyricPosterSavedTo(path: String): String
+    val lyricPosterSaveFailed: String
+
     // —— 相似歌曲 ——
     val similarSongs: String
     fun similarCount(count: Int): String
