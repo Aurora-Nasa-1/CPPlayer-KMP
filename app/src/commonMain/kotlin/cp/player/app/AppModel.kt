@@ -1335,6 +1335,24 @@ object AppModel {
         _showMiniPlayerLyrics.value = enabled
     }
 
+    // ============ 底部迷你播放器悬浮样式（持久化） ============
+
+    private const val KEY_MINI_PLAYER_FLOATING = "mini_player_floating"
+
+    private val _miniPlayerFloating = MutableStateFlow(
+        settings.getString(KEY_MINI_PLAYER_FLOATING)?.toBooleanStrictOrNull() ?: true
+    )
+
+    /** 底部迷你播放器是否以悬浮卡片呈现（桌面端与手机端生效；平板保持悬浮小窗）。 */
+    val miniPlayerFloatingFlow: StateFlow<Boolean> = _miniPlayerFloating.asStateFlow()
+
+    fun miniPlayerFloating(): Boolean = _miniPlayerFloating.value
+
+    fun setMiniPlayerFloating(floating: Boolean) {
+        settings.putString(KEY_MINI_PLAYER_FLOATING, floating.toString())
+        _miniPlayerFloating.value = floating
+    }
+
     // ============ 日文汉字注音假名（振假名）设置 ============
 
     private const val KEY_SHOW_RUBY_LYRICS = "show_ruby_lyrics"

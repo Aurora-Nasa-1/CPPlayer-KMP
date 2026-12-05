@@ -204,6 +204,14 @@ object DesktopShell {
      */
     var sidebarOccupiedWidthPx by mutableStateOf(0f)
 
+    /**
+     * 桌面端「贴边融合式」底部迷你播放器当前是否可见。
+     *
+     * 为真时，[DesktopSidebar] 会在右下内角绘制与右上内角对称的 6dp 外壳内角弧线（`╰`），
+     * 并让竖直分隔线在底端留出 [CpShellCornerRadius] 高度，使标题栏 · 侧栏 · 底栏连成 C 形外壳。
+     */
+    var isDockedDesktopMiniPlayerVisible by mutableStateOf(false)
+
     // —— 路由页标题（push 出去的页面）——
 
     /**

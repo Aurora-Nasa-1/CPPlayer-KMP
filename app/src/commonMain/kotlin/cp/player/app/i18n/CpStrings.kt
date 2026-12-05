@@ -404,6 +404,8 @@ interface AppearanceStrings {
     val pureBlackNote: String
     val autoHideBottomBar: String
     val autoHideBottomBarNote: String
+    val miniPlayerFloating: String
+    val miniPlayerFloatingNote: String
     val predictiveBack: String
     val predictiveBackNote: String
     val predictiveBackUnsupportedNote: String

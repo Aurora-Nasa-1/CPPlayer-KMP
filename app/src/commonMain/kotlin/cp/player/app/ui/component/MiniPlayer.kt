@@ -1,15 +1,20 @@
 package cp.player.app.ui.component
 
 import cp.player.app.ui.theme.cpCardSurface
+import cp.player.app.ui.theme.cpChromeSurface
 import cp.player.app.ui.theme.cpElevatedSurface
 import cp.player.app.ui.theme.cpSheetSurface
 import cp.player.app.ui.theme.LocalIsDarkTheme
+import cp.player.app.ui.theme.LocalPureBlack
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,10 +63,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -77,9 +89,12 @@ import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.anim.coverFlightTarget
+import cp.player.app.ui.feedback.CpHaptic
+import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpShapes
 import cp.player.app.ui.theme.cpNestedSurface
+import cp.player.app.ui.util.DesktopShell
 import cp.player.app.ui.util.LocalKeyboardSurfaceActive
 import cp.player.app.ui.util.LyricOffsetManager
 import cp.player.app.ui.util.QueueToggleRegistry
@@ -94,6 +109,7 @@ import cp.player.core.playback.RepeatMode
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -128,6 +144,44 @@ import kotlin.math.roundToInt
  * 点击主体区域 → [onClick]（展开全屏播放页）。
  * 仅当 [PlaybackUiState.currentTrack] 非空时渲染。
  */
+internal enum class MiniPlayerPresentation {
+    TabletFloating,
+    DesktopFloating,
+    DesktopDocked,
+    MobileFloatingAboveNav,
+    MobileFloatingCapsule,
+    MobileDocked,
+}
+
+internal fun resolveMiniPlayerPresentation(
+    isDesktopChrome: Boolean,
+    isTablet: Boolean,
+    isFloatingPreference: Boolean,
+    isDockedToBottomBar: Boolean,
+): MiniPlayerPresentation = when {
+    isTablet && !isDesktopChrome -> MiniPlayerPresentation.TabletFloating
+    isDesktopChrome && isFloatingPreference -> MiniPlayerPresentation.DesktopFloating
+    isDesktopChrome -> MiniPlayerPresentation.DesktopDocked
+    !isFloatingPreference -> MiniPlayerPresentation.MobileDocked
+    isDockedToBottomBar -> MiniPlayerPresentation.MobileFloatingAboveNav
+    else -> MiniPlayerPresentation.MobileFloatingCapsule
+}
+
+internal fun computeMobileDockedBottomGeometry(
+    barVisibleDp: Dp,
+    navBarPresence: Float,
+    navigationBarInset: Dp,
+): Pair<Dp, Dp> {
+    val effectiveNavBar = (barVisibleDp * navBarPresence.coerceIn(0f, 1f)).coerceAtLeast(0.dp)
+    val innerBottomInset = (navigationBarInset - effectiveNavBar).coerceAtLeast(0.dp)
+    return effectiveNavBar to innerBottomInset
+}
+
+internal fun computeDesktopDockedRuleStartInset(
+    sidebarInset: Dp,
+    cornerRadius: Dp = CpShellCornerRadius,
+): Dp = if (sidebarInset > 0.dp) sidebarInset + cornerRadius else 0.dp
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun SharedTransitionScope.MiniPlayer(
@@ -138,6 +192,16 @@ fun SharedTransitionScope.MiniPlayer(
     onSkipNext: () -> Unit,
     onSkipPrev: () -> Unit = {},
     isDockedToBottomBar: Boolean = true,
+    isFloating: Boolean = true,
+    dockedBottomInset: Dp = 0.dp,
+    hasBottomNavBarBelow: Boolean = isDockedToBottomBar,
+    shellChromeColor: Color = cpChromeSurface(),
+    mobileDockedSurfaceColor: Color = if (LocalIsDarkTheme.current) {
+        MaterialTheme.colorScheme.surfaceContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    },
+    shellOutlineVariant: Color = MaterialTheme.colorScheme.outlineVariant,
     modifier: Modifier = Modifier,
 ) {
     val track = state.currentTrack ?: return
@@ -148,14 +212,22 @@ fun SharedTransitionScope.MiniPlayer(
     } else 0f
     val desktop = LocalWindowChromeActive.current
     val isTablet = isTabletLayout()
-    val isTabletFloating = isTablet && !desktop
-    val isDocked = isDockedToBottomBar && !isTablet
+    val presentation = resolveMiniPlayerPresentation(
+        isDesktopChrome = desktop,
+        isTablet = isTablet,
+        isFloatingPreference = isFloating,
+        isDockedToBottomBar = isDockedToBottomBar,
+    )
+    val isTabletFloating = presentation == MiniPlayerPresentation.TabletFloating
+    val isDesktopDocked = presentation == MiniPlayerPresentation.DesktopDocked
+    val isMobileDocked = presentation == MiniPlayerPresentation.MobileDocked
+    val isEdgeDocked = isDesktopDocked || isMobileDocked
     val coverCorner by animateDpAsState(
         targetValue = if (state.isPlaying) 24.dp else if (isTabletFloating) 11.dp else 12.dp,
         animationSpec = CpMotion.spatial(),
         label = "miniCoverCornerMorph",
     )
-    val coverShape = remember(coverCorner) { RoundedCornerShape(coverCorner) }
+    val coverShape = remember(coverCorner) { RoundedCornerShape(coverCorner.coerceAtLeast(0.dp)) }
     val press = rememberPressedScale()
     val s = cpStrings()
     val showLyrics by AppModel.showMiniPlayerLyricsFlow.collectAsState()
@@ -168,31 +240,41 @@ fun SharedTransitionScope.MiniPlayer(
         wheelSeekTarget = null
     }
 
-    // 外边距：底栏停靠态取 8dp；手机悬浮胶囊态四边 12dp；
-    // 平板右下角悬浮小窗态四边统一 16dp（含宿主给的底部 gap 12dp + 卡片内边距 4dp）。
-    val targetHorizontalMargin = when {
-        isTabletFloating -> 16.dp
-        desktop || isDocked -> 8.dp
-        else -> 12.dp
+    // 外边距：贴边模式（桌面融合 / 手机贴边底片）为 0dp；底栏停靠悬浮态 8dp；手机悬浮胶囊态 12dp；
+    // 平板右下角悬浮小窗态 16dp。
+    val targetHorizontalMargin = when (presentation) {
+        MiniPlayerPresentation.DesktopDocked,
+        MiniPlayerPresentation.MobileDocked -> 0.dp
+        MiniPlayerPresentation.TabletFloating -> 16.dp
+        MiniPlayerPresentation.DesktopFloating,
+        MiniPlayerPresentation.MobileFloatingAboveNav -> 8.dp
+        MiniPlayerPresentation.MobileFloatingCapsule -> 12.dp
     }
-    val targetStartMargin = targetHorizontalMargin
-    val targetEndMargin = targetHorizontalMargin
+    val targetVerticalMargin = if (isEdgeDocked) 0.dp else 4.dp
     val animatedStartMargin by animateDpAsState(
-        targetValue = targetStartMargin,
+        targetValue = targetHorizontalMargin,
         animationSpec = CpMotion.spatial(),
         label = "miniPlayerStartMargin",
     )
     val animatedEndMargin by animateDpAsState(
-        targetValue = targetEndMargin,
+        targetValue = targetHorizontalMargin,
         animationSpec = CpMotion.spatial(),
         label = "miniPlayerEndMargin",
     )
+    val animatedVerticalMargin by animateDpAsState(
+        targetValue = targetVerticalMargin,
+        animationSpec = CpMotion.spatial(),
+        label = "miniPlayerVerticalMargin",
+    )
 
-    // 内边距：底栏停靠态取 12dp；悬浮胶囊态扩展至 16dp；平板小窗适度收紧至 14dp
-    val targetInnerHorizontalPadding = when {
-        desktop || isDocked -> 12.dp
-        isTabletFloating -> 14.dp
-        else -> 16.dp
+    // 内边距：贴边与悬浮胶囊态取 16dp 宽裕键线；悬浮停靠态 12dp；平板小窗 14dp
+    val targetInnerHorizontalPadding = when (presentation) {
+        MiniPlayerPresentation.DesktopFloating,
+        MiniPlayerPresentation.MobileFloatingAboveNav -> 12.dp
+        MiniPlayerPresentation.TabletFloating -> 14.dp
+        MiniPlayerPresentation.DesktopDocked,
+        MiniPlayerPresentation.MobileFloatingCapsule,
+        MiniPlayerPresentation.MobileDocked -> 16.dp
     }
     val animatedInnerHorizontalPadding by animateDpAsState(
         targetValue = targetInnerHorizontalPadding,
@@ -200,12 +282,14 @@ fun SharedTransitionScope.MiniPlayer(
         label = "miniPlayerInnerHorizontalPadding",
     )
 
-    // 底部进度条水平留白：底栏停靠态取 12dp；平板悬浮态取 16dp；
-    // 手机端底栏隐藏缩小为悬浮胶囊态时略微收窄进度条长度（增大至 20dp），避开更大的底部圆角。
-    val targetProgressHorizontalPadding = when {
-        isTabletFloating -> 16.dp
-        !desktop && !isDocked -> 20.dp
-        else -> 12.dp
+    // 底部进度条水平留白：贴边模式 16dp 与内容对齐；悬浮停靠态 12dp；平板 16dp；手机悬浮胶囊 20dp 避开大圆角
+    val targetProgressHorizontalPadding = when (presentation) {
+        MiniPlayerPresentation.TabletFloating,
+        MiniPlayerPresentation.DesktopDocked,
+        MiniPlayerPresentation.MobileDocked -> 16.dp
+        MiniPlayerPresentation.MobileFloatingCapsule -> 20.dp
+        MiniPlayerPresentation.DesktopFloating,
+        MiniPlayerPresentation.MobileFloatingAboveNav -> 12.dp
     }
     val animatedProgressHorizontalPadding by animateDpAsState(
         targetValue = targetProgressHorizontalPadding,
@@ -214,23 +298,28 @@ fun SharedTransitionScope.MiniPlayer(
     )
 
     // 手机端在底栏收缩隐藏或无底栏页面时，过渡到与屏幕同心的精致悬浮胶囊圆角：
-    // 圆角严格取「屏幕物理圆角 - 外边距」，保证卡片边框与手机屏幕边框处处等距
-    // （屏幕圆角来自 Android RoundedCorner API，旧实现的 20~28dp 钳位会把 API 返回的
-    // 大圆角截平，破坏同心；仅钳到非负防弹簧回弹下冲穿负）。
-    // 平板端改用右下角精致小窗形态，取 22dp 柔和圆角与 44dp 封面形成协调比例。
+    // 圆角严格取「屏幕物理圆角 - 外边距」，保证卡片边框与手机屏幕边框处处等距；
+    // 贴边融合态下：桌面端四角 0dp 与标题栏/侧栏融为一体，手机端顶部 16dp 圆弧 + 底部 0dp 与导航栏同色融合。
     val screenCorner = rememberScreenCornerRadius()
-    val floatingCorner = remember(screenCorner, targetStartMargin) {
-        (screenCorner - targetStartMargin).coerceAtLeast(0.dp)
+    val floatingCorner = remember(screenCorner, targetHorizontalMargin) {
+        (screenCorner - targetHorizontalMargin).coerceAtLeast(0.dp)
     }
-    val defaultCorner = if (isTabletFloating) 22.dp else floatingCorner
-    // 只有手机端贴靠在底部导航栏上方时才用「上圆下略方」的不对称圆角；
-    // 桌面端独立悬浮，保持四角对称 28.dp（extraLarge），与侧边栏视觉重量一致。
-    val targetBottomCorner = when {
-        isDocked -> 16.dp
-        desktop -> 28.dp
-        else -> defaultCorner
+    val targetTopCorner = when (presentation) {
+        MiniPlayerPresentation.DesktopDocked -> 0.dp
+        MiniPlayerPresentation.MobileDocked -> 16.dp
+        MiniPlayerPresentation.DesktopFloating,
+        MiniPlayerPresentation.MobileFloatingAboveNav -> 28.dp
+        MiniPlayerPresentation.MobileFloatingCapsule -> floatingCorner
+        MiniPlayerPresentation.TabletFloating -> 22.dp
     }
-    val targetTopCorner = if (desktop || isDocked) 28.dp else defaultCorner
+    val targetBottomCorner = when (presentation) {
+        MiniPlayerPresentation.DesktopDocked,
+        MiniPlayerPresentation.MobileDocked -> 0.dp
+        MiniPlayerPresentation.DesktopFloating -> 28.dp
+        MiniPlayerPresentation.MobileFloatingAboveNav -> 16.dp
+        MiniPlayerPresentation.MobileFloatingCapsule -> floatingCorner
+        MiniPlayerPresentation.TabletFloating -> 22.dp
+    }
     val animatedBottomCorner by animateDpAsState(
         targetValue = targetBottomCorner,
         animationSpec = CpMotion.spatial(),
@@ -267,6 +356,7 @@ fun SharedTransitionScope.MiniPlayer(
     }
     val moreSheets = rememberPlayerMoreSheetState()
     val isDark = LocalIsDarkTheme.current
+    val pureBlack = LocalPureBlack.current
     val surfaceWidthModifier = if (isTabletFloating) {
         Modifier.widthIn(min = 280.dp, max = 368.dp).fillMaxWidth()
     } else {
@@ -287,6 +377,25 @@ fun SharedTransitionScope.MiniPlayer(
             ),
         )
     }
+    val mobileArchBorderColor = shellOutlineVariant.copy(
+        alpha = when {
+            pureBlack -> 0.45f
+            isDark -> 0.30f
+            else -> 0.38f
+        },
+    )
+    val mobileBottomSeamColor = shellOutlineVariant.copy(
+        alpha = when {
+            pureBlack -> 0.30f
+            isDark -> 0.22f
+            else -> 0.24f
+        },
+    )
+    val density = LocalDensity.current
+    val haptics = LocalCpHaptics.current
+    val swipeThresholdPx = with(density) { 32.dp.toPx() }
+    val safeVerticalMargin = animatedVerticalMargin.coerceAtLeast(0.dp)
+    val safeDockedBottomInset = dockedBottomInset.coerceAtLeast(0.dp)
 
     Surface(
         onClick = onClick,
@@ -297,10 +406,103 @@ fun SharedTransitionScope.MiniPlayer(
             .padding(
                 start = animatedStartMargin.coerceAtLeast(0.dp),
                 end = animatedEndMargin.coerceAtLeast(0.dp),
-                top = 4.dp,
-                bottom = 4.dp,
+                top = safeVerticalMargin,
+                bottom = safeVerticalMargin,
             )
-            .then(press.second)
+            .then(if (isEdgeDocked) Modifier else press.second)
+            .then(
+                if (isMobileDocked) {
+                    Modifier
+                        .drawWithContent {
+                            drawContent()
+                            val strokePx = 1.dp.toPx()
+                            val half = strokePx / 2f
+                            val r = animatedTopCorner.coerceAtLeast(0.dp).toPx()
+                                .coerceAtMost(size.height)
+                            if (size.width > 2f * r && r > half) {
+                                val archPath = Path().apply {
+                                    moveTo(half, r)
+                                    arcTo(
+                                        rect = Rect(half, half, 2f * r - half, 2f * r - half),
+                                        startAngleDegrees = 180f,
+                                        sweepAngleDegrees = 90f,
+                                        forceMoveTo = false,
+                                    )
+                                    lineTo(size.width - r, half)
+                                    arcTo(
+                                        rect = Rect(
+                                            size.width - 2f * r + half,
+                                            half,
+                                            size.width - half,
+                                            2f * r - half,
+                                        ),
+                                        startAngleDegrees = 270f,
+                                        sweepAngleDegrees = 90f,
+                                        forceMoveTo = false,
+                                    )
+                                }
+                                drawPath(
+                                    path = archPath,
+                                    color = mobileArchBorderColor,
+                                    style = Stroke(width = strokePx),
+                                )
+                            } else if (size.width > 0f && size.height > strokePx) {
+                                drawLine(
+                                    color = mobileArchBorderColor,
+                                    start = Offset(0f, half),
+                                    end = Offset(size.width, half),
+                                    strokeWidth = strokePx,
+                                )
+                            }
+                            if (hasBottomNavBarBelow && size.height > strokePx) {
+                                val seamInsetPx = 16.dp.toPx()
+                                if (size.width > seamInsetPx * 2f) {
+                                    drawLine(
+                                        color = mobileBottomSeamColor,
+                                        start = Offset(seamInsetPx, size.height - half),
+                                        end = Offset(size.width - seamInsetPx, size.height - half),
+                                        strokeWidth = strokePx,
+                                    )
+                                }
+                            }
+                        }
+                        .pointerInput(onClick, swipeThresholdPx) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(
+                                    requireUnconsumed = false,
+                                    pass = PointerEventPass.Initial,
+                                )
+                                var totalDx = 0f
+                                var totalDy = 0f
+                                var triggered = false
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        if (triggered) change.consume()
+                                        break
+                                    }
+                                    val delta = change.position - change.previousPosition
+                                    totalDx += delta.x
+                                    totalDy += delta.y
+                                    if (!triggered &&
+                                        totalDy < -swipeThresholdPx &&
+                                        abs(totalDy) > abs(totalDx) * 1.2f
+                                    ) {
+                                        triggered = true
+                                        change.consume()
+                                        haptics.perform(CpHaptic.Tick)
+                                        onClick()
+                                    } else if (triggered) {
+                                        change.consume()
+                                    }
+                                }
+                            }
+                        }
+                } else {
+                    Modifier
+                },
+            )
             .miniPlayerMouseWheel { deltaY ->
                 if (desktop && SeekAvailability.isSeekable(state.durationMs, state.isLocalizing)) {
                     val basePosition = wheelSeekTarget ?: state.positionMs
@@ -333,19 +535,57 @@ fun SharedTransitionScope.MiniPlayer(
                     Modifier
                 },
             ),
-        color = if (isTabletFloating) cpElevatedSurface() else cpCardSurface(),
-        tonalElevation = 0.dp,
-        shadowElevation = when {
-            isTabletFloating -> if (isDark) 8.dp else 6.dp
-            isDark -> 4.dp
-            else -> 2.dp
+        color = when (presentation) {
+            MiniPlayerPresentation.DesktopDocked -> shellChromeColor
+            MiniPlayerPresentation.MobileDocked -> mobileDockedSurfaceColor
+            MiniPlayerPresentation.TabletFloating -> cpElevatedSurface()
+            else -> cpCardSurface()
         },
-        border = BorderStroke(
-            width = 1.dp,
-            brush = glassBorderBrush,
-        ),
+        tonalElevation = 0.dp,
+        shadowElevation = when (presentation) {
+            MiniPlayerPresentation.DesktopDocked,
+            MiniPlayerPresentation.MobileDocked -> 0.dp
+            MiniPlayerPresentation.TabletFloating -> if (isDark) 8.dp else 6.dp
+            else -> if (isDark) 4.dp else 2.dp
+        },
+        border = if (isEdgeDocked) null else BorderStroke(width = 1.dp, brush = glassBorderBrush),
     ) {
         Column {
+                if (isDesktopDocked) {
+                    // 桌面贴边融合模式顶部分隔线：与 DesktopSidebar 右下 6dp 外壳内角对称衔接，
+                    // 从「侧栏宽度 + 6dp」起步，侧栏折叠/展开时逐帧联动。
+                    val liveSidebarInset = with(density) {
+                        DesktopShell.sidebarOccupiedWidthPx.toDp()
+                    }
+                    val topRuleInset = computeDesktopDockedRuleStartInset(liveSidebarInset)
+                    val desktopDividerColor = shellOutlineVariant.copy(
+                        alpha = when {
+                            pureBlack -> 0.55f
+                            isDark -> 0.45f
+                            else -> 0.50f
+                        },
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .padding(start = topRuleInset.coerceAtLeast(0.dp))
+                            .background(desktopDividerColor),
+                    )
+                } else if (isMobileDocked) {
+                    // 手机贴边底片顶部 M3E 拖拽提示胶囊：暗示可点击或上滑展开播放页。
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(width = 32.dp, height = 3.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)),
+                        )
+                    }
+                }
                 // 「一起听」条：只在已经在房间里时绘制（见 ListenTogetherStrip 的 KDoc）。
                 // 放在小播放器**内部**而不是宿主上：两个宿主共用本组件，一处改动即覆盖
                 // 三个 tab 与所有路由页；而且尾留白量的是本组件的实测高度，加在这里
@@ -360,6 +600,7 @@ fun SharedTransitionScope.MiniPlayer(
                         state = state,
                         isFavorite = isFavorite,
                         qualityLevel = qualityLevel,
+                        isDocked = isDesktopDocked,
                         cover = {
                             MiniCover(
                                 track = track,
@@ -398,15 +639,20 @@ fun SharedTransitionScope.MiniPlayer(
                         onMore = { moreSheets.showMoreMenu = true },
                     )
                 } else {
-                    val rowModifier = if (isTabletFloating) {
-                        Modifier.fillMaxWidth().padding(
+                    val rowModifier = when {
+                        isTabletFloating -> Modifier.fillMaxWidth().padding(
                             start = animatedInnerHorizontalPadding.coerceAtLeast(0.dp),
                             end = (animatedInnerHorizontalPadding - 4.dp).coerceAtLeast(0.dp),
                             top = 10.dp,
                             bottom = 6.dp,
                         )
-                    } else {
-                        Modifier.fillMaxWidth().padding(
+                        isMobileDocked -> Modifier.fillMaxWidth().padding(
+                            start = animatedInnerHorizontalPadding.coerceAtLeast(0.dp),
+                            end = animatedInnerHorizontalPadding.coerceAtLeast(0.dp),
+                            top = 4.dp,
+                            bottom = 8.dp,
+                        )
+                        else -> Modifier.fillMaxWidth().padding(
                             horizontal = animatedInnerHorizontalPadding.coerceAtLeast(0.dp),
                             vertical = 10.dp,
                         )
@@ -426,10 +672,10 @@ fun SharedTransitionScope.MiniPlayer(
                             contentScale = ContentScale.Crop,
                         )
                         BoxWithConstraints(
-                            if (isTabletFloating) {
-                                Modifier.weight(1f).padding(start = 10.dp, end = 6.dp)
-                            } else {
-                                Modifier.weight(1f).padding(horizontal = 8.dp)
+                            when {
+                                isTabletFloating -> Modifier.weight(1f).padding(start = 10.dp, end = 6.dp)
+                                isMobileDocked -> Modifier.weight(1f).padding(horizontal = 12.dp)
+                                else -> Modifier.weight(1f).padding(horizontal = 8.dp)
                             },
                         ) {
                             val stableWidth = rememberStableTrackInfoWidth(
@@ -462,7 +708,7 @@ fun SharedTransitionScope.MiniPlayer(
                         val actionIconSize = if (isTabletFloating) 20.dp else 22.dp
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (isMobileDocked) 4.dp else 2.dp),
                         ) {
                             MiniBarIconButton(
                                 icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -483,7 +729,7 @@ fun SharedTransitionScope.MiniPlayer(
                             CpPlayPauseButton(
                                 isPlaying = state.isPlaying,
                                 onClick = onTogglePlay,
-                                size = 38.dp,
+                                size = if (isMobileDocked) 40.dp else 38.dp,
                                 isLoading = state.isBuffering,
                             )
                             MiniBarIconButton(
@@ -508,8 +754,11 @@ fun SharedTransitionScope.MiniPlayer(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(20.dp)
-                            .padding(horizontal = 12.dp),
+                            .padding(horizontal = if (isDesktopDocked) 16.dp else 12.dp),
                     )
+                    if (isDesktopDocked) {
+                        Spacer(Modifier.height(2.dp))
+                    }
                 } else {
                     CpLinearProgress(
                         progress = progress,
@@ -532,6 +781,9 @@ fun SharedTransitionScope.MiniPlayer(
                         color = MaterialTheme.colorScheme.error,
                         maxLines = 2,
                     )
+                }
+                if (isMobileDocked && safeDockedBottomInset > 0.dp) {
+                    Spacer(Modifier.height(safeDockedBottomInset))
                 }
             }
         }
@@ -636,10 +888,16 @@ internal fun MiniPlayerDesktopBar(
     onVolumeChange: (Float) -> Unit,
     onQualityChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    isDocked: Boolean = false,
 ) {
     val s = cpStrings()
     BoxWithConstraints(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        modifier = modifier.fillMaxWidth().padding(
+            start = if (isDocked) 16.dp else 12.dp,
+            end = if (isDocked) 16.dp else 12.dp,
+            top = if (isDocked) 8.dp else 4.dp,
+            bottom = if (isDocked) 2.dp else 4.dp,
+        ),
     ) {
         // 桌面窗口最窄 900dp；这一档只在「侧栏把宽度吃掉」时才会命中。
         // 音量不再占常驻横向空间（点击才浮出弹层），所以只剩音质这一档。

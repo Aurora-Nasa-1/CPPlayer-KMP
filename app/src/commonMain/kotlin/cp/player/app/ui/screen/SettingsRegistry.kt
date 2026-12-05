@@ -113,6 +113,7 @@ data class SettingsEntry(
  * @param sectionOf 所属页面内分区标题（例如「视觉与动效」、「发烧音频内核」等）
  * @param desktopOnly 仅桌面端适用
  * @param androidOnly 仅 Android 端适用
+ * @param mobileOnly 仅 Android 端或桌面手机版预览模式下适用
  * @param debugOnly 仅 Debug 构建展示
  * @param hideOnTablet 平板导航布局下不适用
  */
@@ -124,6 +125,7 @@ data class SettingsSubItem(
     val sectionOf: ((CpStrings) -> String)? = null,
     val desktopOnly: Boolean = false,
     val androidOnly: Boolean = false,
+    val mobileOnly: Boolean = false,
     val debugOnly: Boolean = false,
     val hideOnTablet: Boolean = false,
     val requiresKeyboard: Boolean = false,
@@ -135,9 +137,11 @@ data class SettingsSubItem(
 fun SettingsEntry.visibleSubItems(
     isTablet: Boolean = false,
     hasHardwareKeyboard: Boolean = isHardwareKeyboardConnected(),
+    isMobilePreview: Boolean = cp.player.app.ui.util.DesktopShell.isMobileMode,
 ): List<SettingsSubItem> = subItems.filter { item ->
     (!item.desktopOnly || !isAndroidPlatform()) &&
         (!item.androidOnly || isAndroidPlatform()) &&
+        (!item.mobileOnly || isAndroidPlatform() || isMobilePreview) &&
         (!item.debugOnly || AppVersion.isDesktopRunOrDebug) &&
         (!item.hideOnTablet || !isTablet) &&
         (!item.requiresKeyboard || !isAndroidPlatform() || hasHardwareKeyboard)
@@ -290,6 +294,14 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                 titleOf = { it.appearance.autoHideBottomBar },
                 subtitleOf = { it.appearance.autoHideBottomBarNote },
                 keywords = listOf("底栏", "播放条", "隐藏底栏", "自动隐藏", "收起底栏", "全屏", "沉浸", "bottom bar"),
+                sectionOf = { it.appearance.sectionMotion },
+                mobileOnly = true,
+            ),
+            SettingsSubItem(
+                id = "appearance_mini_player_floating",
+                titleOf = { it.appearance.miniPlayerFloating },
+                subtitleOf = { it.appearance.miniPlayerFloatingNote },
+                keywords = listOf("迷你播放器", "底部播放器", "播放条", "悬浮", "贴边", "停靠", "融合", "mini player", "floating", "docked", "bottom bar"),
                 sectionOf = { it.appearance.sectionMotion },
             ),
             SettingsSubItem(

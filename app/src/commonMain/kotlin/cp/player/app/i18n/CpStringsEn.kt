@@ -237,6 +237,9 @@ object CpStringsEn : CpStrings {
         override val autoHideBottomBar = "Auto-hide bottom bar"
         override val autoHideBottomBarNote =
             "Collapse the bottom navigation bar when scrolling up, bring it back when scrolling down"
+        override val miniPlayerFloating = "Floating mini player"
+        override val miniPlayerFloatingNote =
+            "Display the mini player as a floating card; turn off for a docked edge-to-edge bar"
         override val predictiveBack = "Predictive back gesture"
         override val predictiveBackNote =
             "Preview the previous screen in real time while swiping back from the screen edge"

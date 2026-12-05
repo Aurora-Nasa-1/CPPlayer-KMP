@@ -243,4 +243,142 @@ class BottomBarMiniPlayerLayoutTest {
         val safeCorner = overshootCorner.coerceAtLeast(0.dp)
         assertEquals(0.dp, safeCorner, "弹簧过冲穿负时圆角必须钳到 0dp")
     }
+
+    @Test
+    fun `resolveMiniPlayerPresentation 覆盖桌面手机贴边与悬浮且平板始终保持悬浮`() {
+        assertEquals(
+            MiniPlayerPresentation.TabletFloating,
+            resolveMiniPlayerPresentation(
+                isDesktopChrome = false,
+                isTablet = true,
+                isFloatingPreference = true,
+                isDockedToBottomBar = true,
+            ),
+        )
+        assertEquals(
+            MiniPlayerPresentation.TabletFloating,
+            resolveMiniPlayerPresentation(
+                isDesktopChrome = false,
+                isTablet = true,
+                isFloatingPreference = false,
+                isDockedToBottomBar = false,
+            ),
+            "平板端不支持贴边模式，即使关闭悬浮偏好也必须保持 TabletFloating",
+        )
+        assertEquals(
+            MiniPlayerPresentation.DesktopFloating,
+            resolveMiniPlayerPresentation(
+                isDesktopChrome = true,
+                isTablet = false,
+                isFloatingPreference = true,
+                isDockedToBottomBar = false,
+            ),
+        )
+        assertEquals(
+            MiniPlayerPresentation.DesktopDocked,
+            resolveMiniPlayerPresentation(
+                isDesktopChrome = true,
+                isTablet = false,
+                isFloatingPreference = false,
+                isDockedToBottomBar = false,
+            ),
+        )
+        assertEquals(
+            MiniPlayerPresentation.MobileFloatingAboveNav,
+            resolveMiniPlayerPresentation(
+                isDesktopChrome = false,
+                isTablet = false,
+                isFloatingPreference = true,
+                isDockedToBottomBar = true,
+            ),
+        )
+        assertEquals(
+            MiniPlayerPresentation.MobileFloatingCapsule,
+            resolveMiniPlayerPresentation(
+                isDesktopChrome = false,
+                isTablet = false,
+                isFloatingPreference = true,
+                isDockedToBottomBar = false,
+            ),
+        )
+        assertEquals(
+            MiniPlayerPresentation.MobileDocked,
+            resolveMiniPlayerPresentation(
+                isDesktopChrome = false,
+                isTablet = false,
+                isFloatingPreference = false,
+                isDockedToBottomBar = true,
+            ),
+        )
+        assertEquals(
+            MiniPlayerPresentation.MobileDocked,
+            resolveMiniPlayerPresentation(
+                isDesktopChrome = false,
+                isTablet = false,
+                isFloatingPreference = false,
+                isDockedToBottomBar = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `手机贴边底片与底栏及系统手势栏的几何联动零缝隙且不重叠`() {
+        val navInset = 24.dp
+        val fullBar = 80.dp + navInset
+
+        // 1. 主页且底栏全显：贴合在底栏上缘（gap = fullBar），底片内部无需再垫手势区（0dp）
+        val (gapVisible, insetVisible) = computeMobileDockedBottomGeometry(
+            barVisibleDp = fullBar,
+            navBarPresence = 1f,
+            navigationBarInset = navInset,
+        )
+        assertEquals(fullBar, gapVisible)
+        assertEquals(0.dp, insetVisible)
+        assertTrue(gapVisible + insetVisible >= navInset)
+
+        // 2. 手势上滑半收：底栏剩余高度小于系统手势区时，差值自动转为底片内底垫
+        val halfBar = 16.dp
+        val (gapMid, insetMid) = computeMobileDockedBottomGeometry(
+            barVisibleDp = halfBar,
+            navBarPresence = 1f,
+            navigationBarInset = navInset,
+        )
+        assertEquals(16.dp, gapMid)
+        assertEquals(8.dp, insetMid)
+        assertEquals(navInset, gapMid + insetMid)
+
+        // 3. 底栏完全隐藏：底片直接贴到屏幕底边，并由内底垫吸纳完整手势区
+        val (gapHidden, insetHidden) = computeMobileDockedBottomGeometry(
+            barVisibleDp = 0.dp,
+            navBarPresence = 1f,
+            navigationBarInset = navInset,
+        )
+        assertEquals(0.dp, gapHidden)
+        assertEquals(navInset, insetHidden)
+
+        // 4. 页面 push 退场过程中（navBarPresence = 0.5f）：跟随底栏退场动画平滑下沉，不瞬移归零
+        val (gapTransition, insetTransition) = computeMobileDockedBottomGeometry(
+            barVisibleDp = fullBar,
+            navBarPresence = 0.5f,
+            navigationBarInset = navInset,
+        )
+        assertEquals(fullBar * 0.5f, gapTransition)
+        assertEquals(0.dp, insetTransition)
+
+        // 5. 二级无底栏页面退场完成（navBarPresence = 0f）：底片贴底并完整承接系统手势区
+        val (gapSub, insetSub) = computeMobileDockedBottomGeometry(
+            barVisibleDp = fullBar,
+            navBarPresence = 0f,
+            navigationBarInset = navInset,
+        )
+        assertEquals(0.dp, gapSub)
+        assertEquals(navInset, insetSub)
+    }
+
+    @Test
+    fun `桌面贴边底栏顶部分隔线从侧栏宽度加内角半径起步`() {
+        assertEquals(0.dp, computeDesktopDockedRuleStartInset(0.dp, cornerRadius = 6.dp))
+        assertEquals(86.dp, computeDesktopDockedRuleStartInset(80.dp, cornerRadius = 6.dp))
+        assertEquals(246.dp, computeDesktopDockedRuleStartInset(240.dp, cornerRadius = 6.dp))
+    }
 }

@@ -17,12 +17,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -53,8 +56,10 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import cp.player.app.ui.navigation.PageMotion
 import cp.player.app.ui.navigation.PageStack
 import cp.player.app.ui.navigation.RouteDisplay
@@ -682,10 +687,22 @@ private fun SharedTransitionScope.GlobalMiniPlayerHost(
     var barHeightPx by remember { mutableIntStateOf(0) }
     val expanded = cp.player.app.ui.component.LocalIsExpanded.current
     val isTablet = cp.player.app.ui.component.isTabletLayout()
-    // 桌面侧栏把宽度发布到 DesktopShell：MiniPlayer 绘制在页面之上且横跨整窗，
-    // 不按侧栏宽度内缩就会压住 rail 底部的歌单与设置项。
+    val desktopChrome = cp.player.app.ui.component.LocalWindowChromeActive.current
+    val miniPlayerFloating by AppModel.miniPlayerFloatingFlow.collectAsState()
+    val effectiveFloating = isTablet || miniPlayerFloating
+    val isDesktopDocked = desktopChrome && !isTablet && !effectiveFloating
+    val isMobileDocked = !desktopChrome && !isTablet && !effectiveFloating
+    val dockedDesktopVisible = isDesktopDocked && show && hasTrack && barHeightPx > 0
+    SideEffect {
+        cp.player.app.ui.util.DesktopShell.isDockedDesktopMiniPlayerVisible = dockedDesktopVisible
+    }
+    DisposableEffect(Unit) {
+        onDispose { cp.player.app.ui.util.DesktopShell.isDockedDesktopMiniPlayerVisible = false }
+    }
+    // 桌面侧栏把宽度发布到 DesktopShell：悬浮 MiniPlayer 绘制在页面之上且横跨整窗，
+    // 不按侧栏宽度内缩就会压住 rail 底部的歌单与设置项；桌面贴边融合模式则横跨全窗（与标题栏对称）。
     val sidebarWidthPx = cp.player.app.ui.util.DesktopShell.sidebarOccupiedWidthPx
-    val rawSidebarInset = if (expanded && !isTablet && sidebarWidthPx > 0f) {
+    val rawSidebarInset = if (expanded && !isTablet && !isDesktopDocked && sidebarWidthPx > 0f) {
         with(density) { sidebarWidthPx.toDp() }
     } else 0.dp
     val sidebarInset by animateDpAsState(
@@ -698,7 +715,7 @@ private fun SharedTransitionScope.GlobalMiniPlayerHost(
     val navigationBarInset = navigationBarInsets.calculateBottomPadding().coerceAtLeast(0.dp)
     val navigationBarEndInset = navigationBarInsets.calculateEndPadding(LocalLayoutDirection.current).coerceAtLeast(0.dp)
     val isBottomBarShowing = mainScreenVisible && !isTablet && (if (bottomBarVisiblePx >= 0f) with(density) { bottomBarVisiblePx.toDp() } > 36.dp else true)
-    val targetBottomGap = when {
+    val floatingTargetBottomGap = when {
         // 平板右下角悬浮小窗：可见卡片下缘距内容底边 = gap + 卡片内边距 4dp = 16dp，
         // 与左右各 16dp 外边距一致（与手机悬浮胶囊同一套等距原则）。
         isTablet -> maxOf(12.dp, navigationBarInset + 12.dp)
@@ -715,17 +732,61 @@ private fun SharedTransitionScope.GlobalMiniPlayerHost(
         }
         else -> navigationBarInset + 8.dp
     }.coerceAtLeast(0.dp)
-    val animatedBottomGap by animateDpAsState(
-        targetValue = targetBottomGap,
+    val animatedFloatingBottomGap by animateDpAsState(
+        targetValue = floatingTargetBottomGap,
         animationSpec = cp.player.app.ui.theme.CpMotion.spatial(),
         label = "miniPlayerBottomGap",
     )
-    val safeBottomGap = animatedBottomGap.coerceAtLeast(0.dp)
+    val navBarPresence by animateFloatAsState(
+        targetValue = if (mainScreenVisible) 1f else 0f,
+        animationSpec = cp.player.app.ui.theme.CpMotion.spatial(),
+        label = "miniPlayerNavBarPresence",
+    )
+    val floatingProgress by animateFloatAsState(
+        targetValue = if (effectiveFloating) 1f else 0f,
+        animationSpec = cp.player.app.ui.theme.CpMotion.spatial(),
+        label = "miniPlayerFloatingProgress",
+    )
+    val clampedFloatingProgress = floatingProgress.coerceIn(0f, 1f)
+    val dockedBarDp = if (bottomBarVisiblePx >= 0f) {
+        with(density) { bottomBarVisiblePx.toDp() }
+    } else {
+        80.dp + navigationBarInset
+    }
+    val (mobileDockedGap, mobileDockedInnerInset) = cp.player.app.ui.component.computeMobileDockedBottomGeometry(
+        barVisibleDp = dockedBarDp,
+        navBarPresence = navBarPresence,
+        navigationBarInset = navigationBarInset,
+    )
+    val rawDockedBottomGap = if (isMobileDocked) mobileDockedGap else 0.dp
+    val rawDockedInnerInset = if (isMobileDocked) mobileDockedInnerInset else 0.dp
+    val safeBottomGap = lerp(
+        rawDockedBottomGap,
+        animatedFloatingBottomGap.coerceAtLeast(0.dp),
+        clampedFloatingProgress,
+    ).coerceAtLeast(0.dp)
+    val safeDockedInnerBottomInset = lerp(
+        rawDockedInnerInset,
+        0.dp,
+        clampedFloatingProgress,
+    ).coerceAtLeast(0.dp)
+    val hasBottomNavBarBelow = !isTablet && !desktopChrome && mobileDockedGap > 2.dp
+    val dockedDesktopReserved by animateDpAsState(
+        targetValue = if (dockedDesktopVisible) with(density) { barHeightPx.toDp() } else 0.dp,
+        animationSpec = cp.player.app.ui.theme.CpMotion.spatial(),
+        label = "dockedDesktopReservedHeight",
+    )
+    val safeDockedDesktopReserved = dockedDesktopReserved.coerceAtLeast(0.dp)
     val tailSpace by animateDpAsState(
-        targetValue = if (show && hasTrack && barHeightPx > 0 && (!desktopPlayerMotion || !playerTransition.targetState)) {
-            with(density) { barHeightPx.toDp() } + 12.dp +
+        targetValue = when {
+            !show || !hasTrack || barHeightPx <= 0 -> 0.dp
+            isDesktopDocked -> 0.dp
+            desktopPlayerMotion && playerTransition.targetState -> 0.dp
+            isMobileDocked -> (with(density) { barHeightPx.toDp() } - safeDockedInnerBottomInset)
+                .coerceAtLeast(0.dp) + 8.dp
+            else -> with(density) { barHeightPx.toDp() } + 12.dp +
                 if (mainScreenVisible && (expanded || isTablet)) safeBottomGap else 0.dp
-        } else 0.dp,
+        },
         animationSpec = cp.player.app.ui.theme.CpMotion.spatial(),
         label = "globalMiniPlayerTail",
     )
@@ -737,10 +798,15 @@ private fun SharedTransitionScope.GlobalMiniPlayerHost(
         cp.player.app.ui.component.LocalMiniPlayerTailSpace provides tailSpace.coerceAtLeast(0.dp),
     ) {
         Box(Modifier.fillMaxSize()) {
-            pageContent()
+            Box(Modifier.fillMaxSize().padding(bottom = safeDockedDesktopReserved)) {
+                pageContent()
+            }
             GlobalMiniPlayerBar(
                 show = show,
                 isDockedToBottomBar = isBottomBarShowing,
+                isFloating = effectiveFloating,
+                dockedBottomInset = safeDockedInnerBottomInset,
+                hasBottomNavBarBelow = hasBottomNavBarBelow,
                 playerTransition = playerTransition,
                 desktopPlayerMotion = desktopPlayerMotion,
                 onClick = onClick,
@@ -769,6 +835,9 @@ private fun SharedTransitionScope.GlobalMiniPlayerHost(
 private fun SharedTransitionScope.GlobalMiniPlayerBar(
     show: Boolean,
     isDockedToBottomBar: Boolean,
+    isFloating: Boolean,
+    dockedBottomInset: Dp,
+    hasBottomNavBarBelow: Boolean,
     playerTransition: Transition<Boolean>,
     desktopPlayerMotion: Boolean,
     onClick: () -> Unit,
@@ -776,6 +845,13 @@ private fun SharedTransitionScope.GlobalMiniPlayerBar(
     modifier: Modifier = Modifier,
 ) {
     val playbackState by AppModel.playback.state.collectAsState()
+    val shellChromeColor = cp.player.app.ui.theme.cpChromeSurface()
+    val mobileDockedSurfaceColor = if (cp.player.app.ui.theme.LocalIsDarkTheme.current) {
+        MaterialTheme.colorScheme.surfaceContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val shellOutlineVariant = MaterialTheme.colorScheme.outlineVariant
     val fade = if (desktopPlayerMotion) {
         tween(CpMotion.PlayerExpandMs, easing = FastOutSlowInEasing)
     } else CpMotion.effects<Float>()
@@ -792,6 +868,12 @@ private fun SharedTransitionScope.GlobalMiniPlayerBar(
                     state = playbackState,
                     animatedVisibilityScope = animScope,
                     isDockedToBottomBar = isDockedToBottomBar,
+                    isFloating = isFloating,
+                    dockedBottomInset = dockedBottomInset,
+                    hasBottomNavBarBelow = hasBottomNavBarBelow,
+                    shellChromeColor = shellChromeColor,
+                    mobileDockedSurfaceColor = mobileDockedSurfaceColor,
+                    shellOutlineVariant = shellOutlineVariant,
                     onClick = onClick,
                     onTogglePlay = AppModel.playback::togglePlayPause,
                     onSkipPrev = AppModel.playback::skipPrevious,

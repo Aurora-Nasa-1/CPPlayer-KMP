@@ -1,16 +1,9 @@
 package cp.player.app.ui.screen
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,7 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -78,8 +70,10 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -143,6 +137,15 @@ private const val SIDEBAR_PLAYLIST_LIMIT = 8
  * 「导航项 46dp、歌单项 42dp」这种同一列两种节拍。M3 导航栏的规格是死的：
  * 条目 56dp、图标 24dp、图标与文字 12dp、rail 指示器 56×32。
  */
+/**
+ * 侧栏折叠进度：0 = 收起，1 = 展开。
+ *
+ * 用 CompositionLocal 下发而不是逐个参数传：条目、歌单行、分组标题都读它，
+ * 调用点因此不必为「两档」各写一套 —— 只有**一套布局**，尺寸与透明度逐帧跟着它走。
+ * 这是「看不见东西消失或出现」的前提：没有第二套内容，也就没有交叉淡化。
+ */
+private val LocalSidebarProgress = staticCompositionLocalOf { 1f }
+
 private object SidebarMetrics {
 
     /**
@@ -381,7 +384,11 @@ internal fun DesktopSidebar(
     // 不再压住 rail 的歌单与设置项。展开 / 折叠动画期间逐帧发布，避免两者错位。
     val densityForSidebarWidth = LocalDensity.current
     SideEffect {
-        DesktopShell.sidebarOccupiedWidthPx = with(densityForSidebarWidth) { sidebarWidth.toPx() }
+        val px = with(densityForSidebarWidth) { sidebarWidth.toPx() }
+        // 量化到 8px 再发布：动画期间每帧写一次，会让读它的 App / 标题栏 / MiniPlayer
+        // 每帧重组（MiniPlayer 尤其重，它自己还有一层 animateDpAsState 在追）。
+        // 8px 粒度把写入次数降到约 1/8，而让位边界与标题栏那条 1dp 线看不出跳。
+        DesktopShell.sidebarOccupiedWidthPx = (px / 8f).toInt() * 8f
     }
     DisposableEffect(Unit) {
         onDispose { DesktopShell.sidebarOccupiedWidthPx = 0f }
@@ -415,27 +422,17 @@ internal fun DesktopSidebar(
     // 侧栏不再需要为它让出底边，也不需要渐变遮罩掩盖穿到栏底的内容。
     // 贴边后连外层 bottom gutter 也一并去掉：底边直通窗口下沿，与标题栏构成完整外壳。
 
-    // 展开 / 折叠共用转场：**同步交叉淡化**，不留空档。
-    //
-    // 上一版为了躲「两套文字叠成重影」把进出错开了 80ms，代价是中间整块闪一下空 ——
-    // 那本身就是「东西消失又出现」。现在前提变了：折叠态不挂第二套文字
-    // （`showLabel = false`），而且两档的内边距统一、图标 / 头像 / 封面的中心完全重合
-    // （见 `contentHorizontalCollapsed` 的说明），所以两套内容可以同时淡化 ——
-    // 叠在一起的部分位置一致，看得见的变化只有「文字在长出来 / 收回去」。
-    val collapseTransition: AnimatedContentTransitionScope<Boolean>.() -> ContentTransform = {
-        fadeIn(tween(durationMillis = 180))
-            .togetherWith(fadeOut(tween(durationMillis = 180)))
-            // 尺寸动画交给外层那条宽度动画；这里再动一次只会两头拉扯、每帧多一次布局。
-            .using(SizeTransform(clip = false) { _, _ -> tween(durationMillis = 0) })
-    }
+    // 折叠进度：0 = 收起，1 = 展开。**所有**逐帧连续的量都从它派生 ——
+    // 图标与文字的间距、文字透明度、封面尺寸、「我的歌单」标题的高度、条目内边距。
+    // 单一来源意味着只有一套布局在变形，不再有两套内容互相淡入淡出。
+    val collapseProgress by animateFloatAsState(
+        targetValue = if (collapsed) 0f else 1f,
+        animationSpec = CpMotion.effects(),
+        label = "desktopSidebarCollapseProgress",
+    )
 
-    // 两档下的「内容实际宽度」。外层宽度在做动画，但**内容必须保持固定尺寸** ——
-    // 否则切换那一帧，旧版式会被瞬间从 240 挤到 80，文字先被压扁再淡出，
-    // 就是「发现 / 我的音乐 生硬消失」的根源。固定尺寸 + 外层裁剪，看到的只是「露出多少」。
-    val collapsedContentWidth = SidebarMetrics.collapsedWidth -
-        SidebarMetrics.contentHorizontalCollapsed * 2
-    val expandedContentWidth = SidebarMetrics.expandedWidth -
-        SidebarMetrics.contentHorizontalExpanded * 2
+    // 内容宽度不再固定：宽度动画逐帧驱动约束，条目里的文字用 `weight(1f)` 自然被挤到 0 ——
+    // 这正是「逐帧连续」的来源（没有第二套内容，也就不需要固定宽度去躲重排）。
 
     Box(
         modifier = Modifier
@@ -458,9 +455,8 @@ internal fun DesktopSidebar(
         ) {
             Column(
                 modifier = Modifier
-                    // 容器宽度跟随外层的宽度动画，只负责「裁剪露出多少」；
-                    // 两套内容各自的**固定宽度**由下面 AnimatedContent 里的 requiredWidth 给出，
-                    // 这样切换时内容不会被父约束压扁、文字也不会重新折行。
+                    // 宽度跟随外层的宽度动画：约束逐帧变化，条目里的 `weight(1f)` 文字
+                    // 因此逐帧收窄 / 展开。没有固定的两档宽度，也就没有「切换那一帧被压扁」。
                     .fillMaxSize()
                     .clipToBounds()
                     .padding(
@@ -468,44 +464,23 @@ internal fun DesktopSidebar(
                         vertical = 12.dp,
                     ),
             ) {
-                AnimatedContent(
-                    targetState = collapsed,
-                    transitionSpec = collapseTransition,
-                    label = "desktopSidebarHeaderCollapse",
-                ) { isCollapsed ->
-                    // ⚠️ 只锁宽度，**不要** `fillMaxHeight()`：这里在 Column 里，
-                    // 一填满高度就会吃掉整列，下面 `weight(1f)` 的滚动区被挤成 0 —— 内容全没。
-                    Box(
-                        Modifier.requiredWidth(
-                            if (isCollapsed) collapsedContentWidth else expandedContentWidth,
-                        ),
-                    ) {
-                        SidebarHeader(
-                            profileName = profile?.nickname,
-                            avatarUrl = profile?.avatarUrl,
-                            collapsed = isCollapsed,
-                            onToggleCollapse = onToggleCollapse,
-                            onOpenAccount = onOpenAccount,
-                            onOpenUserProfile = profile?.let { user -> { onOpenUserProfile(user) } },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(if (collapsed) 8.dp else SidebarMetrics.headerGap))
+                SidebarHeader(
+                    profileName = profile?.nickname,
+                    avatarUrl = profile?.avatarUrl,
+                    progress = collapseProgress,
+                    onToggleCollapse = onToggleCollapse,
+                    onOpenAccount = onOpenAccount,
+                    onOpenUserProfile = profile?.let { user -> { onOpenUserProfile(user) } },
+                )
+                Spacer(Modifier.height(8.dp + (SidebarMetrics.headerGap - 8.dp) * collapseProgress))
 
-                CompositionLocalProvider(LocalKeyboardScrollPriority provides KeyboardScrollPriority.SIDEBAR) {
+                CompositionLocalProvider(
+                    LocalKeyboardScrollPriority provides KeyboardScrollPriority.SIDEBAR,
+                    LocalSidebarProgress provides collapseProgress,
+                ) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    AnimatedContent(
-                        targetState = collapsed,
-                        transitionSpec = collapseTransition,
-                        modifier = Modifier.fillMaxSize(),
-                        label = "desktopSidebarBodyCollapse",
-                    ) { isCollapsed ->
                         LazyScrollColumn(
-                            modifier = Modifier
-                                .requiredWidth(
-                                    if (isCollapsed) collapsedContentWidth else expandedContentWidth,
-                                )
-                                .fillMaxHeight(),
+                            modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 16.dp),
                             autoHideScrollbar = true,
                             // 账号下方的投影改由**滚动位置**驱动：只有内容确实滚到账号卡片
@@ -513,111 +488,12 @@ internal fun DesktopSidebar(
                             // 「那个东西被压住了」这一下才是「账号浮在内容之上」的线索，
                             // 常驻一条黑边只会让人觉得那里本来就有个色块。
                             topScrimColor = Color.Black.copy(alpha = if (isDark) 0.34f else 0.08f),
-                            topScrimHeight = if (isCollapsed) 6.dp else 12.dp,
+                            // 投影高度也跟着进度走：折叠态 6dp、展开态 12dp。
+                            topScrimHeight = 6.dp + 6.dp * collapseProgress,
                         ) {
-                            if (isCollapsed) {
-                                // —— 收起态：M3E Compact Navigation Rail ——
-                                items(tabs.size) { index ->
-                                    val tab = tabs[index]
-                                    val selected = selectedIndex == index && selectedPane is DesktopPane.Tabs
-                                    val label = tab.labelOf(s.navigation)
-                                    CollapsedRailItem(
-                                        icon = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        label = label,
-                                        // ⚠️ 折叠态**不挂下方小标签**：展开态的文字在图标右侧，
-                                        // 这行小字会与它形成「一上一下两套东西」，交叉淡化时交替出现 ——
-                                        // 那正是用户说的「东西在消失 / 出现」。只留图标，展开时文字
-                                        // 从右侧淡入，图标位置全程不动，看上去才是连续变化。
-                                        // 名称仍然可达：Tooltip（鼠标悬停）+ contentDescription（读屏）。
-                                        showLabel = false,
-                                        selected = selected,
-                                        onClick = { onSelect(tab.key) },
-                                    )
-                                }
-
-                                item { SidebarSectionDivider(compact = true) }
-
-                                item {
-                                    val isLocalFav = selectedPane is DesktopPane.LocalLibrary && selectedPane.initialTab == 3
-                                    val isOnlineFav = selectedPlaylistId != null &&
-                                        selectedPlaylistId == likedPlaylist?.resourceId
-                                    val selected = isOnlineFav || (likedPlaylist == null && isLocalFav)
-                                    CollapsedRailItem(
-                                        icon = if (selected) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                        label = s.navigation.likedMusic,
-                                        selected = selected,
-                                        isPlayingSource = isLikedPlayingSource,
-                                        onClick = {
-                                            likedPlaylist?.let(onOpenPlaylist) ?: onOpenLocalFavorites()
-                                        },
-                                    )
-                                }
-                                item {
-                                    val selected = selectedPane is DesktopPane.LocalLibrary &&
-                                        !(likedPlaylist == null && selectedPane.initialTab == 3)
-                                    CollapsedRailItem(
-                                        icon = if (selected) Icons.Filled.FolderOpen else Icons.Outlined.FolderOpen,
-                                        label = s.navigation.localMusic,
-                                        selected = selected,
-                                        onClick = onOpenLocalLibrary,
-                                    )
-                                }
-                                item {
-                                    val selected = selectedPane is DesktopPane.RecentPlays
-                                    CollapsedRailItem(
-                                        icon = if (selected) Icons.Filled.History else Icons.Outlined.History,
-                                        label = s.navigation.recentPlays,
-                                        selected = selected,
-                                        onClick = onOpenRecentPlays,
-                                    )
-                                }
-                                item {
-                                    val selected = selectedPane is DesktopPane.Downloads
-                                    CollapsedRailItem(
-                                        icon = if (selected) Icons.Filled.Download else Icons.Outlined.Download,
-                                        label = s.navigation.downloads,
-                                        selected = selected,
-                                        badge = activeDownloadCount,
-                                        onClick = onOpenDownloads,
-                                    )
-                                }
-                                if (showMessagesEntry) {
-                                    item {
-                                        val selected = selectedPane is DesktopPane.Messages
-                                        CollapsedRailItem(
-                                            icon = if (selected) {
-                                                Icons.AutoMirrored.Filled.Message
-                                            } else {
-                                                Icons.AutoMirrored.Outlined.Message
-                                            },
-                                            label = s.navigation.messages,
-                                            selected = selected,
-                                            onClick = onOpenMessages,
-                                        )
-                                    }
-                                }
-
-                                if (shownPlaylists.isNotEmpty()) {
-                                    item { SidebarSectionDivider(compact = true) }
-                                    items(shownPlaylists.size) { index ->
-                                        val playlist = shownPlaylists[index]
-                                        val isPlayingSource = playingSourceId != null &&
-                                            playingSourceId == playlist.resourceId
-                                        CpContextMenu(items = playlistMenu(playlist)) {
-                                            CollapsedRailPlaylistItem(
-                                                playlist = playlist,
-                                                selected = selectedPlaylistId == playlist.resourceId,
-                                                isPlayingSource = isPlayingSource,
-                                                onClick = { onOpenPlaylist(playlist) },
-                                            )
-                                        }
-                                    }
-                                }
-                            } else {
-                                // —— 展开态：M3E Expanded Navigation Rail ——
-                                // ⚠️ 刻意不挂分组标题（「发现」「我的音乐」）：折叠态本来就没有它们，
-                                // 展开 / 折叠时凭空出现、凭空消失，是转场里最跳的一下。
-                                // 两组之间继续用那条 inset 分隔线交代关系。
+                            // 单一列表：折叠与展开**共用同一套条目**。
+                            // 间距、文字透明度、封面尺寸、标题高度都由 LocalSidebarProgress
+                            // 逐帧驱动，不再有「两套内容交叉淡化」—— 所以看不见东西消失或出现。
                                 items(tabs.size) { index ->
                                     val tab = tabs[index]
                                     val selected = selectedIndex == index && selectedPane is DesktopPane.Tabs
@@ -698,6 +574,12 @@ internal fun DesktopSidebar(
                                             totalCount = allPlaylists.size,
                                             showAllAction = allPlaylists.size > shownPlaylists.size,
                                             onOpenAll = onOpenAllPlaylists,
+                                            // 折叠态这一行**高度收到 0**（不是靠 alpha 藏起来）：
+                                            // 列表因此是连续收起的，不会「凭空多出一行 / 少一行」。
+                                            modifier = Modifier
+                                                .height(48.dp * collapseProgress)
+                                                .alpha(collapseProgress)
+                                                .clipToBounds(),
                                         )
                                     }
                                     items(shownPlaylists.size) { index ->
@@ -715,47 +597,36 @@ internal fun DesktopSidebar(
                                         }
                                     }
                                 }
-                            }
                         }
-                    }
                 }
                 }
 
                 if (showSettingsEntry) {
                     Spacer(Modifier.height(8.dp))
-                    if (collapsed) {
-                        CollapsedRailItem(
-                            icon = if (selectedPane is DesktopPane.Settings) {
-                                Icons.Filled.Settings
-                            } else {
-                                Icons.Outlined.Settings
-                            },
-                            label = s.navigation.settings,
-                            selected = selectedPane is DesktopPane.Settings,
-                            onClick = onOpenSettings,
-                        )
-                    } else {
-                        SidebarNavItemRow(
-                            icon = Icons.Outlined.Settings,
-                            selectedIcon = Icons.Filled.Settings,
-                            label = s.navigation.settings,
-                            selected = selectedPane is DesktopPane.Settings,
-                            onClick = onOpenSettings,
-                        )
-                    }
+                    SidebarNavItemRow(
+                        icon = Icons.Outlined.Settings,
+                        selectedIcon = Icons.Filled.Settings,
+                        label = s.navigation.settings,
+                        selected = selectedPane is DesktopPane.Settings,
+                        onClick = onOpenSettings,
+                    )
                 }
             }
             CpConfirmHost(confirm)
         }
         // 侧栏与内容区之间唯一的边界。画在 Surface 之后（同级、后绘制在上层），
         // 所以不会被内容 Column 的内边距吃掉，也不随折叠宽度动画抖动。
-        // 顶部让出内角半径：竖线上端要接在圆弧的终点上 —— 直插进圆角里会留一小段硬边，
-        // 那条 1dp 的直线就会从优雅的弧里「穿」出来。
+        // 顶部与（贴边底栏开启时的）底部各让出内角半径：竖线两端要接在圆弧的终点上 ——
+        // 直插进圆角里会留一小段硬边，那条 1dp 的直线就会从优雅的弧里「穿」出来。
+        val bottomShellCornerActive = shellCornerActive && DesktopShell.isDockedDesktopMiniPlayerVisible
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
-                .padding(top = if (shellCornerActive) CpShellCornerRadius else 0.dp)
+                .padding(
+                    top = if (shellCornerActive) CpShellCornerRadius else 0.dp,
+                    bottom = if (bottomShellCornerActive) CpShellCornerRadius else 0.dp,
+                )
                 .width(1.dp)
                 .background(sidebarBorderColor),
         )
@@ -797,6 +668,38 @@ internal fun DesktopSidebar(
                     sweepAngle = -90f,
                     useCenter = false,
                     topLeft = Offset(0f, 0f),
+                    size = Size(radius * 2f, radius * 2f),
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+            }
+        }
+        if (bottomShellCornerActive) {
+            // 底部外壳内角：与上方对称，使贴边底栏的顶边与侧栏右缘以 6dp 圆弧融合（╰）。
+            Canvas(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = CpShellCornerRadius)
+                    .size(CpShellCornerRadius),
+            ) {
+                val radius = size.width
+                val quarter = Path().apply {
+                    moveTo(0f, radius)
+                    lineTo(radius, radius)
+                    arcTo(
+                        rect = Rect(0f, -radius, radius * 2f, radius),
+                        startAngleDegrees = 90f,
+                        sweepAngleDegrees = 90f,
+                        forceMoveTo = false,
+                    )
+                    close()
+                }
+                drawPath(quarter, sidebarContainerColor)
+                drawArc(
+                    color = sidebarBorderColor,
+                    startAngle = 90f,
+                    sweepAngle = 90f,
+                    useCenter = false,
+                    topLeft = Offset(0f, -radius),
                     size = Size(radius * 2f, radius * 2f),
                     style = Stroke(width = 1.dp.toPx()),
                 )
@@ -869,10 +772,11 @@ private fun SidebarPlaylistsHeader(
     totalCount: Int,
     showAllAction: Boolean,
     onOpenAll: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val s = cpStrings()
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(
                 start = SidebarMetrics.itemHorizontal,
@@ -937,12 +841,13 @@ private fun SidebarPlaylistsHeader(
 private fun SidebarHeader(
     profileName: String?,
     avatarUrl: String?,
-    collapsed: Boolean = false,
+    progress: Float = 1f,
     onToggleCollapse: () -> Unit = {},
     onOpenAccount: () -> Unit = {},
     onOpenUserProfile: (() -> Unit)? = null,
 ) {
     val s = cpStrings()
+    val collapsed = progress < 0.5f
     val accountMenuItems = remember(onOpenUserProfile, onOpenAccount, s) {
         buildList {
             if (onOpenUserProfile != null) {
@@ -964,68 +869,9 @@ private fun SidebarHeader(
         }
     }
 
-    if (collapsed) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            TooltipBox(
-                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.End),
-                tooltip = { PlainTooltip { CpText(s.navigation.expandSidebar) } },
-                state = rememberTooltipState(),
-            ) {
-                IconButton(
-                    onClick = onToggleCollapse,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.Menu,
-                        contentDescription = s.navigation.expandSidebar,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(SidebarMetrics.iconSize),
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            TooltipBox(
-                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.End),
-                tooltip = { PlainTooltip { CpText(profileName ?: s.navigation.account) } },
-                state = rememberTooltipState(),
-            ) {
-                val avatarInteraction = remember { MutableInteractionSource() }
-                val avatarButton: @Composable () -> Unit = {
-                    // 48dp 命中区套 40dp 头像：M3 要求可点击区 ≥48dp，
-                    // ripple 裁圆到 48dp，视觉上仍是那颗 40dp 的头像。
-                    // 56dp 命中区（而不是 48）：折叠态整块头部高度 = 按钮 48 + 间隔 8 + 本区 56
-                    // = 112dp，与展开态「按钮行 48 + 间隔 8 + 名片 56」**完全等高** ——
-                    // 差 8dp 的话，切换时下面的滚动内容会整体上跳一下。
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .cpPressScale(avatarInteraction, 0.94f)
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = avatarInteraction,
-                                indication = androidx.compose.material3.ripple(),
-                                onClick = onOpenAccount,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SidebarAvatar(avatarUrl = avatarUrl, sizeDp = 40)
-                    }
-                }
-                if (onOpenUserProfile != null) {
-                    CpContextMenu(items = accountMenuItems) {
-                        avatarButton()
-                    }
-                } else {
-                    avatarButton()
-                }
-            }
-        }
-        return
-    }
-
+    // 折叠态**不再走另一套布局**：下面这棵 Column（开关 + 名片）在两档下是同一棵，
+    // 只是宽度变窄、文字透明度收到 0。原先这里有一条 `if (collapsed) { … return }` 的
+    // 早退分支，两套结构切换时就是「东西消失又出现」的来源。
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -1036,19 +882,32 @@ private fun SidebarHeader(
         ) {
             TooltipBox(
                 positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-                tooltip = { PlainTooltip { CpText(s.navigation.collapseSidebar) } },
+                tooltip = {
+                    PlainTooltip {
+                        CpText(if (collapsed) s.navigation.expandSidebar else s.navigation.collapseSidebar)
+                    }
+                },
                 state = rememberTooltipState(),
             ) {
                 IconButton(
                     onClick = onToggleCollapse,
                     modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.MenuOpen,
-                        contentDescription = s.navigation.collapseSidebar,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(SidebarMetrics.iconSize),
-                    )
+                    // 两个图标叠在同一点、按进度交叉透明度：位置不动，也没有第二套布局。
+                    Box(Modifier.size(SidebarMetrics.iconSize)) {
+                        Icon(
+                            Icons.Filled.Menu,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxSize().alpha(1f - progress),
+                        )
+                        Icon(
+                            Icons.AutoMirrored.Filled.MenuOpen,
+                            contentDescription = s.navigation.collapseSidebar,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxSize().alpha(progress),
+                        )
+                    }
                 }
             }
         }
@@ -1103,8 +962,8 @@ private fun SidebarHeader(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SidebarAvatar(avatarUrl = avatarUrl, sizeDp = 40)
-                Spacer(Modifier.width(SidebarMetrics.iconLabelGap))
-                Column(Modifier.weight(1f)) {
+                Spacer(Modifier.width(SidebarMetrics.iconLabelGap * progress))
+                Column(Modifier.weight(1f).alpha(progress)) {
                     CpText(
                         profileName ?: s.navigation.musicSpace,
                         style = MaterialTheme.typography.titleSmall,
@@ -1126,7 +985,7 @@ private fun SidebarHeader(
                         )
                     }
                 }
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(4.dp * progress))
                 Icon(
                     Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
@@ -1137,6 +996,7 @@ private fun SidebarHeader(
                     },
                     modifier = Modifier
                         .size(20.dp)
+                        .alpha(progress)
                         .offset { IntOffset(arrowOffsetX, 0) },
                 )
             }
@@ -1257,6 +1117,7 @@ private fun SidebarNavItemRow(
         label = "sidebarNavItemContent",
     )
 
+    val progress = LocalSidebarProgress.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1283,7 +1144,7 @@ private fun SidebarNavItemRow(
             tint = contentColor,
             modifier = Modifier.size(SidebarMetrics.iconSize),
         )
-        Spacer(Modifier.width(SidebarMetrics.iconLabelGap))
+        Spacer(Modifier.width(SidebarMetrics.iconLabelGap * progress))
         CpText(
             label,
             style = MaterialTheme.typography.labelLarge,
@@ -1295,7 +1156,9 @@ private fun SidebarNavItemRow(
             color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            // 折叠时空槽：`weight` 在 56dp 内容宽里已经被图标 + 内边距占满，宽度自然收到 0，
+            // 透明度再乘以进度 —— 文字因此是「从图标右侧长出来 / 收回去」，而不是淡入淡出两套。
+            modifier = Modifier.weight(1f).alpha(progress),
         )
         if (isPlayingSource) {
             Spacer(Modifier.width(8.dp))
@@ -1339,6 +1202,7 @@ private fun SidebarPlaylistRow(
     isActivelyPlaying: Boolean = false,
 ) {
     val s = cpStrings()
+    val progress = LocalSidebarProgress.current
     val isDark = LocalIsDarkTheme.current
     val (activeContainer, activeContent) = sidebarActiveColors()
     val interactionSource = remember { MutableInteractionSource() }
@@ -1405,7 +1269,11 @@ private fun SidebarPlaylistRow(
         CpMorphingPlaylistCover(
             active = isPlayingSource,
             idleShape = MaterialTheme.shapes.medium,
-            modifier = Modifier.size(SidebarMetrics.playlistCover),
+            // 封面 32 → 40 随进度连续放大：折叠态是缩略封面，展开态是完整行。
+            modifier = Modifier.size(
+                SidebarMetrics.railPlaylistCover +
+                    (SidebarMetrics.playlistCover - SidebarMetrics.railPlaylistCover) * progress,
+            ),
         ) {
             CpCoverPlaceholder(
                 modifier = Modifier.fillMaxSize(),
@@ -1421,8 +1289,8 @@ private fun SidebarPlaylistRow(
                 )
             }
         }
-        Spacer(Modifier.width(SidebarMetrics.iconLabelGap))
-        Column(Modifier.weight(1f)) {
+        Spacer(Modifier.width(SidebarMetrics.iconLabelGap * progress))
+        Column(Modifier.weight(1f).alpha(progress)) {
             CpText(
                 playlist.name,
                 style = MaterialTheme.typography.bodyMedium,

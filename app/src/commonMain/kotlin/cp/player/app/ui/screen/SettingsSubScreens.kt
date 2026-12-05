@@ -83,6 +83,7 @@ class AppearanceSettingsScreen(
         val playerCoverScope by AppModel.playerCoverScopeFlow.collectAsState()
         val pureBlack by AppModel.pureBlackFlow.collectAsState()
         val bottomBarAutoHide by AppModel.bottomBarAutoHideFlow.collectAsState()
+        val miniPlayerFloating by AppModel.miniPlayerFloatingFlow.collectAsState()
         val predictiveBackEnabled by AppModel.predictiveBackEnabledFlow.collectAsState()
         val coverFlightAnimation by AppModel.coverFlightAnimationFlow.collectAsState()
         val fluidBackground by AppModel.fluidBackgroundFlow.collectAsState()
@@ -203,7 +204,14 @@ class AppearanceSettingsScreen(
                 // 3. 界面与交互动效
                 SettingsSection(s.appearance.sectionMotion) {
                     val isAndroid = cp.player.app.platform.isAndroidPlatform()
-                    val motionTotal = if (isAndroid) 7 else 6
+                    val showAutoHideBottomBar = isAndroid || cp.player.app.ui.util.DesktopShell.isMobileMode
+                    val showMiniPlayerFloating = !isTabletLayout()
+                    val motionTotal = 5 +
+                        (if (showAutoHideBottomBar) 1 else 0) +
+                        (if (showMiniPlayerFloating) 1 else 0) +
+                        (if (isAndroid) 1 else 0)
+                    val miniPlayerIndex = 5 + (if (showAutoHideBottomBar) 1 else 0)
+                    val predictiveBackIndex = miniPlayerIndex + (if (showMiniPlayerFloating) 1 else 0)
                     SettingsSwitchItem(
                         title = s.appearance.coverFlight,
                         modifier = Modifier.settingsSearchTarget("appearance_cover_flight", targetSettingId),
@@ -258,15 +266,28 @@ class AppearanceSettingsScreen(
                         index = 4,
                         total = motionTotal,
                     )
-                    SettingsSwitchItem(
-                        title = s.appearance.autoHideBottomBar,
-                        modifier = Modifier.settingsSearchTarget("appearance_auto_hide_bottom_bar", targetSettingId),
-                        subtitle = s.appearance.autoHideBottomBarNote,
-                        checked = bottomBarAutoHide,
-                        onCheckedChange = AppModel::setBottomBarAutoHide,
-                        index = 5,
-                        total = motionTotal,
-                    )
+                    if (showAutoHideBottomBar) {
+                        SettingsSwitchItem(
+                            title = s.appearance.autoHideBottomBar,
+                            modifier = Modifier.settingsSearchTarget("appearance_auto_hide_bottom_bar", targetSettingId),
+                            subtitle = s.appearance.autoHideBottomBarNote,
+                            checked = bottomBarAutoHide,
+                            onCheckedChange = AppModel::setBottomBarAutoHide,
+                            index = 5,
+                            total = motionTotal,
+                        )
+                    }
+                    if (showMiniPlayerFloating) {
+                        SettingsSwitchItem(
+                            title = s.appearance.miniPlayerFloating,
+                            modifier = Modifier.settingsSearchTarget("appearance_mini_player_floating", targetSettingId),
+                            subtitle = s.appearance.miniPlayerFloatingNote,
+                            checked = miniPlayerFloating,
+                            onCheckedChange = AppModel::setMiniPlayerFloating,
+                            index = miniPlayerIndex,
+                            total = motionTotal,
+                        )
+                    }
                     if (isAndroid) {
                         val predictiveBackSupported = cp.player.app.platform.isPredictiveBackSupported()
                         SettingsSwitchItem(
@@ -280,7 +301,7 @@ class AppearanceSettingsScreen(
                             checked = predictiveBackEnabled && predictiveBackSupported,
                             enabled = predictiveBackSupported,
                             onCheckedChange = AppModel::setPredictiveBackEnabled,
-                            index = 6,
+                            index = predictiveBackIndex,
                             total = motionTotal,
                         )
                     }

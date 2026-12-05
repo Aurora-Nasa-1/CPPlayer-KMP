@@ -105,7 +105,8 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
     // `FocusDirection.Next` 才是只聚焦锚点本身。
     LaunchedEffect(Unit) { runCatching { pageFocus.requestFocus(FocusDirection.Next) } }
 
-    val searchResults = remember(searchQuery, entries, strings, isTablet, hasHardwareKeyboard) {
+    val isMobileMode = cp.player.app.ui.util.DesktopShell.isMobileMode
+    val searchResults = remember(searchQuery, entries, strings, isTablet, hasHardwareKeyboard, isMobileMode) {
         val q = searchQuery.trim().lowercase()
         if (q.isEmpty()) emptyList()
         else {
@@ -114,7 +115,7 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
 
             // 1. 优先搜索所有具体设置子项 (SubItemMatch)
             entries.forEach { entry ->
-                entry.visibleSubItems(isTablet, hasHardwareKeyboard).forEach { subItem ->
+                entry.visibleSubItems(isTablet, hasHardwareKeyboard, isMobileMode).forEach { subItem ->
                     val title = subItem.titleOf(strings).lowercase()
                     val subtitle = subItem.subtitleOf?.invoke(strings)?.lowercase().orEmpty()
                     val section = subItem.sectionOf?.invoke(strings)?.lowercase().orEmpty()

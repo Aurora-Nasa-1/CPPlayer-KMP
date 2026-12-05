@@ -313,4 +313,24 @@ class SettingsRegistryTest {
             }
         }
     }
+
+    @Test
+    fun `desktop hides auto hide bottom bar unless mobile preview is enabled`() {
+        withReleaseChannel("debug") {
+            val entries = settingsEntries()
+            val appearanceEntry = entries.first { it.id == "appearance" }
+
+            val desktopSubItemIds = appearanceEntry.visibleSubItems(isMobilePreview = false).map { it.id }.toSet()
+            assertFalse(
+                "appearance_auto_hide_bottom_bar" in desktopSubItemIds,
+                "桌面端未开启手机版预览模式时不应显示自动隐藏底栏 (appearance_auto_hide_bottom_bar)",
+            )
+
+            val mobilePreviewSubItemIds = appearanceEntry.visibleSubItems(isMobilePreview = true).map { it.id }.toSet()
+            assertTrue(
+                "appearance_auto_hide_bottom_bar" in mobilePreviewSubItemIds,
+                "桌面端开启手机版预览模式时应显示自动隐藏底栏 (appearance_auto_hide_bottom_bar)",
+            )
+        }
+    }
 }
