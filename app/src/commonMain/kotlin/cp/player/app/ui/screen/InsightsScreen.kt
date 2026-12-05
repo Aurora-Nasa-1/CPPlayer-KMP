@@ -62,6 +62,7 @@ import cp.player.app.ui.component.ListeningCalendar
 import cp.player.app.ui.component.ListeningCalendarLegend
 import cp.player.app.ui.component.MonthListeningCalendar
 import cp.player.app.ui.component.SectionHeader
+import cp.player.app.ui.component.SonicRingCard
 import cp.player.app.ui.component.SongMenuActions
 import cp.player.app.ui.component.StateSurface
 import cp.player.app.ui.component.formatDurationCompact
@@ -576,6 +577,15 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewTab(
                 strings.insights.daysLabel(summary.longestStreak) to strings.insights.metricLongestStreak,
                 strings.insights.tracksLabel(summary.uniqueTrackCount) to strings.insights.metricUniqueTracks,
             ),
+        )
+    }
+
+    item { Spacer(Modifier.height(20.dp)) }
+
+    item {
+        SonicRingCard(
+            summary = summary,
+            strings = strings,
         )
     }
 

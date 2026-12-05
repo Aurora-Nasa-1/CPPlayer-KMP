@@ -79,6 +79,24 @@ interface InsightStrings {
     val topTracksTitle: String
     val rankedByPlayTime: String
 
+    // —— 声音年轮（24 小时昼夜色环）——
+    val sonicRingTitle: String
+    val sonicRingNote: String
+    val sonicRingExport: String
+    val sonicRingExporting: String
+    val sonicRingSaveDialogTitle: String
+    val sonicRingSaved: String
+    fun sonicRingSavedTo(path: String): String
+    val sonicRingSaveFailed: String
+    fun sonicRingPeakHour(hour: Int): String
+    fun sonicRingHourDetail(hour: Int, duration: String, sharePercent: Int): String
+    val sonicRingEmptyHint: String
+    val sonicPersonaMidnight: String
+    val sonicPersonaDawn: String
+    val sonicPersonaNoon: String
+    val sonicPersonaDusk: String
+    val sonicPersonaIdle: String
+
     // —— 诊断页 ——
     /**
      * ⚠️ **这一组只收「用户读得懂」的标题与说明**：接口名、耗时、等级码
@@ -217,6 +235,24 @@ object InsightStringsZh : InsightStrings {
     override val topTracksTitle = "常听歌曲"
     override val rankedByPlayTime = "按收听时长"
 
+    override val sonicRingTitle = "声音年轮"
+    override val sonicRingNote = "24 小时昼夜色环映射你的听歌节律，点击扇区查看时段详情"
+    override val sonicRingExport = "导出年轮卡"
+    override val sonicRingExporting = "正在生成…"
+    override val sonicRingSaveDialogTitle = "保存声音年轮卡片"
+    override val sonicRingSaved = "声音年轮卡片已保存"
+    override fun sonicRingSavedTo(path: String) = "声音年轮卡片已保存到 $path"
+    override val sonicRingSaveFailed = "声音年轮卡片保存失败"
+    override fun sonicRingPeakHour(hour: Int) = "巅峰时段 ${hour.toString().padStart(2, '0')}:00"
+    override fun sonicRingHourDetail(hour: Int, duration: String, sharePercent: Int) =
+        "${hour.toString().padStart(2, '0')}:00 – ${((hour + 1) % 24).toString().padStart(2, '0')}:00 · $duration（占全天 $sharePercent%）"
+    override val sonicRingEmptyHint = "开始听歌后，这里会为你绘制专属的 24 小时昼夜声色年轮"
+    override val sonicPersonaMidnight = "深夜漫游者"
+    override val sonicPersonaDawn = "晨光序曲"
+    override val sonicPersonaNoon = "白昼专注者"
+    override val sonicPersonaDusk = "黄昏拾音人"
+    override val sonicPersonaIdle = "静待第一声"
+
     override val healthClear = "清空"
     override val healthClearConfirmTitle = "清空诊断记录"
     override fun healthClearConfirmMessage(count: Int) = "确定清空全部 $count 条调用记录吗？"
@@ -332,6 +368,24 @@ object InsightStringsEn : InsightStrings {
     override val topArtistsTitle = "Top artists"
     override val topTracksTitle = "Top tracks"
     override val rankedByPlayTime = "By listening time"
+
+    override val sonicRingTitle = "Sonic Color Ring"
+    override val sonicRingNote = "A 24-hour circadian color ring of your listening rhythm — tap any sector to inspect"
+    override val sonicRingExport = "Export card"
+    override val sonicRingExporting = "Rendering…"
+    override val sonicRingSaveDialogTitle = "Save Sonic Ring Card"
+    override val sonicRingSaved = "Sonic Ring card saved"
+    override fun sonicRingSavedTo(path: String) = "Sonic Ring card saved to $path"
+    override val sonicRingSaveFailed = "Failed to save Sonic Ring card"
+    override fun sonicRingPeakHour(hour: Int) = "Peak ${hour.toString().padStart(2, '0')}:00"
+    override fun sonicRingHourDetail(hour: Int, duration: String, sharePercent: Int) =
+        "${hour.toString().padStart(2, '0')}:00–${((hour + 1) % 24).toString().padStart(2, '0')}:00 · $duration ($sharePercent%)"
+    override val sonicRingEmptyHint = "Play some music to illuminate your 24-hour circadian listening ring"
+    override val sonicPersonaMidnight = "Midnight Wanderer"
+    override val sonicPersonaDawn = "Morning Ritual"
+    override val sonicPersonaNoon = "Daylight Flow"
+    override val sonicPersonaDusk = "Golden Hour"
+    override val sonicPersonaIdle = "Awaiting First Note"
 
     override val healthClear = "Clear"
     override val healthClearConfirmTitle = "Clear diagnostics log"
