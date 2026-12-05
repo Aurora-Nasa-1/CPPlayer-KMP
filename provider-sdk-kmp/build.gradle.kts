@@ -21,7 +21,11 @@ publishing {
 kotlin {
     android {
         namespace = "cp.player.sdk"
-        compileSdk = 37
+         compileSdk {
+        version = release(37) {
+            minorApiLevel = 1 // 或 2
+        }
+    }
         minSdk = 24
     }
     jvm("desktop") {
