@@ -1,11 +1,17 @@
 package cp.player.app.ui.screen
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -80,6 +86,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
@@ -375,16 +382,14 @@ internal fun DesktopSidebar(
     DisposableEffect(Unit) {
         onDispose { DesktopShell.sidebarOccupiedWidthPx = 0f }
     }
-    val rawHorizontalPadding by animateDpAsState(
-        targetValue = if (collapsed) {
-            SidebarMetrics.contentHorizontalCollapsed
-        } else {
-            SidebarMetrics.contentHorizontalExpanded
-        },
-        animationSpec = CpMotion.spatial(),
-        label = "desktopSidebarHorizontalPadding",
-    )
-    val horizontalPadding = rawHorizontalPadding.coerceAtLeast(0.dp)
+    // ⚠️ 不做插值：这是个**每帧变化**的量，一插值就等于让整棵侧栏（含 Lazy 里的每一行）
+    // 每帧重组一次 —— 展开 / 折叠卡顿的主因之一。两档只差 4dp，离散切换肉眼看不出来，
+    // 因为同一时间内容本身在做交叉淡化。
+    val horizontalPadding = if (collapsed) {
+        SidebarMetrics.contentHorizontalCollapsed
+    } else {
+        SidebarMetrics.contentHorizontalExpanded
+    }
 
     // 外壳取 chrome 档（surfaceContainerLow，与标题栏同色），而不是卡片档：
     // 导航是背景层，浮起层留给内容卡片。取卡片色时它是整窗最亮的一块白，
@@ -409,6 +414,22 @@ internal fun DesktopSidebar(
     val fadeInSpec = CpMotion.effects<Float>()
     val fadeOutSpec = CpMotion.effectsFast<Float>()
 
+    // ⚠️ 位移动画的 spec 必须在这里先取好：`CpMotion.spatial()` 读的是 `MaterialTheme`，
+    // 是 @Composable —— 放进 `transitionSpec` 那个普通 lambda 里编译不过。
+    val slideInSpec = CpMotion.spatial<IntOffset>()
+    val slideOutSpec = CpMotion.effectsFast<IntOffset>()
+
+    // 展开 / 折叠共用的转场。两件事是刻意的：
+    // 1. 位移只有槽宽的 1/8 —— 只为让「版式换了一下」有方向感，位移太大反而像页面横滑；
+    // 2. **显式关掉尺寸动画**（时长为 0）：宽度由外层那条 `animateDpAsState` 负责，
+    //    AnimatedContent 默认还要再动一遍尺寸，两条动画互相拉扯、每帧多做一次布局，
+    //    就是折叠时那种「一卡一卡」的来源。
+    val collapseTransition: AnimatedContentTransitionScope<Boolean>.() -> ContentTransform = {
+        (fadeIn(fadeInSpec) + slideInHorizontally(slideInSpec) { it / 8 })
+            .togetherWith(fadeOut(fadeOutSpec) + slideOutHorizontally(slideOutSpec) { -it / 8 })
+            .using(SizeTransform(clip = false) { _, _ -> tween(durationMillis = 0) })
+    }
+
     Box(
         modifier = Modifier
             .width(sidebarWidth)
@@ -430,7 +451,14 @@ internal fun DesktopSidebar(
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    // ⚠️ 宽度取**目标档位的固定值**，不是父约束（父宽正在做动画）：
+                    // 否则展开 / 折叠的每一帧里文字都在 80↔240 之间被挤压、重新折行，
+                    // 布局与排版每帧重算 —— 那才是卡顿里最贵的一块。
+                    // 超出父宽的部分由 Surface 按矩形裁掉，动画期间看到的只是「露出多少」。
+                    .width(
+                        if (collapsed) SidebarMetrics.collapsedWidth else SidebarMetrics.expandedWidth,
+                    )
+                    .fillMaxHeight()
                     .clipToBounds()
                     .padding(
                         horizontal = horizontalPadding,
@@ -439,7 +467,7 @@ internal fun DesktopSidebar(
             ) {
                 AnimatedContent(
                     targetState = collapsed,
-                    transitionSpec = { fadeIn(fadeInSpec) togetherWith fadeOut(fadeOutSpec) },
+                    transitionSpec = collapseTransition,
                     label = "desktopSidebarHeaderCollapse",
                 ) { isCollapsed ->
                     SidebarHeader(
@@ -457,7 +485,7 @@ internal fun DesktopSidebar(
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     AnimatedContent(
                         targetState = collapsed,
-                        transitionSpec = { fadeIn(fadeInSpec) togetherWith fadeOut(fadeOutSpec) },
+                        transitionSpec = collapseTransition,
                         modifier = Modifier.fillMaxSize(),
                         label = "desktopSidebarBodyCollapse",
                     ) { isCollapsed ->
@@ -663,7 +691,24 @@ internal fun DesktopSidebar(
                             }
                         }
                     }
-
+                    // 账号下方的投影：滚动内容滑到顶时被这一层压暗，视觉上像是从账号卡片
+                    // 底下穿过去，而不是与它并排成两段。纯装饰层 —— 没有 pointerInput，
+                    // 不拦命中，条目照样能点。
+                    // 折叠态更窄更浅：80dp 的栏上压一条 12dp 的黑带会把图标顶得发闷。
+                    Box(
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(if (collapsed) 6.dp else 12.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Black.copy(alpha = if (isDark) 0.30f else 0.07f),
+                                        Color.Transparent,
+                                    ),
+                                ),
+                            ),
+                    )
                 }
                 }
 
@@ -723,23 +768,26 @@ internal fun DesktopSidebar(
                 val quarter = Path().apply {
                     moveTo(0f, 0f)
                     lineTo(radius, 0f)
+                    // 圆心必须在格子的**右下角** (r, r)：弧从 (r, 0) 走到 (0, r)，凸向角点。
+                    // 圆心若放在角点 (0, 0)，得到的是另一条弧 —— 边界被鼓进内容区，
+                    // 角落看起来是「凹」进去的一块，正是「圆角反了」的那种观感。
                     arcTo(
-                        rect = Rect(-radius, -radius, radius, radius),
-                        startAngleDegrees = 0f,
-                        sweepAngleDegrees = 90f,
+                        rect = Rect(0f, 0f, radius * 2f, radius * 2f),
+                        startAngleDegrees = 270f,
+                        sweepAngleDegrees = -90f,
                         forceMoveTo = false,
                     )
                     close()
                 }
-                // 圆盘填外壳色：把内容区的直角切掉，剩下的就是「外壳包住内容」。
+                // 圆盘填外壳色：把内容区的直角削掉，剩下的就是「外壳包住内容」。
                 drawPath(quarter, sidebarContainerColor)
                 // 弧线画在与分隔线同一档的 1dp 上，转折处才不会粗细跳一下。
                 drawArc(
                     color = sidebarBorderColor,
-                    startAngle = 0f,
-                    sweepAngle = 90f,
+                    startAngle = 270f,
+                    sweepAngle = -90f,
                     useCenter = false,
-                    topLeft = Offset(-radius, -radius),
+                    topLeft = Offset(0f, 0f),
                     size = Size(radius * 2f, radius * 2f),
                     style = Stroke(width = 1.dp.toPx()),
                 )
@@ -1019,20 +1067,11 @@ private fun SidebarHeader(
             animationSpec = CpMotion.spatialFast(),
             label = "sidebarAccountArrowOffset",
         )
-        val subtitleText = when {
-            profileName != null && cardHovered -> s.navigation.profileOrSwitchHint
-            profileName != null -> s.navigation.switchAccount
-            else -> s.navigation.switchAccountHint
-        }
-        val subtitleColor by animateColorAsState(
-            targetValue = if (cardHovered) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            animationSpec = CpMotion.effects(),
-            label = "sidebarAccountSubtitleColor",
-        )
+        // 副标题不再写「切换账号」：那一行留给身份标识 ——
+        // 音频授权已激活就挂 VIP 徽标，未激活（或该能力不可用）则挂产品名 CPPlayer。
+        // 切号入口本身还在：点卡片、右键菜单都能到，删掉的只是这行字。
+        val vipLicense by cp.player.core.license.VipLicenseManager.licenseState.collectAsState()
+        val vipActivated = vipLicense.isActivated
 
         val cardContent: @Composable () -> Unit = {
             Row(
@@ -1061,13 +1100,17 @@ private fun SidebarHeader(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(2.dp))
-                    CpText(
-                        subtitleText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = subtitleColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (vipActivated) {
+                        SidebarVipBadge()
+                    } else {
+                        CpText(
+                            "CPPlayer",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 Spacer(Modifier.width(4.dp))
                 Icon(
@@ -1118,6 +1161,31 @@ private fun SidebarAvatar(avatarUrl: String?, sizeDp: Int) {
                     modifier = Modifier.size((sizeDp * 0.52f).dp),
                 )
             }
+        }
+    }
+}
+
+/**
+ * 账号卡片副标题位的身份徽标。
+ *
+ * 只有两档：音频授权已激活 → VIP 胶囊；否则 → 产品名（见调用点）。
+ *
+ * 底色刻意用 `tertiaryContainer` 而不是 `primaryContainer`：后者在导航里已经是
+ * 「选中条目」的语义，挂到账号上会和左侧高亮的条目撞车，让人以为账号也是一个被选中项。
+ */
+@Composable
+private fun SidebarVipBadge() {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+    ) {
+        Box(Modifier.padding(horizontal = 6.dp, vertical = 1.dp)) {
+            CpText(
+                "VIP",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
     }
 }
