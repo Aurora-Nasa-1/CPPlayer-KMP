@@ -391,6 +391,13 @@ interface AppearanceStrings {
     val playerCoverScopeMini: String
     val playerCoverScopeFull: String
     val playerCoverScopeBoth: String
+    val playerCoverScopeMiniTarget: String
+    val playerCoverScopeFullTarget: String
+    val playerCoverScopeDescOff: String
+    val playerCoverScopeDescMini: String
+    val playerCoverScopeDescFull: String
+    val playerCoverScopeDescBoth: String
+    val playerCoverScopeGlobalHint: String
     val playerCoverScopeNote: String
 
     val pureBlack: String

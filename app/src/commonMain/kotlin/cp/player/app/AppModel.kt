@@ -1500,8 +1500,8 @@ object AppModel {
      *
      * 成本控制四层，缺一层都会卡（「压缩不卡顿」的落点）：
      * - **门控**：种子色只在来源是 [cp.player.app.ui.theme.ColorSource.COVER] 或
-     *   [playerCoverScopeFlow] 允许迷你播放器取色时解码；流体色盘只在后者允许大播放器时解码。
-     *   两项默认都关（来源 FIXED、范围 FULL 只开流体色盘），不门控就是「每换一首歌白白解码 + 量化一张封面」。
+     *   [playerCoverScopeFlow] 允许迷你/大播放器取色时解码；流体色盘只在后者允许大播放器时解码。
+     *   当来源非 COVER 且范围关闭时跳过解码，避免每换一首歌白白量化封面。
      * - **触发**：只在封面 URL **变化**时走一遍，并按 URL 命中
      *   [cp.player.app.ui.theme.CoverSeedCache]；同一首歌来回切不重算。
      * - **解码**：Coil 只解 [cp.player.app.ui.theme.CoverSampleSizePx]（112px）的缩略图，
@@ -1522,9 +1522,12 @@ object AppModel {
         coverColorTrackingStarted = true
         modelScope.launch {
             combine(playback.state, colorSourceFlow, playerCoverScopeFlow) { st, source, scope ->
-                // 全局主题（COVER）或迷你播放器局部配色需要种子色时才解码；
+                // 全局主题（COVER）或迷你/大播放器局部配色需要种子色时才解码；
                 // 折算成 null 顺手清掉上一次的种子色，避免关掉后旧配色残留。
-                if (source == cp.player.app.ui.theme.ColorSource.COVER || scope.appliesToMini()) {
+                if (source == cp.player.app.ui.theme.ColorSource.COVER ||
+                    scope.appliesToMini() ||
+                    scope.appliesToFull()
+                ) {
                     st.currentTrack?.coverUrl
                 } else null
             }

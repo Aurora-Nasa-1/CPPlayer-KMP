@@ -2,9 +2,15 @@
 
 package cp.player.app.ui.component
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,6 +76,21 @@ import cp.player.core.playback.PlaybackUiState
 import cp.player.core.playback.PlaybackSessionSettings
 
 /**
+ * 解析封面舞台外晕色。抽成纯函数便于单测：
+ * 当播放器取色范围不含大播放器时，即使缓存里保留了封面色盘也必须回退到主题主色。
+ */
+internal fun resolveArtworkGlowColor(
+    allowCover: Boolean,
+    cachedPalette: List<Color>?,
+    currentPalette: List<Color>?,
+    primary: Color,
+): Color = if (allowCover) {
+    cachedPalette?.firstOrNull() ?: currentPalette?.firstOrNull() ?: primary
+} else {
+    primary
+}
+
+/**
  * 封面舞台容器：柔和主色外晕 + 播放状态圆角/微缩呼吸 + 1dp 玻璃微光内描边。
  *
  * 桌面端与平板端共用同一套视觉质感；不依赖 `AppModel.playback`，可直接用于离屏渲染。
@@ -89,13 +110,22 @@ internal fun PlayerArtworkStage(
 ) {
     val isDark = LocalIsDarkTheme.current
     val primary = MaterialTheme.colorScheme.primary
-    // 订阅当前封面动态色盘，保证异步取色完成后光晕同步平滑切换。
+    val playerCoverScope by AppModel.playerCoverScopeFlow.collectAsState()
+    val allowCover = playerCoverScope.appliesToFull()
+    // 订阅当前封面动态色盘，保证异步取色完成后光晕同步平滑切换；范围不含大播放器时跳过缓存直落主题主色。
     val currentFluidPalette by AppModel.currentCoverFluidPalette.collectAsState()
-    val rawGlowColor = remember(track.coverUrl, isDark, currentFluidPalette, primary) {
-        val cached = track.coverUrl?.takeIf { it.isNotBlank() }?.let {
-            CoverFluidPaletteCache.get(it, isDark)
-        }
-        cached?.firstOrNull() ?: currentFluidPalette?.firstOrNull() ?: primary
+    val rawGlowColor = remember(track.coverUrl, isDark, currentFluidPalette, primary, allowCover) {
+        val cached = if (allowCover) {
+            track.coverUrl?.takeIf { it.isNotBlank() }?.let {
+                CoverFluidPaletteCache.get(it, isDark)
+            }
+        } else null
+        resolveArtworkGlowColor(
+            allowCover = allowCover,
+            cachedPalette = cached,
+            currentPalette = currentFluidPalette,
+            primary = primary,
+        )
     }
     val glowColor by animateColorAsState(
         targetValue = rawGlowColor,
@@ -172,13 +202,27 @@ internal fun PlayerArtworkStage(
                 .clip(shape)
                 .border(BorderStroke(1.dp, borderBrush), shape),
         ) {
-            CpArtworkImage(
-                request = rememberCoverImageRequest(track.coverUrl, targetPx = targetPx, placeholderBucketPx = 256),
-                contentDescription = track.album ?: track.name,
-                contentScale = ContentScale.Crop,
-                placeholderCorner = corner,
-                modifier = Modifier.fillMaxSize(),
-            )
+            val spatialSpec = CpMotion.spatial<Float>()
+            val spatialFastSpec = CpMotion.spatialFast<Float>()
+            val effectsSpec = CpMotion.effects<Float>()
+            val effectsFastSpec = CpMotion.effectsFast<Float>()
+            AnimatedContent(
+                targetState = track.coverUrl ?: track.id,
+                transitionSpec = {
+                    (fadeIn(effectsSpec) + scaleIn(spatialSpec, initialScale = 0.94f)) togetherWith
+                        (fadeOut(effectsFastSpec) + scaleOut(spatialFastSpec, targetScale = 1.03f))
+                },
+                label = "playerArtworkTrackTransition",
+            ) { coverKey ->
+                val url = if (coverKey == track.id) track.coverUrl else coverKey
+                CpArtworkImage(
+                    request = rememberCoverImageRequest(url, targetPx = targetPx, placeholderBucketPx = 256),
+                    contentDescription = track.album ?: track.name,
+                    contentScale = ContentScale.Crop,
+                    placeholderCorner = corner,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             overlay()
         }
     }

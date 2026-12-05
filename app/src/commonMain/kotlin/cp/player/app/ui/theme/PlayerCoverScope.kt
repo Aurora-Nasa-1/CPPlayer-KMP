@@ -26,11 +26,25 @@ enum class PlayerCoverScope {
     /** 迷你播放器是否应取封面色。 */
     fun appliesToMini(): Boolean = this == MINI || this == BOTH
 
-    /** 大播放器（流体背景）是否应取封面色。 */
+    /** 大播放器（背景、光晕与控件主题）是否应取封面色。 */
     fun appliesToFull(): Boolean = this == FULL || this == BOTH
+
+    /** 切换迷你播放器是否跟随封面，保留大播放器的当前状态。 */
+    fun withMini(enabled: Boolean): PlayerCoverScope = fromFlags(mini = enabled, full = appliesToFull())
+
+    /** 切换大播放器是否跟随封面，保留迷你播放器的当前状态。 */
+    fun withFull(enabled: Boolean): PlayerCoverScope = fromFlags(mini = appliesToMini(), full = enabled)
 
     companion object {
         val DEFAULT: PlayerCoverScope = FULL
+
+        /** 由「迷你播放器 / 大播放器」两个独立开关组合出范围枚举。 */
+        fun fromFlags(mini: Boolean, full: Boolean): PlayerCoverScope = when {
+            mini && full -> BOTH
+            mini -> MINI
+            full -> FULL
+            else -> OFF
+        }
 
         /** 读盘失败（旧值非法）时的回退值。 */
         fun fromPreference(raw: String?): PlayerCoverScope =
@@ -44,4 +58,12 @@ fun PlayerCoverScope.displayName(strings: CpStrings): String = when (this) {
     PlayerCoverScope.MINI -> strings.appearance.playerCoverScopeMini
     PlayerCoverScope.FULL -> strings.appearance.playerCoverScopeFull
     PlayerCoverScope.BOTH -> strings.appearance.playerCoverScopeBoth
+}
+
+/** 设置项副标题：说清当前哪些播放器界面会跟随曲目封面取色。 */
+fun PlayerCoverScope.description(strings: CpStrings): String = when (this) {
+    PlayerCoverScope.OFF -> strings.appearance.playerCoverScopeDescOff
+    PlayerCoverScope.MINI -> strings.appearance.playerCoverScopeDescMini
+    PlayerCoverScope.FULL -> strings.appearance.playerCoverScopeDescFull
+    PlayerCoverScope.BOTH -> strings.appearance.playerCoverScopeDescBoth
 }

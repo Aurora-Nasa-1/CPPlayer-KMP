@@ -233,15 +233,13 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                 titleOf = { it.appearance.playerCoverScope },
                 subtitleOf = {
                     listOf(
-                        it.appearance.playerCoverScopeOff,
-                        it.appearance.playerCoverScopeMini,
-                        it.appearance.playerCoverScopeFull,
-                        it.appearance.playerCoverScopeBoth,
+                        it.appearance.playerCoverScopeMiniTarget,
+                        it.appearance.playerCoverScopeFullTarget,
                     ).joinToString(" · ")
                 },
                 keywords = listOf(
-                    "取色", "封面", "迷你播放器", "大播放器", "播放器取色", "仅迷你", "仅大",
-                    "player cover", "mini player", "full player",
+                    "取色", "封面", "迷你播放器", "大播放器", "播放器取色", "仅迷你", "仅大", "取色范围",
+                    "player cover", "color scope", "mini player", "full player",
                 ),
                 sectionOf = { it.appearance.sectionLook },
             ),

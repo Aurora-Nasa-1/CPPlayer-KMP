@@ -50,6 +50,8 @@ import cp.player.app.ui.component.SettingsPage
 import cp.player.app.ui.component.SettingsSection
 import cp.player.app.ui.component.SettingsSegmentedItem
 import cp.player.app.ui.component.SettingsSwitchItem
+import cp.player.app.ui.component.SettingsToggleOption
+import cp.player.app.ui.component.SettingsMultiToggleItem
 import cp.player.app.ui.component.isTabletLayout
 import cp.player.app.ui.component.settingsSearchTarget
 import cp.player.app.ui.model.SONG_CACHE_CAPACITY_OPTIONS
@@ -123,36 +125,54 @@ class AppearanceSettingsScreen(
                         index = 0,
                         total = 4,
                     )
-                    SettingsSegmentedItem(
-                        title = s.appearance.colorSource,
-                        subtitle = colorSource.displayName(s),
-                        options = availableSources.map { it.displayName(s) },
-                        selectedIndex = availableSources.indexOf(colorSource).coerceAtLeast(0),
-                        onSelect = { index ->
-                            availableSources.getOrNull(index)?.let(AppModel::setColorSource)
-                        },
-                        modifier = Modifier.settingsSearchTarget("appearance_color_source", targetSettingId),
-                        index = 1,
-                        total = 4,
-                    )
-                    SettingsSegmentedItem(
-                        title = s.appearance.playerCoverScope,
-                        subtitle = playerCoverScope.displayName(s),
-                        options = PlayerCoverScope.entries.map { it.displayName(s) },
-                        selectedIndex = PlayerCoverScope.entries.indexOf(playerCoverScope).coerceAtLeast(0),
-                        onSelect = { index ->
-                            PlayerCoverScope.entries.getOrNull(index)?.let(AppModel::setPlayerCoverScope)
-                        },
-                        modifier = Modifier.settingsSearchTarget("appearance_player_cover_scope", targetSettingId),
-                        index = 2,
-                        total = 4,
-                    )
                     SettingsSwitchItem(
                         title = s.appearance.pureBlack,
                         subtitle = s.appearance.pureBlackNote,
                         checked = pureBlack,
                         onCheckedChange = AppModel::setPureBlack,
                         modifier = Modifier.settingsSearchTarget("appearance_pure_black", targetSettingId),
+                        index = 1,
+                        total = 4,
+                    )
+                    SettingsSegmentedItem(
+                        title = s.appearance.colorSource,
+                        subtitle = colorSource.description(s, platformAvailable),
+                        options = availableSources.map { it.displayName(s) },
+                        selectedIndex = availableSources.indexOf(colorSource).coerceAtLeast(0),
+                        onSelect = { index ->
+                            availableSources.getOrNull(index)?.let(AppModel::setColorSource)
+                        },
+                        modifier = Modifier.settingsSearchTarget("appearance_color_source", targetSettingId),
+                        index = 2,
+                        total = 4,
+                    )
+                    val scopeSummary = remember(playerCoverScope, colorSource, s) {
+                        if (colorSource == ColorSource.COVER) {
+                            "${playerCoverScope.description(s)} · ${s.appearance.playerCoverScopeGlobalHint}"
+                        } else {
+                            playerCoverScope.description(s)
+                        }
+                    }
+                    SettingsMultiToggleItem(
+                        title = s.appearance.playerCoverScope,
+                        subtitle = scopeSummary,
+                        options = listOf(
+                            SettingsToggleOption(
+                                label = s.appearance.playerCoverScopeMiniTarget,
+                                checked = playerCoverScope.appliesToMini(),
+                                onCheckedChange = { enabled ->
+                                    AppModel.setPlayerCoverScope(playerCoverScope.withMini(enabled))
+                                },
+                            ),
+                            SettingsToggleOption(
+                                label = s.appearance.playerCoverScopeFullTarget,
+                                checked = playerCoverScope.appliesToFull(),
+                                onCheckedChange = { enabled ->
+                                    AppModel.setPlayerCoverScope(playerCoverScope.withFull(enabled))
+                                },
+                            ),
+                        ),
+                        modifier = Modifier.settingsSearchTarget("appearance_player_cover_scope", targetSettingId),
                         index = 3,
                         total = 4,
                     )

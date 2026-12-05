@@ -222,8 +222,15 @@ object CpStringsZh : CpStrings {
         override val playerCoverScopeMini = "仅迷你播放器"
         override val playerCoverScopeFull = "仅大播放器"
         override val playerCoverScopeBoth = "两者"
+        override val playerCoverScopeMiniTarget = "迷你播放器"
+        override val playerCoverScopeFullTarget = "大播放器"
+        override val playerCoverScopeDescOff = "已关闭 · 播放器均跟随全局主题配色"
+        override val playerCoverScopeDescMini = "仅迷你播放器跟随曲目封面取色"
+        override val playerCoverScopeDescFull = "仅大播放器（背景、光晕与控件）跟随曲目封面取色"
+        override val playerCoverScopeDescBoth = "迷你播放器与大播放器均跟随曲目封面取色"
+        override val playerCoverScopeGlobalHint = "全局已设为跟随封面"
         override val playerCoverScopeNote =
-            "只决定封面颜色出现在哪些播放器界面；全局主题仍由「取色来源」决定。默认「仅大播放器」，保持原有观感。"
+            "独立控制曲目封面颜色作用于迷你播放器或大播放器（含背景、光晕与控件），不影响「取色来源」决定的全局主题。默认勾选「大播放器」。"
 
 
         override val pureBlack = "纯黑模式"

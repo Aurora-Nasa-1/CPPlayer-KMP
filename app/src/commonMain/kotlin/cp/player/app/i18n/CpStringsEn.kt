@@ -220,9 +220,16 @@ object CpStringsEn : CpStrings {
         override val playerCoverScopeMini = "Mini player only"
         override val playerCoverScopeFull = "Full player only"
         override val playerCoverScopeBoth = "Both"
+        override val playerCoverScopeMiniTarget = "Mini player"
+        override val playerCoverScopeFullTarget = "Full player"
+        override val playerCoverScopeDescOff = "Off · both players follow the app theme"
+        override val playerCoverScopeDescMini = "Only the mini player follows artwork colors"
+        override val playerCoverScopeDescFull = "Only the full player (background, glow & controls) follows artwork colors"
+        override val playerCoverScopeDescBoth = "Both mini and full players follow artwork colors"
+        override val playerCoverScopeGlobalHint = "Global theme follows artwork"
         override val playerCoverScopeNote =
-            "Chooses which player surfaces pick up artwork color; the global theme is still controlled by " +
-                "Color source. \"Full player only\" is the default and preserves the previous look."
+            "Independently applies artwork colors to the mini or full player (background, glow, and controls) " +
+                "without changing the global Color source. Full player is enabled by default."
 
 
         override val pureBlack = "Pure black"

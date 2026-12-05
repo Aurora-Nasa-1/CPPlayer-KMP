@@ -92,6 +92,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.theme.cpCardSurface
+import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpText
 import cp.player.app.ui.theme.LocalIsDarkTheme
@@ -636,12 +637,16 @@ private fun SettingsRowContent(
     titleColor: Color,
     subtitleColor: Color,
     extra: (@Composable () -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(
+        horizontal = CpSpacing.formRowHorizontal,
+        vertical = CpSpacing.formRowVertical,
+    ),
     trailingContent: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = CpSpacing.formRowHorizontal, vertical = CpSpacing.formRowVertical),
+            .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CpSpacing.formRowGap),
     ) {
@@ -762,6 +767,7 @@ fun SettingsClickItem(
         index = index,
         total = total,
         onClick = if (enabled) onClick else null,
+        emphasized = selected,
         // mergeDescendants：把「图标 / 标题 / 副标题 / 尾部图标」合成一个语义节点，
         // 读屏念一遍而不是四遍。行尾有独立按钮时由调用点关掉（见 mergeSemantics）。
         modifier = if (mergeSemantics) {
@@ -831,6 +837,7 @@ fun SettingsSwitchItem(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = CpSpacing.formRowMinHeight)
+            .cpPressScale(interactionSource, pressedScale = 0.985f)
             .clip(shape)
             .toggleable(
                 value = checked,
@@ -898,12 +905,98 @@ fun SettingsSegmentedItem(
     enabled: Boolean = true,
     containerColor: Color = Color.Unspecified,
 ) {
+    SettingsOptionBlockItem(
+        title = title,
+        index = index,
+        total = total,
+        modifier = modifier,
+        subtitle = subtitle,
+        icon = icon,
+        containerColor = containerColor,
+    ) {
+        SegmentedControl(
+            options = options,
+            selectedIndex = selectedIndex,
+            enabled = enabled,
+            onSelect = onSelect,
+        )
+    }
+}
+
+/**
+ * 多选切换选项（对应 [SettingsMultiToggleItem]）。
+ */
+data class SettingsToggleOption(
+    val label: String,
+    val checked: Boolean,
+    val onCheckedChange: (Boolean) -> Unit,
+)
+
+/**
+ * 2–3 项多选切换行（标题在上、等宽 Expressive 切换按钮在下）。
+ *
+ * 用于可独立开关多个目标的设置项（如「播放器取色范围：迷你播放器 / 大播放器」），
+ * 避免硬塞进四选一分段条导致窄屏文字被截断。
+ */
+@Composable
+fun SettingsMultiToggleItem(
+    title: String,
+    options: List<SettingsToggleOption>,
+    index: Int,
+    total: Int,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    containerColor: Color = Color.Unspecified,
+) {
+    SettingsOptionBlockItem(
+        title = title,
+        index = index,
+        total = total,
+        modifier = modifier,
+        subtitle = subtitle,
+        icon = icon,
+        containerColor = containerColor,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEach { option ->
+                CpToggleChip(
+                    checked = option.checked,
+                    onCheckedChange = option.onCheckedChange,
+                    label = option.label,
+                    icon = if (option.checked) Icons.Filled.Check else null,
+                    enabled = enabled,
+                    containerColor = cpNestedSurface(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsOptionBlockItem(
+    title: String,
+    index: Int,
+    total: Int,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    containerColor: Color = Color.Unspecified,
+    controlContent: @Composable () -> Unit,
+) {
     Surface(
         shape = legacySegmentShape(index, total),
         color = resolveContainer(containerColor),
         modifier = modifier.fillMaxWidth().heightIn(min = CpSpacing.formRowMinHeight),
     ) {
-        // 分段控件**独占一整行**（标题在上、分段条在下），而不是挤在标题右侧。
+        // 分段 / 切换控件**独占一整行**（标题在上、控件在下），而不是挤在标题右侧。
         //
         // ⚠️ 曾经把它塞进 [SettingsRowContent] 的 `extra` 槽（与标题同一行）：
         // 分段条自身是 `fillMaxWidth`，而 `extra` 又不给 `weight`，
@@ -932,12 +1025,7 @@ fun SettingsSegmentedItem(
                     subtitle?.let { RowSubtitle(it, MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
-            SegmentedControl(
-                options = options,
-                selectedIndex = selectedIndex,
-                enabled = enabled,
-                onSelect = onSelect,
-            )
+            controlContent()
         }
     }
 }
@@ -1037,6 +1125,7 @@ fun SettingsSliderItem(
                 subtitle = subtitle,
                 titleColor = MaterialTheme.colorScheme.onSurface,
                 subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                contentPadding = PaddingValues(0.dp),
                 trailingContent = valueLabel?.let { label -> {
                     CpText(
                         text = label,
@@ -1124,16 +1213,16 @@ fun SettingsDropdownItem(
                     val isSelected = optionIndex == selectedIndex
                     val interactionSource = remember { MutableInteractionSource() }
                     val optionShape = MaterialTheme.shapes.large
-                    val isDark = LocalIsDarkTheme.current
                     Surface(
                         shape = optionShape,
                         color = if (isSelected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.08f)
+                            MaterialTheme.colorScheme.secondaryContainer
                         } else {
                             Color.Transparent
                         },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .cpPressScale(interactionSource, pressedScale = 0.985f)
                             .clip(optionShape)
                             .selectable(
                                 selected = isSelected,
@@ -1154,7 +1243,7 @@ fun SettingsDropdownItem(
                                 selected = isSelected,
                                 onClick = null,
                                 colors = androidx.compose.material3.RadioButtonDefaults.colors(
-                                    selectedColor = MaterialTheme.colorScheme.primary,
+                                    selectedColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                     unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 ),
                             )
@@ -1163,7 +1252,11 @@ fun SettingsDropdownItem(
                                 option,
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
                             )
                         }
                     }

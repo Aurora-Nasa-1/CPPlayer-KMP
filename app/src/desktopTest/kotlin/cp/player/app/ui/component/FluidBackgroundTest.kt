@@ -16,6 +16,7 @@ import cp.player.app.AppModel
 import cp.player.app.PngImage
 import cp.player.app.readPng
 import cp.player.app.ui.theme.CpTheme
+import cp.player.app.ui.theme.FluidBackgroundStyle
 import cp.player.app.ui.theme.ThemeMode
 import cp.player.app.ui.theme.solidImage
 import java.io.File
@@ -68,6 +69,47 @@ class FluidBackgroundTest {
             resolveFluidPalette(
                 explicit = explicit, cachedCover = listOf(Color.Red), currentCover = listOf(Color.Green),
                 primary = Color.Blue, base = Color.Black, dark = false, allowCover = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `封面毛玻璃样式受播放器取色范围门控`() {
+        assertTrue(shouldUseFrostedCoverBackground(FluidBackgroundStyle.FROSTED_COVER, allowCover = true))
+        assertFalse(shouldUseFrostedCoverBackground(FluidBackgroundStyle.FROSTED_COVER, allowCover = false))
+        assertFalse(shouldUseFrostedCoverBackground(FluidBackgroundStyle.CLASSIC, allowCover = true))
+        assertFalse(shouldUseFrostedCoverBackground(FluidBackgroundStyle.CLASSIC, allowCover = false))
+    }
+
+    @Test
+    fun `大播放器封面外晕在范围关闭时忽略缓存封面色并回退主题主色`() {
+        val coverPalette = listOf(Color.Red, Color.Green, Color.Blue, Color.Black)
+        val themePrimary = Color(0xFF4F55A5)
+        assertEquals(
+            themePrimary,
+            resolveArtworkGlowColor(
+                allowCover = false,
+                cachedPalette = coverPalette,
+                currentPalette = coverPalette,
+                primary = themePrimary,
+            ),
+        )
+        assertEquals(
+            Color.Red,
+            resolveArtworkGlowColor(
+                allowCover = true,
+                cachedPalette = coverPalette,
+                currentPalette = null,
+                primary = themePrimary,
+            ),
+        )
+        assertEquals(
+            themePrimary,
+            resolveArtworkGlowColor(
+                allowCover = true,
+                cachedPalette = null,
+                currentPalette = null,
+                primary = themePrimary,
             ),
         )
     }

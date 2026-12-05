@@ -89,9 +89,11 @@ fun Modifier.cpFluidBackground(
     if (!enabled) return this.background(fallback)
     val style by AppModel.fluidBackgroundStyleFlow.collectAsState()
     val playerCoverScope by AppModel.playerCoverScopeFlow.collectAsState()
+    val allowCover = playerCoverScope.appliesToFull()
 
-    // "Frosted Cover" 模式：直接显示模糊的封面图
-    if (style == FluidBackgroundStyle.FROSTED_COVER) {
+    // "Frosted Cover" 模式：直接显示模糊的封面图；仅在允许大播放器取封面色时生效，
+    // 否则退回经典主题流体色板，避免大播放器在「关闭/仅迷你」下仍透出封面色。
+    if (shouldUseFrostedCoverBackground(style, allowCover)) {
         return this.cpFrostedCoverBackground(coverUrl, fallback, pauseShaderAnimation, playing)
     }
 
@@ -108,15 +110,14 @@ fun Modifier.cpFluidBackground(
     // currentCoverPalette 必须参与 key：封面是异步解码的，首次组合时缓存必然 miss，
     // 只按 coverUrl 记忆会让 customCoverPalette 永远停在 null，浅色模式就取不到
     // 对应的浅色色盘，只能拿深色盘硬映射。
-    val customCoverPalette = remember(coverUrl, dark, currentCoverPalette) {
-        if (!coverUrl.isNullOrBlank()) {
+    val customCoverPalette = remember(coverUrl, dark, currentCoverPalette, allowCover) {
+        if (allowCover && !coverUrl.isNullOrBlank()) {
             cp.player.app.ui.theme.CoverFluidPaletteCache.get(coverUrl, dark)
         } else null
     }
 
     // 大播放器是否吃封面色由「播放器取色范围」决定，与全局 ColorSource 无关。
     // 显式 palette 始终优先（调用方 / 测试可强指定），allowCover=false 时直接回退主题色板。
-    val allowCover = playerCoverScope.appliesToFull()
     val effectivePalette: List<Color> = remember(
         palette, customCoverPalette, currentCoverPalette, primary, base, dark, allowCover,
     ) {
@@ -173,6 +174,15 @@ fun Modifier.cpFluidBackground(
         }
         .fluidVignetteAndScrim(isDark = dark, darkOverlay = darkOverlay)
 }
+
+/**
+ * 是否应走「封面毛玻璃」背景。抽成纯函数便于单测：
+ * 即使样式设为封面毛玻璃，只要播放器取色范围不含大播放器也必须回退主题色流光。
+ */
+internal fun shouldUseFrostedCoverBackground(
+    style: FluidBackgroundStyle,
+    allowCover: Boolean,
+): Boolean = style == FluidBackgroundStyle.FROSTED_COVER && allowCover
 
 /**
  * 解析流体背景色板。抽成纯函数是为了让「播放器取色范围」的门控可以单测：
