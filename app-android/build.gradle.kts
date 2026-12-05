@@ -52,7 +52,11 @@ android {
     // 降到 24 的代价是 `java.time` 不再是系统 API ⇒ 必须开核心库脱糖（见 compileOptions
     // 与 dependencies 里的 coreLibraryDesugaring），否则 API 24/25 上运行时
     // NoClassDefFoundError: java/time/Instant。
-    compileSdk = 37
+     compileSdk {
+        version = release(37) {
+            minorApiLevel = 1 // 或 2
+        }
+    }
     defaultConfig {
         applicationId = "cp.player"
         minSdk = 24
