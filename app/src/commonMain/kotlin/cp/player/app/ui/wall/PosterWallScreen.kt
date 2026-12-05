@@ -1,5 +1,9 @@
 package cp.player.app.ui.wall
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -82,6 +86,7 @@ fun PosterWallScreen(
     initialSource: String = "queue",
     modifier: Modifier = Modifier
 ) {
+    val navigator = cp.player.app.ui.navigation.LocalAppNavigator.current
     val s = cpStrings()
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -144,7 +149,7 @@ fun PosterWallScreen(
                 if (albumsRes is BackendResult.Success) {
                     librarySongs = albumsRes.data.map { album ->
                         PosterSong(
-                            id = album.id.toString(),
+                            id = album.resourceId,
                             title = album.name,
                             artist = album.artistName.orEmpty(),
                             album = album.name,
@@ -161,7 +166,7 @@ fun PosterWallScreen(
                         it.name.contains("喜欢") || it.name.contains("Like", ignoreCase = true)
                     }
                     if (liked != null) {
-                        val tracksRes = AppModel.musicRepository.getPlaylistTracks(liked.id, limit = 200)
+                        val tracksRes = AppModel.musicRepository.getPlaylistTracks(liked.resourceId, limit = 200)
                         if (tracksRes is BackendResult.Success) {
                             likedSongs = tracksRes.data.tracks.map { tr ->
                                 PosterSong(
@@ -200,6 +205,14 @@ fun PosterWallScreen(
     var wallFullscreen by rememberSaveable { mutableStateOf(false) }
     var lyricTheater by rememberSaveable { mutableStateOf(false) }
 
+    // 进入全屏歌词剧场或全屏专辑墙时自动隐藏全局迷你播放器，避免与底部控件/歌词重叠。
+    if (lyricTheater || wallFullscreen) {
+        cp.player.app.ui.util.DesktopShell.HideMiniPlayerEffect()
+    }
+    if (lyricTheater) {
+        cp.player.app.ui.component.DesktopPlayerStage()
+    }
+
     var source by rememberSaveable { mutableStateOf(initialSource) }
     var query by rememberSaveable { mutableStateOf("") }
     var search by rememberSaveable { mutableStateOf(false) }
@@ -208,7 +221,7 @@ fun PosterWallScreen(
     var expanded by remember { mutableStateOf<ExpandedPoster?>(null) }
     var actionSong by remember { mutableStateOf<PosterSong?>(null) }
     var infoSong by remember { mutableStateOf<PosterSong?>(null) }
-    var addToPlaylistSongId by remember { mutableStateOf<String?>(null) }
+    var addToPlaylistTrackIds by remember { mutableStateOf<List<String>?>(null) }
 
     val sourceSongs = when (source) {
         "queue" -> queueSongs
@@ -623,44 +636,47 @@ fun PosterWallScreen(
             }
         }
 
-        // Expanded modal card
-        if (!lyricTheater) {
-            expanded?.let { poster ->
-                val isCurrent = (poster.song.id == currentSongId || (poster.song.sourceKind == "album" && playback.sourceId == poster.song.id)) &&
-                    (source != "queue" || poster.sourceIndex == queueIndex)
-                PosterExpandedCard(
-                    poster = poster,
-                    viewport = focusViewport,
-                    current = isCurrent,
-                    artwork = { song, mod -> PosterArtwork(song, mod, large = true) },
-                    lyrics = { mod -> PosterPlayerLyrics(playback, onOpenPlayer, mod) },
-                    seekBar = { compact -> PosterPlayerProgress(playback, compact, { AppModel.playback.seekTo(it) }) },
-                    controls = {
-                        PosterPlayControls(
-                            playing = playback.isPlaying,
-                            onPrevious = { AppModel.playback.skipPrevious() },
-                            onToggle = { AppModel.playback.togglePlayPause() },
-                            onNext = { AppModel.playback.skipNext() },
-                            showSkipButtons = true
-                        )
-                    },
-                    onPlay = { playPoster(poster) },
-                    onMore = {
-                        actionSong = poster.song
-                        expanded = null
-                    },
-                    onClosed = { expanded = null },
-                    onFullscreen = if (isCurrent) ({ lyricTheater = true }) else null,
-                    onStackSwipe = if (stacked && poster.stackKey != null) ({ direction -> swipeStack(direction) }) else null,
-                    stackPosition = poster.stackKey?.let { key -> "${stackKeys.indexOf(key) + 1} / ${stackKeys.size}" },
-                    stackSongs = stackSongs,
-                    stackIndex = stackKeys.indexOf(poster.stackKey).coerceAtLeast(0)
-                )
-            }
+        // Expanded modal card (kept mounted behind theater so returning does not re-morph from tile)
+        expanded?.let { poster ->
+            val isCurrent = (poster.song.id == currentSongId || (poster.song.sourceKind == "album" && playback.sourceId == poster.song.id)) &&
+                (source != "queue" || poster.sourceIndex == queueIndex)
+            PosterExpandedCard(
+                poster = poster,
+                viewport = focusViewport,
+                current = isCurrent,
+                artwork = { song, mod -> PosterArtwork(song, mod, large = true) },
+                lyrics = { mod -> PosterPlayerLyrics(playback, onOpenPlayer, mod) },
+                seekBar = { compact -> PosterPlayerProgress(playback, compact, { AppModel.playback.seekTo(it) }) },
+                controls = {
+                    PosterPlayControls(
+                        playing = playback.isPlaying,
+                        onPrevious = { AppModel.playback.skipPrevious() },
+                        onToggle = { AppModel.playback.togglePlayPause() },
+                        onNext = { AppModel.playback.skipNext() },
+                        showSkipButtons = true
+                    )
+                },
+                onPlay = { playPoster(poster) },
+                onMore = {
+                    actionSong = poster.song
+                    expanded = null
+                },
+                onClosed = { expanded = null },
+                onFullscreen = if (isCurrent) ({ lyricTheater = true }) else null,
+                onStackSwipe = if (stacked && poster.stackKey != null) ({ direction -> swipeStack(direction) }) else null,
+                stackPosition = poster.stackKey?.let { key -> "${stackKeys.indexOf(key) + 1} / ${stackKeys.size}" },
+                stackSongs = stackSongs,
+                stackIndex = stackKeys.indexOf(poster.stackKey).coerceAtLeast(0),
+                interactive = !lyricTheater,
+            )
         }
 
         // Fullscreen Lyric Theater Screen
-        if (lyricTheater) {
+        AnimatedVisibility(
+            visible = lyricTheater,
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(220)),
+        ) {
             PosterLyricTheaterScreen(
                 playback = playback,
                 onBack = { lyricTheater = false },
@@ -675,19 +691,24 @@ fun PosterWallScreen(
         actionSong?.let { song ->
             val likedIds by AppModel.playback.likedIds.collectAsState()
             val provider = AppModel.activeProviderId()
+            val isAlbum = song.sourceKind == "album"
             val songTrackUri = if (song.sourceKind == "local") {
                 "local://audio/${song.id}"
-            } else if (song.id.contains("://")) {
-                song.id
             } else {
-                "$provider://song/${song.id}"
+                AppModel.toMediaId(song.id, provider)
             }
+            val isFav = if (isAlbum) {
+                librarySongs.any { it.id == song.id }
+            } else {
+                AppModel.isTrackLiked(song.id, likedIds)
+            }
+            val isDownloaded = if (isAlbum) false else AppModel.isDownloaded(songTrackUri)
             SongOptionsSheet(
                 songName = song.title,
                 artistName = song.artist,
                 coverUrl = song.coverUrl,
-                isFavorite = song.id in likedIds,
-                isDownloaded = AppModel.isDownloaded(song.id),
+                isFavorite = isFav,
+                isDownloaded = isDownloaded,
                 onDismiss = { actionSong = null },
                 onPlay = {
                     playPoster(
@@ -700,18 +721,33 @@ fun PosterWallScreen(
                 },
                 onToggleFavorite = {
                     scope.launch {
-                        val target = song.id !in likedIds
-                        AppModel.playback.toggleFavoriteFor(songTrackUri)
-                        UiEvents.notify(if (target) "已收藏" else "已取消收藏")
+                        if (isAlbum) {
+                            val target = !isFav
+                            val ok = runCatching {
+                                AppModel.musicRepository.subscribeAlbum(song.id, target)
+                            }.getOrDefault(false)
+                            if (ok) {
+                                if (!target) {
+                                    librarySongs = librarySongs.filterNot { it.id == song.id }
+                                }
+                                UiEvents.notify(s.album.favoriteAlbumDone(target))
+                            } else {
+                                UiEvents.notify(s.album.favoriteAlbumFailed)
+                            }
+                        } else if (song.sourceKind == "local") {
+                            AppModel.toggleFavoriteOf(songTrackUri)
+                        } else {
+                            val target = !isFav
+                            AppModel.playback.toggleFavoriteFor(songTrackUri)
+                            UiEvents.notify(if (target) "已收藏" else "已取消收藏")
+                        }
                     }
                 },
                 onAddToQueue = {
                     scope.launch {
-                        if (song.sourceKind == "album") {
+                        if (isAlbum) {
                             val detail = runCatching {
-                                val idLong = song.id.toLongOrNull()
-                                if (idLong != null) AppModel.musicRepository.getAlbumDetail(idLong)
-                                else AppModel.musicRepository.getAlbumDetail(song.id)
+                                AppModel.musicRepository.getAlbumDetail(song.id)
                             }.getOrNull()
                             val tracks = (detail as? BackendResult.Success)?.data?.tracks.orEmpty()
                             if (tracks.isNotEmpty()) {
@@ -728,11 +764,9 @@ fun PosterWallScreen(
                 },
                 onPlayNext = {
                     scope.launch {
-                        if (song.sourceKind == "album") {
+                        if (isAlbum) {
                             val detail = runCatching {
-                                val idLong = song.id.toLongOrNull()
-                                if (idLong != null) AppModel.musicRepository.getAlbumDetail(idLong)
-                                else AppModel.musicRepository.getAlbumDetail(song.id)
+                                AppModel.musicRepository.getAlbumDetail(song.id)
                             }.getOrNull()
                             val tracks = (detail as? BackendResult.Success)?.data?.tracks.orEmpty()
                             if (tracks.isNotEmpty()) {
@@ -748,33 +782,77 @@ fun PosterWallScreen(
                     }
                 },
                 onAddToPlaylist = {
-                    addToPlaylistSongId = song.id
+                    if (isAlbum) {
+                        scope.launch {
+                            val detail = runCatching {
+                                AppModel.musicRepository.getAlbumDetail(song.id)
+                            }.getOrNull()
+                            val tracks = (detail as? BackendResult.Success)?.data?.tracks.orEmpty()
+                            if (tracks.isNotEmpty()) {
+                                addToPlaylistTrackIds = tracks.map { it.id }
+                            } else {
+                                UiEvents.notify(s.wall.playFailed)
+                            }
+                        }
+                    } else {
+                        addToPlaylistTrackIds = listOf(songTrackUri)
+                    }
                 },
                 // 本地海报没有「云端曲目」可查：信息走本地文件信息，路径就是 song.id。
                 onOpenInFileManager = if (song.sourceKind == "local") {
                     { cp.player.app.ui.util.revealInFileManager(song.id, s.downloads) }
                 } else null,
                 onShowInfo = {
-                    infoSong = song
+                    if (isAlbum) {
+                        navigator.push(
+                            cp.player.app.presentation.navigation.AppRoute.AlbumDetail(
+                                albumId = song.id.toLongOrNull() ?: 0L,
+                                fallback = cp.player.core.music.AlbumSummary(
+                                    id = song.id.toLongOrNull() ?: 0L,
+                                    name = song.title,
+                                    coverUrl = song.coverUrl,
+                                    artistName = song.artist.takeIf { it.isNotBlank() },
+                                    trackCount = 0,
+                                    resourceId = song.id,
+                                ),
+                            )
+                        )
+                    } else {
+                        infoSong = song
+                    }
                 },
                 onDownload = {
-                    val summary = cp.player.core.music.TrackSummary(
-                        id = song.id,
-                        name = song.title,
-                        artist = song.artist,
-                        album = song.album,
-                        coverUrl = song.coverUrl,
-                        durationMs = song.durationMs
-                    )
-                    AppModel.downloadTrack(summary)
+                    if (isAlbum) {
+                        scope.launch {
+                            val detail = runCatching {
+                                AppModel.musicRepository.getAlbumDetail(song.id)
+                            }.getOrNull()
+                            val tracks = (detail as? BackendResult.Success)?.data?.tracks.orEmpty()
+                            if (tracks.isNotEmpty()) {
+                                AppModel.downloadTracks(tracks)
+                            } else {
+                                UiEvents.notify(s.wall.playFailed)
+                            }
+                        }
+                    } else {
+                        val summary = cp.player.core.music.TrackSummary(
+                            id = songTrackUri,
+                            name = song.title,
+                            artist = song.artist,
+                            album = song.album,
+                            coverUrl = song.coverUrl,
+                            durationMs = song.durationMs
+                        )
+                        AppModel.downloadTrack(summary)
+                    }
                 }
             )
         }
 
-        addToPlaylistSongId?.let { trackId ->
+        addToPlaylistTrackIds?.let { trackIds ->
             AddToPlaylistSheet(
-                trackId = trackId,
-                onDismiss = { addToPlaylistSongId = null }
+                trackIds = trackIds,
+                onDismiss = { addToPlaylistTrackIds = null }
             )
         }
 
@@ -824,6 +902,7 @@ internal fun PosterWallBottomOptions(
     onZoom: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val navigator = cp.player.app.ui.navigation.LocalAppNavigator.current
     val s = cpStrings()
     val percent = zoomPercent()
     Column(
@@ -855,6 +934,7 @@ internal fun PosterWallBottomOptions(
                 Switch(
                     checked = stacked,
                     onCheckedChange = onStackedChange,
+                    thumbContent = cp.player.app.ui.component.cpSwitchThumbContent(stacked),
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = PosterOnInk,
                         checkedTrackColor = MaterialTheme.colorScheme.primary
@@ -877,6 +957,7 @@ internal fun PosterWallBottomOptions(
                 Switch(
                     checked = infinite,
                     onCheckedChange = onInfiniteChange,
+                    thumbContent = cp.player.app.ui.component.cpSwitchThumbContent(infinite),
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = PosterOnInk,
                         checkedTrackColor = MaterialTheme.colorScheme.primary

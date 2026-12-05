@@ -80,13 +80,11 @@ internal fun PosterSpatialLyrics(
 
         tokens.forEachIndexed { index, token ->
             key(index, token.time, token.text) {
-                val isLit = position.value >= token.time
-                val alphaVal = if (isLit) 1f else 0.42f
                 val wordWidth = with(density) { sizes.getOrNull(index)?.width?.toDp() ?: 40.dp }
 
                 CpText(
                     text = token.text,
-                    color = Color.White.copy(alpha = alphaVal),
+                    color = Color.White,
                     fontSize = (desiredSize * fit).sp,
                     fontWeight = FontWeight.ExtraBold,
                     textAlign = TextAlign.Center,
@@ -95,18 +93,27 @@ internal fun PosterSpatialLyrics(
                         .align(Alignment.Center)
                         .width(wordWidth)
                         .graphicsLayer {
+                            // Read position & time strictly inside graphicsLayer so frame ticks
+                            // only invalidate the draw/layer phase with zero recomposition.
+                            val litFraction = ((position.value - token.time) / 140f).coerceIn(0f, 1f)
+                            val alphaVal = 0.42f + 0.58f * litFraction
                             if (scattered && index in placements.indices) {
                                 val placement = placements[index]
-                                translationX = placement.x - widthPx / 2f + sin(time.value * 0.25f + placement.phase) * drift
-                                translationY = placement.y - heightPx / 2f + cos(time.value * 0.21f + placement.phase) * drift
-                                rotationZ = placement.rotation
+                                val focusBoost = 1f + 0.06f * litFraction
+                                translationX = placement.x - widthPx / 2f + sin(time.value * 0.45f + placement.phase) * drift
+                                translationY = placement.y - heightPx / 2f + cos(time.value * 0.37f + placement.phase) * drift
+                                rotationZ = placement.rotation + sin(time.value * 0.30f + placement.phase) * 1.4f
+                                scaleX = focusBoost
+                                scaleY = focusBoost
+                                alpha = alphaVal
                             } else {
                                 val frame = posterOrbitFrame(index, tokens.size, time.value, radius, orbitHeight).onPosterAxis()
+                                val focusBoost = 1f + 0.05f * litFraction
                                 translationX = frame.x
                                 translationY = frame.y
                                 rotationY = frame.rotationY
-                                scaleX = frame.scale
-                                scaleY = frame.scale
+                                scaleX = frame.scale * focusBoost
+                                scaleY = frame.scale * focusBoost
                                 alpha = frame.alpha * alphaVal
                                 cameraDistance = 24.dp.toPx()
                             }

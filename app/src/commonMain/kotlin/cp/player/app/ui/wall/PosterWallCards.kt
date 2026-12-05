@@ -325,13 +325,13 @@ internal fun PosterIconButton(
 ) {
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
+    // Keep the outer clickable bounds unscaled so pressing near the edge never shrinks
+    // the hit target away from the pointer; scale only the inner visual wrapper.
     Box(
         modifier = modifier
             .size(44.dp)
             .clip(CircleShape)
             .onFocusChanged { focused = it.isFocused }
-            // M3 Expressive 按压反馈：整颗按钮轻微回缩（弹簧规格跟主题 MotionScheme 走）。
-            .cpPressScale(interaction, pressedScale = 0.92f)
             .border(
                 if (focused) 2.dp else 0.dp,
                 if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
@@ -345,7 +345,12 @@ internal fun PosterIconButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        content()
+        Box(
+            modifier = Modifier.cpPressScale(interaction, pressedScale = 0.92f),
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
+        }
     }
 }
 
@@ -415,7 +420,8 @@ internal fun PosterExpandedCard(
     onStackSwipe: ((Int) -> Unit)? = null,
     stackPosition: String? = null,
     stackSongs: List<PosterSong> = emptyList(),
-    stackIndex: Int = 0
+    stackIndex: Int = 0,
+    interactive: Boolean = true,
 ) {
     val progress = remember(poster.origin) { Animatable(0f) }
     var closing by remember(poster.origin) { mutableStateOf(false) }
@@ -479,8 +485,12 @@ internal fun PosterExpandedCard(
         Modifier
             .fillMaxSize()
             .background(PosterInk.copy(alpha = progress.value * 0.78f))
-            .pointerInput(Unit) { detectTapGestures(onTap = { close() }) }
-            .semantics { onClick(label = s.common.close) { close(); true } }
+            .then(
+                if (!interactive) Modifier
+                else Modifier
+                    .pointerInput(Unit) { detectTapGestures(onTap = { close() }) }
+                    .semantics { onClick(label = s.common.close) { close(); true } }
+            )
     )
 
     // Morphing Card
@@ -501,7 +511,7 @@ internal fun PosterExpandedCard(
                 rotationZ = poster.originRotation * (1f - progress.value) + (swipeOffset / (width * density)).coerceIn(-1f, 1f) * 12f
             }
             .then(
-                if (!canSwipe || !controlsReady || releasing) Modifier
+                if (!interactive || !canSwipe || !controlsReady || releasing) Modifier
                 else Modifier.pointerInput(poster.origin, width, density) {
                     detectHorizontalDragGestures(
                         onDragCancel = { settle(false, width * density) },

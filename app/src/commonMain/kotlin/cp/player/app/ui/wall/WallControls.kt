@@ -132,7 +132,7 @@ internal fun WallZoomLadder(
 
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         color = cpElevatedSurface(),
     ) {
         Column(

@@ -1,5 +1,6 @@
 package cp.player.app.ui.wall
 
+import androidx.compose.material3.MaterialTheme
 import cp.player.app.ui.component.CpText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -259,7 +260,7 @@ fun WallImmersive(
                                 Box(
                                     Modifier
                                         .size(52.dp)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(MaterialTheme.shapes.medium)
                                         .background(Color.White.copy(alpha = 0.08f))
                                         .pointerInput(item.id) {
                                             detectTapGestures { onPlayUpNext(item) }
