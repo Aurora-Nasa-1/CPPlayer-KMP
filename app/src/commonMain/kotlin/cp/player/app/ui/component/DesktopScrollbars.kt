@@ -1,6 +1,9 @@
 package cp.player.app.ui.component
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -229,6 +236,14 @@ fun LazyScrollColumn(
     userScrollEnabled: Boolean = true,
     autoHideScrollbar: Boolean = false,
     scrollbarBottomPadding: Dp = 0.dp,
+    /**
+     * 顶部渐隐的底色；`null`（默认）表示不画。
+     *
+     * 只在**内容已经滚上去**（`canScrollBackward`）时才浮现，滚回顶部就淡掉 ——
+     * 「有东西被截断」的那一下才出现的投影，比一条常驻的渐变条更像 elevation。
+     */
+    topScrimColor: Color? = null,
+    topScrimHeight: Dp = 12.dp,
     content: LazyListScope.() -> Unit,
 ) {
     val priority = LocalKeyboardScrollPriority.current
@@ -316,6 +331,34 @@ fun LazyScrollColumn(
             userScrollEnabled = userScrollEnabled,
             content = content,
         )
+        if (topScrimColor != null) {
+            // 只在「内容确实滚上去了」时才画：停在顶部不画。
+            // 用 `derivedStateOf` 把 LayoutInfo 的读取压成一个布尔，
+            // 否则滚动过程中每一帧都会因为读到 layoutInfo 而重组。
+            val scrolledAway by remember { derivedStateOf { state.canScrollBackward } }
+            val scrimAlpha by animateFloatAsState(
+                targetValue = if (scrolledAway) 1f else 0f,
+                animationSpec = tween(durationMillis = 160),
+                label = "lazyScrollTopScrim",
+            )
+            if (scrimAlpha > 0.01f) {
+                val top = topScrimColor
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(topScrimHeight)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    top.copy(alpha = top.alpha * scrimAlpha),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        ),
+                )
+            }
+        }
         DesktopVerticalScrollbar(
             state = state,
             modifier = Modifier

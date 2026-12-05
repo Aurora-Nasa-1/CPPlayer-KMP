@@ -10,8 +10,6 @@ import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -33,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -86,7 +85,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
@@ -205,9 +203,15 @@ private object SidebarMetrics {
     val playlistCover = 40.dp
     val railPlaylistCover = 32.dp
 
-    /** 内容区水平内边距。 */
+    /**
+     * 内容区水平内边距。
+     *
+     * ⚠️ 折叠态刻意与展开态**取同一个值**：折叠内容宽 = 80 − 24 = 56，正好等于 56dp 指示器，
+     * 图标中心落在 12 + 28 = 40dp —— 与展开态的 12 + 16 + 12 = 40dp **完全重合**。
+     * 两档要是差 4dp，切换时整列会横向跳一下，「边距不同、过渡不干净」说的就是这一下。
+     */
     val contentHorizontalExpanded = 12.dp
-    val contentHorizontalCollapsed = 8.dp
+    val contentHorizontalCollapsed = 12.dp
 
     // —— 形状：数值等于 `MaterialTheme.shapes` 的对应槽位，供 `animateDpAsState` 插值 ——
 
@@ -411,24 +415,27 @@ internal fun DesktopSidebar(
     // 侧栏不再需要为它让出底边，也不需要渐变遮罩掩盖穿到栏底的内容。
     // 贴边后连外层 bottom gutter 也一并去掉：底边直通窗口下沿，与标题栏构成完整外壳。
 
-    val fadeInSpec = CpMotion.effects<Float>()
-    val fadeOutSpec = CpMotion.effectsFast<Float>()
-
-    // ⚠️ 位移动画的 spec 必须在这里先取好：`CpMotion.spatial()` 读的是 `MaterialTheme`，
-    // 是 @Composable —— 放进 `transitionSpec` 那个普通 lambda 里编译不过。
-    val slideInSpec = CpMotion.spatial<IntOffset>()
-    val slideOutSpec = CpMotion.effectsFast<IntOffset>()
-
-    // 展开 / 折叠共用的转场。两件事是刻意的：
-    // 1. 位移只有槽宽的 1/8 —— 只为让「版式换了一下」有方向感，位移太大反而像页面横滑；
-    // 2. **显式关掉尺寸动画**（时长为 0）：宽度由外层那条 `animateDpAsState` 负责，
-    //    AnimatedContent 默认还要再动一遍尺寸，两条动画互相拉扯、每帧多做一次布局，
-    //    就是折叠时那种「一卡一卡」的来源。
+    // 展开 / 折叠共用转场：**同步交叉淡化**，不留空档。
+    //
+    // 上一版为了躲「两套文字叠成重影」把进出错开了 80ms，代价是中间整块闪一下空 ——
+    // 那本身就是「东西消失又出现」。现在前提变了：折叠态不挂第二套文字
+    // （`showLabel = false`），而且两档的内边距统一、图标 / 头像 / 封面的中心完全重合
+    // （见 `contentHorizontalCollapsed` 的说明），所以两套内容可以同时淡化 ——
+    // 叠在一起的部分位置一致，看得见的变化只有「文字在长出来 / 收回去」。
     val collapseTransition: AnimatedContentTransitionScope<Boolean>.() -> ContentTransform = {
-        (fadeIn(fadeInSpec) + slideInHorizontally(slideInSpec) { it / 8 })
-            .togetherWith(fadeOut(fadeOutSpec) + slideOutHorizontally(slideOutSpec) { -it / 8 })
+        fadeIn(tween(durationMillis = 180))
+            .togetherWith(fadeOut(tween(durationMillis = 180)))
+            // 尺寸动画交给外层那条宽度动画；这里再动一次只会两头拉扯、每帧多一次布局。
             .using(SizeTransform(clip = false) { _, _ -> tween(durationMillis = 0) })
     }
+
+    // 两档下的「内容实际宽度」。外层宽度在做动画，但**内容必须保持固定尺寸** ——
+    // 否则切换那一帧，旧版式会被瞬间从 240 挤到 80，文字先被压扁再淡出，
+    // 就是「发现 / 我的音乐 生硬消失」的根源。固定尺寸 + 外层裁剪，看到的只是「露出多少」。
+    val collapsedContentWidth = SidebarMetrics.collapsedWidth -
+        SidebarMetrics.contentHorizontalCollapsed * 2
+    val expandedContentWidth = SidebarMetrics.expandedWidth -
+        SidebarMetrics.contentHorizontalExpanded * 2
 
     Box(
         modifier = Modifier
@@ -451,14 +458,10 @@ internal fun DesktopSidebar(
         ) {
             Column(
                 modifier = Modifier
-                    // ⚠️ 宽度取**目标档位的固定值**，不是父约束（父宽正在做动画）：
-                    // 否则展开 / 折叠的每一帧里文字都在 80↔240 之间被挤压、重新折行，
-                    // 布局与排版每帧重算 —— 那才是卡顿里最贵的一块。
-                    // 超出父宽的部分由 Surface 按矩形裁掉，动画期间看到的只是「露出多少」。
-                    .width(
-                        if (collapsed) SidebarMetrics.collapsedWidth else SidebarMetrics.expandedWidth,
-                    )
-                    .fillMaxHeight()
+                    // 容器宽度跟随外层的宽度动画，只负责「裁剪露出多少」；
+                    // 两套内容各自的**固定宽度**由下面 AnimatedContent 里的 requiredWidth 给出，
+                    // 这样切换时内容不会被父约束压扁、文字也不会重新折行。
+                    .fillMaxSize()
                     .clipToBounds()
                     .padding(
                         horizontal = horizontalPadding,
@@ -470,14 +473,22 @@ internal fun DesktopSidebar(
                     transitionSpec = collapseTransition,
                     label = "desktopSidebarHeaderCollapse",
                 ) { isCollapsed ->
-                    SidebarHeader(
-                        profileName = profile?.nickname,
-                        avatarUrl = profile?.avatarUrl,
-                        collapsed = isCollapsed,
-                        onToggleCollapse = onToggleCollapse,
-                        onOpenAccount = onOpenAccount,
-                        onOpenUserProfile = profile?.let { user -> { onOpenUserProfile(user) } },
-                    )
+                    // ⚠️ 只锁宽度，**不要** `fillMaxHeight()`：这里在 Column 里，
+                    // 一填满高度就会吃掉整列，下面 `weight(1f)` 的滚动区被挤成 0 —— 内容全没。
+                    Box(
+                        Modifier.requiredWidth(
+                            if (isCollapsed) collapsedContentWidth else expandedContentWidth,
+                        ),
+                    ) {
+                        SidebarHeader(
+                            profileName = profile?.nickname,
+                            avatarUrl = profile?.avatarUrl,
+                            collapsed = isCollapsed,
+                            onToggleCollapse = onToggleCollapse,
+                            onOpenAccount = onOpenAccount,
+                            onOpenUserProfile = profile?.let { user -> { onOpenUserProfile(user) } },
+                        )
+                    }
                 }
                 Spacer(Modifier.height(if (collapsed) 8.dp else SidebarMetrics.headerGap))
 
@@ -490,9 +501,19 @@ internal fun DesktopSidebar(
                         label = "desktopSidebarBodyCollapse",
                     ) { isCollapsed ->
                         LazyScrollColumn(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .requiredWidth(
+                                    if (isCollapsed) collapsedContentWidth else expandedContentWidth,
+                                )
+                                .fillMaxHeight(),
                             contentPadding = PaddingValues(bottom = 16.dp),
                             autoHideScrollbar = true,
+                            // 账号下方的投影改由**滚动位置**驱动：只有内容确实滚到账号卡片
+                            // 底下（被截断）时才浮现，滚回顶部就淡掉。静止时是一条干净的边 ——
+                            // 「那个东西被压住了」这一下才是「账号浮在内容之上」的线索，
+                            // 常驻一条黑边只会让人觉得那里本来就有个色块。
+                            topScrimColor = Color.Black.copy(alpha = if (isDark) 0.34f else 0.08f),
+                            topScrimHeight = if (isCollapsed) 6.dp else 12.dp,
                         ) {
                             if (isCollapsed) {
                                 // —— 收起态：M3E Compact Navigation Rail ——
@@ -503,7 +524,12 @@ internal fun DesktopSidebar(
                                     CollapsedRailItem(
                                         icon = if (selected) tab.selectedIcon else tab.unselectedIcon,
                                         label = label,
-                                        showLabel = true,
+                                        // ⚠️ 折叠态**不挂下方小标签**：展开态的文字在图标右侧，
+                                        // 这行小字会与它形成「一上一下两套东西」，交叉淡化时交替出现 ——
+                                        // 那正是用户说的「东西在消失 / 出现」。只留图标，展开时文字
+                                        // 从右侧淡入，图标位置全程不动，看上去才是连续变化。
+                                        // 名称仍然可达：Tooltip（鼠标悬停）+ contentDescription（读屏）。
+                                        showLabel = false,
                                         selected = selected,
                                         onClick = { onSelect(tab.key) },
                                     )
@@ -589,7 +615,9 @@ internal fun DesktopSidebar(
                                 }
                             } else {
                                 // —— 展开态：M3E Expanded Navigation Rail ——
-                                item { SidebarSection(s.navigation.sectionDiscover, first = true) }
+                                // ⚠️ 刻意不挂分组标题（「发现」「我的音乐」）：折叠态本来就没有它们，
+                                // 展开 / 折叠时凭空出现、凭空消失，是转场里最跳的一下。
+                                // 两组之间继续用那条 inset 分隔线交代关系。
                                 items(tabs.size) { index ->
                                     val tab = tabs[index]
                                     val selected = selectedIndex == index && selectedPane is DesktopPane.Tabs
@@ -604,7 +632,6 @@ internal fun DesktopSidebar(
 
                                 item { SidebarSectionDivider() }
 
-                                item { SidebarSection(s.navigation.sectionMyMusic) }
                                 item {
                                     val isLocalFav = selectedPane is DesktopPane.LocalLibrary && selectedPane.initialTab == 3
                                     val isOnlineFav = selectedPlaylistId != null &&
@@ -691,24 +718,6 @@ internal fun DesktopSidebar(
                             }
                         }
                     }
-                    // 账号下方的投影：滚动内容滑到顶时被这一层压暗，视觉上像是从账号卡片
-                    // 底下穿过去，而不是与它并排成两段。纯装饰层 —— 没有 pointerInput，
-                    // 不拦命中，条目照样能点。
-                    // 折叠态更窄更浅：80dp 的栏上压一条 12dp 的黑带会把图标顶得发闷。
-                    Box(
-                        Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .height(if (collapsed) 6.dp else 12.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.Black.copy(alpha = if (isDark) 0.30f else 0.07f),
-                                        Color.Transparent,
-                                    ),
-                                ),
-                            ),
-                    )
                 }
                 }
 
@@ -987,9 +996,12 @@ private fun SidebarHeader(
                 val avatarButton: @Composable () -> Unit = {
                     // 48dp 命中区套 40dp 头像：M3 要求可点击区 ≥48dp，
                     // ripple 裁圆到 48dp，视觉上仍是那颗 40dp 的头像。
+                    // 56dp 命中区（而不是 48）：折叠态整块头部高度 = 按钮 48 + 间隔 8 + 本区 56
+                    // = 112dp，与展开态「按钮行 48 + 间隔 8 + 名片 56」**完全等高** ——
+                    // 差 8dp 的话，切换时下面的滚动内容会整体上跳一下。
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(56.dp)
                             .cpPressScale(avatarInteraction, 0.94f)
                             .clip(CircleShape)
                             .clickable(
@@ -1085,7 +1097,9 @@ private fun SidebarHeader(
                         indication = androidx.compose.material3.ripple(),
                         onClick = onOpenAccount,
                     )
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    // 水平内边距取 8：折叠态头像中心在 12 + 28 = 40dp，
+                    // 这里 12 + 8 + 20(头像半径) = 40dp —— 两档头像同心，切换时不会横移。
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SidebarAvatar(avatarUrl = avatarUrl, sizeDp = 40)

@@ -26,10 +26,11 @@ val CpTitleBarHeight: Dp = 44.dp
  * 三个常量共用一份（[DesktopTitleBar] 画水平分隔线、`DesktopSidebar` 画竖线与弧）——
  * 谁要是自己写个数，三条线段就接不上，拐角处会露出断口。
  *
- * 取 16dp：等于 M3 `large`，与内容卡片的 16 / 20dp 圆角同族；也不超过 [CpTitleBarHeight]
- * 的一半，拐角不会吃掉标题栏的拖拽高度。
+ * 取 6dp：只是把直角「磨一下」，不是给角落做一个半圆。16 在 44dp 的标题栏旁弧太长，
+ * 12 / 8 仍然偏大 —— 这个角是**两块面板的交界**，越克制越像结构本身长出来的。
+ * 也不超过 [CpTitleBarHeight] 的一半，拐角不会吃掉标题栏的拖拽高度。
  */
-val CpShellCornerRadius: Dp = 16.dp
+val CpShellCornerRadius: Dp = 6.dp
 
 /**
  * 桌面窗口顶栏是否处于「播放页沉浸态」。
