@@ -20,6 +20,13 @@ import org.w3c.dom.HTMLAudioElement
  * 因此这里实现的是**与 FlickEngine 同一份 [PlatformPlayer] 契约**的 Web 后端；
  * `FlickEngineSettings` 里的 DSD / 独占等硬件选项在 Web 上不适用，UI 侧据此隐藏。
  *
+ * ## 媒体面怎么接
+ *
+ * URL 一律指向原生端的 `GET /stream?mediaId=…&token=…`（见 `LocalServer.jvm.kt`）：
+ * 上游鉴权头、Cookie、签名 URL 都留在原生端，浏览器只拿一个同源或局域网可达的中转地址。
+ * 服务端把 `Range` / `Content-Range` / `Content-Length` 原样透传，所以 `<audio>` 自带
+ * 的缓冲、拖动与断点续传全都有效 —— **不要**在客户端再拼 Range 逻辑。
+ *
  * ## 能力边界
  *
  * | 能力 | Web | 说明 |
@@ -36,6 +43,13 @@ import org.w3c.dom.HTMLAudioElement
  */
 private class WebAudioPlatformPlayer : PlatformPlayer {
 
+    /**
+     * 元素**必须挂进 DOM**。
+     *
+     * 桌面 Chrome / Firefox 允许游离节点出声，但移动端（尤其 iOS Safari）对未插入文档的
+     * 媒体元素行为不稳定：可能 `play()` 直接 reject，或进入后台后停止。
+     * 用 `display:none` 挂进 body 即可，不参与布局，也不会触发任何可见控件。
+     */
     private val audio: HTMLAudioElement = createAudioElement()
 
     private val _state = MutableStateFlow<PlatformPlaybackState>(PlatformPlaybackState.Idle)
@@ -53,8 +67,11 @@ private class WebAudioPlatformPlayer : PlatformPlayer {
     /** 起播位置：元数据就绪前 `currentTime` 写不进去，先记下来。 */
     private var pendingStartMs: Long = 0L
 
-    /** 用户主动 `stop()` 后的 `pause` 事件不应被当成 Paused。 */
+    /** 用户主动 `stop()` / `release()` 后的 `pause` 事件不应被当成 Paused。 */
     private var stopping: Boolean = false
+
+    /** 最近一次 `load` 的地址，仅用于错误信息定位（不参与播放决策）。 */
+    private var lastUrl: String? = null
 
     override val supportsPlaybackSpeed: Boolean = true
     override val playbackSpeed: Float get() = audio.playbackRate.toFloat()
@@ -69,6 +86,7 @@ private class WebAudioPlatformPlayer : PlatformPlayer {
         audio.preload = "auto"
         // 播放器不进入布局；`playsinline` 防止部分移动浏览器强制全屏接管。
         audio.setAttribute("playsinline", "")
+        audio.setAttribute("webkit-playsinline", "")
 
         audio.onloadedmetadata = {
             applyDuration()
@@ -95,6 +113,12 @@ private class WebAudioPlatformPlayer : PlatformPlayer {
         audio.onwaiting = {
             if (!stopping && !audio.paused) _state.value = PlatformPlaybackState.Buffering
         }
+        // `stalled` 与 `waiting` 的区别：前者是「一个多秒没有新数据进来」，后者是「要播但缓冲不够」。
+        // 中转链路（上游签名过期 / 网络抖动）最常命中的就是 stalled，不处理的话状态会
+        // 一直停在 Playing，而实际上一点声音都没有。
+        audio.onstalled = {
+            if (!stopping && !audio.paused) _state.value = PlatformPlaybackState.Buffering
+        }
         audio.onpause = {
             if (!stopping && !audio.ended && _state.value == PlatformPlaybackState.Playing) {
                 _state.value = PlatformPlaybackState.Paused
@@ -107,12 +131,7 @@ private class WebAudioPlatformPlayer : PlatformPlayer {
         }
         // `onerror` 在 DOM 绑定里的类型是 `OnErrorEventHandler`（五个参数、返回
         // JsAny?），不是普通 EventListener；用 addEventListener 才拿得到标准事件。
-        audio.addEventListener("error", {
-            val code = audio.error?.code
-            _state.value = PlatformPlaybackState.Error(
-                if (code != null) "浏览器媒体错误: MediaError($code)" else "浏览器媒体错误",
-            )
-        })
+        audio.addEventListener("error", { _state.value = PlatformPlaybackState.Error(describeMediaError()) })
     }
 
     override suspend fun load(
@@ -122,6 +141,7 @@ private class WebAudioPlatformPlayer : PlatformPlayer {
         metadata: PlaybackMetadata?,
     ) {
         stopping = false
+        lastUrl = url
         pendingStartMs = startPositionMs.coerceAtLeast(0L)
         _positionMs.value = pendingStartMs
         _durationMs.value = metadata?.durationMs?.coerceAtLeast(0L) ?: 0L
@@ -136,6 +156,8 @@ private class WebAudioPlatformPlayer : PlatformPlayer {
         }
 
         audio.src = url
+        // 先 `load()` 再 `applyPendingStart()`：`load()` 会把 currentTime 复位到 0，
+        // 顺序反了的话「带进度接力」的那一次 seek 会被冲掉。
         audio.load()
         applyPendingStart()
     }
@@ -178,12 +200,17 @@ private class WebAudioPlatformPlayer : PlatformPlayer {
 
     override fun release() {
         stop()
+        // 摘掉 src 并 `load()`：这一步会真正中止还在进行的分段下载 / 连接，
+        // 只 `pause()` 的话中转服务端那条 socket 还占着。
         runCatching {
             audio.removeAttribute("src")
             audio.load()
         }
+        // 元素本身也摘掉，避免「进出本机播放几次后」页面上堆一排隐藏 `<audio>`。
+        runCatching { audio.parentNode?.removeChild(audio) }
         _formatInfo.value = null
         _durationMs.value = 0L
+        lastUrl = null
     }
 
     override fun setVolume(volume: Float) {
@@ -218,13 +245,50 @@ private class WebAudioPlatformPlayer : PlatformPlayer {
         }
     }
 
+    /**
+     * 把 `MediaError` 翻译成能定位问题的句子。
+     *
+     * 浏览器对 `<audio src>` 的 HTTP 失败**只说一句** `MediaError(4)`，
+     * 而这条链路上 4xx 的来源只有那么几种（令牌不对 / 媒体面被关 / 上游签名过期）。
+     * 不把候选原因写出来的话，用户看到的「播放不了」和「服务器挂了」长得一模一样。
+     */
+    private fun describeMediaError(): String {
+        // `MediaError.code` 在 DOM 绑定里是 Short，统一转 Int 再分支，避免与常量类型打架。
+        val code = audio.error?.code?.toInt()
+        val hint = when (code) {
+            MEDIA_ERR_ABORTED -> "拉流被中止"
+            MEDIA_ERR_NETWORK -> "网络中断（中转服务端可能已停止，或上游连接被掐断）"
+            MEDIA_ERR_DECODE -> "解码失败（浏览器不支持该编码 / 容器，例如 DSD、部分 WavPack）"
+            MEDIA_ERR_SRC_NOT_SUPPORTED -> "地址不可播放（常见原因：流令牌不对、媒体面被关、上游签名过期，或格式不支持）"
+            else -> "浏览器媒体错误"
+        }
+        val target = lastUrl?.let { " · $it" }.orEmpty()
+        return "$hint（MediaError(${code ?: "?"}) · readyState=${audio.readyState} " +
+            "networkState=${audio.networkState}）$target"
+    }
+
     private companion object {
         // HTMLMediaElement.readyState 常量（DOM 规范），避免依赖各绑定是否导出枚举。
         const val HAVE_METADATA = 1
         const val HAVE_FUTURE_DATA = 3
 
-        fun createAudioElement(): HTMLAudioElement =
-            document.createElement("audio") as HTMLAudioElement
+        // HTMLMediaElement.error.code 常量（DOM 规范）。
+        const val MEDIA_ERR_ABORTED = 1
+        const val MEDIA_ERR_NETWORK = 2
+        const val MEDIA_ERR_DECODE = 3
+        const val MEDIA_ERR_SRC_NOT_SUPPORTED = 4
+
+        /**
+         * 建元素并挂到文档里（见 [audio] 的说明）。
+         * `display:none` 而不是 `hidden` 属性：后者在某些浏览器上会影响媒体生命周期。
+         */
+        fun createAudioElement(): HTMLAudioElement {
+            val element = document.createElement("audio") as HTMLAudioElement
+            element.style.display = "none"
+            element.setAttribute("aria-hidden", "true")
+            document.body?.appendChild(element)
+            return element
+        }
     }
 }
 

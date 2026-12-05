@@ -11,7 +11,9 @@ import cp.player.core.util.isTcpPortBindable
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.ApplicationCallPipeline
 import io.ktor.server.cio.CIO
 import io.ktor.server.cio.CIOApplicationEngine
 import io.ktor.server.engine.EmbeddedServer
@@ -20,6 +22,7 @@ import io.ktor.server.response.header
 import io.ktor.server.response.respondOutputStream
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
+import io.ktor.server.routing.options
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -91,6 +94,7 @@ internal class KtorLocalServer(
                 port = config.streamPort,
                 host = config.bindAddress,
             ) {
+                installCrossOriginSupport(activeConfig)
                 routing {
                     get("/health") {
                         call.respondJson(
@@ -129,6 +133,13 @@ internal class KtorLocalServer(
                         }
                         relay(call, target)
                     }
+
+                    // Wasm 网页客户端（同源托管，免 CORS）：静态文件，不含数据，无需令牌。
+                    mountWebClient { activeConfig().exposeDataApi }
+
+                    // 预检：浏览器对带 Authorization 的跨源请求会先发 OPTIONS。
+                    // 路由表里没有 OPTIONS 的路由，默认会被 Ktor 判成 405，因此这里兜一条。
+                    options("{...}") { call.respondText(text = "", status = HttpStatusCode.NoContent) }
 
                     // 数据面：只负责「挂上去 + 提供闸门」，路由定义留在 integration 包。
                     // 若传入的不是 JVM 实现（理论上不会），这里静默不挂载 ——
@@ -293,6 +304,40 @@ internal class KtorLocalServer(
 
     private companion object {
         const val USER_AGENT = "CPPlayer/1.0"
+    }
+}
+
+/**
+ * 跨源访问（CORS）—— 给「页面托管在别处」的部署用（例如 GitHub Pages）。
+ *
+ * ### 为什么需要
+ * 网页客户端默认由本服务在 `/web/` 同源托管，浏览器根本不发跨源请求。
+ * 一旦把页面放到别的源（`https://<user>.github.io/...`），`fetch` 会先发 OPTIONS 预检，
+ * 且响应必须带 `Access-Control-Allow-Origin`；否则浏览器连「401 还是 403」都读不到。
+ *
+ * ### 为什么只在配置了令牌时开放
+ * 绑定回环且没有令牌时，任何网页都能读本机数据面 —— 那等于把本机音乐库白送出去。
+ * 有令牌时调用方必须先知道令牌，`Allow-Origin: *` 才只是「允许跨源」而不是「允许任何人」。
+ * 所以没配令牌的跨源请求会以 CORS 失败收场：浏览器侧看不到 401，这是刻意的取舍。
+ *
+ * ### Private Network Access
+ * 公网 HTTPS 页面访问局域网地址时，Chromium 会额外要求
+ * `Access-Control-Allow-Private-Network: true`。回它一句，省得用户碰上「本该能连却被拦」。
+ */
+private fun Application.installCrossOriginSupport(activeConfig: () -> LocalServerConfig) {
+    // 拦截阶段拿到的是 `PipelineContext`，应用级 lambda 里没有 `call` 扩展，
+    // 所以从 `context` 取这次请求的 call。
+    intercept(ApplicationCallPipeline.Setup) {
+        val request = context.request
+        if (!request.headers.contains(HttpHeaders.Origin)) return@intercept
+        if (activeConfig().accessToken.isBlank()) return@intercept
+        // 令牌走 Authorization 头（不是 Cookie），所以通配源不会被别的站点借到用户身份。
+        val response = context.response
+        response.header("Access-Control-Allow-Origin", "*")
+        response.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        response.header("Access-Control-Allow-Headers", "Authorization, Content-Type, Range")
+        response.header("Access-Control-Max-Age", "600")
+        response.header("Access-Control-Allow-Private-Network", "true")
     }
 }
 

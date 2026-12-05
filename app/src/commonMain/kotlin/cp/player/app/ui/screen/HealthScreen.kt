@@ -348,7 +348,7 @@ private fun SystemDiagnosticSection(s: HealthStrings) {
             }
 
             Spacer(Modifier.height(14.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(14.dp))
 
             val currentReport = report
@@ -805,7 +805,7 @@ internal fun GlobalHealthCard(records: List<ApiCallRecord>, overall: HealthLevel
             }
 
             Spacer(Modifier.height(14.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(14.dp))
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -1199,7 +1199,9 @@ private fun buildProviderDiagnosticReport(
         val diagnostics = provider.getDiagnostics()
         if (diagnostics.isNotEmpty()) {
             appendLine("diagnostics:")
-            diagnostics.toSortedMap().forEach { (key, value) -> appendLine("  $key=$value") }
+            // `toSortedMap()` 是 JVM 专有 API（commonMain 里 wasm/JS 编不过），
+            // 这里按 key 排序等价，且各平台都可用。
+            diagnostics.entries.sortedBy { it.key }.forEach { (key, value) -> appendLine("  $key=$value") }
         }
         val failures = HealthMonitor.getRecentRecords(limit = 20, providerId = providerId, onlyFailures = true)
         if (failures.isNotEmpty()) {
@@ -1271,7 +1273,7 @@ private fun ProbeWorkbenchCard(s: HealthStrings) {
             )
 
             Spacer(Modifier.height(14.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(14.dp))
 
             // 1. 目标音源与即时切换

@@ -841,6 +841,40 @@ object CpStringsEn : CpStrings {
                 "keeps working. Both switches take effect immediately, and both rely on the switch " +
                 "at the top of this page."
 
+        // ---- Wireless Stage & OBS Overlay ----
+        override val sectionStage = "Wireless Stage & OBS Overlay"
+        override val stageTheme = "Stage theme"
+        override val stageThemeNote =
+            "Open on a secondary screen, spare tablet, or OBS Browser Source for live artwork & lyrics"
+        override val stageThemeAmbient = "Ambient"
+        override val stageThemeVinyl = "Vinyl"
+        override val stageThemeObs = "OBS"
+        override val stageOpenBrowser = "Open in browser"
+        override val stageCopyUrl = "Copy URL"
+        override val stageUrlCopied = "Stage URL copied"
+        override val stageShowQr = "Scan QR"
+        override val stageHideQr = "Hide QR"
+        override val stageQrHint =
+            "Scan with a phone or tablet on the same Wi-Fi to turn it into a wireless music frame"
+        override val stageNeedApiNote =
+            "Enable External Access and Allow Third-Party Source Data above before opening the stage URL"
+
+        // ---- Phone remote / web playback ----
+        override val sectionWeb = "Phone remote & web playback"
+        override val webNote =
+            "Open the link below (or scan the code): the browser becomes the remote. Switch it to " +
+                "Play on this device and the phone decodes the audio itself, while this machine only relays the stream."
+        override val webNeedApiNote =
+            "Requires both Allow Third-Party Source Data and Allow Remote Control, otherwise the page " +
+                "loads but cannot read data or change tracks"
+        override val webQrHint =
+            "Scan from a phone on the same Wi-Fi. The token lives in the URL fragment, so it never reaches server logs"
+        override val webUrlCopied = "Web URL copied"
+        override val webOpenBrowser = "Open in browser"
+        override val webCopyUrl = "Copy URL"
+        override val webShowQr = "Scan to connect"
+        override val webHideQr = "Hide QR"
+
         // ---- Push ----
         override val sectionPush = "Push to a receiver"
         override val receiverAddress = "Receiver address"

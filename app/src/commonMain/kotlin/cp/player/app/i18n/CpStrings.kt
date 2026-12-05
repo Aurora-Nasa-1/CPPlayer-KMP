@@ -1044,6 +1044,32 @@ interface ExternalAccessStrings {
     val allowApiNote: String
     val apiSwitchNote: String
 
+    // ---- 无线艺术画框 & OBS 舞台 ----
+    val sectionStage: String
+    val stageTheme: String
+    val stageThemeNote: String
+    val stageThemeAmbient: String
+    val stageThemeVinyl: String
+    val stageThemeObs: String
+    val stageOpenBrowser: String
+    val stageCopyUrl: String
+    val stageUrlCopied: String
+    val stageShowQr: String
+    val stageHideQr: String
+    val stageQrHint: String
+    val stageNeedApiNote: String
+
+    // ---- 手机遥控 / 网页播放（模式 A + B） ----
+    val sectionWeb: String
+    val webNote: String
+    val webNeedApiNote: String
+    val webQrHint: String
+    val webUrlCopied: String
+    val webOpenBrowser: String
+    val webCopyUrl: String
+    val webShowQr: String
+    val webHideQr: String
+
     // ---- 推送到接收端 ----
     val sectionPush: String
     val receiverAddress: String

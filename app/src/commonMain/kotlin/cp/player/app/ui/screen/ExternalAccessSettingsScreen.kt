@@ -1,27 +1,50 @@
 package cp.player.app.ui.screen
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Api
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.AppModel
 import cp.player.app.i18n.CpStrings
 import cp.player.app.i18n.cpStrings
+import cp.player.app.platform.openUrl
+import cp.player.app.platform.shareText
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.SettingsClickItem
 import cp.player.app.ui.component.SettingsConfirmItem
@@ -55,6 +78,9 @@ class ExternalAccessSettingsScreen : RoutePage {
         val lastPush by AppModel.lastPushResult.collectAsState()
         var probing by remember { mutableStateOf(false) }
         var probeResult by remember { mutableStateOf<PushResult?>(null) }
+        var stageThemeIndex by remember { mutableIntStateOf(0) }
+        var showStageQr by remember { mutableStateOf(false) }
+        var showWebQr by remember { mutableStateOf(false) }
 
         val body: @Composable (Modifier) -> Unit = { pageModifier ->
             SettingsPage(pageModifier) {
@@ -173,6 +199,24 @@ class ExternalAccessSettingsScreen : RoutePage {
                     )
                 }
                 SettingsNote(s.externalAccess.apiSwitchNote)
+
+                // ---- 4.5 无线艺术画框 & OBS 舞台 ----
+                StageOverlaySection(
+                    s = s,
+                    config = config,
+                    selectedThemeIndex = stageThemeIndex,
+                    onSelectThemeIndex = { stageThemeIndex = it },
+                    showQr = showStageQr,
+                    onToggleQr = { showStageQr = !showStageQr },
+                )
+
+                // ---- 4.6 手机遥控 / 网页播放 ----
+                WebClientSection(
+                    s = s,
+                    config = config,
+                    showQr = showWebQr,
+                    onToggleQr = { showWebQr = !showWebQr },
+                )
 
                 // ---- 5. 推送到接收端 ----
                 SettingsSection(s.externalAccess.sectionPush) {
@@ -373,4 +417,285 @@ private fun describePush(s: CpStrings, result: PushResult?): String = when (resu
     null -> s.externalAccess.pushNever
     is PushResult.Ok -> s.externalAccess.pushOk
     is PushResult.Failed -> s.externalAccess.pushFailed(result.message)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StageOverlaySection(
+    s: CpStrings,
+    config: LocalServerConfig,
+    selectedThemeIndex: Int,
+    onSelectThemeIndex: (Int) -> Unit,
+    showQr: Boolean,
+    onToggleQr: () -> Unit,
+) {
+    val themes = listOf("ambient", "vinyl", "obs")
+    val themeSlug = themes.getOrElse(selectedThemeIndex) { "ambient" }
+    val host = resolveAdvertisedHost(config.bindAddress)
+    val stageUrl = buildStageUrl(
+        baseUrl = config.baseUrl(host),
+        theme = themeSlug,
+        token = config.accessToken,
+    )
+    val stageReady = config.enabled && config.exposeDataApi
+
+    SettingsSection(s.externalAccess.sectionStage) {
+        SettingsSegmentedItem(
+            title = s.externalAccess.stageTheme,
+            subtitle = s.externalAccess.stageThemeNote,
+            options = listOf(
+                s.externalAccess.stageThemeAmbient,
+                s.externalAccess.stageThemeVinyl,
+                s.externalAccess.stageThemeObs,
+            ),
+            selectedIndex = selectedThemeIndex,
+            onSelect = onSelectThemeIndex,
+            index = 0,
+            total = 1,
+        )
+    }
+
+    SettingsFieldGroup {
+        SelectionContainer {
+            CpText(
+                text = stageUrl,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 3,
+            )
+        }
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilledTonalButton(
+                onClick = { openUrl(stageUrl) },
+                enabled = stageReady,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                CpText(s.externalAccess.stageOpenBrowser, maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = {
+                    shareText(stageUrl)
+                    UiEvents.notify(s.externalAccess.stageUrlCopied)
+                },
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.ContentCopy,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                CpText(s.externalAccess.stageCopyUrl, maxLines = 1)
+            }
+            OutlinedButton(onClick = onToggleQr) {
+                Icon(
+                    imageVector = Icons.Filled.QrCode2,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                CpText(
+                    text = if (showQr) s.externalAccess.stageHideQr else s.externalAccess.stageShowQr,
+                    maxLines = 1,
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = showQr) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = Color.White,
+                ) {
+                    QrCodeImage(
+                        url = stageUrl,
+                        modifier = Modifier.padding(10.dp).size(172.dp),
+                    )
+                }
+                CpText(
+                    text = s.externalAccess.stageQrHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                )
+            }
+        }
+    }
+
+    if (!stageReady) {
+        SettingsNote(
+            text = s.externalAccess.stageNeedApiNote,
+            emphasis = SettingsNoteEmphasis.WARNING,
+        )
+    }
+}
+
+/**
+ * 网页客户端（遥控器 / 本机播放终端）的配对入口。
+ *
+ * 链接形如 `http://192.168.1.7:8080/web/#token=<32hex>`：
+ * - 路径 `/web/` 由原生服务托管，页面与 `/api/v1`、`/stream` **同源**，没有 CORS 与混合内容问题；
+ * - 令牌放在 **fragment**（`#` 之后）——片段不随请求发出，也不会进访问日志 / 反向代理日志。
+ *   放 query 的话令牌会以明文落到每一层日志里，这是刻意不提供的选项。
+ *
+ * 扫描 = 发现：浏览器拿不到局域网广播，所以「配对」只能是「把地址与令牌一次性递给它」。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WebClientSection(
+    s: CpStrings,
+    config: LocalServerConfig,
+    showQr: Boolean,
+    onToggleQr: () -> Unit,
+) {
+    val host = resolveAdvertisedHost(config.bindAddress)
+    val url = buildWebClientUrl(config.baseUrl(host), config.accessToken)
+    // 页面本体是静态文件（无需令牌），但没有数据面就读不到任何东西；
+    // 没有远程播控则只能看、不能切歌 —— 两个前提分开说，用户才知道该拧哪个开关。
+    val ready = config.enabled && config.exposeDataApi
+
+    SettingsSection(s.externalAccess.sectionWeb) {
+        SettingsFieldGroup {
+            SelectionContainer {
+                CpText(
+                    text = url,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 3,
+                )
+            }
+            CpText(
+                text = s.externalAccess.webNote,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilledTonalButton(onClick = { openUrl(url) }, enabled = ready) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    CpText(s.externalAccess.webOpenBrowser, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = {
+                        shareText(url)
+                        UiEvents.notify(s.externalAccess.webUrlCopied)
+                    },
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    CpText(s.externalAccess.webCopyUrl, maxLines = 1)
+                }
+                OutlinedButton(onClick = onToggleQr) {
+                    Icon(
+                        imageVector = Icons.Filled.QrCode2,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    CpText(
+                        text = if (showQr) s.externalAccess.webHideQr else s.externalAccess.webShowQr,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = showQr) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = Color.White,
+                    ) {
+                        QrCodeImage(
+                            url = url,
+                            modifier = Modifier.padding(10.dp).size(172.dp),
+                        )
+                    }
+                    CpText(
+                        text = s.externalAccess.webQrHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                    )
+                }
+            }
+        }
+    }
+
+    if (!ready) {
+        SettingsNote(
+            text = s.externalAccess.webNeedApiNote,
+            emphasis = SettingsNoteEmphasis.WARNING,
+        )
+    }
+}
+
+/**
+ * 网页客户端地址。
+ *
+ * 令牌为空时不带 `#`：有些浏览器会把「空片段」当成用户已定位到某锚点，刷新时行为不一致。
+ */
+private fun buildWebClientUrl(baseUrl: String, token: String): String {
+    val root = baseUrl.trimEnd('/') + "/web/"
+    return if (token.isBlank()) root else "$root#token=${encodeUriComponentSimple(token)}"
+}
+
+private fun buildStageUrl(baseUrl: String, theme: String, token: String): String = buildString {
+    append(baseUrl.trimEnd('/'))
+    append("/stage?theme=")
+    append(theme)
+    if (token.isNotBlank()) {
+        append("&token=")
+        append(encodeUriComponentSimple(token))
+    }
+}
+
+private fun encodeUriComponentSimple(value: String): String = buildString(value.length) {
+    val bytes = value.encodeToByteArray()
+    val hex = "0123456789ABCDEF"
+    for (b in bytes) {
+        val c = b.toInt() and 0xFF
+        val isUnreserved = c in 'a'.code..'z'.code ||
+            c in 'A'.code..'Z'.code ||
+            c in '0'.code..'9'.code ||
+            c == '-'.code || c == '_'.code || c == '.'.code || c == '~'.code
+        if (isUnreserved) {
+            append(c.toChar())
+        } else {
+            append('%')
+            append(hex[(c shr 4) and 0xF])
+            append(hex[c and 0xF])
+        }
+    }
 }

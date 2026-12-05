@@ -2,6 +2,7 @@ package cp.player.core.integration
 
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.withCharset
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respondText
@@ -101,6 +102,12 @@ internal class KtorIntegrationRoutes(
             call.respondOutcome(service.playbackLyrics(), PlaybackLyricsDto.serializer())
         }
 
+        routing.post(IntegrationRoutes.PLAYBACK_QUEUE) {
+            if (!gate(call)) return@post
+            val request = call.receiveJson(QueueRequestDto.serializer()) ?: return@post
+            call.respondOutcome(service.playbackQueue(request), PlaybackDto.serializer())
+        }
+
         routing.post(IntegrationRoutes.PLAYBACK_ACTION) {
             if (!gate(call)) return@post
             // Ktor 已对路径参数做过 percent-decoding
@@ -111,6 +118,15 @@ internal class KtorIntegrationRoutes(
         routing.get(IntegrationRoutes.EVENTS) {
             if (!gate(call)) return@get
             call.streamPlaybackEvents(service)
+        }
+
+        routing.get(STAGE_ROUTE_PATH) {
+            if (!gate(call)) return@get
+            call.respondText(
+                text = renderAmbientStageHtml(),
+                contentType = ContentType.Text.Html.withCharset(Charsets.UTF_8),
+                status = HttpStatusCode.OK,
+            )
         }
     }
 }
