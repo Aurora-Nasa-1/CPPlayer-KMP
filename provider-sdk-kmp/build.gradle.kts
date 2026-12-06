@@ -21,11 +21,12 @@ publishing {
 kotlin {
     android {
         namespace = "cp.player.sdk"
-         compileSdk {
-        version = release(37) {
-            minorApiLevel = 1 // 或 2
+        // 与 app / app-android / core 对齐：androidx 1.13 系列的 AAR 元数据要求 compileSdk ≥ 37.1。
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 1
+            }
         }
-    }
         minSdk = 24
     }
     jvm("desktop") {

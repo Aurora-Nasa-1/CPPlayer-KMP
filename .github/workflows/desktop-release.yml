@@ -310,6 +310,46 @@ jobs:
           mkdir -p app/native
           cp "$dll" app/native/rust_lib_flick_player.dll
 
+      # ---------------------------------------------------------------------
+      # wasm 网页客户端：**独立一次 Gradle 调用**先构建，不要和 GraalVM 打包混在一次调用里。
+      #
+      # 为什么会挂：Windows runner 上把 `:app:packageGraalvmNative` 与
+      # `:app:wasmJsBrowserDistribution` 放进同一条 Gradle 命令时，`kotlinWasmNpmInstall`
+      # 会被构建缓存判定成可跳过/可复用（runner 冷启动，但 build cache 是热的），
+      # 结果是 `build/wasm/node_modules` 里缺 `@js-joda/core`；随后
+      # `:app:wasmJsBrowserProductionWebpack` 报
+      #   Module not found: Error: Can't resolve '@js-joda/core'
+      # 整条 Windows 发布链挂掉（v1.18.1 / v1.18.2 两次实测）。
+      #
+      # 两次独立调用已在同一 runner 上验证通过（node_modules/@js-joda 齐全、webpack 3.5s 出包）。
+      # 这里再清掉 wasm 的 node_modules 并关掉 build cache：保证 yarn 真的装一遍，而不是
+      # 复用某次不完整的安装结果。最后校验产物与关键依赖，缺失就立刻报清楚，别再让它
+      # 伪装成一个看不懂的 webpack 解析错误。
+      # ---------------------------------------------------------------------
+      - name: Prebuild wasm web client (Windows)
+        if: matrix.platform == 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf build/wasm/node_modules
+          rm -rf build/wasm/packages/CPPlayer-app/node_modules
+          ./gradlew :app:wasmJsBrowserDistribution --no-build-cache --no-daemon --console=plain \
+            "-Papp.versionName=${{ needs.meta.outputs.version }}" \
+            "-Papp.releaseChannel=${{ needs.meta.outputs.channel }}" \
+            '-Pkotlin.daemon.jvmargs=-Xmx6144m'
+          dist="app/build/dist/wasmJs/productionExecutable"
+          test -f "$dist/index.html" || {
+            echo "::error::wasm 产物缺失：$dist/index.html"
+            ls -la "$dist" || true
+            exit 1
+          }
+          test -f build/wasm/node_modules/@js-joda/core/package.json || {
+            echo "::error::yarn 装完后 build/wasm/node_modules 仍缺 @js-joda/core —— webpack 会 Can't resolve"
+            ls build/wasm/node_modules || true
+            exit 1
+          }
+          du -sh "$dist"
+
       # Linux 版**必须**带 FlickEngine：桌面端没有 rodio / 系统播放器回退路径，
       # 缺这个 .so 的包能装能启动，但任何音乐都放不出声（NoopDesktopPlatformPlayer）。
       #

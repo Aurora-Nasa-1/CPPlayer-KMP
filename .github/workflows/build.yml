@@ -40,7 +40,12 @@ jobs:
 
       - name: Build Debug APK and Run SonarQube
         env:
-          SONAR_TOKEN: ${{ steps.auth.outputs.token }}
+          # ⚠️ 这里**不要**再显式写 `SONAR_TOKEN: ${{ steps.auth.outputs.token }}`：
+          # 该 action 的输出名是 `sonar-token`（不是 `token`），写错会解析成空串；
+          # 而步骤级 env 优先级高于 action 导出的环境变量，会把真正的 token 覆盖掉，
+          # 扫描于是退化成匿名访问 —— 报 "Not authorized or organization not found"
+          # 与 "Fail to load the list of plugins installed on the server"。
+          # sonarqube-auth-action 默认 export-env=true，已自动注入 SONAR_TOKEN 供后续步骤读取。
           SONAR_HOST_URL: https://sonarcloud.io
         run: |
           ./gradlew :app-android:assembleDebug sonar \

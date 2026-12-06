@@ -52,9 +52,10 @@ android {
     // 降到 24 的代价是 `java.time` 不再是系统 API ⇒ 必须开核心库脱糖（见 compileOptions
     // 与 dependencies 里的 coreLibraryDesugaring），否则 API 24/25 上运行时
     // NoClassDefFoundError: java/time/Instant。
-     compileSdk {
+    // 与 app / core / provider-sdk-kmp 对齐：androidx 1.13 系列的 AAR 元数据要求 compileSdk ≥ 37.1。
+    compileSdk {
         version = release(37) {
-            minorApiLevel = 1 // 或 2
+            minorApiLevel = 1
         }
     }
     defaultConfig {

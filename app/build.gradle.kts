@@ -427,8 +427,14 @@ kotlin {
     }
     android {
         namespace = "cp.player.app.lib"
-        // 与 app-android 对齐：material-kolor 5.x 要求 compileSdk ≥ 37。
-        compileSdk = 37
+        // 与 app-android 对齐：androidx 1.13 系列（material3-a2ui / a2ui-compose 等）的
+        // AAR 元数据强制 compileSdk ≥ 37.1；只写 `compileSdk = 37` 会让
+        // `checkAndroidMainAarMetadata` 直接失败（:app is currently compiled against android-37.0）。
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 1
+            }
+        }
         // 24 = Android 7.0（见 app-android 的 minSdk 注释）。
         minSdk = 24
         // ⚠️ 这一行是 Compose 资源（字体）能在安卓上跑起来的**前提**，删了会静默失效。

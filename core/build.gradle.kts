@@ -62,11 +62,11 @@ kotlin {
     }
     android {
         namespace = "cp.player.core"
-        // 与 app-android 对齐：material-kolor 5.x 要求 compileSdk ≥ 37。
+        // 与 app / app-android 对齐：androidx 1.13 系列的 AAR 元数据要求 compileSdk ≥ 37.1。
         compileSdk {
-        version = release(37) {
-            minorApiLevel = 1 // 或 2
-        }
+            version = release(37) {
+                minorApiLevel = 1
+            }
         }
         // 24 = Android 7.0。降到 24 之后 `java.time` 不再是系统 API，必须靠
         // app 模块的核心库脱糖补上（见 libs.versions.toml 里 desugar-jdk-libs 的注释）。
