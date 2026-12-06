@@ -3,6 +3,7 @@ package cp.player.app.ui.screen
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpExpandableText
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -59,7 +60,10 @@ import cp.player.app.ui.component.ScrollColumn
 import cp.player.app.ui.component.LazyScrollRow
 import cp.player.app.ui.component.PlaylistItem
 import cp.player.app.ui.component.SectionHeader
+import cp.player.app.ui.component.SmartScrollActionPill
 import cp.player.app.ui.component.SongItem
+import cp.player.app.ui.component.rememberSmartLazyListState
+import cp.player.app.ui.component.smartScrollHighlight
 import cp.player.app.ui.component.SongMenuActions
 import cp.player.app.ui.component.songShareText
 import cp.player.app.ui.component.playlistShareText
@@ -174,8 +178,32 @@ private fun UserProfileContent(
     val mediaIds = remember(songs, provider) { songs.map { AppModel.toMediaId(it.id, provider) } }
     val isMe = me?.resourceId == uid
     // 热门歌曲最多 50 首，默认全展开会把下面的「专辑」推到很远的滚动位置。
-    var songsExpanded by remember(uid) { mutableStateOf(false) }
+    var songsExpanded by androidx.compose.runtime.saveable.rememberSaveable(uid) { mutableStateOf(false) }
     val visibleSongs = if (songsExpanded) songs else songs.take(SONG_PREVIEW)
+    val profileItemKeys = remember(bundle, visibleSongs, songsExpanded) {
+        if (bundle == null) emptyList()
+        else buildList {
+            add("hero")
+            if (bundle.isArtist && songs.isNotEmpty()) {
+                add("songs-header")
+                visibleSongs.forEach { add("song-${it.id}") }
+                if (songs.size > SONG_PREVIEW) add("songs-toggle")
+            }
+            if (bundle.isArtist && bundle.albums.isNotEmpty()) {
+                add("albums-header")
+                add("albums-row")
+            }
+            if (!bundle.isArtist && bundle.playlists.isNotEmpty()) {
+                add("playlists-header")
+                bundle.playlists.forEach { add("pl-${it.resourceId}") }
+            }
+        }
+    }
+    val smartScroll = rememberSmartLazyListState(
+        routeKey = "profile:$uid",
+        itemKeys = profileItemKeys,
+        isContentReady = !state.loading && bundle != null,
+    )
 
     CpRouteScaffold(
         title = bundle?.nickname ?: displayName ?: s.account.profileFallbackTitle,
@@ -211,16 +239,18 @@ private fun UserProfileContent(
                 actionLabel = s.library.retry,
                 onAction = { model.reload(uid, displayName, strings = s) },
             )
-            else -> LazyScrollColumn(
-                modifier = pageModifier.fillMaxSize(),
-                // 与首页、搜索页取同一个页面内边距：这是「栅格 / 卡片页」，不是表单页。
-                contentPadding = PaddingValues(
-                    start = CpSpacing.pageHorizontal,
-                    end = CpSpacing.pageHorizontal,
-                    bottom = CpSpacing.formBottomInset,
-                ),
-                verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
-            ) {
+            else -> Box(pageModifier.fillMaxSize()) {
+                LazyScrollColumn(
+                    state = smartScroll.listState,
+                    modifier = Modifier.fillMaxSize(),
+                    // 与首页、搜索页取同一个页面内边距：这是「栅格 / 卡片页」，不是表单页。
+                    contentPadding = PaddingValues(
+                        start = CpSpacing.pageHorizontal,
+                        end = CpSpacing.pageHorizontal,
+                        bottom = CpSpacing.formBottomInset,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                ) {
                 item {
                     ProfileHero(
                         bundle = bundle,
@@ -239,13 +269,17 @@ private fun UserProfileContent(
                     }
                     items(visibleSongs.size, key = { "song-${visibleSongs[it].id}" }) { index ->
                         val track = visibleSongs[index]
+                        val songKey = "song-${track.id}"
                         SongItem(
                             track = track,
                             index = index,
                             total = visibleSongs.size,
                             isCurrentlyPlaying = track.id == currentTrackId,
-                            modifier = Modifier.animateItem(),
+                            modifier = Modifier
+                                .animateItem()
+                                .smartScrollHighlight(smartScroll.highlightedItemKey == songKey),
                             onClick = {
+                                smartScroll.markOpenedPlayer(songKey)
                                 CoverFlight.play(track.id, track.coverUrl)
                                 // 点第 N 首时把**完整**列表交给播放器：否则播完折叠出来的
                                 // 10 首队列就断了，用户会以为「这个歌手的歌只有 10 首」。
@@ -386,8 +420,14 @@ private fun UserProfileContent(
                             isOwner = isMe,
                             // 歌单卡片行距 4dp；同一列表里的歌曲行仍是全局 2dp，
                             // 所以这里用 padding 补足差额而不是改整个列表的 arrangement。
-                            modifier = Modifier.animateItem().padding(vertical = 1.dp),
-                            onClick = { navigator.push(AppRoute.PlaylistDetail(playlist)) },
+                            modifier = Modifier
+                                .animateItem()
+                                .padding(vertical = 1.dp)
+                                .smartScrollHighlight(smartScroll.highlightedItemKey == "pl-${playlist.resourceId}"),
+                            onClick = {
+                                smartScroll.markNavigateForward("pl-${playlist.resourceId}")
+                                navigator.push(AppRoute.PlaylistDetail(playlist))
+                            },
                             // 点击弹歌单动作菜单（原先传的是空 lambda，按钮画得出来、
                             // 点下去毫无反应）。isOwner 跟着 isMe 走：在自己主页上才有
                             // 「删除歌单」，看别人的主页只有「取消收藏」。
@@ -413,6 +453,12 @@ private fun UserProfileContent(
                         )
                     }
                 }
+            }
+            SmartScrollActionPill(
+                pill = smartScroll.activePill,
+                onAction = smartScroll::triggerPill,
+                onDismiss = smartScroll::dismissPill,
+            )
             }
         }
     }

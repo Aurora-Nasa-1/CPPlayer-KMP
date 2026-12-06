@@ -249,6 +249,15 @@ object CpStringsEn : CpStrings {
             "Preview the previous screen in real time while swiping back from the screen edge"
         override val predictiveBackUnsupportedNote =
             "In-app predictive back preview requires Android 14+ (Android 13 only supports back-to-home via Developer options)"
+        override val rememberScrollPosition = "Preserve scroll position on return"
+        override val rememberScrollPositionNote =
+            "Restore where you left off on back, forward, or side-pane switches, anchored by item identity"
+        override val smartReturnPrediction = "Smart return intent prediction"
+        override val smartReturnPredictionNote =
+            "Follow track changes from the player when returning nearby, or show a non-intrusive resume pill on long lists"
+        override fun resumePositionPill(position: Int) = "Resume near #$position"
+        override val jumpToNowPlayingPill = "Jump to now playing"
+        override val scrollPillDismiss = "Dismiss"
         override val coverFlight = "Cover flight animation"
         override val coverFlightNote =
             "Transition that flies the artwork into the player or detail page when you tap a track or " +

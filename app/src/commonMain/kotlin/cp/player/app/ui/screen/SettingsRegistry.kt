@@ -368,6 +368,20 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                 androidOnly = true,
             ),
             SettingsSubItem(
+                id = "appearance_remember_scroll_position",
+                titleOf = { it.appearance.rememberScrollPosition },
+                subtitleOf = { it.appearance.rememberScrollPositionNote },
+                keywords = listOf("返回", "位置", "滚动位置", "记忆位置", "恢复位置", "scroll", "position", "restore", "back"),
+                sectionOf = { it.appearance.sectionMotion },
+            ),
+            SettingsSubItem(
+                id = "appearance_smart_return_prediction",
+                titleOf = { it.appearance.smartReturnPrediction },
+                subtitleOf = { it.appearance.smartReturnPredictionNote },
+                keywords = listOf("智能", "预测", "返回", "正在播放", "续看", "胶囊", "smart", "prediction", "resume"),
+                sectionOf = { it.appearance.sectionMotion },
+            ),
+            SettingsSubItem(
                 id = "appearance_show_song_album",
                 titleOf = { it.appearance.showSongAlbum },
                 subtitleOf = { it.appearance.showSongAlbumNote },

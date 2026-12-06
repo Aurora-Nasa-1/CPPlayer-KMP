@@ -71,7 +71,10 @@ import cp.player.app.ui.component.LocalMiniPlayerTailSpace
 import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.ScrollColumn
 import cp.player.app.ui.component.SectionHeader
+import cp.player.app.ui.component.SmartScrollActionPill
 import cp.player.app.ui.component.SongItem
+import cp.player.app.ui.component.rememberSmartLazyListState
+import cp.player.app.ui.component.smartScrollHighlight
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.component.SongMenuActions
@@ -288,8 +291,26 @@ private fun AlbumDetailContent(
             showAlbumSheet = true
         }
     }
-    val narrowListState = rememberLazyListState()
-    val detailListState = rememberLazyListState()
+    val narrowHeaderCount = (if (!state.selectionMode) 1 else 0) + 1 + (if (isSearchActive) 1 else 0)
+    val detailHeaderCount = 1 + (if (isSearchActive) 1 else 0)
+    val trackKeys = remember(filteredTracks) { filteredTracks.map { it.id } }
+    val albumReady = !state.loading && detail != null
+    val narrowSmartScroll = rememberSmartLazyListState(
+        routeKey = "album:$albumId",
+        subKey = "narrow:${if (isSearchActive) "search" else "all"}",
+        itemKeys = trackKeys,
+        headerCount = narrowHeaderCount,
+        isContentReady = albumReady,
+    )
+    val detailSmartScroll = rememberSmartLazyListState(
+        routeKey = "album:$albumId",
+        subKey = "detail:${if (isSearchActive) "search" else "all"}",
+        itemKeys = trackKeys,
+        headerCount = detailHeaderCount,
+        isContentReady = albumReady,
+    )
+    val narrowListState = narrowSmartScroll.listState
+    val detailListState = detailSmartScroll.listState
     LaunchedEffect(isSearchActive) {
         if (isSearchActive) {
             runCatching { detailListState.animateScrollToItem(0) }
@@ -461,10 +482,19 @@ private fun AlbumDetailContent(
                     isCurrentlyPlaying = track.id == currentTrackId,
                     selectionMode = state.selectionMode,
                     isSelected = track.id in state.selectedIds,
-                    modifier = Modifier.animateItem(),
+                    modifier = Modifier
+                        .animateItem()
+                        .smartScrollHighlight(
+                            narrowSmartScroll.highlightedItemKey == track.id ||
+                                detailSmartScroll.highlightedItemKey == track.id,
+                        ),
                     onClick = {
                         if (state.selectionMode) model.toggleSelection(track.id)
-                        else playAt(index)
+                        else {
+                            narrowSmartScroll.markOpenedPlayer(track.id)
+                            detailSmartScroll.markOpenedPlayer(track.id)
+                            playAt(index)
+                        }
                     },
                     onOptionsClick = if (!state.selectionMode) {
                         { optionsTarget = track }
@@ -663,6 +693,12 @@ private fun AlbumDetailContent(
                                 .align(Alignment.BottomCenter)
                                 .padding(bottom = floatingBottomOffset),
                         )
+                        SmartScrollActionPill(
+                            pill = narrowSmartScroll.activePill,
+                            onAction = narrowSmartScroll::triggerPill,
+                            onDismiss = narrowSmartScroll::dismissPill,
+                            bottomPadding = if (state.selectionMode) 84.dp else 16.dp,
+                        )
                     }
                 }
             },
@@ -722,6 +758,12 @@ private fun AlbumDetailContent(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(bottom = floatingBottomOffset),
+                        )
+                        SmartScrollActionPill(
+                            pill = detailSmartScroll.activePill,
+                            onAction = detailSmartScroll::triggerPill,
+                            onDismiss = detailSmartScroll::dismissPill,
+                            bottomPadding = if (state.selectionMode) 84.dp else 16.dp,
                         )
                     }
                 }

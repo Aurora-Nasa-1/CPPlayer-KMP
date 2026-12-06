@@ -80,6 +80,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -129,6 +131,8 @@ import cp.player.app.ui.component.desktopScrollbarGutter
 import cp.player.app.ui.component.ProviderFeatureGate
 import cp.player.app.ui.component.ScrollColumn
 import cp.player.app.ui.component.SectionHeader
+import cp.player.app.ui.component.rememberSmartLazyListState
+import cp.player.app.ui.component.rememberSmartScrollState
 import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.SongItem
 import cp.player.app.ui.component.SongOptionsSheet
@@ -575,6 +579,20 @@ internal fun TabletHomeLayout(
 ) {
     val strings = cpStrings()
     val home = strings.home
+    val sectionOffsets = remember { mutableMapOf<String, Int>() }
+    val smartScroll = rememberSmartScrollState(
+        routeKey = "tab:home",
+        isContentReady = state.hasAnyContent,
+        isFeedLikePage = true,
+        respondToActiveTabTap = true,
+        resolveSectionAtScroll = { scrollPx ->
+            sectionOffsets.entries
+                .filter { it.value <= scrollPx + 120 }
+                .maxByOrNull { it.value }
+                ?.key
+        },
+        resolveScrollForSection = { secId -> sectionOffsets[secId] },
+    )
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val horizontalPadding = CpSpacing.pageHorizontal
         val contentWidth = maxWidth.coerceAtMost(CpSpacing.pageMaxWidth) - horizontalPadding * 2
@@ -583,6 +601,7 @@ internal fun TabletHomeLayout(
 
         ScrollColumn(
             modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
+            state = smartScroll.scrollState,
             contentPadding = PaddingValues(
                 start = horizontalPadding,
                 end = horizontalPadding,
@@ -808,6 +827,20 @@ internal fun DesktopHomeLayout(
 ) {
     val s = cpStrings()
     val home = s.home
+    val sectionOffsets = remember { mutableMapOf<String, Int>() }
+    val smartScroll = rememberSmartScrollState(
+        routeKey = "tab:home",
+        isContentReady = state.hasAnyContent,
+        isFeedLikePage = true,
+        respondToActiveTabTap = true,
+        resolveSectionAtScroll = { scrollPx ->
+            sectionOffsets.entries
+                .filter { it.value <= scrollPx + 120 }
+                .maxByOrNull { it.value }
+                ?.key
+        },
+        resolveScrollForSection = { secId -> sectionOffsets[secId] },
+    )
     BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val widthValue = maxWidth.value
         val horizontalPadding = CpSpacing.pageHorizontal
@@ -823,6 +856,7 @@ internal fun DesktopHomeLayout(
 
         ScrollColumn(
             modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
+            state = smartScroll.scrollState,
             contentPadding = PaddingValues(
                 start = horizontalPadding,
                 end = horizontalPadding,
@@ -886,6 +920,9 @@ internal fun DesktopHomeLayout(
                         title = home.discoveryTitle,
                         subtitle = playlistSourceHint(state.playlistSource, home),
                         contained = false,
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            sectionOffsets["discovery"] = coords.positionInParent().y.toInt()
+                        },
                         trailing = {
                             PlaylistSourceChips(
                                 selected = state.playlistSource,
@@ -922,6 +959,9 @@ internal fun DesktopHomeLayout(
                     HomeSectionCard(
                         title = home.rankingTitle,
                         subtitle = home.rankingSubtitle,
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            sectionOffsets["ranking"] = coords.positionInParent().y.toInt()
+                        },
                     ) {
                         val rankingColumns = if (playlistColumns >= 5) 3 else 2
                         RankingGrid(
@@ -936,6 +976,9 @@ internal fun DesktopHomeLayout(
                     HomeSectionCard(
                         title = home.newAlbumsTitle,
                         subtitle = home.newAlbumsSubtitle,
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            sectionOffsets["new_albums"] = coords.positionInParent().y.toInt()
+                        },
                     ) {
                         CoverTileGrid(
                             columns = playlistColumns,
@@ -956,6 +999,9 @@ internal fun DesktopHomeLayout(
                         title = home.hotArtistsTitle,
                         subtitle = home.hotArtistsSubtitle,
                         contained = false,
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            sectionOffsets["hot_artists"] = coords.positionInParent().y.toInt()
+                        },
                     ) {
                         ArtistGrid(
                             artists = artistItems,
@@ -970,6 +1016,9 @@ internal fun DesktopHomeLayout(
                         title = home.newSongsTitle,
                         subtitle = home.newSongsSubtitle,
                         contained = false,
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            sectionOffsets["new_songs"] = coords.positionInParent().y.toInt()
+                        },
                         trailing = {
                             NewSongRegionChips(
                                 selected = state.newSongRegion,
@@ -1163,8 +1212,54 @@ internal fun MobileHomeLayout(
 ) {
     val s = cpStrings()
     val home = s.home
+    val mobileSectionKeys = remember(
+        state.dailySongs.isNotEmpty(),
+        recentTracks.isNotEmpty(),
+        state.banners.isNotEmpty(),
+        state.visiblePlaylists.isNotEmpty() || state.playlistSourceLoading,
+        state.rankings.isNotEmpty(),
+        state.newAlbums.isNotEmpty(),
+        state.hotArtists.isNotEmpty(),
+        state.newSongs.isNotEmpty() || state.newSongsLoading,
+    ) {
+        buildList {
+            if (state.dailySongs.isNotEmpty()) add("daily")
+            add("radio")
+            if (recentTracks.isNotEmpty()) add("recent")
+            if (state.banners.isNotEmpty()) add("banner")
+            if (state.visiblePlaylists.isNotEmpty() || state.playlistSourceLoading) {
+                add("discovery")
+                add("discovery_row")
+            }
+            if (state.rankings.isNotEmpty()) {
+                add("ranking")
+                add("ranking_row")
+            }
+            if (state.newAlbums.isNotEmpty()) {
+                add("new_albums")
+                add("new_albums_row")
+            }
+            if (state.hotArtists.isNotEmpty()) {
+                add("hot_artists")
+                add("hot_artists_row")
+            }
+            if (state.newSongs.isNotEmpty() || state.newSongsLoading) {
+                add("new_songs")
+                add("new_songs_list")
+            }
+        }
+    }
+    val smartScroll = rememberSmartLazyListState(
+        routeKey = "tab:home",
+        itemKeys = mobileSectionKeys,
+        isContentReady = state.hasAnyContent,
+        isFeedLikePage = true,
+        respondToActiveTabTap = true,
+        sectionIdOfIndex = { idx -> mobileSectionKeys.getOrNull(idx)?.removeSuffix("_row")?.removeSuffix("_list") },
+    )
     LazyScrollColumn(
         modifier = Modifier.fillMaxSize(),
+        state = smartScroll.listState,
         contentPadding = PaddingValues(
             top = CpSpacing.pageTop,
             bottom = 32.dp,
@@ -2537,7 +2632,7 @@ private fun RecentPlaysRail(
 
     val s = cpStrings()
     val home = s.home
-    val sharedScrollState = rememberScrollState()
+    val sharedScrollState = rememberSmartScrollState(routeKey = "home:recent-rail").scrollState
     val row0Tracks = remember(tracks) { tracks.filterIndexed { idx, _ -> idx % 2 == 0 } }
     val row1Tracks = remember(tracks) { tracks.filterIndexed { idx, _ -> idx % 2 == 1 } }
 

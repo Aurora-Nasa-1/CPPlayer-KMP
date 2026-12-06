@@ -64,6 +64,14 @@ enum class FeatureFlag(
         mutableAtRuntime = true,
         summary = "控制私人 DJ 台入口与「AI 与 A2UI」设置页；关闭时物理移除入口",
     ),
+    SMART_SCROLL_RETURN(
+        key = "ff.nav.smart_scroll_return",
+        stage = FlagStage.ROLLOUT,
+        owner = "ui/navigation",
+        expiresInVersion = "1.24.0",
+        mutableAtRuntime = true,
+        summary = "控制返回页面时的语义锚点恢复与意图预测（含播放追随与续看胶囊）；关闭时回退常规滚动",
+    ),
 }
 
 /**

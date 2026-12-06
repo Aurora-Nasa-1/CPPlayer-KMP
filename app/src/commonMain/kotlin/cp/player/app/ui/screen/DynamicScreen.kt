@@ -90,6 +90,9 @@ import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpToggleChip
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LegacyModalBottomSheet
+import cp.player.app.ui.component.SmartScrollActionPill
+import cp.player.app.ui.component.rememberSmartLazyListState
+import cp.player.app.ui.component.smartScrollHighlight
 import cp.player.app.ui.component.LocalEmbeddedInPane
 import cp.player.app.ui.component.LocalMiniPlayerTailSpace
 import cp.player.app.ui.component.LocalWindowChromeActive
@@ -322,12 +325,27 @@ internal fun DynamicContent(
 ) {
     val userFilter = state.filter as? DynamicFilter.User
     val viewingOtherUser = userFilter != null && userFilter.userId != selfId
+    val postKeys = remember(state.posts) { state.posts.map { it.id } }
+    val filterKey = when (val f = state.filter) {
+        DynamicFilter.Following -> "following"
+        is DynamicFilter.User -> "user:${f.userId}"
+    }
+    val smartScroll = rememberSmartLazyListState(
+        routeKey = "dynamic:$filterKey",
+        itemKeys = postKeys,
+        headerCount = 2,
+        isContentReady = !state.showSkeleton && state.posts.isNotEmpty(),
+        isFeedLikePage = state.filter == DynamicFilter.Following,
+        respondToActiveTabTap = true,
+    )
     Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         AnimatedVisibility(visible = state.refreshing, enter = fadeIn(), exit = fadeOut()) {
             CpLinearProgressIndeterminate(modifier = Modifier.fillMaxWidth())
         }
-        LazyScrollColumn(
-            modifier = Modifier.widthIn(max = 840.dp).fillMaxSize(),
+        Box(Modifier.widthIn(max = 840.dp).fillMaxSize()) {
+            LazyScrollColumn(
+                state = smartScroll.listState,
+                modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = CpSpacing.pageHorizontal,
                 end = CpSpacing.pageHorizontal,
@@ -464,7 +482,9 @@ internal fun DynamicContent(
                             onOpenOrigin = onOpenOrigin,
                             onOpenUser = onOpenUser,
                             onPreviewImage = onPreviewImage,
-                            modifier = Modifier.animateItem(),
+                            modifier = Modifier
+                                .animateItem()
+                                .smartScrollHighlight(smartScroll.highlightedItemKey == post.id),
                         )
                     }
                     item {
@@ -476,6 +496,12 @@ internal fun DynamicContent(
                     }
                 }
             }
+        }
+        SmartScrollActionPill(
+            pill = smartScroll.activePill,
+            onAction = smartScroll::triggerPill,
+            onDismiss = smartScroll::dismissPill,
+        )
         }
     }
 }

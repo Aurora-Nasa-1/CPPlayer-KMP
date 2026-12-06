@@ -93,8 +93,11 @@ import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.PageHeader
 import cp.player.app.ui.component.PlaylistItem
 import cp.player.app.ui.component.PlaylistMenuActions
+import cp.player.app.ui.component.SmartScrollActionPill
 import cp.player.app.ui.component.playlistContextMenuItems
 import cp.player.app.ui.component.desktopScrollbarGutter
+import cp.player.app.ui.component.rememberSmartLazyListState
+import cp.player.app.ui.component.smartScrollHighlight
 import cp.player.app.ui.model.LibraryUiState
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.app.ui.wall.PosterWallIcon
@@ -134,17 +137,32 @@ internal fun DesktopLibraryLayout(
     localContent: @Composable () -> Unit,
 ) {
     val s = cpStrings()
-    val listState = rememberLazyListState()
     val playlistList = !gridView && state.selectedTab == 0
     val playlistGap = CpSpacing.playlistRowGap
     val sectionTail = if (playlistList) CpSpacing.section - playlistGap else 0.dp
-    LaunchedEffect(state.selectedTab, gridView) { listState.scrollToItem(0) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         BoxWithConstraints(Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize()) {
             val columns = CpSpacing.gridColumns(
                 maxWidth - CpSpacing.pageHorizontal * 2 - desktopScrollbarGutter,
                 min = if (compact) 2 else 3,
             )
+            val subKey = "tab=${state.selectedTab}:grid=$gridView"
+            val itemKeys = remember(state.playlists, state.selectedTab, gridView, columns) {
+                if (state.selectedTab != 0) emptyList()
+                else if (gridView) state.playlists.chunked(columns).map { it.first().resourceId }
+                else state.playlists.map { it.resourceId }
+            }
+            val headerCount = (if (!compact) 1 else 0) + 2 + (if (state.error != null) 1 else 0)
+            val smartScroll = rememberSmartLazyListState(
+                routeKey = "tab:library",
+                subKey = subKey,
+                itemKeys = itemKeys,
+                headerCount = headerCount,
+                isContentReady = state.selectedTab != 0 || !state.loading || state.playlists.isNotEmpty(),
+                respondToActiveTabTap = true,
+                listState = remember(subKey) { androidx.compose.foundation.lazy.LazyListState() },
+            )
+            val listState = smartScroll.listState
             LazyScrollColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -317,10 +335,15 @@ internal fun DesktopLibraryLayout(
                                     row.forEach { playlist ->
                                         DesktopLibraryPlaylist(
                                             playlist = playlist,
-                                            onOpen = { actions.onOpenPlaylist(playlist) },
+                                            onOpen = {
+                                                smartScroll.markNavigateForward(playlist.resourceId)
+                                                actions.onOpenPlaylist(playlist)
+                                            },
                                             onOptions = { actions.onPlaylistOptions(playlist) },
                                             menuActions = actions.menuActionsOf(playlist),
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .smartScrollHighlight(smartScroll.highlightedItemKey == playlist.resourceId),
                                         )
                                     }
                                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
@@ -331,7 +354,11 @@ internal fun DesktopLibraryLayout(
                                 PlaylistItem(
                                     playlist = playlist,
                                     isOwner = actions.isOwner(playlist),
-                                    onClick = { actions.onOpenPlaylist(playlist) },
+                                    modifier = Modifier.smartScrollHighlight(smartScroll.highlightedItemKey == playlist.resourceId),
+                                    onClick = {
+                                        smartScroll.markNavigateForward(playlist.resourceId)
+                                        actions.onOpenPlaylist(playlist)
+                                    },
                                     onOptionsClick = { actions.onPlaylistOptions(playlist) },
                                     menuActions = actions.menuActionsOf(playlist),
                                 )
@@ -340,6 +367,11 @@ internal fun DesktopLibraryLayout(
                     }
                 }
             }
+            SmartScrollActionPill(
+                pill = smartScroll.activePill,
+                onAction = smartScroll::triggerPill,
+                onDismiss = smartScroll::dismissPill,
+            )
         }
     }
 }

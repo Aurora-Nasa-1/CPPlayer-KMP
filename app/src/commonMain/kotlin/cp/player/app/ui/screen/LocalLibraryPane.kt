@@ -101,6 +101,8 @@ import cp.player.app.ui.component.CpSearchField
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpSplitButton
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.rememberSmartLazyGridState
+import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.component.CpToggleChip
 import cp.player.app.ui.component.CpWavyProgressIndeterminate
 import cp.player.app.ui.component.CpCircularWavyProgressIndeterminate
@@ -1546,8 +1548,16 @@ private fun ColumnScope.SongList(
                 }
             }
         }
+        val songKeys = remember(songs) { songs.map { it.path } }
+        val songSmartScroll = rememberSmartLazyListState(
+            routeKey = "local-library:songs",
+            subKey = "${state.songSort.name}:${state.songSortDescending}",
+            itemKeys = songKeys,
+            isContentReady = songs.isNotEmpty(),
+        )
         LazyColumn(
             Modifier.fillMaxSize(),
+            state = songSmartScroll.listState,
             contentPadding = PaddingValues(
                 start = CpSpacing.pageHorizontal,
                 end = CpSpacing.pageHorizontal,
@@ -1925,8 +1935,15 @@ private fun ColumnScope.LocalPlaylistDetail(
                 onPlayAll = { model.playAll(tracks) },
                 onShuffle = { model.shuffleAll(tracks) },
             )
+            val trackKeys = remember(tracks) { tracks.map { it.path } }
+            val playlistTrackScroll = rememberSmartLazyListState(
+                routeKey = "local-library:playlist",
+                itemKeys = trackKeys,
+                isContentReady = tracks.isNotEmpty(),
+            )
             LazyColumn(
                 Modifier.fillMaxSize(),
+                state = playlistTrackScroll.listState,
                 contentPadding = PaddingValues(
                     start = CpSpacing.pageHorizontal,
                     end = CpSpacing.pageHorizontal,
@@ -2153,7 +2170,14 @@ private fun ColumnScope.AlbumGrid(
     strings: CpStrings,
     onClick: (LocalAlbum) -> Unit,
 ) {
-    val gridState = rememberLazyGridState()
+    val albumKeys = remember(albums) { albums.map { it.id.toString() } }
+    val gridSmartScroll = rememberSmartLazyGridState(
+        routeKey = "local-library:albums",
+        subKey = gridSort.name,
+        itemKeys = albumKeys,
+        isContentReady = albums.isNotEmpty(),
+    )
+    val gridState = gridSmartScroll.gridState
     GridHeader(
         title = strings.downloads.tabAlbums,
         count = albums.size,
@@ -2323,8 +2347,15 @@ private fun ColumnScope.FolderTreeView(
 
     Column(Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth().weight(1f)) {
         LocalSectionHeader(title = strings.downloads.tabFolders, count = nodes.size)
+        val visibleKeys = remember(visible) { visible.map { it.path } }
+        val folderSmartScroll = rememberSmartLazyListState(
+            routeKey = "local-library:folders",
+            itemKeys = visibleKeys,
+            isContentReady = visible.isNotEmpty(),
+        )
         LazyColumn(
             Modifier.fillMaxSize(),
+            state = folderSmartScroll.listState,
             contentPadding = PaddingValues(
                 start = CpSpacing.pageHorizontal,
                 end = CpSpacing.pageHorizontal,
@@ -2464,8 +2495,15 @@ private fun ColumnScope.LocalFolderDetail(
             onPlayAll = { model.playAll(tracks) },
             onShuffle = { model.shuffleAll(tracks) },
         )
+        val trackKeys = remember(tracks) { tracks.map { it.path } }
+        val folderDetailScroll = rememberSmartLazyListState(
+            routeKey = "local-library:folder:${node.path}",
+            itemKeys = trackKeys,
+            isContentReady = tracks.isNotEmpty(),
+        )
         LazyColumn(
             Modifier.fillMaxSize(),
+            state = folderDetailScroll.listState,
             contentPadding = PaddingValues(
                 start = CpSpacing.pageHorizontal,
                 end = CpSpacing.pageHorizontal,
@@ -2549,8 +2587,15 @@ private fun ColumnScope.LocalAlbumDetail(
             onPlayAll = { model.playAll(tracks) },
             onShuffle = { model.shuffleAll(tracks) },
         )
+        val trackKeys = remember(tracks) { tracks.map { it.path } }
+        val albumDetailScroll = rememberSmartLazyListState(
+            routeKey = "local-library:album:${album.id}",
+            itemKeys = trackKeys,
+            isContentReady = tracks.isNotEmpty(),
+        )
         LazyColumn(
             Modifier.fillMaxSize(),
+            state = albumDetailScroll.listState,
             contentPadding = PaddingValues(
                 start = CpSpacing.pageHorizontal,
                 end = CpSpacing.pageHorizontal,
@@ -2634,8 +2679,15 @@ private fun ColumnScope.LocalArtistDetail(
             onPlayAll = { model.playAll(tracks) },
             onShuffle = { model.shuffleAll(tracks) },
         )
+        val trackKeys = remember(tracks) { tracks.map { it.path } }
+        val artistDetailScroll = rememberSmartLazyListState(
+            routeKey = "local-library:artist:${artist.name}",
+            itemKeys = trackKeys,
+            isContentReady = tracks.isNotEmpty(),
+        )
         LazyColumn(
             Modifier.fillMaxSize(),
+            state = artistDetailScroll.listState,
             contentPadding = PaddingValues(
                 start = CpSpacing.pageHorizontal,
                 end = CpSpacing.pageHorizontal,

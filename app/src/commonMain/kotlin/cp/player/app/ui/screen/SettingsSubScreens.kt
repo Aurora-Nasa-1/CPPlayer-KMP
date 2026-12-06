@@ -102,6 +102,11 @@ class AppearanceSettingsScreen(
         val bottomBarAutoHide by AppModel.bottomBarAutoHideFlow.collectAsState()
         val miniPlayerFloating by AppModel.miniPlayerFloatingFlow.collectAsState()
         val predictiveBackEnabled by AppModel.predictiveBackEnabledFlow.collectAsState()
+        val smartScrollFeatureEnabled by cp.player.core.flags.FeatureFlags.observe(
+            cp.player.core.flags.FeatureFlag.SMART_SCROLL_RETURN,
+        ).collectAsState()
+        val rememberScrollPosition by AppModel.rememberPageScrollPositionFlow.collectAsState()
+        val smartReturnPrediction by AppModel.smartReturnPredictionFlow.collectAsState()
         val coverFlightAnimation by AppModel.coverFlightAnimationFlow.collectAsState()
         val fluidBackground by AppModel.fluidBackgroundFlow.collectAsState()
         val fluidBackgroundStyle by AppModel.fluidBackgroundStyleFlow.collectAsState()
@@ -364,6 +369,33 @@ class AppearanceSettingsScreen(
                                 index = index,
                                 total = total,
                             )
+                        }
+                    }
+                    if (smartScrollFeatureEnabled) {
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.appearance.rememberScrollPosition,
+                                modifier = Modifier.settingsSearchTarget("appearance_remember_scroll_position", targetSettingId),
+                                subtitle = s.appearance.rememberScrollPositionNote,
+                                checked = rememberScrollPosition,
+                                onCheckedChange = AppModel::setRememberPageScrollPosition,
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        if (rememberScrollPosition || targetSettingId == "appearance_smart_return_prediction") {
+                            item { index, total ->
+                                SettingsSwitchItem(
+                                    title = s.appearance.smartReturnPrediction,
+                                    modifier = Modifier.settingsSearchTarget("appearance_smart_return_prediction", targetSettingId),
+                                    subtitle = s.appearance.smartReturnPredictionNote,
+                                    checked = smartReturnPrediction,
+                                    enabled = rememberScrollPosition,
+                                    onCheckedChange = AppModel::setSmartReturnPrediction,
+                                    index = index,
+                                    total = total,
+                                )
+                            }
                         }
                     }
                 }

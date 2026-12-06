@@ -241,6 +241,7 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
                 }
             },
             detailPane = {
+                val detailSaveHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                 CompositionLocalProvider(
                     cp.player.app.ui.util.LocalKeyboardScrollPriority provides cp.player.app.ui.util.KeyboardScrollPriority.DETAIL,
                 ) {
@@ -249,7 +250,9 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
                         val screen = remember(entry.id, selectedTargetId, targetRequestKey) {
                             entry.screen(selectedTargetId)
                         }
-                        screen.Content()
+                        detailSaveHolder.SaveableStateProvider("settings-detail:${entry.id}") {
+                            screen.Content()
+                        }
                     }
                 }
             },

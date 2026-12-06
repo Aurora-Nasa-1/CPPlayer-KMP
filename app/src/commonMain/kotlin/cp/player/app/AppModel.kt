@@ -1335,6 +1335,58 @@ object AppModel {
         _predictiveBackEnabled.value = enabled
     }
 
+    // ============ 返回页面位置保留与智能预测（持久化） ============
+
+    private const val KEY_REMEMBER_PAGE_SCROLL_POSITION = "nav_remember_scroll_position"
+    private const val KEY_SMART_RETURN_PREDICTION = "nav_smart_return_prediction"
+
+    private val _rememberPageScrollPosition = MutableStateFlow(
+        settings.getString(KEY_REMEMBER_PAGE_SCROLL_POSITION)?.toBooleanStrictOrNull() ?: true
+    )
+
+    /**
+     * 返回上一级、前进或切换桌面面板时是否保留页面上次浏览位置（默认开）。
+     */
+    val rememberPageScrollPositionFlow: StateFlow<Boolean> = _rememberPageScrollPosition.asStateFlow()
+
+    fun rememberPageScrollPosition(): Boolean = _rememberPageScrollPosition.value
+
+    fun setRememberPageScrollPosition(enabled: Boolean) {
+        settings.putString(KEY_REMEMBER_PAGE_SCROLL_POSITION, enabled.toString())
+        _rememberPageScrollPosition.value = enabled
+        if (!enabled) {
+            cp.player.app.presentation.navigation.NavigationAnchorStore.clearAll()
+        }
+    }
+
+    private val _smartReturnPrediction = MutableStateFlow(
+        settings.getString(KEY_SMART_RETURN_PREDICTION)?.toBooleanStrictOrNull() ?: true
+    )
+
+    /**
+     * 是否启用智能返回意图预测（默认开）。
+     *
+     * 开启后结合离开动作、同源播放切歌、列表增删对齐与重进长列表时的「续看胶囊」
+     * 做上下文判断；关闭时仅做常规精确锚点恢复。
+     */
+    val smartReturnPredictionFlow: StateFlow<Boolean> = _smartReturnPrediction.asStateFlow()
+
+    fun smartReturnPrediction(): Boolean = _smartReturnPrediction.value
+
+    fun setSmartReturnPrediction(enabled: Boolean) {
+        settings.putString(KEY_SMART_RETURN_PREDICTION, enabled.toString())
+        _smartReturnPrediction.value = enabled
+    }
+
+    private var anchorStoreConfigured = false
+
+    fun ensureAnchorStoreConfigured() {
+        if (!anchorStoreConfigured) {
+            anchorStoreConfigured = true
+            cp.player.app.presentation.navigation.NavigationAnchorStore.configureStorage(settings)
+        }
+    }
+
     // ============ 主导航入口（持久化） ============
 
     private const val KEY_DYNAMIC_REPLACES_SEARCH = "nav_dynamic_replaces_search"

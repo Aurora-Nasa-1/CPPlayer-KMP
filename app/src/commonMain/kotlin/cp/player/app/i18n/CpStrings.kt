@@ -413,6 +413,13 @@ interface AppearanceStrings {
     val predictiveBack: String
     val predictiveBackNote: String
     val predictiveBackUnsupportedNote: String
+    val rememberScrollPosition: String
+    val rememberScrollPositionNote: String
+    val smartReturnPrediction: String
+    val smartReturnPredictionNote: String
+    fun resumePositionPill(position: Int): String
+    val jumpToNowPlayingPill: String
+    val scrollPillDismiss: String
     val coverFlight: String
     val coverFlightNote: String
 

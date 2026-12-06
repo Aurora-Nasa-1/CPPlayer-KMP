@@ -328,13 +328,27 @@ class MainScreen : RoutePage {
                 // 导致 MiniPlayer 沉到底部挡住导航栏。
             }
         }
+        val returnSignals = remember { cp.player.app.ui.navigation.NavigationReturnSignalState() }
+        val visitedPanes = rememberSaveable(
+            saver = listSaver(
+                save = { it.toList() },
+                restore = { mutableStateListOf<String>().apply { addAll(it) } },
+            ),
+        ) { mutableStateListOf<String>() }
         val selectTab: (String) -> Unit = { key ->
+            val alreadyActive = desktopPane == DesktopPane.Tabs &&
+                selectedTabKey == key &&
+                (contentNavigator?.size ?: 1) <= 1
             desktopPane = DesktopPane.Tabs
             // 内容区若有内嵌详情页（专辑 / 搜索结果 …），切 tab 前先弹回栈根 ——
             // 否则目标 tab 被压在栈下，看起来「点了没反应」。
             contentNavigator?.popUntilRoot()
-            if (key !in visitedTabs) visitedTabs.add(key)
-            selectedTabKey = key
+            if (alreadyActive) {
+                returnSignals.notifyActiveTabTapped()
+            } else {
+                if (key !in visitedTabs) visitedTabs.add(key)
+                selectedTabKey = key
+            }
         }
         // 搜索 / 动态不一定占 tab：设置里让动态替代搜索时，搜索移到顶栏动作位；
         // 没启用替代时，动态也可以从顶栏 / 窗口标题栏直接打开。两者都走同一套落点。
@@ -805,6 +819,7 @@ class MainScreen : RoutePage {
                                     LocalDesktopTabKey provides selectedTabKey,
                                     LocalDesktopVisitedTabs provides visitedTabsSnapshot.value,
                                     LocalTabletFloatingOverlay provides null,
+                                    cp.player.app.ui.navigation.LocalActiveTabTapNonce provides returnSignals.activeTabTapNonce,
                                     cp.player.app.ui.util.LocalKeyboardSurfaceActive provides (mainSurfaceActive && desktopPane == DesktopPane.Tabs),
                                 ) {
                                     EmbeddedContentNavigator(
@@ -817,6 +832,7 @@ class MainScreen : RoutePage {
                                             .graphicsLayer { alpha = contentLayerAlpha },
                                     )
                                 }
+                                val paneSaveableHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                                 AnimatedContent(
                                     targetState = desktopPane,
                                     transitionSpec = {
@@ -853,32 +869,50 @@ class MainScreen : RoutePage {
                                             // 不能挂在正文祖先上 —— 后者的消费次序会连自己的
                                             // 交互一起吞掉（第一次实现翻的车，见 blockClicksThrough）。
                                             Box(Modifier.matchParentSize().blockClicksThrough())
-                                            when (current) {
-                                                DesktopPane.Settings ->
-                                                    SettingsScreen(embedded = true).Content()
-                                                is DesktopPane.Playlist ->
-                                                    PlaylistDetailScreen(
-                                                        playlist = current.playlist,
-                                                        embedded = true,
-                                                        onEmbeddedBack = closeDesktopOverlay,
-                                                    ).Content()
-                                                DesktopPane.Downloads ->
-                                                    // embedded：标题与返回由外壳提供（窗口 chrome，
-                                                    // 或宽屏平板自己那条顶栏）—— 页内不再自绘，
-                                                    // 否则同一屏会出现两条顶栏。
-                                                    DownloadsScreen(embedded = true).Content()
-                                                is DesktopPane.LocalLibrary ->
-                                                    LocalLibraryScreen(embedded = true, initialTab = current.initialTab).Content()
-                                                DesktopPane.RecentPlays ->
-                                                    RecentPlaysScreen(embedded = true).Content()
-                                                DesktopPane.Messages ->
-                                                    MessagesPane(
-                                                        onChatOpenChanged = { open ->
-                                                            messagesChatOpen = open
-                                                            cp.player.app.ui.util.DesktopShell.miniPlayerBlockedByChat = open
-                                                        },
-                                                    )
-                                                DesktopPane.Tabs -> Unit
+                                            val paneSaveKey = remember(current) { desktopPaneSaveKey(current) }
+                                            val paneReturnMode = remember(paneSaveKey) {
+                                                if (paneSaveKey in visitedPanes) {
+                                                    cp.player.app.presentation.navigation.ReturnMode.POP
+                                                } else {
+                                                    cp.player.app.presentation.navigation.ReturnMode.REENTER
+                                                }
+                                            }
+                                            androidx.compose.runtime.DisposableEffect(paneSaveKey) {
+                                                if (paneSaveKey !in visitedPanes) visitedPanes.add(paneSaveKey)
+                                                onDispose { }
+                                            }
+                                            CompositionLocalProvider(
+                                                cp.player.app.ui.navigation.LocalPageReturnMode provides paneReturnMode,
+                                            ) {
+                                                paneSaveableHolder.SaveableStateProvider(paneSaveKey) {
+                                                    when (current) {
+                                                        DesktopPane.Settings ->
+                                                            SettingsScreen(embedded = true).Content()
+                                                        is DesktopPane.Playlist ->
+                                                            PlaylistDetailScreen(
+                                                                playlist = current.playlist,
+                                                                embedded = true,
+                                                                onEmbeddedBack = closeDesktopOverlay,
+                                                            ).Content()
+                                                        DesktopPane.Downloads ->
+                                                            // embedded：标题与返回由外壳提供（窗口 chrome，
+                                                            // 或宽屏平板自己那条顶栏）—— 页内不再自绘，
+                                                            // 否则同一屏会出现两条顶栏。
+                                                            DownloadsScreen(embedded = true).Content()
+                                                        is DesktopPane.LocalLibrary ->
+                                                            LocalLibraryScreen(embedded = true, initialTab = current.initialTab).Content()
+                                                        DesktopPane.RecentPlays ->
+                                                            RecentPlaysScreen(embedded = true).Content()
+                                                        DesktopPane.Messages ->
+                                                            MessagesPane(
+                                                                onChatOpenChanged = { open ->
+                                                                    messagesChatOpen = open
+                                                                    cp.player.app.ui.util.DesktopShell.miniPlayerBlockedByChat = open
+                                                                },
+                                                            )
+                                                        DesktopPane.Tabs -> Unit
+                                                    }
+                                                }
                                             }
                                         }
                                         }
@@ -962,6 +996,7 @@ class MainScreen : RoutePage {
                                 LocalDesktopTabKey provides selectedTabKey,
                                 LocalDesktopVisitedTabs provides visitedTabsSnapshot.value,
                                 LocalTabletFloatingOverlay provides tabletOverlay,
+                                cp.player.app.ui.navigation.LocalActiveTabTapNonce provides returnSignals.activeTabTapNonce,
                             ) {
                                 EmbeddedContentNavigator(
                                     nav = paneStack,
@@ -1027,14 +1062,18 @@ class MainScreen : RoutePage {
                         containerColor = Color.Transparent,
                         contentColor = MaterialTheme.colorScheme.onSurface,
                     ) { padding ->
-                        TabContent(
-                            tabs, visitedTabsSnapshot.value, selectedTabKey,
-                            Modifier.fillMaxSize()
-                                .padding(padding)
-                                // 底栏自动隐藏的手势来源：只读观察内容区上的纵向位移，
-                                // 不消费事件（内容照常滚动）—— 理由见 BottomBarHideState。
-                                .observeBottomBarDrag(bottomBarHide),
-                        )
+                        CompositionLocalProvider(
+                            cp.player.app.ui.navigation.LocalActiveTabTapNonce provides returnSignals.activeTabTapNonce,
+                        ) {
+                            TabContent(
+                                tabs, visitedTabsSnapshot.value, selectedTabKey,
+                                Modifier.fillMaxSize()
+                                    .padding(padding)
+                                    // 底栏自动隐藏的手势来源：只读观察内容区上的纵向位移，
+                                    // 不消费事件（内容照常滚动）—— 理由见 BottomBarHideState。
+                                    .observeBottomBarDrag(bottomBarHide),
+                            )
+                        }
                     }
                 }
             }
@@ -1688,6 +1727,16 @@ internal sealed interface DesktopPane {
     data object RecentPlays : DesktopPane
     data object Messages : DesktopPane
     data class Playlist(val playlist: PlaylistSummary) : DesktopPane
+}
+
+private fun desktopPaneSaveKey(pane: DesktopPane): String = when (pane) {
+    DesktopPane.Tabs -> "pane:tabs"
+    DesktopPane.Settings -> "pane:settings"
+    DesktopPane.Downloads -> "pane:downloads"
+    is DesktopPane.LocalLibrary -> "pane:localLibrary:${pane.initialTab}"
+    DesktopPane.RecentPlays -> "pane:recentPlays"
+    DesktopPane.Messages -> "pane:messages"
+    is DesktopPane.Playlist -> "pane:playlist:${pane.playlist.resourceId}"
 }
 
 private val DesktopPaneSaver: Saver<DesktopPane, Any> = run {

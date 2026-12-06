@@ -242,8 +242,18 @@ fun App(
                     is AppStartDestination.Error -> BackendErrorScreen(startDestination.message)
                 }
             }
+            AppModel.ensureAnchorStoreConfigured()
             val navigator = rememberPageStack(start, "window-routes")
             val playerOverlay = cp.player.app.ui.navigation.rememberPlayerOverlayController()
+            val returnSignals = remember { cp.player.app.ui.navigation.NavigationReturnSignalState() }
+            val playerOverlayVisible = playerOverlay.isVisibleOnScreen
+            var prevPlayerOverlayVisible by remember { mutableStateOf(playerOverlayVisible) }
+            LaunchedEffect(playerOverlayVisible) {
+                if (prevPlayerOverlayVisible && !playerOverlayVisible) {
+                    returnSignals.notifyPlayerClosed()
+                }
+                prevPlayerOverlayVisible = playerOverlayVisible
+            }
             val independentPlayerPage = remember { PlayerScreen() }
             run {
                 val appNavigator = remember(navigator, playerOverlay) {
@@ -520,6 +530,7 @@ fun App(
                                 // 根导航契约：所有页面与组件通过 AppRoute 表达跳转意图。
                                 cp.player.app.ui.navigation.LocalAppNavigator provides appNavigator,
                                 cp.player.app.ui.navigation.LocalPlayerOverlayController provides playerOverlay,
+                                cp.player.app.ui.navigation.LocalPlayerReturnNonce provides returnSignals.playerReturnNonce,
                                 // 播放页要补回来的顶部内边距 = 标题栏让出的量（见 LocalPlayerTopInset）。
                                 // 两者之和恒等于 CpTitleBarHeight ⇒ 内容不动，只有背景在长高。
                                 cp.player.app.ui.component.LocalPlayerTopInset provides

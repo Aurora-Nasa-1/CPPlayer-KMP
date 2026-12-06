@@ -247,6 +247,15 @@ object CpStringsZh : CpStrings {
         override val predictiveBackNote = "从屏幕边缘侧滑返回时实时预览上一级界面"
         override val predictiveBackUnsupportedNote =
             "需要 Android 14 及以上系统才支持应用内侧滑实时预览（Android 13 仅系统「开发者选项 → 预测性返回动画」对返回桌面生效）"
+        override val rememberScrollPosition = "返回时保留浏览位置"
+        override val rememberScrollPositionNote =
+            "返回、前进或切换侧栏面板后自动回到上次浏览处，并在列表增删后按内容对齐"
+        override val smartReturnPrediction = "智能返回意图预测"
+        override val smartReturnPredictionNote =
+            "结合播放切歌与重进习惯判断你的需求：切歌返回可追随正在播放或给出提示，重进长列表时显示续看胶囊"
+        override fun resumePositionPill(position: Int) = "回到上次看到的第 $position 项"
+        override val jumpToNowPlayingPill = "定位到正在播放"
+        override val scrollPillDismiss = "关闭提示"
         override val coverFlight = "封面飞行动画"
         override val coverFlightNote = "封面飞入播放页的转场动画"
 

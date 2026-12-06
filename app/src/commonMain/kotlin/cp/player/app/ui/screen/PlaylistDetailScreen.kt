@@ -100,6 +100,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import cp.player.app.ui.component.CpSpacing
+import cp.player.app.ui.component.SmartScrollActionPill
+import cp.player.app.ui.component.rememberSmartLazyListState
+import cp.player.app.ui.component.smartScrollHighlight
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpPageSurface
 import cp.player.app.ui.theme.cpNestedSurface
@@ -171,6 +174,7 @@ import cp.player.core.music.SongDetailInfo
 import cp.player.core.music.PlaylistSummary
 import cp.player.core.music.TrackSummary
 import cp.player.core.music.isCloudDrive
+import cp.player.core.music.isRemote
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -183,6 +187,8 @@ class PlaylistDetailScreen(
     private val embedded: Boolean = false,
     private val onEmbeddedBack: (() -> Unit)? = null,
 ) : RoutePage {
+    override val key: String = "playlist:${playlist.resourceId}"
+
     @Composable
     override fun Content() {
         val model = pageModel {
@@ -1654,7 +1660,17 @@ private fun TrackList(
         }
         else -> {
             val isDesktop = LocalWindowChromeActive.current
-            val listState = rememberLazyListState()
+            val trackKeys = remember(displayTracks) { displayTracks.map { it.id } }
+            val headerCount = if (withHero || showInlineSearchBar) 1 else 0
+            val smartScroll = rememberSmartLazyListState(
+                routeKey = "playlist:${summary.resourceId}",
+                subKey = if (withHero) "narrow:${state.sortType.name}" else "wide:${state.sortType.name}",
+                itemKeys = trackKeys,
+                headerCount = headerCount,
+                isContentReady = !state.loading || displayTracks.isNotEmpty(),
+                queueSourceKey = if (summary.isRemote) "src:${summary.resourceId}" else null,
+            )
+            val listState = smartScroll.listState
             val listFocusRequester = remember { FocusRequester() }
             val scope = rememberCoroutineScope()
             var listHasFocus by remember { mutableStateOf(false) }
@@ -1842,18 +1858,19 @@ private fun TrackList(
                     )
                 }
             } else null
-            LazyScrollColumn(
-                state = listState,
-                modifier = modifier.fillMaxSize().then(listKeyModifier),
-                contentPadding = PaddingValues(
-                    start = 20.dp,
-                    end = 20.dp,
-                    top = topContentPadding + 8.dp,
-                    bottom = 96.dp + safeSelectionExtra,
-                ),
-                verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
-                scrollbarBottomPadding = safeSelectionExtra,
-            ) {
+            Box(modifier.fillMaxSize()) {
+                LazyScrollColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().then(listKeyModifier),
+                    contentPadding = PaddingValues(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = topContentPadding + 8.dp,
+                        bottom = 96.dp + safeSelectionExtra,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                    scrollbarBottomPadding = safeSelectionExtra,
+                ) {
                 // 窄屏 Hero 头部
                 if (withHero) {
                     item(key = "__hero_header__") {
@@ -1911,8 +1928,18 @@ private fun TrackList(
                         isFocused = isDesktop && focusedTrackId == track.id,
                         actions = if (!state.selectionMode || isDesktop) buildSongActions(track, originalIndex) else null,
                         contextMenuOverride = if (isDesktop && isRowSelected && batchContextMenu != null) batchContextMenu else null,
-                        onPlayCoverClick = if (isDesktop) { { model.playAt(originalIndex) } } else null,
-                        onDoubleClick = if (isDesktop && !explicitCheckboxMode) { { model.playAt(originalIndex) } } else null,
+                        onPlayCoverClick = if (isDesktop) {
+                            {
+                                smartScroll.markOpenedPlayer(track.id)
+                                model.playAt(originalIndex)
+                            }
+                        } else null,
+                        onDoubleClick = if (isDesktop && !explicitCheckboxMode) {
+                            {
+                                smartScroll.markOpenedPlayer(track.id)
+                                model.playAt(originalIndex)
+                            }
+                        } else null,
                         onModifiedClick = if (isDesktop) {
                             { ctrlOrMeta, shift ->
                                 runCatching { listFocusRequester.requestFocus() }
@@ -1949,10 +1976,13 @@ private fun TrackList(
                                 }
                             }
                         } else null,
-                        modifier = Modifier.animateItem(),
+                        modifier = Modifier
+                            .animateItem()
+                            .smartScrollHighlight(smartScroll.highlightedItemKey == track.id),
                         onClick = {
                             if (state.selectionMode) model.toggleSelection(track.id)
                             else {
+                                smartScroll.markOpenedPlayer(track.id)
                                 model.playAt(originalIndex)
                             }
                         },
@@ -2039,9 +2069,16 @@ private fun TrackList(
                     }
                 }
             }
+            }
+            SmartScrollActionPill(
+                pill = smartScroll.activePill,
+                onAction = smartScroll::triggerPill,
+                onDismiss = smartScroll::dismissPill,
+                bottomPadding = if (state.selectionMode) 84.dp else 16.dp,
+            )
+            }
         }
     }
-}
 }
 
 

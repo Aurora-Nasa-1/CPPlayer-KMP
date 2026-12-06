@@ -80,7 +80,10 @@ import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LazyScrollRow
 import cp.player.app.ui.component.SectionHeader
+import cp.player.app.ui.component.SmartScrollActionPill
 import cp.player.app.ui.component.SongItem
+import cp.player.app.ui.component.rememberSmartLazyListState
+import cp.player.app.ui.component.smartScrollHighlight
 import cp.player.app.ui.component.SongMenuActions
 import cp.player.app.ui.component.StateSurface
 import cp.player.app.ui.component.cpBounceClickable
@@ -459,15 +462,42 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
             cp.player.app.ui.util.PageSearchFocusRegistry.register(searchFocusEntry)
             onDispose { cp.player.app.ui.util.PageSearchFocusRegistry.unregister(searchFocusEntry) }
         }
+        val resultItemKeys = remember(state.result, state.searchType) {
+            val res = state.result ?: return@remember emptyList()
+            when (state.searchType) {
+                SearchType.SONG -> res.songs.map { it.id }
+                SearchType.ALBUM -> res.albums.map { "album-${it.resourceId}" }
+                SearchType.PLAYLIST -> res.playlists.map { "playlist-${it.resourceId}" }
+                else -> res.artists.map { "artist-${it.resourceId}" }
+            }
+        }
+        val historyKeys = remember(state.hotSearches) { state.hotSearches.map { it.keyword } }
+        val historyHeaderCount = (if (state.query.isBlank() && state.searchHistory.isNotEmpty()) 3 else 0) +
+            (if (state.query.isBlank()) 1 else 0)
+        val historySmartScroll = rememberSmartLazyListState(
+            routeKey = "search:history",
+            itemKeys = historyKeys,
+            headerCount = historyHeaderCount,
+            isContentReady = state.result == null && !state.loading,
+            respondToActiveTabTap = !isRoutePage && state.result == null,
+        )
+        val resultSmartScroll = rememberSmartLazyListState(
+            routeKey = "search:results",
+            subKey = "${state.searchType}:${state.query}",
+            itemKeys = resultItemKeys,
+            headerCount = 1,
+            isContentReady = state.result != null && !state.loading,
+            respondToActiveTabTap = !isRoutePage && state.result != null,
+        )
         val suggestionsVisible = !useNativeFullScreenSearch &&
             fieldFocused &&
             state.query.isNotBlank() &&
             state.suggestions.isNotEmpty() &&
             state.result == null
         // 桌面 / 宽屏平板 / 接入硬件键盘的手机与平板进到搜索这一页就应当能直接打字（否则还得先点一下输入框）。
-        // ⚠️ 纯触屏全屏搜索模式不自动聚焦：进页面就弹软键盘或展开全屏会挡住热搜/历史。
-        LaunchedEffect(useNativeFullScreenSearch) {
-            if (!useNativeFullScreenSearch) {
+        // ⚠️ 纯触屏全屏搜索模式不自动聚焦；从详情页 POP 返回时同样不抢焦点，避免弹出软键盘盖住刚浏览的列表。
+        LaunchedEffect(useNativeFullScreenSearch, resultSmartScroll.suppressAutoFocus) {
+            if (!useNativeFullScreenSearch && !resultSmartScroll.suppressAutoFocus) {
                 runCatching { searchFocusRequester.requestFocus() }
             }
         }
@@ -787,6 +817,7 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                         // 可滚动容器展示最近搜索与热门搜索推荐
                         LazyScrollColumn(
                             Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
+                            state = historySmartScroll.listState,
                             contentPadding = PaddingValues(
                                 start = CpSpacing.pageHorizontal,
                                 end = CpSpacing.pageHorizontal,
@@ -887,6 +918,7 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                                 // ⚠️ `widthIn` 必须写在 `fillMaxSize` **之前**。宽屏上不收口的话，
                                 // 结果列表会比上面的搜索框 / 类型切换行宽出一圈（两侧常留白不同）。
                                 Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
+                                state = resultSmartScroll.listState,
                                 // 与上方的搜索框、类型切换行取同一个页面内边距。原先这里是 12dp ——
                                 // 结果列表比搜索框左右各缩进 8dp，同一屏里两套边距。
                                 contentPadding = PaddingValues(
@@ -917,8 +949,11 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                                             track = track, index = index, total = result.songs.size,
                                             // 重新搜索时结果整体换一批：没有 animateItem 的话
                                             // 每一行都是原地闪现，看起来像「刷新了一下」而不是「换了一批」。
-                                            modifier = Modifier.animateItem(),
+                                            modifier = Modifier
+                                                .animateItem()
+                                                .smartScrollHighlight(resultSmartScroll.highlightedItemKey == track.id),
                                             onClick = {
+                                                resultSmartScroll.markOpenedPlayer(track.id)
                                                 CoverFlight.play(track.id, track.coverUrl)
                                                 val mediaId = toMediaId(track.id)
                                                 AppModel.playTrackClicked(mediaId) {
@@ -964,13 +999,19 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                                         )
                                     }
                                     SearchType.ALBUM -> itemsIndexed(result.albums, key = { _, album -> "album-${album.resourceId}" }) { index, album ->
+                                        val albumKey = "album-${album.resourceId}"
                                         AlbumItem(
                                             album = album,
                                             index = index,
                                             total = result.albums.size,
-                                            modifier = Modifier.animateItem(),
+                                            modifier = Modifier
+                                                .animateItem()
+                                                .smartScrollHighlight(resultSmartScroll.highlightedItemKey == albumKey),
                                             // 进得去真正的专辑详情页 —— 这一条以前是**打不开任何东西**的。
-                                            onClick = { navigator.push(AppRoute.AlbumDetail(album.id, album)) },
+                                            onClick = {
+                                                resultSmartScroll.markNavigateForward(albumKey)
+                                                navigator.push(AppRoute.AlbumDetail(album.id, album))
+                                            },
                                             onOptionsClick = { albumOptionsTarget = album },
                                             actions = buildAlbumMenuActions(album),
                                         )
@@ -1000,10 +1041,15 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                                         } else {
                                             null
                                         }
+                                        val playlistKey = "playlist-${playlist.resourceId}"
                                         PlaylistItem(
                                             playlist = playlist,
                                             isOwner = false,
-                                            onClick = { navigator.push(AppRoute.PlaylistDetail(playlist)) },
+                                            modifier = Modifier.smartScrollHighlight(resultSmartScroll.highlightedItemKey == playlistKey),
+                                            onClick = {
+                                                resultSmartScroll.markNavigateForward(playlistKey)
+                                                navigator.push(AppRoute.PlaylistDetail(playlist))
+                                            },
                                             // 点击弹歌单动作菜单（原先传的是空 lambda，
                                             // 按钮画得出来、点下去毫无反应）。
                                             // 搜索结果里的歌单都来自上游，isOwner 恒 false。
@@ -1013,13 +1059,19 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                                         )
                                     }
                                     SearchType.ARTIST -> itemsIndexed(result.artists, key = { _, artist -> "artist-${artist.resourceId}" }) { index, artist ->
+                                        val artistKey = "artist-${artist.resourceId}"
                                         ArtistItem(
                                             artist = artist,
                                             index = index,
                                             total = result.artists.size,
                                             subtitle = s.playlistSheet.artistFallback,
-                                            modifier = Modifier.animateItem(),
-                                            onClick = { navigator.push(AppRoute.UserProfile(artist.id, artist.name, artist.resourceId)) },
+                                            modifier = Modifier
+                                                .animateItem()
+                                                .smartScrollHighlight(resultSmartScroll.highlightedItemKey == artistKey),
+                                            onClick = {
+                                                resultSmartScroll.markNavigateForward(artistKey)
+                                                navigator.push(AppRoute.UserProfile(artist.id, artist.name, artist.resourceId))
+                                            },
                                             onOptionsClick = { artistOptionsTarget = artist },
                                             actions = buildArtistMenuActions(artist),
                                         )
@@ -1029,6 +1081,15 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                         }
                     }
                 }
+                SmartScrollActionPill(
+                    pill = if (state.result == null) historySmartScroll.activePill else resultSmartScroll.activePill,
+                    onAction = {
+                        if (state.result == null) historySmartScroll.triggerPill() else resultSmartScroll.triggerPill()
+                    },
+                    onDismiss = {
+                        if (state.result == null) historySmartScroll.dismissPill() else resultSmartScroll.dismissPill()
+                    },
+                )
             }
         }
         }

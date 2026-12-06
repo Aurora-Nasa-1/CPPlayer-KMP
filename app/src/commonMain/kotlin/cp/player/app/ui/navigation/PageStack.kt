@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.TransformOrigin
+import cp.player.app.presentation.navigation.ReturnMode
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.ViewModelStoreProvider
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -48,7 +49,7 @@ import kotlin.math.roundToInt
 class PageStack(start: RoutePage) {
     private var nextId = 0L
     private val stack = mutableStateListOf(entry(start))
-    private val forwardPages = mutableStateListOf<RoutePage>()
+    private val forwardPages = mutableStateListOf<PageEntry>()
     // The content display can leave composition while its parent route is covered.
     // Keep its models with the stack so returning does not reload the active page.
     internal val models = ViewModelStoreProvider(parentStore = null)
@@ -60,19 +61,24 @@ class PageStack(start: RoutePage) {
 
     private fun entry(page: RoutePage) = PageEntry(nextId++, page)
 
-    fun push(page: RoutePage) {
+    private fun clearForwardPages() {
+        for (entry in forwardPages) models.clearKey(entry.id)
         forwardPages.clear()
+    }
+
+    fun push(page: RoutePage) {
+        clearForwardPages()
         stack.add(entry(page))
     }
 
     fun replace(page: RoutePage) {
-        forwardPages.clear()
+        clearForwardPages()
         stack[stack.lastIndex] = entry(page)
     }
 
     fun replaceAll(page: RoutePage) {
         Snapshot.withMutableSnapshot {
-            forwardPages.clear()
+            clearForwardPages()
             stack.clear()
             stack.add(entry(page))
         }
@@ -81,31 +87,35 @@ class PageStack(start: RoutePage) {
     fun pop(): Boolean {
         if (stack.size <= 1) return false
         val popped = stack.removeAt(stack.lastIndex)
-        forwardPages.add(popped.page)
+        forwardPages.add(popped)
         return true
     }
 
     fun forward(): Boolean {
         if (forwardPages.isEmpty()) return false
-        val nextPage = forwardPages.removeAt(forwardPages.lastIndex)
-        stack.add(entry(nextPage))
+        val nextEntry = forwardPages.removeAt(forwardPages.lastIndex)
+        stack.add(nextEntry)
         return true
     }
 
     fun popUntilRoot(): Boolean {
-        forwardPages.clear()
+        clearForwardPages()
         if (stack.size <= 1) return false
         stack.subList(1, stack.size).clear()
         return true
     }
 
     internal fun discardHiddenDetails() {
+        clearForwardPages()
         for (index in 1 until stack.size) models.clearKey(stack[index].id)
         popUntilRoot()
     }
 }
 
-internal class PageEntry(val id: Long, val page: RoutePage)
+internal class PageEntry(val id: Long, val page: RoutePage) {
+    /** 标记该栈帧是否曾进入过组合；用于区分「首次压栈」与「弹出/前进返回」。 */
+    var hasBeenVisited: Boolean = false
+}
 
 private class StackModel(val stack: PageStack) : ViewModel() {
     override fun onCleared() {
@@ -193,8 +203,16 @@ internal fun RouteDisplay(
                 }
                 val outerKeyboardSurfaceActive = cp.player.app.ui.util.LocalKeyboardSurfaceActive.current
                 val isRouteTop = stack.entries.lastOrNull()?.id == it.id
+                val returnMode = remember(it.id) {
+                    if (it.hasBeenVisited) ReturnMode.POP else ReturnMode.REENTER
+                }
+                DisposableEffect(it.id) {
+                    it.hasBeenVisited = true
+                    onDispose { }
+                }
                 CompositionLocalProvider(
                     LocalDisplayedRoutePage provides it.page,
+                    LocalPageReturnMode provides returnMode,
                     cp.player.app.ui.util.LocalKeyboardSurfaceActive provides (outerKeyboardSurfaceActive && isRouteTop),
                 ) {
                     render.value(LocalNavAnimatedContentScope.current, it.page)
