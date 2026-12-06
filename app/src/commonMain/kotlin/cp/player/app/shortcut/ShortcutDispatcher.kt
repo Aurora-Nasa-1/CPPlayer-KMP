@@ -58,6 +58,11 @@ fun dispatchAppShortcut(
     if (action == ShortcutAction.BACK) {
         return if (handleBack) dispatchPlatformBack() else false
     }
+    if (action == ShortcutAction.FORWARD) {
+        if (requireInitialized && !AppModel.initialized.value) return false
+        DesktopShell.forwardFromShortcut = true
+        return true
+    }
 
     when (action) {
         ShortcutAction.PREV_SUBPAGE -> {
@@ -81,6 +86,11 @@ fun dispatchAppShortcut(
             if (requireInitialized && !AppModel.initialized.value) return false
             if (PageSearchFocusRegistry.dispatch()) return true
             DesktopShell.openSearchFromShortcut = true
+            return true
+        }
+        ShortcutAction.FOCUS_GLOBAL_SEARCH -> {
+            if (requireInitialized && !AppModel.initialized.value) return false
+            DesktopShell.focusGlobalSearchFromShortcut = true
             return true
         }
         ShortcutAction.OPEN_DOWNLOADS -> {

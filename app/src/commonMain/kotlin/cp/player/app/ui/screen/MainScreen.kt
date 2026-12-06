@@ -518,6 +518,8 @@ class MainScreen : RoutePage {
             // 但「有没有返回键」必须由这里给出 —— 标题栏只读 pageCanGoBack。
             cp.player.app.ui.util.DesktopShell.pageCanGoBack =
                 desktopPane != DesktopPane.Tabs || contentNavSize > 1
+            cp.player.app.ui.util.DesktopShell.pageCanGoForward =
+                desktopPane == DesktopPane.Tabs && (contentNavigator?.canForward == true)
         }
 
         val mainSurfaceActive = cp.player.app.ui.util.LocalKeyboardSurfaceActive.current
@@ -571,6 +573,17 @@ class MainScreen : RoutePage {
                     closeDesktopOverlay()
                 }
                 cp.player.app.ui.util.DesktopShell.backRequested = false
+            }
+        }
+
+        val forwardRequested = cp.player.app.ui.util.DesktopShell.forwardRequested
+        androidx.compose.runtime.LaunchedEffect(forwardRequested) {
+            if (forwardRequested) {
+                val nav = contentNavigator
+                if (desktopPane == DesktopPane.Tabs && nav != null && nav.canForward) {
+                    nav.forward()
+                }
+                cp.player.app.ui.util.DesktopShell.forwardRequested = false
             }
         }
 

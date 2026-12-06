@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CropSquare
@@ -207,6 +208,8 @@ fun DesktopTitleBar(
     showSettings: Boolean = true,
     onToggleMiniMode: () -> Unit = { cp.player.app.ui.util.DesktopShell.isMiniMode = true },
     onToggleMobileMode: () -> Unit = { cp.player.app.ui.util.DesktopShell.isMobileMode = true },
+    canGoForward: Boolean = false,
+    onForward: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val s = cpStrings()
@@ -270,30 +273,49 @@ fun DesktopTitleBar(
                     if (isMacOs) {
                         ChromeSeparator(Modifier.chromeFade(chromeAlpha, interactive = !immersive))
                     }
+                    val showNavButtons = canGoBack || canGoForward
                     val animatedBackSlotWidth by animateDpAsState(
-                        targetValue = if (canGoBack) ChromeSlotWidth else 0.dp,
+                        targetValue = if (showNavButtons) ChromeSlotWidth * 2 else 0.dp,
                         animationSpec = tween(durationMillis = 200),
                         label = "backSlotWidth",
                     )
 
-                    // 返回键：**窗口 chrome 是桌面端唯一的返回入口** —— 页面内一律不自绘
-                    // （见 `AppScaffold` / `CpRouteScaffold`）。是否可返回由调用方（`Main.kt`）
-                    // 依据 Navigator 栈与内嵌面板状态算好，这里只负责画。
-                    // 必须在拖拽区**外面**（可交互控件会在 Main pass 消费 Press）。
+                    // 返回 / 前进键：**窗口 chrome 是桌面端唯一的导航历史入口**。
+                    // 只要可返回或可前进任一成立，就并排稳定显示两颗按钮，避免返回后按钮消失引起标题跳动。
                     AnimatedVisibility(
-                        visible = canGoBack,
+                        visible = showNavButtons,
                         enter = fadeIn(tween(180)) + expandHorizontally(tween(200)),
                         exit = fadeOut(tween(150)) + shrinkHorizontally(tween(200)),
                     ) {
-                        ChromeSlot(
-                            onClick = onBack,
-                            modifier = Modifier.chromeFade(chromeAlpha, interactive = !immersive),
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = s.common.back,
-                                modifier = Modifier.size(18.dp),
-                            )
+                        Row(Modifier.fillMaxHeight()) {
+                            ChromeSlot(
+                                enabled = canGoBack,
+                                onClick = onBack,
+                                modifier = Modifier.chromeFade(
+                                    alpha = chromeAlpha * (if (canGoBack) 1f else 0.34f),
+                                    interactive = !immersive && canGoBack,
+                                ),
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = s.common.back,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            ChromeSlot(
+                                enabled = canGoForward,
+                                onClick = onForward,
+                                modifier = Modifier.chromeFade(
+                                    alpha = chromeAlpha * (if (canGoForward) 1f else 0.34f),
+                                    interactive = !immersive && canGoForward,
+                                ),
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = s.shortcuts.actionForward,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
 
@@ -600,6 +622,7 @@ private fun ChromeSeparator(modifier: Modifier = Modifier) {
 private fun ChromeSlot(
     modifier: Modifier = Modifier,
     danger: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -624,6 +647,7 @@ private fun ChromeSlot(
                 .fillMaxHeight()
                 .width(ChromeSlotWidth)
                 .clickable(
+                    enabled = enabled,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = ripple(),
                     onClick = onClick,

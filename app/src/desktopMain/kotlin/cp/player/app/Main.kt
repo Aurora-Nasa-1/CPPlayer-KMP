@@ -76,10 +76,10 @@ import kotlinx.coroutines.flow.map
 /**
  * 窗口最小尺寸。
  *
- * 再窄下去 Expanded（≥840dp）布局会退化成手机布局，而且播放页的「封面 + 队列」双栏
- * 会被挤到互相压住——桌面窗口可以拖小，所以下限必须由程序兜住。
+ * 允许桌面窗口缩窄到半屏（≥640dp）：600..839dp 会自动切换到 `medium` 自适应布局
+ *（NavigationRail + 收窄后的播放页 / 迷你栏），既方便半屏分屏对照，也不会触发手机紧凑底栏。
  */
-private val MinWindowDpSize = DpSize(900.dp, 640.dp)
+private val MinWindowDpSize = DpSize(640.dp, 540.dp)
 
 /** 手机预览模式窗口最小尺寸：允许开发者自由拉伸测试小屏与紧凑布局。 */
 private val MobilePreviewMinWindowDpSize = DpSize(360.dp, 520.dp)
@@ -549,6 +549,15 @@ fun runDesktopApp(args: Array<String> = emptyArray(), isMobilePreview: Boolean =
                                         // 快捷键 / 手势入口：静默什么都不做才是真正的问题。
                                     }
                                 },
+                                canGoForward = !DesktopBackDispatcher.hasHandlers && (
+                                    navigator.canForward || DesktopShell.pageCanGoForward
+                                ),
+                                onForward = {
+                                    if (!DesktopBackDispatcher.hasHandlers) {
+                                        if (navigator.canForward) navigator.forward()
+                                        else if (DesktopShell.pageCanGoForward) DesktopShell.forwardRequested = true
+                                    }
+                                },
                                 // Tao 后端没有原生窗口钮，自绘关闭钮与 `onCloseRequest`
                                 // 共用同一条 [requestClose] 链路（托盘 / 确认框都生效）。
                                 onClose = requestClose,
@@ -739,6 +748,14 @@ private fun handleMacosWindowShortcut(
             androidx.compose.ui.input.key.Key.H,
             -> {
                 windowState.isMinimized = true
+                true
+            }
+            androidx.compose.ui.input.key.Key.LeftBracket -> {
+                DesktopShell.backFromShortcut = true
+                true
+            }
+            androidx.compose.ui.input.key.Key.RightBracket -> {
+                DesktopShell.forwardFromShortcut = true
                 true
             }
             else -> false

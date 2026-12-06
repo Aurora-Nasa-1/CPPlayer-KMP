@@ -48,26 +48,31 @@ import kotlin.math.roundToInt
 class PageStack(start: RoutePage) {
     private var nextId = 0L
     private val stack = mutableStateListOf(entry(start))
+    private val forwardPages = mutableStateListOf<RoutePage>()
     // The content display can leave composition while its parent route is covered.
     // Keep its models with the stack so returning does not reload the active page.
     internal val models = ViewModelStoreProvider(parentStore = null)
     internal val entries: List<PageEntry> get() = stack
     val size: Int get() = stack.size
+    val canForward: Boolean get() = forwardPages.isNotEmpty()
     val firstItem: RoutePage get() = stack.first().page
     val lastItem: RoutePage get() = stack.last().page
 
     private fun entry(page: RoutePage) = PageEntry(nextId++, page)
 
     fun push(page: RoutePage) {
+        forwardPages.clear()
         stack.add(entry(page))
     }
 
     fun replace(page: RoutePage) {
+        forwardPages.clear()
         stack[stack.lastIndex] = entry(page)
     }
 
     fun replaceAll(page: RoutePage) {
         Snapshot.withMutableSnapshot {
+            forwardPages.clear()
             stack.clear()
             stack.add(entry(page))
         }
@@ -75,11 +80,20 @@ class PageStack(start: RoutePage) {
 
     fun pop(): Boolean {
         if (stack.size <= 1) return false
-        stack.removeAt(stack.lastIndex)
+        val popped = stack.removeAt(stack.lastIndex)
+        forwardPages.add(popped.page)
+        return true
+    }
+
+    fun forward(): Boolean {
+        if (forwardPages.isEmpty()) return false
+        val nextPage = forwardPages.removeAt(forwardPages.lastIndex)
+        stack.add(entry(nextPage))
         return true
     }
 
     fun popUntilRoot(): Boolean {
+        forwardPages.clear()
         if (stack.size <= 1) return false
         stack.subList(1, stack.size).clear()
         return true

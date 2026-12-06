@@ -75,6 +75,18 @@ object DesktopShell {
     /** 快捷键请求打开「搜索」：由 `App.kt` 先收起播放页并回到主壳层再派发。 */
     var openSearchFromShortcut by mutableStateOf(false)
 
+    /** 快捷键请求聚焦桌面标题栏全局搜索框（默认 `Ctrl + K`）。 */
+    var focusGlobalSearchFromShortcut by mutableStateOf(false)
+
+    /** 触发 `TitleBarSearch` 请求焦点的自增令牌。 */
+    var focusGlobalSearchNonce by mutableStateOf(0L)
+
+    /** 快捷键请求导航后退（如 macOS `⌘ + [`）。 */
+    var backFromShortcut by mutableStateOf(false)
+
+    /** 快捷键请求导航前进（默认 `Alt + →`）。 */
+    var forwardFromShortcut by mutableStateOf(false)
+
     /** 快捷键请求打开「下载管理」：由 `App.kt` 先收起播放页并回到主壳层再派发。 */
     var openDownloadsFromShortcut by mutableStateOf(false)
 
@@ -146,6 +158,12 @@ object DesktopShell {
      */
     var pageCanGoBack by mutableStateOf(false)
 
+    /** 主壳层当前页面是否有「前进」。 */
+    var pageCanGoForward by mutableStateOf(false)
+
+    /** 请求主壳层在内容栈内前进一页（标题栏前进钮 / 鼠标侧键）。 */
+    var forwardRequested by mutableStateOf(false)
+
     /**
      * 左侧导航栏是否接管了「设置」入口（平板 / 中等宽度 ≥600dp 的 rail 布局）。
      *
@@ -156,8 +174,6 @@ object DesktopShell {
      * 它只描述「rail 在不在」，**不代表设置面板开着** —— 后者仍是 [settingsRequested]。
      */
     var settingsInRail by mutableStateOf(false)
-
-    /** 请求主壳层收起当前内嵌面板（标题栏上的返回键）。与 [settingsRequested] 同一协议。 */
     var backRequested by mutableStateOf(false)
 
     /** 桌面端是否处于 Mini 迷你悬浮小窗模式。 */

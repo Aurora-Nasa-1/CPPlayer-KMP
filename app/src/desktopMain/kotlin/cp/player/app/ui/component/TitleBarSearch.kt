@@ -16,9 +16,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import cp.player.app.presentation.search.loadSearchSuggestions
+import cp.player.app.ui.util.DesktopShell
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
 
@@ -53,6 +55,13 @@ internal fun TitleBarSearch(
     val expanded = focused && query.isNotBlank() && suggestions.isNotEmpty()
     var highlightedIndex by remember(suggestions) { mutableIntStateOf(-1) }
     val focusManager = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
+    val focusNonce = DesktopShell.focusGlobalSearchNonce
+    LaunchedEffect(focusNonce) {
+        if (focusNonce > 0L) {
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
 
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         dragArea(Modifier.weight(1f).fillMaxHeight())
@@ -79,6 +88,7 @@ internal fun TitleBarSearch(
                     focused = it
                     if (!it) highlightedIndex = -1
                 },
+                focusRequester = focusRequester,
                 // 32dp 高的紧凑档：字形与图标都比页面里那一版小一档（由 [CpSearchField] 自行切换）。
                 // 默认走 cpCardSurface()，在 surfaceContainerLow 标题栏上保持清透立体感。
                 textStyle = MaterialTheme.typography.bodyMedium,

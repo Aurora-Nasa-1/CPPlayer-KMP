@@ -53,6 +53,11 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isBackPressed
+import androidx.compose.ui.input.pointer.isForwardPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.layout.onSizeChanged
@@ -368,6 +373,47 @@ fun App(
                     }
                 }
 
+                val focusGlobalSearchFromShortcut =
+                    cp.player.app.ui.util.DesktopShell.focusGlobalSearchFromShortcut
+                LaunchedEffect(focusGlobalSearchFromShortcut, titleBar != null) {
+                    if (focusGlobalSearchFromShortcut) {
+                        cp.player.app.ui.util.DesktopShell.focusGlobalSearchFromShortcut = false
+                        playerOverlay.closeImmediately()
+                        if (titleBar != null) {
+                            cp.player.app.ui.util.DesktopShell.focusGlobalSearchNonce++
+                        } else {
+                            navigator.popToMainShell()
+                            cp.player.app.ui.util.DesktopShell.openSearchRequested = true
+                        }
+                    }
+                }
+
+                val backFromShortcut = cp.player.app.ui.util.DesktopShell.backFromShortcut
+                LaunchedEffect(backFromShortcut) {
+                    if (backFromShortcut) {
+                        cp.player.app.ui.util.DesktopShell.backFromShortcut = false
+                        if (!cp.player.app.platform.dispatchPageBack()) {
+                            if (navigator.size > 1) navigator.pop()
+                            else if (cp.player.app.ui.util.DesktopShell.pageCanGoBack) {
+                                cp.player.app.ui.util.DesktopShell.backRequested = true
+                            }
+                        }
+                    }
+                }
+
+                val forwardFromShortcut = cp.player.app.ui.util.DesktopShell.forwardFromShortcut
+                LaunchedEffect(forwardFromShortcut) {
+                    if (forwardFromShortcut) {
+                        cp.player.app.ui.util.DesktopShell.forwardFromShortcut = false
+                        if (!cp.player.app.platform.hasPageBackHandler()) {
+                            if (navigator.canForward) navigator.forward()
+                            else if (cp.player.app.ui.util.DesktopShell.pageCanGoForward) {
+                                cp.player.app.ui.util.DesktopShell.forwardRequested = true
+                            }
+                        }
+                    }
+                }
+
                 val openDownloadsFromShortcut = cp.player.app.ui.util.DesktopShell.openDownloadsFromShortcut
                 LaunchedEffect(openDownloadsFromShortcut) {
                     if (openDownloadsFromShortcut) {
@@ -413,7 +459,40 @@ fun App(
                     )
                     // 仍钳一道：换动效规格（或将来有人改回 spring）时不至于抛异常。
                     val clampedTopInset = topInset.coerceAtLeast(0.dp)
-                    Box(Modifier.fillMaxSize()) {
+                    val mouseNavModifier = if (!cp.player.app.platform.isAndroidPlatform()) {
+                        Modifier.pointerInput(navigator, playerOverlay) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (event.type == PointerEventType.Press) {
+                                        when {
+                                            event.buttons.isBackPressed -> {
+                                                event.changes.forEach { it.consume() }
+                                                if (!cp.player.app.platform.dispatchPageBack()) {
+                                                    if (navigator.size > 1) navigator.pop()
+                                                    else if (cp.player.app.ui.util.DesktopShell.pageCanGoBack) {
+                                                        cp.player.app.ui.util.DesktopShell.backRequested = true
+                                                    }
+                                                }
+                                            }
+                                            event.buttons.isForwardPressed -> {
+                                                event.changes.forEach { it.consume() }
+                                                if (!cp.player.app.platform.hasPageBackHandler()) {
+                                                    if (navigator.canForward) navigator.forward()
+                                                    else if (cp.player.app.ui.util.DesktopShell.pageCanGoForward) {
+                                                        cp.player.app.ui.util.DesktopShell.forwardRequested = true
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                    Box(Modifier.fillMaxSize().then(mouseNavModifier)) {
                         Column(Modifier.fillMaxSize()) {
                             // 标题栏的**占位**（不是标题栏本身）：它和下面的内容同处一个 Column，
                             // 所以非沉浸态的内容位置与改造前完全一致；沉浸态收成 0，
@@ -806,6 +885,7 @@ private fun SharedTransitionScope.GlobalMiniPlayerHost(
                 isDockedToBottomBar = isBottomBarShowing,
                 isFloating = effectiveFloating,
                 dockedBottomInset = safeDockedInnerBottomInset,
+                dockedBottomGap = safeBottomGap,
                 hasBottomNavBarBelow = hasBottomNavBarBelow,
                 playerTransition = playerTransition,
                 desktopPlayerMotion = desktopPlayerMotion,
@@ -837,6 +917,7 @@ private fun SharedTransitionScope.GlobalMiniPlayerBar(
     isDockedToBottomBar: Boolean,
     isFloating: Boolean,
     dockedBottomInset: Dp,
+    dockedBottomGap: Dp,
     hasBottomNavBarBelow: Boolean,
     playerTransition: Transition<Boolean>,
     desktopPlayerMotion: Boolean,
@@ -870,6 +951,7 @@ private fun SharedTransitionScope.GlobalMiniPlayerBar(
                     isDockedToBottomBar = isDockedToBottomBar,
                     isFloating = isFloating,
                     dockedBottomInset = dockedBottomInset,
+                    dockedBottomGap = dockedBottomGap,
                     hasBottomNavBarBelow = hasBottomNavBarBelow,
                     shellChromeColor = shellChromeColor,
                     mobileDockedSurfaceColor = mobileDockedSurfaceColor,

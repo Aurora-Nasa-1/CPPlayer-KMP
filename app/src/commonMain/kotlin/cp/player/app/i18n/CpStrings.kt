@@ -950,12 +950,16 @@ interface ShortcutStrings {
     val actionRefreshPageHint: String
     val actionBack: String
     val actionBackHint: String
+    val actionForward: String
+    val actionForwardHint: String
     val actionTogglePlayer: String
     val actionTogglePlayerHint: String
     val actionToggleQueue: String
     val actionToggleQueueHint: String
     val actionOpenSearch: String
     val actionOpenSearchHint: String
+    val actionFocusGlobalSearch: String
+    val actionFocusGlobalSearchHint: String
     val actionOpenDownloads: String
     val actionOpenDownloadsHint: String
     val actionSwitchTab1: String

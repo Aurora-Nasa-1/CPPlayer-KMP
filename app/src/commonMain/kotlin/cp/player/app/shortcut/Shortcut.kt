@@ -410,6 +410,13 @@ enum class ShortcutAction(
         defaultBinding = ShortcutBinding(ShortcutKey.ESCAPE),
         hintOf = { it.shortcuts.actionBackHint },
     ),
+    FORWARD(
+        id = "forward",
+        labelOf = { it.shortcuts.actionForward },
+        category = ShortcutCategory.NAVIGATION,
+        defaultBinding = ShortcutBinding(ShortcutKey.RIGHT, alt = true),
+        hintOf = { it.shortcuts.actionForwardHint },
+    ),
     TOGGLE_PLAYER(
         id = "toggle_player",
         labelOf = { it.shortcuts.actionTogglePlayer },
@@ -430,6 +437,13 @@ enum class ShortcutAction(
         category = ShortcutCategory.NAVIGATION,
         defaultBinding = ShortcutBinding(ShortcutKey.F, ctrl = true),
         hintOf = { it.shortcuts.actionOpenSearchHint },
+    ),
+    FOCUS_GLOBAL_SEARCH(
+        id = "focus_global_search",
+        labelOf = { it.shortcuts.actionFocusGlobalSearch },
+        category = ShortcutCategory.NAVIGATION,
+        defaultBinding = ShortcutBinding(ShortcutKey.K, ctrl = true),
+        hintOf = { it.shortcuts.actionFocusGlobalSearchHint },
     ),
     OPEN_DOWNLOADS(
         id = "open_downloads",
