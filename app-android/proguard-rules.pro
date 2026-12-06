@@ -57,6 +57,15 @@
 -dontwarn java.lang.management.ManagementFactory
 -dontwarn java.lang.management.RuntimeMXBean
 
+# core/src/jvmMain 的 WebClientRoutes.jvm.kt（androidMain.dependsOn(jvmMain) ⇒ 也进安卓）
+# 用 `ProcessHandle.current().info().command()` 定位「exe 同级 web/」目录。ProcessHandle
+# 在 android.jar 里没有 Info 内部类，R8 当成 missing class 直接失败
+# （v1.18.3：R8: Missing class java.lang.ProcessHandle$Info）。
+# 它只对桌面自托管网页客户端有意义，安卓端调用点包在 runCatching 里、永远走不到该分支，
+# -dontwarn 安全。
+-dontwarn java.lang.ProcessHandle
+-dontwarn java.lang.ProcessHandle$Info
+
 # ---------------------------------------------------------------------------
 # 5. 崩溃可定位性：保留行号（retrace 可映射回源行）
 # ---------------------------------------------------------------------------
