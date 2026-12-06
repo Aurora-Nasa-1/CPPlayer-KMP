@@ -402,7 +402,10 @@ class AppearanceSettingsScreen(
 
                 // 3. 内容与列表呈现
                 val songSwipeActions by AppModel.songItemSwipeActionsFlow.collectAsState()
+                val playlistDoubleClickToPlay by AppModel.desktopPlaylistDoubleClickFlow.collectAsState()
                 val showSwipeSetting = isAndroid || cp.player.app.ui.util.DesktopShell.isMobileMode
+                val showDesktopDoubleClickSetting = (!isAndroid && !cp.player.app.ui.util.DesktopShell.isMobileMode) ||
+                    targetSettingId == "appearance_playlist_double_click"
                 SettingsDynamicSection(s.appearance.sectionContent) {
                     item { index, total ->
                         SettingsSwitchItem(
@@ -423,6 +426,19 @@ class AppearanceSettingsScreen(
                                 subtitle = s.appearance.songSwipeActionsNote,
                                 checked = songSwipeActions,
                                 onCheckedChange = AppModel::setSongItemSwipeActions,
+                                index = index,
+                                total = total,
+                            )
+                        }
+                    }
+                    if (showDesktopDoubleClickSetting) {
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.appearance.playlistDoubleClickToPlay,
+                                modifier = Modifier.settingsSearchTarget("appearance_playlist_double_click", targetSettingId),
+                                subtitle = s.appearance.playlistDoubleClickToPlayNote,
+                                checked = playlistDoubleClickToPlay,
+                                onCheckedChange = AppModel::setDesktopPlaylistDoubleClick,
                                 index = index,
                                 total = total,
                             )

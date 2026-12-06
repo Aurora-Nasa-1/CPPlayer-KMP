@@ -304,6 +304,9 @@ object CpStringsZh : CpStrings {
 
         override val songSwipeActions = "歌曲滑动快捷操作"
         override val songSwipeActionsNote = "右滑添加到下一首播放，左滑添加到播放队列"
+        override val playlistDoubleClickToPlay = "桌面端歌单双击播放"
+        override val playlistDoubleClickToPlayNote =
+            "开启后单击曲目仅选中焦点框、双击播放；关闭时单击直接播放且不留焦点框（仍支持 Ctrl/Shift 多选）"
 
         override val fontRoundness = "字体圆滑度"
         override val fontRoundnessNote = "选择字体的圆滑或方正形态"

@@ -315,6 +315,9 @@ object CpStringsEn : CpStrings {
         override val songSwipeActions = "Swipe songs for queue actions"
         override val songSwipeActionsNote =
             "Swipe right to play next, swipe left to add to queue"
+        override val playlistDoubleClickToPlay = "Double-click to play in playlists"
+        override val playlistDoubleClickToPlayNote =
+            "Select row with focus outline on single click and play on double click; off by default for instant single-click playback"
 
         override val fontRoundness = "Font roundness"
         override val fontRoundnessNote = "Choose rounded or square letterforms"

@@ -467,6 +467,8 @@ interface AppearanceStrings {
 
     val songSwipeActions: String
     val songSwipeActionsNote: String
+    val playlistDoubleClickToPlay: String
+    val playlistDoubleClickToPlayNote: String
 
     val fontRoundness: String
     val fontRoundnessNote: String

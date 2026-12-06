@@ -1660,6 +1660,7 @@ private fun TrackList(
         }
         else -> {
             val isDesktop = LocalWindowChromeActive.current
+            val doubleClickToPlay by AppModel.desktopPlaylistDoubleClickFlow.collectAsState()
             val trackKeys = remember(displayTracks) { displayTracks.map { it.id } }
             val headerCount = if (withHero || showInlineSearchBar) 1 else 0
             val smartScroll = rememberSmartLazyListState(
@@ -1677,6 +1678,12 @@ private fun TrackList(
             var focusedTrackId by remember(summary.resourceId) { mutableStateOf<String?>(null) }
             var selectionAnchorId by remember(summary.resourceId) { mutableStateOf<String?>(null) }
             var explicitCheckboxMode by remember(summary.resourceId) { mutableStateOf(false) }
+            LaunchedEffect(doubleClickToPlay) {
+                if (!doubleClickToPlay) {
+                    focusedTrackId = null
+                    selectionAnchorId = null
+                }
+            }
             LaunchedEffect(state.selectionMode) {
                 if (!state.selectionMode) {
                     explicitCheckboxMode = false
@@ -1934,7 +1941,7 @@ private fun TrackList(
                                 model.playAt(originalIndex)
                             }
                         } else null,
-                        onDoubleClick = if (isDesktop && !explicitCheckboxMode) {
+                        onDoubleClick = if (isDesktop && doubleClickToPlay && !explicitCheckboxMode) {
                             {
                                 smartScroll.markOpenedPlayer(track.id)
                                 model.playAt(originalIndex)
@@ -1942,10 +1949,13 @@ private fun TrackList(
                         } else null,
                         onModifiedClick = if (isDesktop) {
                             { ctrlOrMeta, shift ->
-                                runCatching { listFocusRequester.requestFocus() }
                                 when {
-                                    explicitCheckboxMode -> model.toggleSelection(track.id)
+                                    explicitCheckboxMode -> {
+                                        runCatching { listFocusRequester.requestFocus() }
+                                        model.toggleSelection(track.id)
+                                    }
                                     ctrlOrMeta -> {
+                                        runCatching { listFocusRequester.requestFocus() }
                                         val nextIds = state.selectedIds.toMutableSet().apply {
                                             if (track.id in this) remove(track.id)
                                             else {
@@ -1960,6 +1970,7 @@ private fun TrackList(
                                         model.setSelection(nextIds, selectionMode = nextIds.isNotEmpty())
                                     }
                                     shift -> {
+                                        runCatching { listFocusRequester.requestFocus() }
                                         val anchor = selectionAnchorId ?: focusedTrackId ?: state.selectedIds.firstOrNull() ?: track.id
                                         val aIdx = displayTracks.indexOfFirst { it.id == anchor }.takeIf { it >= 0 } ?: index
                                         val rangeIds = displayTracks
@@ -1968,10 +1979,18 @@ private fun TrackList(
                                         focusedTrackId = track.id
                                         model.setSelection(rangeIds, selectionMode = rangeIds.isNotEmpty())
                                     }
-                                    else -> {
+                                    doubleClickToPlay -> {
+                                        runCatching { listFocusRequester.requestFocus() }
                                         if (state.selectionMode) model.exitSelection()
                                         focusedTrackId = track.id
                                         selectionAnchorId = track.id
+                                    }
+                                    else -> {
+                                        if (state.selectionMode) model.exitSelection()
+                                        focusedTrackId = null
+                                        selectionAnchorId = null
+                                        smartScroll.markOpenedPlayer(track.id)
+                                        model.playAt(originalIndex)
                                     }
                                 }
                             }

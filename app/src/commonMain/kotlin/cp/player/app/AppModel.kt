@@ -1378,6 +1378,24 @@ object AppModel {
         _smartReturnPrediction.value = enabled
     }
 
+    // ============ 桌面端歌单点击行为（持久化） ============
+
+    private const val KEY_DESKTOP_PLAYLIST_DOUBLE_CLICK = "desktop_playlist_double_click"
+
+    private val _desktopPlaylistDoubleClick = MutableStateFlow(
+        settings.getString(KEY_DESKTOP_PLAYLIST_DOUBLE_CLICK)?.toBooleanStrictOrNull() ?: false
+    )
+
+    /**
+     * 桌面端歌单曲目是否采用「单击选中焦点框、双击播放」（默认关：单击直接播放且不留焦点框）。
+     */
+    val desktopPlaylistDoubleClickFlow: StateFlow<Boolean> = _desktopPlaylistDoubleClick.asStateFlow()
+
+    fun setDesktopPlaylistDoubleClick(enabled: Boolean) {
+        settings.putString(KEY_DESKTOP_PLAYLIST_DOUBLE_CLICK, enabled.toString())
+        _desktopPlaylistDoubleClick.value = enabled
+    }
+
     private var anchorStoreConfigured = false
 
     fun ensureAnchorStoreConfigured() {

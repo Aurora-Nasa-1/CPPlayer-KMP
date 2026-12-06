@@ -397,6 +397,14 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                 androidOnly = true,
             ),
             SettingsSubItem(
+                id = "appearance_playlist_double_click",
+                titleOf = { it.appearance.playlistDoubleClickToPlay },
+                subtitleOf = { it.appearance.playlistDoubleClickToPlayNote },
+                keywords = listOf("双击", "单击", "歌单", "焦点框", "框", "播放", "桌面", "double click", "single click", "playlist", "focus"),
+                sectionOf = { it.appearance.sectionContent },
+                desktopOnly = true,
+            ),
+            SettingsSubItem(
                 id = "appearance_modern_mobile_player",
                 titleOf = { it.appearance.playerStyle },
                 subtitleOf = { it.appearance.playerStyleNote },
