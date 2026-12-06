@@ -42,8 +42,8 @@ import cp.player.app.ui.component.settingsRowContainer
 import cp.player.app.ui.component.settingsRowHighlightContent
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.rememberCpListDetailPaneScaffoldNavigator
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
-import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
 
 /**
  * 设置根页面。
@@ -70,7 +70,12 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
         if (entries.none { it.id == selectedId }) selectedId = entries.firstOrNull()?.id
     }
     var selectedTargetId by remember { mutableStateOf<String?>(null) }
-    val adaptiveNavigator = rememberListDetailPaneScaffoldNavigator<Unit>()
+    // 关闭 adaptive 1.4 的 shouldAutoFocusCurrentDestination：否则 ThreePaneScaffold 会在
+    // 子级 LaunchedEffect 里对 listPane 调用无参 requestFocus()（FocusDirection.Enter），
+    // 在本页 LaunchedEffect(Unit) 之后把焦点直接送进顶部搜索框，导致安卓进设置页就弹键盘。
+    val adaptiveNavigator = rememberCpListDetailPaneScaffoldNavigator<Unit>(
+        shouldAutoFocusCurrentDestination = false,
+    )
 
     // 进设置页时不要把焦点交给顶部搜索框。
     //
