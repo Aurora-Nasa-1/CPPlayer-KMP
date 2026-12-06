@@ -55,3 +55,13 @@ actual fun rememberDirectoryPicker(onPicked: (dirPath: String?) -> Unit): () -> 
             onPicked(DesktopFileDialog.pickDirectory("选择目录"))
         }
     }
+
+@Composable
+actual fun rememberImagePicker(onPicked: (imagePath: String?) -> Unit): () -> Unit =
+    remember(onPicked) {
+        {
+            onPicked(DesktopFileDialog.openImage("选择背景图片"))
+        }
+    }
+
+actual fun deleteManagedCustomBackgroundFile(path: String?) = Unit

@@ -80,6 +80,8 @@ fun CpTheme(
     pureBlack: Boolean = false,
     coverSeed: Color? = null,
     wallpaperSeed: Color? = null,
+    /** 自定义界面背景图片提取的种子色；非 null 时优先于 [colorSource] 生效。 */
+    customBackgroundSeed: Color? = null,
     /**
      * Google Sans Flex 的自定义圆滑度（0–100）；null = 未自定义，跟随平台默认
      * （[cp.player.app.platform.defaultFontRoundness]，Android 16+ 为 100，其余为 0）。
@@ -106,12 +108,14 @@ fun CpTheme(
     //
     // ⚠️ 这个回退只在**真的没有封面**时触发。切歌时 `coverSeed` 不会先置 null
     // （见 AppModel.startCoverColorTracking），所以不会出现「每切一首歌闪一下壁纸色」。
-    val coverMissing = colorSource == ColorSource.COVER && coverSeed == null
+    val coverMissing = customBackgroundSeed == null && colorSource == ColorSource.COVER && coverSeed == null
     val platformScheme =
-        if (colorSource == ColorSource.PLATFORM || coverMissing) platformDynamicScheme(dark)
-        else null
+        if (customBackgroundSeed == null && (colorSource == ColorSource.PLATFORM || coverMissing)) {
+            platformDynamicScheme(dark)
+        } else null
 
     val seed = when {
+        customBackgroundSeed != null -> customBackgroundSeed
         // 平台已给出完整方案，没有「种子色」这一说。
         platformScheme != null -> null
         colorSource == ColorSource.PLATFORM -> platformAccentSeed()

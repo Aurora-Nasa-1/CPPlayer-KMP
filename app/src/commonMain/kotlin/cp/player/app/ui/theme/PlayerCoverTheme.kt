@@ -40,8 +40,9 @@ internal fun MiniPlayerCoverThemeHost(content: @Composable () -> Unit) {
  */
 @Composable
 internal fun FullPlayerCoverThemeHost(content: @Composable () -> Unit) {
+    val customBgPlayerSeed by AppModel.customBackgroundPlayerSeedFlow.collectAsState()
     PlayerCoverThemeHost(
-        selectSeed = ::coverSeedForFull,
+        selectSeed = { scope, coverSeed -> customBgPlayerSeed ?: coverSeedForFull(scope, coverSeed) },
         animate = false,
         content = content,
     )

@@ -86,6 +86,13 @@ fun Modifier.cpFluidBackground(
     coverUrl: String? = null,
     playing: Boolean? = null,
 ): Modifier {
+    val customPlayerBackground = rememberCustomBackgroundFor(CustomBackgroundTarget.PLAYER)
+    if (customPlayerBackground != null) {
+        return this.cpCustomPlayerBackground(
+            resolved = customPlayerBackground,
+            fallbackBrush = fallback,
+        )
+    }
     if (!enabled) return this.background(fallback)
     val style by AppModel.fluidBackgroundStyleFlow.collectAsState()
     val playerCoverScope by AppModel.playerCoverScopeFlow.collectAsState()

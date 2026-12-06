@@ -422,6 +422,31 @@ interface AppearanceStrings {
     val fluidBackgroundStyleFrosted: String
     val fluidBackgroundFps: String
     val fluidBackgroundFpsNote: String
+
+    val sectionCustomBackground: String
+    val customBackground: String
+    val customBackgroundNote: String
+    val customBackgroundScope: String
+    val customBackgroundScopePlayer: String
+    val customBackgroundScopeInterface: String
+    val customBackgroundScopeDescOff: String
+    val customBackgroundScopeDescPlayer: String
+    val customBackgroundScopeDescInterface: String
+    val customBackgroundScopeDescBoth: String
+    val customBackgroundPlayerImage: String
+    val customBackgroundInterfaceImage: String
+    val customBackgroundImageEmpty: String
+    fun customBackgroundImageSelected(fileName: String): String
+    val customBackgroundImageClear: String
+    val customBackgroundImageLoadFailed: String
+    val customBackgroundColorExtract: String
+    val customBackgroundColorExtractNote: String
+    val customBackgroundDim: String
+    val customBackgroundDimNote: String
+    val customBackgroundBlur: String
+    val customBackgroundBlurNote: String
+    fun customBackgroundPercent(percent: Int): String
+
     val desktopPlayerControls: String
     val desktopPlayerVolume: String
     val desktopPlayerVolumeNote: String

@@ -73,8 +73,12 @@ import cp.player.app.ui.anim.CoverFlightHost
 import cp.player.app.ui.anim.ParabolicFlightHost
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.component.CpTitleBarHeight
+import cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive
 import cp.player.app.ui.component.MiniPlayer
 import cp.player.app.ui.component.ProvideIsExpanded
+import cp.player.app.ui.component.cpCustomInterfaceBackground
+import cp.player.app.ui.component.rememberCustomBackgroundFor
+import cp.player.app.ui.component.CustomBackgroundTarget
 import cp.player.app.ui.screen.BackendErrorScreen
 import cp.player.app.ui.screen.ChatScreen
 import cp.player.app.ui.screen.MainScreen
@@ -216,10 +220,12 @@ fun App(
                         false
                     }
                 },
-            // 整窗底板走「页面层」而不是 `background`：后者与卡片只差 1~2 个 tone，
-            // 浅色下卡片会糊在页面上。层级定义见 `cpPageSurface`。
-            color = cp.player.app.ui.theme.cpPageSurface(),
+            // 整窗底板由 AppCustomInterfaceBackgroundHost 统一绘制（默认走 cpPageSurface，开启界面自定义背景时画壁纸）。
+            // 显式指定 contentColor = onSurface：Material3 Surface 在透明底色下无法通过 contentColorFor 推导，会回退到黑色。
+            color = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
+            AppCustomInterfaceBackgroundHost {
             val initialized by AppModel.initialized.collectAsState()
             val state by AppModel.backendState.collectAsState()
             // onboarding_done 必须进 remember key：否则引导完成时 startDestination 还是旧值，
@@ -683,8 +689,32 @@ fun App(
                 }
             }
             AppUpdateHost()
+            }
         }
         }
+        }
+    }
+}
+
+@Composable
+private fun AppCustomInterfaceBackgroundHost(content: @Composable () -> Unit) {
+    val pageSurface = cp.player.app.ui.theme.cpPageSurface()
+    val resolvedBg = rememberCustomBackgroundFor(CustomBackgroundTarget.INTERFACE)
+    val bgActive = resolvedBg != null
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .then(
+                    if (resolvedBg != null) {
+                        Modifier.cpCustomInterfaceBackground(resolvedBg, pageSurface)
+                    } else {
+                        Modifier.drawBehind { drawRect(pageSurface) }
+                    },
+                ),
+        )
+        CompositionLocalProvider(LocalCustomInterfaceBackgroundActive provides bgActive) {
+            content()
         }
     }
 }
@@ -926,11 +956,16 @@ private fun SharedTransitionScope.GlobalMiniPlayerBar(
     modifier: Modifier = Modifier,
 ) {
     val playbackState by AppModel.playback.state.collectAsState()
-    val shellChromeColor = cp.player.app.ui.theme.cpChromeSurface()
+    val customInterfaceBg = LocalCustomInterfaceBackgroundActive.current
+    val shellChromeColor = cp.player.app.ui.theme.cpChromeSurface().let {
+        if (customInterfaceBg) it.copy(alpha = 0.78f) else it
+    }
     val mobileDockedSurfaceColor = if (cp.player.app.ui.theme.LocalIsDarkTheme.current) {
         MaterialTheme.colorScheme.surfaceContainer
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
+    }.let {
+        if (customInterfaceBg) it.copy(alpha = 0.80f) else it
     }
     val shellOutlineVariant = MaterialTheme.colorScheme.outlineVariant
     val fade = if (desktopPlayerMotion) {
@@ -1001,6 +1036,7 @@ internal fun AppTheme(content: @Composable () -> Unit) {
     val pureBlack by AppModel.pureBlackFlow.collectAsState()
     val coverSeed by AppModel.coverSeedFlow.collectAsState()
     val wallpaperSeed by AppModel.wallpaperSeedFlow.collectAsState()
+    val customBgInterfaceSeed by AppModel.customBackgroundInterfaceSeedFlow.collectAsState()
     val fontRoundness by AppModel.fontRoundnessFlow.collectAsState()
     val fontFaceEnabled by AppModel.fontFaceEnabledFlow.collectAsState()
     // 语言必须在这里订阅一次：`ProvideCpStrings` 要覆盖整棵树（含 Navigator 与
@@ -1013,6 +1049,7 @@ internal fun AppTheme(content: @Composable () -> Unit) {
         pureBlack = pureBlack,
         coverSeed = coverSeed,
         wallpaperSeed = wallpaperSeed,
+        customBackgroundSeed = customBgInterfaceSeed,
         fontRoundness = fontRoundness,
         fontFaceEnabled = fontFaceEnabled,
         // 触觉执行器必须在内容**之前**提供：它依赖 LocalView，而 LocalView 要在

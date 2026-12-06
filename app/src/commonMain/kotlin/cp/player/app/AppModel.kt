@@ -495,6 +495,14 @@ object AppModel {
     private val KEY_FLUID_BACKGROUND_STYLE = "fluid_background_style"
     private val KEY_FLUID_BACKGROUND_FPS = "fluid_background_fps"
     private val KEY_FLUID_BACKGROUND_DARK_OVERLAY = "fluid_background_dark_overlay"
+    private val KEY_CUSTOM_BACKGROUND_ENABLED = "custom_background_enabled"
+    private val KEY_CUSTOM_BACKGROUND_SCOPE = "custom_background_scope"
+    private val KEY_CUSTOM_BACKGROUND_IMAGE_LEGACY = "custom_background_image"
+    private val KEY_CUSTOM_BACKGROUND_PLAYER_IMAGE = "custom_background_player_image"
+    private val KEY_CUSTOM_BACKGROUND_INTERFACE_IMAGE = "custom_background_interface_image"
+    private val KEY_CUSTOM_BACKGROUND_COLOR_EXTRACT = "custom_background_color_extract"
+    private val KEY_CUSTOM_BACKGROUND_DIM = "custom_background_dim"
+    private val KEY_CUSTOM_BACKGROUND_BLUR = "custom_background_blur"
     private val KEY_DESKTOP_PLAYER_VOLUME_VISIBLE = "desktop_player_volume_visible"
     private val KEY_PLAYBACK_QUALITY = "playback_quality"
     private val KEY_METERED_PLAYBACK_QUALITY = "playback_quality_metered"
@@ -696,6 +704,152 @@ object AppModel {
             15, 30, 60 -> fps
             else -> 30
         }
+
+    // ============ 自定义播放器 / 界面背景图片（持久化） ============
+
+    private val _customBackgroundEnabled = MutableStateFlow(customBackgroundEnabled())
+    val customBackgroundEnabledFlow: StateFlow<Boolean> = _customBackgroundEnabled.asStateFlow()
+
+    fun customBackgroundEnabled(): Boolean =
+        settings.getString(KEY_CUSTOM_BACKGROUND_ENABLED)?.toBooleanStrictOrNull() ?: false
+
+    fun setCustomBackgroundEnabled(enabled: Boolean) {
+        settings.putString(KEY_CUSTOM_BACKGROUND_ENABLED, enabled.toString())
+        _customBackgroundEnabled.value = enabled
+        if (enabled && _customBackgroundScope.value == cp.player.app.ui.theme.CustomBackgroundScope.OFF) {
+            setCustomBackgroundScope(cp.player.app.ui.theme.CustomBackgroundScope.DEFAULT)
+        }
+    }
+
+    private val _customBackgroundScope = MutableStateFlow(customBackgroundScope())
+    val customBackgroundScopeFlow: StateFlow<cp.player.app.ui.theme.CustomBackgroundScope> =
+        _customBackgroundScope.asStateFlow()
+
+    fun customBackgroundScope(): cp.player.app.ui.theme.CustomBackgroundScope =
+        cp.player.app.ui.theme.CustomBackgroundScope.fromPreference(
+            settings.getString(KEY_CUSTOM_BACKGROUND_SCOPE),
+        )
+
+    fun setCustomBackgroundScope(scope: cp.player.app.ui.theme.CustomBackgroundScope) {
+        settings.putString(KEY_CUSTOM_BACKGROUND_SCOPE, scope.name)
+        _customBackgroundScope.value = scope
+    }
+
+    private val _customBackgroundPlayerImagePath = MutableStateFlow(customBackgroundPlayerImagePath())
+    val customBackgroundPlayerImagePathFlow: StateFlow<String?> = _customBackgroundPlayerImagePath.asStateFlow()
+
+    private val _customBackgroundInterfaceImagePath = MutableStateFlow(customBackgroundInterfaceImagePath())
+    val customBackgroundInterfaceImagePathFlow: StateFlow<String?> = _customBackgroundInterfaceImagePath.asStateFlow()
+
+    private fun migrateLegacyCustomBackgroundImageIfNeeded() {
+        val legacy = settings.getString(KEY_CUSTOM_BACKGROUND_IMAGE_LEGACY)?.takeIf { it.isNotBlank() }
+        if (legacy != null) {
+            if (!settings.contains(KEY_CUSTOM_BACKGROUND_PLAYER_IMAGE)) {
+                settings.putString(KEY_CUSTOM_BACKGROUND_PLAYER_IMAGE, legacy)
+            }
+            if (!settings.contains(KEY_CUSTOM_BACKGROUND_INTERFACE_IMAGE)) {
+                settings.putString(KEY_CUSTOM_BACKGROUND_INTERFACE_IMAGE, legacy)
+            }
+        }
+        if (settings.contains(KEY_CUSTOM_BACKGROUND_IMAGE_LEGACY)) {
+            settings.remove(KEY_CUSTOM_BACKGROUND_IMAGE_LEGACY)
+        }
+    }
+
+    fun customBackgroundPlayerImagePath(): String? {
+        migrateLegacyCustomBackgroundImageIfNeeded()
+        return settings.getString(KEY_CUSTOM_BACKGROUND_PLAYER_IMAGE)?.takeIf { it.isNotBlank() }
+    }
+
+    fun setCustomBackgroundPlayerImagePath(path: String?) {
+        val normalized = path?.trim()?.takeIf { it.isNotBlank() }
+        val previous = _customBackgroundPlayerImagePath.value
+        if (normalized == null) {
+            settings.remove(KEY_CUSTOM_BACKGROUND_PLAYER_IMAGE)
+        } else {
+            settings.putString(KEY_CUSTOM_BACKGROUND_PLAYER_IMAGE, normalized)
+        }
+        _customBackgroundPlayerImagePath.value = normalized
+        if (previous != null && previous != normalized && previous != _customBackgroundInterfaceImagePath.value) {
+            cp.player.app.platform.deleteManagedCustomBackgroundFile(previous)
+        }
+    }
+
+    fun customBackgroundInterfaceImagePath(): String? {
+        migrateLegacyCustomBackgroundImageIfNeeded()
+        return settings.getString(KEY_CUSTOM_BACKGROUND_INTERFACE_IMAGE)?.takeIf { it.isNotBlank() }
+    }
+
+    fun setCustomBackgroundInterfaceImagePath(path: String?) {
+        val normalized = path?.trim()?.takeIf { it.isNotBlank() }
+        val previous = _customBackgroundInterfaceImagePath.value
+        if (normalized == null) {
+            settings.remove(KEY_CUSTOM_BACKGROUND_INTERFACE_IMAGE)
+        } else {
+            settings.putString(KEY_CUSTOM_BACKGROUND_INTERFACE_IMAGE, normalized)
+        }
+        _customBackgroundInterfaceImagePath.value = normalized
+        if (previous != null && previous != normalized && previous != _customBackgroundPlayerImagePath.value) {
+            cp.player.app.platform.deleteManagedCustomBackgroundFile(previous)
+        }
+    }
+
+    private val _customBackgroundColorExtract = MutableStateFlow(customBackgroundColorExtract())
+    val customBackgroundColorExtractFlow: StateFlow<Boolean> = _customBackgroundColorExtract.asStateFlow()
+
+    fun customBackgroundColorExtract(): Boolean =
+        settings.getString(KEY_CUSTOM_BACKGROUND_COLOR_EXTRACT)?.toBooleanStrictOrNull() ?: false
+
+    fun setCustomBackgroundColorExtract(enabled: Boolean) {
+        settings.putString(KEY_CUSTOM_BACKGROUND_COLOR_EXTRACT, enabled.toString())
+        _customBackgroundColorExtract.value = enabled
+    }
+
+    private val _customBackgroundInterfaceSeed = MutableStateFlow<androidx.compose.ui.graphics.Color?>(null)
+    val customBackgroundInterfaceSeedFlow: StateFlow<androidx.compose.ui.graphics.Color?> =
+        _customBackgroundInterfaceSeed.asStateFlow()
+
+    private val _customBackgroundPlayerSeed = MutableStateFlow<androidx.compose.ui.graphics.Color?>(null)
+    val customBackgroundPlayerSeedFlow: StateFlow<androidx.compose.ui.graphics.Color?> =
+        _customBackgroundPlayerSeed.asStateFlow()
+
+    private val _customBackgroundDim = MutableStateFlow(customBackgroundDim())
+    val customBackgroundDimFlow: StateFlow<Float> = _customBackgroundDim.asStateFlow()
+
+    fun customBackgroundDim(): Float =
+        (settings.getString(KEY_CUSTOM_BACKGROUND_DIM)?.toFloatOrNull()
+            ?: cp.player.app.ui.theme.CustomBackgroundScope.DEFAULT_DIM)
+            .coerceIn(0f, 1f)
+
+    /** 拖动滑杆时仅更新内存态实现实时预览，松手后再落盘。 */
+    fun previewCustomBackgroundDim(dim: Float) {
+        _customBackgroundDim.value = dim.coerceIn(0f, 1f)
+    }
+
+    fun setCustomBackgroundDim(dim: Float) {
+        val clamped = dim.coerceIn(0f, 1f)
+        settings.putString(KEY_CUSTOM_BACKGROUND_DIM, clamped.toString())
+        _customBackgroundDim.value = clamped
+    }
+
+    private val _customBackgroundBlur = MutableStateFlow(customBackgroundBlur())
+    val customBackgroundBlurFlow: StateFlow<Float> = _customBackgroundBlur.asStateFlow()
+
+    fun customBackgroundBlur(): Float =
+        (settings.getString(KEY_CUSTOM_BACKGROUND_BLUR)?.toFloatOrNull()
+            ?: cp.player.app.ui.theme.CustomBackgroundScope.DEFAULT_BLUR)
+            .coerceIn(0f, 1f)
+
+    /** 拖动滑杆时仅更新内存态实现实时预览，松手后再落盘。 */
+    fun previewCustomBackgroundBlur(blur: Float) {
+        _customBackgroundBlur.value = blur.coerceIn(0f, 1f)
+    }
+
+    fun setCustomBackgroundBlur(blur: Float) {
+        val clamped = blur.coerceIn(0f, 1f)
+        settings.putString(KEY_CUSTOM_BACKGROUND_BLUR, clamped.toString())
+        _customBackgroundBlur.value = clamped
+    }
 
     // ============ 保留上次播放（持久化） ============
 
@@ -1610,6 +1764,38 @@ object AppModel {
                 _wallpaperSeed.value =
                     runCatching { cp.player.app.ui.theme.platformWallpaperSeed() }.getOrNull()
             }
+        }
+        modelScope.launch {
+            combine(
+                customBackgroundEnabledFlow,
+                customBackgroundScopeFlow,
+                customBackgroundInterfaceImagePathFlow,
+                customBackgroundColorExtractFlow,
+            ) { enabled, scope, path, extract ->
+                if (enabled && extract && scope.appliesToInterface()) path?.takeIf { it.isNotBlank() } else null
+            }
+                .distinctUntilChanged()
+                .collectLatest { path ->
+                    _customBackgroundInterfaceSeed.value = path?.let {
+                        cp.player.app.ui.component.CustomBackgroundSeedCache.getOrExtract(it)
+                    }
+                }
+        }
+        modelScope.launch {
+            combine(
+                customBackgroundEnabledFlow,
+                customBackgroundScopeFlow,
+                customBackgroundPlayerImagePathFlow,
+                customBackgroundColorExtractFlow,
+            ) { enabled, scope, path, extract ->
+                if (enabled && extract && scope.appliesToPlayer()) path?.takeIf { it.isNotBlank() } else null
+            }
+                .distinctUntilChanged()
+                .collectLatest { path ->
+                    _customBackgroundPlayerSeed.value = path?.let {
+                        cp.player.app.ui.component.CustomBackgroundSeedCache.getOrExtract(it)
+                    }
+                }
         }
     }
 

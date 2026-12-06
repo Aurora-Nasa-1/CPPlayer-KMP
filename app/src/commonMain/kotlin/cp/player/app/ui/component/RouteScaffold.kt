@@ -127,7 +127,11 @@ fun CpRouteScaffold(
         onBackPressed = onBack,
         topBarActions = topBarActions,
         floatingActionButton = floatingActionButton,
-        containerColor = cpPageSurface(),
+        containerColor = if (LocalCustomInterfaceBackgroundActive.current) {
+            androidx.compose.ui.graphics.Color.Transparent
+        } else {
+            cpPageSurface()
+        },
     ) { _ ->
         content(Modifier.fillMaxSize())
     }

@@ -1089,7 +1089,11 @@ private fun NarrowLayout(
                 onBack
             },
             scrollBehavior = scrollBehavior,
-            containerColor = cpPageSurface(),
+            containerColor = if (cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive.current) {
+                androidx.compose.ui.graphics.Color.Transparent
+            } else {
+                cpPageSurface()
+            },
             actions = {
                 PlaylistTopBarSearchBar(
                     query = searchQuery,

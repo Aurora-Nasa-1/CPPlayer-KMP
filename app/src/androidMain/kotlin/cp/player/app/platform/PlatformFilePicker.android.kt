@@ -98,6 +98,56 @@ actual fun rememberDirectoryPicker(onPicked: (dirPath: String?) -> Unit): () -> 
     return { launcher.launch(null) }
 }
 
+@Composable
+actual fun rememberImagePicker(onPicked: (imagePath: String?) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val currentOnPicked = rememberUpdatedState(onPicked)
+    val scope = rememberCoroutineScope()
+
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) {
+            currentOnPicked.value(null)
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            val path = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File(context.filesDir, CUSTOM_BG_DIR).apply { mkdirs() }
+                    val ext = context.contentResolver.getType(uri)
+                        ?.substringAfterLast('/')
+                        ?.takeIf { it.isNotBlank() && it.all(Char::isLetterOrDigit) }
+                        ?: "img"
+                    val dest = File(dir, "bg_${System.currentTimeMillis()}.$ext")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(dest).use { out -> input.copyTo(out) }
+                    } ?: return@runCatching null
+                    if (dest.length() <= 0L) {
+                        dest.delete()
+                        return@runCatching null
+                    }
+                    dest.absolutePath
+                }.getOrNull()
+            }
+            currentOnPicked.value(path)
+        }
+    }
+
+    return { launcher.launch("image/*") }
+}
+
+actual fun deleteManagedCustomBackgroundFile(path: String?) {
+    val ctx = appContext ?: return
+    val target = path?.let(::File) ?: return
+    val managedDir = File(ctx.filesDir, CUSTOM_BG_DIR)
+    runCatching {
+        if (target.canonicalPath.startsWith(managedDir.canonicalPath + File.separator)) {
+            target.delete()
+        }
+    }
+}
+
+private const val CUSTOM_BG_DIR = "custom_background"
+
 actual fun sendPlatformToast(message: String) { toast(message) }
 
 private var appContext: Context? = null

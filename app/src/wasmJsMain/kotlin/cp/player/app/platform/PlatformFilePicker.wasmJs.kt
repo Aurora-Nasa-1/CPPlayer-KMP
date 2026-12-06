@@ -17,6 +17,13 @@ actual fun rememberDirectoryPicker(onPicked: (dirPath: String?) -> Unit): () -> 
     onPicked(null)
 }
 
+@Composable
+actual fun rememberImagePicker(onPicked: (imagePath: String?) -> Unit): () -> Unit = {
+    onPicked(null)
+}
+
+actual fun deleteManagedCustomBackgroundFile(path: String?) = Unit
+
 actual fun sendPlatformToast(message: String) {
     println("[Toast] $message")
 }

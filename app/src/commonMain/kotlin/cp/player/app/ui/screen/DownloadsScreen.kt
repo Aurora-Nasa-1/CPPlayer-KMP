@@ -239,7 +239,12 @@ private fun DownloadsScreenContent(model: DownloadsScreenModel, modifier: Modifi
             // ⚠️ 两者**必须**分属不同层：曾经面板与卡片都用 `surfaceContainerLow`，
             // 浅色下完全同色、整列任务糊成一片（离屏渲图实测：卡片边界只剩进度条那一根线），
             // 而且单看深色截图发现不了。层级定义见 `cpPageSurface`。
-            color = cp.player.app.ui.theme.cpPageSurface(),
+            color = if (cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive.current) {
+                androidx.compose.ui.graphics.Color.Transparent
+            } else {
+                cp.player.app.ui.theme.cpPageSurface()
+            },
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             HorizontalPager(
                 state = pagerState,

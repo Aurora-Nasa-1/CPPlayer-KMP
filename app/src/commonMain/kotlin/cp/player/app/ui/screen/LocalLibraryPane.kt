@@ -165,7 +165,12 @@ class LocalLibraryScreen(
             Box(pageModifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 Surface(
                     Modifier.fillMaxSize(),
-                    color = cp.player.app.ui.theme.cpPageSurface(),
+                    color = if (cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive.current) {
+                        Color.Transparent
+                    } else {
+                        cp.player.app.ui.theme.cpPageSurface()
+                    },
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                 ) {
                     LocalLibraryTab(state = state, model = model, strings = s)
                 }

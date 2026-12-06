@@ -405,7 +405,10 @@ internal fun DesktopSidebar(
     // 外壳取 chrome 档（surfaceContainerLow，与标题栏同色），而不是卡片档：
     // 导航是背景层，浮起层留给内容卡片。取卡片色时它是整窗最亮的一块白，
     // 浅色下比内容卡还抢眼 —— 层级会整个反过来。
-    val sidebarContainerColor = cpChromeSurface()
+    val customInterfaceBg = cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive.current
+    val sidebarContainerColor = cpChromeSurface().let {
+        if (customInterfaceBg) it.copy(alpha = 0.72f) else it
+    }
     // 贴边后这条 1dp 是侧栏与内容区之间唯一的边界，透明度比「浮卡描边」时提一档，
     // 否则分隔线会被两侧接近的明度吃掉。
     val sidebarBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(
@@ -451,7 +454,7 @@ internal fun DesktopSidebar(
             // 常驻导航用矩形：M3 里只有临时抽屉（modal drawer）才有圆角，
             // `WideNavigationRail` / `NavigationDrawer` 都是贴边直角面板。
             shape = RectangleShape,
-            color = sidebarContainerColor,
+            color = Color.Transparent,
         ) {
             Column(
                 modifier = Modifier

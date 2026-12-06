@@ -15,32 +15,43 @@ internal object DesktopFileDialog {
 
     private const val ZIP_FILTER_NAME = "音源模块 (*.zip)"
     private const val ZIP_FILTER_SPEC = "*.zip"
+    private const val IMAGE_FILTER_NAME = "图片文件 (*.png;*.jpg;*.jpeg;*.webp;*.bmp)"
+    private const val IMAGE_FILTER_SPEC = "*.png;*.jpg;*.jpeg;*.webp;*.bmp"
 
     fun openZip(title: String): String? =
         if (Win32CommonItemDialog.isSupported()) {
             Win32CommonItemDialog.openFile(title, ZIP_FILTER_NAME, ZIP_FILTER_SPEC)
         } else {
-            external(ExternalKind.OPEN_FILE, title, null)
+            external(ExternalKind.OPEN_FILE, title, null, ZIP_FILTER_NAME, ZIP_FILTER_SPEC)
+        }
+
+    fun openImage(title: String): String? =
+        if (Win32CommonItemDialog.isSupported()) {
+            Win32CommonItemDialog.openFile(title, IMAGE_FILTER_NAME, IMAGE_FILTER_SPEC)
+        } else {
+            external(ExternalKind.OPEN_FILE, title, null, IMAGE_FILTER_NAME, IMAGE_FILTER_SPEC)
         }
 
     fun saveZip(title: String, defaultName: String): String? =
         if (Win32CommonItemDialog.isSupported()) {
             Win32CommonItemDialog.saveFile(title, defaultName, ZIP_FILTER_NAME, ZIP_FILTER_SPEC)
         } else {
-            external(ExternalKind.SAVE_FILE, title, defaultName)
+            external(ExternalKind.SAVE_FILE, title, defaultName, ZIP_FILTER_NAME, ZIP_FILTER_SPEC)
         }
 
     fun saveImage(title: String, defaultName: String, extension: String): String? {
         val safeExtension = extension.removePrefix(".").ifBlank { "png" }
+        val filterName = "图片 (*.$safeExtension)"
+        val filterSpec = "*.$safeExtension"
         return if (Win32CommonItemDialog.isSupported()) {
             Win32CommonItemDialog.saveFile(
                 title = title,
                 defaultName = defaultName,
-                filterName = "图片 (*.$safeExtension)",
-                filterSpec = "*.$safeExtension",
+                filterName = filterName,
+                filterSpec = filterSpec,
             )
         } else {
-            external(ExternalKind.SAVE_FILE, title, defaultName)
+            external(ExternalKind.SAVE_FILE, title, defaultName, filterName, filterSpec)
         }
     }
 
@@ -48,26 +59,42 @@ internal object DesktopFileDialog {
         if (Win32CommonItemDialog.isSupported()) {
             Win32CommonItemDialog.pickFolder(title)
         } else {
-            external(ExternalKind.PICK_FOLDER, title, null)
+            external(ExternalKind.PICK_FOLDER, title, null, null, null)
         }
 
     internal enum class ExternalKind { OPEN_FILE, SAVE_FILE, PICK_FOLDER }
 
-    /** Linux 用 zenity（缺失则回退 kdialog），macOS 用 osascript 的 AppleScript 选择器。 */
-    private fun external(kind: ExternalKind, title: String, defaultName: String?): String? {
+    /** Linux 用 zenity，macOS 用 osascript 的 AppleScript 选择器。 */
+    private fun external(
+        kind: ExternalKind,
+        title: String,
+        defaultName: String?,
+        filterName: String?,
+        filterSpec: String?,
+    ): String? {
         val isMac = System.getProperty("os.name").orEmpty().startsWith("Mac OS")
         val command = if (isMac) {
-            macCommand(kind, title, defaultName)
+            macCommand(kind, title, defaultName, filterSpec)
         } else {
-            linuxCommand(kind, title, defaultName)
+            linuxCommand(kind, title, defaultName, filterName, filterSpec)
         }
         return runCommand(command)
     }
 
-    internal fun linuxCommand(kind: ExternalKind, title: String, defaultName: String?): List<String> {
+    internal fun linuxCommand(
+        kind: ExternalKind,
+        title: String,
+        defaultName: String?,
+        filterName: String? = ZIP_FILTER_NAME,
+        filterSpec: String? = ZIP_FILTER_SPEC,
+    ): List<String> {
         val args = mutableListOf("zenity", "--file-selection", "--title=$title")
         when (kind) {
-            ExternalKind.OPEN_FILE -> args += "--file-filter=$ZIP_FILTER_NAME|$ZIP_FILTER_SPEC"
+            ExternalKind.OPEN_FILE -> {
+                val name = filterName ?: ZIP_FILTER_NAME
+                val spec = (filterSpec ?: ZIP_FILTER_SPEC).replace(';', ' ')
+                args += "--file-filter=$name|$spec"
+            }
             ExternalKind.SAVE_FILE -> {
                 args += "--save"
                 args += "--confirm-overwrite"
@@ -78,11 +105,21 @@ internal object DesktopFileDialog {
         return args
     }
 
-    internal fun macCommand(kind: ExternalKind, title: String, defaultName: String?): List<String> {
+    internal fun macCommand(
+        kind: ExternalKind,
+        title: String,
+        defaultName: String?,
+        filterSpec: String? = ZIP_FILTER_SPEC,
+    ): List<String> {
         val prompt = appleScriptString(title)
+        val extensions = (filterSpec ?: ZIP_FILTER_SPEC)
+            .split(';', ' ')
+            .mapNotNull { it.trim().removePrefix("*.").takeIf(String::isNotEmpty) }
+            .ifEmpty { listOf("zip") }
+        val typeList = extensions.joinToString(", ") { appleScriptString(it) }
         val script = when (kind) {
             ExternalKind.OPEN_FILE ->
-                "POSIX path of (choose file with prompt $prompt of type {\"zip\"})"
+                "POSIX path of (choose file with prompt $prompt of type {$typeList})"
             ExternalKind.SAVE_FILE ->
                 "POSIX path of (choose file name with prompt $prompt" +
                     (defaultName?.let { " default name ${appleScriptString(it)}" } ?: "") + ")"

@@ -780,7 +780,8 @@ class MainScreen : RoutePage {
                                   // 内容区有详情页时收起壳层顶栏：路由页自带 AppScaffold（平板
                                   // 无 chrome），不收就是双顶栏。桌面端 chrome 接管，无此问题。
                                   hide = contentNavSize > 1, ) },
-                            containerColor = Color.Transparent
+                            containerColor = Color.Transparent,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                         ) { padding ->
                             // 两个层次，都必须常驻组合：
                             //
@@ -793,6 +794,12 @@ class MainScreen : RoutePage {
                             // 面板层：desktopPane 非 Tabs 时盖在内容层上，跨淡入淡出切换。
                             // Tabs 时是透明占位 —— 空 Box 没有 pointer input，点击穿透到内容层。
                             Box(Modifier.fillMaxSize().padding(padding)) {
+                                val customInterfaceBg = cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive.current
+                                val contentLayerAlpha by animateFloatAsState(
+                                    targetValue = if (customInterfaceBg && desktopPane != DesktopPane.Tabs) 0f else 1f,
+                                    animationSpec = tween(200),
+                                    label = "desktopContentLayerAlpha",
+                                )
                                 CompositionLocalProvider(
                                     LocalDesktopTabs provides tabs,
                                     LocalDesktopTabKey provides selectedTabKey,
@@ -805,7 +812,9 @@ class MainScreen : RoutePage {
                                         backEnabled = navigator?.lastItem === this@MainScreen &&
                                             desktopPane == DesktopPane.Tabs &&
                                             !isPlayerOverlayVisible,
-                                        modifier = Modifier.fillMaxSize(),
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer { alpha = contentLayerAlpha },
                                     )
                                 }
                                 AnimatedContent(
@@ -832,9 +841,12 @@ class MainScreen : RoutePage {
                                         ) {
                                         Box(
                                             Modifier.fillMaxSize()
-                                                // 面板与内容区是叠放关系，底色用页面层（不是 `background`），
-                                                // 否则面板里的卡片与它只差一级、整块糊住。
-                                                .background(cp.player.app.ui.theme.cpPageSurface())
+                                                // 面板与内容区是叠放关系，常规模式下用页面层遮住底下 tab，
+                                                // 启用界面自定义背景时由内容层淡出让位、此处改透明以透出根壁纸。
+                                                .background(
+                                                    if (customInterfaceBg) Color.Transparent
+                                                    else cp.player.app.ui.theme.cpPageSurface(),
+                                                )
                                         ) {
                                             // 输入黑洞垫底：盖住内容层，挡住穿透点击。
                                             // ⚠️ 必须是面板正文的**兄弟**（垫在同一 Box 最底下），
@@ -943,6 +955,7 @@ class MainScreen : RoutePage {
                                 androidx.compose.material3.ScaffoldDefaults.contentWindowInsets
                             },
                             containerColor = Color.Transparent,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                         ) { padding ->
                             CompositionLocalProvider(
                                 LocalDesktopTabs provides tabs,
@@ -1011,7 +1024,8 @@ class MainScreen : RoutePage {
                                 },
                             )
                         },
-                        containerColor = Color.Transparent
+                        containerColor = Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                     ) { padding ->
                         TabContent(
                             tabs, visitedTabsSnapshot.value, selectedTabKey,
@@ -1191,11 +1205,12 @@ private fun AppTopBar(
         }
         Spacer(Modifier.width(8.dp))
     }
+    val customInterfaceBg = cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive.current
     val scrolledChromeColor = if (LocalIsDarkTheme.current) {
         MaterialTheme.colorScheme.surfaceContainer
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
-    }
+    }.let { if (customInterfaceBg) it.copy(alpha = 0.82f) else it }
     val colors = TopAppBarDefaults.topAppBarColors(
         containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0f),
         scrolledContainerColor = scrolledChromeColor,
@@ -1442,13 +1457,15 @@ private fun AppNavigationBar(
                 }
             },
     ) {
+        val customInterfaceBg = cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive.current
+        val navBarContainer = if (LocalIsDarkTheme.current) {
+            MaterialTheme.colorScheme.surfaceContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        }.let { if (customInterfaceBg) it.copy(alpha = 0.80f) else it }
         NavigationBar(
             modifier = Modifier.onSizeChanged { onHeightChanged(it.height) },
-            containerColor = if (LocalIsDarkTheme.current) {
-                MaterialTheme.colorScheme.surfaceContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            },
+            containerColor = navBarContainer,
         ) {
         val haptics = cp.player.app.ui.feedback.LocalCpHaptics.current
         tabs.forEachIndexed { index, tab ->
@@ -1518,8 +1535,11 @@ internal fun AppNavigationRail(
 ) {
     val s = cpStrings()
     val density = LocalDensity.current
+    val customInterfaceBg = cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive.current
     NavigationRail(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.let {
+            if (customInterfaceBg) it.copy(alpha = 0.78f) else it
+        },
     ) {
         val haptics = cp.player.app.ui.feedback.LocalCpHaptics.current
         // ⚠️ rail 内**不能**用 fillMaxWidth：NavigationRail 只把 minWidth 钉在 80dp，

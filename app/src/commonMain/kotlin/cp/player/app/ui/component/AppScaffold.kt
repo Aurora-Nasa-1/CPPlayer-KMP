@@ -127,6 +127,7 @@ fun AppScaffold(
     Scaffold(
         modifier = Modifier.nestedScroll(actualScrollBehavior.nestedScrollConnection),
         containerColor = containerColor,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         bottomBar = bottomBar,
         floatingActionButton = floatingActionButton,
         topBar = {
@@ -163,6 +164,8 @@ fun AppScaffold(
                             MaterialTheme.colorScheme.surfaceContainer
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerLow
+                        }.let {
+                            if (LocalCustomInterfaceBackgroundActive.current) it.copy(alpha = 0.82f) else it
                         },
                     )
                 )

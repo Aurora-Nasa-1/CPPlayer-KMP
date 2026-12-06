@@ -32,6 +32,29 @@ class DesktopFileDialogTest {
     }
 
     @Test
+    fun `linux image picker carries space-separated image extensions`() {
+        val command = DesktopFileDialog.linuxCommand(
+            DesktopFileDialog.ExternalKind.OPEN_FILE,
+            "选择背景图片",
+            null,
+            filterName = "图片文件",
+            filterSpec = "*.png;*.jpg;*.webp",
+        )
+        assertTrue(command.any { it == "--file-filter=图片文件|*.png *.jpg *.webp" })
+    }
+
+    @Test
+    fun `mac image picker passes image extensions`() {
+        val command = DesktopFileDialog.macCommand(
+            DesktopFileDialog.ExternalKind.OPEN_FILE,
+            "选择背景图片",
+            null,
+            filterSpec = "*.png;*.jpg",
+        )
+        assertTrue(command[2].contains("of type {\"png\", \"jpg\"}"))
+    }
+
+    @Test
     fun `linux save dialog keeps the default file name`() {
         val command = DesktopFileDialog.linuxCommand(
             DesktopFileDialog.ExternalKind.SAVE_FILE, "导出音源模块 (.zip)", "voice.zip",

@@ -255,6 +255,60 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                 sectionOf = { it.appearance.sectionLook },
             ),
             SettingsSubItem(
+                id = "appearance_custom_background",
+                titleOf = { it.appearance.customBackground },
+                subtitleOf = { it.appearance.customBackgroundNote },
+                keywords = listOf("自定义背景", "背景图片", "壁纸", "播放器背景", "界面背景", "custom background", "wallpaper", "image"),
+                sectionOf = { it.appearance.sectionCustomBackground },
+            ),
+            SettingsSubItem(
+                id = "appearance_custom_background_scope",
+                titleOf = { it.appearance.customBackgroundScope },
+                subtitleOf = {
+                    listOf(
+                        it.appearance.customBackgroundScopePlayer,
+                        it.appearance.customBackgroundScopeInterface,
+                    ).joinToString(" · ")
+                },
+                keywords = listOf("自定义背景", "应用范围", "播放器", "界面", "background scope", "player", "interface"),
+                sectionOf = { it.appearance.sectionCustomBackground },
+            ),
+            SettingsSubItem(
+                id = "appearance_custom_background_player_image",
+                titleOf = { it.appearance.customBackgroundPlayerImage },
+                subtitleOf = { it.appearance.customBackgroundImageEmpty },
+                keywords = listOf("播放器背景", "背景图片", "选择图片", "壁纸", "player background", "wallpaper", "image"),
+                sectionOf = { it.appearance.sectionCustomBackground },
+            ),
+            SettingsSubItem(
+                id = "appearance_custom_background_interface_image",
+                titleOf = { it.appearance.customBackgroundInterfaceImage },
+                subtitleOf = { it.appearance.customBackgroundImageEmpty },
+                keywords = listOf("界面背景", "背景图片", "选择图片", "壁纸", "interface background", "wallpaper", "image"),
+                sectionOf = { it.appearance.sectionCustomBackground },
+            ),
+            SettingsSubItem(
+                id = "appearance_custom_background_color_extract",
+                titleOf = { it.appearance.customBackgroundColorExtract },
+                subtitleOf = { it.appearance.customBackgroundColorExtractNote },
+                keywords = listOf("背景取色", "取色", "动态取色", "配色", "主题色", "extract color", "background color", "palette"),
+                sectionOf = { it.appearance.sectionCustomBackground },
+            ),
+            SettingsSubItem(
+                id = "appearance_custom_background_dim",
+                titleOf = { it.appearance.customBackgroundDim },
+                subtitleOf = { it.appearance.customBackgroundDimNote },
+                keywords = listOf("压暗", "压暗度", "亮度", "遮罩", "暗度", "dim", "dimming", "darkness", "overlay"),
+                sectionOf = { it.appearance.sectionCustomBackground },
+            ),
+            SettingsSubItem(
+                id = "appearance_custom_background_blur",
+                titleOf = { it.appearance.customBackgroundBlur },
+                subtitleOf = { it.appearance.customBackgroundBlurNote },
+                keywords = listOf("模糊", "模糊度", "高斯模糊", "毛玻璃", "blur", "frosted"),
+                sectionOf = { it.appearance.sectionCustomBackground },
+            ),
+            SettingsSubItem(
                 id = "appearance_cover_flight",
                 titleOf = { it.appearance.coverFlight },
                 subtitleOf = { it.appearance.coverFlightNote },

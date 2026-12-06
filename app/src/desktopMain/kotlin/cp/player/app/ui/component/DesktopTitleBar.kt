@@ -249,6 +249,9 @@ fun DesktopTitleBar(
     val rightGroupWidth =
         ChromeSlotWidth * (businessSlots + rightWindowSlots) + ChromeSeparatorWidth
 
+    val customInterfaceBg = LocalCustomInterfaceBackgroundActive.current
+    val bgAlpha = if (customInterfaceBg) chromeAlpha * 0.72f else chromeAlpha
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -256,7 +259,7 @@ fun DesktopTitleBar(
             // 沉浸态把底色淡到全透明：窗口顶边露出的是播放页的流体渐变，而不是一块死板的面板色。
             // ⚠️ 这里只淡**颜色**，高度始终是 TitleBarHeight —— 顶栏一旦跟着变矮，
             // 右侧窗口钮就会跟着窗口顶边移动，而它们必须是全程钉死的。
-            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = chromeAlpha))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = bgAlpha))
             .zIndex(1f),
     ) {
         Column(Modifier.fillMaxSize()) {

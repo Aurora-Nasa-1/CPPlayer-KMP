@@ -34,6 +34,20 @@ expect fun rememberZipSaver(fileName: String, onWriteTo: (destPath: String?) -> 
 expect fun rememberDirectoryPicker(onPicked: (dirPath: String?) -> Unit): () -> Unit
 
 /**
+ * 平台图片选择器。
+ *
+ * 返回一个触发选择图片的函数；选择完成后回调 [onPicked] 给出可持久读取的本地路径（取消或失败时为 null）。
+ */
+@Composable
+expect fun rememberImagePicker(onPicked: (imagePath: String?) -> Unit): () -> Unit
+
+/**
+ * 清理平台托管的旧自定义背景缓存文件（如 Android 拷贝到私有目录的副本）；
+ * 桌面端直接使用用户原始路径，不删除用户源文件。
+ */
+expect fun deleteManagedCustomBackgroundFile(path: String?)
+
+/**
  * 平台 Toast/Snackbar 短提示的能力标记（桌面用窗口标题/状态；Android 用 Toast）。
  * 由各平台 actual 实现具体行为。
  */
