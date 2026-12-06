@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -89,8 +90,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -1671,6 +1674,45 @@ private fun TrackList(
                 label = "playlistSelectionExtraBottom",
             )
             val safeSelectionExtra = selectionExtraBottom.coerceAtLeast(0.dp)
+
+            // 多选态会把 Hero 整块从列表里摘掉（调用点是 `withHero = !state.selectionMode`）。
+            // LazyList 按「首屏项的 key」记住滚动位置：Hero 一走，它记下的首屏项就变成第一首曲目；
+            // 退出多选时 Hero 虽然回到 index 0，那首曲目却被顶到 index 1 —— 列表于是锚在它身上，
+            // 「全部播放 / 随机播放 / 快捷胶囊」整块留在视口上方，用户看到的就是
+            // 「取消多选之后顶部那些按钮消失了」。所以记住非多选态的位置，退出时原样还原。
+            //
+            // 用 snapshotFlow 而不是 SideEffect：单纯滚动不会触发重组，SideEffect 里记的位置
+            // 会一直停在「上一次重组」那一刻，还原出来反而会跳。
+            val selectionScrollAnchor = remember(summary.resourceId) { SelectionScrollAnchor() }
+            val selectingNow = rememberUpdatedState(state.selectionMode)
+            val trackCountNow = rememberUpdatedState(displayTracks.size)
+            LaunchedEffect(listState) {
+                var wasSelecting = selectingNow.value
+                var userScrolledWhileSelecting = false
+                snapshotFlow {
+                    SelectionScrollTick(
+                        selecting = selectingNow.value,
+                        index = listState.firstVisibleItemIndex,
+                        offset = listState.firstVisibleItemScrollOffset,
+                        userScrolling = listState.isScrollInProgress,
+                    )
+                }.collect { tick ->
+                    when {
+                        // 多选进行中：列表里根本没有 Hero，这个位置对退出后没有意义，不许覆盖。
+                        // 但用户自己滚过（去挑靠后的歌）就别再还原，否则取消时会被拽回原处。
+                        tick.selecting -> if (tick.userScrolling) userScrolledWhileSelecting = true
+                        // 刚退出多选：还原到进入前的位置（曲目数变了说明删过歌，旧位置已无意义）。
+                        wasSelecting -> {
+                            if (!userScrolledWhileSelecting) {
+                                selectionScrollAnchor.restoreInto(listState, trackCountNow.value)
+                            }
+                            userScrolledWhileSelecting = false
+                        }
+                        else -> selectionScrollAnchor.capture(tick.index, tick.offset, trackCountNow.value)
+                    }
+                    wasSelecting = tick.selecting
+                }
+            }
             LaunchedEffect(showInlineSearchBar) {
                 if (showInlineSearchBar) {
                     listState.animateScrollToItem(0)
@@ -2542,3 +2584,41 @@ private fun InPlaylistSearchBar(
     }
 }
 
+/** [SelectionScrollAnchor] 的采样：滚动位置，以及这次变化是不是用户自己在滚。 */
+private data class SelectionScrollTick(
+    val selecting: Boolean,
+    val index: Int,
+    val offset: Int,
+    val userScrolling: Boolean,
+)
+
+/**
+ * 「进入多选之前」的列表滚动位置。
+ *
+ * 只为了修一件事：多选态会把 Hero（封面 / 全部播放 / 快捷胶囊）从列表里摘掉，退出时 Hero 回到
+ * index 0，而 LazyList 已经按首屏项的 key 把列表锚在某一首曲目上 —— Hero 于是留在视口上方。
+ * 记下进入多选前的位置、退出时还原，Hero 才会跟着回到眼前。
+ *
+ * 用普通可变字段而不是 `mutableStateOf`：这两个值只在协程里读写，写成快照状态会让每一帧滚动
+ * 都额外触发一次重组。
+ */
+private class SelectionScrollAnchor {
+    private var index = 0
+    private var offset = 0
+    private var trackCount = -1
+
+    fun capture(index: Int, offset: Int, trackCount: Int) {
+        this.index = index
+        this.offset = offset
+        this.trackCount = trackCount
+    }
+
+    /**
+     * 曲目数变了说明多选里删过歌：只有「原本就停在顶部」还值得回到顶部（Hero 在那儿）；
+     * 其余位置指向的已经不是同一批行，硬跳过去只会让用户看到一段无关的列表。
+     */
+    suspend fun restoreInto(state: LazyListState, trackCount: Int) {
+        if (this.trackCount != trackCount && (index != 0 || offset != 0)) return
+        runCatching { state.scrollToItem(index, offset) }
+    }
+}
