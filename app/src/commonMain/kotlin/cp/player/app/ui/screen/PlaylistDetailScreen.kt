@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,6 +31,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,6 +48,7 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
@@ -68,8 +79,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -113,6 +128,7 @@ import cp.player.app.ui.component.CpBackButton
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpContextMenu
 import cp.player.app.ui.component.CpContextMenuItem
+import cp.player.app.ui.component.CpContextMenuSeparator
 import cp.player.app.ui.component.CpExpandableText
 import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.CpSplitButton
@@ -156,6 +172,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import cp.player.core.util.localDateTimeOf
+
+private val LocalInPlaylistSearchFocusNonce = compositionLocalOf { 0 }
 
 class PlaylistDetailScreen(
     val playlist: PlaylistSummary,
@@ -221,6 +239,24 @@ fun PlaylistDetailContent(
     // 歌单内即时搜索过滤状态（对标 PixelPlayer）
     var inPlaylistSearchQuery by remember { mutableStateOf("") }
     var isSearchActive by remember { mutableStateOf(false) }
+    var searchFocusNonce by remember { mutableStateOf(0) }
+    val searchSurfaceActive = cp.player.app.ui.util.LocalKeyboardSurfaceActive.current
+    val searchFocusEntry = remember {
+        cp.player.app.ui.util.PageSearchFocusRegistry.Entry(
+            surfaceActive = searchSurfaceActive,
+            isVisibleAndLaidOut = true,
+            onFocusSearch = {
+                isSearchActive = true
+                searchFocusNonce += 1
+                true
+            },
+        )
+    }
+    SideEffect { searchFocusEntry.surfaceActive = searchSurfaceActive }
+    DisposableEffect(searchFocusEntry) {
+        cp.player.app.ui.util.PageSearchFocusRegistry.register(searchFocusEntry)
+        onDispose { cp.player.app.ui.util.PageSearchFocusRegistry.unregister(searchFocusEntry) }
+    }
 
     // 破坏性操作（删除歌单 / 取消收藏 / 移除曲目）的二次确认。
     // 本页面有三个入口能触发删除（右键菜单、选项弹层、多选工具条），
@@ -502,7 +538,8 @@ fun PlaylistDetailContent(
 
     if (!embedded) cp.player.app.ui.util.DesktopRouteTitle(summary.name)
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalInPlaylistSearchFocusNonce provides searchFocusNonce) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
         val compactContent: @Composable () -> Unit = {
             NarrowLayout(
                 model = model,
@@ -582,6 +619,7 @@ fun PlaylistDetailContent(
             onSaveDailyToPlaylist = { showSaveDailyDialog = true },
             compactContent = compactContent,
         )
+        }
     }
 
     // 歌单选项弹层
@@ -1135,6 +1173,9 @@ private fun NarrowLayout(
                     onEnterSelection = onToggleSelectionMode,
                     onMore = onOpenPlaylistSheet,
                     buildSongActions = buildSongActions,
+                    canDeleteTracks = canDeleteTracks,
+                    onAddSelectedToPlaylist = onAddSelectedToPlaylist,
+                    onRemoveSelected = onRemoveSelected,
                     isDailyRecommend = isDailyRecommend,
                     onSaveDailyToPlaylist = onSaveDailyToPlaylist,
                 )
@@ -1494,6 +1535,9 @@ private fun WideLayout(
                         onEnterSelection = onToggleSelectionMode,
                         onMore = onOpenPlaylistSheet,
                         buildSongActions = buildSongActions,
+                        canDeleteTracks = canDeleteTracks,
+                        onAddSelectedToPlaylist = onAddSelectedToPlaylist,
+                        onRemoveSelected = onRemoveSelected,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         topContentPadding = 0.dp,
                     )
@@ -1557,6 +1601,9 @@ private fun TrackList(
     onEnterSelection: () -> Unit,
     onMore: () -> Unit,
     buildSongActions: @Composable (TrackSummary, Int) -> SongMenuActions,
+    canDeleteTracks: Boolean = false,
+    onAddSelectedToPlaylist: () -> Unit = {},
+    onRemoveSelected: (List<String>) -> Unit = {},
     isDailyRecommend: Boolean = false,
     onSaveDailyToPlaylist: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -1599,7 +1646,21 @@ private fun TrackList(
             }
         }
         else -> {
+            val isDesktop = LocalWindowChromeActive.current
             val listState = rememberLazyListState()
+            val listFocusRequester = remember { FocusRequester() }
+            val scope = rememberCoroutineScope()
+            var listHasFocus by remember { mutableStateOf(false) }
+            var focusedTrackId by remember(summary.resourceId) { mutableStateOf<String?>(null) }
+            var selectionAnchorId by remember(summary.resourceId) { mutableStateOf<String?>(null) }
+            var explicitCheckboxMode by remember(summary.resourceId) { mutableStateOf(false) }
+            LaunchedEffect(state.selectionMode) {
+                if (!state.selectionMode) {
+                    explicitCheckboxMode = false
+                } else if (state.selectedIds.isEmpty()) {
+                    explicitCheckboxMode = true
+                }
+            }
             val selectionExtraBottom by animateDpAsState(
                 targetValue = if (state.selectionMode) 76.dp else 0.dp,
                 animationSpec = CpMotion.spatial(),
@@ -1611,9 +1672,133 @@ private fun TrackList(
                     listState.animateScrollToItem(0)
                 }
             }
+            val listKeyModifier = if (isDesktop) {
+                Modifier
+                    .focusRequester(listFocusRequester)
+                    .onFocusChanged { listHasFocus = it.hasFocus }
+                    .focusable()
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown || displayTracks.isEmpty()) return@onPreviewKeyEvent false
+                        val ctrlOrMeta = event.isCtrlPressed || event.isMetaPressed
+                        when {
+                            ctrlOrMeta && event.key == Key.A && listHasFocus -> {
+                                val allIds = displayTracks.mapTo(LinkedHashSet()) { it.id }
+                                model.setSelection(allIds, selectionMode = allIds.isNotEmpty())
+                                true
+                            }
+                            event.key == Key.Escape && (state.selectionMode || focusedTrackId != null) -> {
+                                explicitCheckboxMode = false
+                                focusedTrackId = null
+                                selectionAnchorId = null
+                                if (state.selectionMode) model.exitSelection()
+                                true
+                            }
+                            (event.key == Key.DirectionDown || event.key == Key.DirectionUp) && listHasFocus -> {
+                                val step = if (event.key == Key.DirectionDown) 1 else -1
+                                val currIdx = displayTracks.indexOfFirst { it.id == focusedTrackId }
+                                val nextIdx = if (currIdx < 0) {
+                                    if (step > 0) 0 else displayTracks.lastIndex
+                                } else {
+                                    (currIdx + step).coerceIn(0, displayTracks.lastIndex)
+                                }
+                                val nextTrack = displayTracks[nextIdx]
+                                focusedTrackId = nextTrack.id
+                                if (event.isShiftPressed) {
+                                    val anchor = selectionAnchorId ?: displayTracks.getOrNull(currIdx)?.id ?: nextTrack.id
+                                    selectionAnchorId = anchor
+                                    val aIdx = displayTracks.indexOfFirst { it.id == anchor }.coerceAtLeast(0)
+                                    val rangeIds = displayTracks
+                                        .subList(minOf(aIdx, nextIdx), maxOf(aIdx, nextIdx) + 1)
+                                        .mapTo(LinkedHashSet()) { it.id }
+                                    model.setSelection(rangeIds, selectionMode = rangeIds.isNotEmpty())
+                                } else {
+                                    selectionAnchorId = nextTrack.id
+                                }
+                                scope.launch { listState.animateScrollToItem(nextIdx) }
+                                true
+                            }
+                            (event.key == Key.Enter || event.key == Key.NumPadEnter) && listHasFocus -> {
+                                val idx = displayTracks.indexOfFirst { it.id == focusedTrackId }
+                                if (idx >= 0) {
+                                    val track = displayTracks[idx]
+                                    val originalIndex = if (searchQuery.isBlank()) idx else allTracks.indexOf(track).takeIf { it >= 0 } ?: idx
+                                    model.playAt(originalIndex)
+                                    true
+                                } else false
+                            }
+                            (event.key == Key.Delete || event.key == Key.Backspace) && listHasFocus && canDeleteTracks -> {
+                                val targets = when {
+                                    state.selectedIds.isNotEmpty() -> state.selectedIds.toList()
+                                    focusedTrackId != null -> listOf(focusedTrackId!!)
+                                    else -> emptyList()
+                                }
+                                if (targets.isNotEmpty()) {
+                                    onRemoveSelected(targets)
+                                    true
+                                } else false
+                            }
+                            else -> false
+                        }
+                    }
+            } else {
+                Modifier
+            }
+            val batchContextMenu: List<CpContextMenuItem>? = if (isDesktop && state.selectedIds.size > 1) {
+                val selectedCount = state.selectedIds.size
+                val selectedTracks = displayTracks.filter { it.id in state.selectedIds }
+                buildList {
+                    add(
+                        CpContextMenuItem(
+                            "${s.library.addToQueue} ($selectedCount)",
+                            Icons.AutoMirrored.Filled.QueueMusic,
+                            onClick = {
+                                model.queueSelected(s)
+                                model.exitSelection()
+                            },
+                        ),
+                    )
+                    add(
+                        CpContextMenuItem(
+                            "${s.player.addToPlaylist} ($selectedCount)",
+                            Icons.AutoMirrored.Filled.PlaylistAdd,
+                            onClick = onAddSelectedToPlaylist,
+                        ),
+                    )
+                    add(
+                        CpContextMenuItem(
+                            "${s.player.download} ($selectedCount)",
+                            Icons.Filled.Download,
+                            onClick = {
+                                if (selectedTracks.isNotEmpty()) {
+                                    AppModel.downloadTracks(selectedTracks)
+                                    model.exitSelection()
+                                }
+                            },
+                        ),
+                    )
+                    if (canDeleteTracks) {
+                        add(
+                            CpContextMenuItem(
+                                "${if (summary.isCloudDrive) s.account.cloudDelete else s.library.removeFromPlaylist} ($selectedCount)",
+                                Icons.Filled.Delete,
+                                onClick = { onRemoveSelected(state.selectedIds.toList()) },
+                                danger = true,
+                            ),
+                        )
+                    }
+                    add(CpContextMenuSeparator)
+                    add(
+                        CpContextMenuItem(
+                            s.library.exitSelection,
+                            Icons.Filled.Close,
+                            onClick = { model.exitSelection() },
+                        ),
+                    )
+                }
+            } else null
             LazyScrollColumn(
                 state = listState,
-                modifier = modifier.fillMaxSize(),
+                modifier = modifier.fillMaxSize().then(listKeyModifier),
                 contentPadding = PaddingValues(
                     start = 20.dp,
                     end = 20.dp,
@@ -1669,14 +1854,55 @@ private fun TrackList(
                         LaunchedEffect(index) { model.loadMore(s) }
                     }
                     val originalIndex = if (searchQuery.isBlank()) index else allTracks.indexOf(track).takeIf { it >= 0 } ?: index
+                    val isRowSelected = track.id in state.selectedIds
                     SongItem(
                         track = track,
                         index = index,
                         total = displayTracks.size,
                         isCurrentlyPlaying = track.id == currentTrackId,
-                        selectionMode = state.selectionMode,
-                        isSelected = track.id in state.selectedIds,
-                        actions = if (!state.selectionMode) buildSongActions(track, originalIndex) else null,
+                        selectionMode = state.selectionMode && (!isDesktop || explicitCheckboxMode),
+                        isSelected = isRowSelected,
+                        isFocused = isDesktop && focusedTrackId == track.id,
+                        actions = if (!state.selectionMode || isDesktop) buildSongActions(track, originalIndex) else null,
+                        contextMenuOverride = if (isDesktop && isRowSelected && batchContextMenu != null) batchContextMenu else null,
+                        onPlayCoverClick = if (isDesktop) { { model.playAt(originalIndex) } } else null,
+                        onDoubleClick = if (isDesktop && !explicitCheckboxMode) { { model.playAt(originalIndex) } } else null,
+                        onModifiedClick = if (isDesktop) {
+                            { ctrlOrMeta, shift ->
+                                runCatching { listFocusRequester.requestFocus() }
+                                when {
+                                    explicitCheckboxMode -> model.toggleSelection(track.id)
+                                    ctrlOrMeta -> {
+                                        val nextIds = state.selectedIds.toMutableSet().apply {
+                                            if (track.id in this) remove(track.id)
+                                            else {
+                                                if (isEmpty()) {
+                                                    focusedTrackId?.takeIf { it != track.id }?.let { add(it) }
+                                                }
+                                                add(track.id)
+                                            }
+                                        }
+                                        selectionAnchorId = track.id
+                                        focusedTrackId = track.id
+                                        model.setSelection(nextIds, selectionMode = nextIds.isNotEmpty())
+                                    }
+                                    shift -> {
+                                        val anchor = selectionAnchorId ?: focusedTrackId ?: state.selectedIds.firstOrNull() ?: track.id
+                                        val aIdx = displayTracks.indexOfFirst { it.id == anchor }.takeIf { it >= 0 } ?: index
+                                        val rangeIds = displayTracks
+                                            .subList(minOf(aIdx, index), maxOf(aIdx, index) + 1)
+                                            .mapTo(LinkedHashSet()) { it.id }
+                                        focusedTrackId = track.id
+                                        model.setSelection(rangeIds, selectionMode = rangeIds.isNotEmpty())
+                                    }
+                                    else -> {
+                                        if (state.selectionMode) model.exitSelection()
+                                        focusedTrackId = track.id
+                                        selectionAnchorId = track.id
+                                    }
+                                }
+                            }
+                        } else null,
                         modifier = Modifier.animateItem(),
                         onClick = {
                             if (state.selectionMode) model.toggleSelection(track.id)
@@ -1688,7 +1914,10 @@ private fun TrackList(
                             { onSongOptions(track) }
                         } else null,
                         onLongClick = if (!state.selectionMode) {
-                            { model.enterSelection(track.id) }
+                            {
+                                explicitCheckboxMode = true
+                                model.enterSelection(track.id)
+                            }
                         } else null,
                     )
                 }
@@ -2085,10 +2314,13 @@ private fun PlaylistTopBarSearchBar(
     val width = 40.dp + (expandedWidth - 40.dp) * progress
     val focusRequester = remember { FocusRequester() }
     val interactionSource = remember { MutableInteractionSource() }
+    val focusNonce = LocalInPlaylistSearchFocusNonce.current
 
-    LaunchedEffect(isActive) {
+    LaunchedEffect(isActive, focusNonce) {
         if (isActive) {
-            kotlinx.coroutines.delay(260)
+            if (width < expandedWidth * 0.95f) {
+                kotlinx.coroutines.delay(260)
+            }
             try {
                 focusRequester.requestFocus()
             } catch (_: Exception) {}
@@ -2212,8 +2444,9 @@ private fun InPlaylistSearchBar(
     modifier: Modifier = Modifier,
 ) {
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+    val focusNonce = LocalInPlaylistSearchFocusNonce.current
+    LaunchedEffect(focusNonce) {
+        runCatching { focusRequester.requestFocus() }
     }
 
     Surface(

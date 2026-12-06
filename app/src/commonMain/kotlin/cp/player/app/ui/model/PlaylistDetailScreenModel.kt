@@ -71,6 +71,9 @@ class PlaylistDetailScreenModel : ViewModel(), PlaylistDetailContract {
 
     override fun toggleSelectAll() = presenter.toggleSelectAll()
 
+    override fun setSelection(ids: Set<String>, selectionMode: Boolean) =
+        presenter.setSelection(ids, selectionMode)
+
     override fun exitSelection() = presenter.exitSelection()
 
     override fun autoPlayAt(index: Int, animateCover: Boolean) = presenter.autoPlayAt(index, animateCover)

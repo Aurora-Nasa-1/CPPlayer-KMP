@@ -65,6 +65,7 @@ interface PlaylistDetailContract : UiPresenter<PlaylistDetailUiState> {
     fun selectAll()
     fun deselectAll()
     fun toggleSelectAll()
+    fun setSelection(ids: Set<String>, selectionMode: Boolean = ids.isNotEmpty()) {}
     fun exitSelection()
     fun autoPlayAt(index: Int, animateCover: Boolean = false)
     fun playAt(index: Int, animateCover: Boolean = true)
@@ -670,6 +671,10 @@ class PlaylistDetailPresenter(
             val next = if (isAllSelected) emptySet() else allIds
             s.copy(selectionMode = true, selectedIds = next)
         }
+    }
+
+    override fun setSelection(ids: Set<String>, selectionMode: Boolean) {
+        _state.update { it.copy(selectionMode = selectionMode, selectedIds = ids) }
     }
 
     override fun exitSelection() {
