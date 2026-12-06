@@ -319,6 +319,20 @@ private fun UserProfileContent(
                                 AlbumCoverCard(
                                     album = album,
                                     onClick = { navigator.push(AppRoute.AlbumDetail(album.id, album)) },
+                                    onPlayClick = {
+                                        scope.launch {
+                                            val res = kotlinx.coroutines.withContext(cp.player.core.util.PlatformDispatchers.IO) {
+                                                runCatching { AppModel.musicRepository.getAlbumDetail(album.resourceId) }.getOrNull()
+                                            }
+                                            val tracks = (res as? cp.player.core.BackendResult.Success)?.data?.tracks.orEmpty()
+                                            if (tracks.isEmpty()) {
+                                                UiEvents.notify(s.playlistSheet.noTracksFound)
+                                            } else {
+                                                val ids = tracks.map { AppModel.toMediaId(it.id, provider) }
+                                                AppModel.playback.playQueue(ids, startIndex = 0)
+                                            }
+                                        }
+                                    },
                                 )
                             }
                         }

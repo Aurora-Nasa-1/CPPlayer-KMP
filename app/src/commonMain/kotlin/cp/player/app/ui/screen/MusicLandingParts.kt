@@ -1,9 +1,9 @@
 package cp.player.app.ui.screen
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Equalizer
@@ -34,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +49,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import coil3.compose.AsyncImage
 import cp.player.app.AppModel
 import cp.player.app.ui.component.CpActionButtonGroup
@@ -62,6 +65,7 @@ import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpWavyProgress
 import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.rememberActiveProviderSupports
+import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpText
 import cp.player.app.ui.theme.CpTypography
 import cp.player.app.ui.theme.LocalIsDarkTheme
@@ -163,7 +167,6 @@ internal fun DailySelectionFocus(
                     DailyRecordStack(
                         songs = songs,
                         artworkSize = artworkSize,
-                        isDark = isDark,
                     )
                 }
                 CpSplitButton(
@@ -187,16 +190,7 @@ internal fun DailySelectionFocus(
 private fun DailyRecordStack(
     songs: List<TrackSummary>,
     artworkSize: Dp,
-    isDark: Boolean,
 ) {
-    val highlightBorder = remember(isDark) {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = if (isDark) 0.22f else 0.55f),
-                Color.White.copy(alpha = if (isDark) 0.04f else 0.14f),
-            ),
-        )
-    }
     val hasStack = songs.size >= 2
     Box(
         modifier = Modifier.size(
@@ -238,11 +232,7 @@ private fun DailyRecordStack(
             }
         }
         Box(Modifier.size(artworkSize)) {
-            CpExpressiveArtwork(
-                Modifier
-                    .fillMaxSize()
-                    .border(BorderStroke(1.dp, highlightBorder), MaterialTheme.shapes.large),
-            ) {
+            CpExpressiveArtwork(Modifier.fillMaxSize()) {
                 LandingArtwork(songs.firstOrNull()?.coverUrl, Modifier.fillMaxSize())
             }
         }
@@ -344,26 +334,55 @@ internal fun LandingRadioActions(actions: HomeActions, compact: Boolean = false,
     if (!compact) {
         CpActionButtonGroup(items, Modifier.fillMaxWidth())
     } else {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+        ) {
             items.forEachIndexed { index, item ->
+                val interaction = remember { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                val morph by animateFloatAsState(
+                    targetValue = if (pressed && item.enabled) 1f else 0f,
+                    animationSpec = CpMotion.spatialFast(),
+                    label = "landingActionMorph$index",
+                )
+                val outerRadius = 24.dp
+                val innerRadius = 4.dp
+                val pressedRadius = 16.dp
+                val startRadius = if (index == 0) outerRadius else innerRadius
+                val endRadius = if (index == items.lastIndex) outerRadius else innerRadius
+                val shape = RoundedCornerShape(
+                    topStart = lerp(startRadius, pressedRadius, morph),
+                    bottomStart = lerp(startRadius, pressedRadius, morph),
+                    topEnd = lerp(endRadius, pressedRadius, morph),
+                    bottomEnd = lerp(endRadius, pressedRadius, morph),
+                )
+                val contentAlpha = if (item.enabled) 1f else 0.38f
+                val iconTint = when (index) {
+                    0 -> MaterialTheme.colorScheme.primary
+                    1 -> MaterialTheme.colorScheme.tertiary
+                    else -> MaterialTheme.colorScheme.secondary
+                }.copy(alpha = contentAlpha)
                 Surface(
                     onClick = item.onClick,
                     enabled = item.enabled,
-                    modifier = Modifier.weight(1f).cpPressScale(),
-                    shape = MaterialTheme.shapes.large,
-                    color = when (index) {
-                        0 -> MaterialTheme.colorScheme.secondaryContainer
-                        1 -> MaterialTheme.colorScheme.tertiaryContainer
-                        else -> cpCardSurface()
-                    },
+                    interactionSource = interaction,
+                    modifier = Modifier.weight(1f).cpPressScale(interaction, pressedScale = 0.97f),
+                    shape = shape,
+                    color = cpCardSurface(),
                 ) {
                     Column(
-                        Modifier.height(CpSpacing.musicShortcutHeight).padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                        Modifier.height(CpSpacing.musicConnectedActionHeight).padding(horizontal = 6.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Icon(item.icon, null, Modifier.size(24.dp))
-                        CpText(item.label, style = MaterialTheme.typography.labelLarge)
+                        Icon(item.icon, null, Modifier.size(20.dp), tint = iconTint)
+                        CpText(
+                            item.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
+                            maxLines = 1,
+                        )
                     }
                 }
             }

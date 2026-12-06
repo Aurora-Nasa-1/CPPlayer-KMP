@@ -123,6 +123,7 @@ object CpSpacing {
     val musicArtworkCompact = 96.dp
     val musicGap = 12.dp
     val musicShortcutHeight = 88.dp
+    val musicConnectedActionHeight = 64.dp
 
     // ======================================================== 页面级：表单页
     //

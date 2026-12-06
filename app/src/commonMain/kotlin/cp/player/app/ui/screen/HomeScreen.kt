@@ -74,6 +74,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -299,6 +300,7 @@ private fun HomeScreenContent(model: HomeScreenModel) {
             CoverFlight.openPlaylist(it.resourceId, it.coverUrl)
             navigator.push(AppRoute.PlaylistDetail(it))
         },
+        onPlayPlaylist = { model.playPlaylist(it, strings) },
         onOpenRanking = { ranking ->
             CoverFlight.openPlaylist(ranking.resourceId, ranking.coverUrl)
             navigator.push(
@@ -504,6 +506,7 @@ internal class HomeActions(
     val onNewSongRegionChange: (NewSongRegion) -> Unit,
     val onBannerClick: (BannerItem) -> Unit,
     val onOpenPlaylist: (PlaylistSummary) -> Unit,
+    val onPlayPlaylist: (PlaylistSummary) -> Unit = {},
     val onOpenRanking: (RankingSummary) -> Unit,
     val onOpenAlbum: (AlbumSummary) -> Unit,
     val onOpenArtist: (ArtistSummary) -> Unit,
@@ -665,6 +668,7 @@ internal fun TabletHomeLayout(
                                         playlists = state.visiblePlaylists.take(playlistColumns * PLAYLIST_ROWS),
                                         columns = playlistColumns,
                                         onOpen = actions.onOpenPlaylist,
+                                        onPlay = actions.onPlayPlaylist,
                                     )
                                 }
                             }
@@ -866,15 +870,6 @@ internal fun DesktopHomeLayout(
                             LandingNowPlaying(nowPlaying, actions, Modifier.weight(1f).fillMaxHeight())
                         }
                     }
-                    val previewColumns = CpSpacing.gridColumns(contentWidth.dp, target = 300.dp, min = 2, max = 3)
-                    Row(horizontalArrangement = Arrangement.spacedBy(CpSpacing.musicGap)) {
-                        state.dailySongs.take(previewColumns).forEach { track ->
-                            LandingTrackRow(
-                                track, { actions.onPlayDailyTrack(track) }, { actions.onTrackOptions(track) },
-                                nowPlaying, Modifier.weight(1f),
-                            )
-                        }
-                    }
                 } else if (state.banners.isNotEmpty()) {
                         BannerCarousel(
                             banners = state.banners,
@@ -907,6 +902,7 @@ internal fun DesktopHomeLayout(
                                 playlists = recommendedItems,
                                 columns = playlistColumns,
                                 onOpen = actions.onOpenPlaylist,
+                                onPlay = actions.onPlayPlaylist,
                             )
                         }
                     }
@@ -1187,25 +1183,34 @@ internal fun MobileHomeLayout(
             }
         }
         item { LandingRadioActions(actions, compact = true, dailyAvailable = state.dailySongs.isNotEmpty()) }
-        if (state.dailySongs.isNotEmpty()) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
-                    state.dailySongs.take(3).forEach { track ->
-                        LandingTrackRow(track, { actions.onPlayDailyTrack(track) }, { actions.onTrackOptions(track) }, nowPlaying)
-                    }
-                }
-            }
-        }
         if (recentTracks.isNotEmpty()) {
             item {
+                val activeProvider by AppModel.activeProviderFlow.collectAsState()
+                val provider = activeProvider?.id ?: AppModel.activeProviderId()
+                val visibleRecent = recentTracks.take(3)
                 SectionHeader(
                     title = home.recentTitle,
                     action = { TextButton(actions.onOpenRecentPlays) { CpText(s.library.seeAll) } },
                 )
                 Spacer(Modifier.height(CpSpacing.musicGap))
                 Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
-                    recentTracks.take(3).forEachIndexed { index, track ->
-                        LandingTrackRow(track, { actions.onRecentTrackClick(track, index) }, { actions.onTrackOptions(track) }, nowPlaying)
+                    visibleRecent.forEachIndexed { index, track ->
+                        val playable = isRecentTrackPlayable(track, provider)
+                        SongItem(
+                            track = track,
+                            index = index,
+                            total = visibleRecent.size,
+                            onClick = { actions.onRecentTrackClick(track, index) },
+                            onOptionsClick = { actions.onTrackOptions(track) },
+                            actions = rememberTrackMenuActions(
+                                track = track,
+                                onPlay = { actions.onRecentTrackClick(track, index) },
+                            ),
+                            supportingBadge = if (playable) null else s.insights.recentOtherSourceBadge,
+                            supportingBadgeAlert = !playable,
+                            modifier = Modifier.alpha(if (playable) 1f else 0.62f),
+                            swipeEnabled = playable,
+                        )
                     }
                 }
             }
@@ -1242,6 +1247,7 @@ internal fun MobileHomeLayout(
                             PlaylistCoverCard(
                                 playlist = playlist,
                                 onClick = { actions.onOpenPlaylist(playlist) },
+                                onPlayClick = { actions.onPlayPlaylist(playlist) },
                             )
                         }
                     }
@@ -2071,6 +2077,7 @@ private fun PlaylistGrid(
     playlists: List<PlaylistSummary>,
     columns: Int,
     onOpen: (PlaylistSummary) -> Unit,
+    onPlay: ((PlaylistSummary) -> Unit)? = null,
 ) {
     if (playlists.isEmpty()) return
     val safeColumns = columns.coerceAtLeast(1)
@@ -2086,6 +2093,7 @@ private fun PlaylistGrid(
                         onClick = { onOpen(playlist) },
                         modifier = Modifier.weight(1f),
                         fillWidth = true,
+                        onPlayClick = onPlay?.let { play -> { play(playlist) } },
                     )
                 }
                 // 末行不足一列时补等宽占位，否则剩下的卡片会被拉成两倍宽。

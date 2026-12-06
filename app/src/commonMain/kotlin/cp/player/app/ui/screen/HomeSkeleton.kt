@@ -31,6 +31,7 @@ import cp.player.app.ui.component.CpShimmerBox
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.ScrollColumn
 import cp.player.app.ui.component.desktopScrollbarGutter
+import cp.player.app.ui.component.legacySegmentShape
 
 /**
  * 首页加载骨架屏（桌面端与移动端）。
@@ -286,44 +287,51 @@ fun MobileHomeSkeleton(modifier: Modifier = Modifier) {
             shape = MaterialTheme.shapes.extraLarge,
         )
 
-        // 2. 快捷电台 3 个按钮
+        // 2. 快捷电台 M3E 连通按钮组（3 个按钮）
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
         ) {
-            repeat(3) {
+            repeat(3) { index ->
+                val startRadius = if (index == 0) 24.dp else 4.dp
+                val endRadius = if (index == 2) 24.dp else 4.dp
                 CpShimmerBox(
-                    modifier = Modifier.weight(1f).height(CpSpacing.musicShortcutHeight),
-                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.weight(1f).height(CpSpacing.musicConnectedActionHeight),
+                    shape = RoundedCornerShape(
+                        topStart = startRadius,
+                        bottomStart = startRadius,
+                        topEnd = endRadius,
+                        bottomEnd = endRadius,
+                    ),
                 )
             }
         }
 
-        // 3. 每日推荐卡片
+        // 3. 最近播放（3 行分段 SongItem）
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
-            repeat(3) {
+            repeat(3) { index ->
                 Row(
                     modifier = Modifier.fillMaxWidth().background(
                         cp.player.app.ui.theme.cpCardSurface(),
-                        MaterialTheme.shapes.medium,
-                    ).padding(8.dp),
+                        legacySegmentShape(index, 3),
+                    ).padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     CpShimmerBox(
-                        modifier = Modifier.size(48.dp),
-                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.size(52.dp),
+                        shape = MaterialTheme.shapes.medium,
                     )
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         CpShimmerBox(
-                            modifier = Modifier.fillMaxWidth(0.65f).height(14.dp),
+                            modifier = Modifier.fillMaxWidth(0.65f).height(15.dp),
                             shape = MaterialTheme.shapes.extraSmall,
                         )
                         CpShimmerBox(
-                            modifier = Modifier.fillMaxWidth(0.4f).height(11.dp),
+                            modifier = Modifier.fillMaxWidth(0.4f).height(12.dp),
                             shape = MaterialTheme.shapes.extraSmall,
                         )
                     }

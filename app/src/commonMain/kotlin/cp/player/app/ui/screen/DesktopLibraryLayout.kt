@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -429,13 +431,33 @@ internal fun DesktopLibraryPlaylist(
                     contentScale = ContentScale.Crop,
                 )
             }
+            val playAction = menuActions?.onPlay
             if (hovered) {
-                Surface(
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
-                    shape = MaterialTheme.shapes.large,
-                    color = cpNestedSurface(),
-                ) {
-                    Icon(Icons.Filled.ChevronRight, null, Modifier.padding(8.dp).size(24.dp))
+                if (playAction != null) {
+                    Surface(
+                        onClick = playAction,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp)
+                            .size(40.dp)
+                            .cpPressScale(),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shadowElevation = 6.dp,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.PlayArrow, s.library.playAll, Modifier.size(22.dp))
+                        }
+                    }
+                } else {
+                    Surface(
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
+                        shape = MaterialTheme.shapes.large,
+                        color = cpNestedSurface(),
+                    ) {
+                        Icon(Icons.Filled.ChevronRight, null, Modifier.padding(8.dp).size(24.dp))
+                    }
                 }
             }
         }
