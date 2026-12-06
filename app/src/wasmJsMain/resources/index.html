@@ -2,20 +2,86 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CPPlayer</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="color-scheme" content="dark">
+    <title>CPPlayer Web</title>
+    <link rel="dns-prefetch" href="https://fonts.gstatic.cn">
+    <link rel="preconnect" href="https://fonts.gstatic.cn" crossorigin>
+    <link rel="dns-prefetch" href="https://fonts.gstatic.com">
     <style>
-        html, body {
+        html, body, #compose-app {
             width: 100%;
             height: 100%;
             margin: 0;
             padding: 0;
             overflow: hidden;
             background-color: #111318;
+            color: #e2e2e9;
+            font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+        }
+        #cp-splash {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            background-color: #111318;
+            z-index: 10;
+            padding: 24px;
+            text-align: center;
+        }
+        .cp-spinner {
+            width: 32px;
+            height: 32px;
+            border: 3px solid rgba(226, 226, 233, 0.18);
+            border-top-color: #adc6ff;
+            border-radius: 50%;
+            animation: cp-spin 0.85s linear infinite;
+        }
+        .cp-splash-title {
+            font-size: 16px;
+            font-weight: 600;
+        }
+        .cp-splash-sub {
+            font-size: 13px;
+            color: #9ea3b0;
+            max-width: 340px;
+            line-height: 1.5;
+        }
+        @keyframes cp-spin {
+            to { transform: rotate(360deg); }
         }
     </style>
+    <script>
+        window.__cpWebShowError = function (msg) {
+            var el = document.getElementById("cp-splash-sub");
+            var sp = document.getElementById("cp-spinner");
+            if (sp) sp.style.display = "none";
+            if (el) {
+                el.style.color = "#ffb4ab";
+                el.textContent = msg;
+            }
+        };
+        window.addEventListener("error", function (e) {
+            if (e && e.message) {
+                window.__cpWebShowError("加载失败：" + e.message + "（请使用最新版 Chrome / Edge / Firefox / Safari，并开启硬件加速 / WebAssembly GC）");
+            }
+        });
+        window.addEventListener("unhandledrejection", function (e) {
+            var reason = e && e.reason ? (e.reason.message || String(e.reason)) : "未知错误";
+            window.__cpWebShowError("运行时异常：" + reason);
+        });
+    </script>
+    <script type="application/javascript" src="cpplayer.js" defer></script>
 </head>
 <body>
-    <script type="application/javascript" src="cpplayer.js"></script>
+    <div id="compose-app"></div>
+    <div id="cp-splash" aria-live="polite">
+        <div id="cp-spinner" class="cp-spinner"></div>
+        <div class="cp-splash-title">CPPlayer Web</div>
+        <div id="cp-splash-sub" class="cp-splash-sub">正在加载 WebAssembly 运行时，请稍候…</div>
+    </div>
 </body>
 </html>

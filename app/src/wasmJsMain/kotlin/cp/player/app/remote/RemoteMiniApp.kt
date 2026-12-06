@@ -3,12 +3,15 @@ package cp.player.app.remote
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -41,9 +44,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import cp.player.core.integration.IntegrationCapabilities
 import cp.player.core.integration.MetaDto
@@ -54,9 +59,12 @@ import cp.player.core.integration.TrackDto
 import cp.player.core.playback.PlatformPlaybackState
 import cp.player.core.playback.createPlatformPlayer
 import cp.player.core.util.PlatformContext
+import kotlinx.browser.document
 import kotlinx.browser.window
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.w3c.dom.events.Event
 
 /** 输出位置：谁来出声。 */
 private enum class OutputMode(val label: String) {
@@ -85,71 +93,112 @@ private const val POLL_INTERVAL_MS = 1_000L
  * - 两个模式之间的「接力」（一键切换并带进度）还没做：`seek` 不在对外契约里。
  */
 @Composable
-fun RemoteMiniApp(baseUrl: String, initialToken: String?) {
+fun RemoteMiniApp(
+    baseUrl: String,
+    initialToken: String?,
+    autoConnect: Boolean = true,
+) {
+    var pairedBaseUrl by remember(baseUrl) { mutableStateOf(if (autoConnect) baseUrl else null) }
     MaterialTheme(colorScheme = darkColorScheme()) {
-        val cjk = rememberCjkFontFamily(baseUrl)
+        val cjk = rememberCjkFontFamily(pairedBaseUrl)
         ProvideTextStyle(TextStyle(fontFamily = cjk)) {
             Surface(Modifier.fillMaxSize()) {
-                RemoteMiniAppContent(baseUrl, initialToken)
+                RemoteMiniAppContent(
+                    baseUrl = baseUrl,
+                    initialToken = initialToken,
+                    autoConnect = autoConnect,
+                    onPairedHostChanged = { pairedBaseUrl = it },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun RemoteMiniAppContent(baseUrl: String, initialToken: String?) {
+private fun RemoteMiniAppContent(
+    baseUrl: String,
+    initialToken: String?,
+    autoConnect: Boolean,
+    onPairedHostChanged: (String) -> Unit,
+) {
     // 服务地址可编辑：页面既可能由 CPPlayer 自己托管（同源，地址就是 location.origin），
     // 也可能放在 GitHub Pages 这类静态站上 —— 那时只有用户知道后端在哪。
     var address by remember { mutableStateOf(baseUrl) }
     var token by remember { mutableStateOf(initialToken.orEmpty()) }
-    var paired by remember { mutableStateOf(baseUrl to initialToken.orEmpty()) }
-    val client = remember(paired) { RemoteClient(paired.first, paired.second) }
+    var paired by remember {
+        mutableStateOf<Pair<String, String>?>(if (autoConnect) baseUrl to initialToken.orEmpty() else null)
+    }
+    var connectionExpanded by remember { mutableStateOf(!autoConnect) }
+    val client = remember(paired) { paired?.let { (host, tok) -> RemoteClient(host, tok) } }
 
     var meta by remember { mutableStateOf<MetaDto?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var mode by remember { mutableStateOf(OutputMode.REMOTE) }
 
+    fun connect() {
+        val (resolvedBase, resolvedToken) = resolvePairing(address, token)
+        address = resolvedBase
+        token = resolvedToken
+        onPairedHostChanged(resolvedBase)
+        paired = resolvedBase to resolvedToken
+    }
+
     // 连接 / 重连：地址或令牌改变后重新握手。
     LaunchedEffect(client) {
         meta = null
         error = null
+        val activeClient = client ?: return@LaunchedEffect
         try {
-            meta = client.meta()
+            meta = activeClient.meta()
+            connectionExpanded = false
+        } catch (cancel: CancellationException) {
+            throw cancel
         } catch (e: Throwable) {
             error = describe(e)
+            connectionExpanded = true
         }
     }
-    DisposableEffect(client) { onDispose { client.close() } }
+    DisposableEffect(client) { onDispose { client?.close() } }
 
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("CPPlayer Web", style = MaterialTheme.typography.titleLarge)
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("CPPlayer Web", style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = { connectionExpanded = !connectionExpanded }) {
+                Text(if (connectionExpanded) "收起配置" else "连接配置")
+            }
+        }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (connectionExpanded || meta == null) {
             OutlinedTextField(
                 value = address,
                 onValueChange = { address = it },
                 label = { Text("服务地址（host:port，或粘贴配对链接）") },
                 singleLine = true,
-                modifier = Modifier.weight(1f),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth(),
             )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = token,
+                    onValueChange = { token = it },
+                    label = { Text("访问令牌") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { connect() }),
+                    modifier = Modifier.weight(1f),
+                )
+                Button(onClick = { connect() }) { Text("连接") }
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = token,
-                onValueChange = { token = it },
-                label = { Text("访问令牌") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
-            Button(onClick = {
-                // 允许把整条 `http://host:port/web/#token=…` 粘进来：地址与令牌一并拆开。
-                val (resolvedBase, resolvedToken) = resolvePairing(address, token)
-                address = resolvedBase
-                token = resolvedToken
-                paired = resolvedBase to resolvedToken
-            }) { Text("连接") }
-        }
-        if (mixedContentBlocked(window.location.protocol, paired.first)) {
+        val activeTarget = paired?.first ?: address
+        if (mixedContentBlocked(window.location.protocol, activeTarget)) {
             Text(
                 "当前页面是 HTTPS，浏览器会拦截对 http:// 局域网地址的请求（混合内容）。" +
                     "请直接打开 CPPlayer 自己托管的网页（http://主机:端口/web/），或让服务端走 HTTPS / 隧道。",
@@ -157,7 +206,11 @@ private fun RemoteMiniAppContent(baseUrl: String, initialToken: String?) {
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        if (paired.first.trimEnd('/') != window.location.origin && paired.second.isBlank()) {
+        val currentPaired = paired
+        if (currentPaired != null &&
+            currentPaired.first.trimEnd('/') != window.location.origin &&
+            currentPaired.second.isBlank()
+        ) {
             Text(
                 "跨源访问必须填令牌：服务端只在配置了令牌时才允许跨源请求。",
                 style = MaterialTheme.typography.bodySmall,
@@ -165,7 +218,12 @@ private fun RemoteMiniAppContent(baseUrl: String, initialToken: String?) {
         }
 
         val current = meta
+        val activeClient = client
         when {
+            activeClient == null -> Text(
+                "请填写运行在同一台电脑上的服务地址与访问令牌，或直接粘贴桌面端「外部访问」里复制的配对链接后点击「连接」。",
+                style = MaterialTheme.typography.bodyMedium,
+            )
             error != null -> Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
             current == null -> Text("连接中…")
             else -> {
@@ -190,11 +248,11 @@ private fun RemoteMiniAppContent(baseUrl: String, initialToken: String?) {
 
                 when (mode) {
                     OutputMode.REMOTE -> RemotePane(
-                        client,
+                        activeClient,
                         active = canControl,
                         canQueue = IntegrationCapabilities.PLAYBACK_QUEUE in current.capabilities,
                     )
-                    OutputMode.LOCAL -> LocalPane(client, baseUrl = paired.first, pauseNative = canControl)
+                    OutputMode.LOCAL -> LocalPane(activeClient, baseUrl = currentPaired?.first ?: baseUrl, pauseNative = canControl)
                 }
             }
         }
@@ -206,22 +264,30 @@ private fun RemoteMiniAppContent(baseUrl: String, initialToken: String?) {
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun RemotePane(client: RemoteClient, active: Boolean, canQueue: Boolean) {
+private fun ColumnScope.RemotePane(client: RemoteClient, active: Boolean, canQueue: Boolean) {
     var state by remember { mutableStateOf<PlaybackDto?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var keywords by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
     val results = remember { mutableStateListOf<TrackDto>() }
     val scope = rememberCoroutineScope()
+    val pageVisible = rememberDocumentVisible()
 
-    LaunchedEffect(client) {
+    LaunchedEffect(client, pageVisible) {
+        if (!pageVisible) return@LaunchedEffect
+        var backoffMs = POLL_INTERVAL_MS
         while (true) {
             try {
                 state = client.playback()
                 error = null
+                backoffMs = POLL_INTERVAL_MS
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (e: Throwable) {
                 error = describe(e)
+                backoffMs = (backoffMs * 2L).coerceAtMost(5_000L)
             }
-            delay(POLL_INTERVAL_MS)
+            delay(backoffMs)
         }
     }
 
@@ -229,8 +295,31 @@ private fun RemotePane(client: RemoteClient, active: Boolean, canQueue: Boolean)
         scope.launch {
             try {
                 state = client.action(action)
+                error = null
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (e: Throwable) {
                 error = describe(e)
+            }
+        }
+    }
+
+    fun performSearch() {
+        val trimmed = keywords.trim()
+        if (trimmed.isEmpty() || searching) return
+        searching = true
+        scope.launch {
+            try {
+                val found = client.search(trimmed)
+                results.clear()
+                results.addAll(found.songs)
+                error = null
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (e: Throwable) {
+                error = describe(e)
+            } finally {
+                searching = false
             }
         }
     }
@@ -258,31 +347,26 @@ private fun RemotePane(client: RemoteClient, active: Boolean, canQueue: Boolean)
         return
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         OutlinedTextField(
             value = keywords,
             onValueChange = { keywords = it },
             label = { Text("搜索并在原生端播放") },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { performSearch() }),
             modifier = Modifier.weight(1f),
         )
-        Button(onClick = {
-            if (keywords.isBlank()) return@Button
-            scope.launch {
-                try {
-                    val found = client.search(keywords.trim())
-                    results.clear()
-                    results.addAll(found.songs)
-                    error = null
-                } catch (e: Throwable) {
-                    error = describe(e)
-                }
-            }
-        }) { Text("搜索") }
+        Button(onClick = { performSearch() }, enabled = !searching) {
+            Text(if (searching) "搜索中…" else "搜索")
+        }
     }
 
-    LazyColumn(Modifier.fillMaxWidth()) {
-        itemsIndexed(results) { i, track ->
+    LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+        itemsIndexed(results, key = { i, track -> "${track.mediaId}#$i" }) { i, track ->
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -293,6 +377,9 @@ private fun RemotePane(client: RemoteClient, active: Boolean, canQueue: Boolean)
                         scope.launch {
                             try {
                                 state = client.queue(results.map { it.mediaId }, i, QueueMode.REPLACE)
+                                error = null
+                            } catch (cancel: CancellationException) {
+                                throw cancel
                             } catch (e: Throwable) {
                                 error = describe(e)
                             }
@@ -306,6 +393,9 @@ private fun RemotePane(client: RemoteClient, active: Boolean, canQueue: Boolean)
                     scope.launch {
                         try {
                             state = client.queue(listOf(track.mediaId), mode = QueueMode.NEXT)
+                            error = null
+                        } catch (cancel: CancellationException) {
+                            throw cancel
                         } catch (e: Throwable) {
                             error = describe(e)
                         }
@@ -335,7 +425,7 @@ private fun RemotePane(client: RemoteClient, active: Boolean, canQueue: Boolean)
  *    而不是把 Provider 的签名 URL 直接交给浏览器。
  */
 @Composable
-private fun LocalPane(client: RemoteClient, baseUrl: String, pauseNative: Boolean) {
+private fun ColumnScope.LocalPane(client: RemoteClient, baseUrl: String, pauseNative: Boolean) {
     val player = remember { createPlatformPlayer(PlatformContext()) }
     val queue = remember { mutableStateListOf<TrackDto>() }
     var index by remember { mutableIntStateOf(-1) }
@@ -371,16 +461,19 @@ private fun LocalPane(client: RemoteClient, baseUrl: String, pauseNative: Boolea
     }
 
     fun search() {
-        if (keywords.isBlank() || searching) return
+        val trimmed = keywords.trim()
+        if (trimmed.isEmpty() || searching) return
         searching = true
         scope.launch {
             try {
-                val result = client.search(keywords.trim())
+                val result = client.search(trimmed)
                 queue.clear()
                 queue.addAll(result.songs)
                 index = -1
                 error = null
                 player.stop()
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (e: Throwable) {
                 error = describe(e)
             } finally {
@@ -454,12 +547,17 @@ private fun LocalPane(client: RemoteClient, baseUrl: String, pauseNative: Boolea
         )
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         OutlinedTextField(
             value = keywords,
             onValueChange = { keywords = it },
             label = { Text("搜索后在本机播放") },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { search() }),
             modifier = Modifier.weight(1f),
         )
         Button(onClick = { search() }, enabled = !searching) { Text(if (searching) "搜索中…" else "搜索") }
@@ -473,8 +571,8 @@ private fun LocalPane(client: RemoteClient, baseUrl: String, pauseNative: Boolea
         return
     }
 
-    LazyColumn(Modifier.fillMaxWidth()) {
-        itemsIndexed(queue) { i, track ->
+    LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+        itemsIndexed(queue, key = { i, track -> "${track.mediaId}#$i" }) { i, track ->
             Column(
                 Modifier.fillMaxWidth().clickable { playAt(i) }.padding(vertical = 8.dp),
             ) {
@@ -584,15 +682,29 @@ private fun describe(e: Throwable): String = when (e) {
 }
 
 /**
- * Compose Wasm 没有系统字体回退，CJK 会显示成方块。
- * 这里尝试从 `/web/fonts/cjk.ttf` 取一份字体（部署者自行放入，避免把几十 MB 字体硬塞进构建产物）；
- * 取不到就保持默认字体，界面仍可用，只是中文不可见。
+ * 监听标签页可见性：页面切到后台时暂停 1 秒状态轮询，回到前台立即恢复。
  */
 @Composable
-private fun rememberCjkFontFamily(baseUrl: String): FontFamily? {
+private fun rememberDocumentVisible(): Boolean {
+    var visible by remember { mutableStateOf(!jsIsDocumentHidden()) }
+    DisposableEffect(Unit) {
+        val listener: (Event) -> Unit = { visible = !jsIsDocumentHidden() }
+        document.addEventListener("visibilitychange", listener)
+        onDispose { document.removeEventListener("visibilitychange", listener) }
+    }
+    return visible
+}
+
+private fun jsIsDocumentHidden(): Boolean = js("Boolean(document.hidden)")
+
+/**
+ * 优先加载部署者自行提供的轻量 `cjk.ttf`，失败时快速回退到 Compose 1.13 按需 Noto woff2（已配置国内镜像）。
+ */
+@Composable
+private fun rememberCjkFontFamily(pairedBaseUrl: String?): FontFamily? {
     var family by remember { mutableStateOf<FontFamily?>(null) }
-    LaunchedEffect(baseUrl) {
-        family = loadCjkFont(baseUrl)
+    LaunchedEffect(pairedBaseUrl) {
+        family = loadCjkFont(pairedBaseUrl)
     }
     return family
 }

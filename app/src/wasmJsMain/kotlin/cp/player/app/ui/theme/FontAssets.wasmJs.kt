@@ -5,7 +5,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.text.font.FontFamily
 
 @Composable
-internal actual fun rememberExternalGoogleSansFlexFamily(roundness: Int?): FontFamily? = null
+internal actual fun rememberExternalGoogleSansFlexFamily(roundness: Int?): FontFamily? = FontFamily.SansSerif
 
 @Composable
 actual fun rememberAppFontFamilies(): AppFontFamilies = remember { AppFontFamilies.Empty }

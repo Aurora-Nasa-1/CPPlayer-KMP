@@ -8,6 +8,8 @@ import cp.player.core.integration.QueueRequestDto
 import cp.player.core.integration.SearchRequestDto
 import cp.player.core.integration.SearchResponseDto
 import io.ktor.client.HttpClient
+import io.ktor.client.engine.js.Js
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -37,7 +39,13 @@ class RemoteClient(
     private val baseUrl: String,
     private val token: String?,
 ) {
-    private val http = HttpClient()
+    private val http = HttpClient(Js) {
+        install(HttpTimeout) {
+            connectTimeoutMillis = 4_000
+            requestTimeoutMillis = 8_000
+            socketTimeoutMillis = 8_000
+        }
+    }
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun meta(): MetaDto = get("/api/v1/meta", MetaDto.serializer())

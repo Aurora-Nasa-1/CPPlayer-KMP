@@ -466,6 +466,10 @@ kotlin {
             commonWebpackConfig {
                 outputFileName = "cpplayer.js"
             }
+            webpackTask {
+                // 生产包不随 dist 下发 ~1.9MB 的 JS source map，减少静态托管与安装镜像体积。
+                sourceMaps = false
+            }
         }
         binaries.executable()
     }
