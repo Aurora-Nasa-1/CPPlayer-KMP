@@ -1144,6 +1144,11 @@ class MusicBackend private constructor(
 
     private fun switchProviderInternal(provider: BackendProvider, save: Boolean): BackendResult<Unit> {
         val previousReady = providerManager.currentProvider?.takeIf { it !== provider && it.isReady() }
+        fun clearDisposedCurrentIfNeeded() {
+            if (previousReady == null && providerManager.currentProvider?.isReady() == false) {
+                providerManager.switchProvider(null, context, save = false)
+            }
+        }
         return try {
             val ok = providerManager.switchProvider(provider, context, save = save)
             if (!ok) {
@@ -1152,6 +1157,7 @@ class MusicBackend private constructor(
                     // Ready(old) -> switchProvider 失败保持 Ready(old) 不变，避免整页跳死到 BackendErrorScreen。
                     _stateFlow.value = BackendState.Ready(previousReady)
                 } else {
+                    clearDisposedCurrentIfNeeded()
                     _stateFlow.value = BackendState.Error(msg)
                 }
                 return BackendResult.Error(msg)
@@ -1165,6 +1171,7 @@ class MusicBackend private constructor(
                     providerManager.switchProvider(previousReady, context, save = false)
                     _stateFlow.value = BackendState.Ready(previousReady)
                 } else {
+                    clearDisposedCurrentIfNeeded()
                     _stateFlow.value = BackendState.Error(msg)
                 }
                 BackendResult.Error(msg)
@@ -1174,6 +1181,7 @@ class MusicBackend private constructor(
             if (previousReady != null) {
                 _stateFlow.value = BackendState.Ready(previousReady)
             } else {
+                clearDisposedCurrentIfNeeded()
                 _stateFlow.value = BackendState.Error(msg)
             }
             BackendResult.Error(msg, cause = e)

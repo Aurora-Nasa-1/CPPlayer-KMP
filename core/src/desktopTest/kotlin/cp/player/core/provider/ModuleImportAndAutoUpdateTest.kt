@@ -175,6 +175,107 @@ class ModuleImportAndAutoUpdateTest {
     }
 
     @Test
+    fun stagedUpdateOfActiveProviderKeepsItActiveAcrossRestartWithMultipleProviders() {
+        val settings = MapSettings()
+        val firstManager = ModuleManager(tempModulesDir.absolutePath, context)
+        val firstProviderManager = ProviderManager(settings, ProviderCookieStorage(settings))
+
+        val alphaZip = createZip(
+            "alpha_v1.zip",
+            """{"id":"alpha-src","name":"Alpha音源","type":"js","entryPoint":"index.js","contract":"kmp-sdk-v1","version":"1.0.0"}""",
+        )
+        val betaZip = createZip(
+            "beta_v1.zip",
+            """{"id":"beta-src","name":"Beta音源","type":"js","entryPoint":"index.js","contract":"kmp-sdk-v1","version":"1.0.0"}""",
+        )
+        val alphaResult = assertNotNull(firstManager.importModuleDetails(alphaZip.absolutePath))
+        val betaResult = assertNotNull(firstManager.importModuleDetails(betaZip.absolutePath))
+        assertTrue(firstProviderManager.switchProvider(betaResult.provider, context, save = true))
+        assertEquals("beta-src", firstProviderManager.getLastActiveProviderId())
+
+        // 更新当前活跃的 beta-src（排队等待重启生效）
+        val betaV2Zip = createZip(
+            "beta_v2.zip",
+            """{"id":"beta-src","name":"Beta音源","type":"js","entryPoint":"index.js","contract":"kmp-sdk-v1","version":"2.0.0"}""",
+        )
+        assertTrue(firstManager.queueRepositoryUpdate(betaV2Zip.absolutePath, "beta-src"))
+        firstManager.getAvailableProviders().forEach { it.close() }
+        kotlinx.coroutines.runBlocking { firstProviderManager.close() }
+
+        // 模拟应用重启：重新创建 ProviderManager 和 ModuleManager
+        val restartedProviderManager = ProviderManager(settings, ProviderCookieStorage(settings))
+        val restartedManager = ModuleManager(tempModulesDir.absolutePath, context)
+        restartedManager.init(restartedProviderManager)
+
+        try {
+            val activeAfterRestart = assertNotNull(restartedProviderManager.currentProvider)
+            assertEquals("beta-src", activeAfterRestart.id, "更新当前音源后重启应保持激活原音源，不能切换到其他音源")
+            assertEquals("2.0.0", activeAfterRestart.version, "重启后激活的应是更新后的 2.0.0 版本")
+            assertEquals("beta-src", restartedProviderManager.getLastActiveProviderId())
+
+            // 等待后台加载其余音源目录完成
+            kotlinx.coroutines.runBlocking {
+                val deadline = System.currentTimeMillis() + 3_000L
+                while (restartedManager.getProvider("alpha-src") == null && System.currentTimeMillis() < deadline) {
+                    kotlinx.coroutines.delay(10)
+                }
+            }
+            assertNotNull(restartedManager.getProvider("alpha-src"))
+            assertEquals("1.0.0", restartedManager.getProvider("alpha-src")?.version)
+        } finally {
+            restartedManager.getAvailableProviders().forEach { it.close() }
+            kotlinx.coroutines.runBlocking { restartedProviderManager.close() }
+        }
+    }
+
+    @Test
+    fun stagedUpdateOfInactiveProviderAndFailedUpdateOfActiveProviderPreserveActiveSelection() {
+        val settings = MapSettings()
+        val firstManager = ModuleManager(tempModulesDir.absolutePath, context)
+        val firstProviderManager = ProviderManager(settings, ProviderCookieStorage(settings))
+
+        val alphaZip = createZip(
+            "alpha_v1.zip",
+            """{"id":"alpha-src","name":"Alpha音源","type":"js","entryPoint":"index.js","contract":"kmp-sdk-v1","version":"1.0.0"}""",
+        )
+        val betaZip = createZip(
+            "beta_v1.zip",
+            """{"id":"beta-src","name":"Beta音源","type":"js","entryPoint":"index.js","contract":"kmp-sdk-v1","version":"1.0.0"}""",
+        )
+        assertNotNull(firstManager.importModuleDetails(alphaZip.absolutePath))
+        val betaResult = assertNotNull(firstManager.importModuleDetails(betaZip.absolutePath))
+        assertTrue(firstProviderManager.switchProvider(betaResult.provider, context, save = true))
+
+        // 更新非活跃的 alpha-src，同时为活跃的 beta-src 排队一个无效更新
+        val alphaV2Zip = createZip(
+            "alpha_v2.zip",
+            """{"id":"alpha-src","name":"Alpha音源","type":"js","entryPoint":"index.js","contract":"kmp-sdk-v1","version":"2.0.0"}""",
+        )
+        val badBetaZip = createZip(
+            "beta_bad.zip",
+            """{"id":"beta-src","name":"Beta音源","type":"js","entryPoint":"index.js","contract":"standard","version":"2.0.0"}""",
+        )
+        assertTrue(firstManager.queueRepositoryUpdate(alphaV2Zip.absolutePath, "alpha-src"))
+        assertTrue(firstManager.queueRepositoryUpdate(badBetaZip.absolutePath, "beta-src"))
+        firstManager.getAvailableProviders().forEach { it.close() }
+        kotlinx.coroutines.runBlocking { firstProviderManager.close() }
+
+        val restartedProviderManager = ProviderManager(settings, ProviderCookieStorage(settings))
+        val restartedManager = ModuleManager(tempModulesDir.absolutePath, context)
+        restartedManager.init(restartedProviderManager)
+
+        try {
+            val activeAfterRestart = assertNotNull(restartedProviderManager.currentProvider)
+            assertEquals("beta-src", activeAfterRestart.id, "活跃音源暂存更新失败回滚后，重启仍应激活旧版活跃音源")
+            assertEquals("1.0.0", activeAfterRestart.version)
+            assertEquals("2.0.0", restartedManager.getProvider("alpha-src")?.version)
+        } finally {
+            restartedManager.getAvailableProviders().forEach { it.close() }
+            kotlinx.coroutines.runBlocking { restartedProviderManager.close() }
+        }
+    }
+
+    @Test
     fun rejectedPackagesLeaveInstalledScriptAndDescriptorUntouched() {
         val validManifest = """{"id":"test-src","name":"Test","type":"js","entryPoint":"index.js","contract":"kmp-sdk-v1","version":"1.0.0"}"""
         val original = assertNotNull(moduleManager.importModuleDetails(createZip("v1.zip", validManifest).absolutePath))

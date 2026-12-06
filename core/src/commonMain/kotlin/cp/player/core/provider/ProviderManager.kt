@@ -182,7 +182,8 @@ class ProviderManager(
     /** 尝试恢复上次保存的 Provider。 */
     fun restoreLastProvider(providers: Collection<BackendProvider>, context: PlatformContext): Boolean {
         val lastId = settings.getString(KEY_LAST_PROVIDER_ID) ?: return false
-        return switchProviderById(lastId, providers, context)
+        val provider = providers.find { it.id == lastId } ?: return false
+        return switchProvider(provider, context, save = false)
     }
 
     /** 获取最近一次活跃的 Provider ID（若已保存）。用于启动时快速匹配快路径。 */

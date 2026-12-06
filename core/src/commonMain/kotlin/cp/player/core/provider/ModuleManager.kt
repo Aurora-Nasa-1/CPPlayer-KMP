@@ -79,46 +79,72 @@ class ModuleManager(
             !name.startsWith(".repository-") && name !in loadedProviderIds
         }
 
-        if (validDirs.isNotEmpty()) {
-            val lastActiveId = providerManager.getLastActiveProviderId()
-            // 快速定位目标激活音源目录：优先上次活跃音源，否则取第一个有效模块
-            val targetDir = (if (lastActiveId != null) validDirs.find { lastPathSegment(it) == lastActiveId } else null)
-                ?: validDirs.firstOrNull()
+        val lastActiveId = providerManager.getLastActiveProviderId()
+        val attemptedDirs = mutableSetOf<String>()
 
-            // 1. 【极速就绪】：启动主链路只立刻加载当前需要使用的这 1 个 Provider 并立即激活
-            if (targetDir != null) {
-                val name = lastPathSegment(targetDir)
-                try {
-                    val activeProvider = readProvider(targetDir, expectedDirectoryId = name)
-                    providers.put(activeProvider)
-                    updateProvidersFlow()
-                    providerManager.switchProvider(activeProvider, context, save = false)
-                } catch (error: Exception) {
-                    lastLoadError = error.message ?: "Cannot load provider"
+        fun tryActivateDirectory(directory: String, expectedId: String): Boolean {
+            attemptedDirs.add(directory)
+            return try {
+                val activeProvider = readProvider(directory, expectedDirectoryId = expectedId)
+                providers.put(activeProvider)
+                updateProvidersFlow()
+                providerManager.switchProvider(activeProvider, context, save = false)
+            } catch (error: Exception) {
+                lastLoadError = error.message ?: "Cannot load provider"
+                false
+            }
+        }
+
+        // 1. 【极速就绪】：优先激活上次活跃的 Provider（可能已由 applyPendingRepositoryUpdates 预先加载，也可能在磁盘目录中）
+        if (lastActiveId != null) {
+            val preloaded = providers.get(lastActiveId)
+            if (preloaded != null) {
+                updateProvidersFlow()
+                providerManager.switchProvider(preloaded, context, save = false)
+            } else {
+                val lastDir = validDirs.find { lastPathSegment(it) == lastActiveId }
+                if (lastDir != null) {
+                    tryActivateDirectory(lastDir, lastActiveId)
                 }
             }
+        }
 
-            // 2. 【多核后台并发】：主音源已激活时不阻塞启动，交由后台并发加载其余模块；
-            //    若主音源加载失败导致仍无活跃 Provider，则同步并发加载其余模块供下方兜底激活，
-            //    避免错落入 NoProvider 本地模式。
-            val remainingDirs = validDirs.filter { it != targetDir }
-            if (remainingDirs.isNotEmpty()) {
-                if (providerManager.currentProvider != null) {
-                    CoroutineScope(PlatformDispatchers.IO).launch {
-                        loadRemainingDirectories(remainingDirs)
-                    }
-                } else {
-                    executeBlockingOrDirect(
-                        blocking = {
-                            kotlinx.coroutines.withContext(PlatformDispatchers.IO) {
-                                loadRemainingDirectories(remainingDirs)
-                            }
-                        },
-                        direct = {
-                            loadRemainingDirectoriesSync(remainingDirs)
-                        },
-                    )
+        // 若无上次活跃记录、或上次活跃音源不存在/加载失败，再选一个可用目标快速激活（不覆盖 last_active_provider_id）
+        if (providerManager.currentProvider == null) {
+            val preloadedFallback = providers.all().firstOrNull {
+                it.isReady() && it.contract == PROVIDER_SDK_CONTRACT
+            }
+            if (preloadedFallback != null) {
+                updateProvidersFlow()
+                providerManager.switchProvider(preloadedFallback, context, save = false)
+            } else {
+                val fallbackDir = validDirs.firstOrNull { it !in attemptedDirs }
+                if (fallbackDir != null) {
+                    tryActivateDirectory(fallbackDir, lastPathSegment(fallbackDir))
                 }
+            }
+        }
+
+        // 2. 【多核后台并发】：主音源已激活时不阻塞启动，交由后台并发加载其余模块；
+        //    若主音源加载失败导致仍无活跃 Provider，则同步并发加载其余模块供下方兜底激活，
+        //    避免错落入 NoProvider 本地模式。
+        val remainingDirs = validDirs.filter { it !in attemptedDirs }
+        if (remainingDirs.isNotEmpty()) {
+            if (providerManager.currentProvider != null) {
+                CoroutineScope(PlatformDispatchers.IO).launch {
+                    loadRemainingDirectories(remainingDirs)
+                }
+            } else {
+                executeBlockingOrDirect(
+                    blocking = {
+                        kotlinx.coroutines.withContext(PlatformDispatchers.IO) {
+                            loadRemainingDirectories(remainingDirs)
+                        }
+                    },
+                    direct = {
+                        loadRemainingDirectoriesSync(remainingDirs)
+                    },
+                )
             }
         } else {
             updateProvidersFlow()
@@ -128,7 +154,9 @@ class ModuleManager(
         if (providerManager.currentProvider == null) {
             val restored = providerManager.restoreLastProvider(getAvailableProviders(), context)
             if (!restored) {
-                getAvailableProviders().firstOrNull()?.let { providerManager.switchProvider(it, context, save = false) }
+                for (candidate in getAvailableProviders()) {
+                    if (providerManager.switchProvider(candidate, context, save = false)) break
+                }
             }
         }
     }
