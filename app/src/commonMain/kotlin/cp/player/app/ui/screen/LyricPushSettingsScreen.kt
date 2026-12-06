@@ -27,10 +27,11 @@ import cp.player.app.platform.requestShizukuPermission
 import cp.player.app.platform.shizukuState
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.SettingsClickItem
+import cp.player.app.ui.component.SettingsDynamicSection
+import cp.player.app.ui.component.SettingsHeroCard
 import cp.player.app.ui.component.SettingsNote
 import cp.player.app.ui.component.SettingsNoteGroup
 import cp.player.app.ui.component.SettingsPage
-import cp.player.app.ui.component.SettingsSection
 import cp.player.app.ui.component.SettingsSegmentedItem
 import cp.player.app.ui.component.SettingsSliderItem
 import cp.player.app.ui.component.SettingsSwitchItem
@@ -76,21 +77,25 @@ class LyricPushSettingsScreen : RoutePage {
             onBack = { navigator.pop() },
         ) { pageModifier ->
             SettingsPage(pageModifier) {
+                SettingsHeroCard(
+                    title = s.lyricPush.screenTitle,
+                    subtitle = s.lyricPush.entrySubtitle,
+                    icon = Icons.Filled.Subtitles,
+                )
                 SettingsNoteGroup(
                     notes = listOf(
                         s.lyricPush.note,
                         s.lyricPush.androidOnlyNote,
                     ),
-                    collapsible = false,
                 )
 
                 channelsSection(s, config)
                 colorOsSection(s, config)
-                superIslandSection(s, config)
-                if (config.xiaomiSuperIslandEnabled &&
-                    config.xiaomiSuperIsland.xmsfMode != XiaomiSuperIslandConfig.XmsfIsolationMode.OFF
-                ) {
-                    SettingsNote(s.lyricPush.islandShizukuNote)
+                if (config.xiaomiSuperIslandEnabled) {
+                    superIslandSection(s, config)
+                    if (config.xiaomiSuperIsland.xmsfMode != XiaomiSuperIslandConfig.XmsfIsolationMode.OFF) {
+                        SettingsNote(s.lyricPush.islandShizukuNote)
+                    }
                 }
                 liveUpdateSection(s, config)
             }
@@ -105,107 +110,137 @@ private fun channelsSection(s: CpStrings, config: LyricPushConfig) {
     // 能力检测只与设备有关、与配置无关，一次组合判一次即可（读系统属性，很便宜，
     // 但没有必要每帧都读）。
     val superIslandSupported = remember { isSuperIslandSupported() }
-    SettingsSection(s.lyricPush.sectionChannels) {
-        SettingsSwitchItem(
-            title = s.lyricPush.lyricon,
-            subtitle = s.lyricPush.lyriconNote,
-            checked = config.lyriconEnabled,
-            onCheckedChange = AppModel::setLyriconEnabled,
-            icon = Icons.Filled.Lyrics,
-            index = 0,
-            total = 7,
-        )
-        SettingsSecondaryItem(
-            mode = config.lyriconSecondary,
-            onChange = AppModel::setLyriconSecondary,
-            enabled = config.lyriconEnabled,
-            index = 1,
-        )
+    SettingsDynamicSection(s.lyricPush.sectionChannels) {
+        item { index, total ->
+            SettingsSwitchItem(
+                title = s.lyricPush.lyricon,
+                subtitle = s.lyricPush.lyriconNote,
+                checked = config.lyriconEnabled,
+                onCheckedChange = AppModel::setLyriconEnabled,
+                icon = Icons.Filled.Lyrics,
+                index = index,
+                total = total,
+            )
+        }
+        if (config.lyriconEnabled) {
+            item { index, total ->
+                SettingsSecondaryItem(
+                    mode = config.lyriconSecondary,
+                    onChange = AppModel::setLyriconSecondary,
+                    enabled = true,
+                    index = index,
+                    total = total,
+                )
+            }
+        }
 
-        SettingsSwitchItem(
-            title = s.lyricPush.superLyric,
-            subtitle = s.lyricPush.superLyricNote,
-            checked = config.superLyricEnabled,
-            onCheckedChange = AppModel::setSuperLyricEnabled,
-            icon = Icons.Filled.Bolt,
-            index = 2,
-            total = 7,
-        )
-        SettingsSecondaryItem(
-            mode = config.superLyricSecondary,
-            onChange = AppModel::setSuperLyricSecondary,
-            enabled = config.superLyricEnabled,
-            index = 3,
-        )
+        item { index, total ->
+            SettingsSwitchItem(
+                title = s.lyricPush.superLyric,
+                subtitle = s.lyricPush.superLyricNote,
+                checked = config.superLyricEnabled,
+                onCheckedChange = AppModel::setSuperLyricEnabled,
+                icon = Icons.Filled.Bolt,
+                index = index,
+                total = total,
+            )
+        }
+        if (config.superLyricEnabled) {
+            item { index, total ->
+                SettingsSecondaryItem(
+                    mode = config.superLyricSecondary,
+                    onChange = AppModel::setSuperLyricSecondary,
+                    enabled = true,
+                    index = index,
+                    total = total,
+                )
+            }
+        }
 
-        SettingsSwitchItem(
-            title = s.lyricPush.lyricGetter,
-            subtitle = s.lyricPush.lyricGetterNote,
-            checked = config.lyricGetterEnabled,
-            onCheckedChange = AppModel::setLyricGetterEnabled,
-            icon = Icons.Filled.TextFields,
-            index = 4,
-            total = 7,
-        )
+        item { index, total ->
+            SettingsSwitchItem(
+                title = s.lyricPush.lyricGetter,
+                subtitle = s.lyricPush.lyricGetterNote,
+                checked = config.lyricGetterEnabled,
+                onCheckedChange = AppModel::setLyricGetterEnabled,
+                icon = Icons.Filled.TextFields,
+                index = index,
+                total = total,
+            )
+        }
 
-        SettingsSwitchItem(
-            title = s.lyricPush.superIsland,
-            // 只有「开了但系统不支持」才需要警告：其余情况一律用中性说明。
-            // 反过来写（支持时另给一句确认）也可以，但那要新增一条文案；这里选择
-            // 让「不支持」成为唯一特殊分支 —— 用户在 HyperOS 上看到的就是普通说明。
-            subtitle = if (config.xiaomiSuperIslandEnabled && !superIslandSupported) {
-                s.lyricPush.superIslandUnsupported
-            } else {
-                s.lyricPush.superIslandNote
-            },
-            checked = config.xiaomiSuperIslandEnabled,
-            onCheckedChange = AppModel::setXiaomiSuperIslandEnabled,
-            icon = Icons.Filled.PhoneAndroid,
-            index = 5,
-            total = 7,
-        )
+        item { index, total ->
+            SettingsSwitchItem(
+                title = s.lyricPush.superIsland,
+                subtitle = if (config.xiaomiSuperIslandEnabled && !superIslandSupported) {
+                    s.lyricPush.superIslandUnsupported
+                } else {
+                    s.lyricPush.superIslandNote
+                },
+                checked = config.xiaomiSuperIslandEnabled,
+                onCheckedChange = AppModel::setXiaomiSuperIslandEnabled,
+                icon = Icons.Filled.PhoneAndroid,
+                index = index,
+                total = total,
+            )
+        }
 
-        SettingsSwitchItem(
-            title = s.lyricPush.statusBar,
-            subtitle = s.lyricPush.statusBarNote,
-            checked = config.statusBarLyricEnabled,
-            onCheckedChange = AppModel::setStatusBarLyricEnabled,
-            icon = Icons.Filled.Subtitles,
-            index = 6,
-            total = 9,
-        )
-        SettingsSecondaryItem(
-            mode = config.statusBarSecondary,
-            onChange = AppModel::setStatusBarSecondary,
-            enabled = config.statusBarLyricEnabled,
-            index = 7,
-        )
-        SettingsSwitchItem(
-            title = s.lyricPush.headsUp,
-            subtitle = s.lyricPush.headsUpNote,
-            checked = config.headsUpLyricEnabled,
-            onCheckedChange = AppModel::setHeadsUpLyricEnabled,
-            icon = Icons.Filled.NotificationsActive,
-            index = 8,
-            total = 9,
-            enabled = config.statusBarLyricEnabled,
-        )
+        item { index, total ->
+            SettingsSwitchItem(
+                title = s.lyricPush.statusBar,
+                subtitle = s.lyricPush.statusBarNote,
+                checked = config.statusBarLyricEnabled,
+                onCheckedChange = AppModel::setStatusBarLyricEnabled,
+                icon = Icons.Filled.Subtitles,
+                index = index,
+                total = total,
+            )
+        }
+        if (config.statusBarLyricEnabled) {
+            item { index, total ->
+                SettingsSecondaryItem(
+                    mode = config.statusBarSecondary,
+                    onChange = AppModel::setStatusBarSecondary,
+                    enabled = true,
+                    index = index,
+                    total = total,
+                )
+            }
+            item { index, total ->
+                SettingsSwitchItem(
+                    title = s.lyricPush.headsUp,
+                    subtitle = s.lyricPush.headsUpNote,
+                    checked = config.headsUpLyricEnabled,
+                    onCheckedChange = AppModel::setHeadsUpLyricEnabled,
+                    icon = Icons.Filled.NotificationsActive,
+                    index = index,
+                    total = total,
+                )
+            }
+        }
 
-        SettingsSwitchItem(
-            title = s.lyricPush.mediaNotification,
-            subtitle = s.lyricPush.mediaNotificationNote,
-            checked = config.mediaNotificationLyricEnabled,
-            onCheckedChange = AppModel::setMediaNotificationLyricEnabled,
-            icon = Icons.Filled.Cast,
-            index = 9,
-            total = 11,
-        )
-        SettingsSecondaryItem(
-            mode = config.mediaNotificationSecondary,
-            onChange = AppModel::setMediaNotificationSecondary,
-            enabled = config.mediaNotificationLyricEnabled,
-            index = 10,
-        )
+        item { index, total ->
+            SettingsSwitchItem(
+                title = s.lyricPush.mediaNotification,
+                subtitle = s.lyricPush.mediaNotificationNote,
+                checked = config.mediaNotificationLyricEnabled,
+                onCheckedChange = AppModel::setMediaNotificationLyricEnabled,
+                icon = Icons.Filled.Cast,
+                index = index,
+                total = total,
+            )
+        }
+        if (config.mediaNotificationLyricEnabled) {
+            item { index, total ->
+                SettingsSecondaryItem(
+                    mode = config.mediaNotificationSecondary,
+                    onChange = AppModel::setMediaNotificationSecondary,
+                    enabled = true,
+                    index = index,
+                    total = total,
+                )
+            }
+        }
     }
 }
 
@@ -222,6 +257,7 @@ private fun SettingsSecondaryItem(
     onChange: (LyricSecondaryMode) -> Unit,
     enabled: Boolean,
     index: Int,
+    total: Int,
 ) {
     val s = cpStrings()
     SettingsSegmentedItem(
@@ -234,7 +270,7 @@ private fun SettingsSecondaryItem(
         selectedIndex = mode.ordinal,
         onSelect = { onChange(LyricSecondaryMode.entries[it]) },
         index = index,
-        total = 1,
+        total = total,
         enabled = enabled,
     )
 }
@@ -243,32 +279,37 @@ private fun SettingsSecondaryItem(
 
 @Composable
 private fun colorOsSection(s: CpStrings, config: LyricPushConfig) {
-    SettingsSection(s.lyricPush.sectionColorOs) {
-        SettingsSwitchItem(
-            title = s.lyricPush.colorOs,
-            subtitle = s.lyricPush.colorOsNote,
-            checked = config.colorOsEnabled,
-            onCheckedChange = AppModel::setColorOsEnabled,
-            icon = Icons.Filled.Subtitles,
-            index = 0,
-            total = 2,
-        )
-        SettingsSegmentedItem(
-            title = s.lyricPush.colorOsMode,
-            subtitle = if (config.colorOsMode == OPlusLyricMode.MODULE) {
-                s.lyricPush.colorOsModeModuleNote
-            } else {
-                s.lyricPush.colorOsModeSystemNote
-            },
-            options = listOf(s.lyricPush.colorOsModeSystem, s.lyricPush.colorOsModeModule),
-            selectedIndex = if (config.colorOsMode == OPlusLyricMode.MODULE) 1 else 0,
-            onSelect = {
-                AppModel.setColorOsMode(if (it == 1) OPlusLyricMode.MODULE else OPlusLyricMode.SYSTEM)
-            },
-            index = 1,
-            total = 2,
-            enabled = config.colorOsEnabled,
-        )
+    SettingsDynamicSection(s.lyricPush.sectionColorOs) {
+        item { index, total ->
+            SettingsSwitchItem(
+                title = s.lyricPush.colorOs,
+                subtitle = s.lyricPush.colorOsNote,
+                checked = config.colorOsEnabled,
+                onCheckedChange = AppModel::setColorOsEnabled,
+                icon = Icons.Filled.Subtitles,
+                index = index,
+                total = total,
+            )
+        }
+        if (config.colorOsEnabled) {
+            item { index, total ->
+                SettingsSegmentedItem(
+                    title = s.lyricPush.colorOsMode,
+                    subtitle = if (config.colorOsMode == OPlusLyricMode.MODULE) {
+                        s.lyricPush.colorOsModeModuleNote
+                    } else {
+                        s.lyricPush.colorOsModeSystemNote
+                    },
+                    options = listOf(s.lyricPush.colorOsModeSystem, s.lyricPush.colorOsModeModule),
+                    selectedIndex = if (config.colorOsMode == OPlusLyricMode.MODULE) 1 else 0,
+                    onSelect = {
+                        AppModel.setColorOsMode(if (it == 1) OPlusLyricMode.MODULE else OPlusLyricMode.SYSTEM)
+                    },
+                    index = index,
+                    total = total,
+                )
+            }
+        }
     }
 }
 
@@ -277,174 +318,198 @@ private fun colorOsSection(s: CpStrings, config: LyricPushConfig) {
 @Composable
 private fun superIslandSection(s: CpStrings, config: LyricPushConfig) {
     val island = config.xiaomiSuperIsland
-    val enabled = config.xiaomiSuperIslandEnabled
-    SettingsSection(s.lyricPush.sectionSuperIsland) {
-        SettingsSegmentedItem(
-            title = s.lyricPush.islandContent,
-            options = listOf(
-                s.lyricPush.contentOriginal,
-                s.lyricPush.contentTranslation,
-                s.lyricPush.contentPronunciation,
-            ),
-            selectedIndex = island.content.ordinal,
-            onSelect = { AppModel.setXiaomiSuperIsland(island.copy(content = LyricContentMode.entries[it])) },
-            index = 0,
-            total = 14,
-            enabled = enabled,
-        )
-        SettingsSegmentedItem(
-            title = s.lyricPush.islandLayout,
-            options = listOf(s.lyricPush.islandLayoutStandard, s.lyricPush.islandLayoutFull),
-            selectedIndex = if (island.lyricMode == XiaomiSuperIslandConfig.LyricMode.FULL) 1 else 0,
-            onSelect = {
-                AppModel.setXiaomiSuperIsland(
-                    island.copy(
-                        lyricMode = if (it == 1) {
-                            XiaomiSuperIslandConfig.LyricMode.FULL
-                        } else {
-                            XiaomiSuperIslandConfig.LyricMode.STANDARD
-                        },
-                    ),
+    SettingsDynamicSection(s.lyricPush.sectionSuperIsland) {
+        item { index, total ->
+            SettingsSegmentedItem(
+                title = s.lyricPush.islandContent,
+                options = listOf(
+                    s.lyricPush.contentOriginal,
+                    s.lyricPush.contentTranslation,
+                    s.lyricPush.contentPronunciation,
+                ),
+                selectedIndex = island.content.ordinal,
+                onSelect = { AppModel.setXiaomiSuperIsland(island.copy(content = LyricContentMode.entries[it])) },
+                index = index,
+                total = total,
+            )
+        }
+        item { index, total ->
+            SettingsSegmentedItem(
+                title = s.lyricPush.islandLayout,
+                options = listOf(s.lyricPush.islandLayoutStandard, s.lyricPush.islandLayoutFull),
+                selectedIndex = if (island.lyricMode == XiaomiSuperIslandConfig.LyricMode.FULL) 1 else 0,
+                onSelect = {
+                    AppModel.setXiaomiSuperIsland(
+                        island.copy(
+                            lyricMode = if (it == 1) {
+                                XiaomiSuperIslandConfig.LyricMode.FULL
+                            } else {
+                                XiaomiSuperIslandConfig.LyricMode.STANDARD
+                            },
+                        ),
+                    )
+                },
+                index = index,
+                total = total,
+            )
+        }
+        if (island.lyricMode == XiaomiSuperIslandConfig.LyricMode.FULL) {
+            item { index, total ->
+                SettingsSwitchItem(
+                    title = s.lyricPush.islandShowCover,
+                    subtitle = s.lyricPush.islandShowCoverNote,
+                    checked = island.fullLyricShowLeftCover,
+                    onCheckedChange = { AppModel.setXiaomiSuperIsland(island.copy(fullLyricShowLeftCover = it)) },
+                    index = index,
+                    total = total,
                 )
-            },
-            index = 1,
-            total = 14,
-            enabled = enabled,
-        )
-        SettingsSwitchItem(
-            title = s.lyricPush.islandShowCover,
-            subtitle = s.lyricPush.islandShowCoverNote,
-            checked = island.fullLyricShowLeftCover,
-            onCheckedChange = { AppModel.setXiaomiSuperIsland(island.copy(fullLyricShowLeftCover = it)) },
-            index = 2,
-            total = 14,
-            enabled = enabled && island.lyricMode == XiaomiSuperIslandConfig.LyricMode.FULL,
-        )
-        SettingsSwitchItem(
-            title = s.lyricPush.islandScrolling,
-            subtitle = s.lyricPush.islandScrollingNote,
-            checked = island.scrollingEnabled,
-            onCheckedChange = { AppModel.setXiaomiSuperIsland(island.copy(scrollingEnabled = it)) },
-            index = 3,
-            total = 14,
-            enabled = enabled,
-        )
-        IslandCharSlider(
-            title = s.lyricPush.islandRightChars,
-            value = island.rightTextChars,
-            range = XiaomiSuperIslandConfig.RIGHT_CHARS_RANGE,
-            enabled = enabled,
-            index = 4,
-            total = 14,
-        ) { AppModel.setXiaomiSuperIsland(island.copy(rightTextChars = it)) }
-        IslandCharSlider(
-            title = s.lyricPush.islandLeftCoverChars,
-            value = island.leftWithCoverTextChars,
-            range = XiaomiSuperIslandConfig.LEFT_WITH_COVER_RANGE,
-            enabled = enabled,
-            index = 5,
-            total = 14,
-        ) { AppModel.setXiaomiSuperIsland(island.copy(leftWithCoverTextChars = it)) }
-        IslandCharSlider(
-            title = s.lyricPush.islandLeftChars,
-            value = island.leftWithoutCoverTextChars,
-            range = XiaomiSuperIslandConfig.LEFT_WITHOUT_COVER_RANGE,
-            enabled = enabled,
-            index = 6,
-            total = 14,
-        ) { AppModel.setXiaomiSuperIsland(island.copy(leftWithoutCoverTextChars = it)) }
-        SettingsSwitchItem(
-            title = s.lyricPush.islandTextColor,
-            subtitle = s.lyricPush.islandTextColorNote,
-            checked = island.textColorEnabled,
-            onCheckedChange = { AppModel.setXiaomiSuperIsland(island.copy(textColorEnabled = it)) },
-            index = 7,
-            total = 14,
-            enabled = enabled,
-        )
-        SettingsSegmentedItem(
-            title = s.lyricPush.islandColorSource,
-            options = listOf(s.lyricPush.islandColorSourceAlbum, s.lyricPush.islandColorSourceCustom),
-            selectedIndex = if (island.colorSource == XiaomiSuperIslandConfig.IslandColorSource.CUSTOM) 1 else 0,
-            onSelect = {
-                AppModel.setXiaomiSuperIsland(
-                    island.copy(
-                        colorSource = if (it == 1) {
-                            XiaomiSuperIslandConfig.IslandColorSource.CUSTOM
-                        } else {
-                            XiaomiSuperIslandConfig.IslandColorSource.ALBUM
-                        },
-                    ),
+            }
+        }
+        item { index, total ->
+            SettingsSwitchItem(
+                title = s.lyricPush.islandScrolling,
+                subtitle = s.lyricPush.islandScrollingNote,
+                checked = island.scrollingEnabled,
+                onCheckedChange = { AppModel.setXiaomiSuperIsland(island.copy(scrollingEnabled = it)) },
+                index = index,
+                total = total,
+            )
+        }
+        item { index, total ->
+            IslandCharSlider(
+                title = s.lyricPush.islandRightChars,
+                value = island.rightTextChars,
+                range = XiaomiSuperIslandConfig.RIGHT_CHARS_RANGE,
+                enabled = true,
+                index = index,
+                total = total,
+            ) { AppModel.setXiaomiSuperIsland(island.copy(rightTextChars = it)) }
+        }
+        item { index, total ->
+            IslandCharSlider(
+                title = s.lyricPush.islandLeftCoverChars,
+                value = island.leftWithCoverTextChars,
+                range = XiaomiSuperIslandConfig.LEFT_WITH_COVER_RANGE,
+                enabled = true,
+                index = index,
+                total = total,
+            ) { AppModel.setXiaomiSuperIsland(island.copy(leftWithCoverTextChars = it)) }
+        }
+        item { index, total ->
+            IslandCharSlider(
+                title = s.lyricPush.islandLeftChars,
+                value = island.leftWithoutCoverTextChars,
+                range = XiaomiSuperIslandConfig.LEFT_WITHOUT_COVER_RANGE,
+                enabled = true,
+                index = index,
+                total = total,
+            ) { AppModel.setXiaomiSuperIsland(island.copy(leftWithoutCoverTextChars = it)) }
+        }
+        item { index, total ->
+            SettingsSwitchItem(
+                title = s.lyricPush.islandTextColor,
+                subtitle = s.lyricPush.islandTextColorNote,
+                checked = island.textColorEnabled,
+                onCheckedChange = { AppModel.setXiaomiSuperIsland(island.copy(textColorEnabled = it)) },
+                index = index,
+                total = total,
+            )
+        }
+        if (island.textColorEnabled) {
+            item { index, total ->
+                SettingsSegmentedItem(
+                    title = s.lyricPush.islandColorSource,
+                    options = listOf(s.lyricPush.islandColorSourceAlbum, s.lyricPush.islandColorSourceCustom),
+                    selectedIndex = if (island.colorSource == XiaomiSuperIslandConfig.IslandColorSource.CUSTOM) 1 else 0,
+                    onSelect = {
+                        AppModel.setXiaomiSuperIsland(
+                            island.copy(
+                                colorSource = if (it == 1) {
+                                    XiaomiSuperIslandConfig.IslandColorSource.CUSTOM
+                                } else {
+                                    XiaomiSuperIslandConfig.IslandColorSource.ALBUM
+                                },
+                            ),
+                        )
+                    },
+                    index = index,
+                    total = total,
                 )
-            },
-            index = 8,
-            total = 14,
-            enabled = enabled && island.textColorEnabled,
-        )
-        SettingsSwitchItem(
-            title = s.lyricPush.islandProgressColor,
-            subtitle = s.lyricPush.islandProgressColorNote,
-            checked = island.progressColorEnabled,
-            onCheckedChange = { AppModel.setXiaomiSuperIsland(island.copy(progressColorEnabled = it)) },
-            index = 9,
-            total = 14,
-            enabled = enabled,
-        )
-        SettingsSegmentedItem(
-            title = s.lyricPush.islandDismissDelay,
-            options = XiaomiSuperIslandConfig.DISMISS_DELAYS_MS.sorted().map { delayMs ->
-                if (delayMs == 0) s.lyricPush.islandDismissImmediately else s.lyricPush.islandDismissAfter(delayMs / 1000)
-            },
-            selectedIndex = XiaomiSuperIslandConfig.DISMISS_DELAYS_MS
-                .sorted()
-                .indexOf(island.dismissDelayMs)
-                .coerceAtLeast(0),
-            onSelect = { AppModel.setXiaomiSuperIsland(island.copy(dismissDelayMs = DISMISS_ORDER[it])) },
-            index = 10,
-            total = 14,
-            enabled = enabled,
-        )
+            }
+        }
+        item { index, total ->
+            SettingsSwitchItem(
+                title = s.lyricPush.islandProgressColor,
+                subtitle = s.lyricPush.islandProgressColorNote,
+                checked = island.progressColorEnabled,
+                onCheckedChange = { AppModel.setXiaomiSuperIsland(island.copy(progressColorEnabled = it)) },
+                index = index,
+                total = total,
+            )
+        }
+        item { index, total ->
+            SettingsSegmentedItem(
+                title = s.lyricPush.islandDismissDelay,
+                options = XiaomiSuperIslandConfig.DISMISS_DELAYS_MS.sorted().map { delayMs ->
+                    if (delayMs == 0) s.lyricPush.islandDismissImmediately else s.lyricPush.islandDismissAfter(delayMs / 1000)
+                },
+                selectedIndex = XiaomiSuperIslandConfig.DISMISS_DELAYS_MS
+                    .sorted()
+                    .indexOf(island.dismissDelayMs)
+                    .coerceAtLeast(0),
+                onSelect = { AppModel.setXiaomiSuperIsland(island.copy(dismissDelayMs = DISMISS_ORDER[it])) },
+                index = index,
+                total = total,
+            )
+        }
         // —— 网络隔离（XMSF / Shizuku）——
         // 三档的语义见 XiaomiSuperIslandConfig.XmsfIsolationMode 与移植指南 §5.4。
-        SettingsSegmentedItem(
-            title = s.lyricPush.islandXmsf,
-            subtitle = when (island.xmsfMode) {
-                XiaomiSuperIslandConfig.XmsfIsolationMode.OFF -> s.lyricPush.islandXmsfOffNote
-                XiaomiSuperIslandConfig.XmsfIsolationMode.STANDARD -> s.lyricPush.islandXmsfStandardNote
-                XiaomiSuperIslandConfig.XmsfIsolationMode.ENHANCED -> s.lyricPush.islandXmsfEnhancedNote
-            },
-            options = listOf(
-                s.lyricPush.islandXmsfOff,
-                s.lyricPush.islandXmsfStandard,
-                s.lyricPush.islandXmsfEnhanced,
-            ),
-            selectedIndex = island.xmsfMode.ordinal,
-            onSelect = {
-                AppModel.setXiaomiSuperIsland(
-                    island.copy(xmsfMode = XiaomiSuperIslandConfig.XmsfIsolationMode.entries[it]),
+        item { index, total ->
+            SettingsSegmentedItem(
+                title = s.lyricPush.islandXmsf,
+                subtitle = when (island.xmsfMode) {
+                    XiaomiSuperIslandConfig.XmsfIsolationMode.OFF -> s.lyricPush.islandXmsfOffNote
+                    XiaomiSuperIslandConfig.XmsfIsolationMode.STANDARD -> s.lyricPush.islandXmsfStandardNote
+                    XiaomiSuperIslandConfig.XmsfIsolationMode.ENHANCED -> s.lyricPush.islandXmsfEnhancedNote
+                },
+                options = listOf(
+                    s.lyricPush.islandXmsfOff,
+                    s.lyricPush.islandXmsfStandard,
+                    s.lyricPush.islandXmsfEnhanced,
+                ),
+                selectedIndex = island.xmsfMode.ordinal,
+                onSelect = {
+                    AppModel.setXiaomiSuperIsland(
+                        island.copy(xmsfMode = XiaomiSuperIslandConfig.XmsfIsolationMode.entries[it]),
+                    )
+                },
+                index = index,
+                total = total,
+            )
+        }
+        if (island.xmsfMode == XiaomiSuperIslandConfig.XmsfIsolationMode.STANDARD) {
+            item { index, total ->
+                SettingsSegmentedItem(
+                    title = s.lyricPush.islandXmsfDuration,
+                    options = XMSF_BLOCK_PRESETS.map { s.lyricPush.islandXmsfDurationValue(it) },
+                    selectedIndex = XMSF_BLOCK_PRESETS.indexOf(island.xmsfBlockDurationMs).coerceAtLeast(0),
+                    onSelect = {
+                        AppModel.setXiaomiSuperIsland(island.copy(xmsfBlockDurationMs = XMSF_BLOCK_PRESETS[it]))
+                    },
+                    index = index,
+                    total = total,
                 )
-            },
-            index = 11,
-            total = 14,
-            enabled = enabled,
-        )
-        SettingsSegmentedItem(
-            title = s.lyricPush.islandXmsfDuration,
-            options = XMSF_BLOCK_PRESETS.map { s.lyricPush.islandXmsfDurationValue(it) },
-            selectedIndex = XMSF_BLOCK_PRESETS.indexOf(island.xmsfBlockDurationMs).coerceAtLeast(0),
-            onSelect = {
-                AppModel.setXiaomiSuperIsland(island.copy(xmsfBlockDurationMs = XMSF_BLOCK_PRESETS[it]))
-            },
-            index = 12,
-            total = 14,
-            // 只有标准档会「发完就恢复」，时长对它才有意义。
-            enabled = enabled && island.xmsfMode == XiaomiSuperIslandConfig.XmsfIsolationMode.STANDARD,
-        )
-        ShizukuGrantItem(
-            enabled = enabled && island.xmsfMode != XiaomiSuperIslandConfig.XmsfIsolationMode.OFF,
-            index = 13,
-            total = 14,
-        )
+            }
+        }
+        if (island.xmsfMode != XiaomiSuperIslandConfig.XmsfIsolationMode.OFF) {
+            item { index, total ->
+                ShizukuGrantItem(
+                    enabled = true,
+                    index = index,
+                    total = total,
+                )
+            }
+        }
     }
 }
 
@@ -536,66 +601,73 @@ private val XMSF_BLOCK_PRESETS: List<Int> = XiaomiSuperIslandConfig.XMSF_BLOCK_P
 @Composable
 private fun liveUpdateSection(s: CpStrings, config: LyricPushConfig) {
     val enabled = config.liveUpdateEnabled
-    SettingsSection(s.lyricPush.sectionLiveUpdate) {
-        SettingsSwitchItem(
-            title = s.lyricPush.liveUpdate,
-            subtitle = s.lyricPush.liveUpdateNote,
-            checked = enabled,
-            onCheckedChange = AppModel::setLiveUpdateEnabled,
-            icon = Icons.Filled.NotificationsActive,
-            index = 0,
-            total = 3,
-        )
-        SettingsSegmentedItem(
-            title = s.lyricPush.liveUpdateContent,
-            options = listOf(
-                s.lyricPush.contentOriginal,
-                s.lyricPush.contentTranslation,
-                s.lyricPush.contentPronunciation,
-            ),
-            selectedIndex = config.liveUpdateContent.ordinal,
-            onSelect = { AppModel.setLiveUpdateContent(LyricContentMode.entries[it]) },
-            index = 1,
-            total = 3,
-            enabled = enabled,
-        )
-        SettingsSegmentedItem(
-            title = s.lyricPush.liveUpdateDisplay,
-            options = listOf(s.lyricPush.liveUpdateDisplayWord, s.lyricPush.liveUpdateDisplayFull),
-            selectedIndex = if (config.liveUpdateDisplay == LiveUpdateDisplayMode.FULL_LINE) 1 else 0,
-            onSelect = {
-                AppModel.setLiveUpdateDisplay(
-                    if (it == 1) LiveUpdateDisplayMode.FULL_LINE else LiveUpdateDisplayMode.WORD_WINDOW,
+    SettingsDynamicSection(s.lyricPush.sectionLiveUpdate) {
+        item { index, total ->
+            SettingsSwitchItem(
+                title = s.lyricPush.liveUpdate,
+                subtitle = s.lyricPush.liveUpdateNote,
+                checked = enabled,
+                onCheckedChange = AppModel::setLiveUpdateEnabled,
+                icon = Icons.Filled.NotificationsActive,
+                index = index,
+                total = total,
+            )
+        }
+        if (enabled) {
+            item { index, total ->
+                SettingsSegmentedItem(
+                    title = s.lyricPush.liveUpdateContent,
+                    options = listOf(
+                        s.lyricPush.contentOriginal,
+                        s.lyricPush.contentTranslation,
+                        s.lyricPush.contentPronunciation,
+                    ),
+                    selectedIndex = config.liveUpdateContent.ordinal,
+                    onSelect = { AppModel.setLiveUpdateContent(LyricContentMode.entries[it]) },
+                    index = index,
+                    total = total,
                 )
-            },
-            index = 2,
-            total = 3,
-            enabled = enabled,
-        )
-        SettingsSegmentedItem(
-            title = s.lyricPush.liveUpdateSecondary,
-            options = listOf(
-                s.lyricPush.liveUpdateSecondarySong,
-                s.lyricPush.secondaryTranslation,
-                s.lyricPush.secondaryPronunciation,
-            ),
-            selectedIndex = when (config.liveUpdateSecondary) {
-                LiveUpdateSecondaryMode.SONG -> 0
-                LiveUpdateSecondaryMode.TRANSLATION -> 1
-                LiveUpdateSecondaryMode.PRONUNCIATION -> 2
-            },
-            onSelect = {
-                AppModel.setLiveUpdateSecondary(
-                    when (it) {
-                        1 -> LiveUpdateSecondaryMode.TRANSLATION
-                        2 -> LiveUpdateSecondaryMode.PRONUNCIATION
-                        else -> LiveUpdateSecondaryMode.SONG
+            }
+            item { index, total ->
+                SettingsSegmentedItem(
+                    title = s.lyricPush.liveUpdateDisplay,
+                    options = listOf(s.lyricPush.liveUpdateDisplayWord, s.lyricPush.liveUpdateDisplayFull),
+                    selectedIndex = if (config.liveUpdateDisplay == LiveUpdateDisplayMode.FULL_LINE) 1 else 0,
+                    onSelect = {
+                        AppModel.setLiveUpdateDisplay(
+                            if (it == 1) LiveUpdateDisplayMode.FULL_LINE else LiveUpdateDisplayMode.WORD_WINDOW,
+                        )
                     },
+                    index = index,
+                    total = total,
                 )
-            },
-            index = 3,
-            total = 4,
-            enabled = enabled,
-        )
+            }
+            item { index, total ->
+                SettingsSegmentedItem(
+                    title = s.lyricPush.liveUpdateSecondary,
+                    options = listOf(
+                        s.lyricPush.liveUpdateSecondarySong,
+                        s.lyricPush.secondaryTranslation,
+                        s.lyricPush.secondaryPronunciation,
+                    ),
+                    selectedIndex = when (config.liveUpdateSecondary) {
+                        LiveUpdateSecondaryMode.SONG -> 0
+                        LiveUpdateSecondaryMode.TRANSLATION -> 1
+                        LiveUpdateSecondaryMode.PRONUNCIATION -> 2
+                    },
+                    onSelect = {
+                        AppModel.setLiveUpdateSecondary(
+                            when (it) {
+                                1 -> LiveUpdateSecondaryMode.TRANSLATION
+                                2 -> LiveUpdateSecondaryMode.PRONUNCIATION
+                                else -> LiveUpdateSecondaryMode.SONG
+                            },
+                        )
+                    },
+                    index = index,
+                    total = total,
+                )
+            }
+        }
     }
 }

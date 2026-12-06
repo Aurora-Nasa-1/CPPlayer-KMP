@@ -477,7 +477,7 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                 titleOf = { it.appearance.fontRoundness },
                 subtitleOf = { it.appearance.fontRoundnessNote },
                 keywords = listOf("圆滑", "方正", "字体", "字形", "圆润", "roundness", "font"),
-                sectionOf = { it.appearance.sectionFont },
+                sectionOf = { it.fontPacks.sectionTitle },
             ),
             SettingsSubItem(
                 id = "appearance_font_google_sans",

@@ -48,9 +48,12 @@ import cp.player.app.platform.shareText
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.SettingsClickItem
 import cp.player.app.ui.component.SettingsConfirmItem
+import cp.player.app.ui.component.SettingsDynamicSection
 import cp.player.app.ui.component.SettingsFieldGroup
+import cp.player.app.ui.component.SettingsHeroCard
 import cp.player.app.ui.component.SettingsNote
 import cp.player.app.ui.component.SettingsNoteEmphasis
+import cp.player.app.ui.component.SettingsNoteGroup
 import cp.player.app.ui.component.SettingsPage
 import cp.player.app.ui.component.SettingsSection
 import cp.player.app.ui.component.SettingsSegmentedItem
@@ -59,7 +62,6 @@ import cp.player.app.ui.component.SettingsTextInputItem
 import cp.player.app.ui.util.UiEvents
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.core.control.LocalServerConfig
-import cp.player.core.control.LocalServerStatus
 import cp.player.core.control.OutputMode
 import cp.player.core.control.PushResult
 import cp.player.core.control.resolveAdvertisedHost
@@ -84,51 +86,87 @@ class ExternalAccessSettingsScreen : RoutePage {
 
         val body: @Composable (Modifier) -> Unit = { pageModifier ->
             SettingsPage(pageModifier) {
-                // ---- 1. 对外服务 ----
-                SettingsSection(s.externalAccess.sectionService) {
-                    SettingsSwitchItem(
-                        title = s.externalAccess.enabled,
-                        subtitle = s.externalAccess.enabledNote,
-                        checked = config.enabled,
-                        onCheckedChange = AppModel::setLocalServerEnabled,
-                        icon = Icons.Filled.Dns,
-                        index = 0,
-                        total = 3,
-                    )
-                    SettingsSegmentedItem(
-                        title = s.externalAccess.audioOutput,
-                        subtitle = s.externalAccess.outputNote(config.silentLocalOutput),
-                        options = listOf(
-                            s.externalAccess.outputLocal,
-                            s.externalAccess.outputRemoteOnly,
-                        ),
-                        selectedIndex = if (config.outputMode == OutputMode.SERVER_ONLY) 1 else 0,
-                        onSelect = { index ->
-                            AppModel.setOutputMode(
-                                if (index == 1) OutputMode.SERVER_ONLY else OutputMode.SPEAKER,
+                val heroSubtitle = when {
+                    !config.enabled -> s.externalAccess.statusDisabled
+                    status.error != null -> s.externalAccess.statusStartFailed(status.error.orEmpty())
+                    status.running -> s.externalAccess.statusRunning(status.streamUrl)
+                    else -> s.externalAccess.statusStarting
+                }
+                SettingsHeroCard(
+                    title = s.externalAccess.screenTitle,
+                    subtitle = heroSubtitle,
+                    icon = Icons.Filled.SettingsEthernet,
+                    badgeText = if (config.enabled && status.running) {
+                        if (config.boundToLoopback) s.externalAccess.scopeLocalhost else s.externalAccess.scopeLan
+                    } else {
+                        null
+                    },
+                )
+
+                // ---- 1. 对外服务（总开关关闭时折叠输出模式与绑定范围） ----
+                SettingsDynamicSection(s.externalAccess.sectionService) {
+                    item { index, total ->
+                        SettingsSwitchItem(
+                            title = s.externalAccess.enabled,
+                            subtitle = s.externalAccess.enabledNote,
+                            checked = config.enabled,
+                            onCheckedChange = AppModel::setLocalServerEnabled,
+                            icon = Icons.Filled.Dns,
+                            index = index,
+                            total = total,
+                        )
+                    }
+                    if (config.enabled) {
+                        item { index, total ->
+                            SettingsSegmentedItem(
+                                title = s.externalAccess.audioOutput,
+                                subtitle = s.externalAccess.outputNote(config.silentLocalOutput),
+                                options = listOf(
+                                    s.externalAccess.outputLocal,
+                                    s.externalAccess.outputRemoteOnly,
+                                ),
+                                selectedIndex = if (config.outputMode == OutputMode.SERVER_ONLY) 1 else 0,
+                                onSelect = { selected ->
+                                    AppModel.setOutputMode(
+                                        if (selected == 1) OutputMode.SERVER_ONLY else OutputMode.SPEAKER,
+                                    )
+                                },
+                                index = index,
+                                total = total,
                             )
-                        },
-                        index = 1,
-                        total = 3,
-                        enabled = config.enabled,
-                    )
-                    SettingsSegmentedItem(
-                        title = s.externalAccess.bindScope,
-                        subtitle = s.externalAccess.bindScopeNote,
-                        options = listOf(s.externalAccess.scopeLocalhost, s.externalAccess.scopeLan),
-                        selectedIndex = if (config.bindAddress == LocalServerConfig.BIND_ALL) 1 else 0,
-                        onSelect = { index ->
-                            AppModel.setLocalServerBind(
-                                if (index == 1) LocalServerConfig.BIND_ALL else LocalServerConfig.BIND_LOOPBACK,
+                        }
+                        item { index, total ->
+                            SettingsSegmentedItem(
+                                title = s.externalAccess.bindScope,
+                                subtitle = s.externalAccess.bindScopeNote,
+                                options = listOf(s.externalAccess.scopeLocalhost, s.externalAccess.scopeLan),
+                                selectedIndex = if (config.bindAddress == LocalServerConfig.BIND_ALL) 1 else 0,
+                                onSelect = { selected ->
+                                    AppModel.setLocalServerBind(
+                                        if (selected == 1) LocalServerConfig.BIND_ALL else LocalServerConfig.BIND_LOOPBACK,
+                                    )
+                                },
+                                index = index,
+                                total = total,
                             )
-                        },
-                        index = 2,
-                        total = 3,
-                        enabled = config.enabled,
-                    )
+                        }
+                    }
                 }
 
-                statusSummary(s, config, status)
+                if (!config.enabled) {
+                    SettingsNote(
+                        text = s.externalAccess.serviceDisabledNote,
+                        emphasis = SettingsNoteEmphasis.INFO,
+                    )
+                    return@SettingsPage
+                }
+
+                status.error?.let { err ->
+                    SettingsNote(
+                        text = s.externalAccess.statusStartFailed(err),
+                        emphasis = SettingsNoteEmphasis.ERROR,
+                    )
+                }
                 // 只在这一条真正的坏状态下告警：绑定局域网且没有令牌 = 两个面都会拒绝所有请求
                 // （见 isTokenSatisfied 的第三条分支）。有令牌时暴露局域网是用户的显式选择，不必再喊。
                 if (!config.boundToLoopback && config.accessToken.isBlank()) {
@@ -146,7 +184,6 @@ class ExternalAccessSettingsScreen : RoutePage {
                         value = config.streamPort.toString(),
                         placeholder = LocalServerConfig.DEFAULT_STREAM_PORT.toString(),
                         keyboardType = KeyboardType.Number,
-                        enabled = config.enabled,
                         validate = { text -> validateStreamPort(text, s) },
                         onCommit = { text ->
                             text.trim().toIntOrNull()?.let(AppModel::setLocalServerStreamPort)
@@ -200,82 +237,105 @@ class ExternalAccessSettingsScreen : RoutePage {
                 }
                 SettingsNote(s.externalAccess.apiSwitchNote)
 
-                // ---- 4.5 无线艺术画框 & OBS 舞台 ----
-                StageOverlaySection(
-                    s = s,
-                    config = config,
-                    selectedThemeIndex = stageThemeIndex,
-                    onSelectThemeIndex = { stageThemeIndex = it },
-                    showQr = showStageQr,
-                    onToggleQr = { showStageQr = !showStageQr },
-                )
+                // 未开启「读取音源数据」时折叠舞台画框与网页遥控面板，仅保留简明提示
+                if (config.exposeDataApi) {
+                    // ---- 4.5 无线艺术画框 & OBS 舞台 ----
+                    StageOverlaySection(
+                        s = s,
+                        config = config,
+                        selectedThemeIndex = stageThemeIndex,
+                        onSelectThemeIndex = { stageThemeIndex = it },
+                        showQr = showStageQr,
+                        onToggleQr = { showStageQr = !showStageQr },
+                    )
 
-                // ---- 4.6 手机遥控 / 网页播放 ----
-                WebClientSection(
-                    s = s,
-                    config = config,
-                    showQr = showWebQr,
-                    onToggleQr = { showWebQr = !showWebQr },
-                )
-
-                // ---- 5. 推送到接收端 ----
-                SettingsSection(s.externalAccess.sectionPush) {
-                    SettingsTextInputItem(
-                        title = s.externalAccess.receiverAddress,
-                        subtitle = s.externalAccess.receiverAddressNote,
-                        value = config.receiverBaseUrl,
-                        placeholder = LocalServerConfig.DEFAULT_RECEIVER_BASE_URL,
-                        keyboardType = KeyboardType.Uri,
-                        validate = { text -> validateReceiverUrl(text, s) },
-                        onCommit = { text -> AppModel.setReceiverBaseUrl(text.trim()) },
-                        index = 0,
-                        total = 5,
+                    // ---- 4.6 手机遥控 / 网页播放 ----
+                    WebClientSection(
+                        s = s,
+                        config = config,
+                        showQr = showWebQr,
+                        onToggleQr = { showWebQr = !showWebQr },
                     )
-                    SettingsSwitchItem(
-                        title = s.externalAccess.autoPush,
-                        subtitle = s.externalAccess.autoPushNote,
-                        checked = config.pushEnabled,
-                        onCheckedChange = AppModel::setPushEnabled,
-                        index = 1,
-                        total = 5,
-                    )
-                    SettingsClickItem(
-                        title = s.externalAccess.testConnection,
-                        subtitle = when {
-                            probing -> s.externalAccess.testProbing()
-                            probeResult != null -> describePush(s, probeResult)
-                            else -> s.externalAccess.testIdle("/api/health")
-                        },
-                        icon = Icons.Filled.Wifi,
-                        index = 2,
-                        total = 5,
-                        enabled = !probing,
-                        onClick = {
-                            probing = true
-                            AppModel.probeReceiver { result ->
-                                probeResult = result
-                                probing = false
-                            }
-                        },
-                    )
-                    SettingsClickItem(
-                        title = s.externalAccess.pushCurrentTrack,
-                        subtitle = s.externalAccess.pushCurrentTrackNote,
-                        icon = Icons.AutoMirrored.Filled.Send,
-                        index = 3,
-                        total = 5,
-                        onClick = { AppModel.pushCurrentTrack { } },
-                    )
-                    SettingsClickItem(
-                        title = s.externalAccess.pushCurrentQueue,
-                        subtitle = s.externalAccess.pushCurrentQueueNote,
-                        icon = Icons.AutoMirrored.Filled.Send,
-                        index = 4,
-                        total = 5,
-                        onClick = { AppModel.pushQueueToReceiver { } },
+                } else {
+                    SettingsNote(
+                        text = s.externalAccess.stageNeedApiNote,
+                        emphasis = SettingsNoteEmphasis.INFO,
                     )
                 }
-                SettingsNote(describePush(s, lastPush))
+
+                // ---- 5. 推送到接收端 ----
+                SettingsDynamicSection(s.externalAccess.sectionPush) {
+                    item { index, total ->
+                        SettingsTextInputItem(
+                            title = s.externalAccess.receiverAddress,
+                            subtitle = s.externalAccess.receiverAddressNote,
+                            value = config.receiverBaseUrl,
+                            placeholder = LocalServerConfig.DEFAULT_RECEIVER_BASE_URL,
+                            keyboardType = KeyboardType.Uri,
+                            validate = { text -> validateReceiverUrl(text, s) },
+                            onCommit = { text -> AppModel.setReceiverBaseUrl(text.trim()) },
+                            index = index,
+                            total = total,
+                        )
+                    }
+                    item { index, total ->
+                        SettingsSwitchItem(
+                            title = s.externalAccess.autoPush,
+                            subtitle = s.externalAccess.autoPushNote,
+                            checked = config.pushEnabled,
+                            onCheckedChange = AppModel::setPushEnabled,
+                            index = index,
+                            total = total,
+                        )
+                    }
+                    item { index, total ->
+                        SettingsClickItem(
+                            title = s.externalAccess.testConnection,
+                            subtitle = when {
+                                probing -> s.externalAccess.testProbing()
+                                probeResult != null -> describePush(s, probeResult)
+                                else -> s.externalAccess.testIdle("/api/health")
+                            },
+                            icon = Icons.Filled.Wifi,
+                            index = index,
+                            total = total,
+                            enabled = !probing,
+                            onClick = {
+                                probing = true
+                                AppModel.probeReceiver { result ->
+                                    probeResult = result
+                                    probing = false
+                                }
+                            },
+                        )
+                    }
+                    item { index, total ->
+                        SettingsClickItem(
+                            title = s.externalAccess.pushCurrentTrack,
+                            subtitle = s.externalAccess.pushCurrentTrackNote,
+                            icon = Icons.AutoMirrored.Filled.Send,
+                            index = index,
+                            total = total,
+                            onClick = { AppModel.pushCurrentTrack { } },
+                        )
+                    }
+                    item { index, total ->
+                        SettingsClickItem(
+                            title = s.externalAccess.pushCurrentQueue,
+                            subtitle = s.externalAccess.pushCurrentQueueNote,
+                            icon = Icons.AutoMirrored.Filled.Send,
+                            index = index,
+                            total = total,
+                            onClick = { AppModel.pushQueueToReceiver { } },
+                        )
+                    }
+                }
+                SettingsNoteGroup(
+                    notes = listOf(
+                        describePush(s, lastPush),
+                        s.externalAccess.configFileNote,
+                    ),
+                )
 
                 // ---- 6. 接口地址 ----
                 SettingsSection(s.externalAccess.sectionEndpoint) {
@@ -294,13 +354,6 @@ class ExternalAccessSettingsScreen : RoutePage {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                }
-                SettingsNote(s.externalAccess.configFileNote)
-                if (!config.enabled) {
-                    SettingsNote(
-                        text = s.externalAccess.serviceDisabledNote,
-                        emphasis = SettingsNoteEmphasis.WARNING,
-                    )
                 }
             }
         }
@@ -386,24 +439,6 @@ private fun TokenPanel(s: CpStrings, token: String) {
                 )
             }
         }
-    }
-}
-
-/** 服务状态摘要：未启用 / 启动失败 / 运行中（附地址）/ 启动中。 */
-@Composable
-private fun statusSummary(s: CpStrings, config: LocalServerConfig, status: LocalServerStatus) {
-    val error = status.error
-    when {
-        !config.enabled -> SettingsNote(s.externalAccess.statusDisabled)
-        error != null -> SettingsNote(
-            text = s.externalAccess.statusStartFailed(error),
-            emphasis = SettingsNoteEmphasis.ERROR,
-        )
-        status.running -> SettingsNote(
-            text = s.externalAccess.statusRunning(status.streamUrl),
-            emphasis = SettingsNoteEmphasis.SUCCESS,
-        )
-        else -> SettingsNote(s.externalAccess.statusStarting)
     }
 }
 

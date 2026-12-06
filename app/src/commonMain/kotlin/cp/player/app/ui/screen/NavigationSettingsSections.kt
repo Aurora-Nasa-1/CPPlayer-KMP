@@ -1,7 +1,6 @@
 package cp.player.app.ui.screen
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -26,7 +25,10 @@ import cp.player.app.i18n.cpStrings
 import cp.player.app.presentation.SocialAvailability
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.SettingsDynamicSection
+import cp.player.app.ui.component.SettingsFieldGroup
 import cp.player.app.ui.component.SettingsNote
+import cp.player.app.ui.component.SettingsNoteGroup
 import cp.player.app.ui.component.SettingsSection
 import cp.player.app.ui.component.SettingsSwitchItem
 import cp.player.app.ui.component.settingsSearchTarget
@@ -40,52 +42,62 @@ internal fun NavigationSettingsSections(targetSettingId: String?) {
     val navigation = socialNavigationState(provider)
     val navStrings = cpStrings().navigation
 
-    SettingsSection(navStrings.settingsSectionMainTab) {
-        SettingsSwitchItem(
-            title = navStrings.settingsReplaceSearchTitle,
-            subtitle = when {
-                !navigation.replaceSearch -> navStrings.settingsReplaceSearchOff
-                navigation.dynamicAsTab -> navStrings.settingsReplaceSearchOn
-                navigation.hideDynamic -> navStrings.settingsReplaceSearchHidden
-                else -> navStrings.settingsReplaceSearchPending(
-                    navigation.feed.statusText(navStrings.settingsFeatureMainDynamic, navStrings),
+    val showReplaceSearch = !navigation.hideDynamic || targetSettingId == "navigation_dynamic_tab"
+
+    SettingsDynamicSection(navStrings.settingsSectionVisibility) {
+        item { index, total ->
+            SettingsSwitchItem(
+                title = navStrings.settingsHideDynamicTitle,
+                subtitle = navigation.feed.statusText(navStrings.settingsFeatureMainDynamic, navStrings),
+                checked = navigation.hideDynamic,
+                onCheckedChange = AppModel::setHideDynamicEntry,
+                modifier = Modifier.settingsSearchTarget("navigation_hide_dynamic", targetSettingId),
+                icon = Icons.Filled.DynamicFeed,
+                index = index,
+                total = total,
+            )
+        }
+        if (showReplaceSearch) {
+            item { index, total ->
+                SettingsSwitchItem(
+                    title = navStrings.settingsReplaceSearchTitle,
+                    subtitle = when {
+                        !navigation.replaceSearch -> navStrings.settingsReplaceSearchOff
+                        navigation.dynamicAsTab -> navStrings.settingsReplaceSearchOn
+                        navigation.hideDynamic -> navStrings.settingsReplaceSearchHidden
+                        else -> navStrings.settingsReplaceSearchPending(
+                            navigation.feed.statusText(navStrings.settingsFeatureMainDynamic, navStrings),
+                        )
+                    },
+                    checked = navigation.replaceSearch,
+                    onCheckedChange = AppModel::setDynamicReplacesSearch,
+                    enabled = !navigation.hideDynamic,
+                    modifier = Modifier.settingsSearchTarget("navigation_dynamic_tab", targetSettingId),
+                    icon = Icons.Filled.Search,
+                    index = index,
+                    total = total,
                 )
-            },
-            checked = navigation.replaceSearch,
-            onCheckedChange = AppModel::setDynamicReplacesSearch,
-            modifier = Modifier.settingsSearchTarget("navigation_dynamic_tab", targetSettingId),
-            icon = Icons.Filled.Search,
-            index = 0,
-            total = 1,
-        )
+            }
+        }
+        item { index, total ->
+            SettingsSwitchItem(
+                title = navStrings.settingsHideMessagesTitle,
+                subtitle = navigation.inbox.statusText(navStrings.settingsFeatureConversationList, navStrings),
+                checked = navigation.hideMessages,
+                onCheckedChange = AppModel::setHideMessagesEntry,
+                modifier = Modifier.settingsSearchTarget("navigation_hide_messages", targetSettingId),
+                icon = Icons.Filled.Forum,
+                index = index,
+                total = total,
+            )
+        }
     }
 
-    SettingsSection(navStrings.settingsSectionVisibility) {
-        SettingsSwitchItem(
-            title = navStrings.settingsHideDynamicTitle,
-            subtitle = navigation.feed.statusText(navStrings.settingsFeatureMainDynamic, navStrings),
-            checked = navigation.hideDynamic,
-            onCheckedChange = AppModel::setHideDynamicEntry,
-            modifier = Modifier.settingsSearchTarget("navigation_hide_dynamic", targetSettingId),
-            icon = Icons.Filled.DynamicFeed,
-            index = 0,
-            total = 2,
-        )
-        SettingsSwitchItem(
-            title = navStrings.settingsHideMessagesTitle,
-            subtitle = navigation.inbox.statusText(navStrings.settingsFeatureConversationList, navStrings),
-            checked = navigation.hideMessages,
-            onCheckedChange = AppModel::setHideMessagesEntry,
-            modifier = Modifier.settingsSearchTarget("navigation_hide_messages", targetSettingId),
-            icon = Icons.Filled.Forum,
-            index = 1,
-            total = 2,
-        )
-    }
-    SettingsNote(navStrings.settingsVisibilityNote)
-
-    Column(Modifier.settingsSearchTarget("navigation_provider_support", targetSettingId)) {
-        SettingsSection(navStrings.settingsSectionProviderSupport) {
+    SettingsSection(
+        title = navStrings.settingsSectionProviderSupport,
+        modifier = Modifier.settingsSearchTarget("navigation_provider_support", targetSettingId),
+    ) {
+        SettingsFieldGroup {
             ProviderFeatureRow(
                 icon = Icons.Filled.DynamicFeed,
                 title = navStrings.settingsFeatureDynamic,
@@ -107,7 +119,12 @@ internal fun NavigationSettingsSections(targetSettingId: String?) {
             )
         }
     }
-    SettingsNote(navStrings.settingsProviderSupportNote)
+    SettingsNoteGroup(
+        notes = listOf(
+            navStrings.settingsVisibilityNote,
+            navStrings.settingsProviderSupportNote,
+        ),
+    )
 }
 
 @Composable
@@ -121,10 +138,7 @@ private fun ProviderFeatureRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(
-                horizontal = CpSpacing.formRowHorizontal,
-                vertical = CpSpacing.formRowVertical,
-            ),
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CpSpacing.formRowGap),
     ) {
@@ -132,10 +146,10 @@ private fun ProviderFeatureRow(
             imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(20.dp),
         )
-        Column(Modifier.weight(1f)) {
-            CpText(title, style = MaterialTheme.typography.bodyLarge)
+        androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+            CpText(title, style = MaterialTheme.typography.bodyMedium)
             CpText(
                 text = availability.statusText(title, navStrings),
                 style = MaterialTheme.typography.bodySmall,

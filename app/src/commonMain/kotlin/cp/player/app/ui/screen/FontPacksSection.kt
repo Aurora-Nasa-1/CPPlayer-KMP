@@ -16,10 +16,11 @@ import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.ui.component.CpConfirmHost
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.SettingsClickItem
+import cp.player.app.ui.component.SettingsDynamicSection
 import cp.player.app.ui.component.SettingsNote
 import cp.player.app.ui.component.SettingsNoteEmphasis
 import cp.player.app.ui.component.SettingsNoteGroup
-import cp.player.app.ui.component.SettingsSection
+import cp.player.app.ui.component.SettingsSegmentedItem
 import cp.player.app.ui.component.SettingsSwitchItem
 import cp.player.app.ui.component.rememberConfirmState
 import cp.player.app.ui.component.settingsSearchTarget
@@ -55,147 +56,181 @@ fun FontPacksSection(
     val android = isAndroidPlatform()
     val confirm = rememberConfirmState()
     val fontFaceEnabled by AppModel.fontFaceEnabledFlow.collectAsState()
+    val fontRoundness by AppModel.fontRoundnessFlow.collectAsState()
+    val displayedRoundness = fontRoundness ?: cp.player.app.platform.defaultFontRoundness()
 
     val japaneseStatus = statuses.firstOrNull { it.pack == AppFontPack.JAPANESE }
     val misansStatus = statuses.firstOrNull { it.pack == AppFontPack.MISANS }
+    val googleSansEnabled = fontFaceEnabled[AppFontFace.GOOGLE_SANS_FLEX] ?: true
+    val showRoundness = googleSansEnabled || targetSettingId == "appearance_font_roundness"
 
-    SettingsSection(packs.sectionTitle) {
+    SettingsDynamicSection(packs.sectionTitle) {
         // 0. Google Sans Flex（两端内置，默认开启）
-        val googleSansEnabled = fontFaceEnabled[AppFontFace.GOOGLE_SANS_FLEX] ?: true
-        SettingsSwitchItem(
-            title = packs.googleSansTitle,
-            subtitle = packs.googleSansNote,
-            checked = googleSansEnabled,
-            onCheckedChange = { AppModel.setFontFaceEnabled(AppFontFace.GOOGLE_SANS_FLEX, it) },
-            index = 0,
-            total = 3,
-            modifier = modifier.settingsSearchTarget("appearance_font_google_sans", targetSettingId),
-        )
+        item { index, total ->
+            SettingsSwitchItem(
+                title = packs.googleSansTitle,
+                subtitle = packs.googleSansNote,
+                checked = googleSansEnabled,
+                onCheckedChange = { AppModel.setFontFaceEnabled(AppFontFace.GOOGLE_SANS_FLEX, it) },
+                index = index,
+                total = total,
+                modifier = modifier.settingsSearchTarget("appearance_font_google_sans", targetSettingId),
+            )
+        }
+
+        // 0.5 字体圆滑度（仅 Google Sans Flex 启用时生效；关闭字库时自动折叠）
+        if (showRoundness) {
+            item { index, total ->
+                SettingsSegmentedItem(
+                    title = strings.appearance.fontRoundness,
+                    modifier = modifier.settingsSearchTarget("appearance_font_roundness", targetSettingId),
+                    options = listOf(
+                        strings.appearance.fontRoundnessRounded,
+                        strings.appearance.fontRoundnessSquare,
+                    ),
+                    selectedIndex = if (displayedRoundness >= 50) 0 else 1,
+                    onSelect = { selected ->
+                        AppModel.setFontRoundness(if (selected == 0) 100 else 0)
+                    },
+                    enabled = googleSansEnabled,
+                    index = index,
+                    total = total,
+                )
+            }
+        }
 
         // 1. Noto Sans JP（日文：桌面端内置，Android 下载）
         val notoEnabled = fontFaceEnabled[AppFontFace.NOTO_SANS_JP] ?: true
         val isJapaneseReady = !android || japaneseStatus?.phase == FontPackPhase.READY
         if (isJapaneseReady) {
-            SettingsSwitchItem(
-                title = packs.japaneseTitle,
-                subtitle = if (android) "${packs.japaneseNote} · ${packs.stateInstalled}" else packs.japaneseNote,
-                checked = notoEnabled,
-                onCheckedChange = { AppModel.setFontFaceEnabled(AppFontFace.NOTO_SANS_JP, it) },
-                index = 1,
-                total = 3,
-                modifier = modifier.settingsSearchTarget("appearance_font_noto_sans_jp", targetSettingId),
-                leadingTrailingContent = if (android) {
-                    {
-                        IconButton(
-                            onClick = {
-                                confirm.request(
-                                    title = packs.japaneseTitle,
-                                    message = packs.deleteConfirm,
-                                    confirmLabel = packs.actionDelete,
-                                    dismissLabel = packs.cancel,
-                                    destructive = true,
-                                ) { removeFontPack(AppFontPack.JAPANESE) }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.DeleteOutline,
-                                contentDescription = packs.actionDelete,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+            item { index, total ->
+                SettingsSwitchItem(
+                    title = packs.japaneseTitle,
+                    subtitle = if (android) "${packs.japaneseNote} · ${packs.stateInstalled}" else packs.japaneseNote,
+                    checked = notoEnabled,
+                    onCheckedChange = { AppModel.setFontFaceEnabled(AppFontFace.NOTO_SANS_JP, it) },
+                    index = index,
+                    total = total,
+                    modifier = modifier.settingsSearchTarget("appearance_font_noto_sans_jp", targetSettingId),
+                    leadingTrailingContent = if (android) {
+                        {
+                            IconButton(
+                                onClick = {
+                                    confirm.request(
+                                        title = packs.japaneseTitle,
+                                        message = packs.deleteConfirm,
+                                        confirmLabel = packs.actionDelete,
+                                        dismissLabel = packs.cancel,
+                                        destructive = true,
+                                    ) { removeFontPack(AppFontPack.JAPANESE) }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.DeleteOutline,
+                                    contentDescription = packs.actionDelete,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
-                    }
-                } else null,
-            )
+                    } else null,
+                )
+            }
         } else {
             val status = japaneseStatus ?: FontPackStatus(AppFontPack.JAPANESE, FontPackPhase.MISSING)
             val actionable = supported && android && status.phase != FontPackPhase.DOWNLOADING
-            SettingsClickItem(
-                title = packs.japaneseTitle,
-                subtitle = subtitleOf(status, packs),
-                index = 1,
-                total = 3,
-                modifier = modifier.settingsSearchTarget("appearance_font_noto_sans_jp", targetSettingId),
-                enabled = actionable,
-                onClick = {
-                    when (status.phase) {
-                        FontPackPhase.MISSING, FontPackPhase.FAILED -> downloadFontPack(AppFontPack.JAPANESE)
-                        else -> Unit
-                    }
-                },
-                trailingContent = {
-                    CpText(
-                        text = trailingLabel(status, packs),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = when (status.phase) {
-                            FontPackPhase.FAILED -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                },
-            )
+            item { index, total ->
+                SettingsClickItem(
+                    title = packs.japaneseTitle,
+                    subtitle = subtitleOf(status, packs),
+                    index = index,
+                    total = total,
+                    modifier = modifier.settingsSearchTarget("appearance_font_noto_sans_jp", targetSettingId),
+                    enabled = actionable,
+                    onClick = {
+                        when (status.phase) {
+                            FontPackPhase.MISSING, FontPackPhase.FAILED -> downloadFontPack(AppFontPack.JAPANESE)
+                            else -> Unit
+                        }
+                    },
+                    trailingContent = {
+                        CpText(
+                            text = trailingLabel(status, packs),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = when (status.phase) {
+                                FontPackPhase.FAILED -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    },
+                )
+            }
         }
 
         // 2. MiSans（中文：桌面端内置，Android 下载）
         val misansEnabled = fontFaceEnabled[AppFontFace.MISANS] ?: true
         val isMisansReady = !android || misansStatus?.phase == FontPackPhase.READY
         if (isMisansReady) {
-            SettingsSwitchItem(
-                title = packs.misansTitle,
-                subtitle = if (android) "${packs.misansNote} · ${packs.stateInstalled}" else packs.misansNote,
-                checked = misansEnabled,
-                onCheckedChange = { AppModel.setFontFaceEnabled(AppFontFace.MISANS, it) },
-                index = 2,
-                total = 3,
-                modifier = modifier.settingsSearchTarget("appearance_font_misans", targetSettingId),
-                leadingTrailingContent = if (android) {
-                    {
-                        IconButton(
-                            onClick = {
-                                confirm.request(
-                                    title = packs.misansTitle,
-                                    message = packs.deleteConfirm,
-                                    confirmLabel = packs.actionDelete,
-                                    dismissLabel = packs.cancel,
-                                    destructive = true,
-                                ) { removeFontPack(AppFontPack.MISANS) }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.DeleteOutline,
-                                contentDescription = packs.actionDelete,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+            item { index, total ->
+                SettingsSwitchItem(
+                    title = packs.misansTitle,
+                    subtitle = if (android) "${packs.misansNote} · ${packs.stateInstalled}" else packs.misansNote,
+                    checked = misansEnabled,
+                    onCheckedChange = { AppModel.setFontFaceEnabled(AppFontFace.MISANS, it) },
+                    index = index,
+                    total = total,
+                    modifier = modifier.settingsSearchTarget("appearance_font_misans", targetSettingId),
+                    leadingTrailingContent = if (android) {
+                        {
+                            IconButton(
+                                onClick = {
+                                    confirm.request(
+                                        title = packs.misansTitle,
+                                        message = packs.deleteConfirm,
+                                        confirmLabel = packs.actionDelete,
+                                        dismissLabel = packs.cancel,
+                                        destructive = true,
+                                    ) { removeFontPack(AppFontPack.MISANS) }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.DeleteOutline,
+                                    contentDescription = packs.actionDelete,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
-                    }
-                } else null,
-            )
+                    } else null,
+                )
+            }
         } else {
             val status = misansStatus ?: FontPackStatus(AppFontPack.MISANS, FontPackPhase.MISSING)
             val actionable = supported && android && status.phase != FontPackPhase.DOWNLOADING
-            SettingsClickItem(
-                title = packs.misansTitle,
-                subtitle = subtitleOf(status, packs),
-                index = 2,
-                total = 3,
-                modifier = modifier.settingsSearchTarget("appearance_font_misans", targetSettingId),
-                enabled = actionable,
-                onClick = {
-                    when (status.phase) {
-                        FontPackPhase.MISSING, FontPackPhase.FAILED -> downloadFontPack(AppFontPack.MISANS)
-                        else -> Unit
-                    }
-                },
-                trailingContent = {
-                    CpText(
-                        text = trailingLabel(status, packs),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = when (status.phase) {
-                            FontPackPhase.FAILED -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                },
-            )
+            item { index, total ->
+                SettingsClickItem(
+                    title = packs.misansTitle,
+                    subtitle = subtitleOf(status, packs),
+                    index = index,
+                    total = total,
+                    modifier = modifier.settingsSearchTarget("appearance_font_misans", targetSettingId),
+                    enabled = actionable,
+                    onClick = {
+                        when (status.phase) {
+                            FontPackPhase.MISSING, FontPackPhase.FAILED -> downloadFontPack(AppFontPack.MISANS)
+                            else -> Unit
+                        }
+                    },
+                    trailingContent = {
+                        CpText(
+                            text = trailingLabel(status, packs),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = when (status.phase) {
+                                FontPackPhase.FAILED -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    },
+                )
+            }
         }
     }
     val notes = buildList {
@@ -204,7 +239,7 @@ fun FontPacksSection(
             add(packs.sourceNote)
         }
     }
-    SettingsNoteGroup(notes = notes, collapsible = false)
+    SettingsNoteGroup(notes = notes)
     if (!supported) {
         SettingsNote(packs.unsupported, emphasis = SettingsNoteEmphasis.ERROR)
     }

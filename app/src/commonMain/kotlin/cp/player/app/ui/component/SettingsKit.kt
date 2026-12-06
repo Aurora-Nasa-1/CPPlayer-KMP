@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -150,8 +151,13 @@ import kotlinx.coroutines.delay
  * 下方只留页面垂直内边距 —— 标题因此**贴着**它自己的那一组，而不是悬在两组中间。
  */
 @Composable
-fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+fun SettingsSection(
+    title: String,
+    modifier: Modifier = Modifier,
+    animateSize: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
         CpText(
             text = title,
             // labelLarge 的字重规范就是 Medium(500)，原先又写了一遍 —— 与 token 同值，纯噪声。
@@ -168,12 +174,58 @@ fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) 
             letterSpacing = 0.5.sp,
         )
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (animateSize) {
+                        Modifier.animateContentSize(animationSpec = CpMotion.spatial())
+                    } else {
+                        Modifier
+                    },
+                ),
             // 组内行距统一取 CpSpacing.listRowGap（2dp），与全应用 segmented list 保持一致。
             // 形状变形由行本身处理，列表容器只负责提供紧凑且可见的间隔。
             verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
             content = content,
         )
+    }
+}
+
+/**
+ * 动态分段列表作用域：收集当前可见行并在渲染时自动注入 `(index, total)`，
+ * 避免按开关状态折叠/展开子项时手工维护索引导致分段卡片圆角断裂。
+ */
+class SettingsSectionScope internal constructor() {
+    internal val rows = mutableListOf<@Composable (index: Int, total: Int) -> Unit>()
+
+    fun item(content: @Composable (index: Int, total: Int) -> Unit) {
+        rows.add(content)
+    }
+}
+
+/**
+ * 支持按条件折叠子项的设置分组。
+ *
+ * 自动根据当前实际可见的条目数分配 `(index, total)`，并在子项展开/收起时以
+ * `CpMotion.spatial()` 平滑过渡高度；若当前没有任何可见条目则整组隐藏。
+ */
+@Composable
+fun SettingsDynamicSection(
+    title: String,
+    modifier: Modifier = Modifier,
+    content: SettingsSectionScope.() -> Unit,
+) {
+    val scope = SettingsSectionScope().apply(content)
+    if (scope.rows.isEmpty()) return
+    val total = scope.rows.size
+    SettingsSection(
+        title = title,
+        modifier = modifier,
+        animateSize = true,
+    ) {
+        scope.rows.forEachIndexed { index, renderRow ->
+            renderRow(index, total)
+        }
     }
 }
 

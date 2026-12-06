@@ -21,6 +21,7 @@ import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.SettingsButtonItem
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.component.SettingsClickItem
+import cp.player.app.ui.component.SettingsDynamicSection
 import cp.player.app.ui.component.SettingsHeroCard
 import cp.player.app.ui.component.SettingsPage
 import cp.player.app.ui.component.SettingsSection
@@ -101,47 +102,55 @@ class MobilePlayerSettingsScreen(private val targetSettingId: String? = null) : 
                 )
 
                 if (isAndroid) {
-                    SettingsSection(s.appearance.playerLyricsImmersive) {
-                        SettingsSwitchItem(
-                            title = s.appearance.playerLyricsImmersiveToggle,
-                            subtitle = s.appearance.playerLyricsImmersiveNote,
-                            icon = Icons.Filled.Fullscreen,
-                            checked = config.lyricsImmersiveEnabled,
-                            onCheckedChange = { checked ->
-                                haptics.perform(CpHaptic.Tick)
-                                AppModel.updateMobilePlayerCustomConfig {
-                                    it.copy(lyricsImmersiveEnabled = checked)
-                                }
-                            },
-                            index = 0,
-                            total = 2,
-                            modifier = Modifier.settingsSearchTarget(
-                                "mobile_player_lyrics_immersive",
-                                targetSettingId,
-                            ),
-                        )
-                        SettingsSliderItem(
-                            title = s.appearance.playerLyricsImmersiveTimeout,
-                            subtitle = s.appearance.playerLyricsImmersiveTimeoutNote,
-                            value = timeout.toFloat(),
-                            onValueChange = { draggingTimeout = it.roundToInt() },
-                            onValueChangeFinished = {
-                                AppModel.updateMobilePlayerCustomConfig {
-                                    it.copy(lyricsImmersiveTimeoutSeconds = timeout.coerceIn(2, 15))
-                                }
-                                draggingTimeout = -1
-                            },
-                            valueRange = 2f..15f,
-                            steps = 12,
-                            valueLabel = s.appearance.playerLyricsImmersiveSeconds(timeout),
-                            enabled = config.lyricsImmersiveEnabled,
-                            index = 1,
-                            total = 2,
-                            modifier = Modifier.settingsSearchTarget(
-                                "mobile_player_lyrics_timeout",
-                                targetSettingId,
-                            ),
-                        )
+                    val showImmersiveTimeout = config.lyricsImmersiveEnabled ||
+                        targetSettingId == "mobile_player_lyrics_timeout"
+                    SettingsDynamicSection(s.appearance.playerLyricsImmersive) {
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.appearance.playerLyricsImmersiveToggle,
+                                subtitle = s.appearance.playerLyricsImmersiveNote,
+                                icon = Icons.Filled.Fullscreen,
+                                checked = config.lyricsImmersiveEnabled,
+                                onCheckedChange = { checked ->
+                                    haptics.perform(CpHaptic.Tick)
+                                    AppModel.updateMobilePlayerCustomConfig {
+                                        it.copy(lyricsImmersiveEnabled = checked)
+                                    }
+                                },
+                                index = index,
+                                total = total,
+                                modifier = Modifier.settingsSearchTarget(
+                                    "mobile_player_lyrics_immersive",
+                                    targetSettingId,
+                                ),
+                            )
+                        }
+                        if (showImmersiveTimeout) {
+                            item { index, total ->
+                                SettingsSliderItem(
+                                    title = s.appearance.playerLyricsImmersiveTimeout,
+                                    subtitle = s.appearance.playerLyricsImmersiveTimeoutNote,
+                                    value = timeout.toFloat(),
+                                    onValueChange = { draggingTimeout = it.roundToInt() },
+                                    onValueChangeFinished = {
+                                        AppModel.updateMobilePlayerCustomConfig {
+                                            it.copy(lyricsImmersiveTimeoutSeconds = timeout.coerceIn(2, 15))
+                                        }
+                                        draggingTimeout = -1
+                                    },
+                                    valueRange = 2f..15f,
+                                    steps = 12,
+                                    valueLabel = s.appearance.playerLyricsImmersiveSeconds(timeout),
+                                    enabled = config.lyricsImmersiveEnabled,
+                                    index = index,
+                                    total = total,
+                                    modifier = Modifier.settingsSearchTarget(
+                                        "mobile_player_lyrics_timeout",
+                                        targetSettingId,
+                                    ),
+                                )
+                            }
+                        }
                     }
                 }
 

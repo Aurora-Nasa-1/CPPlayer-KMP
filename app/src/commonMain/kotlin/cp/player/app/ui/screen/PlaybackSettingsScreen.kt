@@ -3,7 +3,7 @@ package cp.player.app.ui.screen
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -25,6 +25,8 @@ import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.SettingsBadge
 import cp.player.app.ui.component.SettingsClickItem
 import cp.player.app.ui.component.SettingsDropdownItem
+import cp.player.app.ui.component.SettingsDynamicSection
+import cp.player.app.ui.component.SettingsHeroCard
 import cp.player.app.ui.component.SettingsNote
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.component.SettingsPage
@@ -42,7 +44,6 @@ import cp.player.core.playback.AutoPlayMode
 import cp.player.core.playback.PlaybackSessionSettings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import cp.player.app.ui.component.CpText
 
 /**
  * 播放与音质设置页面。
@@ -113,45 +114,71 @@ class PlaybackSettingsScreen(
 
         val body: @Composable (Modifier) -> Unit = { pageModifier ->
             SettingsPage(pageModifier) {
+                val activeOutputLabel = when {
+                    isAndroid && flickEngineActive -> s.playback.engineFlick
+                    isAndroid -> s.playback.engineMedia3
+                    exclusiveActive -> s.playback.outputExclusive
+                    else -> s.playback.outputShared
+                }
+                val activeOutputDesc = when {
+                    isAndroid && audioEngine == PlaybackSessionSettings.ENGINE_FLICK_HIRES && !vipInfo.isActivated ->
+                        s.playback.kernelVipInactive
+                    isAndroid && flickEngineActive -> s.playback.kernelFlickActive
+                    isAndroid -> s.playback.kernelMedia3
+                    exclusiveActive -> s.playback.kernelExclusiveActive
+                    else -> s.playback.kernelShared
+                }
+                SettingsHeroCard(
+                    title = activeOutputLabel,
+                    subtitle = activeOutputDesc,
+                    icon = Icons.Filled.Tune,
+                    badgeText = s.quality.labelOf(quality),
+                )
+
                 // 1. 流媒体与音频音质
-                SettingsSection(s.playback.sectionQuality) {
-                    val qualityTotal = (if (showMeteredQuality) 1 else 0) + 2
-                    SettingsDropdownItem(
-                        title = s.playback.defaultQuality,
-                        modifier = Modifier.settingsSearchTarget("playback_quality", targetSettingId),
-                        subtitle = s.playback.defaultQualityNote,
-                        options = qualityLabels,
-                        selectedIndex = qualityIndex,
-                        onSelect = { index ->
-                            AppModel.qualityLevels.getOrNull(index)?.let(AppModel::setPlaybackQuality)
-                        },
-                        index = 0,
-                        total = qualityTotal,
-                    )
-                    if (showMeteredQuality) {
+                SettingsDynamicSection(s.playback.sectionQuality) {
+                    item { index, total ->
                         SettingsDropdownItem(
-                            title = s.playback.meteredQuality,
-                            modifier = Modifier.settingsSearchTarget("playback_metered_quality", targetSettingId),
-                            subtitle = s.playback.meteredQualityNote,
+                            title = s.playback.defaultQuality,
+                            modifier = Modifier.settingsSearchTarget("playback_quality", targetSettingId),
+                            subtitle = s.playback.defaultQualityNote,
                             options = qualityLabels,
-                            selectedIndex = meteredQualityIndex,
-                            onSelect = { index ->
-                                AppModel.qualityLevels.getOrNull(index)
-                                    ?.let(AppModel::setMeteredPlaybackQuality)
+                            selectedIndex = qualityIndex,
+                            onSelect = { selected ->
+                                AppModel.qualityLevels.getOrNull(selected)?.let(AppModel::setPlaybackQuality)
                             },
-                            index = 1,
-                            total = qualityTotal,
+                            index = index,
+                            total = total,
                         )
                     }
-                    SettingsSwitchItem(
-                        title = s.playback.preloadNext,
-                        modifier = Modifier.settingsSearchTarget("playback_preload", targetSettingId),
-                        subtitle = s.playback.preloadNextNote,
-                        checked = preloadNext,
-                        onCheckedChange = { AppModel.setPreloadNext(it) },
-                        index = if (showMeteredQuality) 2 else 1,
-                        total = qualityTotal,
-                    )
+                    if (showMeteredQuality) {
+                        item { index, total ->
+                            SettingsDropdownItem(
+                                title = s.playback.meteredQuality,
+                                modifier = Modifier.settingsSearchTarget("playback_metered_quality", targetSettingId),
+                                subtitle = s.playback.meteredQualityNote,
+                                options = qualityLabels,
+                                selectedIndex = meteredQualityIndex,
+                                onSelect = { selected ->
+                                    AppModel.qualityLevels.getOrNull(selected)
+                                        ?.let(AppModel::setMeteredPlaybackQuality)
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                    }
+                    item { index, total ->
+                        SettingsSwitchItem(
+                            title = s.playback.preloadNext,
+                            modifier = Modifier.settingsSearchTarget("playback_preload", targetSettingId),
+                            subtitle = s.playback.preloadNextNote,
+                            checked = preloadNext,
+                            onCheckedChange = { AppModel.setPreloadNext(it) },
+                            index = index,
+                            total = total,
+                        )
+                    }
                 }
 
                 // 2. 音频输出内核 / 输出模式
@@ -159,9 +186,7 @@ class PlaybackSettingsScreen(
                 // ⚠️ 两端的「选择」不是同一件事，文案必须分开写（详见 AudioEngineSettingsScreen 的对照表）：
                 // - Android：Media3（默认）↔ FlickEngine（VIP），换的是**内核**；
                 // - 桌面：共享（默认）↔ WASAPI 独占（VIP），换的是**同一内核的输出模式**。
-                //   这里曾写成「系统标准引擎 / FlickEngine 发烧引擎」—— 桌面端根本没有第二个
-                //   引擎，用户以为关掉就能回系统播放器，实际关掉的只是独占。
-                SettingsSection(
+                SettingsDynamicSection(
                     if (isAndroid) s.playback.sectionAudioEngineAndroid else s.playback.sectionAudioOutputDesktop,
                 ) {
                     val engineOptions = if (isAndroid) {
@@ -174,173 +199,173 @@ class PlaybackSettingsScreen(
                     } else {
                         if (exclusiveActive) 1 else 0
                     }
-                    val showAndroidUsbExclusive = isAndroid && flickEngineActive
-                    val kernelTotal = (if (isAndroid) 4 else 3) + (if (showAndroidUsbExclusive) 1 else 0)
-                    var kernelIndex = 0
-                    SettingsSegmentedItem(
-                        title = if (isAndroid) s.playback.activeKernel else s.playback.wasapiMode,
-                        modifier = Modifier.settingsSearchTarget("playback_audio_engine", targetSettingId),
-                        subtitle = when {
-                            isAndroid && audioEngine == PlaybackSessionSettings.ENGINE_FLICK_HIRES && !vipInfo.isActivated ->
-                                s.playback.kernelVipInactive
-                            isAndroid && flickEngineActive ->
-                                s.playback.kernelFlickActive
-                            isAndroid ->
-                                s.playback.kernelMedia3
-                            exclusiveActive ->
-                                s.playback.kernelExclusiveActive
-                            else ->
-                                s.playback.kernelShared
-                        },
-                        options = engineOptions,
-                        selectedIndex = selectedKernel,
-                        onSelect = { index ->
-                            if (isAndroid) {
-                                if (index == 1) {
-                                    if (!vipInfo.isActivated) {
-                                        afterVipAction = {
+                    val showAndroidUsbExclusive = isAndroid &&
+                        (flickEngineActive || targetSettingId == "playback_android_usb_exclusive")
+                    item { index, total ->
+                        SettingsSegmentedItem(
+                            title = if (isAndroid) s.playback.activeKernel else s.playback.wasapiMode,
+                            modifier = Modifier.settingsSearchTarget("playback_audio_engine", targetSettingId),
+                            subtitle = activeOutputDesc,
+                            options = engineOptions,
+                            selectedIndex = selectedKernel,
+                            onSelect = { selected ->
+                                if (isAndroid) {
+                                    if (selected == 1) {
+                                        if (!vipInfo.isActivated) {
+                                            afterVipAction = {
+                                                AppModel.setAudioEngine(PlaybackSessionSettings.ENGINE_FLICK_HIRES)
+                                            }
+                                            showVipDialog = true
+                                        } else {
                                             AppModel.setAudioEngine(PlaybackSessionSettings.ENGINE_FLICK_HIRES)
                                         }
-                                        showVipDialog = true
                                     } else {
-                                        AppModel.setAudioEngine(PlaybackSessionSettings.ENGINE_FLICK_HIRES)
+                                        AppModel.setAudioEngine(PlaybackSessionSettings.ENGINE_STANDARD)
                                     }
                                 } else {
-                                    AppModel.setAudioEngine(PlaybackSessionSettings.ENGINE_STANDARD)
-                                }
-                            } else {
-                                if (index == 1) {
-                                    if (!vipInfo.isActivated) {
-                                        afterVipAction = { AppModel.setWasapiExclusive(true) }
-                                        showVipDialog = true
+                                    if (selected == 1) {
+                                        if (!vipInfo.isActivated) {
+                                            afterVipAction = { AppModel.setWasapiExclusive(true) }
+                                            showVipDialog = true
+                                        } else {
+                                            AppModel.setWasapiExclusive(true)
+                                        }
                                     } else {
-                                        AppModel.setWasapiExclusive(true)
+                                        AppModel.setWasapiExclusive(false)
                                     }
-                                } else {
-                                    AppModel.setWasapiExclusive(false)
-                                }
-                            }
-                        },
-                        index = kernelIndex++,
-                        total = kernelTotal,
-                    )
-                    if (showAndroidUsbExclusive) {
-                        SettingsSwitchItem(
-                            title = s.engine.androidUsbExclusiveTitle,
-                            modifier = Modifier.settingsSearchTarget("playback_android_usb_exclusive", targetSettingId),
-                            subtitle = s.engine.androidUsbExclusiveNote,
-                            checked = androidUsbExclusive,
-                            onCheckedChange = { enabled ->
-                                if (enabled && !vipInfo.isActivated) {
-                                    afterVipAction = { AppModel.setAndroidUsbExclusive(true) }
-                                    showVipDialog = true
-                                } else {
-                                    AppModel.setAndroidUsbExclusive(enabled)
                                 }
                             },
-                            index = kernelIndex++,
-                            total = kernelTotal,
+                            index = index,
+                            total = total,
                         )
+                    }
+                    if (showAndroidUsbExclusive) {
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.engine.androidUsbExclusiveTitle,
+                                modifier = Modifier.settingsSearchTarget("playback_android_usb_exclusive", targetSettingId),
+                                subtitle = s.engine.androidUsbExclusiveNote,
+                                checked = androidUsbExclusive,
+                                onCheckedChange = { enabled ->
+                                    if (enabled && !vipInfo.isActivated) {
+                                        afterVipAction = { AppModel.setAndroidUsbExclusive(true) }
+                                        showVipDialog = true
+                                    } else {
+                                        AppModel.setAndroidUsbExclusive(enabled)
+                                    }
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
                     }
                     if (isAndroid) {
-                        SettingsSwitchItem(
-                            title = s.engine.androidUsbAutoResumeTitle,
-                            modifier = Modifier.settingsSearchTarget("playback_android_usb_auto_resume", targetSettingId),
-                            subtitle = s.engine.androidUsbAutoResumeNote,
-                            checked = androidUsbAutoResume,
-                            onCheckedChange = AppModel::setAndroidUsbAutoResume,
-                            index = kernelIndex++,
-                            total = kernelTotal,
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.engine.androidUsbAutoResumeTitle,
+                                modifier = Modifier.settingsSearchTarget("playback_android_usb_auto_resume", targetSettingId),
+                                subtitle = s.engine.androidUsbAutoResumeNote,
+                                checked = androidUsbAutoResume,
+                                onCheckedChange = AppModel::setAndroidUsbAutoResume,
+                                index = index,
+                                total = total,
+                            )
+                        }
+                    }
+                    item { index, total ->
+                        SettingsClickItem(
+                            title = if (isAndroid) {
+                                s.playback.engineDetailAndroid
+                            } else {
+                                s.playback.engineDetailDesktop
+                            },
+                            modifier = Modifier.settingsSearchTarget("playback_wasapi_exclusive", targetSettingId),
+                            subtitle = if (isAndroid) {
+                                s.playback.engineDetailAndroidNote
+                            } else if (!isWindowsDesktop) {
+                                s.playback.engineDetailDesktopUnsupportedNote
+                            } else {
+                                s.playback.engineDetailDesktopNote
+                            },
+                            index = index,
+                            total = total,
+                            onClick = { navigator.push(AppRoute.AudioEngineSettings) },
+                            trailingContent = {
+                                SettingsBadge(
+                                    text = s.playback.featureDetails,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            },
                         )
                     }
-                    SettingsClickItem(
-                        title = if (isAndroid) {
-                            s.playback.engineDetailAndroid
-                        } else {
-                            s.playback.engineDetailDesktop
-                        },
-                        modifier = Modifier.settingsSearchTarget("playback_wasapi_exclusive", targetSettingId),
-                        subtitle = if (isAndroid) {
-                            s.playback.engineDetailAndroidNote
-                        } else if (!isWindowsDesktop) {
-                            s.playback.engineDetailDesktopUnsupportedNote
-                        } else {
-                            s.playback.engineDetailDesktopNote
-                        },
-                        index = kernelIndex++,
-                        total = kernelTotal,
-                        onClick = { navigator.push(AppRoute.AudioEngineSettings) },
-                        trailingContent = {
-                            SettingsBadge(
-                                text = s.playback.featureDetails,
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        },
-                    )
-                    SettingsClickItem(
-                        title = s.playback.dspSection,
-                        // ⚠️ 不要写成「空间环绕」：引擎的 FX 只有「拉宽侧声道」（set_fx 的 width），
-                        // 不是真正的环绕声。见 docs/dev/FLICK_ENGINE.md §2 能力矩阵。
-                        subtitle = s.playback.dspNote,
-                        icon = Icons.Filled.Equalizer,
-                        index = kernelIndex++,
-                        total = kernelTotal,
-                        onClick = { navigator.push(AppRoute.AudioEffectSettings) },
-                        trailingContent = {
-                            CpText(
-                                text = s.playback.mixer,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        },
-                    )
+                    item { index, total ->
+                        SettingsClickItem(
+                            title = s.playback.dspSection,
+                            // ⚠️ 不要写成「空间环绕」：引擎的 FX 只有「拉宽侧声道」（set_fx 的 width），
+                            // 不是真正的环绕声。见 docs/dev/FLICK_ENGINE.md §2 能力矩阵。
+                            subtitle = s.playback.dspNote,
+                            icon = Icons.Filled.Equalizer,
+                            index = index,
+                            total = total,
+                            onClick = { navigator.push(AppRoute.AudioEffectSettings) },
+                            trailingContent = {
+                                SettingsBadge(text = s.playback.mixer)
+                            },
+                        )
+                    }
                 }
 
-                // 3. 播放控制与过渡
-                SettingsSection(s.playback.sectionFade) {
-                    fun commitFade(next: cp.player.core.playback.FadeConfig) {
-                        // 单一开关必须两段同时生效：旧版允许只开一半，
-                        // 这里顺手规整，避免“开关开着却只淡出”。
-                        val half = next.fadeIn != next.fadeOut
-                        val both = next.fadeIn || next.fadeOut
-                        val normalized = next.copy(
-                            fadeIn = if (half) both else next.fadeIn,
-                            fadeOut = if (half) both else next.fadeOut,
-                            enabled = both,
+                // 3. 播放控制与过渡（未启用淡入淡出时折叠时长滑杆）
+                fun commitFade(next: cp.player.core.playback.FadeConfig) {
+                    // 单一开关必须两段同时生效：旧版允许只开一半，
+                    // 这里顺手规整，避免“开关开着却只淡出”。
+                    val half = next.fadeIn != next.fadeOut
+                    val both = next.fadeIn || next.fadeOut
+                    val normalized = next.copy(
+                        fadeIn = if (half) both else next.fadeIn,
+                        fadeOut = if (half) both else next.fadeOut,
+                        enabled = both,
+                    )
+                    fadeDraft = normalized
+                    AppModel.setFade(normalized)
+                }
+                SettingsDynamicSection(s.playback.sectionFade) {
+                    item { index, total ->
+                        SettingsSwitchItem(
+                            title = s.playback.fadeToggle,
+                            modifier = Modifier.settingsSearchTarget("playback_crossfade", targetSettingId),
+                            subtitle = s.playback.fadeNote,
+                            checked = fadeDraft.enabled,
+                            onCheckedChange = { enabled ->
+                                commitFade(fadeDraft.copy(fadeIn = enabled, fadeOut = enabled))
+                            },
+                            index = index,
+                            total = total,
                         )
-                        fadeDraft = normalized
-                        AppModel.setFade(normalized)
                     }
-                    SettingsSwitchItem(
-                        title = s.playback.fadeToggle,
-                        modifier = Modifier.settingsSearchTarget("playback_crossfade", targetSettingId),
-                        subtitle = s.playback.fadeNote,
-                        checked = fadeDraft.enabled,
-                        onCheckedChange = { enabled ->
-                            commitFade(fadeDraft.copy(fadeIn = enabled, fadeOut = enabled))
-                        },
-                        index = 0,
-                        total = 2,
-                    )
-                    SettingsSliderItem(
-                        title = s.playback.fadeDuration,
-                        subtitle = s.playback.fadeDurationNote,
-                        value = fadeDraft.durationMs.toFloat(),
-                        valueLabel = fadeDurationLabel(s, fadeDraft.durationMs),
-                        valueRange = cp.player.core.playback.FadeConfig.MIN_DURATION_MS.toFloat()..
-                            cp.player.core.playback.FadeConfig.MAX_DURATION_MS.toFloat(),
-                        steps = (
-                            (cp.player.core.playback.FadeConfig.MAX_DURATION_MS -
-                                cp.player.core.playback.FadeConfig.MIN_DURATION_MS) /
-                                cp.player.core.playback.FadeConfig.DURATION_STEP_MS
-                            ) - 1,
-                        enabled = fadeDraft.enabled,
-                        onValueChange = { fadeDraft = fadeDraft.copy(durationMs = it.toInt()) },
-                        onValueChangeFinished = { commitFade(fadeDraft) },
-                        index = 1,
-                        total = 2,
-                    )
+                    if (fadeDraft.enabled) {
+                        item { index, total ->
+                            SettingsSliderItem(
+                                title = s.playback.fadeDuration,
+                                subtitle = s.playback.fadeDurationNote,
+                                value = fadeDraft.durationMs.toFloat(),
+                                valueLabel = fadeDurationLabel(s, fadeDraft.durationMs),
+                                valueRange = cp.player.core.playback.FadeConfig.MIN_DURATION_MS.toFloat()..
+                                    cp.player.core.playback.FadeConfig.MAX_DURATION_MS.toFloat(),
+                                steps = (
+                                    (cp.player.core.playback.FadeConfig.MAX_DURATION_MS -
+                                        cp.player.core.playback.FadeConfig.MIN_DURATION_MS) /
+                                        cp.player.core.playback.FadeConfig.DURATION_STEP_MS
+                                    ) - 1,
+                                enabled = fadeDraft.enabled,
+                                onValueChange = { fadeDraft = fadeDraft.copy(durationMs = it.toInt()) },
+                                onValueChangeFinished = { commitFade(fadeDraft) },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                    }
                 }
 
                 SettingsSection(s.playback.sectionLastPlayback) {
@@ -372,26 +397,27 @@ class PlaybackSettingsScreen(
                     AutoPlayMode.DAILY -> 2
                     AutoPlayMode.CUSTOM -> 3
                 }
-                SettingsSection(s.playback.sectionAutoPlay) {
-                    val totalItems = if (autoPlayMode == AutoPlayMode.CUSTOM) 2 else 1
-                    SettingsDropdownItem(
-                        title = s.playback.autoPlayMode,
-                        modifier = Modifier.settingsSearchTarget("playback_auto_play", targetSettingId),
-                        subtitle = s.playback.autoPlayModeNote,
-                        options = autoPlayOptions,
-                        selectedIndex = autoPlaySelectedIndex,
-                        onSelect = { index ->
-                            val mode = when (index) {
-                                1 -> AutoPlayMode.CONTINUE
-                                2 -> AutoPlayMode.DAILY
-                                3 -> AutoPlayMode.CUSTOM
-                                else -> AutoPlayMode.OFF
-                            }
-                            AppModel.setAutoPlayMode(mode)
-                        },
-                        index = 0,
-                        total = totalItems,
-                    )
+                SettingsDynamicSection(s.playback.sectionAutoPlay) {
+                    item { index, total ->
+                        SettingsDropdownItem(
+                            title = s.playback.autoPlayMode,
+                            modifier = Modifier.settingsSearchTarget("playback_auto_play", targetSettingId),
+                            subtitle = s.playback.autoPlayModeNote,
+                            options = autoPlayOptions,
+                            selectedIndex = autoPlaySelectedIndex,
+                            onSelect = { selected ->
+                                val mode = when (selected) {
+                                    1 -> AutoPlayMode.CONTINUE
+                                    2 -> AutoPlayMode.DAILY
+                                    3 -> AutoPlayMode.CUSTOM
+                                    else -> AutoPlayMode.OFF
+                                }
+                                AppModel.setAutoPlayMode(mode)
+                            },
+                            index = index,
+                            total = total,
+                        )
+                    }
                     if (autoPlayMode == AutoPlayMode.CUSTOM) {
                         val targetSubtitle = if (autoPlayCustomId.isNotBlank()) {
                             val typeLabel = if (autoPlayCustomType == AutoPlayCustomType.PLAYLIST) {
@@ -404,20 +430,20 @@ class PlaybackSettingsScreen(
                         } else {
                             s.playback.autoPlayCustomTargetEmpty
                         }
-                        SettingsClickItem(
-                            title = s.playback.autoPlayCustomTarget,
-                            subtitle = targetSubtitle,
-                            index = 1,
-                            total = totalItems,
-                            onClick = { showAutoPlayTargetDialog = true },
-                            trailingContent = {
-                                CpText(
-                                    text = if (autoPlayCustomId.isNotBlank()) s.playback.edit else s.playback.set,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            },
-                        )
+                        item { index, total ->
+                            SettingsClickItem(
+                                title = s.playback.autoPlayCustomTarget,
+                                subtitle = targetSubtitle,
+                                index = index,
+                                total = total,
+                                onClick = { showAutoPlayTargetDialog = true },
+                                trailingContent = {
+                                    SettingsBadge(
+                                        text = if (autoPlayCustomId.isNotBlank()) s.playback.edit else s.playback.set,
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
 

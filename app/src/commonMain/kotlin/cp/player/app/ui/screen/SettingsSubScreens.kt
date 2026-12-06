@@ -54,6 +54,8 @@ import cp.player.app.ui.component.CustomCapacityDialog
 import cp.player.app.ui.component.SettingsButtonItem
 import cp.player.app.ui.component.SettingsClickItem
 import cp.player.app.ui.component.SettingsConfirmItem
+import cp.player.app.ui.component.SettingsDynamicSection
+import cp.player.app.ui.component.SettingsHeroCard
 import cp.player.app.ui.component.SettingsNote
 import cp.player.app.ui.component.SettingsPage
 import cp.player.app.ui.component.SettingsSection
@@ -107,14 +109,13 @@ class AppearanceSettingsScreen(
         val fluidBackgroundFps by AppModel.fluidBackgroundFpsFlow.collectAsState()
         val fluidFpsOptions = listOf(15, 30, 60)
         val showSongAlbum by AppModel.showSongAlbumFlow.collectAsState()
-        val fontRoundness by AppModel.fontRoundnessFlow.collectAsState()
-        val fontFaceEnabled by AppModel.fontFaceEnabledFlow.collectAsState()
-        val googleSansEnabled = fontFaceEnabled[cp.player.app.ui.theme.AppFontFace.GOOGLE_SANS_FLEX] ?: true
+        val customBgEnabled by AppModel.customBackgroundEnabledFlow.collectAsState()
+        val customBgScope by AppModel.customBackgroundScopeFlow.collectAsState()
+        val playerBgPath by AppModel.customBackgroundPlayerImagePathFlow.collectAsState()
+        val customPlayerBgActive = customBgEnabled &&
+            customBgScope.appliesToPlayer() &&
+            !playerBgPath.isNullOrBlank()
         val platformAvailable = isPlatformColorSourceAvailable()
-        val defaultRoundness = cp.player.app.platform.defaultFontRoundness()
-        val isDark = LocalIsDarkTheme.current
-
-        val displayedRoundness = fontRoundness ?: defaultRoundness
 
         val themeSummary = remember(themeMode, pureBlack, colorSource, s) {
             val modeStr = themeMode.displayName(s)
@@ -127,75 +128,94 @@ class AppearanceSettingsScreen(
 
         val body: @Composable (Modifier) -> Unit = { pageModifier ->
             SettingsPage(pageModifier) {
-                // 1. 主题与色彩系统
-                SettingsSection(s.appearance.sectionLook) {
-                    SettingsSegmentedItem(
-                        title = s.appearance.themeMode,
-                        subtitle = themeMode.displayName(s),
-                        options = ThemeMode.entries.map { it.displayName(s) },
-                        selectedIndex = ThemeMode.entries.indexOf(themeMode).coerceAtLeast(0),
-                        onSelect = { index ->
-                            ThemeMode.entries.getOrNull(index)?.let(AppModel::setThemeMode)
-                        },
-                        modifier = Modifier.settingsSearchTarget("appearance_theme_mode", targetSettingId),
-                        index = 0,
-                        total = 4,
-                    )
-                    SettingsSwitchItem(
-                        title = s.appearance.pureBlack,
-                        subtitle = s.appearance.pureBlackNote,
-                        checked = pureBlack,
-                        onCheckedChange = AppModel::setPureBlack,
-                        modifier = Modifier.settingsSearchTarget("appearance_pure_black", targetSettingId),
-                        index = 1,
-                        total = 4,
-                    )
-                    SettingsSegmentedItem(
-                        title = s.appearance.colorSource,
-                        subtitle = colorSource.description(s, platformAvailable),
-                        options = availableSources.map { it.displayName(s) },
-                        selectedIndex = availableSources.indexOf(colorSource).coerceAtLeast(0),
-                        onSelect = { index ->
-                            availableSources.getOrNull(index)?.let(AppModel::setColorSource)
-                        },
-                        modifier = Modifier.settingsSearchTarget("appearance_color_source", targetSettingId),
-                        index = 2,
-                        total = 4,
-                    )
-                    val scopeSummary = remember(playerCoverScope, colorSource, s) {
-                        if (colorSource == ColorSource.COVER) {
-                            "${playerCoverScope.description(s)} · ${s.appearance.playerCoverScopeGlobalHint}"
-                        } else {
-                            playerCoverScope.description(s)
+                SettingsHeroCard(
+                    title = themeMode.displayName(s),
+                    subtitle = themeSummary,
+                    icon = Icons.Filled.Palette,
+                    badgeText = colorSource.displayName(s),
+                )
+
+                // 1. 主题与色彩系统（浅色模式下折叠纯黑开关）
+                val showPureBlack = themeMode != ThemeMode.LIGHT ||
+                    targetSettingId == "appearance_pure_black"
+                SettingsDynamicSection(s.appearance.sectionLook) {
+                    item { index, total ->
+                        SettingsSegmentedItem(
+                            title = s.appearance.themeMode,
+                            subtitle = themeMode.displayName(s),
+                            options = ThemeMode.entries.map { it.displayName(s) },
+                            selectedIndex = ThemeMode.entries.indexOf(themeMode).coerceAtLeast(0),
+                            onSelect = { indexSelected ->
+                                ThemeMode.entries.getOrNull(indexSelected)?.let(AppModel::setThemeMode)
+                            },
+                            modifier = Modifier.settingsSearchTarget("appearance_theme_mode", targetSettingId),
+                            index = index,
+                            total = total,
+                        )
+                    }
+                    if (showPureBlack) {
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.appearance.pureBlack,
+                                subtitle = s.appearance.pureBlackNote,
+                                checked = pureBlack,
+                                onCheckedChange = AppModel::setPureBlack,
+                                modifier = Modifier.settingsSearchTarget("appearance_pure_black", targetSettingId),
+                                index = index,
+                                total = total,
+                            )
                         }
                     }
-                    SettingsMultiToggleItem(
-                        title = s.appearance.playerCoverScope,
-                        subtitle = scopeSummary,
-                        options = listOf(
-                            SettingsToggleOption(
-                                label = s.appearance.playerCoverScopeMiniTarget,
-                                checked = playerCoverScope.appliesToMini(),
-                                onCheckedChange = { enabled ->
-                                    AppModel.setPlayerCoverScope(playerCoverScope.withMini(enabled))
-                                },
+                    item { index, total ->
+                        SettingsSegmentedItem(
+                            title = s.appearance.colorSource,
+                            subtitle = colorSource.description(s, platformAvailable),
+                            options = availableSources.map { it.displayName(s) },
+                            selectedIndex = availableSources.indexOf(colorSource).coerceAtLeast(0),
+                            onSelect = { indexSelected ->
+                                availableSources.getOrNull(indexSelected)?.let(AppModel::setColorSource)
+                            },
+                            modifier = Modifier.settingsSearchTarget("appearance_color_source", targetSettingId),
+                            index = index,
+                            total = total,
+                        )
+                    }
+                    item { index, total ->
+                        val scopeSummary = remember(playerCoverScope, colorSource, s) {
+                            if (colorSource == ColorSource.COVER) {
+                                "${playerCoverScope.description(s)} · ${s.appearance.playerCoverScopeGlobalHint}"
+                            } else {
+                                playerCoverScope.description(s)
+                            }
+                        }
+                        SettingsMultiToggleItem(
+                            title = s.appearance.playerCoverScope,
+                            subtitle = scopeSummary,
+                            options = listOf(
+                                SettingsToggleOption(
+                                    label = s.appearance.playerCoverScopeMiniTarget,
+                                    checked = playerCoverScope.appliesToMini(),
+                                    onCheckedChange = { enabled ->
+                                        AppModel.setPlayerCoverScope(playerCoverScope.withMini(enabled))
+                                    },
+                                ),
+                                SettingsToggleOption(
+                                    label = s.appearance.playerCoverScopeFullTarget,
+                                    checked = playerCoverScope.appliesToFull(),
+                                    onCheckedChange = { enabled ->
+                                        AppModel.setPlayerCoverScope(playerCoverScope.withFull(enabled))
+                                    },
+                                ),
                             ),
-                            SettingsToggleOption(
-                                label = s.appearance.playerCoverScopeFullTarget,
-                                checked = playerCoverScope.appliesToFull(),
-                                onCheckedChange = { enabled ->
-                                    AppModel.setPlayerCoverScope(playerCoverScope.withFull(enabled))
-                                },
-                            ),
-                        ),
-                        modifier = Modifier.settingsSearchTarget("appearance_player_cover_scope", targetSettingId),
-                        index = 3,
-                        total = 4,
-                    )
+                            modifier = Modifier.settingsSearchTarget("appearance_player_cover_scope", targetSettingId),
+                            index = index,
+                            total = total,
+                        )
+                    }
                 }
                 SettingsNote(s.appearance.playerCoverScopeNote)
 
-                // 1.5 自定义背景图片（播放器 / 界面）
+                // 1.5 自定义背景图片（未启用时折叠全部子项，启用后按应用范围收敛）
                 CustomBackgroundSection(targetSettingId = targetSettingId)
 
                 // 2. 界面语言
@@ -219,142 +239,167 @@ class AppearanceSettingsScreen(
                     )
                 }
 
-                // 3. 界面与交互动效
-                SettingsSection(s.appearance.sectionMotion) {
-                    val isAndroid = cp.player.app.platform.isAndroidPlatform()
-                    val showAutoHideBottomBar = isAndroid || cp.player.app.ui.util.DesktopShell.isMobileMode
-                    val showMiniPlayerFloating = !isTabletLayout()
-                    val motionTotal = 5 +
-                        (if (showAutoHideBottomBar) 1 else 0) +
-                        (if (showMiniPlayerFloating) 1 else 0) +
-                        (if (isAndroid) 1 else 0)
-                    val miniPlayerIndex = 5 + (if (showAutoHideBottomBar) 1 else 0)
-                    val predictiveBackIndex = miniPlayerIndex + (if (showMiniPlayerFloating) 1 else 0)
-                    SettingsSwitchItem(
-                        title = s.appearance.coverFlight,
-                        modifier = Modifier.settingsSearchTarget("appearance_cover_flight", targetSettingId),
-                        subtitle = s.appearance.coverFlightNote,
-                        checked = coverFlightAnimation,
-                        onCheckedChange = AppModel::setCoverFlightAnimation,
-                        index = 0,
-                        total = motionTotal,
-                    )
-                    SettingsSwitchItem(
-                        title = s.appearance.fluidBackground,
-                        modifier = Modifier.settingsSearchTarget("appearance_fluid_background", targetSettingId),
-                        subtitle = s.appearance.fluidBackgroundNote,
-                        checked = fluidBackground,
-                        onCheckedChange = AppModel::setFluidBackground,
-                        index = 1,
-                        total = motionTotal,
-                    )
-                    SettingsSegmentedItem(
-                        title = s.appearance.fluidBackgroundStyle,
-                        modifier = Modifier.settingsSearchTarget("appearance_fluid_background_style", targetSettingId),
-                        subtitle = s.appearance.fluidBackgroundStyleNote,
-                        options = listOf(s.appearance.fluidBackgroundStyleClassic, s.appearance.fluidBackgroundStyleFrosted),
-                        selectedIndex = FluidBackgroundStyle.entries.indexOf(fluidBackgroundStyle),
-                        onSelect = { index ->
-                            FluidBackgroundStyle.entries.getOrNull(index)?.let(AppModel::setFluidBackgroundStyle)
-                        },
-                        enabled = fluidBackground,
-                        index = 2,
-                        total = motionTotal,
-                    )
-                    SettingsSegmentedItem(
-                        title = s.appearance.fluidBackgroundFps,
-                        modifier = Modifier.settingsSearchTarget("appearance_fluid_background_fps", targetSettingId),
-                        subtitle = s.appearance.fluidBackgroundFpsNote,
-                        options = fluidFpsOptions.map { "$it FPS" },
-                        selectedIndex = fluidFpsOptions.indexOf(fluidBackgroundFps).coerceAtLeast(0),
-                        onSelect = { index ->
-                            fluidFpsOptions.getOrNull(index)?.let(AppModel::setFluidBackgroundFps)
-                        },
-                        enabled = fluidBackground,
-                        index = 3,
-                        total = motionTotal,
-                    )
-                    SettingsSwitchItem(
-                        title = s.appearance.fluidBackgroundDarkOverlay,
-                        modifier = Modifier.settingsSearchTarget("appearance_fluid_background_dark_overlay", targetSettingId),
-                        subtitle = s.appearance.fluidBackgroundDarkOverlayNote,
-                        checked = fluidBackgroundDarkOverlay,
-                        onCheckedChange = AppModel::setFluidBackgroundDarkOverlay,
-                        enabled = fluidBackground,
-                        index = 4,
-                        total = motionTotal,
-                    )
-                    if (showAutoHideBottomBar) {
+                // 3. 界面与交互动效（未启用流体背景或已被自定义播放器背景接管时折叠子项）
+                val isAndroid = cp.player.app.platform.isAndroidPlatform()
+                val showAutoHideBottomBar = isAndroid || cp.player.app.ui.util.DesktopShell.isMobileMode
+                val showMiniPlayerFloating = !isTabletLayout()
+                val fluidSubIds = setOf(
+                    "appearance_fluid_background_style",
+                    "appearance_fluid_background_fps",
+                    "appearance_fluid_background_dark_overlay",
+                )
+                val showFluidDetails = (fluidBackground && !customPlayerBgActive) ||
+                    targetSettingId in fluidSubIds
+                val showFluidDarkOverlay = (showFluidDetails && themeMode != ThemeMode.LIGHT) ||
+                    targetSettingId == "appearance_fluid_background_dark_overlay"
+                SettingsDynamicSection(s.appearance.sectionMotion) {
+                    item { index, total ->
                         SettingsSwitchItem(
-                            title = s.appearance.autoHideBottomBar,
-                            modifier = Modifier.settingsSearchTarget("appearance_auto_hide_bottom_bar", targetSettingId),
-                            subtitle = s.appearance.autoHideBottomBarNote,
-                            checked = bottomBarAutoHide,
-                            onCheckedChange = AppModel::setBottomBarAutoHide,
-                            index = 5,
-                            total = motionTotal,
+                            title = s.appearance.coverFlight,
+                            modifier = Modifier.settingsSearchTarget("appearance_cover_flight", targetSettingId),
+                            subtitle = s.appearance.coverFlightNote,
+                            checked = coverFlightAnimation,
+                            onCheckedChange = AppModel::setCoverFlightAnimation,
+                            index = index,
+                            total = total,
                         )
                     }
-                    if (showMiniPlayerFloating) {
+                    item { index, total ->
                         SettingsSwitchItem(
-                            title = s.appearance.miniPlayerFloating,
-                            modifier = Modifier.settingsSearchTarget("appearance_mini_player_floating", targetSettingId),
-                            subtitle = s.appearance.miniPlayerFloatingNote,
-                            checked = miniPlayerFloating,
-                            onCheckedChange = AppModel::setMiniPlayerFloating,
-                            index = miniPlayerIndex,
-                            total = motionTotal,
+                            title = s.appearance.fluidBackground,
+                            modifier = Modifier.settingsSearchTarget("appearance_fluid_background", targetSettingId),
+                            subtitle = s.appearance.fluidBackgroundNote,
+                            checked = fluidBackground,
+                            onCheckedChange = AppModel::setFluidBackground,
+                            index = index,
+                            total = total,
                         )
+                    }
+                    if (showFluidDetails) {
+                        item { index, total ->
+                            SettingsSegmentedItem(
+                                title = s.appearance.fluidBackgroundStyle,
+                                modifier = Modifier.settingsSearchTarget("appearance_fluid_background_style", targetSettingId),
+                                subtitle = s.appearance.fluidBackgroundStyleNote,
+                                options = listOf(s.appearance.fluidBackgroundStyleClassic, s.appearance.fluidBackgroundStyleFrosted),
+                                selectedIndex = FluidBackgroundStyle.entries.indexOf(fluidBackgroundStyle),
+                                onSelect = { indexSelected ->
+                                    FluidBackgroundStyle.entries.getOrNull(indexSelected)?.let(AppModel::setFluidBackgroundStyle)
+                                },
+                                enabled = fluidBackground,
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsSegmentedItem(
+                                title = s.appearance.fluidBackgroundFps,
+                                modifier = Modifier.settingsSearchTarget("appearance_fluid_background_fps", targetSettingId),
+                                subtitle = s.appearance.fluidBackgroundFpsNote,
+                                options = fluidFpsOptions.map { "$it FPS" },
+                                selectedIndex = fluidFpsOptions.indexOf(fluidBackgroundFps).coerceAtLeast(0),
+                                onSelect = { indexSelected ->
+                                    fluidFpsOptions.getOrNull(indexSelected)?.let(AppModel::setFluidBackgroundFps)
+                                },
+                                enabled = fluidBackground,
+                                index = index,
+                                total = total,
+                            )
+                        }
+                    }
+                    if (showFluidDarkOverlay) {
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.appearance.fluidBackgroundDarkOverlay,
+                                modifier = Modifier.settingsSearchTarget("appearance_fluid_background_dark_overlay", targetSettingId),
+                                subtitle = s.appearance.fluidBackgroundDarkOverlayNote,
+                                checked = fluidBackgroundDarkOverlay,
+                                onCheckedChange = AppModel::setFluidBackgroundDarkOverlay,
+                                enabled = fluidBackground,
+                                index = index,
+                                total = total,
+                            )
+                        }
+                    }
+                    if (showAutoHideBottomBar) {
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.appearance.autoHideBottomBar,
+                                modifier = Modifier.settingsSearchTarget("appearance_auto_hide_bottom_bar", targetSettingId),
+                                subtitle = s.appearance.autoHideBottomBarNote,
+                                checked = bottomBarAutoHide,
+                                onCheckedChange = AppModel::setBottomBarAutoHide,
+                                index = index,
+                                total = total,
+                            )
+                        }
+                    }
+                    if (showMiniPlayerFloating) {
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.appearance.miniPlayerFloating,
+                                modifier = Modifier.settingsSearchTarget("appearance_mini_player_floating", targetSettingId),
+                                subtitle = s.appearance.miniPlayerFloatingNote,
+                                checked = miniPlayerFloating,
+                                onCheckedChange = AppModel::setMiniPlayerFloating,
+                                index = index,
+                                total = total,
+                            )
+                        }
                     }
                     if (isAndroid) {
                         val predictiveBackSupported = cp.player.app.platform.isPredictiveBackSupported()
-                        SettingsSwitchItem(
-                            title = s.appearance.predictiveBack,
-                            modifier = Modifier.settingsSearchTarget("appearance_predictive_back", targetSettingId),
-                            subtitle = if (predictiveBackSupported) {
-                                s.appearance.predictiveBackNote
-                            } else {
-                                s.appearance.predictiveBackUnsupportedNote
-                            },
-                            checked = predictiveBackEnabled && predictiveBackSupported,
-                            enabled = predictiveBackSupported,
-                            onCheckedChange = AppModel::setPredictiveBackEnabled,
-                            index = predictiveBackIndex,
-                            total = motionTotal,
-                        )
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.appearance.predictiveBack,
+                                modifier = Modifier.settingsSearchTarget("appearance_predictive_back", targetSettingId),
+                                subtitle = if (predictiveBackSupported) {
+                                    s.appearance.predictiveBackNote
+                                } else {
+                                    s.appearance.predictiveBackUnsupportedNote
+                                },
+                                checked = predictiveBackEnabled && predictiveBackSupported,
+                                enabled = predictiveBackSupported,
+                                onCheckedChange = AppModel::setPredictiveBackEnabled,
+                                index = index,
+                                total = total,
+                            )
+                        }
                     }
                 }
 
                 // 3. 内容与列表呈现
-                SettingsSection(s.appearance.sectionContent) {
-                    val songSwipeActions by AppModel.songItemSwipeActionsFlow.collectAsState()
-                    val showSwipeSetting = cp.player.app.platform.isAndroidPlatform() ||
-                        cp.player.app.ui.util.DesktopShell.isMobileMode
-                    val contentTotal = if (showSwipeSetting) 2 else 1
-                    SettingsSwitchItem(
-                        title = s.appearance.showSongAlbum,
-                        modifier = Modifier.settingsSearchTarget("appearance_show_song_album", targetSettingId),
-                        subtitle = s.appearance.showSongAlbumNote,
-                        checked = showSongAlbum,
-                        onCheckedChange = AppModel::setShowSongAlbum,
-                        index = 0,
-                        total = contentTotal,
-                    )
-                    if (showSwipeSetting) {
+                val songSwipeActions by AppModel.songItemSwipeActionsFlow.collectAsState()
+                val showSwipeSetting = isAndroid || cp.player.app.ui.util.DesktopShell.isMobileMode
+                SettingsDynamicSection(s.appearance.sectionContent) {
+                    item { index, total ->
                         SettingsSwitchItem(
-                            title = s.appearance.songSwipeActions,
-                            modifier = Modifier.settingsSearchTarget("appearance_song_swipe_actions", targetSettingId),
-                            subtitle = s.appearance.songSwipeActionsNote,
-                            checked = songSwipeActions,
-                            onCheckedChange = AppModel::setSongItemSwipeActions,
-                            index = 1,
-                            total = contentTotal,
+                            title = s.appearance.showSongAlbum,
+                            modifier = Modifier.settingsSearchTarget("appearance_show_song_album", targetSettingId),
+                            subtitle = s.appearance.showSongAlbumNote,
+                            checked = showSongAlbum,
+                            onCheckedChange = AppModel::setShowSongAlbum,
+                            index = index,
+                            total = total,
                         )
+                    }
+                    if (showSwipeSetting) {
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.appearance.songSwipeActions,
+                                modifier = Modifier.settingsSearchTarget("appearance_song_swipe_actions", targetSettingId),
+                                subtitle = s.appearance.songSwipeActionsNote,
+                                checked = songSwipeActions,
+                                onCheckedChange = AppModel::setSongItemSwipeActions,
+                                index = index,
+                                total = total,
+                            )
+                        }
                     }
                 }
 
                 // 4. 播放界面与歌词选项（Android 端展示手机播放器样式与偏好，桌面端展示桌面端可调整的歌词选项）
-                if (cp.player.app.platform.isAndroidPlatform()) {
+                if (isAndroid) {
                     val mobilePlayerConfig by AppModel.mobilePlayerCustomConfigFlow.collectAsState()
                     SettingsSection(s.appearance.sectionMobile) {
                         SettingsSegmentedItem(
@@ -401,24 +446,7 @@ class AppearanceSettingsScreen(
                     )
                 }
 
-                // 4. 字体排版与几何形态
-                SettingsSection(s.appearance.sectionFont) {
-                    SettingsSegmentedItem(
-                        title = s.appearance.fontRoundness,
-                        modifier = Modifier.settingsSearchTarget("appearance_font_roundness", targetSettingId),
-                        options = listOf(
-                            s.appearance.fontRoundnessRounded,
-                            s.appearance.fontRoundnessSquare,
-                        ),
-                        selectedIndex = if (displayedRoundness >= 50) 0 else 1,
-                        onSelect = { index ->
-                            AppModel.setFontRoundness(if (index == 0) 100 else 0)
-                        },
-                        enabled = googleSansEnabled,
-                        index = 0,
-                        total = 1,
-                    )
-                }
+                // 5. 字库与字体圆滑度（已收敛至 FontPacksSection）
                 FontPacksSection(targetSettingId = targetSettingId)
 
                 if (!cp.player.app.platform.isAndroidPlatform() && cp.player.app.version.AppVersion.isDesktopRunOrDebug) {
@@ -498,101 +526,143 @@ private fun CustomBackgroundSection(targetSettingId: String?) {
         }
     }
 
-    val totalItems = 7
-    SettingsSection(s.appearance.sectionCustomBackground) {
-        SettingsSwitchItem(
-            title = s.appearance.customBackground,
-            subtitle = s.appearance.customBackgroundNote,
-            checked = customBgEnabled,
-            onCheckedChange = AppModel::setCustomBackgroundEnabled,
-            modifier = Modifier.settingsSearchTarget("appearance_custom_background", targetSettingId),
-            index = 0,
-            total = totalItems,
+    val customBgChildIds = setOf(
+        "appearance_custom_background_scope",
+        "appearance_custom_background_player_image",
+        "appearance_custom_background_interface_image",
+        "appearance_custom_background_color_extract",
+        "appearance_custom_background_dim",
+        "appearance_custom_background_blur",
+    )
+    val showCustomBgDetails = customBgEnabled || targetSettingId in customBgChildIds
+    val hasAnyScope = customBgScope.appliesToPlayer() || customBgScope.appliesToInterface()
+    val showPlayerPicker = (showCustomBgDetails && customBgScope.appliesToPlayer()) ||
+        targetSettingId == "appearance_custom_background_player_image"
+    val showInterfacePicker = (showCustomBgDetails && customBgScope.appliesToInterface()) ||
+        targetSettingId == "appearance_custom_background_interface_image"
+    val showTuningItems = (showCustomBgDetails && hasAnyScope) ||
+        targetSettingId in setOf(
+            "appearance_custom_background_color_extract",
+            "appearance_custom_background_dim",
+            "appearance_custom_background_blur",
         )
-        SettingsMultiToggleItem(
-            title = s.appearance.customBackgroundScope,
-            subtitle = customBgScope.description(s),
-            options = listOf(
-                SettingsToggleOption(
-                    label = s.appearance.customBackgroundScopePlayer,
-                    checked = customBgScope.appliesToPlayer(),
-                    onCheckedChange = { enabled ->
-                        AppModel.setCustomBackgroundScope(customBgScope.withPlayer(enabled))
+
+    SettingsDynamicSection(s.appearance.sectionCustomBackground) {
+        item { index, total ->
+            SettingsSwitchItem(
+                title = s.appearance.customBackground,
+                subtitle = s.appearance.customBackgroundNote,
+                checked = customBgEnabled,
+                onCheckedChange = AppModel::setCustomBackgroundEnabled,
+                modifier = Modifier.settingsSearchTarget("appearance_custom_background", targetSettingId),
+                index = index,
+                total = total,
+            )
+        }
+        if (showCustomBgDetails) {
+            item { index, total ->
+                SettingsMultiToggleItem(
+                    title = s.appearance.customBackgroundScope,
+                    subtitle = customBgScope.description(s),
+                    options = listOf(
+                        SettingsToggleOption(
+                            label = s.appearance.customBackgroundScopePlayer,
+                            checked = customBgScope.appliesToPlayer(),
+                            onCheckedChange = { enabled ->
+                                AppModel.setCustomBackgroundScope(customBgScope.withPlayer(enabled))
+                            },
+                        ),
+                        SettingsToggleOption(
+                            label = s.appearance.customBackgroundScopeInterface,
+                            checked = customBgScope.appliesToInterface(),
+                            onCheckedChange = { enabled ->
+                                AppModel.setCustomBackgroundScope(customBgScope.withInterface(enabled))
+                            },
+                        ),
+                    ),
+                    enabled = customBgEnabled,
+                    modifier = Modifier.settingsSearchTarget("appearance_custom_background_scope", targetSettingId),
+                    index = index,
+                    total = total,
+                )
+            }
+        }
+        if (showPlayerPicker) {
+            item { index, total ->
+                CustomBackgroundImageRow(
+                    title = s.appearance.customBackgroundPlayerImage,
+                    imagePath = playerBgPath,
+                    enabled = customBgEnabled && customBgScope.appliesToPlayer(),
+                    onPick = pickPlayerImage,
+                    onClear = { AppModel.setCustomBackgroundPlayerImagePath(null) },
+                    modifier = Modifier.settingsSearchTarget("appearance_custom_background_player_image", targetSettingId),
+                    index = index,
+                    total = total,
+                )
+            }
+        }
+        if (showInterfacePicker) {
+            item { index, total ->
+                CustomBackgroundImageRow(
+                    title = s.appearance.customBackgroundInterfaceImage,
+                    imagePath = interfaceBgPath,
+                    enabled = customBgEnabled && customBgScope.appliesToInterface(),
+                    onPick = pickInterfaceImage,
+                    onClear = { AppModel.setCustomBackgroundInterfaceImagePath(null) },
+                    modifier = Modifier.settingsSearchTarget("appearance_custom_background_interface_image", targetSettingId),
+                    index = index,
+                    total = total,
+                )
+            }
+        }
+        if (showTuningItems) {
+            item { index, total ->
+                SettingsSwitchItem(
+                    title = s.appearance.customBackgroundColorExtract,
+                    subtitle = s.appearance.customBackgroundColorExtractNote,
+                    checked = colorExtract,
+                    onCheckedChange = AppModel::setCustomBackgroundColorExtract,
+                    enabled = customBgEnabled,
+                    modifier = Modifier.settingsSearchTarget("appearance_custom_background_color_extract", targetSettingId),
+                    index = index,
+                    total = total,
+                )
+            }
+            item { index, total ->
+                SettingsSliderItem(
+                    title = s.appearance.customBackgroundDim,
+                    subtitle = s.appearance.customBackgroundDimNote,
+                    value = customBgDim,
+                    onValueChange = AppModel::previewCustomBackgroundDim,
+                    onValueChangeFinished = {
+                        AppModel.setCustomBackgroundDim(AppModel.customBackgroundDimFlow.value)
                     },
-                ),
-                SettingsToggleOption(
-                    label = s.appearance.customBackgroundScopeInterface,
-                    checked = customBgScope.appliesToInterface(),
-                    onCheckedChange = { enabled ->
-                        AppModel.setCustomBackgroundScope(customBgScope.withInterface(enabled))
+                    valueRange = 0f..1f,
+                    valueLabel = s.appearance.customBackgroundPercent((customBgDim * 100f).roundToInt().coerceIn(0, 100)),
+                    enabled = customBgEnabled,
+                    modifier = Modifier.settingsSearchTarget("appearance_custom_background_dim", targetSettingId),
+                    index = index,
+                    total = total,
+                )
+            }
+            item { index, total ->
+                SettingsSliderItem(
+                    title = s.appearance.customBackgroundBlur,
+                    subtitle = s.appearance.customBackgroundBlurNote,
+                    value = customBgBlur,
+                    onValueChange = AppModel::previewCustomBackgroundBlur,
+                    onValueChangeFinished = {
+                        AppModel.setCustomBackgroundBlur(AppModel.customBackgroundBlurFlow.value)
                     },
-                ),
-            ),
-            enabled = customBgEnabled,
-            modifier = Modifier.settingsSearchTarget("appearance_custom_background_scope", targetSettingId),
-            index = 1,
-            total = totalItems,
-        )
-        CustomBackgroundImageRow(
-            title = s.appearance.customBackgroundPlayerImage,
-            imagePath = playerBgPath,
-            enabled = customBgEnabled && customBgScope.appliesToPlayer(),
-            onPick = pickPlayerImage,
-            onClear = { AppModel.setCustomBackgroundPlayerImagePath(null) },
-            modifier = Modifier.settingsSearchTarget("appearance_custom_background_player_image", targetSettingId),
-            index = 2,
-            total = totalItems,
-        )
-        CustomBackgroundImageRow(
-            title = s.appearance.customBackgroundInterfaceImage,
-            imagePath = interfaceBgPath,
-            enabled = customBgEnabled && customBgScope.appliesToInterface(),
-            onPick = pickInterfaceImage,
-            onClear = { AppModel.setCustomBackgroundInterfaceImagePath(null) },
-            modifier = Modifier.settingsSearchTarget("appearance_custom_background_interface_image", targetSettingId),
-            index = 3,
-            total = totalItems,
-        )
-        SettingsSwitchItem(
-            title = s.appearance.customBackgroundColorExtract,
-            subtitle = s.appearance.customBackgroundColorExtractNote,
-            checked = colorExtract,
-            onCheckedChange = AppModel::setCustomBackgroundColorExtract,
-            enabled = customBgEnabled,
-            modifier = Modifier.settingsSearchTarget("appearance_custom_background_color_extract", targetSettingId),
-            index = 4,
-            total = totalItems,
-        )
-        SettingsSliderItem(
-            title = s.appearance.customBackgroundDim,
-            subtitle = s.appearance.customBackgroundDimNote,
-            value = customBgDim,
-            onValueChange = AppModel::previewCustomBackgroundDim,
-            onValueChangeFinished = {
-                AppModel.setCustomBackgroundDim(AppModel.customBackgroundDimFlow.value)
-            },
-            valueRange = 0f..1f,
-            valueLabel = s.appearance.customBackgroundPercent((customBgDim * 100f).roundToInt().coerceIn(0, 100)),
-            enabled = customBgEnabled,
-            modifier = Modifier.settingsSearchTarget("appearance_custom_background_dim", targetSettingId),
-            index = 5,
-            total = totalItems,
-        )
-        SettingsSliderItem(
-            title = s.appearance.customBackgroundBlur,
-            subtitle = s.appearance.customBackgroundBlurNote,
-            value = customBgBlur,
-            onValueChange = AppModel::previewCustomBackgroundBlur,
-            onValueChangeFinished = {
-                AppModel.setCustomBackgroundBlur(AppModel.customBackgroundBlurFlow.value)
-            },
-            valueRange = 0f..1f,
-            valueLabel = s.appearance.customBackgroundPercent((customBgBlur * 100f).roundToInt().coerceIn(0, 100)),
-            enabled = customBgEnabled,
-            modifier = Modifier.settingsSearchTarget("appearance_custom_background_blur", targetSettingId),
-            index = 6,
-            total = totalItems,
-        )
+                    valueRange = 0f..1f,
+                    valueLabel = s.appearance.customBackgroundPercent((customBgBlur * 100f).roundToInt().coerceIn(0, 100)),
+                    enabled = customBgEnabled,
+                    modifier = Modifier.settingsSearchTarget("appearance_custom_background_blur", targetSettingId),
+                    index = index,
+                    total = total,
+                )
+            }
+        }
     }
 }
 
