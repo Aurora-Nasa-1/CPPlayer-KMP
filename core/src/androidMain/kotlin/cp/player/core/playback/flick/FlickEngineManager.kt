@@ -169,7 +169,7 @@ internal class DynamicAndroidPlatformPlayer(
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     val device = intent.extractUsbDevice() ?: return
                     if (AndroidAudioLifecycleManager.isUsbAudioDevice(device)) {
-                        handleUsbAudioDisconnected()
+                        handleUsbAudioDisconnected(device.deviceName)
                     }
                 }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
@@ -215,6 +215,7 @@ internal class DynamicAndroidPlatformPlayer(
     init {
         bindUnderlyingPlayer(activePlayer)
         registerUsbMonitors()
+        syncUsbAttachEntryPoint()
         scope.launch {
             VipLicenseManager.licenseState.map { it.isActivated }.distinctUntilChanged().collect { active ->
                 if (active) {
@@ -222,6 +223,7 @@ internal class DynamicAndroidPlatformPlayer(
                 } else if (currentEngineType == AndroidPlayerEngineType.HIRES_FLICK) {
                     switchEngine(AndroidPlayerEngineType.STANDARD_MEDIA3)
                 }
+                syncUsbAttachEntryPoint()
             }
         }
     }
@@ -264,13 +266,13 @@ internal class DynamicAndroidPlatformPlayer(
         }
     }
 
-    private fun handleUsbAudioDisconnected() {
+    private fun handleUsbAudioDisconnected(deviceName: String? = null) {
         usbAutoResumeJob?.cancel()
         val autoResumeEnabled = PlaybackSessionSettings.androidUsbAutoResume(storage)
         val shouldPause = usbReconnectStateMachine.onUsbAudioDisconnected(autoResumeEnabled)
         val current = activePlayer
         if (current is FlickPlatformPlayer) {
-            current.onUsbAudioDisconnected(shouldPause)
+            current.onUsbAudioDisconnected(shouldPause, deviceName)
         } else if (shouldPause) {
             current.pause()
         }
@@ -313,8 +315,8 @@ internal class DynamicAndroidPlatformPlayer(
             getParcelableExtra(UsbManager.EXTRA_DEVICE)
         }
 
-    private fun resolveDesiredEngine(): AndroidPlayerEngineType {
-        if (drmPinned) return AndroidPlayerEngineType.STANDARD_MEDIA3
+    private fun resolveDesiredEngine(ignoreDrmPin: Boolean = false): AndroidPlayerEngineType {
+        if (!ignoreDrmPin && drmPinned) return AndroidPlayerEngineType.STANDARD_MEDIA3
         val wantsFlick = preferredEngine?.let { it == AndroidPlayerEngineType.HIRES_FLICK }
             ?: (storage.getString(PlaybackSessionSettings.KEY_AUDIO_ENGINE) == PlaybackSessionSettings.ENGINE_FLICK_HIRES)
         return if (wantsFlick && VipLicenseManager.isVipActive && FlickEngineManager.isHiResEngineSupported) {
@@ -322,6 +324,12 @@ internal class DynamicAndroidPlatformPlayer(
         } else {
             AndroidPlayerEngineType.STANDARD_MEDIA3
         }
+    }
+
+    private fun syncUsbAttachEntryPoint() {
+        val enabled = resolveDesiredEngine(ignoreDrmPin = true) == AndroidPlayerEngineType.HIRES_FLICK &&
+            PlaybackSessionSettings.androidUsbExclusive(storage)
+        AndroidUsbComponentManager.syncUsbAttachEntryPoint(context, enabled)
     }
 
     private fun createUnderlyingPlayer(type: AndroidPlayerEngineType): PlatformPlayer {
@@ -390,6 +398,7 @@ internal class DynamicAndroidPlatformPlayer(
         currentEngineType = target
         activePlayer = createUnderlyingPlayer(target)
         bindUnderlyingPlayer(activePlayer)
+        syncUsbAttachEntryPoint()
     }
 
     fun checkAndSwitchEngine(force: Boolean = false) {
@@ -407,9 +416,11 @@ internal class DynamicAndroidPlatformPlayer(
             activePlayer = createUnderlyingPlayer(desired)
             bindUnderlyingPlayer(activePlayer)
         }
+        syncUsbAttachEntryPoint()
     }
 
     fun onUsbExclusiveModeChanged(enabled: Boolean) {
+        syncUsbAttachEntryPoint()
         (activePlayer as? FlickPlatformPlayer)?.onUsbExclusiveModeChanged(enabled)
     }
 

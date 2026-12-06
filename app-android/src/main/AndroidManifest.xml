@@ -176,13 +176,24 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <!--
+          仅在 Flick Hi-Res 引擎 + USB DAC 独占模式均激活时动态启用。
+          选中 Media3 或关闭 USB 独占时保持禁用，避免插拔 USB 声卡时弹出系统「独占/打开应用」选择框。
+        -->
+        <activity-alias
+            android:name="cp.player.app.UsbDeviceAttachedActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
             </intent-filter>
             <meta-data
                 android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
                 android:resource="@xml/usb_device_filter" />
-        </activity>
+        </activity-alias>
 
         <!--
           词幕（Lyricon）通过这几个 meta-data 发现「本应用可以作为它的歌词来源」。

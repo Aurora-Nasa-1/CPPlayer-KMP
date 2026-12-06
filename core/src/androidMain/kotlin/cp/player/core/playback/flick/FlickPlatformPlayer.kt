@@ -194,6 +194,7 @@ internal class FlickPlatformPlayer(
     private var currentVolume = 1.0f
     private var currentUrl: String? = null
     private var lastReportedEnginePositionMs = 0L
+    @Volatile private var isReleased = false
     @Volatile private var usbDirectActive = false
     @Volatile private var lastLoadRequest: LoadRequest? = null
     @Volatile private var needsReloadOnPlay = false
@@ -201,6 +202,29 @@ internal class FlickPlatformPlayer(
     @Volatile private var lastPlaybackSpeed: Float? = null
     @Volatile private var lastCrossfadeConfig: Pair<Boolean, Long>? = null
     @Volatile private var lastAudioEffectConfig: AudioEffectConfig? = null
+    @Volatile private var formatRebindAttempted = false
+    @Volatile private var preparedUsbRate = 0
+    @Volatile private var preparedUsbBitDepth = 0
+    @Volatile private var preparedUsbChannels = 0
+    @Volatile private var preparedUsbDop = false
+    @Volatile private var preparedUsbNativeDsd = false
+
+    private val formatCacheLock = Any()
+    private val trackFormatCache = object : LinkedHashMap<String, AudioFormatInfo>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, AudioFormatInfo>?): Boolean =
+            size > 64
+    }
+
+    private fun lookupCachedFormat(url: String): AudioFormatInfo? = synchronized(formatCacheLock) {
+        trackFormatCache[url]
+    }
+
+    private fun cacheTrackFormat(url: String?, info: AudioFormatInfo) {
+        if (url.isNullOrBlank()) return
+        synchronized(formatCacheLock) {
+            trackFormatCache[url] = info
+        }
+    }
 
     private fun isUsbExclusiveEnabled(): Boolean =
         PlaybackSessionSettings.androidUsbExclusive(storage)
@@ -208,15 +232,21 @@ internal class FlickPlatformPlayer(
     private val lifecycleManager = AndroidAudioLifecycleManager(
         context = context,
         onAudioFocusLossPause = { transient ->
+            if (isReleased) return@AndroidAudioLifecycleManager
             if (!transient) {
                 onExternalFocusLoss()
             }
             // 无论是否独占，失焦（来电/其它软件播放）时都暂停并释放 USB 独占，防止其它应用无声。
             pauseInternal(releaseUsb = true, forceShutdownOnRouteChange = false)
         },
-        onResumeRequested = { play() },
+        onResumeRequested = {
+            if (!isReleased) {
+                play()
+            }
+        },
         onUsbPermissionGranted = {
-            if (isUsbExclusiveEnabled() &&
+            if (!isReleased &&
+                isUsbExclusiveEnabled() &&
                 !usbDirectActive &&
                 (_state.value == PlatformPlaybackState.Playing || _state.value == PlatformPlaybackState.Buffering)
             ) {
@@ -224,7 +254,9 @@ internal class FlickPlatformPlayer(
                 if (req != null) {
                     val resumePos = currentResumePositionMs(req.startPositionMs)
                     scope.launch(RustEngine.engineDispatcher) {
-                        loadOnEngineThreadLocked(req.copy(startPositionMs = resumePos))
+                        if (!isReleased) {
+                            loadOnEngineThreadLocked(req.copy(startPositionMs = resumePos))
+                        }
                     }
                 }
             }
@@ -358,13 +390,51 @@ internal class FlickPlatformPlayer(
     }
 
     private fun handleFormatChanged(event: AudioEvent.FormatChanged) {
-        _formatInfo.value = AudioFormatInfo(
+        val info = AudioFormatInfo(
             codecName = event.codecName.ifEmpty { "PCM" },
             sampleRate = event.sampleRate,
             bitDepth = if (event.bitDepth > 0) event.bitDepth else 16,
             channels = if (event.channels > 0) event.channels else 2,
             bitrate = if (event.bitrate > 0) event.bitrate else null,
         )
+        _formatInfo.value = info
+        cacheTrackFormat(currentUrl, info)
+
+        // 若首次加载时因未知曲目采样率而按默认 48kHz 预注册了 UAC2 格式，Rust 侧校验不匹配会先回退 AAudio；
+        // 收到真实 FormatChanged 后，用真实采样率单次重绑 UAC2 直通，避免首曲一直停留在 AAudio。
+        if (!isReleased &&
+            isUsbExclusiveEnabled() &&
+            !usbDirectActive &&
+            lifecycleManager.hasUsbExclusiveActive() &&
+            !formatRebindAttempted &&
+            event.sampleRate > 0
+        ) {
+            val dsdMode = FlickEngineToggles.dsdMode
+            val codecLower = info.codecName?.lowercase().orEmpty()
+            val isDsd = codecLower.contains("dsd") || codecLower.contains("dsf") || codecLower.contains("dff")
+            val targetRate = event.sampleRate.coerceAtLeast(8_000)
+            val targetBits = (info.bitDepth ?: 24).coerceAtLeast(16)
+            val targetCh = (info.channels ?: 2).coerceIn(1, 8)
+            val targetDop = isDsd && dsdMode == FlickEngineSettings.DSD_MODE_DOP
+            val targetNativeDsd = isDsd && dsdMode == FlickEngineSettings.DSD_MODE_NATIVE
+            val mismatch = targetRate != preparedUsbRate ||
+                targetBits != preparedUsbBitDepth ||
+                targetCh != preparedUsbChannels ||
+                targetDop != preparedUsbDop ||
+                targetNativeDsd != preparedUsbNativeDsd
+            val req = lastLoadRequest
+            if (mismatch && req != null &&
+                (_state.value == PlatformPlaybackState.Playing || _state.value == PlatformPlaybackState.Buffering)
+            ) {
+                formatRebindAttempted = true
+                val resumePos = currentResumePositionMs(req.startPositionMs)
+                scope.launch(RustEngine.engineDispatcher) {
+                    if (!isReleased && isUsbExclusiveEnabled() && !usbDirectActive) {
+                        loadOnEngineThreadLocked(req.copy(startPositionMs = resumePos))
+                    }
+                }
+            }
+        }
     }
 
     private fun handleTrackEnded() {
@@ -442,21 +512,27 @@ internal class FlickPlatformPlayer(
         currentUrl = url
         needsReloadOnPlay = false
         audioRouteDirtyWhilePaused = false
+        formatRebindAttempted = false
+        preparedUsbRate = 0
         lastReportedEnginePositionMs = startPositionMs
         val req = LoadRequest(url, startPositionMs, headers, metadata)
         lastLoadRequest = req
 
         seekTracker.cancel()
+        _formatInfo.value = null
         _durationMs.value = metadata?.durationMs ?: 0L
         _positionMs.value = startPositionMs
         _state.value = PlatformPlaybackState.Buffering
 
         withContext(RustEngine.engineDispatcher) {
-            loadOnEngineThreadLocked(req)
+            if (!isReleased) {
+                loadOnEngineThreadLocked(req)
+            }
         }
     }
 
     private suspend fun loadOnEngineThreadLocked(req: LoadRequest) {
+        if (isReleased) return
         if (!RustEngine.ensureInitialized(context)) {
             _state.value = PlatformPlaybackState.Error("Hi-Res Engine native library not available")
             return
@@ -472,17 +548,28 @@ internal class FlickPlatformPlayer(
             }
         }
 
+        val fmt = _formatInfo.value ?: lookupCachedFormat(req.url)
+        val dsdMode = FlickEngineToggles.dsdMode
+        val codecLower = fmt?.codecName?.lowercase().orEmpty()
+        val isDsd = codecLower.contains("dsd") || codecLower.contains("dsf") || codecLower.contains("dff")
+        val targetSampleRate = (fmt?.sampleRate ?: 48_000).coerceAtLeast(8_000)
+        val targetBitDepth = (fmt?.bitDepth ?: 24).coerceAtLeast(16)
+        val targetChannels = (fmt?.channels ?: 2).coerceIn(1, 8)
+        val isDop = isDsd && dsdMode == FlickEngineSettings.DSD_MODE_DOP
+        val isNativeDsd = isDsd && dsdMode == FlickEngineSettings.DSD_MODE_NATIVE
+
         val acquiredUsb = if (usbExclusive) {
-            val fmt = _formatInfo.value
-            val dsdMode = FlickEngineToggles.dsdMode
-            val codecLower = fmt?.codecName?.lowercase().orEmpty()
-            val isDsd = codecLower.contains("dsd") || codecLower.contains("dsf") || codecLower.contains("dff")
+            preparedUsbRate = targetSampleRate
+            preparedUsbBitDepth = targetBitDepth
+            preparedUsbChannels = targetChannels
+            preparedUsbDop = isDop
+            preparedUsbNativeDsd = isNativeDsd
             lifecycleManager.acquireUsbDeviceForPlayback(
-                sampleRate = (fmt?.sampleRate ?: 48_000).coerceAtLeast(8_000),
-                bitDepth = (fmt?.bitDepth ?: 24).coerceAtLeast(16),
-                channels = (fmt?.channels ?: 2).coerceIn(1, 8),
-                isDop = isDsd && dsdMode == FlickEngineSettings.DSD_MODE_DOP,
-                isNativeDsd = isDsd && dsdMode == FlickEngineSettings.DSD_MODE_NATIVE,
+                sampleRate = targetSampleRate,
+                bitDepth = targetBitDepth,
+                channels = targetChannels,
+                isDop = isDop,
+                isNativeDsd = isNativeDsd,
             )
         } else {
             lifecycleManager.releaseUsbDevice()
@@ -490,21 +577,23 @@ internal class FlickPlatformPlayer(
         }
 
         if (!acquiredUsb) {
-            // 未插 USB、未授权或关闭独占：确保直通彻底关闭，平滑走 AAudio 共享输出。
+            // 未插 USB、未授权或关闭独占：确保直通彻底关闭，并在 API 34+ 尝试系统 Bit-Perfect Mixer。
             RustEngine.setDirectUsbLockEnabled(false)
             RustEngine.setDirectUsbEnabled(false)
             RustEngine.clearDirectUsbPlayback()
+            lifecycleManager.applySystemBitPerfectFallback(targetSampleRate, targetBitDepth, targetChannels)
         }
 
         var ok = openTrackInRustLocked(req)
         if (!ok && acquiredUsb) {
-            // 若挑剔 DAC 在 UAC2 独占打开失败，立刻释放 USB 并无感回退 AAudio，绝不让用户点击播放没声音。
+            // 若挑剔 DAC 在 UAC2 独占打开失败，立刻释放 USB 并尝试系统 Bit-Perfect Mixer / 回退 AAudio。
             Log.w(TAG, "USB exclusive open failed; releasing USB and falling back to AAudio cleanly")
             releaseUsbAndShutdownLocked()
             if (RustEngine.ensureInitialized(context)) {
                 RustEngine.setDirectUsbLockEnabled(false)
                 RustEngine.setDirectUsbEnabled(false)
                 RustEngine.clearDirectUsbPlayback()
+                lifecycleManager.applySystemBitPerfectFallback(targetSampleRate, targetBitDepth, targetChannels)
                 ok = openTrackInRustLocked(req)
             }
         }
@@ -554,6 +643,7 @@ internal class FlickPlatformPlayer(
 
     private fun releaseUsbAndShutdownLocked() {
         usbDirectActive = false
+        lifecycleManager.clearSystemBitPerfectFallback()
         lifecycleManager.releaseUsbDevice()
         RustEngine.shutdownEngine()
     }
@@ -562,6 +652,7 @@ internal class FlickPlatformPlayer(
         maxOf(_positionMs.value, lastReportedEnginePositionMs, fallbackMs).coerceAtLeast(0L)
 
     override fun play() {
+        if (isReleased) return
         settledEndReleaseJob?.cancel()
         if (!lifecycleManager.requestAudioFocus()) {
             Log.w(TAG, "Cannot start playback: Audio focus denied by Android system")
@@ -580,15 +671,19 @@ internal class FlickPlatformPlayer(
             val resumePos = currentResumePositionMs(req.startPositionMs)
             needsReloadOnPlay = false
             audioRouteDirtyWhilePaused = false
+            formatRebindAttempted = false
             _state.value = PlatformPlaybackState.Buffering
             scope.launch(RustEngine.engineDispatcher) {
-                loadOnEngineThreadLocked(req.copy(startPositionMs = resumePos))
+                if (!isReleased) {
+                    loadOnEngineThreadLocked(req.copy(startPositionMs = resumePos))
+                }
             }
             return
         }
 
         audioRouteDirtyWhilePaused = false
         scope.launch(RustEngine.engineDispatcher) {
+            if (isReleased) return@launch
             val resumed = RustEngine.resume()
             if (!resumed && req != null) {
                 // Oboe / AAudio 流在长时间暂停后可能已失效；自动重装出声而不是静默无声。
@@ -625,6 +720,7 @@ internal class FlickPlatformPlayer(
         if (tearDown) {
             needsReloadOnPlay = true
         }
+        lifecycleManager.clearSystemBitPerfectFallback()
         scope.launch(RustEngine.engineDispatcher) {
             RustEngine.pause()
             if (tearDown) {
@@ -633,9 +729,9 @@ internal class FlickPlatformPlayer(
         }
     }
 
-    internal fun onUsbAudioDisconnected(shouldPause: Boolean) {
+    internal fun onUsbAudioDisconnected(shouldPause: Boolean, deviceName: String? = null) {
         audioRouteDirtyWhilePaused = true
-        lifecycleManager.onUsbAudioDetached(null)
+        lifecycleManager.onUsbAudioDetached(deviceName)
         val activePlayback = shouldPause ||
             _state.value == PlatformPlaybackState.Playing ||
             _state.value == PlatformPlaybackState.Buffering
@@ -654,12 +750,18 @@ internal class FlickPlatformPlayer(
     }
 
     internal fun onUsbExclusiveModeChanged(enabled: Boolean) {
+        if (isReleased) return
+        if (enabled) {
+            lifecycleManager.resetPermissionAttempts()
+        }
+        formatRebindAttempted = false
         val current = _state.value
         val req = lastLoadRequest
         val pos = currentResumePositionMs(0L)
         if ((current == PlatformPlaybackState.Playing || current == PlatformPlaybackState.Buffering) && req != null) {
             _state.value = PlatformPlaybackState.Buffering
             scope.launch(RustEngine.engineDispatcher) {
+                if (isReleased) return@launch
                 releaseUsbAndShutdownLocked()
                 RustEngine.setDirectUsbEnabled(enabled)
                 loadOnEngineThreadLocked(req.copy(startPositionMs = pos))
@@ -677,6 +779,7 @@ internal class FlickPlatformPlayer(
     }
 
     internal fun releaseUsbIfIdle() {
+        if (isReleased) return
         val current = _state.value
         if (current == PlatformPlaybackState.Playing || current == PlatformPlaybackState.Buffering) return
         if (current == PlatformPlaybackState.Paused) {
@@ -684,10 +787,13 @@ internal class FlickPlatformPlayer(
             lastLoadRequest = lastLoadRequest?.copy(startPositionMs = pos)
             needsReloadOnPlay = true
         }
+        lifecycleManager.clearSystemBitPerfectFallback()
         if (lifecycleManager.hasUsbExclusiveActive() || usbDirectActive) {
             usbDirectActive = false
-            lifecycleManager.releaseUsbDevice()
-            RustEngine.shutdownEngine()
+            // 放到 engineDispatcher 串行执行，避免在主线程/Service Binder 线程阻塞 1.5s waitDirectUsbSessionStopped。
+            scope.launch(RustEngine.engineDispatcher) {
+                releaseUsbAndShutdownLocked()
+            }
         }
     }
 
@@ -706,6 +812,7 @@ internal class FlickPlatformPlayer(
         lastQueuedNext = null
         queuedMediaIds.clear()
         hasQueuedNext = false
+        lifecycleManager.clearSystemBitPerfectFallback()
         lifecycleManager.abandonAudioFocus()
         lastLoadRequest = lastLoadRequest?.copy(startPositionMs = 0L)
         needsReloadOnPlay = true
@@ -720,6 +827,7 @@ internal class FlickPlatformPlayer(
     }
 
     override fun release() {
+        isReleased = true
         settledEndReleaseJob?.cancel()
         scope.cancel()
         eventJob = null

@@ -13,10 +13,10 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import cp.player.engine.RustEngine
-import kotlinx.coroutines.launch
 
 /**
  * Android 平台发烧音频生命周期与硬件外设管理器。
@@ -38,6 +38,7 @@ class AndroidAudioLifecycleManager(
     companion object {
         private const val TAG = "AndroidAudioLifecycle"
         private const val ACTION_USB_PERMISSION = "cp.player.core.USB_PERMISSION"
+        private const val USB_PERMISSION_TIMEOUT_MS = 20_000L
 
         fun isUsbAudioDevice(device: UsbDevice): Boolean =
             device.deviceClass == UsbConstants.USB_CLASS_AUDIO ||
@@ -48,6 +49,7 @@ class AndroidAudioLifecycleManager(
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
+    private val bitPerfectMixer = AndroidBitPerfectMixer(audioManager)
 
     private var audioFocusRequest: AudioFocusRequest? = null
     private var hasAudioFocus = false
@@ -58,6 +60,7 @@ class AndroidAudioLifecycleManager(
     private var registeredDeviceName: String? = null
     private var usbConnection: UsbDeviceConnection? = null
     private var pendingUsbDevice: String? = null
+    private var pendingUsbRequestAtMs: Long = 0L
     private val permissionRequestedDevices = mutableSetOf<String>()
 
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
@@ -97,8 +100,10 @@ class AndroidAudioLifecycleManager(
             val device = intent.usbDevice() ?: return
             val granted: Boolean
             synchronized(this@AndroidAudioLifecycleManager) {
+                if (!isReceiverRegistered) return
                 if (pendingUsbDevice != device.deviceName) return
                 pendingUsbDevice = null
+                pendingUsbRequestAtMs = 0L
                 granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
             }
             if (granted) {
@@ -138,23 +143,30 @@ class AndroidAudioLifecycleManager(
         }
 
         hasAudioFocus = (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
-        Log.i(TAG, "requestAudioFocus result: $hasAudioFocus")
+        if (!hasAudioFocus) {
+            Log.w(TAG, "requestAudioFocus denied/failed: result=$res")
+        } else {
+            Log.i(TAG, "requestAudioFocus result: true")
+        }
         return hasAudioFocus
     }
 
-    /** 放弃音频焦点 */
+    /** 放弃音频焦点（即使处于瞬时失焦态，也要清掉自动恢复标记并归还 AudioFocusRequest）。 */
     fun abandonAudioFocus() {
-        if (!hasAudioFocus) return
-        val am = audioManager ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
-            audioFocusRequest = null
-        } else {
-            @Suppress("DEPRECATION")
-            am.abandonAudioFocus(audioFocusChangeListener)
+        wasPlayingBeforeFocusLoss = false
+        val am = audioManager
+        val req = audioFocusRequest
+        audioFocusRequest = null
+        if (!hasAudioFocus && req == null) return
+        if (am != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                req?.let { runCatching { am.abandonAudioFocusRequest(it) } }
+            } else if (hasAudioFocus) {
+                @Suppress("DEPRECATION")
+                runCatching { am.abandonAudioFocus(audioFocusChangeListener) }
+            }
         }
         hasAudioFocus = false
-        wasPlayingBeforeFocusLoss = false
         Log.i(TAG, "abandonAudioFocus completed")
     }
 
@@ -170,10 +182,11 @@ class AndroidAudioLifecycleManager(
         Log.i(TAG, "Audio lifecycle listener registered (USB idle until exclusive playback)")
     }
 
-    /** 停止监听并彻底释放音频焦点与 USB 独占句柄。 */
+    /** 停止监听并彻底释放音频焦点、系统 Bit-Perfect 偏好与 USB 独占句柄。 */
     @Synchronized
     fun stopListening() {
         abandonAudioFocus()
+        bitPerfectMixer.clear()
         releaseUsbDevice()
         if (isReceiverRegistered) {
             try {
@@ -182,6 +195,7 @@ class AndroidAudioLifecycleManager(
             }
             isReceiverRegistered = false
             pendingUsbDevice = null
+            pendingUsbRequestAtMs = 0L
             permissionRequestedDevices.clear()
             Log.i(TAG, "Audio lifecycle listener unregistered")
         }
@@ -194,23 +208,47 @@ class AndroidAudioLifecycleManager(
         return um.deviceList.values.any(::isUsbAudioDevice)
     }
 
+    fun applySystemBitPerfectFallback(
+        sampleRate: Int,
+        bitDepth: Int,
+        channels: Int,
+    ): Boolean = bitPerfectMixer.applyIfSupported(sampleRate, bitDepth, channels)
+
+    fun clearSystemBitPerfectFallback() {
+        bitPerfectMixer.clear()
+    }
+
+    @Synchronized
+    fun resetPermissionAttempts() {
+        pendingUsbDevice = null
+        pendingUsbRequestAtMs = 0L
+        permissionRequestedDevices.clear()
+    }
+
     @Synchronized
     fun onUsbAudioDetached(deviceName: String?) {
         if (deviceName != null) {
             permissionRequestedDevices.remove(deviceName)
-            if (pendingUsbDevice == deviceName) pendingUsbDevice = null
+            if (pendingUsbDevice == deviceName) {
+                pendingUsbDevice = null
+                pendingUsbRequestAtMs = 0L
+            }
         } else {
             permissionRequestedDevices.clear()
             pendingUsbDevice = null
+            pendingUsbRequestAtMs = 0L
         }
         if (deviceName == null || deviceName == registeredDeviceName) {
+            bitPerfectMixer.clear()
             releaseUsbDevice()
+        } else if (!hasConnectedUsbAudioDevice()) {
+            bitPerfectMixer.clear()
         }
     }
 
     /**
      * 仅在开启 USB 独占且即将播放时接管 USB DAC。
-     * 无设备、未授权（异步弹窗授权）或打开失败时返回 false，由上层无感回退 AAudio 共享输出。
+     * 无设备、未授权（异步弹窗授权）或打开失败时返回 false，由上层尝试 API 34+ Bit-Perfect Mixer 或回退 AAudio。
      */
     @Synchronized
     fun acquireUsbDeviceForPlayback(
@@ -219,6 +257,7 @@ class AndroidAudioLifecycleManager(
         channels: Int = 2,
         isDop: Boolean = false,
         isNativeDsd: Boolean = false,
+        allowPermissionPrompt: Boolean = true,
     ): Boolean {
         val um = usbManager ?: return false
         if (!isReceiverRegistered) return false
@@ -227,6 +266,9 @@ class AndroidAudioLifecycleManager(
             releaseUsbDevice()
             return false
         }
+
+        // 先清掉系统 HAL Bit-Perfect 偏好，避免 audioserver 与 libusb 同时抢占设备接口。
+        bitPerfectMixer.clear()
 
         val currentConn = usbConnection
         val currentName = registeredDeviceName
@@ -253,9 +295,26 @@ class AndroidAudioLifecycleManager(
             )
         }
 
-        devices.firstOrNull { !um.hasPermission(it) && it.deviceName !in permissionRequestedDevices }
-            ?.let(::requestUsbPermission)
+        if (allowPermissionPrompt) {
+            expireStalePendingPermissionRequestLocked()
+            devices.firstOrNull { !um.hasPermission(it) && it.deviceName !in permissionRequestedDevices }
+                ?.let(::requestUsbPermission)
+        }
         return false
+    }
+
+    /**
+     * Android 14–17（含 SDK 37.1）在用户按返回键/点弹窗外取消 USB 权限框时，部分 ROM 不会回传广播。
+     * 超时后清理 `pendingUsbDevice`，防止后续再也无法发起授权请求。
+     */
+    private fun expireStalePendingPermissionRequestLocked() {
+        val pending = pendingUsbDevice ?: return
+        val elapsed = SystemClock.elapsedRealtime() - pendingUsbRequestAtMs
+        if (elapsed > USB_PERMISSION_TIMEOUT_MS) {
+            Log.d(TAG, "Clearing stale pending USB permission request for $pending after ${elapsed}ms")
+            pendingUsbDevice = null
+            pendingUsbRequestAtMs = 0L
+        }
     }
 
     /** 彻底释放 USB DAC：终止等时传输会话、关闭 idle lock、关闭 UsbDeviceConnection 让内核收回声卡。 */
@@ -289,9 +348,11 @@ class AndroidAudioLifecycleManager(
             flags,
         )
         pendingUsbDevice = device.deviceName
+        pendingUsbRequestAtMs = SystemClock.elapsedRealtime()
         permissionRequestedDevices.add(device.deviceName)
         runCatching { usbManager?.requestPermission(device, permissionIntent) }.onFailure {
             pendingUsbDevice = null
+            pendingUsbRequestAtMs = 0L
             Log.w(TAG, "Unable to request USB audio permission", it)
         }
     }
@@ -318,7 +379,6 @@ class AndroidAudioLifecycleManager(
         try {
             RustEngine.setDirectUsbLockEnabled(false)
             RustEngine.setDirectUsbEnabled(true)
-            RustEngine.setDirectUsbPlaybackFormat(sampleRate, bitDepth, channels, isDop, isNativeDsd)
             // 先踢掉内核音频驱动再释放 Java claim；libusb 才能独占音频接口。
             for (index in 0 until device.interfaceCount) {
                 val usbInterface = device.getInterface(index)
@@ -329,6 +389,9 @@ class AndroidAudioLifecycleManager(
                 }
             }
             val fd = conn.fileDescriptor
+            // ⚠️ 必须先 registerDirectUsbDevice 再 setDirectUsbPlaybackFormat：
+            // Rust 侧 DIRECT_USB_STATE 为 None 时 set_android_usb_playback_format 会直接报错丢弃，
+            // 曾导致每次首次插入设备都因无格式回退到 AAudio。
             val ok = fd >= 0 && RustEngine.registerDirectUsbDevice(
                 fd = fd,
                 vendorId = device.vendorId,
@@ -339,6 +402,7 @@ class AndroidAudioLifecycleManager(
                 deviceName = device.deviceName,
             )
             if (ok) {
+                RustEngine.setDirectUsbPlaybackFormat(sampleRate, bitDepth, channels, isDop, isNativeDsd)
                 usbConnection = conn
                 registeredDeviceName = device.deviceName
             } else {
