@@ -1251,6 +1251,12 @@ private fun SidebarPlaylistRow(
         label = "sidebarPlaylistSubtitle",
     )
 
+    val coverSize = SidebarMetrics.railPlaylistCover +
+        (SidebarMetrics.playlistCover - SidebarMetrics.railPlaylistCover) * progress
+    // 折叠态 32dp 封面需 12dp 水平内边距才能在 56dp 胶囊内水平居中，展开态 40dp 封面保持 8dp；
+    // 封面中心始终落在 28dp（侧栏 40dp 中轴），展开/收起过程不横向偏移。
+    val rowHorizontalPadding = (SidebarMetrics.railIndicatorWidth - coverSize) / 2
+
     Row(
         Modifier.fillMaxWidth()
             .padding(vertical = SidebarMetrics.itemGap)
@@ -1266,17 +1272,14 @@ private fun SidebarPlaylistRow(
                 role = Role.Tab,
                 onClick = onClick,
             )
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = rowHorizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CpMorphingPlaylistCover(
             active = isPlayingSource,
             idleShape = MaterialTheme.shapes.medium,
             // 封面 32 → 40 随进度连续放大：折叠态是缩略封面，展开态是完整行。
-            modifier = Modifier.size(
-                SidebarMetrics.railPlaylistCover +
-                    (SidebarMetrics.playlistCover - SidebarMetrics.railPlaylistCover) * progress,
-            ),
+            modifier = Modifier.size(coverSize),
         ) {
             CpCoverPlaceholder(
                 modifier = Modifier.fillMaxSize(),
