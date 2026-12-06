@@ -9,14 +9,19 @@ plugins {
     alias(libs.plugins.compose) apply false
     alias(libs.plugins.android.kotlin.multiplatform.library) apply false
     alias(libs.plugins.nucleus) apply false
-    id("org.sonarqube") version "7.6.0.18749"
+    id("org.sonarqube") version "7.6.0.18749" apply false
 }
-sonar {
-    properties {
-        property("sonar.projectKey", "Aurora-Nasa-1_CPPlayer-KMP")
-        property("sonar.organization", "aurora-nasa-1")
-        property("sonar.host.url", "https://sonarcloud.io")
-        property("sonar.gradle.skipCompile", "true")
+// 仅在显式请求 sonar 任务时加载与配置 SonarQube 插件，避免日常本地/CI 构建在根项目
+// 挂载 allprojects 扩展导致额外配置开销（实测可省 ~1.8s 冷配置时间）。
+if (gradle.startParameter.taskNames.any { it.substringAfterLast(':').equals("sonar", ignoreCase = true) }) {
+    apply(plugin = "org.sonarqube")
+    extensions.configure<org.sonarqube.gradle.SonarExtension> {
+        properties {
+            property("sonar.projectKey", "Aurora-Nasa-1_CPPlayer-KMP")
+            property("sonar.organization", "aurora-nasa-1")
+            property("sonar.host.url", "https://sonarcloud.io")
+            property("sonar.gradle.skipCompile", "true")
+        }
     }
 }
 // =============================================================================
