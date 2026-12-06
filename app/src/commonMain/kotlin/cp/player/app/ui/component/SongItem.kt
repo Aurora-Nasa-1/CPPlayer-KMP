@@ -32,7 +32,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
@@ -80,9 +83,11 @@ import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpShapes
+import cp.player.app.ui.theme.CpTypography
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.DesktopShell
+import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.music.CPMediaId
 import cp.player.core.music.TrackSummary
@@ -149,6 +154,11 @@ fun SongItem(
     swipeEnabled: Boolean = true,
     /** 统一的歌曲动作契约；提供时自动接通右键菜单与滑动入队/下一首语义。 */
     actions: SongMenuActions? = null,
+    onDoubleClick: (() -> Unit)? = null,
+    onModifiedClick: ((ctrlOrMeta: Boolean, shift: Boolean) -> Unit)? = null,
+    isFocused: Boolean = false,
+    onPlayCoverClick: (() -> Unit)? = null,
+    contextMenuOverride: List<CpContextMenuItem>? = null,
 ) {
     val s = cpStrings()
     val globalShowAlbum by AppModel.showSongAlbumFlow.collectAsState()
@@ -176,7 +186,7 @@ fun SongItem(
     val isCurrent = activeState.first
     val isActivelyPlaying = activeState.second
 
-    val effectiveContextMenu = actions?.let { songContextMenuItems(it) }
+    val effectiveContextMenu = contextMenuOverride ?: actions?.let { songContextMenuItems(it) }
     val hasContextMenu = !effectiveContextMenu.isNullOrEmpty()
     val showMoreButton = !selectionMode && (onOptionsClick != null || hasContextMenu)
     // 桌面端（窗口 chrome 接管）且传入了菜单项 ⇒ MoreVert 走锚定菜单；
@@ -188,19 +198,19 @@ fun SongItem(
     // - 勾中 = 主色强调块（primaryContainer），是用户正在施加的操作；
     // - 当前播放 = 选中态（secondaryContainer），与导航栏指示器、设置页选中行同义。
     val targetContainerColor = when {
-        selectionMode && isSelected -> MaterialTheme.colorScheme.primaryContainer
+        isSelected -> MaterialTheme.colorScheme.primaryContainer
         isCurrent -> MaterialTheme.colorScheme.secondaryContainer
         // 行是「页面上的卡片」，统一走卡片层 —— 深浅两套层级是反的，
         // 分散写角色名会在「用户显式选深色、系统是浅色」时取错色板（见 cpCardSurface）。
         else -> cpCardSurface()
     }
     val rowPrimaryTextColor = when {
-        selectionMode && isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
+        isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
         isCurrent -> MaterialTheme.colorScheme.onSecondaryContainer
         else -> MaterialTheme.colorScheme.onSurface
     }
     val rowSecondaryTextColor = when {
-        selectionMode && isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
+        isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
         isCurrent -> MaterialTheme.colorScheme.onSecondaryContainer
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -259,7 +269,7 @@ fun SongItem(
         onDispose { ParabolicFlight.unregisterSource(sourceKey, track.id) }
     }
 
-    val hoverEnabled = !selectionMode && LocalWindowChromeActive.current
+    val hoverEnabled = LocalWindowChromeActive.current
     val hoverInteraction = remember { MutableInteractionSource() }
     val isHovered by hoverInteraction.collectIsHoveredAsState()
 
@@ -269,6 +279,9 @@ fun SongItem(
             total = total.coerceAtLeast(1),
             onClick = onClick,
             onLongClick = onLongClick,
+            onDoubleClick = onDoubleClick,
+            onModifiedClick = onModifiedClick,
+            showFocusBorder = isFocused && !isSelected,
             modifier = if (hoverEnabled) rowModifier.hoverable(hoverInteraction) else rowModifier,
             emphasized = isCurrent,
             swiping = swiping,
@@ -289,9 +302,17 @@ fun SongItem(
                                 modifier = Modifier.padding(end = 12.dp),
                             )
                         }
+                        val coverPlayAction = onPlayCoverClick ?: actions?.onPlay
                         Box(
                             Modifier.size(52.dp).aspectRatio(1f).clip(coverShape)
                                 .background(cpNestedSurface())
+                                .then(
+                                    if (hoverEnabled && coverPlayAction != null) {
+                                        Modifier.clickable(onClick = coverPlayAction)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .onGloballyPositioned { coverCoords = it },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -316,7 +337,7 @@ fun SongItem(
                                     modifier = Modifier.align(Alignment.BottomStart).padding(4.dp),
                                 )
                             }
-                            if (hoverEnabled && !isCurrent) {
+                            if (hoverEnabled && (coverPlayAction != null || !isCurrent)) {
                                 androidx.compose.animation.AnimatedVisibility(
                                     visible = isHovered,
                                     enter = fadeIn(CpMotion.effectsFast()),
@@ -331,7 +352,7 @@ fun SongItem(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.PlayArrow,
-                                            contentDescription = null,
+                                            contentDescription = s.library.play,
                                             tint = Color.White,
                                             modifier = Modifier.size(22.dp),
                                         )
@@ -424,39 +445,112 @@ fun SongItem(
                     }
                 }
             },
-            trailingContent = if (showMoreButton) {{
-            // 桌面端：MoreVert 点击弹出锚定菜单（与右键同一份 items，见 CpAnchoredMenu），
-            // 不再走底部弹层；移动端若未提供 onOptionsClick（如本地歌曲场景），
-            // 回退到自适应底部弹层 CpContextMenuBottomSheet。
-            var menuExpanded by remember { mutableStateOf(false) }
-            val moreContainerColor = when {
-                isCurrent -> MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.08f)
-                else -> cpNestedSurface()
-            }
-            val moreTint = when {
+            trailingContent = if (showMoreButton || (hoverEnabled && track.durationMs > 0L)) {{
+            val trailingTint = when {
+                isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
                 isCurrent -> MaterialTheme.colorScheme.onSecondaryContainer
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             }
-            CpAnchoredMenu(
-                expanded = menuExpanded,
-                onDismiss = { menuExpanded = false },
-                items = effectiveContextMenu,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                IconButton(
-                    onClick = {
-                        if (useAnchoredMenu) menuExpanded = true else onOptionsClick?.invoke()
-                    },
-                    colors = IconButtonDefaults.iconButtonColors(
-                        containerColor = moreContainerColor,
-                    ),
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Icon(
-                        Icons.Rounded.MoreVert,
-                        contentDescription = s.contextMenu.moreActions,
-                        tint = moreTint,
-                        modifier = Modifier.size(20.dp),
+                if (hoverEnabled && !selectionMode && actions != null) {
+                    AnimatedVisibility(
+                        visible = isHovered,
+                        enter = fadeIn(CpMotion.effectsFast()),
+                        exit = fadeOut(CpMotion.effectsFast()),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            actions.onToggleFavorite?.let { onToggleFav ->
+                                IconButton(
+                                    onClick = onToggleFav,
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (actions.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                        contentDescription = actions.favoriteLabel ?: s.player.like,
+                                        tint = if (actions.isFavorite) MaterialTheme.colorScheme.primary else trailingTint,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            actions.onPlayNext?.let { onNext ->
+                                IconButton(
+                                    onClick = onNext,
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SkipNext,
+                                        contentDescription = s.library.playNext,
+                                        tint = trailingTint,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            actions.onAddToPlaylist?.let { onAdd ->
+                                IconButton(
+                                    onClick = onAdd,
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                        contentDescription = s.player.addToPlaylist,
+                                        tint = trailingTint,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (hoverEnabled && track.durationMs > 0L) {
+                    CpText(
+                        text = formatTimeMs(track.durationMs),
+                        style = CpTypography.timecode(MaterialTheme.typography.bodySmall),
+                        color = trailingTint,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 6.dp),
                     )
+                }
+                if (showMoreButton) {
+                    // 桌面端：MoreVert 点击弹出锚定菜单（与右键同一份 items，见 CpAnchoredMenu），
+                    // 不再走底部弹层；移动端若未提供 onOptionsClick（如本地歌曲场景），
+                    // 回退到自适应底部弹层 CpContextMenuBottomSheet。
+                    var menuExpanded by remember { mutableStateOf(false) }
+                    val moreContainerColor = when {
+                        isCurrent -> MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.08f)
+                        else -> cpNestedSurface()
+                    }
+                    val moreTint = when {
+                        isCurrent -> MaterialTheme.colorScheme.onSecondaryContainer
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    CpAnchoredMenu(
+                        expanded = menuExpanded,
+                        onDismiss = { menuExpanded = false },
+                        items = effectiveContextMenu,
+                    ) {
+                        IconButton(
+                            onClick = {
+                                if (useAnchoredMenu) menuExpanded = true else onOptionsClick?.invoke()
+                            },
+                            colors = IconButtonDefaults.iconButtonColors(
+                                containerColor = moreContainerColor,
+                            ),
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.MoreVert,
+                                contentDescription = s.contextMenu.moreActions,
+                                tint = moreTint,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                 }
             }
         }} else null,
@@ -504,8 +598,8 @@ fun SongItem(
         }
     }
 
-    // 桌面右键菜单：非多选且有有效菜单项时才生效（见参数 KDoc）。
-    if (!effectiveContextMenu.isNullOrEmpty() && !selectionMode) {
+    // 桌面右键菜单：非多选时或有自定义批量菜单（contextMenuOverride）时生效。
+    if (!effectiveContextMenu.isNullOrEmpty() && (!selectionMode || contextMenuOverride != null)) {
         CpContextMenu(items = effectiveContextMenu, modifier = modifier) {
             rowContent(Modifier)
         }

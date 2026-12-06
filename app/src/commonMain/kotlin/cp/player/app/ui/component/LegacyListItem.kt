@@ -1,6 +1,7 @@
 package cp.player.app.ui.component
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.combinedClickable
@@ -16,11 +17,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
@@ -63,20 +74,29 @@ fun LegacyListItem(
     headlineContent: @Composable () -> Unit,
     supportingContent: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable RowScope.() -> Unit)? = null,
+    onDoubleClick: (() -> Unit)? = null,
+    onModifiedClick: ((ctrlOrMeta: Boolean, shift: Boolean) -> Unit)? = null,
+    showFocusBorder: Boolean = false,
 ) {
     val press = rememberPressedScale()
     val pressed by press.first.collectIsPressedAsState()
+    val hasAction = onClick != null || onModifiedClick != null
     // 只在真的可点或焦点态时才做形状变形
     val segmentShape = rememberSegmentShape(
         index = index,
         total = total,
-        pressed = pressed && onClick != null,
+        pressed = pressed && hasAction,
         emphasized = emphasized,
         swiping = swiping,
     )
     val resolvedShape = shape ?: segmentShape
+    val focusBorder = if (showFocusBorder) {
+        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.72f))
+    } else {
+        null
+    }
 
-    // Surface 自带 onClick 不支持长按，需要长按时改用 combinedClickable
+    // Surface 自带 onClick 不支持长按/双击，需要时改用 combinedClickable
     val content: @Composable () -> Unit = {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -91,18 +111,41 @@ fun LegacyListItem(
             trailingContent?.invoke(this)
         }
     }
-    if (onLongClick != null) {
+    if (onLongClick != null || onDoubleClick != null || onModifiedClick != null) {
+        var lastCtrlOrMeta by remember { mutableStateOf(false) }
+        var lastShift by remember { mutableStateOf(false) }
+        val modifierCapture = if (onModifiedClick != null) {
+            Modifier.pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type == PointerEventType.Press && event.buttons.isPrimaryPressed) {
+                            lastCtrlOrMeta = event.keyboardModifiers.isCtrlPressed || event.keyboardModifiers.isMetaPressed
+                            lastShift = event.keyboardModifiers.isShiftPressed
+                        }
+                    }
+                }
+            }
+        } else {
+            Modifier
+        }
         Surface(
             modifier = modifier.fillMaxWidth()
+                .then(modifierCapture)
                 .clip(resolvedShape)
                 .combinedClickable(
                     interactionSource = press.first,
                     indication = LocalIndication.current,
-                    onClick = { onClick?.invoke() },
+                    onClick = {
+                        if (onModifiedClick != null) onModifiedClick(lastCtrlOrMeta, lastShift)
+                        else onClick?.invoke()
+                    },
+                    onDoubleClick = onDoubleClick,
                     onLongClick = onLongClick,
                 ),
             shape = resolvedShape,
             color = containerColor,
+            border = focusBorder,
             content = content,
         )
     } else {
@@ -113,6 +156,7 @@ fun LegacyListItem(
             modifier = modifier.fillMaxWidth().then(if (onClick != null) press.second else Modifier),
             shape = resolvedShape,
             color = containerColor,
+            border = focusBorder,
             content = content,
         )
     }

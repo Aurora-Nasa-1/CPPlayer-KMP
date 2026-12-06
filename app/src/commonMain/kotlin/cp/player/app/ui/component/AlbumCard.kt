@@ -10,6 +10,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
@@ -158,11 +159,16 @@ fun AlbumCoverCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     fillWidth: Boolean = false,
+    onPlayClick: (() -> Unit)? = null,
 ) {
+    val s = cpStrings()
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
+    val playBtnInteraction = remember { MutableInteractionSource() }
+    val playBtnHovered by playBtnInteraction.collectIsHoveredAsState()
+    val showPlayButton = onPlayClick != null && (isHovered || playBtnHovered)
     val imageScale by animateFloatAsState(
-        targetValue = if (isHovered) 1.045f else 1f,
+        targetValue = if (isHovered || playBtnHovered) 1.045f else 1f,
         animationSpec = CpMotion.spatialFast(),
         label = "albumCoverHoverScale",
     )
@@ -170,11 +176,10 @@ fun AlbumCoverCard(
         modifier = modifier
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(160.dp))
             .cpPressScale(interactionSource, pressedScale = 0.96f)
-            .clip(MaterialTheme.shapes.extraLarge)
             .hoverable(interactionSource)
             .clickable(
                 interactionSource = interactionSource,
-                indication = LocalIndication.current,
+                indication = null,
                 onClick = onClick,
             ),
     ) {
@@ -182,7 +187,8 @@ fun AlbumCoverCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(MaterialTheme.shapes.extraLarge),
+                .clip(MaterialTheme.shapes.extraLarge)
+                .indication(interactionSource, LocalIndication.current),
         ) {
             AlbumCoverThumb(
                 coverUrl = album.coverUrl,
@@ -195,22 +201,27 @@ fun AlbumCoverCard(
                     },
             )
             androidx.compose.animation.AnimatedVisibility(
-                visible = isHovered,
+                visible = showPlayButton,
                 enter = fadeIn(CpMotion.effectsFast()) + scaleIn(CpMotion.spatialFast(), initialScale = 0.72f),
                 exit = fadeOut(CpMotion.effectsFast()) + scaleOut(CpMotion.spatialFast(), targetScale = 0.72f),
                 modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
             ) {
                 Surface(
+                    onClick = { onPlayClick?.invoke() },
+                    interactionSource = playBtnInteraction,
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     shadowElevation = 6.dp,
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier
+                        .size(38.dp)
+                        .hoverable(playBtnInteraction)
+                        .cpPressScale(playBtnInteraction, pressedScale = 0.90f),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
+                            contentDescription = s.library.playAll,
                             modifier = Modifier.size(22.dp),
                         )
                     }

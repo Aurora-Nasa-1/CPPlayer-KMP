@@ -208,12 +208,17 @@ fun PlaylistCoverCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     fillWidth: Boolean = false,
+    onPlayClick: (() -> Unit)? = null,
 ) {
+    val s = cpStrings()
     val overImage = !playlist.coverUrl.isNullOrBlank()
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
+    val playBtnInteraction = remember { MutableInteractionSource() }
+    val playBtnHovered by playBtnInteraction.collectIsHoveredAsState()
+    val showPlayButton = onPlayClick != null && (isHovered || playBtnHovered)
     val imageScale by animateFloatAsState(
-        targetValue = if (isHovered) 1.045f else 1f,
+        targetValue = if (isHovered || playBtnHovered) 1.045f else 1f,
         animationSpec = CpMotion.spatialFast(),
         label = "playlistCoverHoverScale",
     )
@@ -280,22 +285,27 @@ fun PlaylistCoverCard(
                 )
             }
             androidx.compose.animation.AnimatedVisibility(
-                visible = isHovered,
+                visible = showPlayButton,
                 enter = fadeIn(CpMotion.effectsFast()) + scaleIn(CpMotion.spatialFast(), initialScale = 0.72f),
                 exit = fadeOut(CpMotion.effectsFast()) + scaleOut(CpMotion.spatialFast(), targetScale = 0.72f),
                 modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
             ) {
                 Surface(
+                    onClick = { onPlayClick?.invoke() },
+                    interactionSource = playBtnInteraction,
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     shadowElevation = 6.dp,
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier
+                        .size(38.dp)
+                        .hoverable(playBtnInteraction)
+                        .cpPressScale(playBtnInteraction, pressedScale = 0.90f),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
+                            contentDescription = s.library.playAll,
                             modifier = Modifier.size(22.dp),
                         )
                     }

@@ -5,9 +5,12 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,7 +18,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -35,9 +42,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
+import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.platform.BackHandler
 import cp.player.app.presentation.navigation.AppRoute
@@ -244,6 +253,8 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
             onComments = { showComments = true },
             onMore = { more.showMoreMenu = true },
             onCast = { more.showDevicePicker = true },
+            onShuffle = onShuffle,
+            onRepeat = onRepeat,
             modifier = Modifier.fillMaxSize(),
             contentModifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
             dismissGesture = dismissGesture,
@@ -299,6 +310,41 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
 @Composable
 fun ModernCommentBottomSheet(trackId: String, onClose: () -> Unit) {
     val model = remember(trackId) { CommentScreenModel(trackId, "music") }
+    val s = cpStrings()
+    if (LocalWindowChromeActive.current) {
+        DesktopRightSideDrawer(onDismissRequest = onClose, width = 440.dp) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CpText(
+                    text = s.player.tabComments,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                IconButton(onClick = onClose) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = s.common.close,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            CommentPane(
+                model = model,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = CpSpacing.pageHorizontal),
+                sortChipContainerColor = cpNestedSurface(),
+            )
+        }
+        return
+    }
     LegacyModalBottomSheet(onDismissRequest = onClose, skipPartiallyExpanded = true) {
         Column(
             Modifier.fillMaxWidth().fillMaxHeight(0.84f)

@@ -2,27 +2,48 @@
 
 package cp.player.app.ui.component
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import cp.player.app.shortcut.dispatchAppShortcut
+import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpShapes
 import cp.player.app.ui.util.KeyboardScrollPriority
 import cp.player.app.ui.util.LocalHardwareKeyboardConnected
@@ -89,6 +110,85 @@ fun LegacyModalBottomSheet(
                         },
                     content = content,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * 桌面右侧悬浮抽屉：队列与评论在桌面端不再占满整宽底栏，而是作为不遮挡主画面的右侧抽屉滑入。
+ */
+@Composable
+fun DesktopRightSideDrawer(
+    onDismissRequest: () -> Unit,
+    width: Dp = 420.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val hasHardwareKeyboard = LocalHardwareKeyboardConnected.current
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismissRequest,
+                ),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            AnimatedVisibility(
+                visible = entered,
+                enter = slideInHorizontally(CpMotion.spatialFast()) { it / 2 } + fadeIn(CpMotion.effectsFast()),
+                exit = fadeOut(CpMotion.effectsFast()),
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .padding(top = 12.dp, bottom = 12.dp, end = 12.dp)
+                        .widthIn(min = 320.dp, max = width)
+                        .fillMaxWidth(0.92f)
+                        .fillMaxHeight()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = cp.player.app.ui.theme.cpSheetSurface(),
+                    tonalElevation = 0.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                ) {
+                    CompositionLocalProvider(
+                        LocalKeyboardSurfaceActive provides true,
+                        LocalKeyboardScrollPriority provides KeyboardScrollPriority.OVERLAY,
+                        LocalHardwareKeyboardConnected provides hasHardwareKeyboard,
+                    ) {
+                        androidx.compose.foundation.layout.Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = 8.dp, bottom = 12.dp)
+                                .onKeyEvent { event ->
+                                    if (event.key == Key.Escape) {
+                                        onDismissRequest()
+                                        true
+                                    } else {
+                                        dispatchAppShortcut(
+                                            event = event,
+                                            hasHardwareKeyboard = hasHardwareKeyboard,
+                                            requireInitialized = false,
+                                            modalScrollOnly = true,
+                                        )
+                                    }
+                                },
+                            content = content,
+                        )
+                    }
+                }
             }
         }
     }

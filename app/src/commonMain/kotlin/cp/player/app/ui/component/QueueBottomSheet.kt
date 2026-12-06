@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,6 +49,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import cp.player.app.ui.theme.cpSheetInnerSurface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -59,6 +62,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -71,10 +76,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import cp.player.app.i18n.cpStrings
+import cp.player.app.platform.BackHandler
 import cp.player.app.platform.shareText
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.LocalIsDarkTheme
+import cp.player.app.ui.util.LocalKeyboardSurfaceActive
+import cp.player.app.ui.util.PageSearchFocusRegistry
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.music.CPMediaId
 import cp.player.core.music.TrackSummary
@@ -104,6 +112,25 @@ fun QueueBottomSheet(
     onShuffle: (() -> Unit)? = null,
     onRepeat: (() -> Unit)? = null,
 ) {
+    if (LocalWindowChromeActive.current) {
+        DesktopRightSideDrawer(onDismissRequest = onClose, width = 420.dp) {
+            QueueContent(
+                queue = queue,
+                currentIndex = currentIndex,
+                onPlayAt = onPlayAt,
+                onRemove = onRemove,
+                onMove = onMove,
+                onClear = onClear,
+                onClose = onClose,
+                shuffleEnabled = shuffleEnabled,
+                repeatMode = repeatMode,
+                onShuffle = onShuffle,
+                onRepeat = onRepeat,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+        }
+        return
+    }
     // 统一走 LegacyModalBottomSheet 外壳（形状 / 拖拽手柄 / 容器色与其他弹层一致），
     // 列表型弹层跳过半展开档位。
     LegacyModalBottomSheet(onDismissRequest = onClose, skipPartiallyExpanded = true) {
@@ -159,6 +186,38 @@ fun QueueContent(
 
     var searchQuery by remember { mutableStateOf("") }
     var isSearchActive by remember { mutableStateOf(false) }
+    var searchFocusNonce by remember { mutableStateOf(0) }
+    val searchFocusRequester = remember { FocusRequester() }
+    val surfaceActive = LocalKeyboardSurfaceActive.current
+    val searchFocusEntry = remember(searchFocusRequester) {
+        PageSearchFocusRegistry.Entry(
+            surfaceActive = surfaceActive,
+            isVisibleAndLaidOut = true,
+            onFocusSearch = {
+                if (queue.isNotEmpty()) {
+                    isSearchActive = true
+                    searchFocusNonce += 1
+                    true
+                } else {
+                    false
+                }
+            },
+        )
+    }
+    SideEffect { searchFocusEntry.surfaceActive = surfaceActive }
+    DisposableEffect(searchFocusEntry) {
+        PageSearchFocusRegistry.register(searchFocusEntry)
+        onDispose { PageSearchFocusRegistry.unregister(searchFocusEntry) }
+    }
+    LaunchedEffect(isSearchActive, searchFocusNonce) {
+        if (isSearchActive) {
+            runCatching { searchFocusRequester.requestFocus() }
+        }
+    }
+    BackHandler(enabled = isSearchActive) {
+        isSearchActive = false
+        searchQuery = ""
+    }
 
     // 保留原始下标，确保点击播放或移除时操作的是正确的队列项
     val indexedQueue = remember(queue) { queue.mapIndexed { index, item -> index to item } }
@@ -268,7 +327,9 @@ fun QueueContent(
                         androidx.compose.foundation.text.BasicTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(searchFocusRequester),
                             textStyle = MaterialTheme.typography.bodyMedium.copy(
                                 color = MaterialTheme.colorScheme.onSurface,
                             ),
