@@ -13,11 +13,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -65,6 +65,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.w3c.dom.events.Event
+import kotlin.js.ExperimentalWasmJsInterop
 
 /** 输出位置：谁来出声。 */
 private enum class OutputMode(val label: String) {
@@ -493,7 +494,13 @@ private fun ColumnScope.LocalPane(client: RemoteClient, baseUrl: String, pauseNa
     // 真正的「接力」（把进度带过去）还没做 —— 那需要 `seek` 进对外契约，见文件头的已知缺口。
     LaunchedEffect(Unit) {
         if (!pauseNative) return@LaunchedEffect
-        runCatching { client.action(PlaybackAction.PAUSE) }
+        try {
+            client.action(PlaybackAction.PAUSE)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Throwable) {
+            // 暂停失败不阻断浏览器本地试听
+        }
     }
     // 离开本机模式时务必释放，否则切回遥控后浏览器还在出声。
     DisposableEffect(player) { onDispose { player.release() } }
@@ -535,7 +542,7 @@ private fun ColumnScope.LocalPane(client: RemoteClient, baseUrl: String, pauseNa
     )
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(Icons.Filled.VolumeUp, contentDescription = "音量")
+        Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "音量")
         Slider(
             value = volume,
             onValueChange = {
@@ -695,6 +702,7 @@ private fun rememberDocumentVisible(): Boolean {
     return visible
 }
 
+@OptIn(ExperimentalWasmJsInterop::class)
 private fun jsIsDocumentHidden(): Boolean = js("Boolean(document.hidden)")
 
 /**

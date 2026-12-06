@@ -1294,6 +1294,18 @@ val packageLinuxTarGz = tasks.register<Tar>("packageLinuxTarGz") {
 // ---------------------------------------------------------------------------
 val webClientDist = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 
+tasks.matching { it.name == "wasmJsBrowserDistribution" }.configureEach {
+    if (this is org.gradle.api.tasks.AbstractCopyTask) {
+        // 网页客户端入口仅运行 RemoteMiniApp，不加载 Google Sans Flex / 赞助码等桌面与移动资源；
+        // 裁剪后可减少约 4.5MB 静态托管与安装镜像体积。
+        exclude(
+            "composeResources/cp.player.app.resources/font/google_sans_flex.ttf",
+            "composeResources/cp.player.app.resources/drawable/sponsor_alipay.jpg",
+            "composeResources/cp.player.app.resources/drawable/sponsor_wechat.png",
+        )
+    }
+}
+
 val packageWebClientZip = tasks.register<Zip>("packageWebClientZip") {
     group = "compose desktop"
     description = "把 wasm 网页客户端产物打成 zip（内含 web/，可直接部署到静态站或 GitHub Pages）"

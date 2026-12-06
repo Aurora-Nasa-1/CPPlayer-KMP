@@ -44,7 +44,7 @@ env:
   JAVA_VERSION: "25"
 
 jobs:
-  # 网页客户端：Wasm 产物体积大（约 28MB）、构建也慢，单独一个 job 便于看清失败原因。
+  # 网页客户端：独立 job 打包 Wasm 客户端并挂载到 Pages 的 /web/。
   web-client:
     runs-on: ubuntu-latest
     steps:

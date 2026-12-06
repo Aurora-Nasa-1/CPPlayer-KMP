@@ -6,6 +6,7 @@ import cp.player.app.remote.normalizeBaseUrl
 import cp.player.app.remote.parseFragmentParams
 import kotlinx.browser.document
 import kotlinx.browser.window
+import kotlin.js.ExperimentalWasmJsInterop
 
 private const val COMPOSE_CONTAINER_ID = "compose-app"
 private const val SPLASH_ELEMENT_ID = "cp-splash"
@@ -13,12 +14,15 @@ private const val DEFAULT_LOOPBACK_SERVER = "http://127.0.0.1:64188"
 private const val FONT_FALLBACK_CN = "https://fonts.gstatic.cn/s/"
 private const val FONT_FALLBACK_GLOBAL = "https://fonts.gstatic.com/s/"
 
+@OptIn(ExperimentalWasmJsInterop::class)
 private fun jsTimeZone(): String =
     js("Intl.DateTimeFormat().resolvedOptions().timeZone || ''")
 
+@OptIn(ExperimentalWasmJsInterop::class)
 private fun jsNavigatorLanguage(): String =
     js("navigator.language || ''")
 
+@OptIn(ExperimentalWasmJsInterop::class)
 private fun jsIsOnline(): Boolean =
     js("navigator.onLine !== false")
 
