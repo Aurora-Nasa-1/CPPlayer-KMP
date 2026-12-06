@@ -1,5 +1,7 @@
 package cp.player.app.version
 
+import cp.player.core.flags.FeatureFlags
+
 object AppVersion {
     const val REPO_OWNER = "Aurora-Nasa-1"
     const val REPO_NAME = "CPPlayer-KMP"
@@ -33,6 +35,7 @@ object AppVersion {
         this.isDesktop = isDesktop
         this.releaseChannel = releaseChannel
         this.isDesktopRun = isDesktopRun
+        FeatureFlags.configure(releaseChannel = releaseChannel, isLocalRun = isDesktopRun)
     }
 
     /**

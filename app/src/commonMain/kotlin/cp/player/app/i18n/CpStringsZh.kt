@@ -105,6 +105,10 @@ object CpStringsZh : CpStrings {
             title = "重看新手引导",
             subtitle = "重新走一遍首次使用引导",
         )
+        override val itemFeatureFlags = CpTextPair(
+            title = "Feature Flags 调试开关",
+            subtitle = "查看或临时覆写实验性功能开关（仅调试构建生效）",
+        )
 
         override val searchPlaceholder = "搜索设置项与功能..."
         override fun searchNoMatch(query: String) = "未找到与「$query」相匹配的设置项，请尝试其他关键词。"
@@ -1850,6 +1854,26 @@ object CpStringsZh : CpStrings {
         override val openProviderSupport = "打开音源反馈页"
         override val providerIssues = "音源报告的问题"
         override val affectedCapabilities = "受影响能力"
+    }
+
+    override val featureFlags: FeatureFlagStrings = object : FeatureFlagStrings {
+        override val screenTitle = "Feature Flags 调试开关"
+        override val heroTitle = "特性实验开关"
+        override fun heroSubtitle(channel: String, count: Int) =
+            "当前渠道：$channel · 已登记 $count 项开关"
+        override val introNote =
+            "这里的覆写仅保存在本地调试命名空间，正式 stable 构建会自动忽略；支持切换的开关会即时生效。"
+        override val sectionFlags = "已登记开关"
+        override val sectionActions = "管理"
+        override val stateOverriddenOn = "已覆写：开启"
+        override val stateOverriddenOff = "已覆写：关闭"
+        override val stateDefault = "跟随渠道默认"
+        override val readOnlyRuntime = "该开关需重启或当前阶段禁止覆写"
+        override fun flagMeta(key: String, stage: String, owner: String, expiresInVersion: String) =
+            "$key · $stage · 责任域 $owner · 计划清理 v$expiresInVersion"
+        override val resetAllTitle = "恢复全部默认"
+        override val resetAllSubtitle = "清除本地调试覆写，回到各开关当前阶段默认值"
+        override val resetAllDone = "已清除全部 Feature Flag 调试覆写"
     }
 
 }

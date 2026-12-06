@@ -169,6 +169,9 @@ sealed interface AppRoute {
     /** 快捷键设置 */
     data object ShortcutSettings : AppRoute
 
+    /** Feature Flag 调试开关（仅 debug 构建展示） */
+    data object FeatureFlagsSettings : AppRoute
+
     /** 新手引导 */
     data class Onboarding(val replay: Boolean = false) : AppRoute
 

@@ -102,6 +102,10 @@ object CpStringsEn : CpStrings {
             title = "Replay Onboarding",
             subtitle = "Walk through first-time setup again",
         )
+        override val itemFeatureFlags = CpTextPair(
+            title = "Feature Flags",
+            subtitle = "Inspect or override experimental feature flags (debug builds only)",
+        )
 
         override val searchPlaceholder = "Search settings and features..."
         override fun searchNoMatch(query: String) = "No settings found matching \"$query\". Try another keyword."
@@ -1944,6 +1948,26 @@ object CpStringsEn : CpStrings {
         override val openProviderSupport = "Open provider support page"
         override val providerIssues = "Issues reported by the provider"
         override val affectedCapabilities = "Affected capabilities"
+    }
+
+    override val featureFlags: FeatureFlagStrings = object : FeatureFlagStrings {
+        override val screenTitle = "Feature Flags"
+        override val heroTitle = "Experimental Feature Flags"
+        override fun heroSubtitle(channel: String, count: Int) =
+            "Channel: $channel · $count registered flags"
+        override val introNote =
+            "Overrides are stored in an isolated debug namespace and ignored in stable builds. Runtime-mutable flags apply immediately."
+        override val sectionFlags = "Registered flags"
+        override val sectionActions = "Manage"
+        override val stateOverriddenOn = "Overridden: ON"
+        override val stateOverriddenOff = "Overridden: OFF"
+        override val stateDefault = "Channel default"
+        override val readOnlyRuntime = "Restart required or locked by stage"
+        override fun flagMeta(key: String, stage: String, owner: String, expiresInVersion: String) =
+            "$key · $stage · Owner $owner · Retire in v$expiresInVersion"
+        override val resetAllTitle = "Reset all to defaults"
+        override val resetAllSubtitle = "Clear all local debug overrides and revert to stage defaults"
+        override val resetAllDone = "Cleared all feature flag overrides"
     }
 
 }

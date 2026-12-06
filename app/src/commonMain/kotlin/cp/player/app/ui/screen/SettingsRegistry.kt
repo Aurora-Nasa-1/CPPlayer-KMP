@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Language
@@ -1274,5 +1275,17 @@ private fun otherEntries(): List<SettingsEntry> = listOf(
             ),
         ),
         screen = { _ -> OnboardingScreen(replay = true) },
+    ),
+    SettingsEntry(
+        id = "feature_flags",
+        group = SettingsGroup.OTHER,
+        titleOf = { it.settings.itemFeatureFlags.title },
+        subtitleOf = { it.settings.itemFeatureFlags.subtitle },
+        icon = Icons.Filled.Flag,
+        accent = SettingsAccent.TERTIARY,
+        keywords = listOf("feature", "flag", "开关", "实验", "灰度", "调试", "toggle", "a2ui"),
+        // 统一 Feature Flag 调试页：仅 debug 渠道或本地运行展示，避免正式版用户误触实验开关。
+        debugOnly = true,
+        screen = { _ -> FeatureFlagsSettingsScreen() },
     ),
 )

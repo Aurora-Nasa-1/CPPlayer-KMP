@@ -145,6 +145,7 @@ fun AppRoute.toRoutePage(): RoutePage = when (this) {
     AppRoute.Health -> cp.player.app.ui.screen.HealthScreen()
     AppRoute.RenderTuningSettings -> cp.player.app.ui.screen.RenderTuningSettingsScreen()
     AppRoute.ShortcutSettings -> cp.player.app.ui.screen.ShortcutSettingsScreen()
+    AppRoute.FeatureFlagsSettings -> cp.player.app.ui.screen.FeatureFlagsSettingsScreen()
     is AppRoute.Onboarding -> cp.player.app.ui.screen.OnboardingScreen(replay)
     AppRoute.Main -> cp.player.app.ui.screen.MainScreen()
     AppRoute.Account -> AccountScreen()

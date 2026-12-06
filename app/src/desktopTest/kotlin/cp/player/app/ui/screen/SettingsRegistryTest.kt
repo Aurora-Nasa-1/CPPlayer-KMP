@@ -127,7 +127,7 @@ class SettingsRegistryTest {
                 "「连接与集成」组的内容或顺序变了",
             )
             assertEquals(
-                listOf("about", "diagnostics", "render_tuning", "onboarding"),
+                listOf("about", "diagnostics", "render_tuning", "onboarding", "feature_flags"),
                 byGroup[SettingsGroup.OTHER]?.map { it.id },
                 "「其他」组的内容或顺序变了",
             )
@@ -146,12 +146,14 @@ class SettingsRegistryTest {
             val ids = settingsEntries().map { it.id }
             assertFalse("render_tuning" in ids, "stable 构建不应出现「渲染后端」入口")
             assertFalse("onboarding" in ids, "stable 构建不应出现「重看新手引导」入口")
+            assertFalse("feature_flags" in ids, "stable 构建不应出现「Feature Flags 调试开关」入口")
             assertTrue("diagnostics" in ids, "诊断不是 debugOnly，stable 下仍应可见")
         }
         withReleaseChannel("debug") {
             val ids = settingsEntries().map { it.id }
             assertTrue("render_tuning" in ids, "debug 构建应出现「渲染后端」入口")
             assertTrue("onboarding" in ids, "debug 构建应出现「重看新手引导」入口")
+            assertTrue("feature_flags" in ids, "debug 构建应出现「Feature Flags 调试开关」入口")
         }
     }
 

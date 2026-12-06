@@ -159,6 +159,9 @@ interface CpStrings {
      */
     val wall: WallStrings
 
+    /** 调试期 Feature Flag 开关页（仅 debug / 本地运行展示）。 */
+    val featureFlags: FeatureFlagStrings
+
     companion object {
         /** 简体中文实例。 */
         val zh: CpStrings get() = CpStringsZh
@@ -241,6 +244,7 @@ interface SettingsStrings {
     val itemDiagnostics: CpTextPair
     val itemRenderTuning: CpTextPair
     val itemOnboarding: CpTextPair
+    val itemFeatureFlags: CpTextPair
 
     // —— 设置页搜索 ——
     val searchPlaceholder: String
@@ -2178,6 +2182,24 @@ interface HealthStrings {
     val openProviderSupport: String
     val providerIssues: String
     val affectedCapabilities: String
+}
+
+/** 调试用 Feature Flag 开关管理页文案。 */
+interface FeatureFlagStrings {
+    val screenTitle: String
+    val heroTitle: String
+    fun heroSubtitle(channel: String, count: Int): String
+    val introNote: String
+    val sectionFlags: String
+    val sectionActions: String
+    val stateOverriddenOn: String
+    val stateOverriddenOff: String
+    val stateDefault: String
+    val readOnlyRuntime: String
+    fun flagMeta(key: String, stage: String, owner: String, expiresInVersion: String): String
+    val resetAllTitle: String
+    val resetAllSubtitle: String
+    val resetAllDone: String
 }
 
 // ---------------------------------------------------------------------------
