@@ -10,6 +10,7 @@ import cp.player.app.ui.theme.LocalPureBlack
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -59,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +89,7 @@ import androidx.compose.ui.window.PopupProperties
 import coil3.compose.AsyncImage
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
+import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.anim.coverFlightTarget
 import cp.player.app.ui.feedback.CpHaptic
@@ -111,6 +114,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * 底部 MiniBar。
@@ -177,6 +181,81 @@ internal fun computeMobileDockedBottomGeometry(
     return effectiveNavBar to innerBottomInset
 }
 
+/**
+ * 手机端贴边融合底栏（[MiniPlayerPresentation.MobileDocked]）的圆角与边距度量。
+ */
+internal data class MobileDockedLayoutMetrics(
+    val topCorner: Dp,
+    val bottomCorner: Dp,
+    val effectiveBottomInset: Dp,
+    val rowHorizontalPadding: Dp,
+    val progressHorizontalPadding: Dp,
+    val progressBottomPadding: Dp,
+)
+
+/**
+ * 计算屏幕物理圆角在距底边 [distanceFromBottom] 高度处向内收进的水平距离。
+ *
+ * 按圆弧几何 `R - sqrt(R² - (R - y)²)` 求解；超出圆角高度或半径非正时返回 `0.dp`。
+ */
+internal fun computeScreenCornerHorizontalInward(
+    distanceFromBottom: Dp,
+    cornerRadius: Dp,
+): Dp {
+    if (cornerRadius <= 0.dp || distanceFromBottom >= cornerRadius) return 0.dp
+    val y = distanceFromBottom.coerceAtLeast(0.dp).value
+    val r = cornerRadius.value
+    val dy = r - y
+    val dx = (r - sqrt((r * r - dy * dy).coerceAtLeast(0f))).coerceAtLeast(0f)
+    return dx.dp
+}
+
+/**
+ * 根据底部是否有导航栏、物理屏幕圆角及系统手势栏高度，计算手机贴边迷你控制栏的圆角与安全留白。
+ *
+ * - 停靠在底部导航栏上方时：顶部 `28.dp`（与主卡片 / 浮层同档并同心包裹封面），底部 `0.dp`  seamless 衔接导航栏；
+ * - 底栏收起或无底栏子页面贴近屏幕底边时：底部同步为真实物理屏幕圆角 [physicalBottomCorner]，
+ *   并结合当前距屏幕底边高度与 [screenCorner] 自动外推水平留白，避免进度条与控制区被大圆角屏裁切。
+ */
+internal fun computeMobileDockedLayoutMetrics(
+    hasBottomNavBarBelow: Boolean,
+    bottomEdgeGap: Dp,
+    dockedBottomInset: Dp,
+    screenCorner: Dp,
+    physicalBottomCorner: Dp,
+    hasPhysicalScreenCorners: Boolean,
+    minBottomFloor: Dp = if (!hasBottomNavBarBelow && hasPhysicalScreenCorners) 10.dp else 0.dp,
+): MobileDockedLayoutMetrics {
+    val safeGap = bottomEdgeGap.coerceAtLeast(0.dp)
+    val safeInset = dockedBottomInset.coerceAtLeast(0.dp)
+    val effectiveBottomInset = maxOf(safeInset, minBottomFloor.coerceAtLeast(0.dp))
+    val progressBottomPadding = if (hasBottomNavBarBelow) 6.dp else 8.dp
+    val effectiveCorner = if (hasPhysicalScreenCorners) {
+        maxOf(screenCorner, physicalBottomCorner).coerceAtLeast(0.dp)
+    } else {
+        0.dp
+    }
+
+    val progressDistanceFromBottom = safeGap + effectiveBottomInset + progressBottomPadding + 2.dp
+    val progressInward = computeScreenCornerHorizontalInward(progressDistanceFromBottom, effectiveCorner)
+    val progressHorizontalPadding = maxOf(16.dp, progressInward + 16.dp)
+
+    val rowDistanceFromBottom = safeGap + effectiveBottomInset + progressBottomPadding + 4.dp + 6.dp
+    val rowInward = computeScreenCornerHorizontalInward(rowDistanceFromBottom, effectiveCorner)
+    val rowHorizontalPadding = maxOf(16.dp, rowInward + 12.dp)
+
+    val topCorner = 28.dp
+    val bottomCorner = if (hasBottomNavBarBelow) 0.dp else physicalBottomCorner.coerceAtLeast(0.dp)
+    return MobileDockedLayoutMetrics(
+        topCorner = topCorner,
+        bottomCorner = bottomCorner,
+        effectiveBottomInset = effectiveBottomInset,
+        rowHorizontalPadding = rowHorizontalPadding,
+        progressHorizontalPadding = progressHorizontalPadding,
+        progressBottomPadding = progressBottomPadding,
+    )
+}
+
 internal fun computeDesktopDockedRuleStartInset(
     sidebarInset: Dp,
     cornerRadius: Dp = CpShellCornerRadius,
@@ -194,6 +273,7 @@ fun SharedTransitionScope.MiniPlayer(
     isDockedToBottomBar: Boolean = true,
     isFloating: Boolean = true,
     dockedBottomInset: Dp = 0.dp,
+    dockedBottomGap: Dp = 0.dp,
     hasBottomNavBarBelow: Boolean = isDockedToBottomBar,
     shellChromeColor: Color = cpChromeSurface(),
     mobileDockedSurfaceColor: Color = if (LocalIsDarkTheme.current) {
@@ -267,14 +347,32 @@ fun SharedTransitionScope.MiniPlayer(
         label = "miniPlayerVerticalMargin",
     )
 
-    // 内边距：贴边与悬浮胶囊态取 16dp 宽裕键线；悬浮停靠态 12dp；平板小窗 14dp
+    val screenCorner = rememberScreenCornerRadius()
+    val physicalBottomCorner = rememberPhysicalBottomScreenCornerRadius()
+    val hasPhysicalScreenCorners = isAndroidPlatform() || physicalBottomCorner > 0.dp
+    val animatedMobileBottomFloor by animateDpAsState(
+        targetValue = if (isMobileDocked && !hasBottomNavBarBelow && hasPhysicalScreenCorners) 10.dp else 0.dp,
+        animationSpec = CpMotion.spatial(),
+        label = "miniPlayerMobileBottomFloor",
+    )
+    val mobileDockedMetrics = computeMobileDockedLayoutMetrics(
+        hasBottomNavBarBelow = hasBottomNavBarBelow,
+        bottomEdgeGap = dockedBottomGap,
+        dockedBottomInset = dockedBottomInset,
+        screenCorner = screenCorner,
+        physicalBottomCorner = physicalBottomCorner,
+        hasPhysicalScreenCorners = hasPhysicalScreenCorners,
+        minBottomFloor = animatedMobileBottomFloor.coerceAtLeast(0.dp),
+    )
+
+    // 内边距：贴边与悬浮胶囊态取 16dp 宽裕键线（贴屏幕底边时随物理圆角外推）；悬浮停靠态 12dp；平板小窗 14dp
     val targetInnerHorizontalPadding = when (presentation) {
         MiniPlayerPresentation.DesktopFloating,
         MiniPlayerPresentation.MobileFloatingAboveNav -> 12.dp
         MiniPlayerPresentation.TabletFloating -> 14.dp
         MiniPlayerPresentation.DesktopDocked,
-        MiniPlayerPresentation.MobileFloatingCapsule,
-        MiniPlayerPresentation.MobileDocked -> 16.dp
+        MiniPlayerPresentation.MobileFloatingCapsule -> 16.dp
+        MiniPlayerPresentation.MobileDocked -> mobileDockedMetrics.rowHorizontalPadding
     }
     val animatedInnerHorizontalPadding by animateDpAsState(
         targetValue = targetInnerHorizontalPadding,
@@ -282,11 +380,11 @@ fun SharedTransitionScope.MiniPlayer(
         label = "miniPlayerInnerHorizontalPadding",
     )
 
-    // 底部进度条水平留白：贴边模式 16dp 与内容对齐；悬浮停靠态 12dp；平板 16dp；手机悬浮胶囊 20dp 避开大圆角
+    // 底部进度条水平留白：贴边模式随屏幕圆角避让（至少 16dp）；悬浮停靠态 12dp；平板 16dp；手机悬浮胶囊 20dp 避开大圆角
     val targetProgressHorizontalPadding = when (presentation) {
         MiniPlayerPresentation.TabletFloating,
-        MiniPlayerPresentation.DesktopDocked,
-        MiniPlayerPresentation.MobileDocked -> 16.dp
+        MiniPlayerPresentation.DesktopDocked -> 16.dp
+        MiniPlayerPresentation.MobileDocked -> mobileDockedMetrics.progressHorizontalPadding
         MiniPlayerPresentation.MobileFloatingCapsule -> 20.dp
         MiniPlayerPresentation.DesktopFloating,
         MiniPlayerPresentation.MobileFloatingAboveNav -> 12.dp
@@ -296,25 +394,30 @@ fun SharedTransitionScope.MiniPlayer(
         animationSpec = CpMotion.spatial(),
         label = "miniPlayerProgressHorizontalPadding",
     )
+    val animatedDockedProgressBottomPadding by animateDpAsState(
+        targetValue = if (isMobileDocked) mobileDockedMetrics.progressBottomPadding else 8.dp,
+        animationSpec = CpMotion.spatial(),
+        label = "miniPlayerProgressBottomPadding",
+    )
 
     // 手机端在底栏收缩隐藏或无底栏页面时，过渡到与屏幕同心的精致悬浮胶囊圆角：
     // 圆角严格取「屏幕物理圆角 - 外边距」，保证卡片边框与手机屏幕边框处处等距；
-    // 贴边融合态下：桌面端四角 0dp 与标题栏/侧栏融为一体，手机端顶部 16dp 圆弧 + 底部 0dp 与导航栏同色融合。
-    val screenCorner = rememberScreenCornerRadius()
+    // 贴边融合态下：桌面端四角 0dp 与标题栏/侧栏融为一体；手机端顶部 28dp 圆弧（与封面 12dp+16dp 同心），
+    // 底部在导航栏上方时为 0dp 无缝衔接，沉到屏幕底边时同步物理屏幕圆角。
     val floatingCorner = remember(screenCorner, targetHorizontalMargin) {
         (screenCorner - targetHorizontalMargin).coerceAtLeast(0.dp)
     }
     val targetTopCorner = when (presentation) {
         MiniPlayerPresentation.DesktopDocked -> 0.dp
-        MiniPlayerPresentation.MobileDocked -> 16.dp
+        MiniPlayerPresentation.MobileDocked -> mobileDockedMetrics.topCorner
         MiniPlayerPresentation.DesktopFloating,
         MiniPlayerPresentation.MobileFloatingAboveNav -> 28.dp
         MiniPlayerPresentation.MobileFloatingCapsule -> floatingCorner
         MiniPlayerPresentation.TabletFloating -> 22.dp
     }
     val targetBottomCorner = when (presentation) {
-        MiniPlayerPresentation.DesktopDocked,
-        MiniPlayerPresentation.MobileDocked -> 0.dp
+        MiniPlayerPresentation.DesktopDocked -> 0.dp
+        MiniPlayerPresentation.MobileDocked -> mobileDockedMetrics.bottomCorner
         MiniPlayerPresentation.DesktopFloating -> 28.dp
         MiniPlayerPresentation.MobileFloatingAboveNav -> 16.dp
         MiniPlayerPresentation.MobileFloatingCapsule -> floatingCorner
@@ -379,23 +482,32 @@ fun SharedTransitionScope.MiniPlayer(
     }
     val mobileArchBorderColor = shellOutlineVariant.copy(
         alpha = when {
-            pureBlack -> 0.45f
-            isDark -> 0.30f
-            else -> 0.38f
+            pureBlack -> 0.30f
+            isDark -> 0.22f
+            else -> 0.26f
         },
     )
     val mobileBottomSeamColor = shellOutlineVariant.copy(
         alpha = when {
-            pureBlack -> 0.30f
-            isDark -> 0.22f
-            else -> 0.24f
+            pureBlack -> 0.22f
+            isDark -> 0.16f
+            else -> 0.18f
         },
     )
     val density = LocalDensity.current
     val haptics = LocalCpHaptics.current
     val swipeThresholdPx = with(density) { 32.dp.toPx() }
+    val horizontalSwipeThresholdPx = with(density) { 52.dp.toPx() }
+    val horizontalSwipeMaxDragPx = with(density) { 72.dp.toPx() }
+    val mobileSwipeOffsetX = remember { Animatable(0f) }
+    val mobileSwipeScope = rememberCoroutineScope()
+    val mobileSwipeResetSpec = CpMotion.spatial<Float>()
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnSkipNext by rememberUpdatedState(onSkipNext)
+    val currentOnSkipPrev by rememberUpdatedState(onSkipPrev)
     val safeVerticalMargin = animatedVerticalMargin.coerceAtLeast(0.dp)
     val safeDockedBottomInset = dockedBottomInset.coerceAtLeast(0.dp)
+    val isMobilePhoneBar = !desktop && !isTabletFloating
 
     Surface(
         onClick = onClick,
@@ -412,93 +524,126 @@ fun SharedTransitionScope.MiniPlayer(
             .then(if (isEdgeDocked) Modifier else press.second)
             .then(
                 if (isMobileDocked) {
+                    Modifier.drawWithContent {
+                        drawContent()
+                        val strokePx = 0.75.dp.toPx()
+                        val half = strokePx / 2f
+                        val r = animatedTopCorner.coerceAtLeast(0.dp).toPx()
+                            .coerceAtMost(minOf(size.height, size.width / 2f))
+                        if (size.width > 2f * r && r > half) {
+                            val archPath = Path().apply {
+                                moveTo(half, r)
+                                arcTo(
+                                    rect = Rect(half, half, 2f * r - half, 2f * r - half),
+                                    startAngleDegrees = 180f,
+                                    sweepAngleDegrees = 90f,
+                                    forceMoveTo = false,
+                                )
+                                lineTo(size.width - r, half)
+                                arcTo(
+                                    rect = Rect(
+                                        size.width - 2f * r + half,
+                                        half,
+                                        size.width - half,
+                                        2f * r - half,
+                                    ),
+                                    startAngleDegrees = 270f,
+                                    sweepAngleDegrees = 90f,
+                                    forceMoveTo = false,
+                                )
+                            }
+                            drawPath(
+                                path = archPath,
+                                color = mobileArchBorderColor,
+                                style = Stroke(width = strokePx),
+                            )
+                        } else if (size.width > 0f && size.height > strokePx) {
+                            drawLine(
+                                color = mobileArchBorderColor,
+                                start = Offset(0f, half),
+                                end = Offset(size.width, half),
+                                strokeWidth = strokePx,
+                            )
+                        }
+                        if (hasBottomNavBarBelow && size.height > strokePx && size.width > 0f) {
+                            drawLine(
+                                color = mobileBottomSeamColor,
+                                start = Offset(0f, size.height - half),
+                                end = Offset(size.width, size.height - half),
+                                strokeWidth = strokePx,
+                            )
+                        }
+                    }
+                } else {
                     Modifier
-                        .drawWithContent {
-                            drawContent()
-                            val strokePx = 1.dp.toPx()
-                            val half = strokePx / 2f
-                            val r = animatedTopCorner.coerceAtLeast(0.dp).toPx()
-                                .coerceAtMost(size.height)
-                            if (size.width > 2f * r && r > half) {
-                                val archPath = Path().apply {
-                                    moveTo(half, r)
-                                    arcTo(
-                                        rect = Rect(half, half, 2f * r - half, 2f * r - half),
-                                        startAngleDegrees = 180f,
-                                        sweepAngleDegrees = 90f,
-                                        forceMoveTo = false,
-                                    )
-                                    lineTo(size.width - r, half)
-                                    arcTo(
-                                        rect = Rect(
-                                            size.width - 2f * r + half,
-                                            half,
-                                            size.width - half,
-                                            2f * r - half,
-                                        ),
-                                        startAngleDegrees = 270f,
-                                        sweepAngleDegrees = 90f,
-                                        forceMoveTo = false,
-                                    )
-                                }
-                                drawPath(
-                                    path = archPath,
-                                    color = mobileArchBorderColor,
-                                    style = Stroke(width = strokePx),
-                                )
-                            } else if (size.width > 0f && size.height > strokePx) {
-                                drawLine(
-                                    color = mobileArchBorderColor,
-                                    start = Offset(0f, half),
-                                    end = Offset(size.width, half),
-                                    strokeWidth = strokePx,
-                                )
-                            }
-                            if (hasBottomNavBarBelow && size.height > strokePx) {
-                                val seamInsetPx = 16.dp.toPx()
-                                if (size.width > seamInsetPx * 2f) {
-                                    drawLine(
-                                        color = mobileBottomSeamColor,
-                                        start = Offset(seamInsetPx, size.height - half),
-                                        end = Offset(size.width - seamInsetPx, size.height - half),
-                                        strokeWidth = strokePx,
-                                    )
-                                }
-                            }
-                        }
-                        .pointerInput(onClick, swipeThresholdPx) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(
-                                    requireUnconsumed = false,
-                                    pass = PointerEventPass.Initial,
-                                )
-                                var totalDx = 0f
-                                var totalDy = 0f
-                                var triggered = false
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) {
-                                        if (triggered) change.consume()
-                                        break
+                },
+            )
+            .then(
+                if (isMobilePhoneBar) {
+                    Modifier.pointerInput(swipeThresholdPx, horizontalSwipeThresholdPx) {
+                        val touchSlop = viewConfiguration.touchSlop
+                        awaitEachGesture {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial,
+                            )
+                            var totalDx = 0f
+                            var totalDy = 0f
+                            var verticalTriggered = false
+                            var horizontalLocked = false
+                            var hapticsArmed = false
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    if (verticalTriggered || horizontalLocked) {
+                                        change.consume()
                                     }
-                                    val delta = change.position - change.previousPosition
-                                    totalDx += delta.x
-                                    totalDy += delta.y
-                                    if (!triggered &&
+                                    if (horizontalLocked) {
+                                        if (abs(totalDx) >= horizontalSwipeThresholdPx) {
+                                            if (!hapticsArmed) haptics.perform(CpHaptic.Tick)
+                                            if (totalDx < 0f) currentOnSkipNext() else currentOnSkipPrev()
+                                        }
+                                        mobileSwipeScope.launch {
+                                            mobileSwipeOffsetX.animateTo(0f, mobileSwipeResetSpec)
+                                        }
+                                    }
+                                    break
+                                }
+                                val delta = change.position - change.previousPosition
+                                totalDx += delta.x
+                                totalDy += delta.y
+                                if (!verticalTriggered && !horizontalLocked) {
+                                    when {
                                         totalDy < -swipeThresholdPx &&
-                                        abs(totalDy) > abs(totalDx) * 1.2f
-                                    ) {
-                                        triggered = true
-                                        change.consume()
-                                        haptics.perform(CpHaptic.Tick)
-                                        onClick()
-                                    } else if (triggered) {
-                                        change.consume()
+                                            abs(totalDy) > abs(totalDx) * 1.2f -> {
+                                            verticalTriggered = true
+                                            change.consume()
+                                            haptics.perform(CpHaptic.Tick)
+                                            currentOnClick()
+                                        }
+                                        abs(totalDx) > touchSlop &&
+                                            abs(totalDx) > abs(totalDy) * 1.25f -> {
+                                            horizontalLocked = true
+                                            change.consume()
+                                        }
+                                    }
+                                } else if (verticalTriggered) {
+                                    change.consume()
+                                } else if (horizontalLocked) {
+                                    change.consume()
+                                    val visualOffset = (totalDx * 0.45f)
+                                        .coerceIn(-horizontalSwipeMaxDragPx, horizontalSwipeMaxDragPx)
+                                    mobileSwipeScope.launch { mobileSwipeOffsetX.snapTo(visualOffset) }
+                                    val armed = abs(totalDx) >= horizontalSwipeThresholdPx
+                                    if (armed != hapticsArmed) {
+                                        hapticsArmed = armed
+                                        if (armed) haptics.perform(CpHaptic.Tick)
                                     }
                                 }
                             }
                         }
+                    }
                 } else {
                     Modifier
                 },
@@ -580,9 +725,9 @@ fun SharedTransitionScope.MiniPlayer(
                     ) {
                         Box(
                             Modifier
-                                .size(width = 32.dp, height = 3.dp)
+                                .size(width = 32.dp, height = 4.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)),
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)),
                         )
                     }
                 }
@@ -649,8 +794,8 @@ fun SharedTransitionScope.MiniPlayer(
                         isMobileDocked -> Modifier.fillMaxWidth().padding(
                             start = animatedInnerHorizontalPadding.coerceAtLeast(0.dp),
                             end = animatedInnerHorizontalPadding.coerceAtLeast(0.dp),
-                            top = 4.dp,
-                            bottom = 8.dp,
+                            top = 2.dp,
+                            bottom = 6.dp,
                         )
                         else -> Modifier.fillMaxWidth().padding(
                             horizontal = animatedInnerHorizontalPadding.coerceAtLeast(0.dp),
@@ -658,7 +803,11 @@ fun SharedTransitionScope.MiniPlayer(
                         )
                     }
                     Row(
-                        rowModifier,
+                        rowModifier.graphicsLayer {
+                            if (isMobilePhoneBar) {
+                                translationX = mobileSwipeOffsetX.value
+                            }
+                        },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         MiniCover(
@@ -704,32 +853,26 @@ fun SharedTransitionScope.MiniPlayer(
                                 Spacer(Modifier.weight(1f))
                             }
                         }
-                        val actionBtnSize = if (isTabletFloating) 32.dp else 36.dp
-                        val actionIconSize = if (isTabletFloating) 20.dp else 22.dp
+                        val actionBtnSize = if (isTabletFloating) 34.dp else 40.dp
+                        val actionIconSize = if (isTabletFloating) 20.dp else 24.dp
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(if (isMobileDocked) 4.dp else 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (isMobileDocked) 6.dp else 4.dp),
                         ) {
-                            MiniBarIconButton(
-                                icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                contentDescription = if (isFavorite) s.player.unlike else s.player.like,
-                                onClick = { AppModel.toggleFavoriteOf(track.id) },
-                                active = isFavorite,
-                                size = actionBtnSize,
-                                iconSize = if (isTabletFloating) 18.dp else 20.dp,
-                            )
-                            MiniBarIconButton(
-                                icon = Icons.Rounded.SkipPrevious,
-                                contentDescription = s.player.previousTrack,
-                                onClick = onSkipPrev,
-                                size = actionBtnSize,
-                                iconSize = actionIconSize,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
+                            if (isTabletFloating) {
+                                MiniBarIconButton(
+                                    icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = if (isFavorite) s.player.unlike else s.player.like,
+                                    onClick = { AppModel.toggleFavoriteOf(track.id) },
+                                    active = isFavorite,
+                                    size = actionBtnSize,
+                                    iconSize = 18.dp,
+                                )
+                            }
                             CpPlayPauseButton(
                                 isPlaying = state.isPlaying,
                                 onClick = onTogglePlay,
-                                size = if (isMobileDocked) 40.dp else 38.dp,
+                                size = if (isMobileDocked) 42.dp else if (isTabletFloating) 38.dp else 40.dp,
                                 isLoading = state.isBuffering,
                             )
                             MiniBarIconButton(
@@ -765,7 +908,7 @@ fun SharedTransitionScope.MiniPlayer(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = animatedProgressHorizontalPadding.coerceAtLeast(0.dp))
-                            .padding(bottom = 8.dp),
+                            .padding(bottom = animatedDockedProgressBottomPadding.coerceAtLeast(0.dp)),
                         color = MaterialTheme.colorScheme.primary,
                         trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f),
                     )
@@ -776,14 +919,21 @@ fun SharedTransitionScope.MiniPlayer(
                     // 后半段（通常是具体的 HTTP 状态 / 解码器名）。两行仍能贴住底栏高度。
                     CpText(
                         errorText,
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                        Modifier.fillMaxWidth().padding(
+                            horizontal = if (isMobileDocked) {
+                                animatedInnerHorizontalPadding.coerceAtLeast(16.dp)
+                            } else {
+                                16.dp
+                            },
+                            vertical = 2.dp,
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                         maxLines = 2,
                     )
                 }
-                if (isMobileDocked && safeDockedBottomInset > 0.dp) {
-                    Spacer(Modifier.height(safeDockedBottomInset))
+                if (isMobileDocked && mobileDockedMetrics.effectiveBottomInset > 0.dp) {
+                    Spacer(Modifier.height(mobileDockedMetrics.effectiveBottomInset))
                 }
             }
         }

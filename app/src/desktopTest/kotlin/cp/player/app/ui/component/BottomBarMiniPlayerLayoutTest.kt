@@ -381,4 +381,66 @@ class BottomBarMiniPlayerLayoutTest {
         assertEquals(86.dp, computeDesktopDockedRuleStartInset(80.dp, cornerRadius = 6.dp))
         assertEquals(246.dp, computeDesktopDockedRuleStartInset(240.dp, cornerRadius = 6.dp))
     }
+
+    @Test
+    fun `手机贴边底栏圆角与屏幕物理圆角避让几何正确`() {
+        // 1. 圆角内缩曲线计算：底边处内缩等于半径，超过半径处内缩为 0
+        assertEquals(0.dp, computeScreenCornerHorizontalInward(distanceFromBottom = 10.dp, cornerRadius = 0.dp))
+        assertEquals(40.dp, computeScreenCornerHorizontalInward(distanceFromBottom = 0.dp, cornerRadius = 40.dp))
+        assertEquals(0.dp, computeScreenCornerHorizontalInward(distanceFromBottom = 40.dp, cornerRadius = 40.dp))
+        assertEquals(0.dp, computeScreenCornerHorizontalInward(distanceFromBottom = 56.dp, cornerRadius = 40.dp))
+
+        // 2. 停靠在底部导航栏上方：顶部 28dp 与封面同心，底部 0dp 无缝衔接，水平保持 16dp
+        val aboveNav = computeMobileDockedLayoutMetrics(
+            hasBottomNavBarBelow = true,
+            bottomEdgeGap = 104.dp,
+            dockedBottomInset = 0.dp,
+            screenCorner = 44.dp,
+            physicalBottomCorner = 44.dp,
+            hasPhysicalScreenCorners = true,
+        )
+        assertEquals(28.dp, aboveNav.topCorner)
+        assertEquals(0.dp, aboveNav.bottomCorner)
+        assertEquals(0.dp, aboveNav.effectiveBottomInset)
+        assertEquals(16.dp, aboveNav.rowHorizontalPadding)
+        assertEquals(16.dp, aboveNav.progressHorizontalPadding)
+        assertEquals(6.dp, aboveNav.progressBottomPadding)
+
+        // 3. 贴屏幕底边且存在物理圆角（48dp）、手势栏被隐藏（0dp）：底垫保底 10dp，底部同步 48dp 圆角，进度条自动外推避开圆角
+        val atBottomHiddenBar = computeMobileDockedLayoutMetrics(
+            hasBottomNavBarBelow = false,
+            bottomEdgeGap = 0.dp,
+            dockedBottomInset = 0.dp,
+            screenCorner = 48.dp,
+            physicalBottomCorner = 48.dp,
+            hasPhysicalScreenCorners = true,
+        )
+        assertEquals(28.dp, atBottomHiddenBar.topCorner)
+        assertEquals(48.dp, atBottomHiddenBar.bottomCorner)
+        assertEquals(10.dp, atBottomHiddenBar.effectiveBottomInset)
+        assertEquals(8.dp, atBottomHiddenBar.progressBottomPadding)
+        assertTrue(
+            atBottomHiddenBar.progressHorizontalPadding > 24.dp,
+            "大圆角无手势栏时进度条应自动外推避开屏幕圆角，实际 ${atBottomHiddenBar.progressHorizontalPadding}",
+        )
+        assertTrue(
+            atBottomHiddenBar.rowHorizontalPadding > 16.dp,
+            "大圆角无手势栏时内容行应避开屏幕圆角，实际 ${atBottomHiddenBar.rowHorizontalPadding}",
+        )
+
+        // 4. 桌面手机预览或分屏无物理底角时：不裁切底角，不强加手势垫高
+        val desktopPreview = computeMobileDockedLayoutMetrics(
+            hasBottomNavBarBelow = false,
+            bottomEdgeGap = 0.dp,
+            dockedBottomInset = 0.dp,
+            screenCorner = 28.dp,
+            physicalBottomCorner = 0.dp,
+            hasPhysicalScreenCorners = false,
+        )
+        assertEquals(28.dp, desktopPreview.topCorner)
+        assertEquals(0.dp, desktopPreview.bottomCorner)
+        assertEquals(0.dp, desktopPreview.effectiveBottomInset)
+        assertEquals(16.dp, desktopPreview.rowHorizontalPadding)
+        assertEquals(16.dp, desktopPreview.progressHorizontalPadding)
+    }
 }

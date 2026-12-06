@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -17,6 +18,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +51,9 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Translate
@@ -66,6 +71,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +83,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -91,6 +99,8 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.isAndroidPlatform
+import cp.player.app.ui.feedback.CpHaptic
+import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.model.MobilePlayerCustomConfig
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.util.SeekAvailability
@@ -99,9 +109,12 @@ import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.music.ArtistSummary
 import cp.player.core.music.TrackSummary
 import cp.player.core.playback.PlaybackUiState
+import cp.player.core.playback.RepeatMode
 import cp.player.core.util.currentTimeMillis
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /**
  * One mobile player with two focus states. Only the content above the transport
@@ -133,6 +146,8 @@ internal fun MobileNowPlayingLayout(
     onComments: () -> Unit,
     onMore: () -> Unit,
     onCast: () -> Unit,
+    onShuffle: (() -> Unit)? = null,
+    onRepeat: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
     dismissGesture: Modifier = Modifier,
@@ -353,11 +368,74 @@ internal fun MobileNowPlayingLayout(
                             (maxHeight - titleHeight - artworkGap - topGap - bottomGap)
                                 .coerceAtLeast(0.dp),
                         )
+                        val artworkSwipeX = remember { Animatable(0f) }
+                        val artworkScope = rememberCoroutineScope()
+                        val haptics = LocalCpHaptics.current
+                        val dismissHandler = LocalPlayerDismissHandler.current
+                        val density = LocalDensity.current
+                        val swipeThresholdPx = with(density) { 72.dp.toPx() }
+                        val maxSwipeOffsetPx = with(density) { 104.dp.toPx() }
+                        val flingVelocityPx = with(density) { 650.dp.toPx() }
+                        val currentSkipNext by rememberUpdatedState(onSkipNext)
+                        val currentSkipPrev by rememberUpdatedState(onSkipPrevious)
+                        val swipeReturnSpec = CpMotion.spatial<Float>()
+                        val artworkSwipeModifier = Modifier.pointerInput(track.id, swipeThresholdPx) {
+                            val tracker = VelocityTracker()
+                            var totalDrag = 0f
+                            var armed = false
+                            detectHorizontalDragGestures(
+                                onDragStart = {
+                                    tracker.resetTracking()
+                                    totalDrag = 0f
+                                    armed = false
+                                },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    if (dismissHandler?.isDragging == true) return@detectHorizontalDragGestures
+                                    tracker.addPosition(change.uptimeMillis, change.position)
+                                    change.consume()
+                                    totalDrag += dragAmount
+                                    val visualX = (totalDrag * 0.55f).coerceIn(-maxSwipeOffsetPx, maxSwipeOffsetPx)
+                                    artworkScope.launch { artworkSwipeX.snapTo(visualX) }
+                                    val nextArmed = abs(totalDrag) >= swipeThresholdPx
+                                    if (nextArmed && !armed) {
+                                        armed = true
+                                        haptics.perform(CpHaptic.Tick)
+                                    } else if (!nextArmed) {
+                                        armed = false
+                                    }
+                                },
+                                onDragEnd = {
+                                    val velocityX = runCatching { tracker.calculateVelocity().x }.getOrDefault(0f)
+                                    val triggered = abs(totalDrag) >= swipeThresholdPx || abs(velocityX) >= flingVelocityPx
+                                    if (triggered) {
+                                        if (!armed) haptics.perform(CpHaptic.Tick)
+                                        if (totalDrag < 0f || (totalDrag == 0f && velocityX < 0f)) {
+                                            currentSkipNext()
+                                        } else {
+                                            currentSkipPrev()
+                                        }
+                                    }
+                                    artworkScope.launch { artworkSwipeX.animateTo(0f, swipeReturnSpec) }
+                                },
+                                onDragCancel = {
+                                    artworkScope.launch { artworkSwipeX.animateTo(0f, swipeReturnSpec) }
+                                },
+                            )
+                        }
                         Column(Modifier.fillMaxWidth()) {
                             Spacer(Modifier.height(topGap))
                             PlayerArtwork(
                                 track, state.isPlaying,
-                                Modifier.size(artSize).then(if (lyricsExpanded) Modifier else artworkModifier).then(dismissGesture)
+                                Modifier.size(artSize)
+                                    .graphicsLayer {
+                                        val dx = artworkSwipeX.value
+                                        translationX = dx
+                                        rotationZ = (dx / maxSwipeOffsetPx) * 2.5f
+                                        alpha = 1f - (abs(dx) / maxSwipeOffsetPx) * 0.22f
+                                    }
+                                    .then(if (lyricsExpanded) Modifier else artworkModifier)
+                                    .then(dismissGesture)
+                                    .then(artworkSwipeModifier)
                                     .testTag("player-artwork"),
                             )
                             Spacer(Modifier.height(artworkGap))
@@ -416,9 +494,23 @@ internal fun MobileNowPlayingLayout(
                     if (!lyricsExpanded) Spacer(Modifier.weight(0.15f))
                     Row(
                         Modifier.fillMaxWidth().height(if (compact) 72.dp else 84.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        horizontalArrangement = if (onShuffle != null || onRepeat != null) {
+                            Arrangement.SpaceBetween
+                        } else {
+                            Arrangement.SpaceEvenly
+                        },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (onShuffle != null) {
+                            PlayerIconButton(
+                                icon = Icons.Rounded.Shuffle,
+                                label = s.player.shuffle,
+                                onClick = onShuffle,
+                                selected = state.shuffleEnabled,
+                                iconSize = 20.dp,
+                                modifier = Modifier.testTag("player-shuffle"),
+                            )
+                        }
                         PlayerIconButton(
                             Icons.Rounded.SkipPrevious, s.player.previousTrack, onSkipPrevious, iconSize = 34.dp,
                         )
@@ -436,6 +528,20 @@ internal fun MobileNowPlayingLayout(
                         PlayerIconButton(
                             Icons.Rounded.SkipNext, s.player.nextTrack, onSkipNext, iconSize = 34.dp,
                         )
+                        if (onRepeat != null) {
+                            PlayerIconButton(
+                                icon = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                label = when (state.repeatMode) {
+                                    RepeatMode.ONE -> s.player.repeatOne
+                                    RepeatMode.ALL -> s.player.repeatAll
+                                    RepeatMode.OFF -> s.player.repeat
+                                },
+                                onClick = onRepeat,
+                                selected = state.repeatMode != RepeatMode.OFF,
+                                iconSize = 20.dp,
+                                modifier = Modifier.testTag("player-repeat"),
+                            )
+                        }
                     }
                     state.error?.takeIf(String::isNotBlank)?.let { error ->
                         // 播放失败的原因要能读完（可能带 URL / 协议名 / 后端报错）。

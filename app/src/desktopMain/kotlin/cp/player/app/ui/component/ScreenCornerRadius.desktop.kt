@@ -9,3 +9,6 @@ actual fun rememberScreenCornerRadius(): Dp = 28.dp
 
 @Composable
 actual fun rememberTopScreenCornerRadius(): Dp = 28.dp
+
+@Composable
+actual fun rememberPhysicalBottomScreenCornerRadius(): Dp = 0.dp
