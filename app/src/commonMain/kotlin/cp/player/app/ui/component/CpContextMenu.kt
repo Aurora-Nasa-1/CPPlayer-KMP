@@ -109,6 +109,7 @@ fun CpContextMenu(
     items: List<CpContextMenuItem>?,
     modifier: Modifier = Modifier,
     passive: Boolean = false,
+    enabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val currentItems by rememberUpdatedState(items)
@@ -119,7 +120,7 @@ fun CpContextMenu(
         if (!visibleState.currentState && !visibleState.targetState) showAt = null
     }
 
-    Box(
+    val boxModifier = if (enabled) {
         modifier.pointerInput(Unit) {
             awaitPointerEventScope {
                 // 记录右键按下位置；**释放时**才真正弹出。
@@ -162,8 +163,12 @@ fun CpContextMenu(
                     }
                 }
             }
-        },
-    ) {
+        }
+    } else {
+        modifier
+    }
+
+    Box(boxModifier) {
         content()
         val anchor = showAt
         if (anchor != null && !currentItems.isNullOrEmpty()) {

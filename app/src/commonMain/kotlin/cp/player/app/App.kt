@@ -532,6 +532,7 @@ fun App(
                                     items = backItem?.let { listOf(it) },
                                     modifier = Modifier.fillMaxSize().weight(1f),
                                     passive = true,
+                                    enabled = !cp.player.app.platform.isAndroidPlatform(),
                                 ) {
                                     val isDesktopExpanded = cp.player.app.ui.component.LocalIsExpanded.current
                                     val isDesktop = isDesktopExpanded || titleBar != null

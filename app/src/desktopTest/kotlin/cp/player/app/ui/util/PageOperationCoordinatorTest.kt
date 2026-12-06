@@ -178,4 +178,88 @@ class PageOperationCoordinatorTest {
 
         assertEquals(listOf("r1", "s2", "player", "mini"), log)
     }
+
+    @Test
+    fun `canScrollVertically and dispatchScrollDelta route to active laid-out pane`() {
+        val deltas = mutableListOf<Pair<String, Float>>()
+        var leftCanDown = true
+        var rightCanUp = false
+        var rightCanDown = true
+
+        val left = PageScrollRegistry.register(
+            PageScrollRegistry.Entry(
+                priority = KeyboardScrollPriority.PAGE,
+                surfaceActive = true,
+                isVisibleAndLaidOut = true,
+                hasFocusedChild = true,
+                canScrollUp = { false },
+                canScrollDown = { leftCanDown },
+                perform = { false },
+                performScrollDelta = { delta -> deltas += "left" to delta; true },
+            ).apply { setWindowBounds(100f, 0f, 500f, 800f) },
+        )
+        val right = PageScrollRegistry.register(
+            PageScrollRegistry.Entry(
+                priority = KeyboardScrollPriority.PAGE,
+                surfaceActive = true,
+                isVisibleAndLaidOut = true,
+                hasFocusedChild = false,
+                canScrollUp = { rightCanUp },
+                canScrollDown = { rightCanDown },
+                perform = { false },
+                performScrollDelta = { delta -> deltas += "right" to delta; true },
+            ).apply { setWindowBounds(520f, 0f, 1000f, 800f) },
+        )
+
+        assertTrue(PageScrollRegistry.canScrollVertically(1))
+        assertFalse(PageScrollRegistry.canScrollVertically(-1))
+        assertTrue(PageScrollRegistry.canScrollVertically(0))
+
+        // Invalid or zero deltas are ignored
+        assertFalse(PageScrollRegistry.dispatchScrollDelta(0f, 600f, 200f))
+        assertFalse(PageScrollRegistry.dispatchScrollDelta(Float.NaN, 600f, 200f))
+
+        // Pointer inside right pane selects right even though left has focus
+        assertTrue(PageScrollRegistry.dispatchScrollDelta(120f, 600f, 200f))
+        // Pointer in sidebar/outside any scrollable pane falls back to focused/active pane
+        assertTrue(PageScrollRegistry.dispatchScrollDelta(80f, 20f, 200f))
+
+        // Hovered pane at boundary cannot scroll up -> returns false when neither can scroll up
+        assertFalse(PageScrollRegistry.dispatchScrollDelta(-60f, 600f, 200f))
+
+        // Overlay always outranks page even when pointer falls inside left pane
+        val overlay = PageScrollRegistry.register(
+            PageScrollRegistry.Entry(
+                priority = KeyboardScrollPriority.OVERLAY,
+                surfaceActive = true,
+                isVisibleAndLaidOut = true,
+                canScrollUp = { true },
+                canScrollDown = { true },
+                perform = { false },
+                performScrollDelta = { delta -> deltas += "overlay" to delta; true },
+            ),
+        )
+        assertTrue(PageScrollRegistry.dispatchScrollDelta(45f, 200f, 200f))
+
+        // Inactive or unlaid-out entries do not report canScrollVertically
+        overlay.surfaceActive = false
+        left.surfaceActive = false
+        right.isVisibleAndLaidOut = false
+        assertFalse(PageScrollRegistry.canScrollVertically(1))
+        assertFalse(PageScrollRegistry.dispatchScrollDelta(50f, 600f, 200f))
+
+        // Re-verify upward scroll once right pane can scroll backward
+        right.isVisibleAndLaidOut = true
+        rightCanUp = true
+        leftCanDown = false
+        rightCanDown = false
+        assertTrue(PageScrollRegistry.canScrollVertically(-1))
+        assertFalse(PageScrollRegistry.canScrollVertically(1))
+        assertTrue(PageScrollRegistry.dispatchScrollDelta(-30f, 600f, 200f))
+
+        assertEquals(
+            listOf("right" to 120f, "left" to 80f, "overlay" to 45f, "right" to -30f),
+            deltas,
+        )
+    }
 }

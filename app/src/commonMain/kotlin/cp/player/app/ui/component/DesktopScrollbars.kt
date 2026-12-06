@@ -4,7 +4,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -42,6 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -49,6 +53,8 @@ import cp.player.app.ui.util.LocalKeyboardScrollPriority
 import cp.player.app.ui.util.LocalKeyboardSurfaceActive
 import cp.player.app.ui.util.PageScrollDirection
 import cp.player.app.ui.util.PageScrollRegistry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -143,12 +149,14 @@ fun ScrollColumn(
     var hasFocus by remember { mutableStateOf(false) }
     var viewportHeightPx by remember { mutableFloatStateOf(0f) }
 
-    val scrollEntry = remember(state, userScrollEnabled) {
+    val deltaDispatcher = remember(state) { ScrollDeltaDispatcher(state, scope) }
+    val scrollEntry = remember(state, userScrollEnabled, deltaDispatcher) {
         PageScrollRegistry.Entry(
             priority = priority,
             surfaceActive = surfaceActive,
             canScrollUp = { state.canScrollBackward },
             canScrollDown = { state.canScrollForward },
+            performScrollDelta = { deltaPx -> deltaDispatcher.dispatch(deltaPx) },
             perform = { direction ->
                 if (!userScrollEnabled) return@Entry false
                 val viewport = state.viewportSize.takeIf { it > 0 }?.toFloat() ?: viewportHeightPx
@@ -181,6 +189,7 @@ fun ScrollColumn(
         )
     }
     SideEffect {
+        deltaDispatcher.userScrollEnabled = userScrollEnabled
         scrollEntry.priority = priority
         scrollEntry.surfaceActive = surfaceActive && userScrollEnabled
         scrollEntry.isVisibleAndLaidOut = isLaidOut
@@ -188,14 +197,17 @@ fun ScrollColumn(
     }
     DisposableEffect(scrollEntry) {
         PageScrollRegistry.register(scrollEntry)
-        onDispose { PageScrollRegistry.unregister(scrollEntry) }
+        onDispose {
+            scrollEntry.clearWindowBounds()
+            PageScrollRegistry.unregister(scrollEntry)
+        }
     }
 
     val hoverSource = remember { MutableInteractionSource() }
     val hovered by hoverSource.collectIsHoveredAsState()
     val trackedModifier = modifier
         .onGloballyPositioned { coords ->
-            isLaidOut = coords.isAttached && coords.size.width > 0 && coords.size.height > 0
+            isLaidOut = coords.syncToScrollEntry(scrollEntry)
             viewportHeightPx = coords.size.height.toFloat()
         }
         .onFocusChanged { hasFocus = it.hasFocus }
@@ -253,12 +265,14 @@ fun LazyScrollColumn(
     var hasFocus by remember { mutableStateOf(false) }
     var viewportHeightPx by remember { mutableFloatStateOf(0f) }
 
-    val scrollEntry = remember(state, userScrollEnabled) {
+    val deltaDispatcher = remember(state) { ScrollDeltaDispatcher(state, scope) }
+    val scrollEntry = remember(state, userScrollEnabled, deltaDispatcher) {
         PageScrollRegistry.Entry(
             priority = priority,
             surfaceActive = surfaceActive,
             canScrollUp = { state.canScrollBackward },
             canScrollDown = { state.canScrollForward },
+            performScrollDelta = { deltaPx -> deltaDispatcher.dispatch(deltaPx) },
             perform = { direction ->
                 if (!userScrollEnabled) return@Entry false
                 val viewport = state.layoutInfo.viewportSize.height.takeIf { it > 0 }?.toFloat() ?: viewportHeightPx
@@ -296,6 +310,7 @@ fun LazyScrollColumn(
         )
     }
     SideEffect {
+        deltaDispatcher.userScrollEnabled = userScrollEnabled
         scrollEntry.priority = priority
         scrollEntry.surfaceActive = surfaceActive && userScrollEnabled
         scrollEntry.isVisibleAndLaidOut = isLaidOut
@@ -303,14 +318,17 @@ fun LazyScrollColumn(
     }
     DisposableEffect(scrollEntry) {
         PageScrollRegistry.register(scrollEntry)
-        onDispose { PageScrollRegistry.unregister(scrollEntry) }
+        onDispose {
+            scrollEntry.clearWindowBounds()
+            PageScrollRegistry.unregister(scrollEntry)
+        }
     }
 
     val hoverSource = remember { MutableInteractionSource() }
     val hovered by hoverSource.collectIsHoveredAsState()
     val trackedModifier = modifier
         .onGloballyPositioned { coords ->
-            isLaidOut = coords.isAttached && coords.size.width > 0 && coords.size.height > 0
+            isLaidOut = coords.syncToScrollEntry(scrollEntry)
             viewportHeightPx = coords.size.height.toFloat()
         }
         .onFocusChanged { hasFocus = it.hasFocus }
@@ -406,4 +424,41 @@ fun LazyScrollRow(
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
         )
     }
+}
+
+private class ScrollDeltaDispatcher(
+    private val state: ScrollableState,
+    private val scope: CoroutineScope,
+) {
+    var userScrollEnabled: Boolean = true
+    private var pendingDeltaPx: Float = 0f
+    private var drainJob: Job? = null
+
+    fun dispatch(deltaPx: Float): Boolean {
+        if (!userScrollEnabled || deltaPx == 0f || !deltaPx.isFinite()) return false
+        val canScroll = if (deltaPx > 0f) state.canScrollForward else state.canScrollBackward
+        if (!canScroll) return false
+        pendingDeltaPx += deltaPx
+        if (drainJob?.isActive != true) {
+            drainJob = scope.launch {
+                while (pendingDeltaPx != 0f) {
+                    val step = pendingDeltaPx
+                    pendingDeltaPx = 0f
+                    state.scrollBy(step)
+                }
+            }
+        }
+        return true
+    }
+}
+
+private fun LayoutCoordinates.syncToScrollEntry(entry: PageScrollRegistry.Entry): Boolean {
+    val laidOut = isAttached && size.width > 0 && size.height > 0
+    if (laidOut) {
+        val bounds = boundsInWindow()
+        entry.setWindowBounds(bounds.left, bounds.top, bounds.right, bounds.bottom)
+    } else {
+        entry.clearWindowBounds()
+    }
+    return laidOut
 }

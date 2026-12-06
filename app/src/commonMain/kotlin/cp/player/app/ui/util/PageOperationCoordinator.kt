@@ -58,8 +58,33 @@ object PageScrollRegistry {
         val canScrollUp: () -> Boolean,
         val canScrollDown: () -> Boolean,
         val perform: (PageScrollDirection) -> Boolean,
+        val performScrollDelta: ((Float) -> Boolean)? = null,
     ) {
         internal var sequence: Long = 0L
+        private var hasWindowBounds: Boolean = false
+        private var windowLeft: Float = 0f
+        private var windowTop: Float = 0f
+        private var windowRight: Float = 0f
+        private var windowBottom: Float = 0f
+
+        fun setWindowBounds(left: Float, top: Float, right: Float, bottom: Float) {
+            hasWindowBounds = right > left && bottom > top
+            windowLeft = left
+            windowTop = top
+            windowRight = right
+            windowBottom = bottom
+        }
+
+        fun clearWindowBounds() {
+            hasWindowBounds = false
+            windowLeft = 0f
+            windowTop = 0f
+            windowRight = 0f
+            windowBottom = 0f
+        }
+
+        internal fun containsWindowPoint(x: Float, y: Float): Boolean =
+            hasWindowBounds && x >= windowLeft && x <= windowRight && y >= windowTop && y <= windowBottom
     }
 
     private val entries = mutableListOf<Entry>()
@@ -79,6 +104,50 @@ object PageScrollRegistry {
         val candidates = if (overlayOnly) entries.filter { it.priority == KeyboardScrollPriority.OVERLAY } else entries
         val target = selectTarget(candidates, direction) ?: return false
         return target.perform(direction)
+    }
+
+    /**
+     * 供平台容器（例如 Android `View.canScrollVertically`）查询当前是否有活跃的可垂直滚动页面容器。
+     * [direction] 遵循 Android View 语义：`> 0` 表示向下滚（内容上移），`< 0` 表示向上滚，`0` 表示任一方向。
+     */
+    fun canScrollVertically(direction: Int): Boolean =
+        entries.any { entry ->
+            entry.surfaceActive && entry.isVisibleAndLaidOut && when {
+                direction > 0 -> entry.canScrollDown()
+                direction < 0 -> entry.canScrollUp()
+                else -> entry.canScrollUp() || entry.canScrollDown()
+            }
+        }
+
+    /**
+     * 在原生层（例如平板全屏下系统未把滚轮 / 双指触控板事件交给 Compose 滚动节点）兜底分发像素级垂直滚动。
+     * [deltaPx] > 0 表示向下滚（露出下方内容），< 0 表示向上滚；[windowX]/[windowY] 为窗口坐标（可选）。
+     */
+    fun dispatchScrollDelta(
+        deltaPx: Float,
+        windowX: Float? = null,
+        windowY: Float? = null,
+    ): Boolean {
+        if (deltaPx == 0f || !deltaPx.isFinite()) return false
+        val pointerX = windowX?.takeIf { it.isFinite() }
+        val pointerY = windowY?.takeIf { it.isFinite() }
+        val ordered = entries
+            .asSequence()
+            .filter { entry ->
+                entry.surfaceActive &&
+                    entry.isVisibleAndLaidOut &&
+                    entry.performScrollDelta != null &&
+                    if (deltaPx > 0f) entry.canScrollDown() else entry.canScrollUp()
+            }
+            .sortedWith(
+                compareByDescending<Entry> { it.priority.ordinal }
+                    .thenByDescending {
+                        if (pointerX != null && pointerY != null && it.containsWindowPoint(pointerX, pointerY)) 1 else 0
+                    }
+                    .thenByDescending { if (it.hasFocusedChild) 1 else 0 }
+                    .thenByDescending { it.sequence },
+            )
+        return ordered.any { entry -> entry.performScrollDelta?.invoke(deltaPx) == true }
     }
 
     internal fun selectTarget(

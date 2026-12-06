@@ -10,11 +10,17 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.view.InputDevice
 import android.view.KeyEvent as AndroidKeyEvent
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.media3.session.MediaSessionService
 import cp.player.app.platform.dispatchAndroidShortcutKeyEvent
 import cp.player.app.platform.handleMessageNotificationIntent
@@ -24,6 +30,7 @@ import cp.player.app.platform.provideAppContext
 import cp.player.app.platform.setMediaPermissionRequester
 import cp.player.app.platform.setNotificationPermissionRequester
 import cp.player.app.platform.setPlatformBackDispatcher
+import cp.player.app.ui.util.PageScrollRegistry
 import cp.player.app.version.AppVersion
 
 class MainActivity : ComponentActivity() {
@@ -92,7 +99,26 @@ class MainActivity : ComponentActivity() {
             )
         }
 
-        setContent { App() }
+        val composeView = ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent { App() }
+        }
+        val rootView = ScrollAwareRootView(this).apply {
+            addView(
+                composeView,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+        setContentView(
+            rootView,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
 
         // 从私信通知点进来：把会话信息交给 app 层。
         // 此刻 `App()` 的处理器**还没注册**（组合尚未跑完），平台层会把这次点击缓存下来，
@@ -144,6 +170,84 @@ class MainActivity : ComponentActivity() {
             if (imm?.isAcceptingText == true) return false
         }
         return dispatchAndroidShortcutKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (super.dispatchGenericMotionEvent(event)) return true
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL &&
+            !event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)
+        ) {
+            val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            if (vScroll != 0f) {
+                val deltaPx = -vScroll * verticalScrollFactorPx()
+                if (PageScrollRegistry.dispatchScrollDelta(deltaPx, event.x, event.y)) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (super.dispatchTouchEvent(event)) return true
+        if (Build.VERSION.SDK_INT >= 34 &&
+            event.classification == MotionEvent.CLASSIFICATION_TWO_FINGER_SWIPE &&
+            event.actionMasked == MotionEvent.ACTION_MOVE
+        ) {
+            val gestureScrollY = event.getAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_Y_DISTANCE)
+            if (gestureScrollY != 0f &&
+                PageScrollRegistry.dispatchScrollDelta(gestureScrollY, event.x, event.y)
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun verticalScrollFactorPx(): Float {
+        val vc = ViewConfiguration.get(this)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            vc.scaledVerticalScrollFactor
+        } else {
+            64f * resources.displayMetrics.density
+        }
+    }
+
+    /**
+     * 包裹根 [ComposeView] 的容器，解决平板全屏模式下系统无法感知可滚动区域及初始失焦问题：
+     * 1. Compose 默认的 `AndroidComposeView.canScrollVertically` 依赖最后一次触控坐标，
+     *    在首次点击前或指针位于非滚动区域（如侧边栏/顶栏）时始终返回 `false`；
+     *    这里结合 [PageScrollRegistry.canScrollVertically] 向系统报告真实的页面可滚动性。
+     * 2. 启动或切回全屏焦点时，仅在当前视图树没有任何焦点时请求根容器聚焦，
+     *    保证外接键盘/滚轮/触控板事件能稳定路由到窗口（且不抢夺输入框焦点）。
+     */
+    private class ScrollAwareRootView(context: Context) : FrameLayout(context) {
+        init {
+            isFocusable = true
+            isFocusableInTouchMode = true
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            requestRootFocusIfNeeded()
+        }
+
+        override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+            super.onWindowFocusChanged(hasWindowFocus)
+            if (hasWindowFocus) {
+                requestRootFocusIfNeeded()
+            }
+        }
+
+        override fun canScrollVertically(direction: Int): Boolean =
+            super.canScrollVertically(direction) || PageScrollRegistry.canScrollVertically(direction)
+
+        private fun requestRootFocusIfNeeded() {
+            if (!hasFocus()) {
+                requestFocus()
+            }
+        }
     }
 
     override fun onDestroy() {
