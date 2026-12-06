@@ -64,6 +64,8 @@ features:
 | 参考 | [SDK_OPERATIONS](dev/providers/SDK_OPERATIONS.md) | 164 个业务操作：tag、方法名、能力名、请求 / 响应 |
 | 参考 | [SDK_TYPES](dev/providers/SDK_TYPES.md) | 162 个 DTO：字段、类型、默认值、可空性 |
 | 架构 | [ARCHITECTURE](dev/ARCHITECTURE.md) | 模块职责、数据链、生命周期、源集 |
+| 规范 | [CODING_STYLE](dev/CODING_STYLE.md) | AI 文档分层、格式、编码习惯与注释规范 |
+| 规范 | [FEATURE_FLAGS](dev/FEATURE_FLAGS.md) | Feature Flag 分级、求值优先级与生命周期 |
 | 架构 | [BUILD](dev/BUILD.md) | 环境、构建、测试、验证脚本、并行会话隔离 |
 | 架构 | [INTEGRATION_API](dev/INTEGRATION_API.md) | 对外集成 API v1：发现、鉴权、端点、SSE |
 | 架构 | [FLICK_ENGINE](dev/FLICK_ENGINE.md) | 桌面播放链路、能力矩阵、seek / gapless 契约 |

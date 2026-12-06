@@ -107,6 +107,8 @@ export default defineConfig({
           text: '架构与工程',
           items: [
             { text: '架构与模块职责', link: '/dev/ARCHITECTURE' },
+            { text: '代码风格与注释规范', link: '/dev/CODING_STYLE' },
+            { text: 'Feature Flag 规范', link: '/dev/FEATURE_FLAGS' },
             { text: '构建与验证', link: '/dev/BUILD' },
             { text: 'FlickEngine 接入', link: '/dev/FLICK_ENGINE' },
             { text: '字体栈', link: '/dev/FONTS' },

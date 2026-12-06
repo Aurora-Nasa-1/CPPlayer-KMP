@@ -67,7 +67,8 @@ test("documentation links resolve to local files and type anchors", () => {
   for (const path of [
     "README.md", "CONTRIBUTING.md", "AGENTS.md",
     "docs/index.md", "docs/USER_GUIDE.md",
-    "docs/dev/ARCHITECTURE.md", "docs/dev/BUILD.md", "docs/dev/RELEASE.md",
+    "docs/dev/ARCHITECTURE.md", "docs/dev/CODING_STYLE.md", "docs/dev/FEATURE_FLAGS.md",
+    "docs/dev/BUILD.md", "docs/dev/RELEASE.md",
     "docs/dev/INTEGRATION_API.md", "docs/dev/FLICK_ENGINE.md",
     "docs/dev/FONTS.md", "docs/dev/I18N.md",
     "docs/dev/providers/index.md", "docs/dev/providers/QUICKSTART.md",

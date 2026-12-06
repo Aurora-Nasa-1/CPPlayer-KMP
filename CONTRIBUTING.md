@@ -11,10 +11,13 @@
 | 编译 | `./gradlew :app:compileKotlinDesktop :core:compileKotlinDesktop` |
 | 链路回归 | `pwsh -File scripts/verify-provider-chain.ps1`（仅 Windows） |
 | 契约 | 改过 SDK 才需要：`node provider-contract/generate.mjs --check` |
+| 文档站点 | 改过 `docs/` 才需要：`npm --prefix docs run build` + `node scripts/check-docs-links.mjs` |
 
 编译是唯一硬判据；不要用「应该能过」交差。
 
 ## 2. Kotlin / KMP
+
+> 完整代码格式、命名、注释与 KDoc 细则见 [CODING_STYLE](docs/dev/CODING_STYLE.md) 及根 [.editorconfig](.editorconfig)；特性实验开关统一遵循 [FEATURE_FLAGS](docs/dev/FEATURE_FLAGS.md)。
 
 | 规则 | 原因 / 做法 |
 |---|---|
@@ -175,6 +178,8 @@ Compose 资源（字体 / 图片）要在 Android 生效，`:app` 必须 `androi
 
 ## 相关
 
+- 代码风格与注释规范：[CODING_STYLE](docs/dev/CODING_STYLE.md)
+- Feature Flag 开关规范：[FEATURE_FLAGS](docs/dev/FEATURE_FLAGS.md)
 - 构建与验证：[BUILD](docs/dev/BUILD.md)
 - 架构：[ARCHITECTURE](docs/dev/ARCHITECTURE.md)
 - AI 协作硬约定：[AGENTS](AGENTS.md)
