@@ -127,6 +127,7 @@ import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpElevatedSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.theme.cpPageSurface
+import cp.player.app.ui.theme.cpSheetInnerSurface
 import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.DesktopShell
 import cp.player.app.ui.util.LocalKeyboardSurfaceActive
@@ -1085,6 +1086,11 @@ fun CpViewSwitcher(
     containerColor: Color = cpCardSurface(),
 ) {
     val buttonColors = cpToggleButtonColors(containerColor)
+    val unselectedBadgeBg = if (containerColor == cpNestedSurface() || containerColor == cpSheetInnerSurface()) {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.14f)
+    } else {
+        cpNestedSurface()
+    }
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
@@ -1124,7 +1130,7 @@ fun CpViewSwitcher(
                                 style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
                             )
-                            item.badge?.let { SwitcherBadge(it, checked) }
+                            item.badge?.let { SwitcherBadge(it, checked, unselectedBadgeBg) }
                         }
                     }
                 } else {
@@ -1141,7 +1147,7 @@ fun CpViewSwitcher(
                         )
                         item.badge?.let {
                             Spacer(Modifier.width(6.dp))
-                            SwitcherBadge(it, checked)
+                            SwitcherBadge(it, checked, unselectedBadgeBg)
                         }
                     }
                 }
@@ -1151,14 +1157,18 @@ fun CpViewSwitcher(
 }
 
 @Composable
-private fun SwitcherBadge(text: String, checked: Boolean) {
+private fun SwitcherBadge(
+    text: String,
+    checked: Boolean,
+    unselectedColor: Color = cpNestedSurface(),
+) {
     val contentInk = LocalContentColor.current
     Surface(
         shape = CircleShape,
         color = if (checked) {
             contentInk.copy(alpha = 0.16f)
         } else {
-            cpNestedSurface()
+            unselectedColor
         },
     ) {
         CpText(

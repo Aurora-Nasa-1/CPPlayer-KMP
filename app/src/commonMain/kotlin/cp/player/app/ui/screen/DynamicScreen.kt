@@ -67,7 +67,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.navigation.pageModel
 import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.ui.navigation.LocalDisplayedRoutePage
@@ -1289,13 +1289,16 @@ private fun ForwardDialog(
 
 @Composable
 private fun ImagePreviewDialog(url: String, onDismiss: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss) {
+    cp.player.app.ui.component.CpDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.Black,
+        modifier = Modifier
+            .padding(16.dp)
+            .fillMaxWidth(0.92f)
+            .fillMaxHeight(0.86f),
+    ) {
         Box(
-            Modifier
-                .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.86f)
-                .clip(MaterialTheme.shapes.extraLarge)
-                .background(Color.Black),
+            Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
             AsyncImage(
@@ -1304,11 +1307,11 @@ private fun ImagePreviewDialog(url: String, onDismiss: () -> Unit) {
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
-            IconButton(
+            androidx.compose.material3.FilledTonalIconButton(
                 onClick = onDismiss,
-                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
             ) {
-                Icon(Icons.Filled.Close, contentDescription = "关闭", tint = Color.White)
+                Icon(Icons.Filled.Close, contentDescription = cpStrings().common.close)
             }
         }
     }

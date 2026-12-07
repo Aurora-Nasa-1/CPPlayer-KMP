@@ -6,7 +6,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -158,10 +157,10 @@ fun DesktopRightSideDrawer(
                             indication = null,
                             onClick = {},
                         ),
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = cp.player.app.ui.theme.cpSheetSurface(),
+                    shape = CpDialogDefaults.shape,
+                    color = CpDialogDefaults.containerColor(),
                     tonalElevation = 0.dp,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                    border = CpDialogDefaults.border(),
                 ) {
                     CompositionLocalProvider(
                         LocalKeyboardSurfaceActive provides true,

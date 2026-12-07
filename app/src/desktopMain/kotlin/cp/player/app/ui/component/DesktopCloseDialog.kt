@@ -1,17 +1,22 @@
 package cp.player.app.ui.component
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.cpStrings
 
@@ -42,14 +47,31 @@ fun DesktopCloseDialog(
     onDismiss: () -> Unit,
 ) {
     val strings = cpStrings().messageNotify
-    AlertDialog(
+    CpAlertDialog(
         onDismissRequest = onDismiss,
-        title = { CpText(strings.closeDialogTitle) },
+        title = {
+            CpText(
+                strings.closeDialogTitle,
+                style = MaterialTheme.typography.headlineSmall,
+            )
+        },
         text = {
             Column {
-                CpText(strings.closeDialogMessage, maxLines = Int.MAX_VALUE)
+                CpText(
+                    strings.closeDialogMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = Int.MAX_VALUE,
+                )
                 Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable { onDontAskAgainChange(!dontAskAgain) }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Checkbox(checked = dontAskAgain, onCheckedChange = onDontAskAgainChange)
                     Spacer(Modifier.width(4.dp))
                     CpText(
@@ -61,11 +83,19 @@ fun DesktopCloseDialog(
             }
         },
         confirmButton = {
-            Row {
-                TextButton(onClick = onExit) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    onClick = onExit,
+                    shape = MaterialTheme.shapes.large,
+                ) {
                     CpText(strings.closeDialogExit, color = MaterialTheme.colorScheme.error)
                 }
-                TextButton(onClick = onMinimizeToTray) { CpText(strings.closeDialogMinimize) }
+                Button(
+                    onClick = onMinimizeToTray,
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    CpText(strings.closeDialogMinimize)
+                }
             }
         },
     )
