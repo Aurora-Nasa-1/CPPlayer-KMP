@@ -176,6 +176,8 @@ import cp.player.core.music.TrackSummary
 import cp.player.core.music.isCloudDrive
 import cp.player.core.music.isRemote
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import cp.player.core.util.localDateTimeOf
@@ -219,12 +221,23 @@ fun PlaylistDetailContent(
     val s = cpStrings()
     val navigator = LocalAppNavigator.current
     val state by model.state.collectAsState()
-    val playbackState by AppModel.playback.state.collectAsState()
+    // 仅订阅当前曲目身份（而不是整份 playback.state），避免播放中每 200ms 位置推送触发整页重组。
     // TrackSummary.id 可能被解析成带命名空间的 mediaId；歌单行保存的是裸 id。
     // 当前队列项才是播放身份真值，取路径尾段用于与歌单裸 id 比较。
-    val currentTrackId = playbackState.queue.getOrNull(playbackState.currentIndex)?.mediaId
-        ?.substringAfterLast('/')
-        ?: playbackState.currentTrack?.id?.substringAfterLast('/')
+    val currentTrackId by remember {
+        AppModel.playback.state
+            .map { st ->
+                st.queue.getOrNull(st.currentIndex)?.mediaId
+                    ?.substringAfterLast('/')
+                    ?: st.currentTrack?.id?.substringAfterLast('/')
+            }
+            .distinctUntilChanged()
+    }.collectAsState(
+        initial = AppModel.playback.state.value.let { st ->
+            st.queue.getOrNull(st.currentIndex)?.mediaId?.substringAfterLast('/')
+                ?: st.currentTrack?.id?.substringAfterLast('/')
+        },
+    )
     val scope = rememberCoroutineScope()
 
     var showPlaylistSheet by remember { mutableStateOf(false) }
@@ -755,7 +768,12 @@ fun PlaylistDetailContent(
 
     // 从播放队列添加
     if (showQueueSelection) {
-        val queueTracks = playbackState.queue.mapNotNull { item ->
+        val playbackQueue by remember {
+            AppModel.playback.state
+                .map { it.queue }
+                .distinctUntilChanged()
+        }.collectAsState(initial = AppModel.playback.state.value.queue)
+        val queueTracks = playbackQueue.mapNotNull { item ->
             val rawId = runCatching { CPMediaId.parse(item.mediaId) }
                 .getOrNull()
                 ?.takeIf { it.providerId != "local" }

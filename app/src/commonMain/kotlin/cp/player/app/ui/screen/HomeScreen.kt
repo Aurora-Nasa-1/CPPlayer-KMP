@@ -196,7 +196,7 @@ private fun HomeScreenContent(model: HomeScreenModel) {
     // ⚠️ 位置**先除到秒**再进快照：引擎每 200ms 推一次位置，照原样收会让首页
     // 每秒重组 5 次。首页只用它画一条进度条，秒级精度足够。
     // `distinctUntilChanged` 去掉同一秒内的重复推送 —— 这是省掉绝大部分重组的关键。
-    val nowPlaying by remember {
+    val nowPlayingState = remember {
         AppModel.playback.state
             .map { st ->
                 NowPlayingSnapshot(
@@ -208,6 +208,16 @@ private fun HomeScreenContent(model: HomeScreenModel) {
             }
             .distinctUntilChanged()
     }.collectAsState(initial = NowPlayingSnapshot(track = null, isPlaying = false))
+    val currentTrackId by remember {
+        AppModel.playback.state
+            .map { it.currentTrack?.id }
+            .distinctUntilChanged()
+    }.collectAsState(initial = AppModel.playback.state.value.currentTrack?.id)
+    val isPlaying by remember {
+        AppModel.playback.state
+            .map { it.isPlaying }
+            .distinctUntilChanged()
+    }.collectAsState(initial = AppModel.playback.state.value.isPlaying)
     val scope = rememberCoroutineScope()
     val navigator = LocalAppNavigator.current
     // 响应式读当前音源：切源后这里先重组，保证随后的播放请求打上新源的 mediaId 前缀
@@ -352,7 +362,7 @@ private fun HomeScreenContent(model: HomeScreenModel) {
                 ?: state.userPlaylists.firstOrNull()?.id ?: 0L
             // 种子按 在播曲目 → 红心歌曲 → 日推第一首 回退；在播曲目可能是
             // 带命名空间的 mediaId，还原成裸资源 id 再交给上游。
-            val playingSeed = nowPlaying.track?.id?.let { id ->
+            val playingSeed = AppModel.playback.state.value.currentTrack?.id?.let { id ->
                 runCatching { cp.player.core.music.CPMediaId.parse(id).resourceId }.getOrDefault(id)
             }
             val seedId = playingSeed
@@ -415,21 +425,24 @@ private fun HomeScreenContent(model: HomeScreenModel) {
             TabletHomeLayout(
                 state = state,
                 recentTracks = recentTracks,
-                nowPlaying = nowPlaying,
+                currentTrackId = currentTrackId,
+                isPlaying = isPlaying,
+                nowPlayingState = nowPlayingState,
                 actions = actions,
             )
         } else if (LocalIsExpanded.current) {
             DesktopHomeLayout(
                 state = state,
                 recentTracks = recentTracks,
-                nowPlaying = nowPlaying,
+                currentTrackId = currentTrackId,
+                isPlaying = isPlaying,
+                nowPlayingState = nowPlayingState,
                 actions = actions,
             )
         } else {
             MobileHomeLayout(
                 state = state,
                 recentTracks = recentTracks,
-                nowPlaying = nowPlaying,
                 actions = actions,
             )
         }
@@ -574,7 +587,9 @@ private const val DESKTOP_DAILY_COUNT = 12
 internal fun TabletHomeLayout(
     state: HomeUiState,
     recentTracks: List<TrackSummary>,
-    nowPlaying: NowPlayingSnapshot,
+    currentTrackId: String?,
+    isPlaying: Boolean,
+    nowPlayingState: androidx.compose.runtime.State<NowPlayingSnapshot>,
     actions: HomeActions,
 ) {
     val strings = cpStrings()
@@ -649,8 +664,8 @@ internal fun TabletHomeLayout(
                             )
                         else -> TabletWelcomeFocus(actions, Modifier.weight(1.2f).fillMaxHeight())
                     }
-                    if (nowPlaying.track != null) {
-                        LandingNowPlaying(nowPlaying, actions, Modifier.weight(1f).fillMaxHeight())
+                    if (currentTrackId != null) {
+                        LandingNowPlaying(nowPlayingState, actions, Modifier.weight(1f).fillMaxHeight())
                     } else {
                         TabletWelcomeFocus(actions, Modifier.weight(1f).fillMaxHeight())
                     }
@@ -665,7 +680,7 @@ internal fun TabletHomeLayout(
                 ) {
                     Column(Modifier.weight(1.2f), verticalArrangement = Arrangement.spacedBy(CpSpacing.section)) {
                         if (recentTracks.isNotEmpty()) {
-                            DesktopRecentSelection(recentTracks, nowPlaying, actions, contentWidth * 0.56f)
+                            DesktopRecentSelection(recentTracks, currentTrackId, isPlaying, actions, contentWidth * 0.56f)
                         }
                         if (state.visiblePlaylists.isNotEmpty() || state.playlistSourceLoading) {
                             HomeSectionCard(
@@ -822,7 +837,9 @@ private fun TabletWelcomeFocus(actions: HomeActions, modifier: Modifier = Modifi
 internal fun DesktopHomeLayout(
     state: HomeUiState,
     recentTracks: List<TrackSummary>,
-    nowPlaying: NowPlayingSnapshot,
+    currentTrackId: String?,
+    isPlaying: Boolean,
+    nowPlayingState: androidx.compose.runtime.State<NowPlayingSnapshot>,
     actions: HomeActions,
 ) {
     val s = cpStrings()
@@ -891,7 +908,7 @@ internal fun DesktopHomeLayout(
                 )
 
                 val bannerShownInHero = state.dailySongs.isNotEmpty() &&
-                    !(contentWidth >= 900f && nowPlaying.track != null) &&
+                    !(contentWidth >= 900f && currentTrackId != null) &&
                     contentWidth >= 820f &&
                     state.banners.isNotEmpty()
 
@@ -903,8 +920,8 @@ internal fun DesktopHomeLayout(
                         DailySelectionFocus(state.dailySongs, actions, Modifier.weight(1.45f).fillMaxHeight())
                         // At a narrow desktop content width the shell already has a player.
                         // Never squeeze artwork and song titles into a 190dp side panel.
-                        if (contentWidth >= 900f && nowPlaying.track != null) {
-                            LandingNowPlaying(nowPlaying, actions, Modifier.weight(1f).fillMaxHeight())
+                        if (contentWidth >= 900f && currentTrackId != null) {
+                            LandingNowPlaying(nowPlayingState, actions, Modifier.weight(1f).fillMaxHeight())
                         } else if (bannerShownInHero) {
                             BannerCarousel(
                                 banners = state.banners,
@@ -923,7 +940,7 @@ internal fun DesktopHomeLayout(
                     )
                 }
                 LandingRadioActions(actions, dailyAvailable = state.dailySongs.isNotEmpty())
-                DesktopRecentSelection(recentItems, nowPlaying, actions, contentWidth.dp)
+                DesktopRecentSelection(recentItems, currentTrackId, isPlaying, actions, contentWidth.dp)
 
                 if (state.visiblePlaylists.isNotEmpty() || state.playlistSourceLoading) {
                     HomeSectionCard(
@@ -1094,7 +1111,8 @@ internal fun DesktopHomeLayout(
 @Composable
 internal fun DesktopRecentSelection(
     tracks: List<TrackSummary>,
-    nowPlaying: NowPlayingSnapshot,
+    currentTrackId: String?,
+    isPlaying: Boolean,
     actions: HomeActions,
     contentWidth: Dp,
 ) {
@@ -1117,7 +1135,8 @@ internal fun DesktopRecentSelection(
                         track = track,
                         onPlay = { actions.onRecentTrackClick(track, rowIndex * columns + columnIndex) },
                         onOptions = { actions.onTrackOptions(track) },
-                        snapshot = nowPlaying,
+                        currentTrackId = currentTrackId,
+                        isPlaying = isPlaying,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -1141,7 +1160,6 @@ private val MobileBannerHeight = 168.dp
 internal fun MobileHomeLayout(
     state: HomeUiState,
     recentTracks: List<TrackSummary>,
-    nowPlaying: NowPlayingSnapshot,
     actions: HomeActions,
 ) {
     val s = cpStrings()

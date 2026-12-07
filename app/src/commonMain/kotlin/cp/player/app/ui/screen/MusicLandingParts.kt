@@ -248,10 +248,11 @@ private fun DailyRecordStack(
 
 @Composable
 internal fun LandingNowPlaying(
-    snapshot: NowPlayingSnapshot,
+    snapshotState: androidx.compose.runtime.State<NowPlayingSnapshot>,
     actions: HomeActions,
     modifier: Modifier = Modifier,
 ) {
+    val snapshot = snapshotState.value
     val track = snapshot.track ?: return
     val interactionSource = remember { MutableInteractionSource() }
     Surface(
@@ -436,11 +437,12 @@ internal fun LandingTrackRow(
     track: TrackSummary,
     onPlay: () -> Unit,
     onOptions: () -> Unit,
-    snapshot: NowPlayingSnapshot,
+    currentTrackId: String?,
+    isPlaying: Boolean,
     modifier: Modifier = Modifier,
     artworkSize: Dp = 52.dp,
 ) {
-    val current = snapshot.track?.id == track.id
+    val current = currentTrackId == track.id
     // 只表达「正在播放」；hover 反馈交给 Surface 自带的 M3 ripple，
     // 不再另加容器色（两层叠加 + 弹簧动画会闪两种颜色）。
     val container = if (current) MaterialTheme.colorScheme.secondaryContainer else cpCardSurface()
@@ -468,7 +470,7 @@ internal fun LandingTrackRow(
                     CpText(track.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (current) CpPlayingEqualizer(
-                    isPlaying = snapshot.isPlaying, modifier = Modifier.size(18.dp),
+                    isPlaying = isPlaying, modifier = Modifier.size(18.dp),
                     barColor = MaterialTheme.colorScheme.primary,
                     scrimColor = Color.Transparent,
                 )
