@@ -639,6 +639,7 @@ private fun LazyListScope.installedItems(
                         index = index,
                         total = total,
                         isActive = provider.id == state.activeProviderId,
+                        icon = resolveInstalledProviderIcon(provider, state),
                         updateState = state.providerUpdates[provider.id],
                         hasPendingUpdate = provider.id in state.providerPendingUpdates,
                         downloadState = providerDownloadVisualState(state, provider.id),
@@ -1030,7 +1031,7 @@ private fun LazyListScope.updatesItems(
                 },
                 leadingContent = {
                     PluginIconWithDownloadProgress(
-                        icon = provider.icon,
+                        icon = resolveInstalledProviderIcon(provider, state),
                         downloadState = providerDownloadVisualState(state, provider.id),
                         size = 44.dp,
                         fallbackIcon = if (critical) Icons.Filled.Warning else Icons.Filled.Download,
@@ -1309,6 +1310,18 @@ private fun resolveCatalogEntryIcon(
         state.providers.find { it.id == entry.plugin.id }?.icon
     } else {
         null
+    }
+
+private fun resolveInstalledProviderIcon(
+    provider: BackendProvider,
+    state: PluginHubUiState,
+): String? = provider.icon?.trim()?.takeIf { it.isNotEmpty() }
+    ?: state.repository.entries.firstNotNullOfOrNull { entry ->
+        entry.plugin.icon?.trim()?.takeIf {
+            it.isNotEmpty() &&
+                entry.plugin.kind == RepositoryPluginKind.PROVIDER &&
+                entry.plugin.id == provider.id
+        }
     }
 
 private fun activeTaskStatusLabel(

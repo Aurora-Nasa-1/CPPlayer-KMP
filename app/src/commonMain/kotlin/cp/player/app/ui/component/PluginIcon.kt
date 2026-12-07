@@ -214,7 +214,7 @@ fun PluginIconWithDownloadProgress(
                     shape = RoundedCornerShape((this.size.minDimension * cornerFraction).coerceAtLeast(0f))
                     clip = true
                 }
-                .background(containerColor),
+                .then(if (showImage) Modifier else Modifier.background(containerColor)),
             contentAlignment = Alignment.Center,
         ) {
             if (showImage) {

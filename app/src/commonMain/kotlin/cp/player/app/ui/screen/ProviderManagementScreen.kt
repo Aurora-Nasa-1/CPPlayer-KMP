@@ -549,6 +549,7 @@ internal fun ProviderRow(
     index: Int,
     total: Int,
     isActive: Boolean,
+    icon: String? = provider.icon,
     updateState: ProviderUpdateState? = null,
     hasPendingUpdate: Boolean = false,
     downloadState: PluginDownloadVisualState = PluginDownloadVisualState.Idle,
@@ -645,7 +646,7 @@ internal fun ProviderRow(
             subtitle = subtitle,
             leadingContent = {
                 PluginIconWithDownloadProgress(
-                    icon = provider.icon,
+                    icon = icon,
                     downloadState = downloadState,
                     size = 44.dp,
                     selected = isActive,
