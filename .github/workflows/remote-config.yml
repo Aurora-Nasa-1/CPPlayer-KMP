@@ -1,0 +1,48 @@
+name: Remote Config Validate & Sign
+
+on:
+  pull_request:
+    paths:
+      - "remote-config/**"
+      - "scripts/remote-config-tool.mjs"
+      - ".github/workflows/remote-config.yml"
+  push:
+    branches: [main]
+    paths:
+      - "remote-config/**"
+      - "scripts/remote-config-tool.mjs"
+      - ".github/workflows/remote-config.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-and-sign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate remote-config schema and rollout rules
+        run: node scripts/remote-config-tool.mjs --validate
+
+      - name: Sign and verify config envelope (if keys configured)
+        env:
+          REMOTE_CONFIG_PRIVATE_KEY: ${{ secrets.REMOTE_CONFIG_PRIVATE_KEY }}
+          REMOTE_CONFIG_PUBLIC_KEY: ${{ vars.REMOTE_CONFIG_PUBLIC_KEY }}
+        run: |
+          node scripts/remote-config-tool.mjs --sign --out remote-config/v1/config.json
+          if [[ -n "${REMOTE_CONFIG_PRIVATE_KEY:-}" && -n "${REMOTE_CONFIG_PUBLIC_KEY:-}" ]]; then
+            node scripts/remote-config-tool.mjs --verify --out remote-config/v1/config.json
+          fi
+
+      - name: Upload signed config artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: remote-config-v1
+          path: remote-config/v1/config.json
+          if-no-files-found: error

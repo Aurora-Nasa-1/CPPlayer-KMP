@@ -116,6 +116,7 @@ jobs:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           FLICK_VIP_PUBLIC_KEY: ${{ vars.FLICK_VIP_PUBLIC_KEY }}
           FLICK_VIP_LEASE_URL: ${{ vars.FLICK_VIP_LEASE_URL }}
+          REMOTE_CONFIG_PUBLIC_KEY: ${{ vars.REMOTE_CONFIG_PUBLIC_KEY }}
         run: |
           ./gradlew :app-android:assembleRelease --no-daemon \
             -Pflick.required=true \

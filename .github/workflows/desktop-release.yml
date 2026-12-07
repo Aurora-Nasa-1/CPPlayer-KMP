@@ -54,6 +54,7 @@ env:
   JAVA_VERSION: "25"
   FLICK_VIP_PUBLIC_KEY: ${{ vars.FLICK_VIP_PUBLIC_KEY }}
   FLICK_VIP_LEASE_URL: ${{ vars.FLICK_VIP_LEASE_URL }}
+  REMOTE_CONFIG_PUBLIC_KEY: ${{ vars.REMOTE_CONFIG_PUBLIC_KEY }}
 
 jobs:
   # 版本号 / tag / 渠道只在这里解析一次。

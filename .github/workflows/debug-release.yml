@@ -91,6 +91,8 @@ jobs:
 
       - name: Build debug APK
         # versionCode 由 Gradle 从 versionName 派生，这里不再传。
+        env:
+          REMOTE_CONFIG_PUBLIC_KEY: ${{ vars.REMOTE_CONFIG_PUBLIC_KEY }}
         run: ./gradlew :app-android:assembleDebug --no-daemon -Papp.versionName="${{ steps.meta.outputs.version }}" -Papp.releaseChannel=debug
 
       - name: Rename asset

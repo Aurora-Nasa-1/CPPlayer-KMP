@@ -20,6 +20,8 @@ on:
     branches: [main]
     paths:
       - "docs/**"
+      - "remote-config/**"
+      - "scripts/remote-config-tool.mjs"
       - "scripts/check-docs-links.mjs"
       - "app/src/wasmJsMain/**"
       - "app/src/commonMain/**"
@@ -98,6 +100,16 @@ jobs:
         with:
           name: web-client
           path: docs/.vitepress/dist/web
+
+      - name: Validate, sign, and stage remote-config for GitHub Pages
+        env:
+          REMOTE_CONFIG_PRIVATE_KEY: ${{ secrets.REMOTE_CONFIG_PRIVATE_KEY }}
+          REMOTE_CONFIG_PUBLIC_KEY: ${{ vars.REMOTE_CONFIG_PUBLIC_KEY }}
+        run: |
+          node scripts/remote-config-tool.mjs --sign --out docs/.vitepress/dist/remote-config/v1/config.json
+          if [[ -n "${REMOTE_CONFIG_PRIVATE_KEY:-}" && -n "${REMOTE_CONFIG_PUBLIC_KEY:-}" ]]; then
+            node scripts/remote-config-tool.mjs --verify --out docs/.vitepress/dist/remote-config/v1/config.json
+          fi
 
       - uses: actions/upload-pages-artifact@v3
         with:
