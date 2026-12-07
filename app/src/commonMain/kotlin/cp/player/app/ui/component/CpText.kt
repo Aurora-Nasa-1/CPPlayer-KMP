@@ -119,49 +119,13 @@ private const val ELLIPSIS_CHAR = '…'
 private const val MAX_EXTENSION_LEN = 6
 
 /**
- * 文本统一入口：**在容器尺寸不变的前提下，让被截断的文字仍可读全**。
+ * 文本统一入口：在容器尺寸不变的前提下处理文本截断（[CpEllipsisMode]）与交互揭示（[CpTextReveal]）。
  *
- * ## 为什么必须有这个组件
+ * ⚠️ 溢出检测在 `onTextLayout` 中单向置位（由 `remember` key 重置）以避免无限重组；
+ * 截断或揭示策略在检测到溢出的下一帧生效。
  *
- * 治理前全仓有 101 处裸 `Text(text, maxLines = 1, overflow = Ellipsis)` 就地手写
- * （30 个文件）—— 没有统一入口就不可能逐点修。而省略号本身不是 bug，是
- * 「有限容器 × 无限文本」的必然结果，只有三条路可走：
- * 给更多空间（改布局，**违反保留原有视觉**）/ 少显示几个字（[CpEllipsisMode]）/
- * 让空间随交互展开（[CpTextReveal]）。本组件把后两条收敛到一处。
- *
- * ## 默认行为 = 治理前
- *
- * 新增参数全部带默认值，且默认值就是「什么都不多做」：
- * [CpEllipsisMode.Tail] + 未溢出 ⇒ 渲染结果与普通 `Text` 逐像素一致。
- *
- * ## ⚠️ 溢出检测是单向的（别改成双向）
- *
- * `onTextLayout` 里只**置位** [overflow]，从不回落到 false：
- * 置位 → 重组 → 重新测量 → 如果还会触发置位就会无限重组。
- * 文本换掉了才由 `remember` 的 key 重置。同理 [fitText] 的结果也用 `remember` 缓存，
- * 一组 key 最多算一次 —— 这两条是本组件不震荡的全部保证。
- *
- * ## ⚠️ 溢出处理在**下一帧**才生效
- *
- * 溢出是布局结束（`onTextLayout`）才知道的事：第一帧必然按原文渲染，
- * 检测到溢出后第二帧起才挂揭示 / 换省略模式。对 [CpEllipsisMode.Tail]
- * （默认档）没有可感知差异；对 `Middle` / `Filename` 是**省略号位置的一帧切换**，
- * 不是布局跳变。离屏测试必须渲染多帧才能拍到策略生效后的画面
- * （见 `CpTextPreviewTest.renderBytes`）。
- *
- * ## 与 `Text` 的差异（迁移时注意）
- *
- * - 多了 [reveal] / [ellipsisMode] / [emphasized] 三个可选参数；
- * - [fontWeight] 走参数而不是 `style.copy(fontWeight = …)`（它参与测量，必须合进 style）；
- * - 内部渲染的仍是 material3 的 [Text]，`Modifier`（含 `sharedBounds`）原样传给它；
- * - 传了 [autoSize] 时会多包一层 `BoxWithConstraints` 做渲染前测量，此时 `Modifier`
- *   作用在容器上（见 [CpAutoSizeText]）。
- *
- * @param emphasized 焦点位标记。只有它为真的文本才允许**自动**滚动，见 [CpTextReveal.Marquee]。
- * @param marqueeEnabled 是否**允许**自动滚动，默认 true。
- *   播放页 / 迷你播放器把「正在播放」传进来 —— 暂停时歌名停住不滚，画面跟着声音一起停；
- *   这既是状态语义（静止的标题 = 静止的音乐），也让列表里少一个常驻动画。
- *   为 false 时跑马灯**降级为悬停浮出**，不是关掉揭示：桌面上仍然读得到全文。
+ * @param emphasized 为 true 时才允许自动滚动跑马灯（[CpTextReveal.Marquee]）。
+ * @param marqueeEnabled 是否允许自动滚动（默认 true；false 时降级为悬停浮出）。
  */
 @Composable
 fun CpText(

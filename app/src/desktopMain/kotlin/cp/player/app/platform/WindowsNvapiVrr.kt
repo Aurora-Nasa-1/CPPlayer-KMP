@@ -12,67 +12,18 @@ import java.lang.invoke.MethodHandle
 import kotlin.concurrent.thread
 
 /**
- * 用 FFM 调 `nvapi64.dll`，把**本程序**在 NVIDIA 驱动里的「显示器技术」写成「固定刷新率」，
- * 也就是关掉针对本程序的 VRR / G-SYNC。
+ * 通过 FFM 调用 `nvapi64.dll` 将本程序在 NVIDIA 驱动 DRS 中的「监视器技术」设为固定刷新率，
+ * 抑制 Compose 事件驱动重绘引起的 VRR 亮度闪烁（写入后下次启动生效，仅在 GraalVM Native Image 运行）。
  *
- * ## 为什么需要它
- *
- * 本程序的窗口是 Compose 事件驱动重绘：没交互时几乎不出帧、滚动时才突然连出几十帧。
- * 开了 VRR 的显示器会把刷新率跟着这个节奏拉来拉去，在部分面板上表现为**亮度闪烁**
- * （设置页里那条「VRR 闪烁」注释就是这么来的）。播放器界面又长期开着，闪烁比游戏里更难受。
- *
- * ## 为什么不是「运行时立刻关」
- *
- * NVAPI 没有「给我这个进程关掉 VRR」的运行时调用。能改的只有**驱动配置文件（DRS）里
- * 逐程序的「G-SYNC」覆盖项**：`VRR_APP_OVERRIDE_ID`（0x10A879CF）设为
- * `VRR_APP_OVERRIDE_FIXED_REFRESH`（4，即 NVIDIA 控制面板里的「固定刷新率」）。
- * 驱动在**进程启动时**读这份配置，所以写入后要**下次启动**才生效，本次会话不受影响。
- *
- * ## 权限与副作用（实测，别想当然）
- *
- * - 写入位置是 `%ProgramData%\NVIDIA Corporation\Drs\nvdrsdb*.bin`。本机（RTX 3070 /
- *   驱动 616.56 / 普通用户）实测 `NvAPI_DRS_SaveSettings` 返回 `NVAPI_OK`，**不需要管理员**；
- *   但这不是文档保证的行为，别处遇到 `NVAPI_ACCESS_DENIED` 属正常，按失败处理即可。
- * - 会在 NVIDIA 控制面板里建一条**用户可见的**程序配置：`管理 3D 设置 → 程序设置 → CPPlayer`，
- *   「监视器技术 = 固定刷新率」。用户随时可以在面板里改回去 —— 我们不覆盖用户已显式改过的值
- *   （见 [applyNow] 里的「已是固定刷新率就不写」判断）。
- *
- * ## 只在原生镜像里跑
- *
- * 开发时（`desktopRun`）进程是 `java.exe`，此时按 exe 路径建配置会**污染 java.exe 的驱动配置**。
- * 所以这里显式要求「跑在 GraalVM Native Image 里」，JVM 上一律跳过。
- *
- * ## ⚠️ FFM 签名登记
- *
- * 与 [WindowsWindowCorners] 同一条硬约束：镜像里每个 downcall 签名必须在
- * `app/graalvm/reachability-metadata.json` 的 `foreign.downcalls` 登记，这里用到 6 条
- * （`void*(int)`、`int()`、`int(void*)`、`int(void*,void*,void*,void*)`、
- * `int(void*,void*,void*)`、`int(void*,void*,int,void*)`、`int(void*,void*,int)`）。
- * 漏一条 ⇒ `downcallHandle` 抛 `MissingForeignRegistrationError` ⇒ 本功能静默失效。
- *
- * ## 结构体布局（pack 4，按 nvapi.h 推导）
- *
- * ```
- * NVDRS_SETTING_V1    12320 = 24 + 4096(UnicodeString) + 4100 + 4100
- *     0 version | 4 settingName[4096] | 4100 settingId | 4104 type | 4108 location
- *     4112 isCurrentPredefined | 4116 isPredefinedValid | 4120 预定义值 | 8220 当前值
- * NVDRS_APPLICATION_V4 20492 = 8 + 4096*4 + 4 + 4096
- * NVDRS_PROFILE_V1     4116 = 4 + 4096 + 4 + 4 + 4 + 4
- * ```
- * 版本号 = `尺寸 | (版本 << 16)`（`MAKE_NVAPI_VERSION`），写错就是
- * `NVAPI_INCOMPATIBLE_STRUCT_VERSION`。
+ * ⚠️ 每个 FFM downcall 签名均须在 `app/graalvm/reachability-metadata.json` 的 `foreign.downcalls` 登记；
+ * 结构体按 pack 4 布局（NVDRS_SETTING_V1=12320, NVDRS_APPLICATION_V4=20492, NVDRS_PROFILE_V1=4116）。
  */
 internal object WindowsNvapiVrr {
 
-    /** 持久化键：`fixed` = 写「固定刷新率」，`off` = 完全不碰驱动配置。 */
+    /** 持久化键：`fixed` = 写固定刷新率，`off` = 不干预驱动配置。 */
     private const val KEY_MODE = "desktop_vrr_profile"
 
-    /**
-     * 本次运行的上次结果，给设置页「当前状态」用。
-     *
-     * 原生包没有控制台，`println` 谁也看不见 —— 所以结果必须能落到 UI 上，
-     * 否则这个功能失败时用户和开发者都无从判断。
-     */
+    /** 最近一次执行结果，供设置页展示。 */
     @Volatile
     private var lastStatus: String = "尚未尝试"
 

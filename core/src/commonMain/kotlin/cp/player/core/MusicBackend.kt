@@ -84,48 +84,13 @@ import kotlinx.coroutines.withContext
 /**
  * CPPlayer 后端统一入口（KMP 版）。
  *
- * **前端唯一依赖的后端类型。** 所有音乐数据访问、Provider 管理、播放控制
- * 都应通过此对象进行，禁止直接触碰 [ProviderManager] / [ModuleManager] 等内部组件。
+ * 前端唯一依赖的后端门面，统一承接初始化与状态机（[stateFlow]）、Provider 管理、
+ * 强类型音乐数据访问（[unifiedSource]）、本地媒体（[localMedia]）、播放控制（[playbackController]）、
+ * 下载管理（[downloadManager]）与健康监控（[health]），避免前端直接触碰内部管理器。
  *
- * ### 职责
- * 1. **生命周期 + 状态机**：通过 [stateFlow] 暴露 [BackendState]，
- *    自动管理初始化、Provider 激活、错误恢复。
- * 2. **Provider 管理**：导入 / 切换 / 删除音源模块，导入时自动激活首个 Provider。
- * 3. **音乐数据访问**：一律经 [unifiedSource]（强类型 [UnifiedMusicSource]），
- *    不再暴露 JSON API 门面。
- * 4. **本地媒体**：通过 [localMedia] 访问平台本地媒体源（扫描 / 导入 / 下载登记），
- *    并经由 [unifiedSource] 参与统一 MediaId 路由。
- * 5. **播放控制**：通过 [playbackController] 访问；实际播放由平台 [createPlatformPlayer] 提供。
- * 6. **健康监控**：通过 [health] 访问带 [HealthMonitor.HealthLevel] 三级分类的 API 健康数据。
- * 7. **错误处理**：所有可失败操作返回 [BackendResult]，UI 可穷举 [Success]/[Error]/[Unsupported]。
- * 8. **下载管理**：通过 [downloadManager] 提供媒体下载（入队 / 暂停 / 断点续传 / 重试），
- *    下载完成的产物自动登记到 [localMedia]（source = DOWNLOADED）。
- *
- * ### 使用约定
- * ```kotlin
- * // 平台 Application.onCreate 中：
- * val backend = MusicBackend.init(context, settings)
- *
- * // UI 观察：
- * val state by backend.stateFlow.collectAsState()
- * when (state) {
- *     is BackendState.NoProvider -> showOnboardingScreen()
- *     is BackendState.Ready -> showMainScreen()
- *     ...
- * }
- *
- * // 导入模块后自动激活：
- * val result = backend.importModule(zipPath)
- * when (result) {
- *     is ImportResult.Activated -> showToast("已激活 ${result.provider.name}")
- *     is ImportResult.Loaded -> showToast("已导入 ${result.provider.name}（当前仍使用 ${backend.activeProvider()?.name}）")
- *     is ImportResult.Failed -> showError(result.message)
- * }
- * ```
- *
- * @see BackendState 状态机定义
- * @see BackendResult 类型安全操作结果
- * @see ImportResult 导入结果（含自动激活语义）
+ * @see BackendState
+ * @see BackendResult
+ * @see ImportResult
  */
 class MusicBackend private constructor(
     private val context: PlatformContext,
@@ -1188,18 +1153,7 @@ class MusicBackend private constructor(
         }
     }
 
-    private fun updateReadyState(provider: BackendProvider) {
-        if (provider.isReady()) _stateFlow.value = BackendState.Ready(provider)
-        else _stateFlow.value = BackendState.Error(extractProviderError(provider) ?: "Provider 未就绪")
-    }
-
-    /**
-     * 尝试从 Provider 提取加载/启动失败的错误描述。
-     * 加载错误由描述符直接提供，不再反射旧实现。
-     */
-    private fun extractProviderError(provider: BackendProvider): String? {
-        return provider.loadError
-    }
+    private fun extractProviderError(provider: BackendProvider): String? = provider.loadError
 
     // ============ 伴生（工厂） ============
 

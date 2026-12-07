@@ -5,81 +5,31 @@ import cp.player.core.util.defaultSettingsStorage
 import java.io.File
 
 /**
- * Windows 桌面渲染后端调优。
+ * Windows 桌面渲染后端调优（Direct3D / VSync / MSAA / GPU 缓存）与启动崩溃自动回退。
  *
- * ## 为什么需要它
- *
- * Compose Desktop 的绘制由 Skiko 承担。Skiko 0.150.2 的 Windows Direct3D 路径使用
- * `DXGI_SWAP_EFFECT_FLIP_DISCARD`，opaque HWND 路径通过 `CreateSwapChainForHwnd` 创建
- * swap chain，并以 `Present((int)isVsyncEnabled, 0)` 呈现。该版本 native Kotlin API 不暴露
- * `DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING` / `DXGI_PRESENT_ALLOW_TEARING`，swap-chain Flags
- * 默认是 0。因此 `VSync=false` 仅将 Present interval 设为 0，不能据此声称已启用或保证
- * 真正的 windowed VRR。
- *
- * ## 时序约束（关键，别改坏）
- *
- * `SkikoProperties` 是 Kotlin `object`，**首次访问即固化**当时读到的系统属性，而首次
- * 访问发生在创建渲染器（`SkiaLayer`）时。因此 [applyBeforeSkikoInit] 必须在
- * `application { }` **之前**调用，否则属性写得再对也不生效。
- *
- * ## 取值来源（优先级从高到低）
- *
- * 1. 直接由 JVM 启动参数 / 环境变量指定（`-Dskiko.renderApi=...`、`SKIKO_RENDER_API`）
- *    ——视为外部显式指定，本模块**不覆盖**，只在日志里说明。
- * 2. `-Dcp.player.renderApi=...` / 环境变量 `CPPLAYER_RENDER_API`（自救通道，见下）。
- * 3. 设置页写入的持久化项（**含显式选择的「自动」**——一旦落盘，平台默认不再生效）。
- * 4. 平台默认：Windows 后端为 Direct3D 12，其他平台不写后端属性、交给 Skiko AUTO；
- *    Windows 未明确选择 VSync 时写入 `false`，其他平台不写 VSync 属性。
- *
- * 之所以让 1/2 压过持久化，是为了留一条**自救通道**：万一选到本机跑不起来的后端
- * （表现是启动即崩或窗口不出现，进不了设置页），仍可用 `-Dcp.player.renderApi=AUTO`
- * 启动，或直接改掉 `~/.cpplayer/cp_player_prefs.properties` 里的对应项。
- *
- * ## 安全模式（自动回退）
- *
- * 上面那条自救通道要求用户会加 JVM 启动参数或会手改配置文件——而应用**起不来**的时候，
- * 恰恰是普通用户最没法做这两件事的时候。所以再加一层自动兜底：
- *
- * 1. 应用了「设置页选定的非默认后端」或「平台默认后端」时，在其它初始化都跑完之后
- *    （[beginStartupProbe]）写一个探测文件；
- * 2. 窗口连续出满 [HEALTHY_FRAME_COUNT] 帧后，由 `Main` 调 [markStartupHealthy] 删掉它；
- *    进程**正常退出**时也会删掉（见 [disarmProbeOnGracefulExit]）；
- * 3. 下次启动若探测文件**还在**，先累计一次异常；只有同一后端连续达到 [FAILURE_THRESHOLD]
- *    次未出帧才自动改回「自动」。单次 Ctrl+C、强杀或无关崩溃都继续保留原后端。
- *
- * 判断逻辑见 [abandonedBackend] 与 [shouldArmProbe]，都是纯函数、可测。
- *
- * 允许的取值来自 Skiko `GraphicsApi` 枚举（`UNKNOWN / SOFTWARE_FAST / SOFTWARE_COMPAT /
- * OPENGL / ANGLE / VULKAN / METAL / WEBGL / DIRECT3D`）中 `parseRenderApi` 真正接受的子集。
+ * ⚠️ [applyBeforeSkikoInit] 必须在 `application { }` 之前调用，`SkikoProperties` 首次创建
+ * `SkiaLayer` 时即固化。取值优先级：Skiko 外部参数 > `cp.player.renderApi` 自救覆写 >
+ * 持久化设置 > 平台默认（Windows 默认 Direct3D + VSync=false）。
+ * 若连续 [FAILURE_THRESHOLD] 次未出满 [HEALTHY_FRAME_COUNT] 帧，则自动回退到 AUTO。
  */
 internal object DesktopRenderTuning {
 
-    /** 持久化键（写入 `~/.cpplayer/cp_player_prefs.properties`）。 */
     const val KEY_BACKEND = "desktop_render_api"
     const val KEY_VSYNC = "desktop_vsync_override"
     const val KEY_MSAA = "desktop_msaa_mode"
 
-    /** 记录「上次启动因某个后端起不来而被自动回退」，供设置页提示用户。 */
+    /** 记录上次启动因渲染异常被自动回退的后端，供设置页提示。 */
     const val KEY_LAST_REVERT = "desktop_render_api_last_revert"
 
-    /** 探测文件名（与配置文件同目录）。语义见 [applyBeforeSkikoInit]。 */
     private const val PROBE_FILE_NAME = "render_tuning_probe"
 
-    /** 连续多少次确认是原生渲染失败后才允许自动回退，避免一次异常退出误伤 OpenGL。 */
+    /** 连续未出帧达到此次数才触发自动回退，避免单次强杀误伤。 */
     internal const val FAILURE_THRESHOLD = 2
 
-    /**
-     * 探测文件路径的覆写点，**仅供测试隔离**（让测试不碰真实 `~/.cpplayer/`）。
-     * 生产环境不需要设置。
-     */
+    /** 探测文件路径覆写点（仅供测试隔离）。 */
     private const val PROP_PROBE_FILE = "cp.player.probeFile"
 
-    /**
-     * 认定「该后端在本机可用」所需连续呈现的帧数。
-     *
-     * 取 3 帧是因为：能走到数帧这一步，说明 SkiaLayer 已创建、Composition 已跑起来、
-     * 渲染循环在转 —— 三者任一失败都不会走到这里。3 帧在 60 Hz 下约 50 ms，不会拖慢启动。
-     */
+    /** 连续呈现此次数后认定当前后端健康（约 50ms@60Hz）。 */
     const val HEALTHY_FRAME_COUNT = 3
 
     /** 自救通道用的启动参数 / 环境变量名。 */

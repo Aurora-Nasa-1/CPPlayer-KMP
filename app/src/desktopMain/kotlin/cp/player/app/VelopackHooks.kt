@@ -4,44 +4,8 @@ import cp.player.core.util.DesktopDataDir
 import kotlin.system.exitProcess
 
 /**
- * Velopack 的「快速退出钩子」参数。
- *
- * 与 `app/build.gradle.kts` 里的 `packageWindowsVelopack` 是一对。那边用
- * `--skipVeloAppCheck` 跳过了 vpk 打包期的静态检查（「你没集成 Velopack SDK」），
- * **但运行期契约照旧存在** —— 安装器用自己的 `Update.exe` 以这些参数拉起主 exe，
- * 并要求进程「尽快退出」：
- *
- * | 参数 | 时机 | 时限 |
- * |------|------|------|
- * | `--veloapp-install <ver>` | 解包完成、安装尚未结束 | 30s |
- * | `--veloapp-uninstall <ver>` | 卸载之前 | 30s |
- * | `--veloapp-obsolete <ver>` | 覆盖升级前，跑在**旧版本**上 | 15s |
- * | `--veloapp-updated <ver>` | 覆盖升级后，跑在**新版本**上 | 15s |
- *
- * 超时的处理是**安装器直接杀掉进程**。被杀 = 非 0 退出码 = 安装器认为这一步失败，
- * 于是弹出它自己的「安装未完成」(Install Partially Succeeded) 提示 —— 而**应用
- * 其实已经装好了**，快捷方式、卸载项都写完了。
- *
- * 这正是此前 Windows 安装包的症状：双击 `Setup.exe` → CPPlayer 起来了（那其实就是
- * 钩子进程，只是它不知道自己是钩子，照样开了启动画面和主窗口）→ 半分钟后被杀 →
- * 报「安装未完成」→ 安装器再把应用正常启动一次（带 `VELOPACK_FIRSTRUN=true`）。
- * 用户看到的就是「启动一次、退出、报错、又启动一次」。
- *
- * ## 各钩子要做什么
- *
- * 官方要求钩子里**不能有任何 UI、不能长耗时**。安装 / 升级没有注册表写入、
- * 没有需要预热的解压；快捷方式与卸载项都归 Velopack 管。
- * **卸载**则要清掉应用自己的数据根目录 `~/.cpplayer` 与历史目录 `~/.kmp-pro`，
- * 否则重装后会继承旧设置、账号、插件、缓存和本地曲库索引。清理走
- * [DesktopDataDir.deleteAllData]，失败也只记日志，仍必须以 0 退出 —— 非 0 会被
- * 安装器当成卸载失败。
- *
- * ⚠️ **判据必须放在 `main()` 的第一行，不能放进 [runDesktopApp]**：`main()` 必须在任何
- * 框架初始化或建窗前执行钩子检测，确保 Velopack 安装/升级过程秒级响应。
- *
- * ⚠️ 也**不要**改成 `return`：`main` 返回只结束当前线程，Swing EDT / 托盘 / 音频这些
- * 非守护线程还在（钩子路径走不到那儿，但将来有人把这段挪位置就会踩）。
- * `exitProcess(0)` 才是「立刻、以成功码」退出的可靠写法。
+ * Velopack 安装/升级/卸载钩子参数；安装器要求进程在 15–30s 内无 UI 退出，超时将报安装未完成。
+ * 卸载钩子负责清理数据目录；⚠️ 必须在 `main()` 首行检测并以 `exitProcess(0)` 立即退出。
  */
 internal const val VELOPACK_UNINSTALL_ARG = "--veloapp-uninstall"
 

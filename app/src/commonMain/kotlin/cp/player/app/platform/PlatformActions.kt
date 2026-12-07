@@ -3,56 +3,22 @@ package cp.player.app.platform
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.flow.Flow
 
-/**
- * 当前是否运行在 Android 平台。
- *
- * 用于能力差异判别（如 SAF 树 URI 不能作为下载写入目录，
- * Android 下载固定保存到应用私有目录）。
- */
+/** 当前是否运行在 Android 平台。 */
 expect fun isAndroidPlatform(): Boolean
 
-/** Current desktop distribution family (`windows` or `linux`). */
+/** 桌面平台家族标识（`windows` 或 `linux`）。 */
 expect fun desktopPlatform(): String
 
-/**
- * Google Sans Flex `ROND` 轴的**平台默认**圆滑度（0–100）。
- *
- * - Android 16（API 36）起系统把 Google Sans Flexible 的圆滑度开到最大（100），
- *   应用跟随系统观感 ⇒ 默认 100；
- * - 其余平台（Android 15 及以下 / 桌面）按字体文件自带的默认实例 ⇒ 0（方正）。
- *
- * 用户可在「界面设置 → 字体圆滑度」里覆盖；这里的值只决定**未自定义时**的表现。
- */
+/** Google Sans Flex `ROND` 轴平台默认圆滑度（0–100；Android 16+ 为 100，其余默认 0）。 */
 expect fun defaultFontRoundness(): Int
 
 /**
- * 保存 Base64 编码的图片到系统相册。
- * 仅 Android 端生效，Desktop 端为空操作。
- *
- * ⚠️ 返回值是**真的写进去了没有**，不是「调过了」。调用方（登录页的「跳转前自动保存」）
- * 靠它决定要不要记下「这张图已经存过」—— 失败也记账的话，下一次跳转就不会再试，
- * 用户永远拿不到那张图（Android 7/8/9 上写公共目录本来就可能失败，见实现侧注释）。
- *
- * @param base64Image Base64 编码的图片数据（不含 data:image/... 前缀）
- * @param fileName 保存的文件名（不含扩展名）
- * @return true 表示相册里确实多了一个文件；false 表示没写成（桌面端恒 false）
+ * 保存 Base64 图片到系统相册（仅 Android 生效，Desktop 恒返回 false）。
+ * ⚠️ 返回值表示是否真正写入成功，调用方据此决定是否标记「已自动保存」。
  */
 expect fun saveQrCodeToGallery(base64Image: String, fileName: String): Boolean
 
-/**
- * 保存图片到用户可访问的本地位置。
- *
- * - Desktop：弹系统「另存为」对话框，用户选定路径后写入；
- * - Android：写入系统相册（Pictures/CPPlayer）。
- *
- * 与 [saveQrCodeToGallery] 的区别：这里接受**原始图片字节**，因此资源里的赞助收款码
- * 也能复用同一套保存流程，不需要先在 commonMain 里做 Base64 编码。
- *
- * @param imageBytes 图片原始字节（PNG / JPEG）
- * @param fileName 建议文件名（不含扩展名）
- * @param extension 扩展名（不含点，如 "png" / "jpg"）
- * @param dialogTitle 桌面保存对话框标题
- */
+/** 保存原始图片字节到本地（Desktop 弹另存为框，Android 写入系统相册）。 */
 expect fun saveImageToLocal(
     imageBytes: ByteArray,
     fileName: String,
@@ -60,51 +26,23 @@ expect fun saveImageToLocal(
     dialogTitle: String,
 ): ImageSaveResult
 
-/**
- * [saveImageToLocal] 的结果。
- *
- * 取消与失败必须分开：桌面用户点了「取消」不该看到「保存失败」。
- */
+/** [saveImageToLocal] 的执行结果（需区分取消与失败）。 */
 sealed interface ImageSaveResult {
-    /** 已写入。[location] 为 null 表示写进了系统相册（Android），桌面端为绝对路径。 */
     data class Saved(val location: String?) : ImageSaveResult
-
-    /** 用户取消（仅桌面保存对话框）。 */
     data object Cancelled : ImageSaveResult
-
-    /** 写入失败（磁盘 / 权限 / 解码）。 */
     data object Failed : ImageSaveResult
 }
 
-/**
- * 通过包名打开目标 App。
- * 仅 Android 端生效。
- *
- * @param packageName 目标 App 的 Android 包名
- */
+/** 通过包名打开目标 App（仅 Android 生效）。 */
 expect fun openTargetApp(packageName: String)
 
-/**
- * 检查目标 App 是否已安装。
- * 仅 Android 端生效，Desktop 端始终返回 false。
- *
- * @param packageName Android 包名
- */
+/** 检查目标 App 是否已安装（仅 Android 生效，Desktop 恒返回 false）。 */
 expect fun isPackageInstalled(packageName: String): Boolean
 
-/**
- * 用系统浏览器打开 URL。
- *
- * @param url 要打开的链接
- */
+/** 用系统浏览器打开 URL。 */
 expect fun openUrl(url: String)
 
-/**
- * 打开 WebView 或网页浏览器进行登录或安全验证。
- *
- * @param url 要打开的目标网址
- * @param title 页面标题（可选）
- */
+/** 打开 WebView 或系统浏览器进行登录或验证。 */
 expect fun openWebview(url: String, title: String? = null)
 
 

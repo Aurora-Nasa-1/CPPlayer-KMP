@@ -9,74 +9,22 @@ import java.lang.foreign.ValueLayout
 import java.lang.invoke.MethodHandle
 
 /**
- * 给桌面窗口设置 Windows 11 的 DWM 圆角。
+ * 通过 FFM 调用 DWM 为无边框 `WS_POPUP` 主窗口启用 Windows 11 圆角（`DWMWCP_ROUND`）。
+ * 按进程 ID 遍历顶层窗口而非标题查找（标题会随曲目变化）。
  *
- * ## 为什么需要它
- *
- * Java 的 `undecorated = true` 窗口是纯 `WS_POPUP`（**没有** `WS_THICKFRAME`），
- * 而 Win11 的「自动圆角」只作用于带边框样式的窗口 ⇒ 这种窗口默认是**直角**。
- *
- * 微软文档把「无边框」列进了「永远无法圆角」那一类，但那一条针对的是
- * **逐像素 alpha 分层 / 窗口 region** 这类非矩形窗口；纯矩形的 `WS_POPUP` 属于
- * 「不在默认策略内、但可以手动 opt-in」的那一类。**已用探针实测确认**：
- *
- * ```
- * A 基线      style=0x960B0000  WS_POPUP=true  WS_THICKFRAME=false
- *             左上角逐行起始 x（y0→y15）= 0 0 0 0 … ⇒ 直角
- * B 调 DWM    DwmSetWindowAttribute 返回 S_OK
- *             左上角逐行起始 x（y0→y15）= — 8 5 3 3 2 2 2 1 1 … ⇒ 圆角，半径约 8px
- * ```
- *
- * 半径 ~8px 正是 Win11 普通窗口的标准值。
- *
- * ## 为什么用 FFM 而不是 JNA
- *
- * JDK 22 起 `java.lang.foreign` 是正式 API，本项目桌面端跑 JDK 25，**不需要引任何依赖**。
- * ⚠️ 但需要 `--enable-native-access=ALL-UNNAMED`（见 `app/build.gradle.kts` 的 `jvmArgs`）：
- * 不放行目前只是打警告，后续 JDK 会直接拒绝。
- *
- * ## ⚠️ 原生镜像：每个 downcall 签名都要登记
- *
- * 发行版是 GraalVM Native Image，而镜像里 `Linker.downcallHandle(...)` **要求签名在构建期
- * 登记**，否则抛 `MissingForeignRegistrationError`（JVM 上完全不需要，单测覆盖不到）。
- * 本文件用到的 5 个签名已写进 `app/graalvm/reachability-metadata.json` 的
- * `foreign.downcalls`（`long(long)` / `long(long,int)` / `int(long)` / `int(long,void*)` /
- * `int(long,int,void*,int)`）。
- *
- * 2026-11-14 的真实事故：这 5 条漏登记 ⇒ 每次 `downcallHandle` 都抛 ⇒ 被下面的
- * `runCatching` 吞掉 ⇒ 重试 50 次全是同一个异常 ⇒ 原生包里窗口一直是直角、也没有
- * Win11 那圈 1px 细边框（两者都由 DWM 在 `DWMWCP_ROUND` 下才画）。
- * **加/改这里的任何调用点，必须同步改那份 JSON**，并用 `-Ob` 迷你镜像验一次
- * （做法见 `app/graalvm/README.md`）。
- *
- * ## 怎么找到窗口句柄
- *
- * 刻意**不按标题找**（`FindWindowW(null, title)`）—— 本应用的窗口标题会随曲目变化，
- * 一换歌就再也匹配不上了。改成遍历桌面的顶层窗口、用**进程 ID** 认领自己的窗口：
- * 这样既不受标题影响，也不会误伤别的进程。
+ * ⚠️ 新增或修改 downcall 签名必须同步登记到 `app/graalvm/reachability-metadata.json`
+ * 的 `foreign.downcalls`，否则 GraalVM Native Image 中会抛 `MissingForeignRegistrationError`。
  */
 internal object WindowsWindowCorners {
 
-    /** `DWMWINDOWATTRIBUTE.DWMWA_WINDOW_CORNER_PREFERENCE`。 */
     private const val DWMWA_WINDOW_CORNER_PREFERENCE = 33
-
-    /** `DWM_WINDOW_CORNER_PREFERENCE.DWMWCP_ROUND`。 */
     private const val DWMWCP_ROUND = 2
-
-    /** `GetWindow` 的 `GW_HWNDNEXT`：按 Z 序取下一个顶层窗口。 */
     private const val GW_HWNDNEXT = 2
-
-    /** 第三个参数指向的是一个 4 字节枚举。 */
     private const val CORNER_PREFERENCE_BYTES = 4
 
     /**
-     * 算得上「应用窗口」的最小边长（物理像素）。
-     *
-     * Tao 除了主窗口，还会造一个 16×16 的 `Tao Thread Event Target` 顶层窗口
-     * （可见，`WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT`），用来给自己
-     * 投递事件。**它必须被跳过**：它比主窗口先可见，如果把它算成「改成功了一个窗口」，
-     * 调用方的重试循环就会提前退出 —— 主窗口随后仍停在 Tao 写死的 DONOTROUND 上。
-     * （2026-11-14「圆角回不来」的真正原因；只按 PID 认领窗口时它和主窗口无法区分。）
+     * 认定为主窗口的最小边长（物理像素），用于跳过 Tao 创建的 16×16 `Tao Thread Event Target`
+     * 顶层窗口，避免重试循环提前退出而主窗口仍停留在直角。
      */
     private const val MIN_APP_WINDOW_SIZE = 96
 

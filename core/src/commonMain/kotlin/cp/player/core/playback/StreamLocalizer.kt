@@ -2,16 +2,7 @@ package cp.player.core.playback
 
 import cp.player.core.util.PlatformContext
 
-/**
- * 落盘时一并记下的曲目信息，**仅供管理页展示**（不参与播放判定）。
- *
- * 为什么必须由调用方传进来：缓存文件名是 `sanitize(cacheKey)-<hash>`，哈希不可逆，
- * 光凭文件系统**恢复不出歌名**。而 `localize()` 的调用点（[cp.player.core.playback.PlaybackControllerImpl]）
- * 手里正好握着 `TrackSummary`，顺手记一笔是这里唯一低成本的机会。
- *
- * 旧版本落下的文件没有这份信息 —— 管理页对它们显示「未知曲目」，
- * 删除与清理能力不受影响（删除按文件名走，不依赖元信息）。
- */
+/** 落盘时随手记下的曲目展示信息（仅用于管理页展示，不参与播放判定）。 */
 data class SongCacheMeta(
     val title: String? = null,
     val artist: String? = null,
@@ -36,28 +27,11 @@ data class SongCacheEntry(
     val bytes: Long = 0L,
     val lastAccessMs: Long = 0L,
 ) {
-    /**
-     * 能否一键转成正式下载。
-     *
-     * 判据是「索引里既有 mediaId 又有音质」。**缺一不可**：
-     * - 没有 `mediaId` 的旧缓存（哈希文件名即可，索引没记）根本认不出它属于哪首歌，
-     *   更认不出属于哪个音源 —— 按歌名猜会把 A 音源的《晴天》当成 B 音源的《晴天》，
-     *   那是**另一份音频**，属于静默的错误交付；
-     * - 没有音质则无法和下载任务做「同音质」比对（见 `MediaDownloadManager.enqueue`）。
-     *
-     * 这就是「区分 provider」在这里的落点：mediaId 自带 `{providerId}://` 前缀，
-     * 转下载/匹配下载全程只认它，不拿标题-歌手做任何兜底匹配。
-     */
+    /** 能否一键转为正式下载：需同时具备 `mediaId`（带音源前缀）与音质档位。 */
     val isConvertibleToDownload: Boolean
         get() = !mediaId.isNullOrBlank() && !qualityLevel.isNullOrBlank()
 
-    /**
-     * 管理页的搜索匹配：曲名 / 歌手 / mediaId / 音质 / 文件名，任一命中即可。
-     *
-     * 关键字为空视为「全部命中」，调用方无需在外层再判一次空串。
-     * [keyword] 与候选值两侧都降为小写：歌名里大小写混排很常见，
-     * 按原样比会让用户搜 `hello` 搜不到 `Hello`。
-     */
+    /** 管理页关键字匹配（大小写不敏感）；空关键字全匹配。 */
     fun matches(keyword: String): Boolean {
         val k = keyword.trim().lowercase()
         if (k.isEmpty()) return true
@@ -95,48 +69,11 @@ sealed interface CacheRelocationResult {
 }
 
 /**
- * 把远程流**落地成本地文件**后再交给引擎播放。
+ * 边播边落盘：桌面引擎（rodio）对 FLAC over HTTP 的 seek 为空操作，无损流需落地为本地文件以支持拖动。
  *
- * ### 为什么需要它（实测结论，别再重复调研）
- * 桌面引擎（rodio）对 **FLAC over HTTP** 的 seek 是**静默空操作**：`seekTo()` 返回成功、
- * 位置却不动，于是「拖进度条没反应」。用真实音源字节 + 真实引擎测出的矩阵：
- *
- * | 格式 | 传输 | seek |
- * |---|---|---|
- * | WAV / MP3 | Range HTTP | ✅ |
- * | **FLAC** | **Range HTTP** | **❌** |
- * | FLAC / WAV / MP3 | 本地文件 | ✅ |
- *
- * **只失败在 `FLAC × HTTP` 这一格**。已排除的变量：`Accept-Ranges`、`Content-Length`、
- * 206/`Content-Range` 正确性、`Content-Type`（上游把 FLAC 标成 `audio/mpeg`，引擎靠
- * magic bytes 嗅探所以播放正常）。引擎版本 0.11.3 / 0.11.4 表现一致。
- *
- * 所以无损档位必须最终播**本地文件**，音质才不变、seek 才恢复可用。
- * 安卓（ExoPlayer）没有这个问题，它的 actual 是 [NoOpStreamLocalizer]。
- *
- * ### 怎么用它：边播边落盘，拖动时才切换
- * ⚠️ **不要 `await` 完 [localize] 再开播** —— 那要等整曲下完才出声
- * （一首 4 分钟无损 ≈ 25–35 MB，慢网下要等十几秒）。调用方应：
- *
- * 1. 先用**流地址立刻开播**（0 等待）；
- * 2. 同时查 [cachedPath]，命中就直接播本地（秒开且立刻可拖）；
- * 3. 未命中则后台并行 [localize]，期间 `isLocalizing = true`（UI 据此禁用进度条并说明原因）；
- * 4. 落盘完成**不要立刻切**（换源会有咔哒声），而是**等用户第一次拖动时**再切到本地文件并 seek。
- *
- * 正常听歌零中断，拖动本就是预期的断点 —— 于是「秒开 + 保无损 + 可拖动」三者兼得。
- *
- * ### 契约
- * - [cachedPath] 返回**已完整**的本地副本路径，没有则 `null`（同步、不阻塞）；
- * - [localize] 返回**本地文件路径** ⇒ 该曲的本地副本就绪，之后可以切过去播；
- * - [localize] 返回 `null` ⇒ 本曲没有本地副本（非 HTTP、非无损档位、下载失败都走这里），
- *   引擎只能继续放流 —— 此时 seek 在桌面端**不可用**。
- *
- * **下载失败必须返回 null 而不是抛异常**：宁可退回「能播但不能拖」，
- * 也不能因为缓存问题让用户听不了歌。
- *
- * @param cacheKey 稳定键（`mediaId@音质`）。**不含 URL** —— CDN 的鉴权参数会过期换新，
- *   用它当键会让每次播放都重新下载一份。
- * @param headers 取流所需的请求头（主要是 `Cookie`）。
+ * ⚠️ 调用方应先用流地址立刻开播并并行调用 [localize]（不可 await 完再开播），
+ * 落盘完成后等用户首次拖动时再切换本地文件以避免换源咔哒声；下载失败须返回 null 而非抛异常。
+ * Android（ExoPlayer）无此限制，对应实现为 [NoOpStreamLocalizer]。
  */
 interface StreamLocalizer {
 
