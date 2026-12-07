@@ -1785,10 +1785,12 @@ private fun EmbeddedContentNavigator(
                 backEnabled = backEnabled,
                 predictiveBackEnabled = predictiveBackEnabled,
                 transition = { _, to, isPop ->
-                    if (!isPop && to == PageMotion.Playlist) {
-                        pageTransitions.playlistEnter()
-                    } else if (isDesktopRoute) {
-                        pageTransitions.desktopRoute(isPop = isPop)
+                    if (isDesktopRoute) {
+                        if (!isPop && to == PageMotion.Playlist) {
+                            pageTransitions.playlistEnter()
+                        } else {
+                            pageTransitions.desktopRoute(isPop = isPop)
+                        }
                     } else {
                         pageTransitions.mobilePage(isPop = isPop)
                     }

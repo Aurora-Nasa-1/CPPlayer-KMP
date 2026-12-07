@@ -636,12 +636,14 @@ fun App(
                                                     backEnabled = !playerOverlay.isExpanded,
                                                     predictiveBackEnabled = predictiveBackEnabled,
                                                     transition = { _, to, isPop ->
-                                                        if (!isPop && to == PageMotion.Playlist) {
-                                                            // 仅在进入歌单详情时用极短交叉淡入配合 CoverFlight 封面飞行；
-                                                            // 返回（isPop）无封面飞行，直接走统一返回转场。
-                                                            pageTransitions.playlistEnter()
-                                                        } else if (isDesktop) {
-                                                            pageTransitions.desktopRoute(isPop = isPop)
+                                                        if (isDesktop) {
+                                                            if (!isPop && to == PageMotion.Playlist) {
+                                                                // 仅桌面端进入歌单详情/每日推荐时配合 CoverFlight 落位；
+                                                                // 返回（isPop）走统一桌面返回转场。
+                                                                pageTransitions.playlistEnter()
+                                                            } else {
+                                                                pageTransitions.desktopRoute(isPop = isPop)
+                                                            }
                                                         } else {
                                                             pageTransitions.mobilePage(isPop = isPop)
                                                         }
