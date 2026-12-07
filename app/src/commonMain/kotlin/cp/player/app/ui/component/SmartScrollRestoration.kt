@@ -69,6 +69,7 @@ import cp.player.app.ui.navigation.LocalPlayerReturnNonce
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.cpElevatedSurface
+import cp.player.app.ui.util.LocalKeyboardSurfaceActive
 import cp.player.core.flags.FeatureFlag
 import cp.player.core.flags.FeatureFlags
 import cp.player.core.util.currentTimeMillis
@@ -175,6 +176,22 @@ private const val SMOOTH_SCROLL_STAGING_ITEMS = 10
 private const val SMOOTH_SCROLL_DIRECT_MAX_PX = 2400
 private const val SMOOTH_SCROLL_STAGING_PX = 1000
 
+private suspend fun ensureLazyItemsReady(listState: LazyListState) {
+    if (listState.layoutInfo.totalItemsCount == 0) {
+        withTimeoutOrNull(350L) {
+            snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
+        } ?: yield()
+    }
+}
+
+private suspend fun ensureLazyGridItemsReady(gridState: LazyGridState) {
+    if (gridState.layoutInfo.totalItemsCount == 0) {
+        withTimeoutOrNull(350L) {
+            snapshotFlow { gridState.layoutInfo.totalItemsCount }.first { it > 0 }
+        } ?: yield()
+    }
+}
+
 /**
  * 列表平滑滚动辅助：近距离直接动画滑入；跨越大段列表时先无感瞬移到目标附近，
  * 再做收尾动画滑入，既保留流畅过渡感又避免跨越数百条项时的卡顿与漫长等待。
@@ -184,11 +201,7 @@ private suspend fun smoothScrollToItem(
     targetIndex: Int,
     offsetPx: Int = 0,
 ) {
-    if (listState.layoutInfo.totalItemsCount == 0) {
-        withTimeoutOrNull(350L) {
-            snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
-        } ?: yield()
-    }
+    ensureLazyItemsReady(listState)
     val total = listState.layoutInfo.totalItemsCount
     val clamped = if (total > 0) targetIndex.coerceIn(0, total - 1) else targetIndex.coerceAtLeast(0)
     val current = listState.firstVisibleItemIndex
@@ -215,11 +228,7 @@ private suspend fun smoothScrollToItem(
     targetIndex: Int,
     offsetPx: Int = 0,
 ) {
-    if (gridState.layoutInfo.totalItemsCount == 0) {
-        withTimeoutOrNull(350L) {
-            snapshotFlow { gridState.layoutInfo.totalItemsCount }.first { it > 0 }
-        } ?: yield()
-    }
+    ensureLazyGridItemsReady(gridState)
     val total = gridState.layoutInfo.totalItemsCount
     val clamped = if (total > 0) targetIndex.coerceIn(0, total - 1) else targetIndex.coerceAtLeast(0)
     val current = gridState.firstVisibleItemIndex
@@ -376,6 +385,7 @@ fun rememberSmartLazyListState(
     val sourceGenState = rememberUpdatedState(sourceGen.toLong())
     val accountGenState = rememberUpdatedState(accountGen.toLong())
     val queueSourceState = rememberUpdatedState(queueSourceKey)
+    val surfaceActiveState = rememberUpdatedState(LocalKeyboardSurfaceActive.current)
 
     var highlightedKey by remember(routeKey, subKey) { mutableStateOf<String?>(null) }
     var activePill by remember(routeKey, subKey) { mutableStateOf<SmartScrollPill?>(null) }
@@ -486,7 +496,11 @@ fun rememberSmartLazyListState(
                 ),
             )
             when (strategy) {
-                ReturnStrategy.StayAtTop -> Unit
+                ReturnStrategy.StayAtTop -> {
+                    if (isInPlaceSubSwitch && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
+                        runCatching { listState.scrollToItem(0, 0) }
+                    }
+                }
                 is ReturnStrategy.RestoreAnchor -> {
                     val targetListIdx = (strategy.targetIndex + headerCountState.value).coerceAtLeast(0)
                     val shouldAnimate = !hadContentAtEntry || isInPlaceSubSwitch || strategy.reconciledFromDeletion
@@ -494,8 +508,15 @@ fun rememberSmartLazyListState(
                         if (shouldAnimate) {
                             runCatching { smoothScrollToItem(listState, targetListIdx, strategy.offsetPx) }
                         } else {
-                            runCatching { listState.scrollToItem(targetListIdx, strategy.offsetPx) }
+                            runCatching {
+                                ensureLazyItemsReady(listState)
+                                val total = listState.layoutInfo.totalItemsCount
+                                val clamped = if (total > 0) targetListIdx.coerceIn(0, total - 1) else targetListIdx
+                                listState.scrollToItem(clamped, strategy.offsetPx)
+                            }
                         }
+                    } else if (isInPlaceSubSwitch && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
+                        runCatching { listState.scrollToItem(0, 0) }
                     }
                     if (strategy.highlightKey != null) {
                         highlightedKey = strategy.highlightKey
@@ -515,6 +536,9 @@ fun rememberSmartLazyListState(
                     }
                 }
                 is ReturnStrategy.OfferResumePill -> {
+                    if (isInPlaceSubSwitch && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
+                        runCatching { listState.scrollToItem(0, 0) }
+                    }
                     val targetListIdx = (strategy.targetIndex + headerCountState.value).coerceAtLeast(0)
                     if (targetListIdx > 0) {
                         activePill = SmartScrollPill.ResumePosition(
@@ -582,12 +606,12 @@ fun rememberSmartLazyListState(
         }
     }
 
-    // 重复点击当前激活 Tab 时平滑回顶
+    // 重复点击当前激活 Tab 时平滑回顶（仅限当前活跃表面，避免多 Tab 常驻时误触其他后台 Tab）
     var handledTabTapNonce by remember(routeKey, subKey) { mutableIntStateOf(activeTabTapNonce) }
     LaunchedEffect(activeTabTapNonce, respondToActiveTabTap) {
         if (activeTabTapNonce == handledTabTapNonce) return@LaunchedEffect
         handledTabTapNonce = activeTabTapNonce
-        if (!respondToActiveTabTap) return@LaunchedEffect
+        if (!respondToActiveTabTap || !surfaceActiveState.value) return@LaunchedEffect
         activePill = null
         if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
             runCatching { smoothScrollToItem(listState, 0) }
@@ -662,6 +686,7 @@ fun rememberSmartScrollState(
     val isReadyState = rememberUpdatedState(isContentReady)
     val sourceGenState = rememberUpdatedState(sourceGen.toLong())
     val accountGenState = rememberUpdatedState(accountGen.toLong())
+    val surfaceActiveState = rememberUpdatedState(LocalKeyboardSurfaceActive.current)
     var activePill by remember(routeKey, subKey) { mutableStateOf<SmartScrollPill?>(null) }
     var pendingRestore by remember(routeKey, subKey) { mutableStateOf(activeEnabled) }
     var initializedEntry by remember(routeKey, subKey) { mutableStateOf(false) }
@@ -764,9 +789,14 @@ fun rememberSmartScrollState(
                             }
                             runCatching { scrollState.scrollTo(targetY.coerceIn(0, scrollState.maxValue)) }
                         }
+                    } else if (isInPlaceSubSwitch && scrollState.value > 0) {
+                        runCatching { scrollState.scrollTo(0) }
                     }
                 }
                 is ReturnStrategy.OfferResumePill -> {
+                    if (isInPlaceSubSwitch && scrollState.value > 0) {
+                        runCatching { scrollState.scrollTo(0) }
+                    }
                     val sectionY = strategy.sectionId?.let { resolveScrollForSection?.invoke(it) }
                     val targetY = sectionY ?: strategy.scrollValuePx
                     if (targetY > 240) {
@@ -776,6 +806,11 @@ fun rememberSmartScrollState(
                             scrollValuePx = targetY,
                             displayPosition = strategy.displayPositionHint,
                         )
+                    }
+                }
+                ReturnStrategy.StayAtTop -> {
+                    if (isInPlaceSubSwitch && scrollState.value > 0) {
+                        runCatching { scrollState.scrollTo(0) }
                     }
                 }
                 else -> Unit
@@ -789,7 +824,7 @@ fun rememberSmartScrollState(
     LaunchedEffect(activeTabTapNonce, respondToActiveTabTap) {
         if (activeTabTapNonce == handledTabTapNonce) return@LaunchedEffect
         handledTabTapNonce = activeTabTapNonce
-        if (!respondToActiveTabTap) return@LaunchedEffect
+        if (!respondToActiveTabTap || !surfaceActiveState.value) return@LaunchedEffect
         activePill = null
         if (scrollState.value > 0) {
             runCatching { smoothScrollTo(scrollState, 0) }
@@ -826,7 +861,9 @@ fun rememberSmartLazyGridState(
     routeKey: String,
     subKey: String = "",
     itemKeys: List<String> = emptyList(),
+    headerCount: Int = 0,
     isContentReady: Boolean = true,
+    respondToActiveTabTap: Boolean = false,
     gridState: LazyGridState = rememberLazyGridState(),
 ): SmartLazyGridHandle {
     val featureEnabled by FeatureFlags.observe(FeatureFlag.SMART_SCROLL_RETURN).collectAsState()
@@ -835,13 +872,16 @@ fun rememberSmartLazyGridState(
     val activeEnabled = featureEnabled && rememberEnabled
 
     val effectiveReturnMode = rememberEffectiveReturnMode(routeKey, subKey)
+    val activeTabTapNonce = LocalActiveTabTapNonce.current
     val sourceGen by AppModel.sourceGeneration.collectAsState()
     val accountGen by AppModel.accountGeneration.collectAsState()
 
     val itemKeysState = rememberUpdatedState(itemKeys)
+    val headerCountState = rememberUpdatedState(headerCount)
     val isReadyState = rememberUpdatedState(isContentReady)
     val sourceGenState = rememberUpdatedState(sourceGen.toLong())
     val accountGenState = rememberUpdatedState(accountGen.toLong())
+    val surfaceActiveState = rememberUpdatedState(LocalKeyboardSurfaceActive.current)
 
     var activePill by remember(routeKey, subKey) { mutableStateOf<SmartScrollPill?>(null) }
     var pendingRestore by remember(routeKey, subKey) { mutableStateOf(activeEnabled) }
@@ -873,7 +913,7 @@ fun rememberSmartLazyGridState(
                     index = index,
                     offsetPx = offset,
                     itemKeys = itemKeysState.value,
-                    headerCount = 0,
+                    headerCount = headerCountState.value,
                     totalItemCount = total,
                     queueSourceKey = null,
                     sourceGen = sourceGenState.value,
@@ -897,7 +937,7 @@ fun rememberSmartLazyGridState(
                 index = gridState.firstVisibleItemIndex,
                 offsetPx = gridState.firstVisibleItemScrollOffset,
                 itemKeys = itemKeysState.value,
-                headerCount = 0,
+                headerCount = headerCountState.value,
                 totalItemCount = total,
                 queueSourceKey = null,
                 sourceGen = sourceGenState.value,
@@ -920,7 +960,8 @@ fun rememberSmartLazyGridState(
         lastRestoredSubKey = subKey
 
         try {
-            val snapshot = NavigationAnchorStore.get(routeKey, subKey) ?: return@LaunchedEffect
+            val snapshot = NavigationAnchorStore.get(routeKey, subKey)
+                ?: if (subKey.isNotBlank()) NavigationAnchorStore.get(routeKey, "") else null
             val keys = itemKeysState.value
             val strategy = ReturnIntentPredictor.predict(
                 snapshot = snapshot,
@@ -935,20 +976,37 @@ fun rememberSmartLazyGridState(
                 ),
             )
             when (strategy) {
+                ReturnStrategy.StayAtTop -> {
+                    if (isInPlaceSubSwitch && (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0)) {
+                        runCatching { gridState.scrollToItem(0, 0) }
+                    }
+                }
                 is ReturnStrategy.RestoreAnchor -> {
-                    if (strategy.targetIndex > 0 || strategy.offsetPx > 0) {
+                    val targetGridIdx = (strategy.targetIndex + headerCountState.value).coerceAtLeast(0)
+                    if (targetGridIdx > 0 || strategy.offsetPx > 0) {
                         val shouldAnimate = !hadContentAtEntry || isInPlaceSubSwitch || strategy.reconciledFromDeletion
                         if (shouldAnimate) {
-                            runCatching { smoothScrollToItem(gridState, strategy.targetIndex, strategy.offsetPx) }
+                            runCatching { smoothScrollToItem(gridState, targetGridIdx, strategy.offsetPx) }
                         } else {
-                            runCatching { gridState.scrollToItem(strategy.targetIndex, strategy.offsetPx) }
+                            runCatching {
+                                ensureLazyGridItemsReady(gridState)
+                                val total = gridState.layoutInfo.totalItemsCount
+                                val clamped = if (total > 0) targetGridIdx.coerceIn(0, total - 1) else targetGridIdx
+                                gridState.scrollToItem(clamped, strategy.offsetPx)
+                            }
                         }
+                    } else if (isInPlaceSubSwitch && (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0)) {
+                        runCatching { gridState.scrollToItem(0, 0) }
                     }
                 }
                 is ReturnStrategy.OfferResumePill -> {
-                    if (strategy.targetIndex > 0) {
+                    if (isInPlaceSubSwitch && (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0)) {
+                        runCatching { gridState.scrollToItem(0, 0) }
+                    }
+                    val targetGridIdx = (strategy.targetIndex + headerCountState.value).coerceAtLeast(0)
+                    if (targetGridIdx > 0) {
                         activePill = SmartScrollPill.ResumePosition(
-                            targetIndex = strategy.targetIndex,
+                            targetIndex = targetGridIdx,
                             offsetPx = strategy.offsetPx,
                             scrollValuePx = 0,
                             displayPosition = strategy.displayPositionHint,
@@ -959,6 +1017,17 @@ fun rememberSmartLazyGridState(
             }
         } finally {
             pendingRestore = false
+        }
+    }
+
+    var handledTabTapNonce by remember(routeKey, subKey) { mutableIntStateOf(activeTabTapNonce) }
+    LaunchedEffect(activeTabTapNonce, respondToActiveTabTap) {
+        if (activeTabTapNonce == handledTabTapNonce) return@LaunchedEffect
+        handledTabTapNonce = activeTabTapNonce
+        if (!respondToActiveTabTap || !surfaceActiveState.value) return@LaunchedEffect
+        activePill = null
+        if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
+            runCatching { smoothScrollToItem(gridState, 0) }
         }
     }
 

@@ -58,6 +58,7 @@ import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LocalIsExpanded
+import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.component.ListeningCalendar
 import cp.player.app.ui.component.ListeningCalendarLegend
 import cp.player.app.ui.component.MonthListeningCalendar
@@ -181,8 +182,15 @@ private fun InsightsContent(initialTab: Int, onBack: () -> Unit) {
     val confirm = rememberConfirmState()
 
     CpRouteScaffold(title = s.insights.screenTitle, onBack = onBack) { pageModifier ->
+        val smartScroll = rememberSmartLazyListState(
+            routeKey = "insights",
+            subKey = "tab:$tab",
+            headerCount = 2,
+            isContentReady = true,
+        )
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyScrollColumn(
+                state = smartScroll.listState,
                 modifier = pageModifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = CpSpacing.pageHorizontal,

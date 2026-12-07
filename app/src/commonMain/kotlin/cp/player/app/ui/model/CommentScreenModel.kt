@@ -20,8 +20,8 @@ typealias CommentUiState = cp.player.app.presentation.comment.CommentUiState
  * [cp.player.app.presentation.comment.CommentPresenter]。
  */
 class CommentScreenModel(
-    id: String,
-    type: String,
+    val id: String,
+    val type: String,
 ) : ViewModel(), CommentContract {
 
     private val presenter = CommentPresenter(

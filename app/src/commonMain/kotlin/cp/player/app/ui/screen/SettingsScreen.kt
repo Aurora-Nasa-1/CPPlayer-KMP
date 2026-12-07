@@ -29,15 +29,20 @@ import cp.player.app.ui.component.CpAdaptiveListDetailScaffold
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.LocalMiniPlayerTailSpace
+import cp.player.app.ui.component.LocalSettingsScrollKey
+import cp.player.app.ui.component.LocalSettingsSuppressScrollRestore
 import cp.player.app.ui.component.MonetIcon
 import cp.player.app.ui.component.ScrollColumn
 import androidx.compose.foundation.layout.Arrangement
 import cp.player.app.ui.component.SettingsClickItem
 import cp.player.app.ui.navigation.LocalAppNavigator
+import cp.player.app.ui.navigation.LocalPageReturnMode
+import cp.player.app.presentation.navigation.ReturnMode
 import cp.player.app.ui.component.SettingsNote
 import cp.player.app.ui.component.SettingsPage
 import cp.player.app.ui.component.SettingsSearchBar
 import cp.player.app.ui.component.SettingsSection
+import cp.player.app.ui.component.rememberSmartScrollState
 import cp.player.app.ui.component.settingsRowContainer
 import cp.player.app.ui.component.settingsRowHighlightContent
 import cp.player.app.ui.theme.cpNestedSurface
@@ -169,10 +174,16 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
                 .focusRequester(pageFocus)
                 .focusable(),
             listPane = { detailVisible ->
+                val listSubKey = if (searchQuery.isNotBlank()) "search" else "categories"
                 if (detailVisible) {
+                    val rootScroll = rememberSmartScrollState(
+                        routeKey = "settings:root",
+                        subKey = listSubKey,
+                    )
                     CompositionLocalProvider(LocalMiniPlayerTailSpace provides 0.dp) {
                         ScrollColumn(
                             modifier = Modifier.fillMaxSize(),
+                            state = rootScroll.scrollState,
                             contentPadding = PaddingValues(
                                 start = CpSpacing.formHorizontal,
                                 end = CpSpacing.formHorizontal,
@@ -237,21 +248,39 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
                         }
                     }
 
-                    SettingsPage(Modifier.fillMaxSize()) { list() }
+                    SettingsPage(
+                        pageModifier = Modifier.fillMaxSize(),
+                        scrollRouteKey = "settings:root",
+                        scrollSubKey = listSubKey,
+                    ) { list() }
                 }
             },
             detailPane = {
                 val detailSaveHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                val visitedDetailIds = remember { mutableSetOf<String>() }
                 CompositionLocalProvider(
                     cp.player.app.ui.util.LocalKeyboardScrollPriority provides cp.player.app.ui.util.KeyboardScrollPriority.DETAIL,
                 ) {
                     val entry = entries.firstOrNull { it.id == selectedId } ?: entries.firstOrNull()
                     if (entry != null) {
+                        val detailReturnMode = remember(entry.id) {
+                            if (entry.id in visitedDetailIds) ReturnMode.POP else ReturnMode.REENTER
+                        }
+                        DisposableEffect(entry.id) {
+                            visitedDetailIds.add(entry.id)
+                            onDispose { }
+                        }
                         val screen = remember(entry.id, selectedTargetId, targetRequestKey) {
                             entry.screen(selectedTargetId)
                         }
-                        detailSaveHolder.SaveableStateProvider("settings-detail:${entry.id}") {
-                            screen.Content()
+                        CompositionLocalProvider(
+                            LocalSettingsScrollKey provides "settings-detail:${entry.id}",
+                            LocalSettingsSuppressScrollRestore provides (selectedTargetId != null),
+                            LocalPageReturnMode provides detailReturnMode,
+                        ) {
+                            detailSaveHolder.SaveableStateProvider("settings-detail:${entry.id}") {
+                                screen.Content()
+                            }
                         }
                     }
                 }

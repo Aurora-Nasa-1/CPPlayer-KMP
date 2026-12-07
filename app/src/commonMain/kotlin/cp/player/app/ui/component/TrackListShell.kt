@@ -284,6 +284,8 @@ fun <T> TrackListShell(
     listState: LazyListState = rememberLazyListState(),
     /** 非空且变化时把列表滚回顶部（搜索展开时用）。 */
     scrollToTopSignal: Any? = null,
+    scrollRouteKey: String? = null,
+    scrollSubKey: String = "",
 ) {
     // 状态栏：只有「壳自己画顶栏 / 返回条」的那些页面才需要自己让位；
     // 嵌在双栏面板里的页面由宿主让位（再叠一次会多一条白带）。
@@ -332,6 +334,8 @@ fun <T> TrackListShell(
             onLoadMore = onLoadMore,
             listState = listState,
             scrollToTopSignal = scrollToTopSignal,
+            scrollRouteKey = scrollRouteKey,
+            scrollSubKey = scrollSubKey,
             modifier = Modifier.weight(1f),
         )
     }
@@ -359,13 +363,30 @@ fun <T> TrackListFrame(
     onLoadMore: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     scrollToTopSignal: Any? = null,
+    scrollRouteKey: String? = null,
+    scrollSubKey: String = "",
 ) {
     val s = cpStrings()
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val effectiveHeaderCount = (if (header != null) 1 else 0) +
+        (if (primaryActions.isNotEmpty()) 1 else 0) +
+        (if (secondary != null && secondary.enabled && secondary.actions.isNotEmpty()) 1 else 0)
+    val effectiveListState = if (scrollRouteKey != null) {
+        rememberSmartLazyListState(
+            routeKey = scrollRouteKey,
+            subKey = scrollSubKey,
+            itemKeys = rows.items.map { rows.key(it).toString() },
+            headerCount = effectiveHeaderCount,
+            isContentReady = !status.loading && rows.items.isNotEmpty(),
+            listState = listState,
+        ).listState
+    } else {
+        listState
+    }
 
     if (scrollToTopSignal != null) {
         LaunchedEffect(scrollToTopSignal) {
-            runCatching { listState.animateScrollToItem(0) }
+            runCatching { effectiveListState.animateScrollToItem(0) }
         }
     }
 
@@ -406,7 +427,7 @@ fun <T> TrackListFrame(
         }
 
         else -> LazyScrollColumn(
-            state = listState,
+            state = effectiveListState,
             modifier = modifier.fillMaxSize(),
             // 全部内边距都在这里，且只在这一处。末尾的 `bottomInset` 之外再叠
             // 系统导航栏 —— 否则安卓全面屏下最后一项被手势条压住。

@@ -54,6 +54,7 @@ import cp.player.app.ui.component.CpViewSwitcher
 import cp.player.app.ui.component.CpViewSwitcherItem
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.SongDetailInfoDialog
+import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.component.SongItem
 import cp.player.app.ui.component.SongMenuActions
 import cp.player.app.ui.component.SongOptionsSheet
@@ -280,7 +281,15 @@ class PersonalFmScreen : RoutePage {
                         )
                     }
 
+                    val smartScroll = rememberSmartLazyListState(
+                        routeKey = "personal_fm",
+                        subKey = mode,
+                        itemKeys = displayTracks.map { it.id },
+                        headerCount = 1,
+                        isContentReady = displayTracks.isNotEmpty(),
+                    )
                     LazyScrollColumn(
+                        state = smartScroll.listState,
                         modifier = Modifier.fillMaxWidth().weight(1f),
                         contentPadding = PaddingValues(
                             start = CpSpacing.pageHorizontal,

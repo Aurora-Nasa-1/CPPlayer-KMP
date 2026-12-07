@@ -52,6 +52,7 @@ import cp.player.app.ui.component.CpSearchField
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.PlaylistItem
+import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.component.PlaylistMenuActions
 import cp.player.app.ui.component.PlaylistOptionsSheet
 import cp.player.app.ui.component.RenamePlaylistDialog
@@ -184,7 +185,13 @@ private fun LibrarySearchContent(
                 focusRequester = focusRequester,
             )
 
+            val smartScroll = rememberSmartLazyListState(
+                routeKey = "library_search",
+                subKey = keyword,
+                isContentReady = keyword.isNotEmpty() && !searchState.loadingPlaylistTracks,
+            )
             LazyScrollColumn(
+                state = smartScroll.listState,
                 modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = CpSpacing.pageHorizontal,

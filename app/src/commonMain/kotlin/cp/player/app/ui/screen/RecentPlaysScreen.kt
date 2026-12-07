@@ -57,6 +57,8 @@ import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.SongItem
+import cp.player.app.ui.component.SmartScrollActionPill
+import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.util.UiEvents
 import cp.player.app.ui.component.SongMenuActions
 import cp.player.app.ui.component.SongOptionsSheet
@@ -202,15 +204,28 @@ class RecentPlaysScreen(private val embedded: Boolean = false) : RoutePage {
                         )
                     }
                 } else {
+                    val columns = if (expanded) 2 else 1
+                    val navInsetDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    val headerItems = if (hasForeignTracks) 3 else 2
+                    val rowKeys = remember(recentTracks, columns) {
+                        if (columns == 1) recentTracks.map { it.id }
+                        else recentTracks.chunked(columns).map { it.first().id }
+                    }
+                    val smartScroll = rememberSmartLazyListState(
+                        routeKey = "recent_plays",
+                        subKey = "cols:$columns",
+                        itemKeys = rowKeys,
+                        headerCount = headerItems,
+                        isContentReady = recentTracks.isNotEmpty(),
+                    )
                     // 宽屏两列：一整行只放一首歌时，「歌名」和右端的「更多」按钮相隔上千 dp，
                     // 视线要来回跳；两列之后每列 ≈700dp，与歌单详情页的曲目宽度相近。
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
-                        val columns = if (expanded) 2 else 1
-                        val navInsetDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                         LazyScrollColumn(
+                            state = smartScroll.listState,
                             modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
                             contentPadding = PaddingValues(
                                 start = CpSpacing.pageHorizontal,
@@ -312,6 +327,7 @@ class RecentPlaysScreen(private val embedded: Boolean = false) : RoutePage {
                                     if (plan == null) {
                                         UiEvents.notify(s.insights.recentOtherSourceBlocked)
                                     } else {
+                                        smartScroll.markOpenedPlayer(track.id)
                                         CoverFlight.play(track.id, track.coverUrl)
                                         AppModel.playTrackClicked(recentMediaId(track, provider)) {
                                             AppModel.playback.playQueue(
@@ -404,6 +420,11 @@ class RecentPlaysScreen(private val embedded: Boolean = false) : RoutePage {
                             )
                         }
                     }
+                    SmartScrollActionPill(
+                        pill = smartScroll.activePill,
+                        onAction = smartScroll::triggerPill,
+                        onDismiss = smartScroll::dismissPill,
+                    )
                 }
             }
         }

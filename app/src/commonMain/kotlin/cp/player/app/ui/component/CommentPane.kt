@@ -171,10 +171,15 @@ private fun CommentSortRow(
 @Composable
 private fun CommentList(state: CommentUiState, model: CommentScreenModel) {
     val s = cpStrings().social.comment
-    val listState = rememberLazyListState()
+    val smartScroll = rememberSmartLazyListState(
+        routeKey = "comments:${model.type}:${model.id}",
+        subKey = "sort:${state.sortType}",
+        itemKeys = state.comments.map { it.id.toString() },
+        isContentReady = !state.loading && state.comments.isNotEmpty(),
+    )
     LazyScrollColumn(
         modifier = Modifier.fillMaxSize(),
-        state = listState,
+        state = smartScroll.listState,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {

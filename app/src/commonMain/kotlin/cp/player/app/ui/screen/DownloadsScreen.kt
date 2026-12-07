@@ -85,8 +85,10 @@ import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpToggleChip
 import cp.player.app.ui.component.LazyScrollColumn
+import cp.player.app.ui.component.SmartScrollActionPill
 import cp.player.app.ui.component.SongMenuActions
 import cp.player.app.ui.component.StateSurface
+import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.component.desktopPagerMouseControl
@@ -323,8 +325,16 @@ private fun ActiveDownloadsTab(tasks: List<DownloadTask>, model: DownloadsScreen
     val hasPaused = tasks.any { it.status == DownloadStatus.PAUSED }
 
     DownloadsPageBox {
+        val smartScroll = rememberSmartLazyListState(
+            routeKey = "downloads",
+            subKey = "active",
+            itemKeys = tasks.map { it.id },
+            headerCount = 1,
+            isContentReady = tasks.isNotEmpty(),
+        )
         LazyScrollColumn(
             pageContentModifier(),
+            state = smartScroll.listState,
             contentPadding = PaddingValues(
                 start = CpSpacing.pageHorizontal,
                 end = CpSpacing.pageHorizontal,
@@ -976,8 +986,17 @@ private fun CompletedDownloadsTab(tasks: List<DownloadTask>, model: DownloadsScr
         val rows = remember(tasks, columns) {
             if (columns == 1) tasks.map { listOf(it) } else tasks.chunked(columns)
         }
+        val rowKeys = remember(rows) { rows.map { it.first().id } }
+        val smartScroll = rememberSmartLazyListState(
+            routeKey = "downloads",
+            subKey = "completed:cols:$columns",
+            itemKeys = rowKeys,
+            headerCount = 1,
+            isContentReady = rows.isNotEmpty(),
+        )
         LazyScrollColumn(
             pageContentModifier(),
+            state = smartScroll.listState,
             contentPadding = PaddingValues(
                 start = CpSpacing.pageHorizontal,
                 end = CpSpacing.pageHorizontal,

@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -65,6 +67,7 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.contentColorFor
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +99,7 @@ import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpText
+import cp.player.app.ui.navigation.LocalDisplayedRoutePage
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.delay
 
@@ -1601,6 +1605,17 @@ fun Modifier.settingsContentWidth(): Modifier =
         .padding(horizontal = CpSpacing.formHorizontal)
 
 /**
+ * 可选覆盖 [SettingsPage] / [SettingsLazyPage] 的智能滚动位置路由键。
+ * 宽屏双栏设置页会在右栏为不同子页注入独立的 key，避免多页共用外层路由键。
+ */
+val LocalSettingsScrollKey = compositionLocalOf<String?> { null }
+
+/**
+ * 置位时抑制本次 [SettingsPage] / [SettingsLazyPage] 的历史滚动位置恢复（例如搜索定位到某设置项时）。
+ */
+val LocalSettingsSuppressScrollRestore = compositionLocalOf { false }
+
+/**
  * 设置页正文容器。
  *
  * 宽度统一收敛到 [CpSpacing.formMaxWidth]（720dp）、水平 [CpSpacing.formHorizontal]（16dp）、
@@ -1612,9 +1627,30 @@ fun Modifier.settingsContentWidth(): Modifier =
  * @param pageModifier 由 scaffold 传下来的 `fillMaxSize()`/`fillMaxWidth()`
  */
 @Composable
-fun SettingsPage(pageModifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun SettingsPage(
+    pageModifier: Modifier,
+    scrollRouteKey: String? = null,
+    scrollSubKey: String = "",
+    isContentReady: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val displayedPage = LocalDisplayedRoutePage.current
+    val resolvedRouteKey = scrollRouteKey
+        ?: LocalSettingsScrollKey.current
+        ?: displayedPage?.let { "settings-page:${it::class.simpleName ?: "unknown"}" }
+    val suppressRestore = LocalSettingsSuppressScrollRestore.current
+    val scrollState = if (resolvedRouteKey != null && !suppressRestore) {
+        rememberSmartScrollState(
+            routeKey = resolvedRouteKey,
+            subKey = scrollSubKey,
+            isContentReady = isContentReady,
+        ).scrollState
+    } else {
+        rememberScrollState()
+    }
     ScrollColumn(
         modifier = pageModifier,
+        state = scrollState,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = CpSpacing.formVertical),
         verticalArrangement = Arrangement.spacedBy(CpSpacing.formSectionGap),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1650,9 +1686,28 @@ fun SettingsLazyPage(
     pageModifier: Modifier,
     bottomInset: Dp = CpSpacing.formBottomInset,
     itemGap: Dp = CpSpacing.listRowGap,
+    scrollRouteKey: String? = null,
+    scrollSubKey: String = "",
+    isContentReady: Boolean = true,
+    itemKeys: List<String> = emptyList(),
     header: (@Composable ColumnScope.() -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
+    val displayedPage = LocalDisplayedRoutePage.current
+    val resolvedRouteKey = scrollRouteKey
+        ?: LocalSettingsScrollKey.current
+        ?: displayedPage?.let { "settings-page:${it::class.simpleName ?: "unknown"}" }
+    val suppressRestore = LocalSettingsSuppressScrollRestore.current
+    val listState = if (resolvedRouteKey != null && !suppressRestore) {
+        rememberSmartLazyListState(
+            routeKey = resolvedRouteKey,
+            subKey = scrollSubKey,
+            itemKeys = itemKeys,
+            isContentReady = isContentReady,
+        ).listState
+    } else {
+        rememberLazyListState()
+    }
     Column(pageModifier, horizontalAlignment = Alignment.CenterHorizontally) {
         if (header != null) {
             Column(
@@ -1670,6 +1725,7 @@ fun SettingsLazyPage(
         ) {
             LazyScrollColumn(
                 modifier = Modifier.widthIn(max = CpSpacing.formMaxWidth).fillMaxSize(),
+                state = listState,
                 contentPadding = PaddingValues(
                     start = CpSpacing.formHorizontal,
                     end = CpSpacing.formHorizontal,

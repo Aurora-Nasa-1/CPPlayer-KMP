@@ -48,6 +48,7 @@ import cp.player.app.ui.component.ArtistAvatar
 import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.CpContextMenu
 import cp.player.app.ui.component.CpContextMenuItem
+import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpContactListSkeleton
 import cp.player.app.ui.component.CpSkeletonCaption
@@ -192,32 +193,41 @@ private fun MessagesContent(
                 }) else null,
                 modifier = pageModifier.padding(top = 32.dp),
             )
-            else -> LazyScrollColumn(
-                modifier = pageModifier.fillMaxSize(),
-                // 这是「列表页」而不是表单页：内边距取栅格页那一档，与搜索 / 曲库一致。
-                contentPadding = PaddingValues(
-                    start = CpSpacing.pageHorizontal,
-                    end = CpSpacing.pageHorizontal,
-                    bottom = CpSpacing.formBottomInset,
-                ),
-                verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
-            ) {
-                items(state.contacts.size, key = { state.contacts[it].userId }) { index ->
-                    val contact = state.contacts[index]
-                    ContactRowItem(
-                        contact = contact,
-                        notifyEnabled = contact.userId in state.subscribedUids,
-                        modifier = Modifier.animateItem(),
-                        onOpen = {
-                            // 本地标已读 + 上报服务端。服务端失败静默：用户已经进聊天页了，
-                            // 为此弹一条报错只是噪音。
-                            model.markReadLocally(contact.userId)
-                            scope.launch { AppModel.socialRepository.markRead(contact.userId) }
-                            AppModel.refreshUnreadMessages()
-                            onOpenChat(contact)
-                        },
-                        onSetNotify = { enabled -> model.setNotifySubscribed(contact.userId, enabled) },
-                    )
+            else -> {
+                val smartScroll = rememberSmartLazyListState(
+                    routeKey = "messages",
+                    itemKeys = state.contacts.map { it.userId.toString() },
+                    isContentReady = !state.loading && state.contacts.isNotEmpty(),
+                )
+                LazyScrollColumn(
+                    state = smartScroll.listState,
+                    modifier = pageModifier.fillMaxSize(),
+                    // 这是「列表页」而不是表单页：内边距取栅格页那一档，与搜索 / 曲库一致。
+                    contentPadding = PaddingValues(
+                        start = CpSpacing.pageHorizontal,
+                        end = CpSpacing.pageHorizontal,
+                        bottom = CpSpacing.formBottomInset,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                ) {
+                    items(state.contacts.size, key = { state.contacts[it].userId }) { index ->
+                        val contact = state.contacts[index]
+                        ContactRowItem(
+                            contact = contact,
+                            notifyEnabled = contact.userId in state.subscribedUids,
+                            modifier = Modifier.animateItem(),
+                            onOpen = {
+                                smartScroll.markNavigateForward(contact.userId.toString())
+                                // 本地标已读 + 上报服务端。服务端失败静默：用户已经进聊天页了，
+                                // 为此弹一条报错只是噪音。
+                                model.markReadLocally(contact.userId)
+                                scope.launch { AppModel.socialRepository.markRead(contact.userId) }
+                                AppModel.refreshUnreadMessages()
+                                onOpenChat(contact)
+                            },
+                            onSetNotify = { enabled -> model.setNotifySubscribed(contact.userId, enabled) },
+                        )
+                    }
                 }
             }
         }

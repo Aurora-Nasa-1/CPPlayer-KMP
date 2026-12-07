@@ -34,6 +34,7 @@ import cp.player.app.ui.navigation.statusText
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.MessageNotifyGuideSheet
 import cp.player.app.ui.component.rememberMessageNotifyGuide
+import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.core.model.Contact
 import kotlinx.coroutines.launch
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
@@ -214,26 +215,36 @@ private fun ContactList(
             onAction = if (state.error != null) onRetry else null,
             modifier = modifier.padding(top = 24.dp),
         )
-        else -> LazyScrollColumn(
-            modifier = modifier.fillMaxSize(),
-            // 左栏是**列表**不是表单：内边距取栅格页那一档（与右栏的气泡列表同值）。
-            contentPadding = PaddingValues(
-                start = CpSpacing.formHorizontal,
-                end = CpSpacing.formHorizontal,
-                top = CpSpacing.formVertical,
-                bottom = CpSpacing.formBottomInset,
-            ),
-            verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
-        ) {
-            items(state.contacts.size, key = { state.contacts[it].userId }) { index ->
-                val contact = state.contacts[index]
-                val isSelected = contact.userId == selectedUserId
-                ContactRowItem(
-                    contact = contact,
-                    notifyEnabled = contact.userId in state.subscribedUids,
-                    modifier = Modifier.animateItem(),
-                    onOpen = { onOpenContact(contact) },
-                    onSetNotify = { enabled -> onSetNotify(contact.userId, enabled) },
+        else -> {
+            val smartScroll = rememberSmartLazyListState(
+                routeKey = "messages:pane",
+                itemKeys = state.contacts.map { it.userId.toString() },
+                isContentReady = !state.loading && state.contacts.isNotEmpty(),
+            )
+            LazyScrollColumn(
+                state = smartScroll.listState,
+                modifier = modifier.fillMaxSize(),
+                // 左栏是**列表**不是表单：内边距取栅格页那一档（与右栏的气泡列表同值）。
+                contentPadding = PaddingValues(
+                    start = CpSpacing.formHorizontal,
+                    end = CpSpacing.formHorizontal,
+                    top = CpSpacing.formVertical,
+                    bottom = CpSpacing.formBottomInset,
+                ),
+                verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+            ) {
+                items(state.contacts.size, key = { state.contacts[it].userId }) { index ->
+                    val contact = state.contacts[index]
+                    val isSelected = contact.userId == selectedUserId
+                    ContactRowItem(
+                        contact = contact,
+                        notifyEnabled = contact.userId in state.subscribedUids,
+                        modifier = Modifier.animateItem(),
+                        onOpen = {
+                            smartScroll.markNavigateForward(contact.userId.toString())
+                            onOpenContact(contact)
+                        },
+                        onSetNotify = { enabled -> onSetNotify(contact.userId, enabled) },
                     // 选中态必须**成组**换色：只换底色不换文字会在浅色主题下掉对比度
                     // （与 `SettingsClickItem` 的 `selected` 分支同一套做法）。
                     containerColor = if (isSelected) {
@@ -253,6 +264,7 @@ private fun ContactList(
                     },
                 )
             }
+        }
         }
     }
 }
