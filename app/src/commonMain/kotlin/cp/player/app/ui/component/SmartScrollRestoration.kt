@@ -1,9 +1,11 @@
 package cp.player.app.ui.component
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +13,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -63,6 +66,7 @@ import cp.player.app.presentation.navigation.ReturnContext
 import cp.player.app.presentation.navigation.ReturnIntentPredictor
 import cp.player.app.presentation.navigation.ReturnMode
 import cp.player.app.presentation.navigation.ReturnStrategy
+import cp.player.app.ui.anim.LocalNavAnimatedVisibilityScope
 import cp.player.app.ui.navigation.LocalActiveTabTapNonce
 import cp.player.app.ui.navigation.LocalPageReturnMode
 import cp.player.app.ui.navigation.LocalPlayerReturnNonce
@@ -172,9 +176,34 @@ class SmartLazyGridHandle(
 }
 
 private const val SMOOTH_SCROLL_DIRECT_MAX_ITEMS = 24
-private const val SMOOTH_SCROLL_STAGING_ITEMS = 10
+private const val SMOOTH_SCROLL_STAGING_ITEMS = 6
 private const val SMOOTH_SCROLL_DIRECT_MAX_PX = 2400
-private const val SMOOTH_SCROLL_STAGING_PX = 1000
+private const val SMOOTH_SCROLL_STAGING_PX = 800
+private const val SMOOTH_SCROLL_LAUNCH_PX = 180f
+
+private const val TRANSITION_SETTLE_TIMEOUT_MS = 800L
+
+/**
+ * 等待所在路由/面板的转场动画彻底稳定（进入 Visible 且不再运行），
+ * 避免平滑滚动跳转、脉冲高亮或续看胶囊与页面切换动画并发叠加，
+ * 也防止预测性返回手势拖拽预览期间提前误触发。
+ */
+private suspend fun awaitTransitionSettled(scope: AnimatedVisibilityScope?) {
+    val transition = scope?.transition ?: return
+    if (transition.currentState == EnterExitState.Visible &&
+        transition.targetState == EnterExitState.Visible &&
+        !transition.isRunning
+    ) {
+        return
+    }
+    withTimeoutOrNull(TRANSITION_SETTLE_TIMEOUT_MS) {
+        snapshotFlow {
+            transition.currentState == EnterExitState.Visible &&
+                transition.targetState == EnterExitState.Visible &&
+                !transition.isRunning
+        }.first { it }
+    }
+}
 
 private suspend fun ensureLazyItemsReady(listState: LazyListState) {
     if (listState.layoutInfo.totalItemsCount == 0) {
@@ -192,9 +221,34 @@ private suspend fun ensureLazyGridItemsReady(gridState: LazyGridState) {
     }
 }
 
+private fun estimateLazyListStepPx(listState: LazyListState): Float {
+    val visible = listState.layoutInfo.visibleItemsInfo
+    if (visible.size >= 2) {
+        val span = (visible.last().offset - visible.first().offset).toFloat()
+        val count = (visible.last().index - visible.first().index).coerceAtLeast(1)
+        if (span > 0f) return (span / count).coerceIn(48f, 480f)
+    }
+    return visible.firstOrNull()?.size?.toFloat()?.coerceIn(48f, 480f) ?: 110f
+}
+
+private fun estimateLazyGridRowStepPx(gridState: LazyGridState): Float {
+    val visible = gridState.layoutInfo.visibleItemsInfo
+    if (visible.size >= 2) {
+        val distinctRows = visible.map { it.offset.y }.distinct().sorted()
+        if (distinctRows.size >= 2) {
+            val step = (distinctRows.last() - distinctRows.first()).toFloat() / (distinctRows.size - 1)
+            if (step > 0f) return step.coerceIn(64f, 640f)
+        }
+    }
+    return visible.firstOrNull()?.size?.height?.toFloat()?.coerceIn(64f, 640f) ?: 180f
+}
+
 /**
- * 列表平滑滚动辅助：近距离直接动画滑入；跨越大段列表时先无感瞬移到目标附近，
- * 再做收尾动画滑入，既保留流畅过渡感又避免跨越数百条项时的卡顿与漫长等待。
+ * 列表平滑滚动辅助：
+ * - 目标已在视口内：直接用 EmphasizedDecelerate 像素级减速停靠；
+ * - 近距离：按估算步长平滑减速滑入并精调对齐；
+ * - 跨大段列表：先朝目标方向轻柔起势，再在运动中无感跃迁到目标附近并减速停靠，
+ *   避免「原地突然闪现 + 匀速硬冲急刹」的生硬感。
  */
 private suspend fun smoothScrollToItem(
     listState: LazyListState,
@@ -205,16 +259,60 @@ private suspend fun smoothScrollToItem(
     val total = listState.layoutInfo.totalItemsCount
     val clamped = if (total > 0) targetIndex.coerceIn(0, total - 1) else targetIndex.coerceAtLeast(0)
     val current = listState.firstVisibleItemIndex
+    if (clamped == current && abs(listState.firstVisibleItemScrollOffset - offsetPx) <= 4) return
+
+    val visibleTarget = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == clamped }
+    if (visibleTarget != null) {
+        val delta = (visibleTarget.offset - offsetPx).toFloat()
+        if (abs(delta) > 2f) {
+            listState.animateScrollBy(
+                value = delta,
+                animationSpec = tween(durationMillis = 320, easing = CpMotion.EmphasizedDecelerateEasing),
+            )
+        }
+        return
+    }
+
     val dist = abs(clamped - current)
+    val direction = if (clamped >= current) 1f else -1f
     if (dist > SMOOTH_SCROLL_DIRECT_MAX_ITEMS) {
+        listState.animateScrollBy(
+            value = direction * SMOOTH_SCROLL_LAUNCH_PX,
+            animationSpec = tween(durationMillis = 120, easing = FastOutLinearInEasing),
+        )
         val maxIdx = (total - 1).coerceAtLeast(0)
         val staging = if (clamped > current) {
             (clamped - SMOOTH_SCROLL_STAGING_ITEMS).coerceAtLeast(0)
         } else {
             (clamped + SMOOTH_SCROLL_STAGING_ITEMS).coerceAtMost(maxIdx)
         }
-        if (staging != current) {
+        if (staging != listState.firstVisibleItemIndex) {
             listState.scrollToItem(staging)
+        }
+    }
+
+    val remain = abs(clamped - listState.firstVisibleItemIndex)
+    if (remain in 1..12) {
+        val stepPx = estimateLazyListStepPx(listState)
+        val signedRemain = (clamped - listState.firstVisibleItemIndex).toFloat()
+        val approxDelta = signedRemain * stepPx - listState.firstVisibleItemScrollOffset + offsetPx
+        listState.animateScrollBy(
+            value = approxDelta,
+            animationSpec = tween(
+                durationMillis = (240 + remain * 12).coerceIn(260, 380),
+                easing = CpMotion.EmphasizedDecelerateEasing,
+            ),
+        )
+        val settledTarget = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == clamped }
+        if (settledTarget != null) {
+            val fineDelta = (settledTarget.offset - offsetPx).toFloat()
+            if (abs(fineDelta) > 6f) {
+                listState.animateScrollBy(
+                    value = fineDelta,
+                    animationSpec = tween(durationMillis = 140, easing = CpMotion.EmphasizedDecelerateEasing),
+                )
+            }
+            return
         }
     }
     listState.animateScrollToItem(clamped, offsetPx)
@@ -232,23 +330,74 @@ private suspend fun smoothScrollToItem(
     val total = gridState.layoutInfo.totalItemsCount
     val clamped = if (total > 0) targetIndex.coerceIn(0, total - 1) else targetIndex.coerceAtLeast(0)
     val current = gridState.firstVisibleItemIndex
+    if (clamped == current && abs(gridState.firstVisibleItemScrollOffset - offsetPx) <= 4) return
+
+    val visibleTarget = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == clamped }
+    if (visibleTarget != null) {
+        val delta = (visibleTarget.offset.y - offsetPx).toFloat()
+        if (abs(delta) > 2f) {
+            gridState.animateScrollBy(
+                value = delta,
+                animationSpec = tween(durationMillis = 320, easing = CpMotion.EmphasizedDecelerateEasing),
+            )
+        }
+        return
+    }
+
     val dist = abs(clamped - current)
+    val direction = if (clamped >= current) 1f else -1f
     if (dist > SMOOTH_SCROLL_DIRECT_MAX_ITEMS) {
+        gridState.animateScrollBy(
+            value = direction * SMOOTH_SCROLL_LAUNCH_PX,
+            animationSpec = tween(durationMillis = 120, easing = FastOutLinearInEasing),
+        )
         val maxIdx = (total - 1).coerceAtLeast(0)
         val staging = if (clamped > current) {
             (clamped - SMOOTH_SCROLL_STAGING_ITEMS).coerceAtLeast(0)
         } else {
             (clamped + SMOOTH_SCROLL_STAGING_ITEMS).coerceAtMost(maxIdx)
         }
-        if (staging != current) {
+        if (staging != gridState.firstVisibleItemIndex) {
             gridState.scrollToItem(staging)
+        }
+    }
+
+    val settledTarget = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == clamped }
+    if (settledTarget != null) {
+        val delta = (settledTarget.offset.y - offsetPx).toFloat()
+        if (abs(delta) > 2f) {
+            gridState.animateScrollBy(
+                value = delta,
+                animationSpec = tween(durationMillis = 300, easing = CpMotion.EmphasizedDecelerateEasing),
+            )
+        }
+        return
+    }
+
+    val stepPx = estimateLazyGridRowStepPx(gridState)
+    val span = (clamped - gridState.firstVisibleItemIndex) / 2f
+    if (abs(span) in 0.5f..8f) {
+        gridState.animateScrollBy(
+            value = span * stepPx,
+            animationSpec = tween(durationMillis = 320, easing = CpMotion.EmphasizedDecelerateEasing),
+        )
+        val afterTarget = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == clamped }
+        if (afterTarget != null) {
+            val fineDelta = (afterTarget.offset.y - offsetPx).toFloat()
+            if (abs(fineDelta) > 6f) {
+                gridState.animateScrollBy(
+                    value = fineDelta,
+                    animationSpec = tween(durationMillis = 140, easing = CpMotion.EmphasizedDecelerateEasing),
+                )
+            }
+            return
         }
     }
     gridState.animateScrollToItem(clamped, offsetPx)
 }
 
 /**
- * 常规 ScrollState 平滑滚动辅助：跨屏较远时先无感定位到目标附近再减速滑入。
+ * 常规 ScrollState 平滑滚动辅助：跨屏较远时先起势滑出，再无感定位到目标附近并柔和减速滑入。
  */
 private suspend fun smoothScrollTo(
     scrollState: ScrollState,
@@ -262,19 +411,25 @@ private suspend fun smoothScrollTo(
     val clamped = targetY.coerceIn(0, scrollState.maxValue)
     val current = scrollState.value
     val dist = abs(clamped - current)
+    if (dist <= 2) return
     if (dist > SMOOTH_SCROLL_DIRECT_MAX_PX) {
+        val direction = if (clamped >= current) 1f else -1f
+        scrollState.animateScrollBy(
+            value = direction * SMOOTH_SCROLL_LAUNCH_PX,
+            animationSpec = tween(durationMillis = 120, easing = FastOutLinearInEasing),
+        )
         val staging = if (clamped > current) {
             (clamped - SMOOTH_SCROLL_STAGING_PX).coerceAtLeast(0)
         } else {
             (clamped + SMOOTH_SCROLL_STAGING_PX).coerceAtMost(scrollState.maxValue)
         }
-        if (staging != current) {
+        if (staging != scrollState.value) {
             scrollState.scrollTo(staging)
         }
     }
     scrollState.animateScrollTo(
         value = clamped,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 360, easing = CpMotion.EmphasizedDecelerateEasing),
     )
 }
 
@@ -376,6 +531,7 @@ fun rememberSmartLazyListState(
     val effectiveReturnMode = rememberEffectiveReturnMode(routeKey, subKey)
     val playerReturnNonce = LocalPlayerReturnNonce.current
     val activeTabTapNonce = LocalActiveTabTapNonce.current
+    val navVisibilityScope = LocalNavAnimatedVisibilityScope.current
     val sourceGen by AppModel.sourceGeneration.collectAsState()
     val accountGen by AppModel.accountGeneration.collectAsState()
 
@@ -506,17 +662,28 @@ fun rememberSmartLazyListState(
                     val shouldAnimate = !hadContentAtEntry || isInPlaceSubSwitch || strategy.reconciledFromDeletion
                     if (targetListIdx > 0 || strategy.offsetPx > 0) {
                         if (shouldAnimate) {
+                            awaitTransitionSettled(navVisibilityScope)
                             runCatching { smoothScrollToItem(listState, targetListIdx, strategy.offsetPx) }
                         } else {
+                            // 瞬时定位在转场前完成对齐，避免滑入过程中画面再跳变；
+                            // 高亮与胶囊提示仍等转场稳住后再出现。
                             runCatching {
                                 ensureLazyItemsReady(listState)
                                 val total = listState.layoutInfo.totalItemsCount
                                 val clamped = if (total > 0) targetListIdx.coerceIn(0, total - 1) else targetListIdx
                                 listState.scrollToItem(clamped, strategy.offsetPx)
                             }
+                            if (strategy.highlightKey != null || (strategy.jumpToPlayingTrackId != null && strategy.jumpToPlayingIndex != null)) {
+                                awaitTransitionSettled(navVisibilityScope)
+                            }
                         }
                     } else if (isInPlaceSubSwitch && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
                         runCatching { listState.scrollToItem(0, 0) }
+                        if (strategy.highlightKey != null || (strategy.jumpToPlayingTrackId != null && strategy.jumpToPlayingIndex != null)) {
+                            awaitTransitionSettled(navVisibilityScope)
+                        }
+                    } else if (strategy.highlightKey != null || (strategy.jumpToPlayingTrackId != null && strategy.jumpToPlayingIndex != null)) {
+                        awaitTransitionSettled(navVisibilityScope)
                     }
                     if (strategy.highlightKey != null) {
                         highlightedKey = strategy.highlightKey
@@ -529,6 +696,7 @@ fun rememberSmartLazyListState(
                     }
                 }
                 is ReturnStrategy.FollowPlayback -> {
+                    awaitTransitionSettled(navVisibilityScope)
                     val targetListIdx = (strategy.targetIndex + headerCountState.value).coerceAtLeast(0)
                     runCatching { smoothScrollToItem(listState, targetListIdx) }
                     if (strategy.highlight) {
@@ -540,6 +708,10 @@ fun rememberSmartLazyListState(
                         runCatching { listState.scrollToItem(0, 0) }
                     }
                     val targetListIdx = (strategy.targetIndex + headerCountState.value).coerceAtLeast(0)
+                    val hasPlayingPill = strategy.jumpToPlayingTrackId != null && strategy.jumpToPlayingIndex != null
+                    if (hasPlayingPill || targetListIdx > 0) {
+                        awaitTransitionSettled(navVisibilityScope)
+                    }
                     if (strategy.jumpToPlayingTrackId != null && strategy.jumpToPlayingIndex != null) {
                         activePill = SmartScrollPill.JumpToPlaying(
                             targetIndex = strategy.jumpToPlayingIndex + headerCountState.value,
@@ -685,6 +857,7 @@ fun rememberSmartScrollState(
 
     val effectiveReturnMode = rememberEffectiveReturnMode(routeKey, subKey)
     val activeTabTapNonce = LocalActiveTabTapNonce.current
+    val navVisibilityScope = LocalNavAnimatedVisibilityScope.current
     val sourceGen by AppModel.sourceGeneration.collectAsState()
     val accountGen by AppModel.accountGeneration.collectAsState()
 
@@ -785,6 +958,7 @@ fun rememberSmartScrollState(
                     }
                     if (targetY > 0) {
                         if (!hadContentAtEntry || isInPlaceSubSwitch || strategy.reconciledFromDeletion) {
+                            awaitTransitionSettled(navVisibilityScope)
                             runCatching { smoothScrollTo(scrollState, targetY) }
                         } else {
                             if (scrollState.maxValue == 0) {
@@ -805,6 +979,7 @@ fun rememberSmartScrollState(
                     val sectionY = strategy.sectionId?.let { resolveScrollForSection?.invoke(it) }
                     val targetY = sectionY ?: strategy.scrollValuePx
                     if (targetY > 240) {
+                        awaitTransitionSettled(navVisibilityScope)
                         activePill = SmartScrollPill.ResumePosition(
                             targetIndex = 0,
                             offsetPx = 0,
@@ -878,6 +1053,7 @@ fun rememberSmartLazyGridState(
 
     val effectiveReturnMode = rememberEffectiveReturnMode(routeKey, subKey)
     val activeTabTapNonce = LocalActiveTabTapNonce.current
+    val navVisibilityScope = LocalNavAnimatedVisibilityScope.current
     val sourceGen by AppModel.sourceGeneration.collectAsState()
     val accountGen by AppModel.accountGeneration.collectAsState()
 
@@ -991,6 +1167,7 @@ fun rememberSmartLazyGridState(
                     if (targetGridIdx > 0 || strategy.offsetPx > 0) {
                         val shouldAnimate = !hadContentAtEntry || isInPlaceSubSwitch || strategy.reconciledFromDeletion
                         if (shouldAnimate) {
+                            awaitTransitionSettled(navVisibilityScope)
                             runCatching { smoothScrollToItem(gridState, targetGridIdx, strategy.offsetPx) }
                         } else {
                             runCatching {
@@ -1010,6 +1187,7 @@ fun rememberSmartLazyGridState(
                     }
                     val targetGridIdx = (strategy.targetIndex + headerCountState.value).coerceAtLeast(0)
                     if (targetGridIdx > 0) {
+                        awaitTransitionSettled(navVisibilityScope)
                         activePill = SmartScrollPill.ResumePosition(
                             targetIndex = targetGridIdx,
                             offsetPx = strategy.offsetPx,
@@ -1062,13 +1240,9 @@ fun Modifier.smartScrollHighlight(active: Boolean): Modifier {
     if (!active) return this
     val flash = remember { Animatable(0f) }
     val color = MaterialTheme.colorScheme.primary
-    val fastEffects = CpMotion.effectsFast<Float>()
-    val effectsSpec = CpMotion.effects<Float>()
     LaunchedEffect(active) {
-        flash.animateTo(0.24f, fastEffects)
-        flash.animateTo(0.04f, effectsSpec)
-        flash.animateTo(0.16f, fastEffects)
-        flash.animateTo(0f, effectsSpec)
+        flash.animateTo(0.16f, tween(durationMillis = 180, easing = CpMotion.StandardDecelerateEasing))
+        flash.animateTo(0f, tween(durationMillis = 720, easing = CpMotion.EmphasizedDecelerateEasing))
     }
     return drawWithContent {
         drawContent()

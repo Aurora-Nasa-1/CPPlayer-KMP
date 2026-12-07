@@ -832,6 +832,7 @@ class MainScreen : RoutePage {
                                         Box(Modifier.fillMaxSize())
                                     } else {
                                         CompositionLocalProvider(
+                                            cp.player.app.ui.anim.LocalNavAnimatedVisibilityScope provides this,
                                             cp.player.app.ui.util.LocalKeyboardSurfaceActive provides (mainSurfaceActive && current == desktopPane),
                                         ) {
                                         Box(

@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.TransformOrigin
 import cp.player.app.presentation.navigation.ReturnMode
+import cp.player.app.ui.anim.LocalNavAnimatedVisibilityScope
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.ViewModelStoreProvider
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -245,6 +246,7 @@ internal fun RouteDisplay(
                     CompositionLocalProvider(
                         LocalViewModelStoreOwner provides owner,
                         LocalNavAnimatedContentScope provides this,
+                        LocalNavAnimatedVisibilityScope provides this,
                         LocalDisplayedRoutePage provides entry.page,
                         LocalPageReturnMode provides returnMode,
                         cp.player.app.ui.util.LocalKeyboardSurfaceActive provides (outerKeyboardSurfaceActive && isRouteTop),
@@ -278,12 +280,14 @@ internal fun RouteDisplay(
                             it.hasBeenVisited = true
                             onDispose { }
                         }
+                        val navContentScope = LocalNavAnimatedContentScope.current
                         CompositionLocalProvider(
+                            LocalNavAnimatedVisibilityScope provides navContentScope,
                             LocalDisplayedRoutePage provides it.page,
                             LocalPageReturnMode provides returnMode,
                             cp.player.app.ui.util.LocalKeyboardSurfaceActive provides (outerKeyboardSurfaceActive && isRouteTop),
                         ) {
-                            render.value(LocalNavAnimatedContentScope.current, it.page)
+                            render.value(navContentScope, it.page)
                         }
                     }
                 }
