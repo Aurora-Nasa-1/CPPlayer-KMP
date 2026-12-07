@@ -877,8 +877,6 @@ internal fun DesktopHomeLayout(
                     action = {
                         FilledTonalButton(
                             onClick = actions.onOpenAlbumWall,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                            shape = MaterialTheme.shapes.large,
                             modifier = Modifier.cpPressScale(),
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = MaterialTheme.colorScheme.tertiaryContainer,
@@ -892,25 +890,37 @@ internal fun DesktopHomeLayout(
                     },
                 )
 
+                val bannerShownInHero = state.dailySongs.isNotEmpty() &&
+                    !(contentWidth >= 900f && nowPlaying.track != null) &&
+                    contentWidth >= 820f &&
+                    state.banners.isNotEmpty()
+
                 if (state.dailySongs.isNotEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().height(CpSpacing.wideMusicCardHeight),
                         horizontalArrangement = Arrangement.spacedBy(CpSpacing.pageHorizontal),
                     ) {
-                        DailySelectionFocus(state.dailySongs, actions, Modifier.weight(1.65f).fillMaxHeight())
+                        DailySelectionFocus(state.dailySongs, actions, Modifier.weight(1.45f).fillMaxHeight())
                         // At a narrow desktop content width the shell already has a player.
                         // Never squeeze artwork and song titles into a 190dp side panel.
                         if (contentWidth >= 900f && nowPlaying.track != null) {
                             LandingNowPlaying(nowPlaying, actions, Modifier.weight(1f).fillMaxHeight())
+                        } else if (bannerShownInHero) {
+                            BannerCarousel(
+                                banners = state.banners,
+                                onClick = actions.onBannerClick,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                height = CpSpacing.wideMusicCardHeight,
+                            )
                         }
                     }
                 } else if (state.banners.isNotEmpty()) {
-                        BannerCarousel(
-                            banners = state.banners,
-                            onClick = actions.onBannerClick,
-                            modifier = Modifier.fillMaxWidth(),
-                            height = CpSpacing.desktopFocusHeight,
-                        )
+                    BannerCarousel(
+                        banners = state.banners,
+                        onClick = actions.onBannerClick,
+                        modifier = Modifier.fillMaxWidth(),
+                        height = CpSpacing.desktopFocusHeight,
+                    )
                 }
                 LandingRadioActions(actions, dailyAvailable = state.dailySongs.isNotEmpty())
                 DesktopRecentSelection(recentItems, nowPlaying, actions, contentWidth.dp)
@@ -945,20 +955,21 @@ internal fun DesktopHomeLayout(
                     }
                 }
 
-                if (state.dailySongs.isNotEmpty() && state.banners.isNotEmpty()) {
+                if (state.dailySongs.isNotEmpty() && state.banners.isNotEmpty() && !bannerShownInHero) {
                     BannerCarousel(
                         banners = state.banners,
                         onClick = actions.onBannerClick,
                         modifier = Modifier.fillMaxWidth(),
-                        height = MobileBannerHeight,
+                        height = 176.dp,
                     )
                 }
 
-                // ── 排行榜（多列网格）与新碟上架（与发现歌单统一列数）──
+                // ── 排行榜（Bento 分组卡收拢，与上方开放式歌单栅格拉开视觉层级）──
                 if (state.rankings.isNotEmpty()) {
                     HomeSectionCard(
                         title = home.rankingTitle,
                         subtitle = home.rankingSubtitle,
+                        contained = true,
                         modifier = Modifier.onGloballyPositioned { coords ->
                             sectionOffsets["ranking"] = coords.positionInParent().y.toInt()
                         },
@@ -968,6 +979,7 @@ internal fun DesktopHomeLayout(
                             rankings = state.rankings.take(rankingColumns * 2),
                             columns = rankingColumns,
                             onOpenRanking = actions.onOpenRanking,
+                            contained = true,
                         )
                     }
                 }
@@ -988,6 +1000,7 @@ internal fun DesktopHomeLayout(
                             title = { it.name },
                             subtitle = { it.artistName ?: home.unknownArtist },
                             onClick = actions.onOpenAlbum,
+                            corner = 28.dp,
                             showSearchHint = true,
                             flightKeyOf = { album -> CoverFlight.playlistKey(album.resourceId) },
                         )
@@ -1092,6 +1105,7 @@ internal fun DesktopRecentSelection(
         SectionTitleRow(
             title = s.home.recentTitle,
             subtitle = s.home.recentSubtitle,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
             trailing = {
                 TextButton(onClick = actions.onOpenRecentPlays) { CpText(s.library.seeAll) }
             },
@@ -1749,6 +1763,7 @@ private fun <T> CoverTileGrid(
     subtitle: (T) -> String,
     onClick: (T) -> Unit,
     modifier: Modifier = Modifier,
+    corner: Dp = 20.dp,
     showSearchHint: Boolean = false,
     flightKeyOf: ((T) -> String?)? = null,
 ) {
@@ -1768,6 +1783,7 @@ private fun <T> CoverTileGrid(
                         subtitle = subtitle(item),
                         onClick = { onClick(item) },
                         modifier = Modifier.weight(1f),
+                        corner = corner,
                         showSearchHint = showSearchHint,
                         flightKey = flightKeyOf?.invoke(item),
                     )
@@ -1784,6 +1800,7 @@ private fun RankingGrid(
     rankings: List<RankingSummary>,
     columns: Int,
     onOpenRanking: (RankingSummary) -> Unit,
+    contained: Boolean = false,
 ) {
     val safeColumns = columns.coerceAtLeast(1)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1798,6 +1815,7 @@ private fun RankingGrid(
                         RankingRow(
                             ranking = ranking,
                             index = originalIdx,
+                            contained = contained,
                             onClick = { onOpenRanking(ranking) },
                         )
                     }
@@ -1915,9 +1933,10 @@ private fun RankingRow(
     ranking: RankingSummary,
     onClick: () -> Unit,
     index: Int = -1,
+    contained: Boolean = false,
 ) {
     val home = cpStrings().home
-    val containerColor = cp.player.app.ui.theme.cpCardSurface()
+    val containerColor = if (contained) cpNestedSurface() else cp.player.app.ui.theme.cpCardSurface()
 
     val handleRankingClick = {
         CoverFlight.openPlaylist(ranking.resourceId, ranking.coverUrl)

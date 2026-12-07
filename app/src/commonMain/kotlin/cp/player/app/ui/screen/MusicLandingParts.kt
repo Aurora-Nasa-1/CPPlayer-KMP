@@ -1,8 +1,10 @@
 package cp.player.app.ui.screen
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -30,6 +33,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,7 +74,9 @@ import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpText
 import cp.player.app.ui.theme.CpTypography
 import cp.player.app.ui.theme.LocalIsDarkTheme
+import cp.player.app.ui.component.bentoOutline
 import cp.player.app.ui.theme.cpCardSurface
+import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.music.TrackSummary
@@ -313,6 +320,7 @@ internal fun LandingNowPlaying(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun LandingRadioActions(actions: HomeActions, compact: Boolean = false, dailyAvailable: Boolean = true) {
     val local = AppModel.activeProvider() == null
@@ -331,55 +339,88 @@ internal fun LandingRadioActions(actions: HomeActions, compact: Boolean = false,
         ))
         add(CpActionGroupItem("最近播放", Icons.Rounded.History, actions.onOpenRecentPlays))
     }
-    if (!compact) {
-        CpActionButtonGroup(items, Modifier.fillMaxWidth())
-    } else {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
-        ) {
-            items.forEachIndexed { index, item ->
-                val interaction = remember { MutableInteractionSource() }
-                val pressed by interaction.collectIsPressedAsState()
-                val morph by animateFloatAsState(
-                    targetValue = if (pressed && item.enabled) 1f else 0f,
-                    animationSpec = CpMotion.spatialFast(),
-                    label = "landingActionMorph$index",
-                )
-                val outerRadius = 24.dp
-                val innerRadius = 4.dp
-                val pressedRadius = 16.dp
-                val startRadius = if (index == 0) outerRadius else innerRadius
-                val endRadius = if (index == items.lastIndex) outerRadius else innerRadius
-                val shape = RoundedCornerShape(
-                    topStart = lerp(startRadius, pressedRadius, morph),
-                    bottomStart = lerp(startRadius, pressedRadius, morph),
-                    topEnd = lerp(endRadius, pressedRadius, morph),
-                    bottomEnd = lerp(endRadius, pressedRadius, morph),
-                )
-                val contentAlpha = if (item.enabled) 1f else 0.38f
-                val iconTint = when (index) {
-                    0 -> MaterialTheme.colorScheme.primary
-                    1 -> MaterialTheme.colorScheme.tertiary
-                    else -> MaterialTheme.colorScheme.secondary
-                }.copy(alpha = contentAlpha)
-                Surface(
-                    onClick = item.onClick,
-                    enabled = item.enabled,
-                    interactionSource = interaction,
-                    modifier = Modifier.weight(1f).cpPressScale(interaction, pressedScale = 0.97f),
-                    shape = shape,
-                    color = cpCardSurface(),
-                ) {
+    val outerRadius = 26.dp
+    val innerRadius = 6.dp
+    val hoverRadius = 12.dp
+    val pressedRadius = 16.dp
+    val cardColor = cpCardSurface()
+    val outline = bentoOutline()
+    val iconBadgeColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.56f)
+    val iconTintBase = MaterialTheme.colorScheme.onSecondaryContainer
+
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
+        items.forEachIndexed { index, item ->
+            val interaction = remember { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            val hovered by interaction.collectIsHoveredAsState()
+            val targetInner = when {
+                !item.enabled -> innerRadius
+                pressed -> pressedRadius
+                hovered -> hoverRadius
+                else -> innerRadius
+            }
+            val animatedInner by animateDpAsState(
+                targetValue = targetInner,
+                animationSpec = CpMotion.spatialFast(),
+                label = "landingActionInnerCorner$index",
+            )
+            val startRadius = if (index == 0) outerRadius else animatedInner
+            val endRadius = if (index == items.lastIndex) outerRadius else animatedInner
+            val shape = RoundedCornerShape(
+                topStart = startRadius,
+                bottomStart = startRadius,
+                topEnd = endRadius,
+                bottomEnd = endRadius,
+            )
+            val contentAlpha = if (item.enabled) 1f else 0.38f
+            val iconTint = iconTintBase.copy(alpha = contentAlpha)
+            Surface(
+                onClick = item.onClick,
+                enabled = item.enabled,
+                interactionSource = interaction,
+                modifier = Modifier.weight(1f).cpPressScale(interaction, pressedScale = 0.98f),
+                shape = shape,
+                color = cardColor,
+                border = outline,
+            ) {
+                if (compact) {
                     Column(
                         Modifier.height(CpSpacing.musicConnectedActionHeight).padding(horizontal = 6.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Icon(item.icon, null, Modifier.size(20.dp), tint = iconTint)
+                        Box(
+                            Modifier.size(28.dp).clip(CircleShape).background(iconBadgeColor),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(item.icon, null, Modifier.size(16.dp), tint = iconTint)
+                        }
                         CpText(
                             item.label,
                             style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
+                            maxLines = 1,
+                        )
+                    }
+                } else {
+                    Row(
+                        Modifier.height(52.dp).padding(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(30.dp).clip(CircleShape).background(iconBadgeColor),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(item.icon, null, Modifier.size(17.dp), tint = iconTint)
+                        }
+                        CpText(
+                            item.label,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
                             maxLines = 1,
                         )
@@ -397,7 +438,7 @@ internal fun LandingTrackRow(
     onOptions: () -> Unit,
     snapshot: NowPlayingSnapshot,
     modifier: Modifier = Modifier,
-    artworkSize: Dp = 48.dp,
+    artworkSize: Dp = 52.dp,
 ) {
     val current = snapshot.track?.id == track.id
     // 只表达「正在播放」；hover 反馈交给 Surface 自带的 M3 ripple，
@@ -414,14 +455,14 @@ internal fun LandingTrackRow(
             modifier = Modifier.fillMaxWidth().cpPressScale(),
             onClick = onPlay,
             color = container,
-            shape = MaterialTheme.shapes.medium,
+            shape = MaterialTheme.shapes.large,
         ) {
             Row(
                 Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LandingArtwork(track.coverUrl, Modifier.size(artworkSize).clip(MaterialTheme.shapes.small))
+                LandingArtwork(track.coverUrl, Modifier.size(artworkSize).clip(MaterialTheme.shapes.medium))
                 Column(Modifier.weight(1f)) {
                     CpText(track.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     CpText(track.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
