@@ -809,10 +809,11 @@ class MainScreen : RoutePage {
                                     )
                                 }
                                 val paneSaveableHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                                val desktopPaneTransitions = cp.player.app.ui.theme.rememberCpPageTransitions()
                                 AnimatedContent(
                                     targetState = desktopPane,
                                     transitionSpec = {
-                                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                                        desktopPaneTransitions.desktopPane()
                                     },
                                     label = "DesktopPane",
                                     modifier = Modifier.fillMaxSize(),
@@ -1355,9 +1356,12 @@ private fun TabContent(
     }
     val switchStates = remember { mutableStateMapOf<String, TabSwitchState>() }
     var lastSelectedKey by remember { mutableStateOf(effectiveSelectedKey) }
-    val effectsSpec = CpMotion.effects<Float>()
-    val spatialSpec = CpMotion.spatial<Float>()
-    val slideDistance = with(LocalDensity.current) { 32.dp.toPx() }
+    val isVerticalTabs = cp.player.app.ui.component.LocalIsExpanded.current ||
+        cp.player.app.ui.component.isTabletLayout()
+    val enterFadeSpec = remember { tween<Float>(durationMillis = 170, easing = CpMotion.StandardDecelerateEasing) }
+    val exitFadeSpec = remember { tween<Float>(durationMillis = 100, easing = androidx.compose.animation.core.LinearEasing) }
+    val slideSpec = remember { tween<Float>(durationMillis = 200, easing = CpMotion.StandardEasing) }
+    val slideDistance = with(LocalDensity.current) { (if (isVerticalTabs) 12.dp else 18.dp).toPx() }
 
     LaunchedEffect(effectiveSelectedKey) {
         if (effectiveSelectedKey == lastSelectedKey) {
@@ -1367,18 +1371,18 @@ private fun TabContent(
             }
             return@LaunchedEffect
         }
-        val oldIndex = retainedTabs.indexOfFirst { it.key == lastSelectedKey }
-        val newIndex = retainedTabs.indexOfFirst { it.key == effectiveSelectedKey }
-        val direction = if (oldIndex < 0 || newIndex >= oldIndex) 1f else -1f
+        val oldIndex = tabs.indexOfFirst { it.key == lastSelectedKey }
+        val newIndex = tabs.indexOfFirst { it.key == effectiveSelectedKey }
+        val direction = if (oldIndex < 0 || newIndex < 0 || newIndex >= oldIndex) 1f else -1f
         val leaving = switchStates[lastSelectedKey]
         lastSelectedKey = effectiveSelectedKey
         val entering = switchStates.getOrPut(effectiveSelectedKey) { TabSwitchState(initialAlpha = 0f) }
         entering.slide.snapTo(direction)
         entering.alpha.snapTo(0f)
         coroutineScope {
-            launch { entering.alpha.animateTo(1f, effectsSpec) }
-            launch { entering.slide.animateTo(0f, spatialSpec) }
-            leaving?.let { launch { it.alpha.animateTo(0f, effectsSpec) } }
+            launch { entering.alpha.animateTo(1f, enterFadeSpec) }
+            launch { entering.slide.animateTo(0f, slideSpec) }
+            leaving?.let { launch { it.alpha.animateTo(0f, exitFadeSpec) } }
         }
     }
 
@@ -1397,7 +1401,13 @@ private fun TabContent(
                             .focusProperties { canFocus = tab.key == effectiveSelectedKey }
                             .graphicsLayer {
                                 alpha = state.alpha.value
-                                translationX = state.slide.value * slideDistance
+                                if (isVerticalTabs) {
+                                    translationY = state.slide.value * slideDistance
+                                    translationX = 0f
+                                } else {
+                                    translationX = state.slide.value * slideDistance
+                                    translationY = 0f
+                                }
                             },
                     ) {
                         CompositionLocalProvider(
@@ -1801,6 +1811,8 @@ private fun EmbeddedContentNavigator(
             rootNavigator = LocalRootNavigator.current ?: nav,
         ) {
             val pageTransitions = cp.player.app.ui.theme.rememberCpPageTransitions()
+            val isDesktopRoute = cp.player.app.ui.component.LocalWindowChromeActive.current ||
+                (cp.player.app.ui.component.LocalIsExpanded.current && !cp.player.app.ui.component.isTabletLayout())
             val predictiveBackSetting by AppModel.predictiveBackEnabledFlow.collectAsState()
             val predictiveBackEnabled =
                 cp.player.app.platform.isPredictiveBackSupported() && predictiveBackSetting
@@ -1810,9 +1822,11 @@ private fun EmbeddedContentNavigator(
                 predictiveBackEnabled = predictiveBackEnabled,
                 transition = { _, to, isPop ->
                     if (!isPop && to == PageMotion.Playlist) {
-                        fadeIn(tween(180)) togetherWith fadeOut(tween(130))
+                        fadeIn(tween(160)) togetherWith fadeOut(tween(100))
+                    } else if (isDesktopRoute) {
+                        pageTransitions.desktopRoute(isPop = isPop)
                     } else {
-                        pageTransitions.sharedAxisX(isPop = isPop)
+                        pageTransitions.mobilePage(isPop = isPop)
                     }
                 },
                 predictiveTransition = { _, _, swipeEdge ->

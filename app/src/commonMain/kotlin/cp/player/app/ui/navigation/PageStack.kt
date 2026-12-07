@@ -1,5 +1,6 @@
 package cp.player.app.ui.navigation
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
@@ -19,6 +20,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.TransformOrigin
 import cp.player.app.presentation.navigation.ReturnMode
@@ -59,6 +61,9 @@ class PageStack(start: RoutePage) {
     val firstItem: RoutePage get() = stack.first().page
     val lastItem: RoutePage get() = stack.last().page
 
+    internal var lastTransitionIsPop: Boolean = false
+        private set
+
     private fun entry(page: RoutePage) = PageEntry(nextId++, page)
 
     private fun clearForwardPages() {
@@ -67,17 +72,20 @@ class PageStack(start: RoutePage) {
     }
 
     fun push(page: RoutePage) {
+        lastTransitionIsPop = false
         clearForwardPages()
         stack.add(entry(page))
     }
 
     fun replace(page: RoutePage) {
+        lastTransitionIsPop = false
         clearForwardPages()
         stack[stack.lastIndex] = entry(page)
     }
 
     fun replaceAll(page: RoutePage) {
         Snapshot.withMutableSnapshot {
+            lastTransitionIsPop = false
             clearForwardPages()
             stack.clear()
             stack.add(entry(page))
@@ -86,6 +94,7 @@ class PageStack(start: RoutePage) {
 
     fun pop(): Boolean {
         if (stack.size <= 1) return false
+        lastTransitionIsPop = true
         val popped = stack.removeAt(stack.lastIndex)
         forwardPages.add(popped)
         return true
@@ -93,6 +102,7 @@ class PageStack(start: RoutePage) {
 
     fun forward(): Boolean {
         if (forwardPages.isEmpty()) return false
+        lastTransitionIsPop = false
         val nextEntry = forwardPages.removeAt(forwardPages.lastIndex)
         stack.add(nextEntry)
         return true
@@ -101,6 +111,7 @@ class PageStack(start: RoutePage) {
     fun popUntilRoot(): Boolean {
         clearForwardPages()
         if (stack.size <= 1) return false
+        lastTransitionIsPop = true
         stack.subList(1, stack.size).clear()
         return true
     }
@@ -184,45 +195,8 @@ internal fun RouteDisplay(
     val render = rememberUpdatedState(content)
     val backEnabledState = rememberUpdatedState(backEnabled)
     val predictiveEnabledState = rememberUpdatedState(predictiveBackEnabled)
-    val entryProvider = remember(stack) {
-        { entry: PageEntry ->
-            NavEntry(entry, contentKey = entry.id, metadata = motionMetadata.getValue(entry.page.motion())) {
-                // 预测性返回关闭时在 NavDisplay 与页面内部 BackHandler 之间插一层非预测性拦截器：
-                // 既跳过 NavDisplay 的跟手进度缩放，又不盖掉页面自身的多选/搜索 BackHandler。
-                val isActiveTop = !predictiveEnabledState.value &&
-                    backEnabledState.value &&
-                    stack.size > 1 &&
-                    stack.entries.lastOrNull()?.id == it.id
-                if (isActiveTop) {
-                    val nonPredictiveState = rememberNavigationEventState(NavigationEventInfo.None)
-                    NavigationBackHandler(
-                        state = nonPredictiveState,
-                        isBackEnabled = true,
-                        onBackCompleted = { stack.pop() },
-                    )
-                }
-                val outerKeyboardSurfaceActive = cp.player.app.ui.util.LocalKeyboardSurfaceActive.current
-                val isRouteTop = stack.entries.lastOrNull()?.id == it.id
-                val returnMode = remember(it.id) {
-                    if (it.hasBeenVisited) ReturnMode.POP else ReturnMode.REENTER
-                }
-                DisposableEffect(it.id) {
-                    it.hasBeenVisited = true
-                    onDispose { }
-                }
-                CompositionLocalProvider(
-                    LocalDisplayedRoutePage provides it.page,
-                    LocalPageReturnMode provides returnMode,
-                    cp.player.app.ui.util.LocalKeyboardSurfaceActive provides (outerKeyboardSurfaceActive && isRouteTop),
-                ) {
-                    render.value(LocalNavAnimatedContentScope.current, it.page)
-                }
-            }
-        }
-    }
-    val saveable = rememberSaveableStateHolderNavEntryDecorator<PageEntry>()
-    val models = rememberViewModelStoreNavEntryDecorator<PageEntry>(stack.models)
-    val decorators = remember(saveable, models) { listOf(saveable, models) }
+    val transitionState = rememberUpdatedState(transition)
+    val predictiveTransitionState = rememberUpdatedState(predictiveTransition)
     // 桌面 Esc 由 DesktopBackDispatcher 处理。每个 NavDisplay 独立持有 dispatcher，
     // 避免切换迷你播放器时，根组合先释放仍在子组合中的 dispatcher，导致子组合再次释放它。
     val parentDispatcherOwner = if (isAndroidPlatform()) LocalNavigationEventDispatcherOwner.current else null
@@ -231,20 +205,108 @@ internal fun RouteDisplay(
         parent = parentDispatcherOwner,
     )
     CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides dispatcher) {
-        NavDisplay(
-            backStack = stack.entries,
-            onBack = { stack.pop() },
-            entryDecorators = decorators,
-            transitionSpec = { transition(initialState.pageMotion(), targetState.pageMotion(), false) },
-            popTransitionSpec = { transition(initialState.pageMotion(), targetState.pageMotion(), true) },
-            predictivePopTransitionSpec = { edge ->
-                if (predictiveBackEnabled && predictiveTransition != null) {
-                    predictiveTransition(initialState.pageMotion(), targetState.pageMotion(), edge)
-                } else {
-                    transition(initialState.pageMotion(), targetState.pageMotion(), true)
+        if (!predictiveBackEnabled) {
+            // 非预测性返回路径（桌面全平台 / Android < 14 / 关闭预测性返回）：
+            // 直接走 AnimatedContent，绕开 NavDisplay 内部 SeekableTransitionState.animateTo
+            // 在首帧布局完成前即启动时钟导致的「停顿后集中跳帧」问题（Compose Issue #553804644）。
+            val currentEntry = stack.entries.lastOrNull() ?: return@CompositionLocalProvider
+            val saveableHolder = rememberSaveableStateHolder()
+            if (backEnabled && stack.size > 1) {
+                val nonPredictiveState = rememberNavigationEventState(NavigationEventInfo.None)
+                NavigationBackHandler(
+                    state = nonPredictiveState,
+                    isBackEnabled = true,
+                    onBackCompleted = { stack.pop() },
+                )
+            }
+            AnimatedContent(
+                targetState = currentEntry,
+                contentKey = { it.id },
+                transitionSpec = {
+                    transitionState.value(
+                        initialState.page.motion(),
+                        targetState.page.motion(),
+                        stack.lastTransitionIsPop,
+                    )
+                },
+                label = "RouteDisplayAnimatedContent",
+            ) { entry ->
+                val owner = remember(stack, entry.id) { stack.models.getOrCreateOwner(entry.id) }
+                val outerKeyboardSurfaceActive = cp.player.app.ui.util.LocalKeyboardSurfaceActive.current
+                val isRouteTop = stack.entries.lastOrNull()?.id == entry.id
+                val returnMode = remember(entry.id) {
+                    if (entry.hasBeenVisited) ReturnMode.POP else ReturnMode.REENTER
                 }
-            },
-            entryProvider = entryProvider,
-        )
+                DisposableEffect(entry.id) {
+                    entry.hasBeenVisited = true
+                    onDispose { }
+                }
+                saveableHolder.SaveableStateProvider(entry.id) {
+                    CompositionLocalProvider(
+                        LocalViewModelStoreOwner provides owner,
+                        LocalNavAnimatedContentScope provides this,
+                        LocalDisplayedRoutePage provides entry.page,
+                        LocalPageReturnMode provides returnMode,
+                        cp.player.app.ui.util.LocalKeyboardSurfaceActive provides (outerKeyboardSurfaceActive && isRouteTop),
+                    ) {
+                        render.value(this, entry.page)
+                    }
+                }
+            }
+        } else {
+            val entryProvider = remember(stack) {
+                { entry: PageEntry ->
+                    NavEntry(entry, contentKey = entry.id, metadata = motionMetadata.getValue(entry.page.motion())) {
+                        val isActiveTop = !predictiveEnabledState.value &&
+                            backEnabledState.value &&
+                            stack.size > 1 &&
+                            stack.entries.lastOrNull()?.id == it.id
+                        if (isActiveTop) {
+                            val nonPredictiveState = rememberNavigationEventState(NavigationEventInfo.None)
+                            NavigationBackHandler(
+                                state = nonPredictiveState,
+                                isBackEnabled = true,
+                                onBackCompleted = { stack.pop() },
+                            )
+                        }
+                        val outerKeyboardSurfaceActive = cp.player.app.ui.util.LocalKeyboardSurfaceActive.current
+                        val isRouteTop = stack.entries.lastOrNull()?.id == it.id
+                        val returnMode = remember(it.id) {
+                            if (it.hasBeenVisited) ReturnMode.POP else ReturnMode.REENTER
+                        }
+                        DisposableEffect(it.id) {
+                            it.hasBeenVisited = true
+                            onDispose { }
+                        }
+                        CompositionLocalProvider(
+                            LocalDisplayedRoutePage provides it.page,
+                            LocalPageReturnMode provides returnMode,
+                            cp.player.app.ui.util.LocalKeyboardSurfaceActive provides (outerKeyboardSurfaceActive && isRouteTop),
+                        ) {
+                            render.value(LocalNavAnimatedContentScope.current, it.page)
+                        }
+                    }
+                }
+            }
+            val saveable = rememberSaveableStateHolderNavEntryDecorator<PageEntry>()
+            val models = rememberViewModelStoreNavEntryDecorator<PageEntry>(stack.models)
+            val decorators = remember(saveable, models) { listOf(saveable, models) }
+            NavDisplay(
+                backStack = stack.entries,
+                onBack = remember(stack) { { stack.pop() } },
+                entryDecorators = decorators,
+                transitionSpec = { transitionState.value(initialState.pageMotion(), targetState.pageMotion(), false) },
+                popTransitionSpec = { transitionState.value(initialState.pageMotion(), targetState.pageMotion(), true) },
+                predictivePopTransitionSpec = { edge ->
+                    val custom = predictiveTransitionState.value
+                    if (predictiveEnabledState.value && custom != null) {
+                        custom(initialState.pageMotion(), targetState.pageMotion(), edge)
+                    } else {
+                        transitionState.value(initialState.pageMotion(), targetState.pageMotion(), true)
+                    }
+                },
+                entryProvider = entryProvider,
+            )
+        }
     }
 }

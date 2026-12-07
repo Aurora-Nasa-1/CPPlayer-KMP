@@ -544,117 +544,101 @@ fun App(
                                         playerOverlay, desktopPlayerMotion,
                                     )
 
-                                    // ⚠️ 整个根 Navigator 只此一个 SharedTransitionLayout，且必须同时
-                                    // 罩住「页面转场」、「全局 MiniPlayer」与「独立播放页覆盖层」三端：
-                                    // 共享元素只有在同一个 SharedTransitionScope 里才能配对。
-                                    SharedTransitionLayout(Modifier.fillMaxSize()) {
-                                        CompositionLocalProvider(
-                                            cp.player.app.ui.anim.LocalSharedTransitionScope provides this,
-                                        ) {
-                                            GlobalMiniPlayerHost(
-                                                show = shouldShowGlobalMiniPlayer(
-                                                    startDestination = startDestination,
-                                                    lastItem = navigator.lastItem,
-                                                    miniPlayerBlockedByChat =
-                                                        cp.player.app.ui.util.DesktopShell.miniPlayerBlockedByChat,
-                                                    miniPlayerHiddenByOverlay =
-                                                        cp.player.app.ui.util.DesktopShell.isMiniPlayerHiddenByOverlay,
-                                                ),
-                                                mainScreenVisible = navigator.lastItem is MainScreen,
-                                                playerTransition = playerTransition,
-                                                desktopPlayerMotion = desktopPlayerMotion,
-                                                onClick = { playerOverlay.open() },
-                                                overlayContent = {
-                                                    cp.player.app.ui.navigation.PlayerOverlayHost(
-                                                        controller = playerOverlay,
-                                                        transition = playerTransition,
-                                                        desktopMotion = desktopPlayerMotion,
-                                                        predictiveBackEnabled = predictiveBackEnabled,
-                                                        overlayCoverageState = overlayCoverageState,
-                                                    ) {
-                                                        CompositionLocalProvider(
-                                                            cp.player.app.ui.anim.LocalNavAnimatedVisibilityScope provides this,
-                                                            cp.player.app.ui.util.LocalKeyboardSurfaceActive provides playerOverlay.isVisibleOnScreen,
-                                                        ) {
-                                                            independentPlayerPage.Content()
-                                                        }
+                                    // ⚠️ SharedTransitionLayout 仅包住「全局 MiniPlayer」与「独立播放页覆盖层」
+                                    // 这一层浮层（由 GlobalMiniPlayerHost 内部提供），不再包住底层的 RouteDisplay：
+                                    // 页面栈内无任何 sharedBounds，移出 LookaheadScope 后可彻底避免每次切页/滚动
+                                    // 触发全树两遍 Lookahead 测量，消除首帧阻塞与掉帧。
+                                    GlobalMiniPlayerHost(
+                                        show = shouldShowGlobalMiniPlayer(
+                                            startDestination = startDestination,
+                                            lastItem = navigator.lastItem,
+                                            miniPlayerBlockedByChat =
+                                                cp.player.app.ui.util.DesktopShell.miniPlayerBlockedByChat,
+                                            miniPlayerHiddenByOverlay =
+                                                cp.player.app.ui.util.DesktopShell.isMiniPlayerHiddenByOverlay,
+                                        ),
+                                        mainScreenVisible = navigator.lastItem is MainScreen,
+                                        playerTransition = playerTransition,
+                                        desktopPlayerMotion = desktopPlayerMotion,
+                                        onClick = { playerOverlay.open() },
+                                        overlayContent = {
+                                            cp.player.app.ui.navigation.PlayerOverlayHost(
+                                                controller = playerOverlay,
+                                                transition = playerTransition,
+                                                desktopMotion = desktopPlayerMotion,
+                                                predictiveBackEnabled = predictiveBackEnabled,
+                                                overlayCoverageState = overlayCoverageState,
+                                            ) {
+                                                CompositionLocalProvider(
+                                                    cp.player.app.ui.anim.LocalNavAnimatedVisibilityScope provides this,
+                                                    cp.player.app.ui.util.LocalKeyboardSurfaceActive provides playerOverlay.isVisibleOnScreen,
+                                                ) {
+                                                    independentPlayerPage.Content()
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        // 转场规格只在组合期取一次：`transition` 是普通 lambda，
+                                        // 里面不能调用 @Composable 的 CpMotion 取值函数。
+                                        val pageTransitions = cp.player.app.ui.theme.rememberCpPageTransitions()
+                                        val densityForBg = LocalDensity.current
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .graphicsLayer {
+                                                    val coverage = if (desktopPlayerMotion) 0f else overlayCoverageState.floatValue
+                                                    val scale = 1f - 0.06f * coverage
+                                                    scaleX = scale
+                                                    scaleY = scale
+                                                    clip = coverage > 0.001f
+                                                    if (clip) {
+                                                        val radiusPx = with(densityForBg) { (20.dp * coverage).toPx() }
+                                                        shape = RoundedCornerShape(radiusPx)
                                                     }
                                                 },
+                                        ) {
+                                            CompositionLocalProvider(
+                                                cp.player.app.ui.util.LocalKeyboardSurfaceActive provides !playerOverlay.isVisibleOnScreen,
                                             ) {
-                                                // 转场规格只在组合期取一次：`transition` 是普通 lambda，
-                                                // 里面不能调用 @Composable 的 CpMotion 取值函数。
-                                                val pageTransitions = cp.player.app.ui.theme.rememberCpPageTransitions()
-                                                val densityForBg = LocalDensity.current
+                                                RouteDisplay(
+                                                    stack = navigator,
+                                                    backEnabled = !playerOverlay.isExpanded,
+                                                    predictiveBackEnabled = predictiveBackEnabled,
+                                                    transition = { _, to, isPop ->
+                                                        if (!isPop && to == PageMotion.Playlist) {
+                                                            // 仅在进入歌单详情时用快交叉淡入配合 CoverFlight 封面飞行；
+                                                            // 返回（isPop）无封面飞行，直接走统一返回转场。
+                                                            fadeIn(tween(160)) togetherWith fadeOut(tween(100))
+                                                        } else if (isDesktop) {
+                                                            pageTransitions.desktopRoute(isPop = isPop)
+                                                        } else {
+                                                            pageTransitions.mobilePage(isPop = isPop)
+                                                        }
+                                                    },
+                                                    predictiveTransition = { _, _, swipeEdge ->
+                                                        cp.player.app.ui.navigation.cpPredictivePopTransition(swipeEdge)
+                                                    },
+                                                    content = { screen ->
+                                                        CompositionLocalProvider(
+                                                            cp.player.app.ui.anim.LocalNavAnimatedVisibilityScope provides this,
+                                                        ) {
+                                                            screen.Content()
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                            // 播放页背景压暗遮罩（只读 FloatState 在 Draw 阶段绘制，0 重组）
+                                            if (!desktopPlayerMotion) {
                                                 Box(
-                                                    modifier = Modifier
+                                                    Modifier
                                                         .fillMaxSize()
-                                                        .graphicsLayer {
-                                                            val coverage = if (desktopPlayerMotion) 0f else overlayCoverageState.floatValue
-                                                            val scale = 1f - 0.06f * coverage
-                                                            scaleX = scale
-                                                            scaleY = scale
-                                                            clip = coverage > 0.001f
-                                                            if (clip) {
-                                                                val radiusPx = with(densityForBg) { (20.dp * coverage).toPx() }
-                                                                shape = RoundedCornerShape(radiusPx)
+                                                        .drawBehind {
+                                                            val coverage = overlayCoverageState.floatValue
+                                                            if (coverage > 0.001f) {
+                                                                drawRect(Color.Black.copy(alpha = 0.34f * coverage))
                                                             }
                                                         },
-                                                ) {
-                                                    CompositionLocalProvider(
-                                                        cp.player.app.ui.util.LocalKeyboardSurfaceActive provides !playerOverlay.isVisibleOnScreen,
-                                                    ) {
-                                                    RouteDisplay(
-                                                        stack = navigator,
-                                                        backEnabled = !playerOverlay.isExpanded,
-                                                        predictiveBackEnabled = predictiveBackEnabled,
-                                                        transition = { from, to, isPop ->
-                                                            if (!isPop && to == PageMotion.Playlist) {
-                                                                // 仅在进入歌单详情时用快交叉淡入配合 CoverFlight 封面飞行；
-                                                                // 返回（isPop）无封面飞行，直接走统一返回滑出转场，与侧滑返回节奏一致。
-                                                                fadeIn(tween(180)) togetherWith fadeOut(tween(130))
-                                                            } else {
-                                                                // 统一遵循 M3 Shared Axis (X 轴) 动效体系规范
-                                                                if (!isDesktop && from == PageMotion.Main && to != PageMotion.Main) {
-                                                                    // 手机端从主页进入无底栏子页面：Shared Axis X 推进并维持层级
-                                                                    pageTransitions.sharedAxisX(isPop = false).apply {
-                                                                        targetContentZIndex = 1f
-                                                                    }
-                                                                } else if (!isDesktop && to == PageMotion.Main && from != PageMotion.Main) {
-                                                                    // 手机端从无底栏子页面返回主页：Shared Axis X 回退并维持层级
-                                                                    pageTransitions.sharedAxisX(isPop = true).apply {
-                                                                        targetContentZIndex = -1f
-                                                                    }
-                                                                } else {
-                                                                    pageTransitions.sharedAxisX(isPop = isPop)
-                                                                }
-                                                            }
-                                                        },
-                                                        predictiveTransition = { _, _, swipeEdge ->
-                                                            cp.player.app.ui.navigation.cpPredictivePopTransition(swipeEdge)
-                                                        },
-                                                        content = { screen ->
-                                                            CompositionLocalProvider(
-                                                                cp.player.app.ui.anim.LocalNavAnimatedVisibilityScope provides this,
-                                                            ) {
-                                                                screen.Content()
-                                                            }
-                                                        },
-                                                    )
-                                                    }
-                                                    // 播放页背景压暗遮罩（只读 FloatState 在 Draw 阶段绘制，0 重组）
-                                                    if (!desktopPlayerMotion) {
-                                                        Box(
-                                                            Modifier
-                                                                .fillMaxSize()
-                                                                .drawBehind {
-                                                                    val coverage = overlayCoverageState.floatValue
-                                                                    if (coverage > 0.001f) {
-                                                                        drawRect(Color.Black.copy(alpha = 0.34f * coverage))
-                                                                    }
-                                                                },
-                                                        )
-                                                    }
-                                                }
+                                                )
                                             }
                                         }
                                     }
@@ -783,7 +767,7 @@ internal fun shouldShowGlobalMiniPlayer(
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun SharedTransitionScope.GlobalMiniPlayerHost(
+private fun GlobalMiniPlayerHost(
     show: Boolean,
     mainScreenVisible: Boolean,
     playerTransition: Transition<Boolean>,
@@ -800,9 +784,6 @@ private fun SharedTransitionScope.GlobalMiniPlayerHost(
             .map { it.currentTrack != null }
             .distinctUntilChanged()
     }.collectAsState(initial = false)
-    // 内容要让位的量：实测高度 + 12dp 呼吸缝，与 `MainScreen` 那一份同源同算法
-    // （见 LocalMiniPlayerTailSpace）。路由页（歌单详情 / 专辑 / 歌手 / 一起听 …）
-    // 的列表末尾靠它留白，小播放器浮在内容之上而不是坐进一条空白带里。
     val density = LocalDensity.current
     var barHeightPx by remember { mutableIntStateOf(0) }
     val expanded = cp.player.app.ui.component.LocalIsExpanded.current
@@ -819,8 +800,115 @@ private fun SharedTransitionScope.GlobalMiniPlayerHost(
     DisposableEffect(Unit) {
         onDispose { cp.player.app.ui.util.DesktopShell.isDockedDesktopMiniPlayerVisible = false }
     }
-    // 桌面侧栏把宽度发布到 DesktopShell：悬浮 MiniPlayer 绘制在页面之上且横跨整窗，
-    // 不按侧栏宽度内缩就会压住 rail 底部的歌单与设置项；桌面贴边融合模式则横跨全窗（与标题栏对称）。
+    val navigationBarInset = WindowInsets.navigationBars.asPaddingValues()
+        .calculateBottomPadding().coerceAtLeast(0.dp)
+    // 尾留白直接取目标值，不逐帧做 animateDpAsState：
+    // 它是列表末尾的底部留白，逐帧变化只会在页面转场期间让进出两个页面的 LazyColumn
+    // 每帧重新测量布局并触发全树重组，带来明显顿挫。
+    val targetTailSpace = when {
+        !show || !hasTrack || barHeightPx <= 0 -> 0.dp
+        isDesktopDocked -> 0.dp
+        desktopPlayerMotion && playerTransition.targetState -> 0.dp
+        isMobileDocked -> {
+            val innerInset = if (mainScreenVisible) 0.dp else navigationBarInset
+            (with(density) { barHeightPx.toDp() } - innerInset).coerceAtLeast(0.dp) + 8.dp
+        }
+        else -> {
+            val extraGap = when {
+                !mainScreenVisible -> 0.dp
+                isTablet -> maxOf(12.dp, navigationBarInset + 12.dp)
+                expanded -> 12.dp
+                else -> 0.dp
+            }
+            with(density) { barHeightPx.toDp() } + 12.dp + extraGap
+        }
+    }.coerceAtLeast(0.dp)
+
+    CompositionLocalProvider(
+        cp.player.app.ui.component.LocalMiniPlayerTailSpace provides targetTailSpace,
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            // 页面栈位于 SharedTransitionLayout 之外，不承受 LookaheadScope 双遍测量；
+            // 桌面贴边底栏留白动画单独隔离在子组合中，避免驱动 pageContent 逐帧重组。
+            DockedDesktopSceneContainer(
+                dockedDesktopVisible = dockedDesktopVisible,
+                barHeightPx = barHeightPx,
+                pageContent = pageContent,
+            )
+            // 仅「全局 MiniPlayer」与「独立播放页覆盖层」共用同一个 SharedTransitionLayout。
+            SharedTransitionLayout(Modifier.fillMaxSize()) {
+                CompositionLocalProvider(
+                    cp.player.app.ui.anim.LocalSharedTransitionScope provides this,
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        GlobalMiniPlayerBarOverlay(
+                            show = show,
+                            mainScreenVisible = mainScreenVisible,
+                            expanded = expanded,
+                            isTablet = isTablet,
+                            desktopChrome = desktopChrome,
+                            effectiveFloating = effectiveFloating,
+                            isDesktopDocked = isDesktopDocked,
+                            isMobileDocked = isMobileDocked,
+                            playerTransition = playerTransition,
+                            desktopPlayerMotion = desktopPlayerMotion,
+                            onClick = onClick,
+                            onBarHeight = { barHeightPx = it },
+                            modifier = Modifier.align(if (isTablet) Alignment.BottomEnd else Alignment.BottomCenter),
+                        )
+                        overlayContent()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockedDesktopSceneContainer(
+    dockedDesktopVisible: Boolean,
+    barHeightPx: Int,
+    pageContent: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    val dockedDesktopReserved by animateDpAsState(
+        targetValue = if (dockedDesktopVisible) with(density) { barHeightPx.toDp() } else 0.dp,
+        animationSpec = cp.player.app.ui.theme.CpMotion.spatial(),
+        label = "dockedDesktopReservedHeight",
+    )
+    val safeDockedDesktopReserved = dockedDesktopReserved.coerceAtLeast(0.dp)
+    cp.player.app.ui.component.ProvideLiquidSceneBackdrop(
+        enabled = cp.player.app.ui.component.LocalLiquidGlassEnabled.current,
+        modifier = Modifier.fillMaxSize().padding(bottom = safeDockedDesktopReserved),
+    ) { sceneModifier ->
+        Box(sceneModifier) {
+            pageContent()
+        }
+    }
+}
+
+/**
+ * 隔离迷你播放器的位移动画（侧栏退让、底栏伴随升降、悬浮/贴边过渡），
+ * 使其逐帧重组仅限于本层，不波及 [GlobalMiniPlayerHost] 与页面栈。
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun SharedTransitionScope.GlobalMiniPlayerBarOverlay(
+    show: Boolean,
+    mainScreenVisible: Boolean,
+    expanded: Boolean,
+    isTablet: Boolean,
+    desktopChrome: Boolean,
+    effectiveFloating: Boolean,
+    isDesktopDocked: Boolean,
+    isMobileDocked: Boolean,
+    playerTransition: Transition<Boolean>,
+    desktopPlayerMotion: Boolean,
+    onClick: () -> Unit,
+    onBarHeight: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
     val sidebarWidthPx = cp.player.app.ui.util.DesktopShell.sidebarOccupiedWidthPx
     val rawSidebarInset = if (expanded && !isTablet && !isDesktopDocked && sidebarWidthPx > 0f) {
         with(density) { sidebarWidthPx.toDp() }
@@ -836,11 +924,7 @@ private fun SharedTransitionScope.GlobalMiniPlayerHost(
     val navigationBarEndInset = navigationBarInsets.calculateEndPadding(LocalLayoutDirection.current).coerceAtLeast(0.dp)
     val isBottomBarShowing = mainScreenVisible && !isTablet && (if (bottomBarVisiblePx >= 0f) with(density) { bottomBarVisiblePx.toDp() } > 36.dp else true)
     val floatingTargetBottomGap = when {
-        // 平板右下角悬浮小窗：可见卡片下缘距内容底边 = gap + 卡片内边距 4dp = 16dp，
-        // 与左右各 16dp 外边距一致（与手机悬浮胶囊同一套等距原则）。
         isTablet -> maxOf(12.dp, navigationBarInset + 12.dp)
-        // 桌面主屏没有底栏，只有侧栏：把迷你条压到贴近窗口底边（gap 12dp + 卡片内边距 4dp
-        // = 可见下缘 16dp）。旧值 24dp 让条悬在半空；侧栏占用宽度由 start 方向的 sidebarInset 让位。
         mainScreenVisible && expanded -> 12.dp
         mainScreenVisible -> {
             val barDp = if (bottomBarVisiblePx >= 0f) {
@@ -891,63 +975,24 @@ private fun SharedTransitionScope.GlobalMiniPlayerHost(
         clampedFloatingProgress,
     ).coerceAtLeast(0.dp)
     val hasBottomNavBarBelow = !isTablet && !desktopChrome && mobileDockedGap > 2.dp
-    val dockedDesktopReserved by animateDpAsState(
-        targetValue = if (dockedDesktopVisible) with(density) { barHeightPx.toDp() } else 0.dp,
-        animationSpec = cp.player.app.ui.theme.CpMotion.spatial(),
-        label = "dockedDesktopReservedHeight",
+
+    GlobalMiniPlayerBar(
+        show = show,
+        isDockedToBottomBar = isBottomBarShowing,
+        isFloating = effectiveFloating,
+        dockedBottomInset = safeDockedInnerBottomInset,
+        dockedBottomGap = safeBottomGap,
+        hasBottomNavBarBelow = hasBottomNavBarBelow,
+        playerTransition = playerTransition,
+        desktopPlayerMotion = desktopPlayerMotion,
+        onClick = onClick,
+        onBarHeight = onBarHeight,
+        modifier = modifier.padding(
+            start = sidebarInset.coerceAtLeast(0.dp),
+            end = if (isTablet) navigationBarEndInset else 0.dp,
+            bottom = safeBottomGap,
+        ),
     )
-    val safeDockedDesktopReserved = dockedDesktopReserved.coerceAtLeast(0.dp)
-    val tailSpace by animateDpAsState(
-        targetValue = when {
-            !show || !hasTrack || barHeightPx <= 0 -> 0.dp
-            isDesktopDocked -> 0.dp
-            desktopPlayerMotion && playerTransition.targetState -> 0.dp
-            isMobileDocked -> (with(density) { barHeightPx.toDp() } - safeDockedInnerBottomInset)
-                .coerceAtLeast(0.dp) + 8.dp
-            else -> with(density) { barHeightPx.toDp() } + 12.dp +
-                if (mainScreenVisible && (expanded || isTablet)) safeBottomGap else 0.dp
-        },
-        animationSpec = cp.player.app.ui.theme.CpMotion.spatial(),
-        label = "globalMiniPlayerTail",
-    )
-    CompositionLocalProvider(
-        // ⚠️ 必须钳到非负：tailSpace 与 animatedBottomGap 由 spring 动画驱动（CpMotion.spatial 是回弹
-        // spring），小播放器消失或底栏状态切换时从高值回落到 0 会**下冲穿负**，负 Dp 进
-        // PaddingValues 或 Modifier.padding 直接抛「Padding must be non-negative」—— Android 实锤过
-        // 的概率崩溃。钳在这里（提供方）+ DesktopScrollbars（消费方）双保险。
-        cp.player.app.ui.component.LocalMiniPlayerTailSpace provides tailSpace.coerceAtLeast(0.dp),
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            cp.player.app.ui.component.ProvideLiquidSceneBackdrop(
-                enabled = cp.player.app.ui.component.LocalLiquidGlassEnabled.current,
-                modifier = Modifier.fillMaxSize().padding(bottom = safeDockedDesktopReserved),
-            ) { sceneModifier ->
-                Box(sceneModifier) {
-                    pageContent()
-                }
-            }
-            GlobalMiniPlayerBar(
-                show = show,
-                isDockedToBottomBar = isBottomBarShowing,
-                isFloating = effectiveFloating,
-                dockedBottomInset = safeDockedInnerBottomInset,
-                dockedBottomGap = safeBottomGap,
-                hasBottomNavBarBelow = hasBottomNavBarBelow,
-                playerTransition = playerTransition,
-                desktopPlayerMotion = desktopPlayerMotion,
-                onClick = onClick,
-                onBarHeight = { barHeightPx = it },
-                modifier = Modifier
-                    .align(if (isTablet) Alignment.BottomEnd else Alignment.BottomCenter)
-                    .padding(
-                        start = sidebarInset.coerceAtLeast(0.dp),
-                        end = if (isTablet) navigationBarEndInset else 0.dp,
-                        bottom = safeBottomGap,
-                    ),
-            )
-            overlayContent()
-        }
-    }
 }
 
 /**
