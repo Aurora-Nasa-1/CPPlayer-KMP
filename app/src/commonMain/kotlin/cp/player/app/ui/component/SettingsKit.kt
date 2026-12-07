@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -1651,7 +1652,10 @@ fun SettingsPage(
     ScrollColumn(
         modifier = pageModifier,
         state = scrollState,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = CpSpacing.formVertical),
+        contentPadding = PaddingValues(
+            top = CpSpacing.formVertical,
+            bottom = CpSpacing.formBottomInset,
+        ),
         verticalArrangement = Arrangement.spacedBy(CpSpacing.formSectionGap),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1710,25 +1714,34 @@ fun SettingsLazyPage(
     }
     Column(pageModifier, horizontalAlignment = Alignment.CenterHorizontally) {
         if (header != null) {
-            Column(
+            Box(
                 modifier = Modifier
-                    .settingsContentWidth()
-                    .padding(top = CpSpacing.formVertical),
-                verticalArrangement = Arrangement.spacedBy(CpSpacing.formSectionGap),
-                content = header,
-            )
+                    .fillMaxWidth()
+                    .padding(end = desktopScrollbarGutter),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .settingsContentWidth()
+                        .padding(top = CpSpacing.formVertical),
+                    verticalArrangement = Arrangement.spacedBy(CpSpacing.formSectionGap),
+                    content = header,
+                )
+            }
             Spacer(Modifier.height(CpSpacing.formSectionGap))
         }
-        Box(
+        BoxWithConstraints(
             modifier = Modifier.fillMaxWidth().weight(1f),
-            contentAlignment = Alignment.TopCenter,
         ) {
+            val contentViewportWidth = (maxWidth - desktopScrollbarGutter).coerceAtLeast(0.dp)
+            val extraSidePadding = ((contentViewportWidth - CpSpacing.formMaxWidth) / 2).coerceAtLeast(0.dp)
+            val sidePadding = CpSpacing.formHorizontal + extraSidePadding
             LazyScrollColumn(
-                modifier = Modifier.widthIn(max = CpSpacing.formMaxWidth).fillMaxSize(),
+                modifier = Modifier.fillMaxSize(),
                 state = listState,
                 contentPadding = PaddingValues(
-                    start = CpSpacing.formHorizontal,
-                    end = CpSpacing.formHorizontal,
+                    start = sidePadding,
+                    end = sidePadding,
                     top = if (header == null) CpSpacing.formVertical else 0.dp,
                     bottom = bottomInset,
                 ),

@@ -68,7 +68,9 @@ import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpAnchoredMenu
 import cp.player.app.ui.component.CpContextMenu
 import cp.player.app.ui.component.CpContextMenuItem
+import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.desktopScrollbarGutter
 import cp.player.app.ui.component.PluginDownloadVisualState
 import cp.player.app.ui.component.PluginIconWithDownloadProgress
 import cp.player.app.ui.component.ProviderUpdateDetailsDialog
@@ -241,7 +243,7 @@ class ProviderManagementScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 8.dp),
+                        .padding(top = CpSpacing.formVertical, bottom = CpSpacing.formVertical, end = desktopScrollbarGutter),
                     contentAlignment = Alignment.Center,
                 ) {
                     CpConnectedChoice(

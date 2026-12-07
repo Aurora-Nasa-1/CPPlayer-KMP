@@ -54,8 +54,8 @@ import cp.player.app.shortcut.isMacOsShortcutPlatform
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.SettingsClickItem
 import cp.player.app.ui.component.SettingsConfirmItem
-import cp.player.app.ui.component.SettingsLazyPage
 import cp.player.app.ui.component.SettingsNote
+import cp.player.app.ui.component.SettingsPage
 import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.ui.component.SettingsSection
 import cp.player.app.ui.component.SettingsSwitchItem
@@ -136,70 +136,60 @@ internal fun ShortcutSettingsBody(
     val conflicts = remember(bindings) { findShortcutConflicts(bindings) }
     val s = cpStrings()
 
-    SettingsLazyPage(pageModifier) {
+    SettingsPage(pageModifier) {
         if (onToggleEnabled != null) {
-            item(key = "shortcut_master_toggle") {
-                SettingsSection(title = s.shortcuts.shortcutsEnabled) {
-                    SettingsSwitchItem(
-                        title = s.shortcuts.shortcutsEnabled,
-                        subtitle = s.shortcuts.shortcutsEnabledNote,
-                        checked = shortcutsEnabled,
-                        onCheckedChange = onToggleEnabled,
-                        index = 0,
-                        total = 1,
-                    )
-                }
+            SettingsSection(title = s.shortcuts.shortcutsEnabled) {
+                SettingsSwitchItem(
+                    title = s.shortcuts.shortcutsEnabled,
+                    subtitle = s.shortcuts.shortcutsEnabledNote,
+                    checked = shortcutsEnabled,
+                    onCheckedChange = onToggleEnabled,
+                    index = 0,
+                    total = 1,
+                )
             }
         }
         if (isAndroidPlatform()) {
-            item(key = "shortcut_hardware_status") {
-                SettingsNote(
-                    if (hardwareKeyboardConnected) s.shortcuts.hardwareKeyboardStatusConnected
-                    else s.shortcuts.hardwareKeyboardStatusDisconnected,
-                )
-            }
+            SettingsNote(
+                if (hardwareKeyboardConnected) s.shortcuts.hardwareKeyboardStatusConnected
+                else s.shortcuts.hardwareKeyboardStatusDisconnected,
+            )
         }
         ShortcutCategory.entries.forEach { category ->
             val actions = ShortcutAction.entries.filter { it.category == category }
             if (actions.isEmpty()) return@forEach
-            item(key = "shortcut_section_${category.name}") {
-                SettingsSection(category.titleOf(s)) {
-                    actions.forEachIndexed { index, action ->
-                        SettingsClickItem(
-                            title = action.labelOf(s),
-                            subtitle = action.hintOf(s),
-                            index = index,
-                            total = actions.size,
-                            onClick = { onEdit(action) },
-                            trailingContent = {
-                                ShortcutKeyChip(
-                                    binding = bindings[action.id],
-                                    conflicted = action.id in conflicts,
-                                    strings = s,
-                                )
-                            },
-                        )
-                    }
+            SettingsSection(category.titleOf(s)) {
+                actions.forEachIndexed { index, action ->
+                    SettingsClickItem(
+                        title = action.labelOf(s),
+                        subtitle = action.hintOf(s),
+                        index = index,
+                        total = actions.size,
+                        onClick = { onEdit(action) },
+                        trailingContent = {
+                            ShortcutKeyChip(
+                                binding = bindings[action.id],
+                                conflicted = action.id in conflicts,
+                                strings = s,
+                            )
+                        },
+                    )
                 }
             }
         }
 
-        item(key = "shortcut_note") {
-            SettingsNote(s.shortcuts.note)
-        }
-        item(key = "shortcut_reset_all") {
-            SettingsConfirmItem(
-                title = s.shortcuts.resetAll,
-                subtitle = s.shortcuts.resetAllNote,
-                confirmTitle = s.shortcuts.resetAllConfirmTitle,
-                confirmMessage = s.shortcuts.resetAllConfirmMessage,
-                confirmLabel = s.shortcuts.resetLabel,
-                index = 0,
-                total = 1,
-                destructive = false,
-                onConfirm = onResetAll,
-            )
-        }
+        SettingsNote(s.shortcuts.note)
+        SettingsConfirmItem(
+            title = s.shortcuts.resetAll,
+            subtitle = s.shortcuts.resetAllNote,
+            confirmTitle = s.shortcuts.resetAllConfirmTitle,
+            confirmMessage = s.shortcuts.resetAllConfirmMessage,
+            confirmLabel = s.shortcuts.resetLabel,
+            index = 0,
+            total = 1,
+            destructive = false,
+            onConfirm = onResetAll,
+        )
     }
 }
 
