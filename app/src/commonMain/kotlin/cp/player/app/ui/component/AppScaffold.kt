@@ -139,7 +139,6 @@ fun AppScaffold(
                     title = title,
                     modifier = Modifier.cpLiquidGlass(
                         preset = LiquidGlassPreset.Chrome,
-                        includeScene = true,
                         enabled = liquidGlass && isTopBarCollapsed,
                     ),
                     navigationIcon = navigationIcon ?: {

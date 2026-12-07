@@ -61,6 +61,13 @@ internal class LiquidSceneBackdrop(
 ) {
     private val originFn = originProvider
     val originInRoot: Offset get() = originFn()
+
+    /**
+     * 防止在录制 `sourceLayer` 期间嵌套绘制 `blurredLayer`，
+     * 避免 Android HWUI (`libhwui.so`) 出现 RenderNode 循环引用导致 SIGSEGV。
+     */
+    internal var isRecording: Boolean = false
+    internal var hasRecorded: Boolean = false
 }
 
 internal val LocalLiquidSceneBackdrop = compositionLocalOf<LiquidSceneBackdrop?> { null }
@@ -139,13 +146,19 @@ internal fun ProvideLiquidWallpaperBackdrop(
         Box(
             Modifier
                 .fillMaxSize()
-                .cpCustomInterfaceBackground(frostedBg, pageSurface)
                 .drawWithContent {
+                    if (size.isEmpty()) return@drawWithContent
                     wallpaperLayer.record {
                         this@drawWithContent.drawContent()
                     }
                 },
-        )
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .cpCustomInterfaceBackground(frostedBg, pageSurface),
+            )
+        }
     }
     androidx.compose.runtime.CompositionLocalProvider(
         LocalLiquidWallpaperBackdrop provides wallpaperLayer,
@@ -170,8 +183,9 @@ internal fun ProvideLiquidSceneBackdrop(
     val density = LocalDensity.current
     val blurPx = with(density) { blurDp.toPx() }.coerceAtLeast(1f)
     val sourceLayer = rememberGraphicsLayer()
-    val blurredLayer = rememberGraphicsLayer().apply {
-        renderEffect = BlurEffect(blurPx, blurPx, TileMode.Clamp)
+    val blurredLayer = rememberGraphicsLayer()
+    remember(blurredLayer, blurPx) {
+        blurredLayer.renderEffect = BlurEffect(blurPx, blurPx, TileMode.Clamp)
     }
     var originInRoot by remember { mutableStateOf(Offset.Zero) }
     val backdrop = remember(blurredLayer) {
@@ -185,12 +199,22 @@ internal fun ProvideLiquidSceneBackdrop(
             }
         }
         .drawWithContent {
-            sourceLayer.record {
-                this@drawWithContent.drawContent()
+            if (size.isEmpty()) {
+                drawContent()
+                return@drawWithContent
+            }
+            backdrop.isRecording = true
+            try {
+                sourceLayer.record {
+                    this@drawWithContent.drawContent()
+                }
+            } finally {
+                backdrop.isRecording = false
             }
             blurredLayer.record {
                 drawLayer(sourceLayer)
             }
+            backdrop.hasRecorded = true
             drawLayer(sourceLayer)
         }
 
@@ -288,7 +312,7 @@ internal fun Modifier.cpLiquidGlass(
                         drawLayer(wallpaperLayer)
                     }
                 }
-                if (sceneBackdrop != null) {
+                if (sceneBackdrop != null && sceneBackdrop.hasRecorded && !sceneBackdrop.isRecording) {
                     val sceneOrigin = sceneBackdrop.originInRoot
                     translate(
                         left = sceneOrigin.x - offsetInRoot.x,
