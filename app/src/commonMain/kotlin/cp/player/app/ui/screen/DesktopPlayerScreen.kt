@@ -850,24 +850,6 @@ internal fun DesktopPlayerLayout(
                 PlayerSheetGrabber(onClick = onBack)
             }
 
-            // 桌面端左上角显式收起钮：不认识顶部横条抓手时也能一眼找到返回主界面入口。
-            AnimatedVisibility(
-                visible = desktop && !isZenMode,
-                enter = fadeIn(CpMotion.effectsFast()),
-                exit = fadeOut(CpMotion.effectsFast()),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(top = 12.dp + topChromeInset, start = metrics.horizontalPadding),
-            ) {
-                PlayerInlineActionButton(
-                    icon = Icons.Rounded.KeyboardArrowDown,
-                    label = s.player.collapsePlayer,
-                    active = false,
-                    size = 36.dp,
-                    onClick = onBack,
-                )
-            }
-
             AnimatedVisibility(
                 visible = isZenMode,
                 enter = fadeIn(CpMotion.effectsFast()),
