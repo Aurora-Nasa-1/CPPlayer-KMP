@@ -225,7 +225,11 @@ class MainActivity : ComponentActivity() {
         init {
             isFocusable = true
             isFocusableInTouchMode = true
-            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            // 必须先让根容器自己接焦点（BEFORE_DESCENDANTS）：AFTER_DESCENDANTS 会在调用
+            // requestFocus() 时先把焦点下发给 ComposeView 的首个可聚焦节点（如搜索栏），
+            // 从而在恢复窗口焦点时意外触发 M3 SearchBar 全屏展开与软键盘弹出；
+            // 用户主动点击输入框时子视图仍可正常请求并持有焦点。
+            descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
         }
 
         override fun onAttachedToWindow() {

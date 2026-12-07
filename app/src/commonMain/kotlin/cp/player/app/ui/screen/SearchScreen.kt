@@ -495,9 +495,18 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
             state.suggestions.isNotEmpty() &&
             state.result == null
         // 桌面 / 宽屏平板 / 接入硬件键盘的手机与平板进到搜索这一页就应当能直接打字（否则还得先点一下输入框）。
-        // ⚠️ 纯触屏全屏搜索模式不自动聚焦；从详情页 POP 返回时同样不抢焦点，避免弹出软键盘盖住刚浏览的列表。
-        LaunchedEffect(useNativeFullScreenSearch, resultSmartScroll.suppressAutoFocus) {
-            if (!useNativeFullScreenSearch && !resultSmartScroll.suppressAutoFocus) {
+        // ⚠️ 纯触屏全屏搜索模式不自动聚焦；未激活 tab 或从详情页 POP 返回时同样不抢焦点，避免弹出软键盘盖住刚浏览的列表。
+        LaunchedEffect(
+            useNativeFullScreenSearch,
+            searchSurfaceActive,
+            resultSmartScroll.suppressAutoFocus,
+            historySmartScroll.suppressAutoFocus,
+        ) {
+            if (!useNativeFullScreenSearch &&
+                searchSurfaceActive &&
+                !resultSmartScroll.suppressAutoFocus &&
+                !historySmartScroll.suppressAutoFocus
+            ) {
                 runCatching { searchFocusRequester.requestFocus() }
             }
         }
@@ -528,6 +537,8 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                         onQueryChange = model::setQuery,
                         onSubmit = { submitted -> model.search(submitted) },
                         collapseSignal = collapseSignal,
+                        active = if (isRoutePage) true else searchSurfaceActive,
+                        suppressFocusOnReturn = resultSmartScroll.suppressAutoFocus || historySmartScroll.suppressAutoFocus,
                         modifier = Modifier.fillMaxWidth(),
                     ) { collapse ->
                         LazyScrollColumn(

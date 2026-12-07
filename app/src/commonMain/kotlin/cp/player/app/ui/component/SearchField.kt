@@ -70,8 +70,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
@@ -141,6 +143,8 @@ fun CpNativeSearchBar(
     modifier: Modifier = Modifier,
     placeholder: String? = null,
     collapseSignal: Int = 0,
+    active: Boolean = true,
+    suppressFocusOnReturn: Boolean = false,
     expandedContent: @Composable ColumnScope.(collapse: () -> Unit) -> Unit,
 ) {
     val s = cpStrings()
@@ -148,12 +152,40 @@ fun CpNativeSearchBar(
     val textFieldState = rememberSyncedTextFieldState(query = query, onQueryChange = onQueryChange)
     val searchBarState = rememberContainedSearchBarState()
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
     val collapse: () -> Unit = {
-        scope.launch { searchBarState.animateToCollapsed() }
+        focusManager.clearFocus()
+        scope.launch {
+            if (searchBarState.targetValue != SearchBarValue.Collapsed ||
+                searchBarState.currentValue != SearchBarValue.Collapsed
+            ) {
+                searchBarState.animateToCollapsed()
+            }
+        }
     }
     LaunchedEffect(collapseSignal) {
-        if (collapseSignal > 0 && searchBarState.targetValue == SearchBarValue.Expanded) {
-            searchBarState.animateToCollapsed()
+        if (collapseSignal > 0) {
+            focusManager.clearFocus()
+            if (searchBarState.targetValue != SearchBarValue.Collapsed ||
+                searchBarState.currentValue != SearchBarValue.Collapsed
+            ) {
+                searchBarState.animateToCollapsed()
+            }
+        }
+    }
+    LaunchedEffect(active) {
+        if (!active) {
+            focusManager.clearFocus()
+            if (searchBarState.targetValue != SearchBarValue.Collapsed ||
+                searchBarState.currentValue != SearchBarValue.Collapsed
+            ) {
+                searchBarState.animateToCollapsed()
+            }
+        }
+    }
+    LaunchedEffect(suppressFocusOnReturn, active) {
+        if (suppressFocusOnReturn && active && searchBarState.currentValue == SearchBarValue.Collapsed) {
+            focusManager.clearFocus()
         }
     }
 
@@ -234,18 +266,20 @@ fun CpNativeSearchBar(
     SearchBar(
         state = searchBarState,
         inputField = inputField,
-        modifier = modifier,
+        modifier = modifier.focusProperties { canFocus = active },
         shape = SearchBarDefaults.inputFieldShape,
         colors = barColors,
     )
 
-    ExpandedFullScreenContainedSearchBar(
-        state = searchBarState,
-        inputField = inputField,
-        collapsedShape = SearchBarDefaults.inputFieldShape,
-        colors = barColors,
-        content = { expandedContent(this, collapse) },
-    )
+    if (active) {
+        ExpandedFullScreenContainedSearchBar(
+            state = searchBarState,
+            inputField = inputField,
+            collapsedShape = SearchBarDefaults.inputFieldShape,
+            colors = barColors,
+            content = { expandedContent(this, collapse) },
+        )
+    }
 }
 
 /**
