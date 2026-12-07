@@ -813,7 +813,7 @@ class MainScreen : RoutePage {
                                 AnimatedContent(
                                     targetState = desktopPane,
                                     transitionSpec = {
-                                        desktopPaneTransitions.desktopPane()
+                                        desktopPaneTransitions.desktopPane() using null
                                     },
                                     label = "DesktopPane",
                                     modifier = Modifier.fillMaxSize(),
@@ -1244,7 +1244,6 @@ private fun AppTopBar(
     }
     val topBarGlassModifier = Modifier.cpLiquidGlass(
         preset = cp.player.app.ui.component.LiquidGlassPreset.Chrome,
-        includeScene = true,
         enabled = liquidGlass && isTopBarCollapsed,
     )
     CompositionLocalProvider(
@@ -1358,10 +1357,10 @@ private fun TabContent(
     var lastSelectedKey by remember { mutableStateOf(effectiveSelectedKey) }
     val isVerticalTabs = cp.player.app.ui.component.LocalIsExpanded.current ||
         cp.player.app.ui.component.isTabletLayout()
-    val enterFadeSpec = remember { tween<Float>(durationMillis = 170, easing = CpMotion.StandardDecelerateEasing) }
-    val exitFadeSpec = remember { tween<Float>(durationMillis = 100, easing = androidx.compose.animation.core.LinearEasing) }
-    val slideSpec = remember { tween<Float>(durationMillis = 200, easing = CpMotion.StandardEasing) }
-    val slideDistance = with(LocalDensity.current) { (if (isVerticalTabs) 12.dp else 18.dp).toPx() }
+    val enterFadeSpec = remember { tween<Float>(durationMillis = 60, easing = androidx.compose.animation.core.LinearEasing) }
+    val exitFadeSpec = remember { tween<Float>(durationMillis = 50, easing = androidx.compose.animation.core.LinearEasing) }
+    val slideSpec = remember { tween<Float>(durationMillis = 180, easing = CpMotion.StandardEasing) }
+    val slideDistance = with(LocalDensity.current) { (if (isVerticalTabs) 10.dp else 14.dp).toPx() }
 
     LaunchedEffect(effectiveSelectedKey) {
         if (effectiveSelectedKey == lastSelectedKey) {
@@ -1371,14 +1370,22 @@ private fun TabContent(
             }
             return@LaunchedEffect
         }
-        val oldIndex = tabs.indexOfFirst { it.key == lastSelectedKey }
+        val previousKey = lastSelectedKey
+        val oldIndex = tabs.indexOfFirst { it.key == previousKey }
         val newIndex = tabs.indexOfFirst { it.key == effectiveSelectedKey }
         val direction = if (oldIndex < 0 || newIndex < 0 || newIndex >= oldIndex) 1f else -1f
-        val leaving = switchStates[lastSelectedKey]
+        // 快速连续切 tab 时，先清理除当前进/退场外所有残留半透明 tab，防止旧协程被取消后永久滞留测量与绘制。
+        for ((key, state) in switchStates) {
+            if (key != effectiveSelectedKey && key != previousKey) {
+                state.alpha.snapTo(0f)
+                state.slide.snapTo(0f)
+            }
+        }
+        val leaving = switchStates[previousKey]
         lastSelectedKey = effectiveSelectedKey
-        val entering = switchStates.getOrPut(effectiveSelectedKey) { TabSwitchState(initialAlpha = 0f) }
+        val entering = switchStates.getOrPut(effectiveSelectedKey) { TabSwitchState(initialAlpha = 0.78f) }
         entering.slide.snapTo(direction)
-        entering.alpha.snapTo(0f)
+        entering.alpha.snapTo(0.78f)
         coroutineScope {
             launch { entering.alpha.animateTo(1f, enterFadeSpec) }
             launch { entering.slide.animateTo(0f, slideSpec) }
@@ -1391,7 +1398,7 @@ private fun TabContent(
         content = {
             retainedTabs.forEach { tab ->
                 val state = switchStates.getOrPut(tab.key) {
-                    TabSwitchState(initialAlpha = if (tab.key == effectiveSelectedKey) 1f else 0f)
+                    TabSwitchState(initialAlpha = if (tab.key == effectiveSelectedKey) 1f else 0.78f)
                 }
                 androidx.compose.runtime.key(tab.key) {
                     Box(
@@ -1510,7 +1517,6 @@ private fun AppNavigationBar(
             modifier = Modifier
                 .cpLiquidGlass(
                     preset = cp.player.app.ui.component.LiquidGlassPreset.Chrome,
-                    includeScene = true,
                 )
                 .onSizeChanged { onHeightChanged(it.height) },
             containerColor = navBarContainer,
@@ -1822,7 +1828,7 @@ private fun EmbeddedContentNavigator(
                 predictiveBackEnabled = predictiveBackEnabled,
                 transition = { _, to, isPop ->
                     if (!isPop && to == PageMotion.Playlist) {
-                        fadeIn(tween(160)) togetherWith fadeOut(tween(100))
+                        pageTransitions.playlistEnter()
                     } else if (isDesktopRoute) {
                         pageTransitions.desktopRoute(isPop = isPop)
                     } else {
