@@ -108,6 +108,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
@@ -350,12 +351,24 @@ fun CpCircularWavyProgress(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
     trackColor: Color = color.copy(alpha = 0.20f),
+    stroke: Stroke = WavyProgressIndicatorDefaults.circularIndicatorStroke,
+    trackStroke: Stroke = WavyProgressIndicatorDefaults.circularTrackStroke,
+    gapSize: Dp = WavyProgressIndicatorDefaults.CircularIndicatorTrackGapSize,
+    amplitude: (progress: Float) -> Float = WavyProgressIndicatorDefaults.indicatorAmplitude,
+    wavelength: Dp = WavyProgressIndicatorDefaults.CircularWavelength,
+    waveSpeed: Dp = wavelength,
 ) {
     CircularWavyProgressIndicator(
         progress = { progress.coerceIn(0f, 1f) },
         modifier = modifier,
         color = color,
         trackColor = trackColor,
+        stroke = stroke,
+        trackStroke = trackStroke,
+        gapSize = gapSize,
+        amplitude = amplitude,
+        wavelength = wavelength,
+        waveSpeed = waveSpeed,
     )
 }
 
@@ -369,11 +382,23 @@ fun CpCircularWavyProgressIndeterminate(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
     trackColor: Color = color.copy(alpha = 0.20f),
+    stroke: Stroke = WavyProgressIndicatorDefaults.circularIndicatorStroke,
+    trackStroke: Stroke = WavyProgressIndicatorDefaults.circularTrackStroke,
+    gapSize: Dp = WavyProgressIndicatorDefaults.CircularIndicatorTrackGapSize,
+    amplitude: Float = 1f,
+    wavelength: Dp = WavyProgressIndicatorDefaults.CircularWavelength,
+    waveSpeed: Dp = wavelength,
 ) {
     CircularWavyProgressIndicator(
         modifier = modifier,
         color = color,
         trackColor = trackColor,
+        stroke = stroke,
+        trackStroke = trackStroke,
+        gapSize = gapSize,
+        amplitude = amplitude,
+        wavelength = wavelength,
+        waveSpeed = waveSpeed,
     )
 }
 

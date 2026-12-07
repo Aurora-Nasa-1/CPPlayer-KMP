@@ -1,14 +1,6 @@
 package cp.player.app.ui.component
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -25,8 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -97,9 +87,9 @@ internal fun PluginInstallTask?.visualStateFor(
 }
 
 /**
- * Google Play Store 风格的插件下载图标容器：
+ * 插件下载图标容器（内缩图标 + M3 Expressive 圆形波浪进度环）：
  * - 空闲态：以圆角方形展示插件图标（支持本地 `file://` 与远程 `https://` 图片，缺失或加载失败时回退到默认图标容器）；
- * - 下载/校验/安装态：图标弹性缩小并过渡为圆形，外围绘出环形进度轨与进度弧；完成后弹簧回弹恢复原尺寸与圆角。
+ * - 下载/校验/安装态：图标弹性缩小并过渡为圆形，外围绘出 M3E 原生圆形波浪进度环；完成后弹簧回弹恢复原尺寸与圆角。
  */
 @Composable
 fun PluginIconWithDownloadProgress(
@@ -114,7 +104,7 @@ fun PluginIconWithDownloadProgress(
 ) {
     val isActive = downloadState != PluginDownloadVisualState.Idle
     val iconScale by animateFloatAsState(
-        targetValue = if (isActive) 0.62f else 1f,
+        targetValue = if (isActive) 0.56f else 1f,
         animationSpec = CpMotion.spatial(),
         label = "pluginIconScale",
     )
@@ -179,7 +169,16 @@ fun PluginIconWithDownloadProgress(
     }
 
     val context = LocalPlatformContext.current
-    val density = LocalDensity.current.density
+    val densityInstance = LocalDensity.current
+    val density = densityInstance.density
+    val ringStroke = remember(densityInstance, strokeWidth) {
+        Stroke(
+            width = with(densityInstance) { strokeWidth.toPx() },
+            cap = StrokeCap.Round,
+        )
+    }
+    val wavyWavelength = if (size <= 48.dp) 12.dp else 15.dp
+    val wavyGapSize = if (size <= 40.dp) 2.dp else 3.dp
     val targetPx = (size.value * density).roundToInt().coerceIn(48, 256)
     val cleanIcon = icon?.trim()?.takeIf { it.isNotEmpty() }
     val request = remember(context, cleanIcon, targetPx, versionHint, svgPalette) {
@@ -238,116 +237,30 @@ fun PluginIconWithDownloadProgress(
         if (ringAlpha > 0.01f) {
             when (downloadState) {
                 PluginDownloadVisualState.Indeterminate -> {
-                    IndeterminatePlayStoreRing(
-                        color = ringColor,
-                        alpha = ringAlpha,
-                        strokeWidth = strokeWidth,
+                    CpCircularWavyProgressIndeterminate(
                         modifier = Modifier.fillMaxSize(),
+                        color = ringColor.copy(alpha = ringAlpha),
+                        trackColor = ringColor.copy(alpha = 0.18f * ringAlpha),
+                        stroke = ringStroke,
+                        trackStroke = ringStroke,
+                        gapSize = wavyGapSize,
+                        wavelength = wavyWavelength,
                     )
                 }
                 is PluginDownloadVisualState.Progress -> {
-                    DeterminatePlayStoreRing(
+                    CpCircularWavyProgress(
                         progress = animatedProgress,
-                        color = ringColor,
-                        alpha = ringAlpha,
-                        strokeWidth = strokeWidth,
                         modifier = Modifier.fillMaxSize(),
+                        color = ringColor.copy(alpha = ringAlpha),
+                        trackColor = ringColor.copy(alpha = 0.18f * ringAlpha),
+                        stroke = ringStroke,
+                        trackStroke = ringStroke,
+                        gapSize = wavyGapSize,
+                        wavelength = wavyWavelength,
                     )
                 }
                 PluginDownloadVisualState.Idle -> Unit
             }
         }
-    }
-}
-
-@Composable
-private fun DeterminatePlayStoreRing(
-    progress: Float,
-    color: Color,
-    alpha: Float,
-    strokeWidth: Dp,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier) {
-        val strokePx = strokeWidth.toPx()
-        val inset = strokePx / 2f
-        val arcSize = Size(
-            (size.width - strokePx).coerceAtLeast(1f),
-            (size.height - strokePx).coerceAtLeast(1f),
-        )
-        val topLeft = Offset(inset, inset)
-        drawArc(
-            color = color.copy(alpha = 0.18f * alpha),
-            startAngle = 0f,
-            sweepAngle = 360f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = strokePx),
-        )
-        val sweep = (360f * progress.coerceIn(0f, 1f)).coerceAtLeast(4f)
-        drawArc(
-            color = color.copy(alpha = alpha),
-            startAngle = -90f,
-            sweepAngle = sweep,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = strokePx, cap = StrokeCap.Round),
-        )
-    }
-}
-
-@Composable
-private fun IndeterminatePlayStoreRing(
-    color: Color,
-    alpha: Float,
-    strokeWidth: Dp,
-    modifier: Modifier = Modifier,
-) {
-    val infinite = rememberInfiniteTransition(label = "pluginIndeterminateRing")
-    val rotation by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = LinearEasing),
-        ),
-        label = "pluginRingRotation",
-    )
-    val sweep by infinite.animateFloat(
-        initialValue = 56f,
-        targetValue = 220f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 750, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "pluginRingSweep",
-    )
-    Canvas(modifier) {
-        val strokePx = strokeWidth.toPx()
-        val inset = strokePx / 2f
-        val arcSize = Size(
-            (size.width - strokePx).coerceAtLeast(1f),
-            (size.height - strokePx).coerceAtLeast(1f),
-        )
-        val topLeft = Offset(inset, inset)
-        drawArc(
-            color = color.copy(alpha = 0.18f * alpha),
-            startAngle = 0f,
-            sweepAngle = 360f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = strokePx),
-        )
-        drawArc(
-            color = color.copy(alpha = alpha),
-            startAngle = rotation - 90f,
-            sweepAngle = sweep,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = strokePx, cap = StrokeCap.Round),
-        )
     }
 }
