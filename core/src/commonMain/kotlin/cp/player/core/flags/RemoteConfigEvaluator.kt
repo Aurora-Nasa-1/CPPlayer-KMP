@@ -58,15 +58,15 @@ object RemoteConfigEvaluator {
             if (ks.flagKey.isBlank()) continue
             if (matches(ks.match, context)) {
                 // 同一个 flag 命中多条熔断时以首条为准（规则按优先级顺序排列）。
-                killSwitches.putIfAbsent(
-                    ks.flagKey,
-                    EvaluatedRemoteFlag(
+                // 不用 putIfAbsent：该 API 仅 JVM 可用，commonMain 还要编译 wasmJs。
+                if (ks.flagKey !in killSwitches) {
+                    killSwitches[ks.flagKey] = EvaluatedRemoteFlag(
                         enabled = ks.enabled,
                         kind = RemoteDecisionKind.KILL_SWITCH,
                         ruleId = ks.id,
                         reason = ks.reason,
-                    ),
-                )
+                    )
+                }
             }
         }
 
