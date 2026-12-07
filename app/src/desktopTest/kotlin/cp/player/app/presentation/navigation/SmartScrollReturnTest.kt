@@ -231,6 +231,123 @@ class SmartScrollReturnTest {
     }
 
     @Test
+    fun `reentering playlist prefers jump to playing when the track is in the list`() {
+        val snapshot = PageAnchorSnapshot(
+            routeKey = "playlist:100",
+            anchorKey = "track-10",
+            index = 10,
+            totalItemCount = 80,
+            sourceGen = 1L,
+            accountGen = 1L,
+            savedAtMs = 1_000L,
+            userScrolled = true,
+        )
+        val keys = (0 until 80).map { "track-$it" }
+        val strategy = ReturnIntentPredictor.predict(
+            snapshot = snapshot,
+            ctx = ReturnContext(
+                mode = ReturnMode.REENTER,
+                currentSourceGen = 1L,
+                currentAccountGen = 1L,
+                nowMs = 60_000L,
+                currentPlayingTrackId = "track-40",
+                currentItemKeys = keys,
+            ),
+        )
+
+        val pill = assertIs<ReturnStrategy.OfferResumePill>(strategy)
+        assertEquals(10, pill.targetIndex)
+        assertEquals("track-40", pill.jumpToPlayingTrackId)
+        assertEquals(40, pill.jumpToPlayingIndex)
+    }
+
+    @Test
+    fun `reentering playlist keeps resume pill when playing track is nearby`() {
+        val snapshot = PageAnchorSnapshot(
+            routeKey = "playlist:100",
+            anchorKey = "track-10",
+            index = 10,
+            totalItemCount = 80,
+            sourceGen = 1L,
+            accountGen = 1L,
+            savedAtMs = 1_000L,
+            userScrolled = true,
+        )
+        val keys = (0 until 80).map { "track-$it" }
+        val strategy = ReturnIntentPredictor.predict(
+            snapshot = snapshot,
+            ctx = ReturnContext(
+                mode = ReturnMode.REENTER,
+                currentSourceGen = 1L,
+                currentAccountGen = 1L,
+                nowMs = 60_000L,
+                currentPlayingTrackId = "track-12",
+                currentItemKeys = keys,
+            ),
+        )
+
+        val pill = assertIs<ReturnStrategy.OfferResumePill>(strategy)
+        assertNull(pill.jumpToPlayingTrackId)
+        assertEquals(11, pill.displayPositionHint)
+    }
+
+    @Test
+    fun `scroll deep resume without meaningful item index falls back to generic hint`() {
+        val snapshot = PageAnchorSnapshot(
+            routeKey = "page:settings",
+            scrollValuePx = 900,
+            viewportFraction = 0.3f,
+            sourceGen = 1L,
+            accountGen = 1L,
+            savedAtMs = 1_000L,
+            userScrolled = true,
+        )
+        val strategy = ReturnIntentPredictor.predict(
+            snapshot = snapshot,
+            ctx = ReturnContext(
+                mode = ReturnMode.REENTER,
+                currentSourceGen = 1L,
+                currentAccountGen = 1L,
+                nowMs = 60_000L,
+            ),
+        )
+
+        val pill = assertIs<ReturnStrategy.OfferResumePill>(strategy)
+        assertEquals(0, pill.displayPositionHint)
+        assertNull(pill.jumpToPlayingTrackId)
+    }
+
+    @Test
+    fun `pop offers jump pill whenever current track is far from restored anchor`() {
+        val snapshot = PageAnchorSnapshot(
+            routeKey = "playlist:100",
+            anchorKey = "track-60",
+            index = 60,
+            sourceGen = 1L,
+            accountGen = 1L,
+            savedAtMs = 1_000L,
+            userScrolled = true,
+        )
+        val keys = (0 until 80).map { "track-$it" }
+        val strategy = ReturnIntentPredictor.predict(
+            snapshot,
+            ReturnContext(
+                mode = ReturnMode.POP,
+                currentSourceGen = 1L,
+                currentAccountGen = 1L,
+                nowMs = 2_000L,
+                currentPlayingTrackId = "track-12",
+                currentItemKeys = keys,
+            ),
+        )
+
+        val restore = assertIs<ReturnStrategy.RestoreAnchor>(strategy)
+        assertEquals(60, restore.targetIndex)
+        assertEquals("track-12", restore.jumpToPlayingTrackId)
+        assertEquals(12, restore.jumpToPlayingIndex)
+    }
+
+    @Test
     fun `anchor store persists eligible long list snapshots across reload`() {
         val mem = mutableMapOf<String, String>()
         val fakeStorage = object : SettingsStorage {

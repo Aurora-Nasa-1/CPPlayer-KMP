@@ -254,8 +254,9 @@ object CpStringsEn : CpStrings {
             "Restore where you left off on back, forward, or side-pane switches, anchored by item identity"
         override val smartReturnPrediction = "Smart return intent prediction"
         override val smartReturnPredictionNote =
-            "Follow track changes from the player when returning nearby, or show a non-intrusive resume pill on long lists"
+            "Prioritize jumping to the current track when it is in the list, follow track changes from the player, or show a non-intrusive resume pill"
         override fun resumePositionPill(position: Int) = "Resume near #$position"
+        override val resumeScrollPill = "Resume where you left off"
         override val jumpToNowPlayingPill = "Jump to now playing"
         override val scrollPillDismiss = "Dismiss"
         override val coverFlight = "Cover flight animation"

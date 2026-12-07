@@ -252,8 +252,9 @@ object CpStringsZh : CpStrings {
             "返回、前进或切换侧栏面板后自动回到上次浏览处，并在列表增删后按内容对齐"
         override val smartReturnPrediction = "智能返回意图预测"
         override val smartReturnPredictionNote =
-            "结合播放切歌与重进习惯判断你的需求：切歌返回可追随正在播放或给出提示，重进长列表时显示续看胶囊"
+            "结合播放切歌与重进习惯判断你的需求：当前歌单有正在播放的歌时优先提示跳转，切歌返回可追随播放，否则提供续看入口"
         override fun resumePositionPill(position: Int) = "回到上次看到的第 $position 项"
+        override val resumeScrollPill = "回到上次浏览的位置"
         override val jumpToNowPlayingPill = "定位到正在播放"
         override val scrollPillDismiss = "关闭提示"
         override val coverFlight = "封面飞行动画"

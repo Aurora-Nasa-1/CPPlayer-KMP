@@ -540,7 +540,12 @@ fun rememberSmartLazyListState(
                         runCatching { listState.scrollToItem(0, 0) }
                     }
                     val targetListIdx = (strategy.targetIndex + headerCountState.value).coerceAtLeast(0)
-                    if (targetListIdx > 0) {
+                    if (strategy.jumpToPlayingTrackId != null && strategy.jumpToPlayingIndex != null) {
+                        activePill = SmartScrollPill.JumpToPlaying(
+                            targetIndex = strategy.jumpToPlayingIndex + headerCountState.value,
+                            trackId = strategy.jumpToPlayingTrackId,
+                        )
+                    } else if (targetListIdx > 0) {
                         activePill = SmartScrollPill.ResumePosition(
                             targetIndex = targetListIdx,
                             offsetPx = strategy.offsetPx,
@@ -1102,7 +1107,12 @@ fun BoxScope.SmartScrollActionPill(
     ) {
         val current = pill ?: return@AnimatedVisibility
         val label = when (current) {
-            is SmartScrollPill.ResumePosition -> s.appearance.resumePositionPill(current.displayPosition)
+            is SmartScrollPill.ResumePosition ->
+                if (current.displayPosition > 0) {
+                    s.appearance.resumePositionPill(current.displayPosition)
+                } else {
+                    s.appearance.resumeScrollPill
+                }
             is SmartScrollPill.JumpToPlaying -> s.appearance.jumpToNowPlayingPill
         }
         val icon = when (current) {

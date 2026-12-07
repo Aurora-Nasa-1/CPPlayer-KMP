@@ -141,7 +141,11 @@ sealed interface ReturnStrategy {
         val anchorKey: String?,
         val sectionId: String?,
         val viewportFraction: Float,
+        /** 续看位置的名次提示；为 0 表示名次无意义，UI 退化为通用文案 */
         val displayPositionHint: Int,
+        /** 当前歌单内含正在播放曲目时，优先提供「定位到正在播放」入口 */
+        val jumpToPlayingTrackId: String? = null,
+        val jumpToPlayingIndex: Int? = null,
     ) : ReturnStrategy
 }
 
@@ -158,6 +162,9 @@ object ReturnIntentPredictor {
     internal const val REENTER_MIN_INDEX = 4
     internal const val REENTER_MIN_SCROLL_PX = 360
     internal const val REENTER_MIN_FRACTION = 0.12f
+
+    /** 正在播放曲目与续看位置相距不足该行数时，跳转提示没有意义 */
+    internal const val PLAYING_JUMP_MIN_DISTANCE = 4
 
     private data class ResolvedPosition(
         val targetIndex: Int,
@@ -199,6 +206,9 @@ object ReturnIntentPredictor {
                     snapshot.viewportFraction >= REENTER_MIN_FRACTION
                 )
             if (!hasMeaningfulDepth) return ReturnStrategy.StayAtTop
+            // 当前歌单里就有正在播放的曲目时，把入口优先让给「定位到正在播放」；
+            // 两者相距很近时继续用续看提示，避免给出无意义的跳转。
+            val jump = playingJump(ctx, resolved.targetIndex)
             return ReturnStrategy.OfferResumePill(
                 targetIndex = resolved.targetIndex,
                 offsetPx = resolved.offsetPx,
@@ -206,7 +216,9 @@ object ReturnIntentPredictor {
                 anchorKey = resolved.matchedKey,
                 sectionId = snapshot.sectionId,
                 viewportFraction = snapshot.viewportFraction,
-                displayPositionHint = (resolved.targetIndex + 1).coerceAtLeast(1),
+                displayPositionHint = resumePositionHint(resolved),
+                jumpToPlayingTrackId = jump?.first,
+                jumpToPlayingIndex = jump?.second,
             )
         }
 
@@ -238,6 +250,7 @@ object ReturnIntentPredictor {
                             highlight = true,
                         )
                     }
+                    val jumpFarEnough = abs(playingIdx - resolved.targetIndex) >= PLAYING_JUMP_MIN_DISTANCE
                     return ReturnStrategy.RestoreAnchor(
                         targetIndex = resolved.targetIndex,
                         offsetPx = resolved.offsetPx,
@@ -247,14 +260,16 @@ object ReturnIntentPredictor {
                         viewportFraction = snapshot.viewportFraction,
                         highlightKey = computeHighlightKey(snapshot, ctx),
                         suppressKeyboardFocus = ctx.suppressAutoFocusOnPop,
-                        jumpToPlayingTrackId = playingId,
-                        jumpToPlayingIndex = playingIdx,
+                        jumpToPlayingTrackId = playingId.takeIf { jumpFarEnough },
+                        jumpToPlayingIndex = playingIdx.takeIf { jumpFarEnough },
                         reconciledFromDeletion = resolved.reconciledFromDeletion,
                     )
                 }
             }
         }
 
+        // 即使没有切歌，只要当前歌单里就有正在播放的曲目，也优先给出跳转入口。
+        val jump = playingJump(ctx, resolved.targetIndex)
         return ReturnStrategy.RestoreAnchor(
             targetIndex = resolved.targetIndex,
             offsetPx = resolved.offsetPx,
@@ -264,9 +279,29 @@ object ReturnIntentPredictor {
             viewportFraction = snapshot.viewportFraction,
             highlightKey = computeHighlightKey(snapshot, ctx),
             suppressKeyboardFocus = ctx.suppressAutoFocusOnPop,
+            jumpToPlayingTrackId = jump?.first,
+            jumpToPlayingIndex = jump?.second,
             reconciledFromDeletion = resolved.reconciledFromDeletion,
         )
     }
+
+    /**
+     * 当前列表包含正在播放的曲目、且与目标落点相距足够远时，返回跳转参数。
+     * 仅在 [ReturnContext.currentItemKeys] 中确认真实成员关系，避免误用队列下标。
+     */
+    private fun playingJump(ctx: ReturnContext, restoreIndex: Int): Pair<String, Int>? {
+        if (!ctx.smartPredictionEnabled) return null
+        val playingId = ctx.currentPlayingTrackId?.takeIf { it.isNotBlank() } ?: return null
+        if (ctx.currentItemKeys.isEmpty()) return null
+        val playingIdx = ctx.currentItemKeys.indexOf(playingId)
+        if (playingIdx < 0) return null
+        if (abs(playingIdx - restoreIndex) < PLAYING_JUMP_MIN_DISTANCE) return null
+        return playingId to playingIdx
+    }
+
+    private fun resumePositionHint(resolved: ResolvedPosition): Int =
+        // 深度主要来自页头滚动而非条目索引时，具体名次没有意义，交给 UI 的通用文案。
+        if (resolved.targetIndex >= 2) resolved.targetIndex + 1 else 0
 
     private fun computeHighlightKey(snapshot: PageAnchorSnapshot, ctx: ReturnContext): String? {
         if (!ctx.smartPredictionEnabled) return null

@@ -418,6 +418,7 @@ interface AppearanceStrings {
     val smartReturnPrediction: String
     val smartReturnPredictionNote: String
     fun resumePositionPill(position: Int): String
+    val resumeScrollPill: String
     val jumpToNowPlayingPill: String
     val scrollPillDismiss: String
     val coverFlight: String
