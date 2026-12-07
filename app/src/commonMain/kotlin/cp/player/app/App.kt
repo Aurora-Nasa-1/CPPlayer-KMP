@@ -497,7 +497,36 @@ fun App(
                     } else {
                         Modifier
                     }
-                    Box(Modifier.fillMaxSize().then(mouseNavModifier)) {
+                    val androidWheelFallbackModifier = if (cp.player.app.platform.isAndroidPlatform()) {
+                        val scrollFactorPx = with(LocalDensity.current) { 64.dp.toPx() }
+                        Modifier.pointerInput(scrollFactorPx) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Final)
+                                    if (event.type == PointerEventType.Scroll &&
+                                        event.changes.none { it.isConsumed }
+                                    ) {
+                                        val change = event.changes.firstOrNull() ?: continue
+                                        val scrollY = change.scrollDelta.y
+                                        if (scrollY != 0f) {
+                                            val deltaPx = scrollY * scrollFactorPx
+                                            if (cp.player.app.ui.util.PageScrollRegistry.dispatchScrollDelta(
+                                                    deltaPx = deltaPx,
+                                                    windowX = change.position.x,
+                                                    windowY = change.position.y,
+                                                )
+                                            ) {
+                                                event.changes.forEach { it.consume() }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                    Box(Modifier.fillMaxSize().then(mouseNavModifier).then(androidWheelFallbackModifier)) {
                         Column(Modifier.fillMaxSize()) {
                             // 标题栏的**占位**（不是标题栏本身）：它和下面的内容同处一个 Column，
                             // 所以非沉浸态的内容位置与改造前完全一致；沉浸态收成 0，
@@ -607,9 +636,9 @@ fun App(
                                                     predictiveBackEnabled = predictiveBackEnabled,
                                                     transition = { _, to, isPop ->
                                                         if (!isPop && to == PageMotion.Playlist) {
-                                                            // 仅在进入歌单详情时用快交叉淡入配合 CoverFlight 封面飞行；
+                                                            // 仅在进入歌单详情时用极短交叉淡入配合 CoverFlight 封面飞行；
                                                             // 返回（isPop）无封面飞行，直接走统一返回转场。
-                                                            fadeIn(tween(160)) togetherWith fadeOut(tween(100))
+                                                            pageTransitions.playlistEnter()
                                                         } else if (isDesktop) {
                                                             pageTransitions.desktopRoute(isPop = isPop)
                                                         } else {
@@ -828,36 +857,41 @@ private fun GlobalMiniPlayerHost(
     CompositionLocalProvider(
         cp.player.app.ui.component.LocalMiniPlayerTailSpace provides targetTailSpace,
     ) {
-        Box(Modifier.fillMaxSize()) {
-            // 页面栈位于 SharedTransitionLayout 之外，不承受 LookaheadScope 双遍测量；
-            // 桌面贴边底栏留白动画单独隔离在子组合中，避免驱动 pageContent 逐帧重组。
-            DockedDesktopSceneContainer(
-                dockedDesktopVisible = dockedDesktopVisible,
-                barHeightPx = barHeightPx,
-                pageContent = pageContent,
-            )
-            // 仅「全局 MiniPlayer」与「独立播放页覆盖层」共用同一个 SharedTransitionLayout。
-            SharedTransitionLayout(Modifier.fillMaxSize()) {
-                CompositionLocalProvider(
-                    cp.player.app.ui.anim.LocalSharedTransitionScope provides this,
-                ) {
-                    Box(Modifier.fillMaxSize()) {
-                        GlobalMiniPlayerBarOverlay(
-                            show = show,
-                            mainScreenVisible = mainScreenVisible,
-                            expanded = expanded,
-                            isTablet = isTablet,
-                            desktopChrome = desktopChrome,
-                            effectiveFloating = effectiveFloating,
-                            isDesktopDocked = isDesktopDocked,
-                            isMobileDocked = isMobileDocked,
-                            playerTransition = playerTransition,
-                            desktopPlayerMotion = desktopPlayerMotion,
-                            onClick = onClick,
-                            onBarHeight = { barHeightPx = it },
-                            modifier = Modifier.align(if (isTablet) Alignment.BottomEnd else Alignment.BottomCenter),
-                        )
-                        overlayContent()
+        cp.player.app.ui.component.ProvideLiquidSceneBackdrop(
+            enabled = cp.player.app.ui.component.LocalLiquidGlassEnabled.current,
+        ) { sceneModifier ->
+            Box(Modifier.fillMaxSize()) {
+                // 页面栈位于 SharedTransitionLayout 之外，不承受 LookaheadScope 双遍测量；
+                // 桌面贴边底栏留白动画单独隔离在子组合中，避免驱动 pageContent 逐帧重组。
+                DockedDesktopSceneContainer(
+                    dockedDesktopVisible = dockedDesktopVisible,
+                    barHeightPx = barHeightPx,
+                    modifier = sceneModifier,
+                    pageContent = pageContent,
+                )
+                // 仅「全局 MiniPlayer」与「独立播放页覆盖层」共用同一个 SharedTransitionLayout。
+                SharedTransitionLayout(Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(
+                        cp.player.app.ui.anim.LocalSharedTransitionScope provides this,
+                    ) {
+                        Box(Modifier.fillMaxSize()) {
+                            GlobalMiniPlayerBarOverlay(
+                                show = show,
+                                mainScreenVisible = mainScreenVisible,
+                                expanded = expanded,
+                                isTablet = isTablet,
+                                desktopChrome = desktopChrome,
+                                effectiveFloating = effectiveFloating,
+                                isDesktopDocked = isDesktopDocked,
+                                isMobileDocked = isMobileDocked,
+                                playerTransition = playerTransition,
+                                desktopPlayerMotion = desktopPlayerMotion,
+                                onClick = onClick,
+                                onBarHeight = { barHeightPx = it },
+                                modifier = Modifier.align(if (isTablet) Alignment.BottomEnd else Alignment.BottomCenter),
+                            )
+                            overlayContent()
+                        }
                     }
                 }
             }
@@ -869,6 +903,7 @@ private fun GlobalMiniPlayerHost(
 private fun DockedDesktopSceneContainer(
     dockedDesktopVisible: Boolean,
     barHeightPx: Int,
+    modifier: Modifier = Modifier,
     pageContent: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -878,12 +913,8 @@ private fun DockedDesktopSceneContainer(
         label = "dockedDesktopReservedHeight",
     )
     val safeDockedDesktopReserved = dockedDesktopReserved.coerceAtLeast(0.dp)
-    cp.player.app.ui.component.ProvideLiquidSceneBackdrop(
-        enabled = cp.player.app.ui.component.LocalLiquidGlassEnabled.current,
-        modifier = Modifier.fillMaxSize().padding(bottom = safeDockedDesktopReserved),
-    ) { sceneModifier ->
-        Box(sceneModifier) {
-            pageContent()
+    Box(modifier.fillMaxSize().padding(bottom = safeDockedDesktopReserved)) {
+        pageContent()
             if (dockedDesktopVisible) {
                 val sidebarInset = with(density) {
                     cp.player.app.ui.util.DesktopShell.sidebarOccupiedWidthPx.toDp()
@@ -908,7 +939,6 @@ private fun DockedDesktopSceneContainer(
                         ),
                 )
             }
-        }
     }
 }
 
