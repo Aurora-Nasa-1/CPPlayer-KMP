@@ -1,6 +1,8 @@
 package cp.player.app.monitoring
 
+import cp.player.core.flags.RemoteConfigManager
 import cp.player.core.util.DesktopDataDir
+import cp.player.core.util.SemVer
 import io.sentry.Sentry
 import io.sentry.SentryEvent
 import io.sentry.SentryLevel
@@ -72,19 +74,6 @@ object DesktopMonitoring {
         totalCounter.incrementAndGet()
         errorTypeCounter[errorKey] = count + 1
         return true
-    }
-
-    /** 比较语义版本号：若 v1 < v2 返回负数，v1 == v2 返回 0，v1 > v2 返回正数 */
-    private fun compareSemVer(v1: String, v2: String): Int {
-        val p1 = v1.substringBefore('-').substringBefore('+').split('.').map { it.toIntOrNull() ?: 0 }
-        val p2 = v2.substringBefore('-').substringBefore('+').split('.').map { it.toIntOrNull() ?: 0 }
-        val maxLen = maxOf(p1.size, p2.size)
-        for (i in 0 until maxLen) {
-            val num1 = p1.getOrElse(i) { 0 }
-            val num2 = p2.getOrElse(i) { 0 }
-            if (num1 != num2) return num1.compareTo(num2)
-        }
-        return 0
     }
 
     /** 读取 DSN：环境变量优先，其次当前工作目录的 local.properties */
@@ -360,7 +349,7 @@ object DesktopMonitoring {
         }
 
         // 2. 旧版包硬闸门拦截：如果当前客户端版本低于最低支持版本，不初始化 Sentry
-        if (compareSemVer(versionName, MIN_SUPPORTED_REPORT_VERSION) < 0) {
+        if (SemVer.compare(versionName, MIN_SUPPORTED_REPORT_VERSION) < 0) {
             return
         }
 
@@ -375,6 +364,7 @@ object DesktopMonitoring {
             options.release = "cp.player@$versionName"
             options.setTag("platform", "desktop")
             options.setTag("os", System.getProperty("os.name") ?: "unknown")
+            options.setTag("remote_config_revision", RemoteConfigManager.state.value.revision.toString())
 
             // 免费版关闭全量性能打桩
             options.tracesSampleRate = 0.0
@@ -400,6 +390,7 @@ object DesktopMonitoring {
                     return@BeforeSendCallback null
                 }
 
+                event.setTag("remote_config_revision", RemoteConfigManager.state.value.revision.toString())
                 event
             }
         }

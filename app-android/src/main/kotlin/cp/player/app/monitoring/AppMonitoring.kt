@@ -2,6 +2,8 @@ package cp.player.app.monitoring
 
 import android.content.Context
 import cp.player.app.BuildConfig
+import cp.player.core.flags.RemoteConfigManager
+import cp.player.core.util.SemVer
 import io.sentry.SentryOptions
 import io.sentry.android.core.SentryAndroid
 import java.util.concurrent.ConcurrentHashMap
@@ -31,18 +33,6 @@ object AppMonitoring {
 
     /** 最低支持上报的版本号。老于此版本的旧包崩溃直接在本地丢弃，不发往网络，不耗费配额。 */
     private const val MIN_SUPPORTED_REPORT_VERSION = "1.0.0"
-
-    private fun compareSemVer(v1: String, v2: String): Int {
-        val p1 = v1.substringBefore('-').substringBefore('+').split('.').map { it.toIntOrNull() ?: 0 }
-        val p2 = v2.substringBefore('-').substringBefore('+').split('.').map { it.toIntOrNull() ?: 0 }
-        val maxLen = maxOf(p1.size, p2.size)
-        for (i in 0 until maxLen) {
-            val num1 = p1.getOrElse(i) { 0 }
-            val num2 = p2.getOrElse(i) { 0 }
-            if (num1 != num2) return num1.compareTo(num2)
-        }
-        return 0
-    }
 
     @Volatile
     private var currentHourEpoch = currentHour()
@@ -75,7 +65,7 @@ object AppMonitoring {
         }
 
         // 2. 旧版包拦截：低于最低支持版本的客户端在本地直接丢弃
-        if (compareSemVer(BuildConfig.VERSION_NAME, MIN_SUPPORTED_REPORT_VERSION) < 0) {
+        if (SemVer.compare(BuildConfig.VERSION_NAME, MIN_SUPPORTED_REPORT_VERSION) < 0) {
             return
         }
 
@@ -84,6 +74,7 @@ object AppMonitoring {
             options.environment = if (BuildConfig.DEBUG) "debug" else "production"
             options.release = "cp.player@${BuildConfig.VERSION_NAME}"
             options.dist = BuildConfig.VERSION_CODE.toString()
+            options.setTag("remote_config_revision", RemoteConfigManager.state.value.revision.toString())
 
             // 针对免费版：关闭全量性能追踪事务，避免短时间刷满 10,000 次 Performance 额度
             options.tracesSampleRate = 0.0
@@ -114,6 +105,7 @@ object AppMonitoring {
                     return@BeforeSendCallback null
                 }
 
+                event.setTag("remote_config_revision", RemoteConfigManager.state.value.revision.toString())
                 event
             }
         }

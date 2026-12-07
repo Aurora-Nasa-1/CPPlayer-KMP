@@ -10,6 +10,7 @@ import cp.player.core.music.PlaylistTracksPage
 import cp.player.core.music.TrackSummary
 import cp.player.core.music.isCloudDrive
 import cp.player.core.music.isRemote
+import cp.player.core.util.runCatchingExceptCancellation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -332,7 +333,7 @@ class PlaylistDetailPresenter(
 
         scope.launch {
             val results = withContext(cp.player.core.util.PlatformDispatchers.IO) {
-                runCatching {
+                runCatchingExceptCancellation {
                     coroutineScope {
                         val detail = async {
                             AppModel.musicRepository.getPlaylistDetail(

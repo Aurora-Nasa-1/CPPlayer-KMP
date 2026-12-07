@@ -16,6 +16,7 @@ import cp.player.core.util.PlatformInfo
 import cp.player.core.util.createHttpClient
 import cp.player.core.util.currentTimeMillis
 import cp.player.core.util.localDateTimeOf
+import cp.player.core.util.runCatchingExceptCancellation
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.HttpResponse
@@ -233,7 +234,7 @@ object AppDiagnostics {
 
         for (endpoint in domesticEndpoints) {
             val start = currentTimeMillis()
-            val outcome = runCatching {
+            val outcome = runCatchingExceptCancellation {
                 withTimeoutOrNull(3000L) {
                     val resp: HttpResponse = client.get(endpoint)
                     resp.status.value in 200..399
@@ -254,7 +255,7 @@ object AppDiagnostics {
 
         for (endpoint in globalEndpoints) {
             val start = currentTimeMillis()
-            val outcome = runCatching {
+            val outcome = runCatchingExceptCancellation {
                 withTimeoutOrNull(3000L) {
                     val resp: HttpResponse = client.get(endpoint)
                     resp.status.value in 200..399

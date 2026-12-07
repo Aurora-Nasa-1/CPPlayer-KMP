@@ -2465,7 +2465,7 @@ object AppModel {
     /** 下载单首歌曲（解析 mediaId/title/artist/coverUrl，AUDIO 入队）并提示「已加入下载」。 */
     fun downloadTrack(track: cp.player.core.music.TrackSummary, level: String = playbackQuality()) {
         modelScope.launch(cp.player.core.util.PlatformDispatchers.IO) {
-            val task = runCatching {
+            val task = runCatchingExceptCancellation {
                 downloads.enqueue(
                     mediaId = resolveDownloadMediaId(track.id),
                     title = track.name,
@@ -2499,7 +2499,7 @@ object AppModel {
             var count = 0
             var fromCache = 0
             tracks.forEach { track ->
-                val task = runCatching {
+                val task = runCatchingExceptCancellation {
                     downloads.enqueue(
                         mediaId = resolveDownloadMediaId(track.id),
                         title = track.name,
@@ -3355,9 +3355,8 @@ object AppModel {
     private fun newRecordId(startedAt: Long): String =
         "$startedAt-${kotlin.random.Random.nextInt(0, Int.MAX_VALUE)}"
 
-    /** 本机设备标识。设备同步接入前用固定串，接入后改为持久化的真实 deviceId。 */
-    private fun deviceId(): String =
-        settings.getString(KEY_DEVICE_ID)?.takeIf { it.isNotBlank() } ?: "local"
+    /** 本机设备标识（统一委托 [InstallIdentity] 首次即生成落盘，不退回固定 `"local"`）。 */
+    private fun deviceId(): String = cp.player.core.flags.InstallIdentity.getOrCreate(settings)
 
     private fun recomputeInsights() {
         val records = _listeningRecords.value
@@ -3438,8 +3437,7 @@ object AppModel {
      * 每次启动都重新生成的话，对端会把同一台机器当成不断出现的新设备。
      */
     private val _deviceIdentity: cp.player.core.sync.DeviceIdentity by lazy {
-        val deviceId = settings.getString(KEY_DEVICE_ID)?.takeIf { it.isNotBlank() }
-            ?: cp.player.core.sync.newDeviceId().also { settings.putString(KEY_DEVICE_ID, it) }
+        val deviceId = cp.player.core.flags.InstallIdentity.getOrCreate(settings)
         val name = settings.getString(KEY_DEVICE_NAME)?.takeIf { it.isNotBlank() }
             ?: cp.player.core.sync.defaultDeviceName()
                 .also { settings.putString(KEY_DEVICE_NAME, it) }
