@@ -255,7 +255,9 @@ fun LazyScrollColumn(
      * 「有东西被截断」的那一下才出现的投影，比一条常驻的渐变条更像 elevation。
      */
     topScrimColor: Color? = null,
-    topScrimHeight: Dp = 12.dp,
+    topScrimHeight: Dp = 14.dp,
+    bottomScrimColor: Color? = null,
+    bottomScrimHeight: Dp = 14.dp,
     content: LazyListScope.() -> Unit,
 ) {
     val priority = LocalKeyboardScrollPriority.current
@@ -361,6 +363,7 @@ fun LazyScrollColumn(
             )
             if (scrimAlpha > 0.01f) {
                 val top = topScrimColor
+                val baseAlpha = top.alpha * scrimAlpha
                 Box(
                     Modifier
                         .align(Alignment.TopCenter)
@@ -368,10 +371,36 @@ fun LazyScrollColumn(
                         .height(topScrimHeight)
                         .background(
                             Brush.verticalGradient(
-                                listOf(
-                                    top.copy(alpha = top.alpha * scrimAlpha),
-                                    Color.Transparent,
-                                ),
+                                0f to top.copy(alpha = baseAlpha * 0.94f),
+                                0.38f to top.copy(alpha = baseAlpha * 0.56f),
+                                0.72f to top.copy(alpha = baseAlpha * 0.16f),
+                                1f to Color.Transparent,
+                            ),
+                        ),
+                )
+            }
+        }
+        if (bottomScrimColor != null) {
+            val canScrollDown by remember { derivedStateOf { state.canScrollForward } }
+            val bottomAlpha by animateFloatAsState(
+                targetValue = if (canScrollDown) 1f else 0f,
+                animationSpec = tween(durationMillis = 160),
+                label = "lazyScrollBottomScrim",
+            )
+            if (bottomAlpha > 0.01f) {
+                val bottom = bottomScrimColor
+                val baseAlpha = bottom.alpha * bottomAlpha
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(bottomScrimHeight)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.28f to bottom.copy(alpha = baseAlpha * 0.16f),
+                                0.62f to bottom.copy(alpha = baseAlpha * 0.56f),
+                                1f to bottom.copy(alpha = baseAlpha * 0.94f),
                             ),
                         ),
                 )

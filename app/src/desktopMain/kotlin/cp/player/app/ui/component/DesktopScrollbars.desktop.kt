@@ -6,10 +6,12 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.ScrollbarStyle
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.v2.ScrollbarAdapter
+import kotlin.math.roundToInt
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -148,13 +150,152 @@ actual fun DesktopVerticalScrollbar(
 }
 
 @Composable
+private fun rememberStabilizedScrollbarAdapter(
+    state: LazyListState,
+    isVertical: Boolean,
+): ScrollbarAdapter = remember(state, isVertical) {
+    StabilizedLazyListScrollbarAdapter(state, isVertical)
+}
+
+/**
+ * 记忆已测量 item 高度的 [ScrollbarAdapter]。
+ *
+ * Compose 默认的 `LazyListScrollbarAdapter` 每帧只按「当前可见 item 的平均高度」估算总高度：
+ * 列表里混有不同高度的区块（如首屏大头图 + 统一行高列表、不同行数的分组卡片）时，
+ * 滚动过程中均值来回波动，导致滚动条滑块长度忽长忽短。
+ *
+ * 这里缓存每个已见过的 `index -> size`，并用已观测尺寸的**中位数**估算未观测 item，
+ * 避免单个大头图拉偏均值；滚动过程中滑块长度因此保持稳定。
+ */
+private class StabilizedLazyListScrollbarAdapter(
+    private val state: LazyListState,
+    private val isVertical: Boolean,
+) : ScrollbarAdapter {
+    private val observedSizes = HashMap<Int, Int>()
+    private var lastTotalCount: Int = -1
+    private var cachedObservedSum: Long = 0L
+    private var cachedMedian: Double = 0.0
+    private var medianDirty: Boolean = true
+
+    private fun syncObservedSizes(layoutInfo: LazyListLayoutInfo) {
+        val total = layoutInfo.totalItemsCount
+        if (total != lastTotalCount) {
+            if (total < lastTotalCount) {
+                val iterator = observedSizes.entries.iterator()
+                while (iterator.hasNext()) {
+                    val entry = iterator.next()
+                    if (entry.key >= total) {
+                        cachedObservedSum -= entry.value
+                        iterator.remove()
+                    }
+                }
+            }
+            lastTotalCount = total
+            medianDirty = true
+        }
+        val visible = layoutInfo.visibleItemsInfo
+        for (i in visible.indices) {
+            val info = visible[i]
+            val prev = observedSizes.put(info.index, info.size)
+            if (prev != info.size) {
+                cachedObservedSum += info.size - (prev ?: 0)
+                medianDirty = true
+            }
+        }
+        if (medianDirty) {
+            cachedMedian = computeMedian(observedSizes)
+            medianDirty = false
+        }
+    }
+
+    override val viewportSize: Double
+        get() = state.layoutInfo.let { info ->
+            if (isVertical) info.viewportSize.height.toDouble()
+            else info.viewportSize.width.toDouble()
+        }
+
+    override val contentSize: Double
+        get() {
+            val layoutInfo = state.layoutInfo
+            val total = layoutInfo.totalItemsCount
+            if (total == 0) return 0.0
+            syncObservedSizes(layoutInfo)
+            val unmeasuredCount = (total - observedSizes.size).coerceAtLeast(0)
+            val itemsSum = cachedObservedSum.toDouble() + unmeasuredCount * cachedMedian
+            val spacing = layoutInfo.mainAxisItemSpacing
+            val padding = layoutInfo.beforeContentPadding + layoutInfo.afterContentPadding
+            return itemsSum + (total - 1).coerceAtLeast(0).toDouble() * spacing + padding
+        }
+
+    override val scrollOffset: Double
+        get() {
+            val layoutInfo = state.layoutInfo
+            val total = layoutInfo.totalItemsCount
+            if (total == 0) return 0.0
+            syncObservedSizes(layoutInfo)
+            val first = layoutInfo.visibleItemsInfo.firstOrNull() ?: return 0.0
+            val spacing = layoutInfo.mainAxisItemSpacing
+            var offsetBeforeFirst = 0.0
+            for (i in 0 until first.index) {
+                offsetBeforeFirst += observedSizes[i]?.toDouble() ?: cachedMedian
+            }
+            val raw = offsetBeforeFirst + first.index.toDouble() * spacing - first.offset.toDouble()
+            val maxOffset = (contentSize - viewportSize).coerceAtLeast(0.0)
+            return raw.coerceIn(0.0, maxOffset)
+        }
+
+    override suspend fun scrollTo(scrollOffset: Double) {
+        val layoutInfo = state.layoutInfo
+        val total = layoutInfo.totalItemsCount
+        if (total == 0) return
+        syncObservedSizes(layoutInfo)
+        val spacing = layoutInfo.mainAxisItemSpacing
+        val maxOffset = (contentSize - viewportSize).coerceAtLeast(0.0)
+        val target = scrollOffset.coerceIn(0.0, maxOffset)
+
+        var acc = 0.0
+        var targetIndex = 0
+        var targetItemOffset = 0
+        for (i in 0 until total) {
+            val size = observedSizes[i]?.toDouble() ?: cachedMedian
+            val step = size + if (i < total - 1) spacing else 0
+            if (target < acc + step || i == total - 1) {
+                targetIndex = i
+                targetItemOffset = (target - acc).roundToInt().coerceAtLeast(0)
+                break
+            }
+            acc += step
+        }
+        state.scrollToItem(targetIndex, targetItemOffset)
+    }
+
+    private companion object {
+        fun computeMedian(sizes: Map<Int, Int>): Double {
+            if (sizes.isEmpty()) return 0.0
+            val arr = IntArray(sizes.size)
+            var idx = 0
+            for (v in sizes.values) {
+                arr[idx++] = v
+            }
+            arr.sort()
+            val mid = arr.size / 2
+            return if (arr.size % 2 == 1) {
+                arr[mid].toDouble()
+            } else {
+                (arr[mid - 1] + arr[mid]) / 2.0
+            }
+        }
+    }
+}
+
+@Composable
 actual fun DesktopVerticalScrollbar(
     state: LazyListState,
     modifier: Modifier,
     autoHide: Boolean,
     isContainerHovered: Boolean,
 ) {
-    val adapter = rememberScrollbarAdapter(state)
+    val adapter = rememberStabilizedScrollbarAdapter(state, isVertical = true)
     if (rememberAlmostFullyVisible(adapter)) return
     val alpha = rememberAutoHideAlpha(
         autoHide = autoHide,
@@ -174,7 +315,7 @@ actual fun DesktopVerticalScrollbar(
 
 @Composable
 actual fun DesktopHorizontalScrollbar(state: LazyListState, modifier: Modifier) {
-    val adapter = rememberScrollbarAdapter(state)
+    val adapter = rememberStabilizedScrollbarAdapter(state, isVertical = false)
     if (rememberAlmostFullyVisible(adapter)) return
     HorizontalScrollbar(
         adapter = adapter,
