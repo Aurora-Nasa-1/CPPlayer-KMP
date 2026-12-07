@@ -1885,10 +1885,24 @@ object CpStringsZh : CpStrings {
             "当前渠道：$channel · 已登记 $count 项开关"
         override val introNote =
             "这里的覆写仅保存在本地调试命名空间，正式 stable 构建会自动忽略；支持切换的开关会即时生效。"
+        override val sectionRemoteConfig = "GitHub 云控与分批状态"
+        override fun remoteStatusTitle(revision: Long, verified: Boolean): String =
+            if (revision > 0L) "云控版本 rev.$revision（${if (verified) "已验签" else "未配置公钥/明文"}）"
+            else "尚未加载云控配置（使用本地阶段默认值）"
+        override fun remoteStatusSubtitle(installIdPrefix: String, sampleBucket: Int, sourceLabel: String) =
+            "设备标识 $installIdPrefix · 示例桶号 $sampleBucket/10000 · $sourceLabel"
+        override val syncRemoteTitle = "立即拉取云控配置"
+        override val syncRemoteSubtitle = "跳过 TTL 节流，立即从 GitHub Pages / jsDelivr / Raw 拉取并校验签名"
+        override val syncRemoteRunning = "正在同步远端配置…"
+        override fun syncRemoteSuccess(revision: Long) = "云控配置已更新至 rev.$revision"
+        override fun syncRemoteFailed(reason: String) = "云控拉取失败：$reason"
         override val sectionFlags = "已登记开关"
         override val sectionActions = "管理"
-        override val stateOverriddenOn = "已覆写：开启"
-        override val stateOverriddenOff = "已覆写：关闭"
+        override val stateOverriddenOn = "本地覆写：开启"
+        override val stateOverriddenOff = "本地覆写：关闭"
+        override val stateRemoteKillSwitch = "云控熔断生效中"
+        override fun stateRemoteRule(ruleId: String, bucket: Int?): String =
+            if (bucket != null) "云控灰度命中：$ruleId（桶 $bucket）" else "云控规则命中：$ruleId"
         override val stateDefault = "跟随渠道默认"
         override val readOnlyRuntime = "该开关需重启或当前阶段禁止覆写"
         override fun flagMeta(key: String, stage: String, owner: String, expiresInVersion: String) =

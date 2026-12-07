@@ -2209,10 +2209,20 @@ interface FeatureFlagStrings {
     val heroTitle: String
     fun heroSubtitle(channel: String, count: Int): String
     val introNote: String
+    val sectionRemoteConfig: String
+    fun remoteStatusTitle(revision: Long, verified: Boolean): String
+    fun remoteStatusSubtitle(installIdPrefix: String, sampleBucket: Int, sourceLabel: String): String
+    val syncRemoteTitle: String
+    val syncRemoteSubtitle: String
+    val syncRemoteRunning: String
+    fun syncRemoteSuccess(revision: Long): String
+    fun syncRemoteFailed(reason: String): String
     val sectionFlags: String
     val sectionActions: String
     val stateOverriddenOn: String
     val stateOverriddenOff: String
+    val stateRemoteKillSwitch: String
+    fun stateRemoteRule(ruleId: String, bucket: Int?): String
     val stateDefault: String
     val readOnlyRuntime: String
     fun flagMeta(key: String, stage: String, owner: String, expiresInVersion: String): String

@@ -1,6 +1,7 @@
 package cp.player.app.ui.screen
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.runtime.Composable
@@ -8,10 +9,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.SettingsButtonItem
+import cp.player.app.ui.component.SettingsClickItem
 import cp.player.app.ui.component.SettingsHeroCard
 import cp.player.app.ui.component.SettingsNote
 import cp.player.app.ui.component.SettingsPage
@@ -23,7 +26,11 @@ import cp.player.app.ui.util.UiEvents
 import cp.player.app.version.AppVersion
 import cp.player.core.flags.FeatureFlag
 import cp.player.core.flags.FeatureFlags
+import cp.player.core.flags.FlagResolutionSource
 import cp.player.core.flags.FlagStage
+import cp.player.core.flags.RemoteConfigManager
+import cp.player.core.flags.RemoteConfigSyncStatus
+import kotlinx.coroutines.launch
 
 /**
  * Feature Flag 调试开关管理页（仅 debug 构建或本地运行可见）。
@@ -37,9 +44,16 @@ class FeatureFlagsSettingsScreen : RoutePage {
     override fun Content() {
         val navigator = LocalAppNavigator.current
         val s = cpStrings()
+        val scope = rememberCoroutineScope()
+        val remoteState by RemoteConfigManager.state.collectAsState()
         var revision by remember { mutableIntStateOf(0) }
-        val snapshots = remember(revision) { FeatureFlags.snapshot() }
+        val snapshots = remember(revision, remoteState.revision, remoteState.evaluated) {
+            FeatureFlags.snapshot()
+        }
         val canOverride = FeatureFlags.canOverrideLocally()
+        val sampleBucket = remember(remoteState.installId) {
+            RemoteConfigManager.bucketFor("sample")
+        }
 
         CpRouteScaffold(
             title = s.featureFlags.screenTitle,
@@ -57,14 +71,69 @@ class FeatureFlagsSettingsScreen : RoutePage {
                 )
                 SettingsNote(s.featureFlags.introNote)
 
+                SettingsSection(s.featureFlags.sectionRemoteConfig) {
+                    val sourceLabel = when (val st = remoteState.status) {
+                        is RemoteConfigSyncStatus.Idle -> "Idle"
+                        is RemoteConfigSyncStatus.Syncing -> s.featureFlags.syncRemoteRunning
+                        is RemoteConfigSyncStatus.UpToDate ->
+                            st.sourceUrl?.substringAfter("://")?.substringBefore('/') ?: "cache"
+                        is RemoteConfigSyncStatus.Failed -> st.message
+                    }
+                    val idPrefix = remoteState.installId.take(8).ifEmpty { "unset" }
+                    SettingsClickItem(
+                        title = s.featureFlags.remoteStatusTitle(remoteState.revision, remoteState.verifiedSignature),
+                        subtitle = s.featureFlags.remoteStatusSubtitle(idPrefix, sampleBucket, sourceLabel),
+                        enabled = false,
+                        index = 0,
+                        total = 2,
+                    )
+                    SettingsButtonItem(
+                        text = s.featureFlags.syncRemoteTitle,
+                        subtitle = if (remoteState.status is RemoteConfigSyncStatus.Syncing) {
+                            s.featureFlags.syncRemoteRunning
+                        } else {
+                            s.featureFlags.syncRemoteSubtitle
+                        },
+                        icon = Icons.Rounded.CloudSync,
+                        enabled = remoteState.status !is RemoteConfigSyncStatus.Syncing,
+                        onClick = {
+                            scope.launch {
+                                val next = RemoteConfigManager.refresh(force = true)
+                                revision++
+                                when (val st = next.status) {
+                                    is RemoteConfigSyncStatus.UpToDate ->
+                                        UiEvents.notify(s.featureFlags.syncRemoteSuccess(st.revision))
+                                    is RemoteConfigSyncStatus.Failed ->
+                                        UiEvents.notify(s.featureFlags.syncRemoteFailed(st.message))
+                                    else -> Unit
+                                }
+                            }
+                        },
+                        index = 1,
+                        total = 2,
+                    )
+                }
+
                 SettingsSection(s.featureFlags.sectionFlags) {
                     snapshots.forEachIndexed { index, item ->
                         val flag = item.flag
                         val effective by FeatureFlags.observe(flag).collectAsState()
-                        val stateLabel = when (item.overrideValue) {
-                            true -> s.featureFlags.stateOverriddenOn
-                            false -> s.featureFlags.stateOverriddenOff
-                            null -> s.featureFlags.stateDefault
+                        val stateLabel = when (item.source) {
+                            FlagResolutionSource.LOCAL_OVERRIDE ->
+                                if (item.overrideValue == true) s.featureFlags.stateOverriddenOn
+                                else s.featureFlags.stateOverriddenOff
+                            FlagResolutionSource.REMOTE_KILL_SWITCH ->
+                                s.featureFlags.stateRemoteKillSwitch
+                            FlagResolutionSource.REMOTE_RULE ->
+                                s.featureFlags.stateRemoteRule(
+                                    ruleId = item.remoteDetail?.ruleId ?: "remote",
+                                    bucket = item.remoteDetail?.bucket,
+                                )
+                            FlagResolutionSource.REMOTE_OVERRIDE ->
+                                s.featureFlags.stateRemoteRule(ruleId = "override", bucket = null)
+                            FlagResolutionSource.RETIRED,
+                            FlagResolutionSource.STAGE_DEFAULT,
+                            -> s.featureFlags.stateDefault
                         }
                         val meta = s.featureFlags.flagMeta(
                             key = flag.key,

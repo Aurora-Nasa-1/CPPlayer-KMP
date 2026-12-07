@@ -1979,10 +1979,24 @@ object CpStringsEn : CpStrings {
             "Channel: $channel · $count registered flags"
         override val introNote =
             "Overrides are stored in an isolated debug namespace and ignored in stable builds. Runtime-mutable flags apply immediately."
+        override val sectionRemoteConfig = "GitHub Remote Config & Rollout"
+        override fun remoteStatusTitle(revision: Long, verified: Boolean): String =
+            if (revision > 0L) "Remote revision rev.$revision (${if (verified) "Signature Verified" else "Unsigned / No Key"})"
+            else "No remote config loaded (using stage defaults)"
+        override fun remoteStatusSubtitle(installIdPrefix: String, sampleBucket: Int, sourceLabel: String) =
+            "Install ID $installIdPrefix · Sample bucket $sampleBucket/10000 · $sourceLabel"
+        override val syncRemoteTitle = "Sync remote config now"
+        override val syncRemoteSubtitle = "Bypass TTL throttle and fetch signed config from GitHub CDN endpoints"
+        override val syncRemoteRunning = "Syncing remote config…"
+        override fun syncRemoteSuccess(revision: Long) = "Remote config synced to rev.$revision"
+        override fun syncRemoteFailed(reason: String) = "Remote config sync failed: $reason"
         override val sectionFlags = "Registered flags"
         override val sectionActions = "Manage"
         override val stateOverriddenOn = "Overridden: ON"
         override val stateOverriddenOff = "Overridden: OFF"
+        override val stateRemoteKillSwitch = "Remote kill switch active"
+        override fun stateRemoteRule(ruleId: String, bucket: Int?): String =
+            if (bucket != null) "Remote rollout: $ruleId (bucket $bucket)" else "Remote rule: $ruleId"
         override val stateDefault = "Channel default"
         override val readOnlyRuntime = "Restart required or locked by stage"
         override fun flagMeta(key: String, stage: String, owner: String, expiresInVersion: String) =

@@ -4,6 +4,7 @@ import androidx.compose.ui.window.ComposeViewport
 import cp.player.app.remote.RemoteMiniApp
 import cp.player.app.remote.normalizeBaseUrl
 import cp.player.app.remote.parseFragmentParams
+import cp.player.app.version.AppVersion
 import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlin.js.ExperimentalWasmJsInterop
@@ -36,6 +37,14 @@ private fun jsIsOnline(): Boolean =
  *    误入完整桌面端壳层并因字体 / 后端阻塞导致界面无响应的问题。
  */
 fun main() {
+    val host = window.location.hostname.lowercase()
+    val isLocalHost = host == "localhost" || host == "127.0.0.1"
+    AppVersion.init(
+        versionName = "1.0.0",
+        isDesktop = false,
+        releaseChannel = if (isLocalHost) "debug" else "stable",
+        isDesktopRun = isLocalHost,
+    )
     val pairing = parseFragmentParams(window.location.hash)
     val pairedToken = pairing["token"]?.takeIf { it.isNotBlank() }
     val (initialBaseUrl, autoConnect) = resolveInitialTarget(pairing)

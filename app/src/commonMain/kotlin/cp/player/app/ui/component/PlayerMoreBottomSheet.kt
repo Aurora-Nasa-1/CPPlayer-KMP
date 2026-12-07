@@ -59,7 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import cp.player.app.AppModel
-import cp.player.app.ui.a2ui.A2UI_ENTRY_ENABLED
+import cp.player.app.ui.a2ui.rememberA2uiEntryEnabled
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.platform.shareText
@@ -261,8 +261,7 @@ fun PlayerMoreContent(
             }
 
             // A2UI 私人 DJ 台：当前曲目、队列与真实声场动作。
-            // 入口是否展示由 `A2UI_ENTRY_ENABLED` 统一控制，不要在调用点单独写死。
-            if (A2UI_ENTRY_ENABLED) {
+            if (rememberA2uiEntryEnabled()) {
             Surface(
                 onClick = {
                     feedback.run(s.ai.djDeskTitle, { onOpenDjDesk() }, true)
@@ -669,7 +668,7 @@ fun PlayerMoreSheets(
         )
     }
 
-    if (A2UI_ENTRY_ENABLED && sheets.showDjDesk) {
+    if (rememberA2uiEntryEnabled() && sheets.showDjDesk) {
         LivingDjDeskSheet(
             onDismiss = { sheets.showDjDesk = false },
         )

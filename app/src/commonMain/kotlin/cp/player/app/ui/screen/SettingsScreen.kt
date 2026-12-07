@@ -67,7 +67,10 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
     val strings = cpStrings()
     val isTablet = cp.player.app.ui.component.isTabletLayout()
     val hasHardwareKeyboard = cp.player.app.ui.util.LocalHardwareKeyboardConnected.current
-    val entries = remember(hasHardwareKeyboard) { settingsEntries(hasHardwareKeyboard = hasHardwareKeyboard) }
+    val a2uiEntryEnabled = cp.player.app.ui.a2ui.rememberA2uiEntryEnabled()
+    val entries = remember(hasHardwareKeyboard, a2uiEntryEnabled) {
+        settingsEntries(hasHardwareKeyboard = hasHardwareKeyboard)
+    }
     var searchQuery by remember { mutableStateOf("") }
     var targetRequestKey by remember { mutableStateOf(0L) }
     var selectedId by remember { mutableStateOf(entries.firstOrNull()?.id) }

@@ -22,8 +22,11 @@ import cp.player.app.platform.openUrl
 import cp.player.app.ui.component.AppUpdateDialog
 import cp.player.app.ui.component.CpText
 import cp.player.core.BackendResult
+import cp.player.core.flags.RemoteConfigManager
 import cp.player.core.provider.LegacyProviderModule
 import cp.player.core.util.defaultSettingsStorage
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
@@ -48,6 +51,16 @@ fun AppUpdateHost() {
     var operationError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
+        launch {
+            combine(AppModel.userProfileFlow, AppModel.activeProviderFlow) { profile, provider ->
+                profile?.resourceId to provider?.id
+            }.collectLatest { (uid, providerId) ->
+                RemoteConfigManager.updateSessionContext(
+                    accountUid = uid,
+                    activeProviderId = providerId,
+                )
+            }
+        }
         val status = AppUpdateChecker.checkStatus()
         updateResult = status.update
         announcement = status.announcement?.takeIf {

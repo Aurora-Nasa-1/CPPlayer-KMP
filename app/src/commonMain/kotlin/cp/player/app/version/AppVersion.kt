@@ -1,6 +1,7 @@
 package cp.player.app.version
 
 import cp.player.core.flags.FeatureFlags
+import cp.player.core.flags.RemoteConfigManager
 
 object AppVersion {
     const val REPO_OWNER = "Aurora-Nasa-1"
@@ -36,6 +37,10 @@ object AppVersion {
         this.releaseChannel = releaseChannel
         this.isDesktopRun = isDesktopRun
         FeatureFlags.configure(releaseChannel = releaseChannel, isLocalRun = isDesktopRun)
+        RemoteConfigManager.init(
+            appVersion = versionName,
+            releaseChannel = releaseChannel,
+        )
     }
 
     /**
