@@ -67,18 +67,33 @@ private val RevealGap = 6.dp
  *
  * 未截断的文本挂它只是白交一个 hover 监听 + 一个布局回调。
  */
+/**
+ * 悬停揭示浮层的首选摆放方向。
+ */
+enum class CpHoverRevealPlacement {
+    /** 文本揭示默认：左对齐原文，优先下方、空间不足时翻到上方。 */
+    Auto,
+    /** 优先上方居中，空间不足时翻到下方。 */
+    Above,
+    /** 优先下方居中，空间不足时翻到上方。 */
+    Below,
+    /** 优先放在锚点末端（LTR 为右侧）并垂直居中，适合窄边栏图标。 */
+    End,
+}
+
 @Composable
 fun CpHoverReveal(
     fullText: String,
     modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.bodyMedium,
+    placement: CpHoverRevealPlacement = CpHoverRevealPlacement.Auto,
     content: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     var visible by remember { mutableStateOf(false) }
     val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { RevealGap.roundToPx() }
-    val positionProvider = remember(gapPx) { RevealPopupPositionProvider(gapPx) }
+    val positionProvider = remember(gapPx, placement) { RevealPopupPositionProvider(gapPx, placement) }
 
     LaunchedEffect(hovered) {
         if (hovered) {
@@ -103,7 +118,10 @@ fun CpHoverReveal(
     }
 }
 
-private class RevealPopupPositionProvider(private val gapPx: Int) : PopupPositionProvider {
+private class RevealPopupPositionProvider(
+    private val gapPx: Int,
+    private val placement: CpHoverRevealPlacement,
+) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,
@@ -111,15 +129,57 @@ private class RevealPopupPositionProvider(private val gapPx: Int) : PopupPositio
         popupContentSize: IntSize,
     ): IntOffset {
         val maxX = (windowSize.width - popupContentSize.width).coerceAtLeast(0)
-        val x = anchorBounds.left.coerceIn(0, maxX)
+        val maxY = (windowSize.height - popupContentSize.height).coerceAtLeast(0)
         val below = anchorBounds.bottom + gapPx
         val above = anchorBounds.top - gapPx - popupContentSize.height
-        val y = when {
-            below + popupContentSize.height <= windowSize.height -> below
-            above >= 0 -> above
-            else -> below.coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0))
+        val centeredX = (anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2).coerceIn(0, maxX)
+
+        return when (placement) {
+            CpHoverRevealPlacement.Auto -> {
+                val x = anchorBounds.left.coerceIn(0, maxX)
+                val y = when {
+                    below + popupContentSize.height <= windowSize.height -> below
+                    above >= 0 -> above
+                    else -> below.coerceIn(0, maxY)
+                }
+                IntOffset(x, y)
+            }
+            CpHoverRevealPlacement.Above -> {
+                val y = when {
+                    above >= 0 -> above
+                    below + popupContentSize.height <= windowSize.height -> below
+                    else -> above.coerceIn(0, maxY)
+                }
+                IntOffset(centeredX, y)
+            }
+            CpHoverRevealPlacement.Below -> {
+                val y = when {
+                    below + popupContentSize.height <= windowSize.height -> below
+                    above >= 0 -> above
+                    else -> below.coerceIn(0, maxY)
+                }
+                IntOffset(centeredX, y)
+            }
+            CpHoverRevealPlacement.End -> {
+                val right = anchorBounds.right + gapPx
+                val left = anchorBounds.left - gapPx - popupContentSize.width
+                val x = if (layoutDirection == LayoutDirection.Ltr) {
+                    when {
+                        right + popupContentSize.width <= windowSize.width -> right
+                        left >= 0 -> left
+                        else -> right.coerceIn(0, maxX)
+                    }
+                } else {
+                    when {
+                        left >= 0 -> left
+                        right + popupContentSize.width <= windowSize.width -> right
+                        else -> left.coerceIn(0, maxX)
+                    }
+                }
+                val y = (anchorBounds.top + (anchorBounds.height - popupContentSize.height) / 2).coerceIn(0, maxY)
+                IntOffset(x, y)
+            }
         }
-        return IntOffset(x, y)
     }
 }
 

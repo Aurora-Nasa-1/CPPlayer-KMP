@@ -80,11 +80,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
-import androidx.compose.material3.PlainTooltip
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.VerticalFloatingToolbar
 import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.material3.toPath
@@ -1046,10 +1041,9 @@ fun CpConnectedChoice(
             }
             }
             if (iconOnly) {
-                TooltipBox(
-                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                    tooltip = { PlainTooltip { CpText(label) } },
-                    state = rememberTooltipState(),
+                CpHoverReveal(
+                    fullText = label,
+                    placement = CpHoverRevealPlacement.Above,
                 ) { button() }
             } else button()
         }

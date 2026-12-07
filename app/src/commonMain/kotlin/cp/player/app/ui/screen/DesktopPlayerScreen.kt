@@ -63,18 +63,12 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -108,6 +102,8 @@ import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpContextMenuSeparator
 import cp.player.app.ui.component.CpLoadingIndicator
 import cp.player.app.ui.component.CpSeekBar
+import cp.player.app.ui.component.CpHoverReveal
+import cp.player.app.ui.component.CpHoverRevealPlacement
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.PlayerArtworkStage
 import cp.player.app.ui.component.PlayerInlineActionButton
@@ -322,7 +318,6 @@ private fun playerMetrics(maxWidth: Dp, maxHeight: Dp, desktop: Boolean, showVol
 /**
  * 桌面播放页版式本体（无 `AppModel.playback` 依赖，便于 `ImageComposeScene` 离屏核对）。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DesktopPlayerLayout(
     state: PlaybackUiState,
@@ -663,14 +658,9 @@ internal fun DesktopPlayerLayout(
                                         .align(Alignment.BottomEnd)
                                         .padding(12.dp),
                                 ) {
-                                    TooltipBox(
-                                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                                        tooltip = {
-                                            PlainTooltip {
-                                                CpText(if (isZenMode) s.player.exitImmersive else s.player.immersive)
-                                            }
-                                        },
-                                        state = rememberTooltipState(),
+                                    CpHoverReveal(
+                                        fullText = if (isZenMode) s.player.exitImmersive else s.player.immersive,
+                                        placement = CpHoverRevealPlacement.Above,
                                     ) {
                                         Surface(
                                             onClick = { isZenMode = !isZenMode },
@@ -1232,7 +1222,6 @@ private fun PlayerPlayPauseButton(
  * 两端图标均为 24dp 交互尺寸（16dp 图标），中间为纤细滑轨，与上方的随机/循环按钮及进度条两端
  * 保持严格的水平基准线对齐，解决视觉重心右移与单侧不平衡问题。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DesktopVolumeControl(
     volume: Float,
@@ -1251,10 +1240,9 @@ internal fun DesktopVolumeControl(
         },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TooltipBox(
-            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-            tooltip = { PlainTooltip { CpText(if (isMuted) s.player.unmute else s.player.mute) } },
-            state = rememberTooltipState(),
+        CpHoverReveal(
+            fullText = if (isMuted) s.player.unmute else s.player.mute,
+            placement = CpHoverRevealPlacement.Above,
         ) {
             Box(
                 modifier = Modifier
@@ -1299,10 +1287,9 @@ internal fun DesktopVolumeControl(
 
         Spacer(Modifier.width(6.dp))
 
-        TooltipBox(
-            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-            tooltip = { PlainTooltip { CpText(s.player.maxVolume) } },
-            state = rememberTooltipState(),
+        CpHoverReveal(
+            fullText = s.player.maxVolume,
+            placement = CpHoverRevealPlacement.Above,
         ) {
             Box(
                 modifier = Modifier

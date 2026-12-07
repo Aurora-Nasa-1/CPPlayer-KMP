@@ -45,16 +45,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
+import cp.player.app.ui.component.CpHoverReveal
+import cp.player.app.ui.component.CpHoverRevealPlacement
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
-import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.Surface
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -467,7 +464,11 @@ internal fun DesktopLibraryPlaylist(
             if (hovered) {
                 if (playAction != null) {
                     Surface(
-                        onClick = playAction,
+                        onClick = {
+                            CoverFlight.openPlaylist(playlist.resourceId, playlist.coverUrl)
+                            onOpen()
+                            playAction()
+                        },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(10.dp)
@@ -564,13 +565,11 @@ private fun DesktopLibraryIcon(label: String, icon: ImageVector, onClick: () -> 
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DesktopLibraryTooltip(label: String, content: @Composable () -> Unit) {
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-        tooltip = { PlainTooltip { CpText(label) } },
-        state = rememberTooltipState(),
+    CpHoverReveal(
+        fullText = label,
+        placement = CpHoverRevealPlacement.Above,
         content = content,
     )
 }
