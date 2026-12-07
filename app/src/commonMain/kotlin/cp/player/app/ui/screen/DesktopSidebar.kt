@@ -495,13 +495,12 @@ internal fun DesktopSidebar(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 16.dp),
                             autoHideScrollbar = true,
-                            // 账号下方的投影改由**滚动位置**驱动：只有内容确实滚到账号卡片
-                            // 底下（被截断）时才浮现，滚回顶部就淡掉。静止时是一条干净的边 ——
-                            // 「那个东西被压住了」这一下才是「账号浮在内容之上」的线索，
-                            // 常驻一条黑边只会让人觉得那里本来就有个色块。
-                            topScrimColor = Color.Black.copy(alpha = if (isDark) 0.34f else 0.08f),
-                            // 投影高度也跟着进度走：折叠态 6dp、展开态 12dp。
-                            topScrimHeight = 6.dp + 6.dp * collapseProgress,
+                            // 账号下方与底部的微型羽化过渡：取侧栏自身底色（而非黑影），
+                            // 仅在内容滚出视口边缘时柔和淡出，避免硬切或割裂自定义背景图，且零额外模糊开销。
+                            topScrimColor = sidebarContainerColor.copy(alpha = if (customInterfaceBg) 0.88f else 0.96f),
+                            topScrimHeight = 10.dp + 8.dp * collapseProgress,
+                            bottomScrimColor = sidebarContainerColor.copy(alpha = if (customInterfaceBg) 0.88f else 0.96f),
+                            bottomScrimHeight = 10.dp + 8.dp * collapseProgress,
                         ) {
                             // 单一列表：折叠与展开**共用同一套条目**。
                             // 间距、文字透明度、封面尺寸、标题高度都由 LocalSidebarProgress

@@ -719,9 +719,9 @@ fun SharedTransitionScope.MiniPlayer(
                     val topRuleInset = computeDesktopDockedRuleStartInset(liveSidebarInset)
                     val desktopDividerColor = shellOutlineVariant.copy(
                         alpha = when {
-                            pureBlack -> 0.55f
-                            isDark -> 0.45f
-                            else -> 0.50f
+                            pureBlack -> 0.28f
+                            isDark -> 0.16f
+                            else -> 0.20f
                         },
                     )
                     Box(

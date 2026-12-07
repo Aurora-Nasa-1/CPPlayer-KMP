@@ -57,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -215,49 +216,59 @@ fun DesktopTitleBar(
                     }
                     val showNavButtons = canGoBack || canGoForward
                     val navGroupWidth = NavGroupStartPadding + NavSlotWidth * 2
-                    val animatedBackSlotWidth by animateDpAsState(
-                        targetValue = if (showNavButtons) navGroupWidth else 0.dp,
-                        animationSpec = tween(durationMillis = 200),
-                        label = "backSlotWidth",
+                    val navProgress by animateFloatAsState(
+                        targetValue = if (showNavButtons) 1f else 0f,
+                        animationSpec = CpMotion.effectsFast(),
+                        label = "titleBarNavProgress",
                     )
+                    val animatedBackSlotWidth = navGroupWidth * navProgress
 
                     // 返回 / 前进键：**窗口 chrome 是桌面端唯一的导航历史入口**。
-                    // 只要可返回或可前进任一成立，就并排稳定显示两颗按钮，避免返回后按钮消失引起标题跳动。
-                    AnimatedVisibility(
-                        visible = showNavButtons,
-                        enter = fadeIn(tween(180)) + expandHorizontally(tween(200)),
-                        exit = fadeOut(tween(150)) + shrinkHorizontally(tween(200)),
-                    ) {
-                        Row(Modifier.fillMaxHeight().padding(start = NavGroupStartPadding)) {
-                            ChromeSlot(
-                                slotWidth = NavSlotWidth,
-                                enabled = canGoBack,
-                                onClick = onBack,
-                                modifier = Modifier.chromeFade(
-                                    alpha = chromeAlpha * (if (canGoBack) 1f else 0.34f),
-                                    interactive = !immersive && canGoBack,
-                                ),
+                    // 宽度与标题左内边距共用同一条 `navProgress` 驱动，保证进出动画全程同拍、标题不偏移。
+                    if (navProgress > 0.01f) {
+                        Box(
+                            modifier = Modifier
+                                .width(animatedBackSlotWidth)
+                                .fillMaxHeight()
+                                .clipToBounds()
+                                .graphicsLayer { alpha = navProgress },
+                        ) {
+                            Row(
+                                Modifier
+                                    .width(navGroupWidth)
+                                    .fillMaxHeight()
+                                    .padding(start = NavGroupStartPadding),
                             ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = s.common.back,
-                                    modifier = Modifier.size(NavIconSize),
-                                )
-                            }
-                            ChromeSlot(
-                                slotWidth = NavSlotWidth,
-                                enabled = canGoForward,
-                                onClick = onForward,
-                                modifier = Modifier.chromeFade(
-                                    alpha = chromeAlpha * (if (canGoForward) 1f else 0.34f),
-                                    interactive = !immersive && canGoForward,
-                                ),
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.ArrowForward,
-                                    contentDescription = s.shortcuts.actionForward,
-                                    modifier = Modifier.size(NavIconSize),
-                                )
+                                ChromeSlot(
+                                    slotWidth = NavSlotWidth,
+                                    enabled = canGoBack && showNavButtons,
+                                    onClick = onBack,
+                                    modifier = Modifier.chromeFade(
+                                        alpha = chromeAlpha * (if (canGoBack) 1f else 0.34f),
+                                        interactive = !immersive && canGoBack && showNavButtons,
+                                    ),
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = s.common.back,
+                                        modifier = Modifier.size(NavIconSize),
+                                    )
+                                }
+                                ChromeSlot(
+                                    slotWidth = NavSlotWidth,
+                                    enabled = canGoForward && showNavButtons,
+                                    onClick = onForward,
+                                    modifier = Modifier.chromeFade(
+                                        alpha = chromeAlpha * (if (canGoForward) 1f else 0.34f),
+                                        interactive = !immersive && canGoForward && showNavButtons,
+                                    ),
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = s.shortcuts.actionForward,
+                                        modifier = Modifier.size(NavIconSize),
+                                    )
+                                }
                             }
                         }
                     }
@@ -265,23 +276,16 @@ fun DesktopTitleBar(
                     // 标题 + 左侧拖拽空白。
                     //
                     // 宽度 = 右侧按钮组宽度（若显示了返回键或 macOS 红绿灯就减掉对应占用）—— 两侧等宽，
-                    // 中间的搜索框才是**真正居中**。标题是纯 Text，不吃指针事件，可以待在拖拽区里。
+                    // 中间的搜索框才是**真正居中**。无前进/后退按钮时标题直接对齐左侧（pageHorizontal），
+                    // 出现导航按钮时与 `navProgress` 同步平移到按钮右侧 12dp，避免双动画错位弹跳。
                     val leftOccupiedWidth = animatedBackSlotWidth +
                         if (isMacOs) (MacosTrafficLightsWidth + ChromeSeparatorWidth) else 0.dp
                     val minTitleDragWidth = if (isMacOs) 120.dp else 0.dp
                     val titleDragWidth = (rightGroupWidth - leftOccupiedWidth).coerceAtLeast(minTitleDragWidth)
-                    val defaultTitleStart = if (showNavButtons) 12.dp else CpSpacing.pageHorizontal
-                    val targetTitleStart = if (sidebarInset in 1.dp..120.dp) {
-                        val alignedToInnerBorder = (sidebarInset + CpShellCornerRadius) - leftOccupiedWidth
-                        val maxTitleStart = (titleDragWidth - 120.dp).coerceAtLeast(defaultTitleStart)
-                        alignedToInnerBorder.coerceIn(defaultTitleStart, maxTitleStart)
-                    } else {
-                        defaultTitleStart
-                    }
-                    val titleStartPadding by animateDpAsState(
-                        targetValue = targetTitleStart,
-                        animationSpec = tween(durationMillis = 200),
-                        label = "titleStartPadding",
+                    val titleStartPadding = androidx.compose.ui.unit.lerp(
+                        CpSpacing.pageHorizontal,
+                        12.dp,
+                        navProgress,
                     )
                     WindowDragRegion(
                         taoWindow = taoWindow,

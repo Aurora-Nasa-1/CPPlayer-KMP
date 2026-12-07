@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -883,6 +884,30 @@ private fun DockedDesktopSceneContainer(
     ) { sceneModifier ->
         Box(sceneModifier) {
             pageContent()
+            if (dockedDesktopVisible) {
+                val sidebarInset = with(density) {
+                    cp.player.app.ui.util.DesktopShell.sidebarOccupiedWidthPx.toDp()
+                }
+                val customInterfaceBg = LocalCustomInterfaceBackgroundActive.current
+                val bottomFadeColor = cp.player.app.ui.theme.cpChromeSurface().let {
+                    if (customInterfaceBg) it.copy(alpha = 0.78f) else it
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(start = sidebarInset.coerceAtLeast(0.dp))
+                        .height(18.dp)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.35f to bottomFadeColor.copy(alpha = bottomFadeColor.alpha * 0.24f),
+                                0.72f to bottomFadeColor.copy(alpha = bottomFadeColor.alpha * 0.68f),
+                                1f to bottomFadeColor.copy(alpha = bottomFadeColor.alpha * 0.94f),
+                            ),
+                        ),
+                )
+            }
         }
     }
 }
