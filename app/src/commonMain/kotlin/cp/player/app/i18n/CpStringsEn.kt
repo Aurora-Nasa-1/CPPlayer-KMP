@@ -298,6 +298,8 @@ object CpStringsEn : CpStrings {
         override val customBackgroundDimNote = "Darken the background image to keep foreground text readable"
         override val customBackgroundBlur = "Blur"
         override val customBackgroundBlurNote = "Soften the custom background image with blur"
+        override val customBackgroundGlass = "Liquid glass controls"
+        override val customBackgroundGlassNote = "Apply translucent frosted glass with real-time backdrop blur to bars and cards"
         override fun customBackgroundPercent(percent: Int) = "$percent%"
 
         override val fluidBackgroundDarkOverlay = "Dim fluid backgrounds in dark mode"

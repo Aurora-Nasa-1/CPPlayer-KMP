@@ -540,6 +540,7 @@ private fun CustomBackgroundSection(targetSettingId: String?) {
     val colorExtract by AppModel.customBackgroundColorExtractFlow.collectAsState()
     val customBgDim by AppModel.customBackgroundDimFlow.collectAsState()
     val customBgBlur by AppModel.customBackgroundBlurFlow.collectAsState()
+    val customBgGlass by AppModel.customBackgroundGlassFlow.collectAsState()
 
     val pickPlayerImage = cp.player.app.platform.rememberImagePicker { picked ->
         if (picked.isNullOrBlank()) return@rememberImagePicker
@@ -581,6 +582,7 @@ private fun CustomBackgroundSection(targetSettingId: String?) {
         "appearance_custom_background_color_extract",
         "appearance_custom_background_dim",
         "appearance_custom_background_blur",
+        "appearance_custom_background_glass",
     )
     val showCustomBgDetails = customBgEnabled || targetSettingId in customBgChildIds
     val hasAnyScope = customBgScope.appliesToPlayer() || customBgScope.appliesToInterface()
@@ -593,6 +595,7 @@ private fun CustomBackgroundSection(targetSettingId: String?) {
             "appearance_custom_background_color_extract",
             "appearance_custom_background_dim",
             "appearance_custom_background_blur",
+            "appearance_custom_background_glass",
         )
 
     SettingsDynamicSection(s.appearance.sectionCustomBackground) {
@@ -709,6 +712,22 @@ private fun CustomBackgroundSection(targetSettingId: String?) {
                     index = index,
                     total = total,
                 )
+            }
+            if ((showCustomBgDetails && customBgScope.appliesToInterface()) ||
+                targetSettingId == "appearance_custom_background_glass"
+            ) {
+                item { index, total ->
+                    SettingsSwitchItem(
+                        title = s.appearance.customBackgroundGlass,
+                        subtitle = s.appearance.customBackgroundGlassNote,
+                        checked = customBgGlass,
+                        onCheckedChange = AppModel::setCustomBackgroundGlass,
+                        enabled = customBgEnabled && customBgScope.appliesToInterface(),
+                        modifier = Modifier.settingsSearchTarget("appearance_custom_background_glass", targetSettingId),
+                        index = index,
+                        total = total,
+                    )
+                }
             }
         }
     }

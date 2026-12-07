@@ -134,8 +134,14 @@ fun AppScaffold(
             CompositionLocalProvider(LocalTopBarCollapsed provides isTopBarCollapsed) {
                 // 普通页转场由 NavDisplay 的 sharedAxisX 承担，不再对顶栏挂全局 sharedBounds，
                 // 避免每次 push/pop 都触发全树 SharedTransitionLayout Lookahead 两遍测量导致首帧卡顿。
+                val liquidGlass = LocalLiquidGlassEnabled.current
                 LargeTopAppBar(
                     title = title,
+                    modifier = Modifier.cpLiquidGlass(
+                        preset = LiquidGlassPreset.Chrome,
+                        includeScene = true,
+                        enabled = liquidGlass && isTopBarCollapsed,
+                    ),
                     navigationIcon = navigationIcon ?: {
                         // 桌面端（窗口 chrome 接管时）**不自绘返回键**：返回入口统一由自绘标题栏
                         // 承担（见 `DesktopTitleBar` 与 `DesktopShell`），否则同一屏会出现两个返回键
@@ -160,12 +166,16 @@ fun AppScaffold(
                     scrollBehavior = actualScrollBehavior,
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = actualTopBarContainerColor,
-                        scrolledContainerColor = if (LocalIsDarkTheme.current) {
-                            MaterialTheme.colorScheme.surfaceContainer
+                        scrolledContainerColor = if (liquidGlass) {
+                            Color.Transparent
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        }.let {
-                            if (LocalCustomInterfaceBackgroundActive.current) it.copy(alpha = 0.82f) else it
+                            if (LocalIsDarkTheme.current) {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            }.let {
+                                if (LocalCustomInterfaceBackgroundActive.current) it.copy(alpha = 0.82f) else it
+                            }
                         },
                     )
                 )

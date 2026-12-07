@@ -2,6 +2,7 @@ package cp.player.app.ui.screen
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import cp.player.app.ui.component.cpLiquidGlass
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.foundation.Canvas
@@ -50,17 +51,11 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -101,12 +96,15 @@ import cp.player.app.ui.component.CpContextMenu
 import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpContextMenuSeparator
 import cp.player.app.ui.component.CpCoverPlaceholder
+import cp.player.app.ui.component.CpHoverReveal
+import cp.player.app.ui.component.CpHoverRevealPlacement
 import cp.player.app.ui.component.CpMorphingPlaylistCover
 import cp.player.app.ui.component.CpPlayingEqualizer
 import cp.player.app.ui.component.CpShellCornerRadius
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LocalWindowChromeActive
+import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.playlistShareText
 import cp.player.app.ui.component.rememberConfirmState
@@ -406,8 +404,13 @@ internal fun DesktopSidebar(
     // 导航是背景层，浮起层留给内容卡片。取卡片色时它是整窗最亮的一块白，
     // 浅色下比内容卡还抢眼 —— 层级会整个反过来。
     val customInterfaceBg = cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive.current
-    val sidebarContainerColor = cpChromeSurface().let {
-        if (customInterfaceBg) it.copy(alpha = 0.72f) else it
+    val liquidGlass = cp.player.app.ui.component.LocalLiquidGlassEnabled.current
+    val sidebarContainerColor = if (liquidGlass) {
+        Color.Transparent
+    } else {
+        cpChromeSurface().let {
+            if (customInterfaceBg) it.copy(alpha = 0.72f) else it
+        }
     }
     // 贴边后这条 1dp 是侧栏与内容区之间唯一的边界，透明度比「浮卡描边」时提一档，
     // 否则分隔线会被两侧接近的明度吃掉。
@@ -444,6 +447,7 @@ internal fun DesktopSidebar(
             // 贴窗口左边缘：不留 gutter。桌面端左边缘是一条「无限宽」的命中区，
             // 留白会把它变成点不中的死区（Fitts），也避免侧栏比窗口矮一截、
             // 与标题栏和底栏错位成三个色块。
+            .cpLiquidGlass(preset = cp.player.app.ui.component.LiquidGlassPreset.Chrome)
             .background(sidebarContainerColor)
             // 抬一层：右上角那个「外壳内角」要画到侧栏**外面**的一小格里（见下方 Canvas），
             // 而 Row 里侧栏排在内容区前面，不抬 z 就会被 Scaffold 盖掉。
@@ -482,7 +486,12 @@ internal fun DesktopSidebar(
                     LocalSidebarProgress provides collapseProgress,
                 ) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
+                        val sidebarScroll = rememberSmartLazyListState(
+                            routeKey = "desktop_sidebar",
+                            isContentReady = true,
+                        )
                         LazyScrollColumn(
+                            state = sidebarScroll.listState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 16.dp),
                             autoHideScrollbar = true,
@@ -839,7 +848,6 @@ private fun SidebarPlaylistsHeader(
  * - 顶行左侧锚定折叠/展开开关（展开与收起态同位置，不与桌面标题栏冲突），不再展示音源标志；
  * - 下方放置无边框色调化的个人名片胶囊（`cpNestedSurface`），支持点击切号与右键查看个人主页。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SidebarHeader(
     profileName: String?,
@@ -883,14 +891,9 @@ private fun SidebarHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            TooltipBox(
-                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-                tooltip = {
-                    PlainTooltip {
-                        CpText(if (collapsed) s.navigation.expandSidebar else s.navigation.collapseSidebar)
-                    }
-                },
-                state = rememberTooltipState(),
+            CpHoverReveal(
+                fullText = if (collapsed) s.navigation.expandSidebar else s.navigation.collapseSidebar,
+                placement = CpHoverRevealPlacement.Below,
             ) {
                 IconButton(
                     onClick = onToggleCollapse,
@@ -1325,269 +1328,5 @@ private fun SidebarPlaylistRow(
                     .copy(alpha = if (isDark) 0.18f else 0.12f),
             )
         }
-    }
-}
-
-/**
- * 折叠态 M3 导航轨条目（`NavigationRailItem` 规格：56×32 胶囊指示器）。
- *
- * **整条都是命中区**：指示器只有 32dp 高，把 clickable 挂在它上面时实际可点击区
- * 不足 48dp（鼠标难命中、读屏框也小一号）。这里把 ripple 与选中语义放在外层 Column，
- * 指示器只负责画胶囊底 —— 与 material3 的 `NavigationRailItem` 行为一致。
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CollapsedRailItem(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    badge: Int = 0,
-    isPlayingSource: Boolean = false,
-    showLabel: Boolean = false,
-) {
-    val (activeContainer, activeContent) = sidebarActiveColors()
-    val interactionSource = remember { MutableInteractionSource() }
-
-    val containerColor by animateColorAsState(
-        targetValue = if (selected) activeContainer else Color.Transparent,
-        animationSpec = CpMotion.effects(),
-        label = "railItemContainer",
-    )
-    val contentColor by animateColorAsState(
-        targetValue = when {
-            selected -> activeContent
-            isPlayingSource -> MaterialTheme.colorScheme.primary
-            else -> MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        animationSpec = CpMotion.effects(),
-        label = "railItemContent",
-    )
-
-    val itemColumn: @Composable () -> Unit = {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = SidebarMetrics.itemGap)
-                .heightIn(min = SidebarMetrics.railItemMinHeight)
-                .clip(RoundedCornerShape(SidebarMetrics.cornerRest))
-                .cpPressScale(interactionSource, 0.95f)
-                // 整列都是命中区，但 hover / press 的涟漪只画在内层 56×32 指示胶囊上：
-                // 与 M3 NavigationRailItem 一致，也不会盖出一块比胶囊更大的高亮底色。
-                .selectable(
-                    selected = selected,
-                    interactionSource = interactionSource,
-                    indication = null,
-                    role = Role.Tab,
-                    onClick = onClick,
-                )
-                .padding(vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(SidebarMetrics.railIndicatorWidth)
-                    .height(SidebarMetrics.railIndicatorHeight)
-                    .clip(CpShapes.full)
-                    .background(containerColor)
-                    .indication(interactionSource, ripple()),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    icon,
-                    contentDescription = if (showLabel) null else label,
-                    tint = contentColor,
-                    modifier = Modifier.size(SidebarMetrics.iconSize),
-                )
-                if (badge > 0 || isPlayingSource) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 2.dp, end = 8.dp)
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                    )
-                }
-            }
-            if (showLabel) {
-                Spacer(Modifier.height(4.dp))
-                CpText(
-                    label,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-
-    if (showLabel) {
-        itemColumn()
-    } else {
-        TooltipBox(
-            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.End),
-            tooltip = { PlainTooltip { CpText(label) } },
-            state = rememberTooltipState(),
-        ) {
-            itemColumn()
-        }
-    }
-}
-
-/** 折叠态导航轨歌单缩略图项（48dp 胶囊 + 32dp 封面，点击区 56dp）。 */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CollapsedRailPlaylistItem(
-    playlist: PlaylistSummary,
-    selected: Boolean,
-    isPlayingSource: Boolean,
-    onClick: () -> Unit,
-) {
-    val s = cpStrings()
-    val isDark = LocalIsDarkTheme.current
-    val (activeContainer, _) = sidebarActiveColors()
-    val interactionSource = remember { MutableInteractionSource() }
-    val pillColor by animateColorAsState(
-        targetValue = when {
-            selected -> activeContainer
-            isPlayingSource -> MaterialTheme.colorScheme.primaryContainer.copy(
-                alpha = if (isDark) 0.28f else 0.34f,
-            )
-            else -> Color.Transparent
-        },
-        animationSpec = CpMotion.effects(),
-        label = "railPlaylistContainer",
-    )
-    val pillShape = if (selected) CpShapes.full else MaterialTheme.shapes.large
-
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.End),
-        tooltip = {
-            PlainTooltip {
-                CpText("${playlist.name} · ${s.navigation.playlistTrackCount(playlist.trackCount)}")
-            }
-        },
-        state = rememberTooltipState(),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = SidebarMetrics.itemGap)
-                .heightIn(min = SidebarMetrics.railItemMinHeight)
-                .clip(pillShape)
-                .cpPressScale(interactionSource, 0.95f)
-                // 外层只负责命中区，hover / press 的涟漪与可见胶囊同形（见内层 indication）。
-                .selectable(
-                    selected = selected,
-                    interactionSource = interactionSource,
-                    indication = null,
-                    role = Role.Tab,
-                    onClick = onClick,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(SidebarMetrics.railIndicatorWidth)
-                    .height(48.dp)
-                    .clip(pillShape)
-                    .background(pillColor)
-                    .indication(interactionSource, ripple()),
-                contentAlignment = Alignment.Center,
-            ) {
-                CpMorphingPlaylistCover(
-                    active = isPlayingSource,
-                    idleShape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.size(SidebarMetrics.railPlaylistCover),
-                ) {
-                    CpCoverPlaceholder(
-                        modifier = Modifier.fillMaxSize(),
-                        corner = 0.dp,
-                        animated = false,
-                    )
-                    if (!playlist.coverUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = rememberCoverImageRequest(playlist.coverUrl, targetPx = 128),
-                            contentDescription = playlist.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
-                if (isPlayingSource) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 4.dp, end = 6.dp)
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * 临时：侧栏条目的离屏渲染入口。
- *
- * 只为把 [SidebarHeader] / [SidebarSection] / [SidebarNavItemRow] / [SidebarPlaylistRow]
- * 暴露给 desktopTest —— 它们都是 private，而整条 [DesktopSidebar] 依赖 AppModel，
- * 在测试 JVM 里起不来。
- */
-@Composable
-internal fun SidebarRowsPreview() {
-    Column(Modifier.fillMaxWidth()) {
-        SidebarHeader(profileName = "听歌的人", avatarUrl = null)
-        SidebarSection("我的音乐")
-        SidebarNavItemRow(
-            icon = Icons.Outlined.FavoriteBorder,
-            selectedIcon = Icons.Filled.Favorite,
-            label = "我喜欢的音乐",
-            selected = false,
-            onClick = {},
-        )
-        SidebarNavItemRow(
-            icon = Icons.Outlined.History,
-            selectedIcon = Icons.Filled.History,
-            label = "最近播放",
-            selected = true,
-            onClick = {},
-        )
-        SidebarNavItemRow(
-            icon = Icons.Outlined.Download,
-            selectedIcon = Icons.Filled.Download,
-            label = "下载管理",
-            badge = 3,
-            selected = false,
-            onClick = {},
-        )
-        SidebarSectionDivider()
-        SidebarSection("我的歌单")
-        SidebarPlaylistRow(
-            playlist = PlaylistSummary(1L, "深夜通勤", null, 128, null),
-            selected = false,
-            onClick = {},
-        )
-        SidebarPlaylistRow(
-            playlist = PlaylistSummary(2L, "2026 年度最爱的一百首歌单合集", null, 100, null),
-            selected = true,
-            isPlayingSource = true,
-            isActivelyPlaying = true,
-            onClick = {},
-        )
-        SidebarPlaylistRow(
-            playlist = PlaylistSummary(3L, "跑步 BPM 170", null, 42, null),
-            selected = false,
-            onClick = {},
-        )
     }
 }

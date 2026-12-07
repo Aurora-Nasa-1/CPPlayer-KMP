@@ -293,6 +293,8 @@ object CpStringsZh : CpStrings {
         override val customBackgroundDimNote = "加深背景暗度，避免前景文字与控件被背景干扰"
         override val customBackgroundBlur = "模糊度"
         override val customBackgroundBlurNote = "对自定义背景图片进行柔和模糊处理"
+        override val customBackgroundGlass = "控件流体玻璃透明"
+        override val customBackgroundGlassNote = "开启后导航栏、播放条与卡片使用半透明流体玻璃并实时模糊底层内容"
         override fun customBackgroundPercent(percent: Int) = "$percent%"
 
         override val desktopPlayerControls = "桌面播放界面"

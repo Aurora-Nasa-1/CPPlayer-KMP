@@ -456,6 +456,8 @@ interface AppearanceStrings {
     val customBackgroundDimNote: String
     val customBackgroundBlur: String
     val customBackgroundBlurNote: String
+    val customBackgroundGlass: String
+    val customBackgroundGlassNote: String
     fun customBackgroundPercent(percent: Int): String
 
     val desktopPlayerControls: String

@@ -310,6 +310,13 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                 sectionOf = { it.appearance.sectionCustomBackground },
             ),
             SettingsSubItem(
+                id = "appearance_custom_background_glass",
+                titleOf = { it.appearance.customBackgroundGlass },
+                subtitleOf = { it.appearance.customBackgroundGlassNote },
+                keywords = listOf("流体玻璃", "毛玻璃", "透明", "控件", "liquid glass", "glass", "transparent", "blur"),
+                sectionOf = { it.appearance.sectionCustomBackground },
+            ),
+            SettingsSubItem(
                 id = "appearance_cover_flight",
                 titleOf = { it.appearance.coverFlight },
                 subtitleOf = { it.appearance.coverFlightNote },

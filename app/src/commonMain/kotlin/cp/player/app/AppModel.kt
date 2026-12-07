@@ -503,6 +503,7 @@ object AppModel {
     private val KEY_CUSTOM_BACKGROUND_COLOR_EXTRACT = "custom_background_color_extract"
     private val KEY_CUSTOM_BACKGROUND_DIM = "custom_background_dim"
     private val KEY_CUSTOM_BACKGROUND_BLUR = "custom_background_blur"
+    private val KEY_CUSTOM_BACKGROUND_GLASS = "custom_background_glass"
     private val KEY_DESKTOP_PLAYER_VOLUME_VISIBLE = "desktop_player_volume_visible"
     private val KEY_PLAYBACK_QUALITY = "playback_quality"
     private val KEY_METERED_PLAYBACK_QUALITY = "playback_quality_metered"
@@ -849,6 +850,17 @@ object AppModel {
         val clamped = blur.coerceIn(0f, 1f)
         settings.putString(KEY_CUSTOM_BACKGROUND_BLUR, clamped.toString())
         _customBackgroundBlur.value = clamped
+    }
+
+    private val _customBackgroundGlass = MutableStateFlow(customBackgroundGlass())
+    val customBackgroundGlassFlow: StateFlow<Boolean> = _customBackgroundGlass.asStateFlow()
+
+    fun customBackgroundGlass(): Boolean =
+        settings.getString(KEY_CUSTOM_BACKGROUND_GLASS)?.toBooleanStrictOrNull() ?: true
+
+    fun setCustomBackgroundGlass(enabled: Boolean) {
+        settings.putString(KEY_CUSTOM_BACKGROUND_GLASS, enabled.toString())
+        _customBackgroundGlass.value = enabled
     }
 
     // ============ 保留上次播放（持久化） ============

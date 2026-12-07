@@ -2,6 +2,7 @@ package cp.player.app.ui.screen
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.cpLiquidGlass
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -649,25 +650,7 @@ class MainScreen : RoutePage {
 
         val scope = rememberCoroutineScope()
 
-        // 输入焦点不能比它所在的那一屏活得久 —— 搜索框的光标 / 文本选择手柄必须随页面一起离开。
-        //
-        // 症状（安卓实机）：在搜索框里打过字之后切到首页 / 我的 / 展开播放页，那对小手柄
-        // 仍然留在屏上、**盖在所有页面之上**（软键盘也不收），只能在别的页面再点一下才消失。
-        //
-        // 成因：`TabContent` 刻意让**访问过的 tab 常驻组合**（滚动状态靠它保留），被切走的
-        // 搜索页里那个 `BasicTextField` 焦点节点因此还在、输入焦点也还在 —— 焦点只随节点
-        // **离开组合**才释放。而光标 / 文本选择手柄是 **Popup（独立窗口）**：宿主页已经不放置、
-        // 不绘制了，它照样浮在整个窗口之上（`TextFieldSelectionState` 的 cursor / selection
-        // handleState 只在 `isWindowAndTextFieldFocused` 为真时才非 Hidden ⇒ 收掉焦点即收掉手柄）。
-        // 桌面用鼠标选择、不画手柄，所以此前只有安卓能看见。
-        //
-        // 三个键覆盖「搜索页被盖住」的全部路径：切 tab（底栏 / 侧栏 / 标题栏搜索切到搜索 tab）、
-        // 展开播放页、宽屏打开内嵌面板。**不含 push 出去的路由页**：那时 MainScreen 整棵组合被
-        // 丢弃（见稳定 tab 实例的说明），焦点由组合自行释放，这里再判就是多余的分支。
-        //
-        // 桌面端可见的副作用：切走再切回搜索 tab 不再自动聚焦（原先焦点被留在不可见的那一页上，
-        // 回来时才显得「还记得」）—— 要打字点一下输入框即可。**进页面时的自动聚焦不受影响**：
-        // 那条在 `SearchScreen` 自己的 `LaunchedEffect(Unit)` 里，页面重新进组合时照常请求焦点。
+        // 切走搜索页或打开内嵌面板时清除焦点，避免常驻 Tab 组合导致安卓光标/手柄与软键盘悬空残留。
         val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
         LaunchedEffect(selectedTabKey, desktopPane) {
             focusManager.clearFocus()
@@ -799,16 +782,7 @@ class MainScreen : RoutePage {
                             containerColor = Color.Transparent,
                             contentColor = MaterialTheme.colorScheme.onSurface,
                         ) { padding ->
-                            // 两个层次，都必须常驻组合：
-                            //
-                            // 内容层：**内嵌 Navigator**。详情页（专辑 / 歌手 / 歌单 / 搜索结果 /
-                            // 账号 …）在这条栈里导航 —— 页面读 `LocalNavigator` 拿到最近的它，
-                            // push 全落内容区，左侧导航栏因此**不会**随着 push 消失。
-                            // 它常驻还有第二个理由：面板层盖上来时（设置 / 消息 …）内嵌栈
-                            // 原样留在下面，面板一收，「返回还能回到原处」自动成立。
-                            //
-                            // 面板层：desktopPane 非 Tabs 时盖在内容层上，跨淡入淡出切换。
-                            // Tabs 时是透明占位 —— 空 Box 没有 pointer input，点击穿透到内容层。
+                            // 内容层（内嵌 Navigator）与面板层（设置/消息等覆盖层）双层常驻，收起面板时自动还原栈状态。
                             Box(Modifier.fillMaxSize().padding(padding)) {
                                 val customInterfaceBg = cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive.current
                                 val contentLayerAlpha by animateFloatAsState(
@@ -1247,11 +1221,16 @@ private fun AppTopBar(
         Spacer(Modifier.width(8.dp))
     }
     val customInterfaceBg = cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive.current
-    val scrolledChromeColor = if (LocalIsDarkTheme.current) {
-        MaterialTheme.colorScheme.surfaceContainer
+    val liquidGlass = cp.player.app.ui.component.LocalLiquidGlassEnabled.current
+    val scrolledChromeColor = if (liquidGlass) {
+        Color.Transparent
     } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
-    }.let { if (customInterfaceBg) it.copy(alpha = 0.82f) else it }
+        if (LocalIsDarkTheme.current) {
+            MaterialTheme.colorScheme.surfaceContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        }.let { if (customInterfaceBg) it.copy(alpha = 0.82f) else it }
+    }
     val colors = TopAppBarDefaults.topAppBarColors(
         containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0f),
         scrolledContainerColor = scrolledChromeColor,
@@ -1262,6 +1241,11 @@ private fun AppTopBar(
             state.collapsedFraction >= 0.65f || state.overlappedFraction > 0.01f
         }
     }
+    val topBarGlassModifier = Modifier.cpLiquidGlass(
+        preset = cp.player.app.ui.component.LiquidGlassPreset.Chrome,
+        includeScene = true,
+        enabled = liquidGlass && isTopBarCollapsed,
+    )
     CompositionLocalProvider(
         cp.player.app.ui.component.LocalTopBarCollapsed provides isTopBarCollapsed,
     ) {
@@ -1270,6 +1254,7 @@ private fun AppTopBar(
                 navigationIcon = navigationIcon,
                 title = titleBar,
                 actions = actions,
+                modifier = topBarGlassModifier,
                 windowInsets = topBarInsets,
                 colors = colors,
             )
@@ -1278,6 +1263,7 @@ private fun AppTopBar(
                 navigationIcon = navigationIcon,
                 title = titleBar,
                 actions = actions,
+                modifier = topBarGlassModifier,
                 scrollBehavior = scrollBehavior,
                 windowInsets = topBarInsets,
                 colors = colors,
@@ -1500,13 +1486,23 @@ private fun AppNavigationBar(
             },
     ) {
         val customInterfaceBg = cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive.current
-        val navBarContainer = if (LocalIsDarkTheme.current) {
-            MaterialTheme.colorScheme.surfaceContainer
+        val liquidGlass = cp.player.app.ui.component.LocalLiquidGlassEnabled.current
+        val navBarContainer = if (liquidGlass) {
+            Color.Transparent
         } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        }.let { if (customInterfaceBg) it.copy(alpha = 0.80f) else it }
+            if (LocalIsDarkTheme.current) {
+                MaterialTheme.colorScheme.surfaceContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            }.let { if (customInterfaceBg) it.copy(alpha = 0.80f) else it }
+        }
         NavigationBar(
-            modifier = Modifier.onSizeChanged { onHeightChanged(it.height) },
+            modifier = Modifier
+                .cpLiquidGlass(
+                    preset = cp.player.app.ui.component.LiquidGlassPreset.Chrome,
+                    includeScene = true,
+                )
+                .onSizeChanged { onHeightChanged(it.height) },
             containerColor = navBarContainer,
         ) {
         val haptics = cp.player.app.ui.feedback.LocalCpHaptics.current
@@ -1578,9 +1574,17 @@ internal fun AppNavigationRail(
     val s = cpStrings()
     val density = LocalDensity.current
     val customInterfaceBg = cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive.current
+    val liquidGlass = cp.player.app.ui.component.LocalLiquidGlassEnabled.current
     NavigationRail(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.let {
-            if (customInterfaceBg) it.copy(alpha = 0.78f) else it
+        modifier = Modifier.cpLiquidGlass(
+            preset = cp.player.app.ui.component.LiquidGlassPreset.Chrome,
+        ),
+        containerColor = if (liquidGlass) {
+            Color.Transparent
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow.let {
+                if (customInterfaceBg) it.copy(alpha = 0.78f) else it
+            }
         },
     ) {
         val haptics = cp.player.app.ui.feedback.LocalCpHaptics.current

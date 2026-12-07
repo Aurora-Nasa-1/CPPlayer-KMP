@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RippleConfiguration
@@ -78,110 +79,22 @@ import cp.player.app.version.AppVersion
 import dev.nucleusframework.window.tao.TaoWindow
 import dev.nucleusframework.window.windowDragArea
 
-/**
- * 自绘标题栏高度。留得下 32dp 以上的点击目标，同时不侵占正文。
- *
- * 数值本身定义在 `commonMain` 的 [CpTitleBarHeight] —— `App` 要按同一个数给内容让位
- * （播放页沉浸态时让它动画收缩到 0），两个模块各写一个 44 迟早会漂。
- */
+/** 自绘标题栏高度（与 `commonMain` 的 [CpTitleBarHeight] 共享，沉浸态收缩至 0）。 */
 internal val TitleBarHeight: Dp = CpTitleBarHeight
 
-/** 标题栏里每个可点区块的宽度。窗口控制与账号 / 设置共用同一档，保证点击目标一致。 */
+/** 标题栏里每个可点区块的宽度（窗口控制与账号/设置共用）。 */
 private val ChromeSlotWidth = 44.dp
 
-/** 分隔线占用的横向宽度：左右各 8dp 内缩 + 1dp 的线本身。 */
+/** 分隔线占用的横向宽度：左右各 8dp 内缩 + 1dp 线宽。 */
 private val ChromeSeparatorWidth = 8.dp * 2 + 1.dp
 
 /**
- * 桌面端自绘标题栏。
+ * 桌面端自绘标题栏（基于 Nucleus Tao 窗口，无 AWT 边框）。
  *
- * 布局自左至右：**返回?** · 页面标题 + 拖拽区（宽度 = 右侧按钮组） · 全局搜索框（居中） ·
- * 账号 · 消息 · 设置 · 分隔线 · 最小化 / 最大化 / 关闭。
- *
- * ## 它承担了三件事
- *
- * 1. **窗口操作**：拖拽、双击最大化 / 还原、最小化 / 最大化 / 关闭（系统边框已经没有了）；
- * 2. **页面标题与返回**：这是**桌面端唯一的返回入口** —— `MainScreen` 的 `AppTopBar`
- *    在桌面端整体让位（见 `LocalWindowChromeActive`），`AppScaffold` 与 `CpRouteScaffold`
- *    也不再自绘返回键。否则窗口顶部会叠两条 chrome（44dp 标题栏 + 64dp 顶栏），
- *    同一屏还会出现两个位置、外观都不同的返回键；
- * 3. **全局入口**：搜索、消息、账号、设置。四个都是「跟当前页面无关」的动作，
- *    放在窗口 chrome 上才够得到任意页面 —— 消息从侧栏搬过来就是这条理由
- *    （侧栏会被 push 出去的路由页盖住，而私信角标是不该被盖住的）。
- *
- * ## 播放页沉浸态（[LocalWindowImmersive]）
- *
- * 当窗口停在全屏播放页时，`App` 把本组件的占位高度动画收到 0，播放页的流体背景于是
- * 铺到窗口顶边；本组件同时把**除最小化 / 最大化 / 关闭三颗窗口钮以外**的一切
- * （返回、标题、搜索、账号、消息、迷你模式、设置、底色、分隔线）淡到全透明。
- *
- * 三条硬约束，改动时都会踩到：
- * 1. **高度不变**，只淡颜色。顶栏一旦跟着变矮，三颗窗口钮就会跟着窗口顶边跑；
- * 2. **宽度不变**：淡出期间元素仍占着原来的位置（搜索框是这一排唯一的 `weight(1f)`），
- *    淡完立刻换成**等宽留白**。直接摘掉会让窗口钮左移，一直留着则见第 3 条；
- * 3. **淡完必须真的把节点摘掉**，不能只靠 `alpha = 0` + 消费指针（第一版就是这样，
- *    用户当场发现「只是隐藏，鼠标指针还在」）：hover 小手、搜索框的 I 形文本光标、
- *    键盘焦点都跟着**节点**走，`graphicsLayer(alpha = 0)` 全都挡不住，
- *    甚至 `Initial` pass 上消费指针也挡不住光标（`pointerHoverIcon` 是独立链路）。
- *
- * 播放页自己会用 `LocalPlayerTopInset` 把让出的高度补成内边距，内容位置全程不动 ——
- * 那一条正是窗口钮所在的位置，内容要是跟着顶上去就会撞在一起。
- *
- * ## 窗口后端：Tao
- *
- * 窗口由 Nucleus Tao 创建，没有 `java.awt.Window`。本组件是**唯一**的窗口 chrome：
- * 拖拽、双击最大化 / 还原、最小化 / 最大化 / 关闭全部由这里驱动。
- *
- * - 拖拽走 [windowDragArea]（Compose 指针事件 → `TaoWindow.dragWindow()`，双击 →
- *   `ToggleMaximize`）。它不依赖 AWT MouseListener，也不吃原生 hit-test。
- * - 最大化状态直接读 `windowState.placement`；按钮写同一个状态，Tao 负责把
- *   `Maximized` 映射到尊重任务栏的原生最大化。
- * - 窗口最小尺寸与 `resizable` 由 `DecoratedWindow` 的参数下发；本组件不再命令式
- *   `setMinimumSize` / `setResizable`。
- *
- * ⚠️ **本组件是纯展示的**：[title] / [canGoBack] / [onBack] 都由 `Main.kt` 从 Navigator
- * 现算现传（那里同时拿得到 `navigator.size`、`navigator.lastItem` 与 `DesktopShell`）。
- * 它自己不读 `DesktopShell` —— 曾经读的是 `MainScreen` 发布的 `pageCanGoBack`，
- * 而那个值只在「桌面内嵌面板打开」时为真，于是**所有 push 出去的路由页在标题栏上都没有返回键**，
- * 宽窗口下更是一整页没有返回入口（页内顶栏也正好在宽屏分支里被省掉了）。
- *
- * ## 窗口框架
- *
- * Windows / Linux 上 Nucleus 为 Tao 窗口画 CSD 边框与阴影，客户区从 (0,0) 开始；
- * 缩放边框由 Tao 原生窗口负责。`undecorated = true` 时连 CSD 边框与阴影一起去掉，
- * 但本组件的拖拽、窗控与布局完全不变。
- *
- * ## 调用位置有硬约束（别挪）
- *
- * 必须由 `App()` 的 `titleBar` 槽位渲染 —— 也就是在 **`CpTheme` 之内、`Navigator` 之上**：
- * - 放在主题外 ⇒ 拿不到 `MaterialTheme.colorScheme`，换主题时这条会变成死色；
- * - 放在 `Navigator` 之下（例如塞进 `MainScreen`）⇒ 一旦 push 到 `AccountScreen` /
- *   `SettingsScreen`，标题栏会被目标页面盖住。窗口已经没有系统边框了，那意味着用户
- *   **既移不动也关不掉窗口**。
- *
- * ## 为什么要显式传 [taoWindow]
- *
- * `windowDragArea` 可以读 `LocalTaoWindow`，但这个组件也会被塞进别的窗口场景（例如
- * 迷你播放器 / 手机预览），显式传句柄能保证拖拽永远落在**本窗口**，不会因为
- * CompositionLocal 被父场景桥接而驱动错窗口。
- *
- * ## 为什么根节点是 `Box` 而不是 `Surface`，而且必须带 `zIndex`
- *
- * 搜索建议下拉要**溢出到标题栏之外**、盖在正文上。两件事都得满足：
- * 1. 根节点不能裁剪子节点。Compose 的布局默认不裁剪，所以用普通 `Box` + `background`
- *    而不是 Material3 的 `Surface`（后者会按 shape 裁剪内容），下拉才画得出去；
- * 2. 标题栏必须画在正文**之后**。它是 `App()` 里那个 `Column` 的第一个子节点，
- *    不抬 z 就会被后面的正文 `Box` 盖住 —— `zIndex` 只在同级之间比较，这里正好同级。
- *
- * ## 拖拽区必须与可交互控件严格错开
- *
- * [windowDragArea] 在 `PointerEventPass.Final` 上武装拖拽：可交互控件在 `Main` pass 消费
- * Press 后就自动退出拖拽。所以：
- * - 返回键、账号、设置、窗口控制必须留在拖拽区**外面**；
- * - 标题可以放在拖拽区里（纯 `Text` 不吃指针事件）；
- * - 搜索框两侧的空白必须各自是独立拖拽区，与框首尾相接 —— 见 [TitleBarSearch]。
- * - 只在「指针移动后才接管」的控件（滑条、滚动条）必须加 `Modifier.noWindowDrag()`，
- *   否则按下的一瞬间会先拖动窗口。
+ * 承担窗口操作、桌面唯一返回入口与全局入口（搜索/账号/消息/设置），须放在 `CpTheme` 内、`Navigator` 之上。
+ * 使用普通 `Box` + `zIndex`（而非 `Surface`）以允许搜索建议下拉溢出覆盖正文；
+ * ⚠️ 播放页沉浸态（[LocalWindowImmersive]）下除窗口控制钮外其余元素淡出并在结束后摘除节点，
+ * 同时保持高度与等宽留白不变，防止窗口钮左移或 `pointerHoverIcon` 残留在不可见节点上。
  */
 @Composable
 fun DesktopTitleBar(
@@ -250,6 +163,7 @@ fun DesktopTitleBar(
         ChromeSlotWidth * (businessSlots + rightWindowSlots) + ChromeSeparatorWidth
 
     val customInterfaceBg = LocalCustomInterfaceBackgroundActive.current
+    val liquidGlass = LocalLiquidGlassEnabled.current
     val bgAlpha = if (customInterfaceBg) chromeAlpha * 0.72f else chromeAlpha
 
     Box(
@@ -259,7 +173,18 @@ fun DesktopTitleBar(
             // 沉浸态把底色淡到全透明：窗口顶边露出的是播放页的流体渐变，而不是一块死板的面板色。
             // ⚠️ 这里只淡**颜色**，高度始终是 TitleBarHeight —— 顶栏一旦跟着变矮，
             // 右侧窗口钮就会跟着窗口顶边移动，而它们必须是全程钉死的。
-            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = bgAlpha))
+            .cpLiquidGlass(
+                preset = LiquidGlassPreset.Chrome,
+                includeScene = true,
+                enabled = liquidGlass && !immersive && chromeAlpha > 0.05f,
+            )
+            .background(
+                if (liquidGlass && !immersive && chromeAlpha > 0.05f) {
+                    Color.Transparent
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = bgAlpha)
+                },
+            )
             .zIndex(1f),
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -416,19 +341,7 @@ fun DesktopTitleBar(
                         }
                     }
                 } else {
-                    // 沉浸态兜底：**把内容从组合里摘掉**，换成等宽留白。
-                    //
-                    // ⚠️ 只把 alpha 淡到 0 是不够的（第一版就这样，用户当场看出来：
-                    // 「好像只是隐藏，还有鼠标指针呢」）：看不见的账号 / 消息 / 设置
-                    // 仍然是可点目标 —— 悬停出小手与 hover 高亮；更烦的是搜索框，
-                    // 它的 I 形文本光标照样出现，还能点进去打字。
-                    // `graphicsLayer(alpha = 0)` 挡不住、在 Initial pass 消费指针也挡不住
-                    // （hover 光标走 `pointerHoverIcon` 这条独立链路，不认消费）。
-                    // 所以淡完之后直接把节点摘掉：命中测试、光标、焦点随之一起消失。
-                    //
-                    // 摘掉就必须自己把宽度补回来 —— 这一段决定了右侧窗口钮的横向位置。
-                    // 左侧块 = 右侧按钮组宽度，中间是原来的 weight(1f)，
-                    // 右侧业务槽按 businessSlots 补。沉浸态下窗口顶边仍然可以拖。
+                    // 沉浸态淡出后摘除节点并补齐等宽留白，防止不可见节点仍触发 pointerHoverIcon 或焦点。
                     val leftSpacerWidth = if (isMacOs) {
                         (rightGroupWidth - MacosTrafficLightsWidth).coerceAtLeast(0.dp)
                     } else {

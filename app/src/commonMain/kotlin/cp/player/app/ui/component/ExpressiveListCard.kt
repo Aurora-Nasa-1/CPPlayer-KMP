@@ -36,10 +36,17 @@ fun ExpressiveListCard(
     },
     content: @Composable () -> Unit,
 ) {
+    val liquidGlass = LocalLiquidGlassEnabled.current
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .cpLiquidGlass(
+                preset = LiquidGlassPreset.Card,
+                shape = MaterialTheme.shapes.extraLarge,
+            ),
         shape = MaterialTheme.shapes.extraLarge,
-        color = cpCardSurface(),
+        color = if (liquidGlass) androidx.compose.ui.graphics.Color.Transparent else cpCardSurface(),
+        border = if (liquidGlass) rememberLiquidGlassBorder(LiquidGlassPreset.Card) else null,
     ) {
         Column(modifier = Modifier.padding(bottom = 8.dp)) {
             if (title.isNotBlank() || trailing != null) {

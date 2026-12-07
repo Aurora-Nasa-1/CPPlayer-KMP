@@ -680,12 +680,21 @@ fun SharedTransitionScope.MiniPlayer(
                 } else {
                     Modifier
                 },
+            )
+            .cpLiquidGlass(
+                preset = if (isEdgeDocked) LiquidGlassPreset.Chrome else LiquidGlassPreset.Floating,
+                shape = currentShape,
+                includeScene = true,
             ),
-        color = when (presentation) {
-            MiniPlayerPresentation.DesktopDocked -> shellChromeColor
-            MiniPlayerPresentation.MobileDocked -> mobileDockedSurfaceColor
-            MiniPlayerPresentation.TabletFloating -> cpElevatedSurface()
-            else -> cpCardSurface()
+        color = if (LocalLiquidGlassEnabled.current) {
+            Color.Transparent
+        } else {
+            when (presentation) {
+                MiniPlayerPresentation.DesktopDocked -> shellChromeColor
+                MiniPlayerPresentation.MobileDocked -> mobileDockedSurfaceColor
+                MiniPlayerPresentation.TabletFloating -> cpElevatedSurface()
+                else -> cpCardSurface()
+            }
         },
         tonalElevation = 0.dp,
         shadowElevation = when (presentation) {
@@ -694,7 +703,11 @@ fun SharedTransitionScope.MiniPlayer(
             MiniPlayerPresentation.TabletFloating -> if (isDark) 8.dp else 6.dp
             else -> if (isDark) 4.dp else 2.dp
         },
-        border = if (isEdgeDocked) null else BorderStroke(width = 1.dp, brush = glassBorderBrush),
+        border = when {
+            isEdgeDocked -> null
+            LocalLiquidGlassEnabled.current -> rememberLiquidGlassBorder(LiquidGlassPreset.Floating)
+            else -> BorderStroke(width = 1.dp, brush = glassBorderBrush)
+        },
     ) {
         Column {
                 if (isDesktopDocked) {

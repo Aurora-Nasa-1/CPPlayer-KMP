@@ -95,6 +95,18 @@ fun LegacyListItem(
     } else {
         null
     }
+    val liquidGlass = LocalLiquidGlassEnabled.current && containerColor != Color.Transparent
+    val glassModifier = if (liquidGlass) {
+        Modifier.cpLiquidGlass(
+            preset = LiquidGlassPreset.Card,
+            shape = resolvedShape,
+            tintColor = containerColor,
+        )
+    } else {
+        Modifier
+    }
+    val resolvedColor = if (liquidGlass) Color.Transparent else containerColor
+    val resolvedBorder = focusBorder ?: if (liquidGlass) rememberLiquidGlassBorder(LiquidGlassPreset.Card) else null
 
     // Surface 自带 onClick 不支持长按/双击，需要时改用 combinedClickable
     val content: @Composable () -> Unit = {
@@ -131,6 +143,7 @@ fun LegacyListItem(
         }
         Surface(
             modifier = modifier.fillMaxWidth()
+                .then(glassModifier)
                 .then(modifierCapture)
                 .clip(resolvedShape)
                 .combinedClickable(
@@ -144,8 +157,8 @@ fun LegacyListItem(
                     onLongClick = onLongClick,
                 ),
             shape = resolvedShape,
-            color = containerColor,
-            border = focusBorder,
+            color = resolvedColor,
+            border = resolvedBorder,
             content = content,
         )
     } else {
@@ -153,10 +166,10 @@ fun LegacyListItem(
             onClick = onClick ?: {},
             enabled = onClick != null,
             interactionSource = press.first,
-            modifier = modifier.fillMaxWidth().then(if (onClick != null) press.second else Modifier),
+            modifier = modifier.fillMaxWidth().then(glassModifier).then(if (onClick != null) press.second else Modifier),
             shape = resolvedShape,
-            color = containerColor,
-            border = focusBorder,
+            color = resolvedColor,
+            border = resolvedBorder,
             content = content,
         )
     }

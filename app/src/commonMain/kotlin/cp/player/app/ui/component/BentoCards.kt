@@ -104,6 +104,21 @@ fun BentoCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val (interactionSource, pressModifier) = rememberPressedScale()
+    val liquidGlass = LocalLiquidGlassEnabled.current && containerColor == cpCardSurface()
+    val resolvedBorder = if (liquidGlass && border == bentoOutline()) {
+        rememberLiquidGlassBorder(LiquidGlassPreset.Card)
+    } else {
+        border
+    }
+    val resolvedColor = if (liquidGlass) Color.Transparent else containerColor
+    val glassModifier = if (liquidGlass) {
+        Modifier.cpLiquidGlass(
+            preset = LiquidGlassPreset.Card,
+            shape = MaterialTheme.shapes.extraLarge,
+        )
+    } else {
+        Modifier
+    }
     val body: @Composable () -> Unit = {
         Column(
             Modifier
@@ -117,20 +132,20 @@ fun BentoCard(
     if (onClick != null) {
         Surface(
             onClick = onClick,
-            modifier = modifier.then(pressModifier),
+            modifier = modifier.then(glassModifier).then(pressModifier),
             shape = MaterialTheme.shapes.extraLarge,
-            color = containerColor,
+            color = resolvedColor,
             contentColor = contentColor,
-            border = border,
+            border = resolvedBorder,
             interactionSource = interactionSource,
         ) { body() }
     } else {
         Surface(
-            modifier = modifier,
+            modifier = modifier.then(glassModifier),
             shape = MaterialTheme.shapes.extraLarge,
-            color = containerColor,
+            color = resolvedColor,
             contentColor = contentColor,
-            border = border,
+            border = resolvedBorder,
         ) { body() }
     }
 }
@@ -275,12 +290,26 @@ fun BentoStatCard(
     containerColor: Color = cpCardSurface(),
 ) {
     val contentColor = bentoContentColor(containerColor)
+    val liquidGlass = LocalLiquidGlassEnabled.current && containerColor == cpCardSurface()
     Surface(
-        modifier = modifier,
+        modifier = modifier.then(
+            if (liquidGlass) {
+                Modifier.cpLiquidGlass(
+                    preset = LiquidGlassPreset.Card,
+                    shape = MaterialTheme.shapes.extraLarge,
+                )
+            } else {
+                Modifier
+            },
+        ),
         shape = MaterialTheme.shapes.extraLarge,
-        color = containerColor,
+        color = if (liquidGlass) Color.Transparent else containerColor,
         contentColor = contentColor,
-        border = if (containerColor == cpCardSurface()) bentoOutline() else null,
+        border = when {
+            liquidGlass -> rememberLiquidGlassBorder(LiquidGlassPreset.Card)
+            containerColor == cpCardSurface() -> bentoOutline()
+            else -> null
+        },
     ) {
         Column(
             Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp),

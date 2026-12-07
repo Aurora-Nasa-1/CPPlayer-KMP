@@ -329,19 +329,7 @@ fun App(
                     )
                 }
 
-                // Esc（桌面）在没有任何页面注册处理器时，退化为「Navigator 出栈」。
-                //
-                // 必须注册在**最外层**：`DesktopBackDispatcher` 是「后注册优先」，页面自己的
-                // 处理器（播放页展开态、歌单多选）在更深处注册，会先于这条被派发。
-                // 没有它的话，push 出去的路由页（账号 / 关于 / 诊断…）**按 Esc 完全没有反应** ——
-                // 那些页面并不注册 BackHandler。
-                //
-                // 桌面宽屏的详情页如今在**内容区内嵌 Navigator** 里（`MainScreen`），根栈仍是
-                // 1 —— 所以退栈之外还要把 `DesktopShell.pageCanGoBack`（内嵌栈可退 / 面板可收）
-                // 纳入 enabled 判据，并让兜底动作与标题栏返回键**同链**：内嵌 pop → 根 pop →
-                // 收面板。两处各写一套判据的话，「Esc 能退、点返回键不能退」的漂移迟早出现。
-                //
-                // 安卓端由 Nav3 / PlayerOverlayHost 接管系统返回键，避免再注册一个全局处理器。
+                // 桌面端 Esc 兜底回退（后注册优先，不干扰内层页面的 BackHandler；与标题栏返回键同链）。
                 if (!cp.player.app.platform.isAndroidPlatform()) {
                     cp.player.app.platform.BackHandler(
                         enabled = navigator.size > 1 || cp.player.app.ui.util.DesktopShell.pageCanGoBack,
@@ -713,6 +701,8 @@ private fun AppCustomInterfaceBackgroundHost(content: @Composable () -> Unit) {
     val pageSurface = cp.player.app.ui.theme.cpPageSurface()
     val resolvedBg = rememberCustomBackgroundFor(CustomBackgroundTarget.INTERFACE)
     val bgActive = resolvedBg != null
+    val glassPref by AppModel.customBackgroundGlassFlow.collectAsState()
+    val glassActive = bgActive && glassPref
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
@@ -725,8 +715,17 @@ private fun AppCustomInterfaceBackgroundHost(content: @Composable () -> Unit) {
                     },
                 ),
         )
-        CompositionLocalProvider(LocalCustomInterfaceBackgroundActive provides bgActive) {
-            content()
+        cp.player.app.ui.component.ProvideLiquidWallpaperBackdrop(
+            enabled = glassActive,
+            resolvedBg = resolvedBg,
+            pageSurface = pageSurface,
+        ) {
+            CompositionLocalProvider(
+                LocalCustomInterfaceBackgroundActive provides bgActive,
+                cp.player.app.ui.component.LocalLiquidGlassEnabled provides glassActive,
+            ) {
+                content()
+            }
         }
     }
 }
@@ -919,8 +918,13 @@ private fun SharedTransitionScope.GlobalMiniPlayerHost(
         cp.player.app.ui.component.LocalMiniPlayerTailSpace provides tailSpace.coerceAtLeast(0.dp),
     ) {
         Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().padding(bottom = safeDockedDesktopReserved)) {
-                pageContent()
+            cp.player.app.ui.component.ProvideLiquidSceneBackdrop(
+                enabled = cp.player.app.ui.component.LocalLiquidGlassEnabled.current,
+                modifier = Modifier.fillMaxSize().padding(bottom = safeDockedDesktopReserved),
+            ) { sceneModifier ->
+                Box(sceneModifier) {
+                    pageContent()
+                }
             }
             GlobalMiniPlayerBar(
                 show = show,
