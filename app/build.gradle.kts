@@ -501,6 +501,7 @@ tasks.withType<JavaCompile>().configureEach {
                 implementation(libs.navigation3.viewmodel)
                 implementation(libs.qrose)
                 implementation(libs.coil.compose)
+                implementation(libs.coil.svg)
                 implementation(libs.ktor.client.core)
                 implementation(libs.ktor.client.content.negotiation)
                 implementation(libs.ktor.serialization.json)
