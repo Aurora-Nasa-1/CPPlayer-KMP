@@ -1168,6 +1168,7 @@ private fun NarrowLayout(
                     displayTracks = filteredTracks,
                     currentTrackId = currentTrackId,
                     withHero = !state.selectionMode,
+                    layoutKey = "narrow",
                     showInlineSearchBar = false,
                     summary = summary,
                     isOwner = isOwner,
@@ -1530,6 +1531,7 @@ private fun WideLayout(
                         displayTracks = filteredTracks,
                         currentTrackId = currentTrackId,
                         withHero = false,
+                        layoutKey = "wide",
                         showInlineSearchBar = isSearchActive,
                         summary = summary,
                         isOwner = isOwner,
@@ -1596,6 +1598,7 @@ private fun TrackList(
     displayTracks: List<TrackSummary>,
     currentTrackId: String?,
     withHero: Boolean,
+    layoutKey: String = if (withHero) "narrow" else "wide",
     showInlineSearchBar: Boolean = false,
     summary: PlaylistSummary,
     isOwner: Boolean,
@@ -1665,7 +1668,7 @@ private fun TrackList(
             val headerCount = if (withHero || showInlineSearchBar) 1 else 0
             val smartScroll = rememberSmartLazyListState(
                 routeKey = "playlist:${summary.resourceId}",
-                subKey = if (withHero) "narrow:${state.sortType.name}" else "wide:${state.sortType.name}",
+                subKey = "$layoutKey:${state.sortType.name}",
                 itemKeys = trackKeys,
                 headerCount = headerCount,
                 isContentReady = !state.loading || displayTracks.isNotEmpty(),
