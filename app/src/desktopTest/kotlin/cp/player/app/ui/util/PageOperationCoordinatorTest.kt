@@ -18,7 +18,7 @@ class PageOperationCoordinatorTest {
     }
 
     @Test
-    fun `page scroll prioritizes focused container over priority and falls through when at boundary`() {
+    fun `page scroll prioritizes container priority over sidebar focus and uses focus to break ties`() {
         val actions = mutableListOf<String>()
         val sidebar = PageScrollRegistry.Entry(
             priority = KeyboardScrollPriority.SIDEBAR,
@@ -29,14 +29,23 @@ class PageOperationCoordinatorTest {
             canScrollDown = { true },
             perform = { dir -> actions += "sidebar:$dir"; true },
         )
-        val page = PageScrollRegistry.Entry(
+        val pageFocused = PageScrollRegistry.Entry(
+            priority = KeyboardScrollPriority.PAGE,
+            surfaceActive = true,
+            isVisibleAndLaidOut = true,
+            hasFocusedChild = true,
+            canScrollUp = { true },
+            canScrollDown = { false },
+            perform = { dir -> actions += "pageFocused:$dir"; true },
+        )
+        val pageUnfocused = PageScrollRegistry.Entry(
             priority = KeyboardScrollPriority.PAGE,
             surfaceActive = true,
             isVisibleAndLaidOut = true,
             hasFocusedChild = false,
             canScrollUp = { true },
-            canScrollDown = { false },
-            perform = { dir -> actions += "page:$dir"; true },
+            canScrollDown = { true },
+            perform = { dir -> actions += "pageUnfocused:$dir"; true },
         )
         val overlay = PageScrollRegistry.Entry(
             priority = KeyboardScrollPriority.OVERLAY,
@@ -48,20 +57,28 @@ class PageOperationCoordinatorTest {
             perform = { dir -> actions += "overlay:$dir"; true },
         )
         PageScrollRegistry.register(sidebar)
-        PageScrollRegistry.register(page)
+        PageScrollRegistry.register(pageFocused)
+        PageScrollRegistry.register(pageUnfocused)
         PageScrollRegistry.register(overlay)
 
+        // OVERLAY beats everything even when SIDEBAR and PAGE have focus
         assertTrue(PageScrollRegistry.dispatch(PageScrollDirection.PAGE_DOWN))
-        assertEquals(listOf("sidebar:PAGE_DOWN"), actions)
+        assertEquals(listOf("overlay:PAGE_DOWN"), actions)
 
-        // Remove focus from sidebar: OVERLAY beats PAGE & SIDEBAR for PAGE_DOWN
-        sidebar.hasFocusedChild = false
-        assertTrue(PageScrollRegistry.dispatch(PageScrollDirection.PAGE_DOWN))
-        assertEquals(listOf("sidebar:PAGE_DOWN", "overlay:PAGE_DOWN"), actions)
-
-        // For PAGE_UP, overlay cannot scroll up so PAGE wins over SIDEBAR
+        // For PAGE_UP, overlay cannot scroll up, so focused PAGE wins over unfocused PAGE and SIDEBAR
         assertTrue(PageScrollRegistry.dispatch(PageScrollDirection.PAGE_UP))
-        assertEquals(listOf("sidebar:PAGE_DOWN", "overlay:PAGE_DOWN", "page:PAGE_UP"), actions)
+        assertEquals(listOf("overlay:PAGE_DOWN", "pageFocused:PAGE_UP"), actions)
+
+        // When focused PAGE cannot scroll down, unfocused PAGE still beats focused SIDEBAR
+        pageFocused.hasFocusedChild = false
+        assertTrue(PageScrollRegistry.dispatch(PageScrollDirection.PAGE_DOWN))
+        // overlay scrolls down again since it canScrollDown; test boundary fallthrough by disabling overlay
+        overlay.surfaceActive = false
+        assertTrue(PageScrollRegistry.dispatch(PageScrollDirection.PAGE_DOWN))
+        assertEquals(
+            listOf("overlay:PAGE_DOWN", "pageFocused:PAGE_UP", "overlay:PAGE_DOWN", "pageUnfocused:PAGE_DOWN"),
+            actions,
+        )
     }
 
     @Test

@@ -115,8 +115,15 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
     }
     // ⚠️ 必须传显式方向：`requestFocus()` 无参等价于 `FocusDirection.Enter`，
     // 对**容器**焦点目标而言会把焦点再移进它的第一个可聚焦子节点 —— 也就是顶部搜索框！
-    // `FocusDirection.Next` 才是只聚焦锚点本身。
-    LaunchedEffect(Unit) { runCatching { pageFocus.requestFocus(FocusDirection.Next) } }
+    // `FocusDirection.Next` 才是只聚焦锚点本身。等首次布局完成后再抢占焦点，
+    // 防止未挂接时静默失败导致焦点留在桌面侧栏。
+    var initialPageFocusApplied by remember { mutableStateOf(false) }
+    LaunchedEffect(isLaidOut) {
+        if (isLaidOut && !initialPageFocusApplied) {
+            initialPageFocusApplied = true
+            runCatching { pageFocus.requestFocus(FocusDirection.Next) }
+        }
+    }
 
     val isMobileMode = cp.player.app.ui.util.DesktopShell.isMobileMode
     val searchResults = remember(searchQuery, entries, strings, isTablet, hasHardwareKeyboard, isMobileMode) {
@@ -183,7 +190,10 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
                         routeKey = "settings:root",
                         subKey = listSubKey,
                     )
-                    CompositionLocalProvider(LocalMiniPlayerTailSpace provides 0.dp) {
+                    CompositionLocalProvider(
+                        LocalMiniPlayerTailSpace provides 0.dp,
+                        cp.player.app.ui.util.LocalKeyboardScrollPriority provides cp.player.app.ui.util.KeyboardScrollPriority.SIDEBAR,
+                    ) {
                         ScrollColumn(
                             modifier = Modifier.fillMaxSize(),
                             state = rootScroll.scrollState,
@@ -209,6 +219,9 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
                                         selectedId = entry.id
                                         selectedTargetId = targetId
                                         targetRequestKey++
+                                        // 切入右侧详情后把焦点归还页根锚点：避免左侧分类栏继续持有
+                                        // hasFocusedChild，导致 PageUp/PageDown/Home/End 只滚动侧栏。
+                                        runCatching { pageFocus.requestFocus(FocusDirection.Next) }
                                     },
                                     query = searchQuery,
                                 )
@@ -220,6 +233,7 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
                                         selectedId = entry.id
                                         selectedTargetId = null
                                         targetRequestKey++
+                                        runCatching { pageFocus.requestFocus(FocusDirection.Next) }
                                     },
                                 )
                             }

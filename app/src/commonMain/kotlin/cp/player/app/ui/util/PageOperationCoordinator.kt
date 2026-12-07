@@ -15,7 +15,8 @@ val LocalHardwareKeyboardConnected = staticCompositionLocalOf { true }
  * 键盘翻页滚动（`PageUp` / `PageDown` / `Home` / `End`）的容器优先级。
  *
  * 同屏出现多个可滚动容器时（例如桌面左侧边栏 + 主页面、设置主列表 + 详情页、弹窗队列）：
- * 有键盘焦点的容器始终优先；否则按 `OVERLAY > DETAIL > PAGE > SIDEBAR` 裁决。
+ * 先按 `OVERLAY > DETAIL > PAGE > SIDEBAR` 裁决，同优先级内有键盘焦点的容器优先；
+ * 避免点击侧栏/列表项留下焦点后 `PageUp` / `PageDown` / `Home` / `End` 被侧栏锁死。
  */
 enum class KeyboardScrollPriority {
     SIDEBAR,
@@ -102,8 +103,17 @@ object PageScrollRegistry {
 
     fun dispatch(direction: PageScrollDirection, overlayOnly: Boolean = false): Boolean {
         val candidates = if (overlayOnly) entries.filter { it.priority == KeyboardScrollPriority.OVERLAY } else entries
-        val target = selectTarget(candidates, direction) ?: return false
-        return target.perform(direction)
+        val target = selectTarget(candidates, direction)
+        if (target != null) return target.perform(direction)
+        // 页面或详情区已可见就位但到达滚动边界（或内容无需滚动）时，
+        // 仍消费本次 PageUp/PageDown/Home/End，避免回落到 Compose ScrollableNode 误滚侧栏。
+        if (!overlayOnly && candidates.any {
+                it.surfaceActive && it.isVisibleAndLaidOut && it.priority >= KeyboardScrollPriority.PAGE
+            }
+        ) {
+            return true
+        }
+        return false
     }
 
     /**
@@ -154,12 +164,20 @@ object PageScrollRegistry {
         candidates: List<Entry>,
         direction: PageScrollDirection,
     ): Entry? {
+        val activeNonSidebar = candidates.any {
+            it.surfaceActive && it.isVisibleAndLaidOut && it.priority >= KeyboardScrollPriority.PAGE
+        }
         val ordered = candidates
             .asSequence()
-            .filter { it.surfaceActive && it.isVisibleAndLaidOut && (it.canScrollUp() || it.canScrollDown()) }
+            .filter {
+                it.surfaceActive &&
+                    it.isVisibleAndLaidOut &&
+                    (!activeNonSidebar || it.priority >= KeyboardScrollPriority.PAGE) &&
+                    (it.canScrollUp() || it.canScrollDown())
+            }
             .sortedWith(
-                compareByDescending<Entry> { if (it.hasFocusedChild) 1 else 0 }
-                    .thenByDescending { it.priority.ordinal }
+                compareByDescending<Entry> { it.priority.ordinal }
+                    .thenByDescending { if (it.hasFocusedChild) 1 else 0 }
                     .thenByDescending { it.sequence },
             )
         return ordered.firstOrNull { entry ->
