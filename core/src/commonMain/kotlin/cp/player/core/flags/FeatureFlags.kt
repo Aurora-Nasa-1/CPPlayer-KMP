@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.JsonObject
 
 /**
  * Feature Flag 生命周期阶段。
@@ -74,6 +75,15 @@ enum class FeatureFlag(
     ),
 }
 
+enum class FlagResolutionSource {
+    RETIRED,
+    LOCAL_OVERRIDE,
+    REMOTE_KILL_SWITCH,
+    REMOTE_RULE,
+    REMOTE_OVERRIDE,
+    STAGE_DEFAULT,
+}
+
 /**
  * 单个 Feature Flag 的当前求值快照（供调试页展示与测试断言）。
  */
@@ -82,6 +92,9 @@ data class FeatureFlagSnapshot(
     val effectiveEnabled: Boolean,
     val defaultEnabled: Boolean,
     val overrideValue: Boolean?,
+    val source: FlagResolutionSource = FlagResolutionSource.STAGE_DEFAULT,
+    val remoteDetail: EvaluatedRemoteFlag? = null,
+    val pendingRestart: Boolean = false,
 )
 
 /**
@@ -95,6 +108,9 @@ internal data class FeatureFlagRuntimeState(
     val isLocalRun: Boolean = false,
     val overrides: Map<FeatureFlag, Boolean> = emptyMap(),
     val remoteOverrides: Map<String, Boolean> = emptyMap(),
+    val remoteKillSwitches: Map<String, EvaluatedRemoteFlag> = emptyMap(),
+    val remoteFeatures: Map<String, EvaluatedRemoteFlag> = emptyMap(),
+    val pinnedNonMutableValues: Map<FeatureFlag, Boolean> = emptyMap(),
 ) {
     val isDebugOrLocalRun: Boolean
         get() = isLocalRun || releaseChannel != DEFAULT_RELEASE_CHANNEL
@@ -159,23 +175,77 @@ object FeatureFlags {
                 releaseChannel = releaseChannel.trim().ifEmpty { DEFAULT_RELEASE_CHANNEL },
                 isLocalRun = isLocalRun,
                 overrides = loadedOverrides,
+                pinnedNonMutableValues = emptyMap(),
             )
         }
         publishAll()
     }
 
     /**
-     * 注入远端动态覆写表（供后续在线配置或测试夹具使用）。
+     * 注入远端动态覆写表（供测试夹具或简化集成使用）。
      */
     fun applyRemoteOverrides(remote: Map<String, Boolean>) {
         runtimeState.update { prev ->
-            prev.copy(remoteOverrides = remote.toMap())
+            prev.copy(
+                remoteOverrides = remote.toMap(),
+                remoteKillSwitches = emptyMap(),
+                remoteFeatures = emptyMap(),
+            )
         }
         publishAll()
     }
 
-    /** 读取开关当前生效状态。 */
-    fun isEnabled(flag: FeatureFlag): Boolean = evaluate(flag, runtimeState.value)
+    /**
+     * 注入经 [RemoteConfigEvaluator] 求值后的远端云控与分批灰度状态。
+     */
+    fun applyEvaluatedRemoteConfig(evaluated: EvaluatedRemoteConfig?) {
+        runtimeState.update { prev ->
+            if (evaluated == null) {
+                prev.copy(
+                    remoteKillSwitches = emptyMap(),
+                    remoteFeatures = emptyMap(),
+                )
+            } else {
+                prev.copy(
+                    remoteKillSwitches = evaluated.killSwitches,
+                    remoteFeatures = evaluated.features,
+                )
+            }
+        }
+        publishAll()
+    }
+
+    /**
+     * 读取开关当前生效状态。
+     *
+     * 对 `mutableAtRuntime == false` 的开关，在非测试/非显式重配场景下首次求值后锁定本进程结果，
+     * 避免运行期间异步云控刷新导致底层引擎/原生库加载态撕裂。
+     */
+    fun isEnabled(flag: FeatureFlag): Boolean {
+        val state = runtimeState.value
+        val resolved = evaluate(flag, state)
+        if (!flag.mutableAtRuntime && !state.pinnedNonMutableValues.containsKey(flag)) {
+            runtimeState.update { prev ->
+                if (prev.pinnedNonMutableValues.containsKey(flag)) prev
+                else prev.copy(pinnedNonMutableValues = prev.pinnedNonMutableValues + (flag to resolved))
+            }
+        }
+        return state.pinnedNonMutableValues[flag] ?: resolved
+    }
+
+    /** 读取命中的远端动态参数（未配置或未命中时返回 `null`）。 */
+    fun payloadOf(flag: FeatureFlag): JsonObject? {
+        val state = runtimeState.value
+        if (flag.stage == FlagStage.RETIRED) return null
+        return state.remoteFeatures[flag.key]?.takeIf { it.enabled }?.payload
+    }
+
+    /** 读取命中的远端实验变体名（未配置或未命中时返回 `null`）。 */
+    fun variantOf(flag: FeatureFlag): String? {
+        val state = runtimeState.value
+        if (flag.stage == FlagStage.RETIRED) return null
+        return state.remoteFeatures[flag.key]?.takeIf { it.enabled }?.variant
+    }
 
     /** 订阅开关状态变化（供 Compose `collectAsState()` 或后端监听）。 */
     fun observe(flag: FeatureFlag): StateFlow<Boolean> =
@@ -188,17 +258,26 @@ object FeatureFlags {
     fun snapshot(): List<FeatureFlagSnapshot> {
         val state = runtimeState.value
         return FeatureFlag.entries.map { flag ->
+            val latest = evaluate(flag, state)
+            val pinned = if (!flag.mutableAtRuntime) state.pinnedNonMutableValues[flag] else null
+            val effective = pinned ?: latest
+            val detail = resolveDetail(flag, state)
             FeatureFlagSnapshot(
                 flag = flag,
-                effectiveEnabled = evaluate(flag, state),
+                effectiveEnabled = effective,
                 defaultEnabled = resolve(
                     stage = flag.stage,
                     releaseChannel = state.releaseChannel,
                     isLocalRun = state.isLocalRun,
                     overrideValue = null,
                     remoteOverride = state.remoteOverrides[flag.key],
+                    remoteKillSwitch = state.remoteKillSwitches[flag.key]?.enabled,
+                    remoteRuleValue = state.remoteFeatures[flag.key]?.enabled,
                 ),
                 overrideValue = state.overrides[flag],
+                source = detail.first,
+                remoteDetail = detail.second,
+                pendingRestart = pinned != null && pinned != latest,
             )
         }
     }
@@ -246,11 +325,19 @@ object FeatureFlags {
         isLocalRun: Boolean,
         overrideValue: Boolean?,
         remoteOverride: Boolean? = null,
+        remoteKillSwitch: Boolean? = null,
+        remoteRuleValue: Boolean? = null,
     ): Boolean {
         if (stage == FlagStage.RETIRED) return false
         val isDebugOrLocalRun = isLocalRun || releaseChannel != DEFAULT_RELEASE_CHANNEL
         if (isDebugOrLocalRun && overrideValue != null) {
             return overrideValue
+        }
+        if (remoteKillSwitch != null) {
+            return remoteKillSwitch
+        }
+        if (remoteRuleValue != null) {
+            return remoteRuleValue
         }
         if (remoteOverride != null) {
             return remoteOverride
@@ -264,6 +351,26 @@ object FeatureFlags {
         }
     }
 
+    private fun resolveDetail(
+        flag: FeatureFlag,
+        state: FeatureFlagRuntimeState,
+    ): Pair<FlagResolutionSource, EvaluatedRemoteFlag?> {
+        if (flag.stage == FlagStage.RETIRED) return FlagResolutionSource.RETIRED to null
+        if (state.isDebugOrLocalRun && state.overrides[flag] != null) {
+            return FlagResolutionSource.LOCAL_OVERRIDE to null
+        }
+        state.remoteKillSwitches[flag.key]?.let { ks ->
+            return FlagResolutionSource.REMOTE_KILL_SWITCH to ks
+        }
+        state.remoteFeatures[flag.key]?.let { remote ->
+            return FlagResolutionSource.REMOTE_RULE to remote
+        }
+        if (state.remoteOverrides[flag.key] != null) {
+            return FlagResolutionSource.REMOTE_OVERRIDE to null
+        }
+        return FlagResolutionSource.STAGE_DEFAULT to null
+    }
+
     private fun evaluate(flag: FeatureFlag, state: FeatureFlagRuntimeState): Boolean =
         resolve(
             stage = flag.stage,
@@ -271,6 +378,8 @@ object FeatureFlags {
             isLocalRun = state.isLocalRun,
             overrideValue = state.overrides[flag],
             remoteOverride = state.remoteOverrides[flag.key],
+            remoteKillSwitch = state.remoteKillSwitches[flag.key]?.enabled,
+            remoteRuleValue = state.remoteFeatures[flag.key]?.enabled,
         )
 
     private fun loadOverrides(storage: SettingsStorage): Map<FeatureFlag, Boolean> =
@@ -287,7 +396,12 @@ object FeatureFlags {
     private fun publishAll() {
         val state = runtimeState.value
         for (flag in FeatureFlag.entries) {
-            flagFlows.getValue(flag).value = evaluate(flag, state)
+            val value = if (!flag.mutableAtRuntime) {
+                state.pinnedNonMutableValues[flag] ?: evaluate(flag, state)
+            } else {
+                evaluate(flag, state)
+            }
+            flagFlows.getValue(flag).value = value
         }
     }
 }

@@ -21,6 +21,10 @@ val flickVipLeaseUrl = providers.gradleProperty("flick.vipLeaseUrl")
     .orElse(providers.environmentVariable("FLICK_VIP_LEASE_URL"))
     .orElse("")
 val flickLicenseSources = layout.buildDirectory.dir("generated/flickLicense")
+val remoteConfigPublicKey = providers.gradleProperty("remoteConfig.publicKey")
+    .orElse(providers.environmentVariable("REMOTE_CONFIG_PUBLIC_KEY"))
+    .orElse("")
+val remoteConfigSources = layout.buildDirectory.dir("generated/remoteConfig")
 // ⚠️ configuration cache 要求任务动作里**不能捕获任何脚本对象**。
 // Kotlin DSL 里的顶层 `val` 会编译成脚本类的字段，动作闭包一旦引用它，
 // 捕获的就是整个 script 实例 ⇒ "cannot serialize Gradle script object references"。
@@ -52,6 +56,26 @@ val generateFlickLicenseKey = tasks.register("generateFlickLicenseKey") {
         output.writeText(
             "package cp.player.core.license\ninternal const val FLICK_VIP_PUBLIC_KEY = \"$encoded\"\n" +
                 "internal const val FLICK_VIP_LEASE_URL_B64 = \"$url\"\n",
+        )
+    }
+}
+
+val generateRemoteConfigKey = tasks.register("generateRemoteConfigKey") {
+    inputs.property("publicKey", remoteConfigPublicKey)
+    outputs.dir(remoteConfigSources)
+    doLast {
+        val encoded = (inputs.properties.getValue("publicKey") as String).trim()
+        if (encoded.isNotEmpty()) {
+            val bytes = Base64.getDecoder().decode(encoded)
+            val key = KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(bytes))
+            require(key is RSAPublicKey && key.modulus.bitLength() in 2048..8192) {
+                "REMOTE_CONFIG_PUBLIC_KEY must be a 2048–8192 bit RSA public key"
+            }
+        }
+        val output = outputs.files.singleFile.resolve("RemoteConfigKey.kt")
+        output.parentFile.mkdirs()
+        output.writeText(
+            "package cp.player.core.flags\ninternal const val REMOTE_CONFIG_PUBLIC_KEY = \"$encoded\"\n",
         )
     }
 }
@@ -94,6 +118,7 @@ kotlin {
     sourceSets {
         // Retired WIP sources may remain on disk in shared workspaces; never ship them.
         commonMain.get().kotlin.exclude("cp/player/core/provider/compat/**")
+        commonMain.get().kotlin.srcDir(generateRemoteConfigKey)
         val jvmMain = create("jvmMain")
         jvmMain.dependsOn(commonMain.get())
         jvmMain.kotlin.srcDir(generateFlickLicenseKey)

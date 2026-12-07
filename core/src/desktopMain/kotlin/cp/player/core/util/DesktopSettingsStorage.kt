@@ -1,10 +1,13 @@
 package cp.player.core.util
 
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Properties
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Desktop [SettingsStorage]：内存 Map + 简单 Properties 文件持久化。
+ * Desktop [SettingsStorage]：内存 Map + 原子落盘的 Properties 持久化。
  *
  * [namespace] 映射到 `~/.cpplayer/<namespace>.properties`（旧目录名 `.kmp-pro` 见 [DesktopDataDir]）。
  */
@@ -13,24 +16,47 @@ class DesktopSettingsStorage(
 ) : SettingsStorage {
     private val store: MutableMap<String, String> = ConcurrentHashMap()
     private val file = DesktopDataDir.file("$namespace.properties")
+    private val fileLock = Any()
 
     init {
         if (file.exists()) {
             try {
-                Properties().apply { load(file.inputStream()) }
-                    .forEach { k, v -> store[k.toString()] = v.toString() }
+                file.inputStream().use { input ->
+                    Properties().apply { load(input) }
+                        .forEach { k, v -> store[k.toString()] = v.toString() }
+                }
             } catch (_: Exception) { /* 持久化失败不阻塞 */ }
         }
     }
 
     private fun persist() {
-        try {
-            file.parentFile?.mkdirs()
-            Properties().apply {
-                store.forEach { (k, v) -> setProperty(k, v) }
-                store(file.outputStream(), null)
-            }
-        } catch (_: Exception) { /* 持久化失败不阻塞 */ }
+        synchronized(fileLock) {
+            try {
+                val parent = file.parentFile
+                parent?.mkdirs()
+                val temp = Files.createTempFile(parent.toPath(), "${file.name}.", ".tmp")
+                try {
+                    val props = Properties().apply {
+                        store.forEach { (k, v) -> setProperty(k, v) }
+                    }
+                    Files.newOutputStream(temp).use { out ->
+                        props.store(out, null)
+                    }
+                    try {
+                        Files.move(
+                            temp,
+                            file.toPath(),
+                            StandardCopyOption.ATOMIC_MOVE,
+                            StandardCopyOption.REPLACE_EXISTING,
+                        )
+                    } catch (_: AtomicMoveNotSupportedException) {
+                        Files.move(temp, file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    }
+                } finally {
+                    Files.deleteIfExists(temp)
+                }
+            } catch (_: Exception) { /* 持久化失败不阻塞 */ }
+        }
     }
 
     override fun getString(key: String, default: String?): String? = store[key] ?: default
