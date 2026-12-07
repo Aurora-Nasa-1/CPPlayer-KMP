@@ -184,8 +184,7 @@ object CpMotion {
          */
         fun mobilePage(isPop: Boolean): ContentTransform = if (isPop) {
             ((slideInHorizontally(popEnterSlideSpec) { -(it * 0.10f).roundToInt() } +
-                scaleIn(tween(210, easing = StandardEasing), initialScale = 0.96f) +
-                fadeIn(popEnterFadeSpec, initialAlpha = 0.80f)) togetherWith
+                scaleIn(tween(220, easing = StandardEasing), initialScale = 0.96f)) togetherWith
                 (slideOutHorizontally(popExitSlideSpec) { (it * 0.24f).roundToInt() } +
                     scaleOut(tween(190, easing = StandardEasing), targetScale = 0.98f) +
                     fadeOut(exitFadeSpec)))
@@ -193,8 +192,7 @@ object CpMotion {
                     targetContentZIndex = -1f
                 }
         } else {
-            ((slideInHorizontally(pushEnterSlideSpec) { (it * 0.24f).roundToInt() } +
-                fadeIn(pushEnterFadeSpec, initialAlpha = 0.75f)) togetherWith
+            ((slideInHorizontally(pushEnterSlideSpec) { (it * 0.24f).roundToInt() }) togetherWith
                 (slideOutHorizontally(pushExitSlideSpec) { -(it * 0.10f).roundToInt() } +
                     scaleOut(tween(220, easing = StandardEasing), targetScale = 0.96f) +
                     fadeOut(exitFadeSpec)))
@@ -204,53 +202,44 @@ object CpMotion {
         }
 
         /**
-         * 桌面端页面钻入 / 返回转场（Fluent Depth Drill）：
+         * 桌面端页面钻入 / 返回转场（Fluent Drill）：
          *
-         * 宽屏窗口下不做大距离横扫，改用高初始不透明度（避免点击后等淡入的迟滞感）
-         * 配合克制的景深微缩 + ≤28px 方向微移 + 极快退场，支持快速连续切页不堆积。
+         * 旧页立即退场（`ExitTransition.None`），杜绝两页叠加透底、点击穿透或快速切页堆积；
+         * 新页以 100% 不透明度配合方向微移 + 轻缩放顺滑落位。
          */
         fun desktopRoute(isPop: Boolean): ContentTransform = if (isPop) {
-            ((scaleIn(tween(180, easing = StandardEasing), initialScale = 0.99f) +
-                slideInHorizontally(tween(180, easing = StandardEasing)) {
-                    -(it * 0.018f).roundToInt().coerceIn(8, 20)
-                } +
-                fadeIn(tween(65, easing = LinearEasing), initialAlpha = 0.85f)) togetherWith
-                (scaleOut(tween(140, easing = StandardEasing), targetScale = 0.985f) +
-                    slideOutHorizontally(tween(140, easing = StandardEasing)) {
-                        (it * 0.022f).roundToInt().coerceIn(10, 28)
-                    } +
-                    fadeOut(tween(75, easing = FastOutLinearInEasing))))
-                .apply {
-                    targetContentZIndex = -1f
-                }
+            (slideInHorizontally(tween(210, easing = EmphasizedDecelerateEasing)) {
+                -(it * 0.020f).roundToInt().coerceIn(10, 24)
+            } + scaleIn(tween(210, easing = EmphasizedDecelerateEasing), initialScale = 0.992f)) togetherWith
+                androidx.compose.animation.ExitTransition.None
         } else {
-            ((scaleIn(tween(190, easing = StandardEasing), initialScale = 0.985f) +
-                slideInHorizontally(tween(190, easing = StandardEasing)) {
-                    (it * 0.022f).roundToInt().coerceIn(10, 28)
-                } +
-                fadeIn(tween(65, easing = LinearEasing), initialAlpha = 0.78f)) togetherWith
-                fadeOut(tween(55, easing = LinearEasing)))
-                .apply {
-                    targetContentZIndex = 1f
-                }
+            (slideInHorizontally(tween(220, easing = EmphasizedDecelerateEasing)) {
+                (it * 0.024f).roundToInt().coerceIn(12, 28)
+            } + scaleIn(tween(220, easing = EmphasizedDecelerateEasing), initialScale = 0.984f)) togetherWith
+                androidx.compose.animation.ExitTransition.None
         }
 
         /**
-         * 桌面端侧栏同级面板切换（Fluent Entrance 微上浮）：
-         * 高初始不透明度保证点击即显，6–16px 极轻上浮落位，旧面板 55ms 快速退场。
+         * 桌面端侧栏同级面板切换（Fluent Entrance）：
+         *
+         * 旧面板立即退场，杜绝透明叠加与点击穿透；新面板 100% 不透明度轻移落位。
          */
-        fun desktopPane(): ContentTransform =
-            (slideInVertically(tween(180, easing = StandardEasing)) {
-                (it * 0.018f).roundToInt().coerceIn(6, 16)
-            } + fadeIn(tween(65, easing = LinearEasing), initialAlpha = 0.78f)) togetherWith
-                fadeOut(tween(55, easing = LinearEasing))
+        fun desktopPane(toTabs: Boolean = false): ContentTransform {
+            val offsetSign = if (toTabs) -1 else 1
+            return (slideInVertically(tween(210, easing = EmphasizedDecelerateEasing)) {
+                offsetSign * (it * 0.018f).roundToInt().coerceIn(8, 18)
+            } + scaleIn(tween(210, easing = EmphasizedDecelerateEasing), initialScale = 0.992f)) togetherWith
+                androidx.compose.animation.ExitTransition.None
+        }
 
         /**
-         * 歌单详情进入转场：配合 CoverFlight 封面飞行使用极短交叉淡入，点击即响应。
+         * 歌单详情进入转场：旧页立即退场不透底，新页以轻缩放 + 方向微移配合 CoverFlight 封面飞行落位。
          */
         fun playlistEnter(): ContentTransform =
-            fadeIn(tween(75, easing = LinearEasing), initialAlpha = 0.65f) togetherWith
-                fadeOut(tween(55, easing = LinearEasing))
+            (slideInHorizontally(tween(240, easing = EmphasizedDecelerateEasing)) {
+                (it * 0.026f).roundToInt().coerceIn(14, 32)
+            } + scaleIn(tween(240, easing = EmphasizedDecelerateEasing), initialScale = 0.976f)) togetherWith
+                androidx.compose.animation.ExitTransition.None
 
         /**
          * M3 Shared Axis (X 轴横向位移) 页面切换转场动效（供局部步骤切换等场景复用）。

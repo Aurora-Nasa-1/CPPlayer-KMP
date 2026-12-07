@@ -1,6 +1,7 @@
 package cp.player.app.ui.screen
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.core.animateFloat
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.cpLiquidGlass
 import androidx.compose.foundation.BorderStroke
@@ -785,11 +786,8 @@ class MainScreen : RoutePage {
                             // 内容层（内嵌 Navigator）与面板层（设置/消息等覆盖层）双层常驻，收起面板时自动还原栈状态。
                             Box(Modifier.fillMaxSize().padding(padding)) {
                                 val customInterfaceBg = cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive.current
-                                val contentLayerAlpha by animateFloatAsState(
-                                    targetValue = if (customInterfaceBg && desktopPane != DesktopPane.Tabs) 0f else 1f,
-                                    animationSpec = tween(200),
-                                    label = "desktopContentLayerAlpha",
-                                )
+                                // 面板层与内容层互斥显示，避免自定义背景下内容层滞留淡出造成双层穿透。
+                                val contentLayerAlpha = if (customInterfaceBg && desktopPane != DesktopPane.Tabs) 0f else 1f
                                 CompositionLocalProvider(
                                     LocalDesktopTabs provides tabs,
                                     LocalDesktopTabKey provides selectedTabKey,
@@ -813,7 +811,11 @@ class MainScreen : RoutePage {
                                 AnimatedContent(
                                     targetState = desktopPane,
                                     transitionSpec = {
-                                        desktopPaneTransitions.desktopPane() using null
+                                        (if (targetState is DesktopPane.Playlist) {
+                                            desktopPaneTransitions.playlistEnter()
+                                        } else {
+                                            desktopPaneTransitions.desktopPane(toTabs = targetState == DesktopPane.Tabs)
+                                        }) using null
                                     },
                                     label = "DesktopPane",
                                     modifier = Modifier.fillMaxSize(),
@@ -1310,26 +1312,10 @@ private fun Modifier.blockClicksThrough(): Modifier = pointerInput(Unit) {
 }
 
 /**
- * 单个 tab 的切页进出场状态（纯瞬时值，无需 saveable）。
+ * tab 宿主：所有访问过的 tab **常驻组合**（滚动状态赖以保留），只测量并放置选中的那个。
  *
- * ⚠️ [alpha] 初值必须是「创建时是否正是选中页」：首屏 tab 不走切换动画
- * （`selectedIndex == lastSelected` 直接短路），若初值为 0 且无人把它推到 1，
- * 首页启动就是一片透明（离屏出图核对时抓到过）。
- */
-private class TabSwitchState(initialAlpha: Float) {
-    val alpha = Animatable(initialAlpha)
-
-    /** 0 = 就位；±1 = 从右/左相邻侧滑入。 */
-    val slide = Animatable(0f)
-}
-
-/**
- * tab 宿主：所有访问过的 tab **常驻组合**（滚动状态赖以保留），只放置选中的那个。
- *
- * 切页动画只动 **placement + graphicsLayer**（旧页原地淡出、新页带方向微滑淡入），
- * 完全不触碰组合与快照 —— 动画进行中滚动状态照常保存；结束后恢复「仅选中页放置」，
- * 其余页不参与命中测试，与无动画时的语义一致。规格取 [CpMotion]：
- * 透明度用 effects（不回弹）、位移用 spatial（允许轻微回弹）。
+ * 切页只对选中页做 **graphicsLayer 方向微移**，旧页在切换瞬间即不再放置，
+ * 完全不触碰组合与快照，也不会出现两页叠加透底或点击穿透。
  */
 @Composable
 private fun TabContent(
@@ -1353,66 +1339,46 @@ private fun TabContent(
             }
         }
     }
-    val switchStates = remember { mutableStateMapOf<String, TabSwitchState>() }
-    var lastSelectedKey by remember { mutableStateOf(effectiveSelectedKey) }
     val isVerticalTabs = cp.player.app.ui.component.LocalIsExpanded.current ||
         cp.player.app.ui.component.isTabletLayout()
-    val enterFadeSpec = remember { tween<Float>(durationMillis = 60, easing = androidx.compose.animation.core.LinearEasing) }
-    val exitFadeSpec = remember { tween<Float>(durationMillis = 50, easing = androidx.compose.animation.core.LinearEasing) }
-    val slideSpec = remember { tween<Float>(durationMillis = 180, easing = CpMotion.StandardEasing) }
-    val slideDistance = with(LocalDensity.current) { (if (isVerticalTabs) 10.dp else 14.dp).toPx() }
-
-    LaunchedEffect(effectiveSelectedKey) {
-        if (effectiveSelectedKey == lastSelectedKey) {
-            switchStates[effectiveSelectedKey]?.let {
-                it.alpha.snapTo(1f)
-                it.slide.snapTo(0f)
-            }
-            return@LaunchedEffect
-        }
-        val previousKey = lastSelectedKey
-        val oldIndex = tabs.indexOfFirst { it.key == previousKey }
+    val slideDistance = with(LocalDensity.current) { (if (isVerticalTabs) 12.dp else 16.dp).toPx() }
+    var lastSelectedKey by remember { mutableStateOf(effectiveSelectedKey) }
+    var slideDirection by remember { mutableStateOf(1f) }
+    if (effectiveSelectedKey != lastSelectedKey) {
+        val oldIndex = tabs.indexOfFirst { it.key == lastSelectedKey }
         val newIndex = tabs.indexOfFirst { it.key == effectiveSelectedKey }
-        val direction = if (oldIndex < 0 || newIndex < 0 || newIndex >= oldIndex) 1f else -1f
-        // 快速连续切 tab 时，先清理除当前进/退场外所有残留半透明 tab，防止旧协程被取消后永久滞留测量与绘制。
-        for ((key, state) in switchStates) {
-            if (key != effectiveSelectedKey && key != previousKey) {
-                state.alpha.snapTo(0f)
-                state.slide.snapTo(0f)
-            }
-        }
-        val leaving = switchStates[previousKey]
+        slideDirection = if (oldIndex < 0 || newIndex < 0 || newIndex >= oldIndex) 1f else -1f
         lastSelectedKey = effectiveSelectedKey
-        val entering = switchStates.getOrPut(effectiveSelectedKey) { TabSwitchState(initialAlpha = 0.78f) }
-        entering.slide.snapTo(direction)
-        entering.alpha.snapTo(0.78f)
-        coroutineScope {
-            launch { entering.alpha.animateTo(1f, enterFadeSpec) }
-            launch { entering.slide.animateTo(0f, slideSpec) }
-            leaving?.let { launch { it.alpha.animateTo(0f, exitFadeSpec) } }
-        }
     }
+    val tabTransition = androidx.compose.animation.core.updateTransition(
+        targetState = effectiveSelectedKey,
+        label = "TabContentSwitch",
+    )
 
     Layout(
         modifier = modifier.fillMaxSize(),
         content = {
             retainedTabs.forEach { tab ->
-                val state = switchStates.getOrPut(tab.key) {
-                    TabSwitchState(initialAlpha = if (tab.key == effectiveSelectedKey) 1f else 0.78f)
-                }
                 androidx.compose.runtime.key(tab.key) {
+                    val slideFraction by tabTransition.animateFloat(
+                        transitionSpec = {
+                            tween(durationMillis = 200, easing = CpMotion.EmphasizedDecelerateEasing)
+                        },
+                        label = "tabSlide_${tab.key}",
+                    ) { key ->
+                        if (key == tab.key) 0f else slideDirection
+                    }
                     Box(
                         Modifier
                             .fillMaxSize()
                             .clipToBounds()
                             .focusProperties { canFocus = tab.key == effectiveSelectedKey }
                             .graphicsLayer {
-                                alpha = state.alpha.value
                                 if (isVerticalTabs) {
-                                    translationY = state.slide.value * slideDistance
+                                    translationY = slideFraction * slideDistance
                                     translationX = 0f
                                 } else {
-                                    translationX = state.slide.value * slideDistance
+                                    translationX = slideFraction * slideDistance
                                     translationY = 0f
                                 }
                             },
@@ -1427,29 +1393,20 @@ private fun TabContent(
             }
         },
     ) { measurables, constraints ->
-        // 只对「选中页 + 仍在淡出的页」用真实约束测量，其余保留组合（滚动状态在）但用
-        // **零尺寸约束** —— 否则切页期间会对每个访问过的 tab 各做一次完整测量，长列表下
-        // 就是 3 倍开销（N6）。零约束下的测量几乎不做事，而这些页本就不放置（见下方 place 逻辑）。
+        // 仅测量并放置当前选中的 tab，其余保留组合（滚动状态在）但用零尺寸约束且不放置，
+        // 彻底避免多页同时绘制叠层或点击穿透。
         val zeroConstraints = androidx.compose.ui.unit.Constraints.fixed(0, 0)
+        var selectedIndex = -1
         val placeables = measurables.mapIndexed { i, m ->
-            val tab = retainedTabs[i]
-            val alpha = switchStates[tab.key]?.alpha?.value ?: 0f
-            if (tab.key == effectiveSelectedKey || alpha > 0f) m.measure(constraints)
-            else m.measure(zeroConstraints)
+            if (retainedTabs[i].key == effectiveSelectedKey) {
+                selectedIndex = i
+                m.measure(constraints)
+            } else {
+                m.measure(zeroConstraints)
+            }
         }
         layout(constraints.maxWidth, constraints.maxHeight) {
-            // placeables 顺序与 retainedTabs 一致。淡出中的旧页垫底，选中页最后放置盖
-            // 在最上层；完全透明的页不放置（不参与命中测试 —— 保持原「仅选中页可交互」语义）。
-            var selectedPos = -1
-            for (pos in retainedTabs.indices) {
-                val key = retainedTabs[pos].key
-                if (key == effectiveSelectedKey) {
-                    selectedPos = pos
-                } else if ((switchStates[key]?.alpha?.value ?: 0f) > 0f) {
-                    placeables[pos].placeRelative(0, 0)
-                }
-            }
-            if (selectedPos >= 0) placeables[selectedPos].placeRelative(0, 0)
+            if (selectedIndex >= 0) placeables[selectedIndex].placeRelative(0, 0)
         }
     }
 }
