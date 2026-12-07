@@ -18,6 +18,7 @@ import coil3.request.crossfade
 import coil3.size.Dimension
 import coil3.svg.SvgDecoder
 import cp.player.app.ui.util.CpOriginalUrlExtraKey
+import cp.player.app.ui.util.ThemedSvgDecoder
 import cp.player.app.ui.util.canonicalCoverBaseUrl
 import cp.player.app.ui.util.quantizeCoverBucketPx
 import cp.player.core.provider.CoverUrlResolver
@@ -52,6 +53,7 @@ fun installAndroidImageCacheLimit() {
                     .build()
             }
             .components {
+                add(ThemedSvgDecoder.Factory())
                 add(SvgDecoder.Factory())
                 add(AndroidLocalReuseFetcher.Factory())
             }

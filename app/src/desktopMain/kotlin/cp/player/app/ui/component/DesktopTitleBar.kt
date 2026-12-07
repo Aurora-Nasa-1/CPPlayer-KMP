@@ -85,6 +85,15 @@ internal val TitleBarHeight: Dp = CpTitleBarHeight
 /** 标题栏里每个可点区块的宽度（窗口控制与账号/设置共用）。 */
 private val ChromeSlotWidth = 44.dp
 
+/** 导航历史按钮（后退/前进）的槽位宽度：略窄于窗口控制钮，使双钮整体居中落在折叠侧栏 80dp 内。 */
+private val NavSlotWidth = 34.dp
+
+/** 导航历史按钮组左侧留白：6 + 34 + 34 = 74dp，中心 40dp 与折叠侧栏中轴重合。 */
+private val NavGroupStartPadding = 6.dp
+
+/** 导航历史箭头图标尺寸。 */
+private val NavIconSize = 16.dp
+
 /** 分隔线占用的横向宽度：左右各 8dp 内缩 + 1dp 线宽。 */
 private val ChromeSeparatorWidth = 8.dp * 2 + 1.dp
 
@@ -165,6 +174,9 @@ fun DesktopTitleBar(
     val customInterfaceBg = LocalCustomInterfaceBackgroundActive.current
     val liquidGlass = LocalLiquidGlassEnabled.current
     val bgAlpha = if (customInterfaceBg) chromeAlpha * 0.72f else chromeAlpha
+    val sidebarInset = with(LocalDensity.current) {
+        DesktopShell.sidebarOccupiedWidthPx.toDp()
+    }
 
     Box(
         modifier = modifier
@@ -202,8 +214,9 @@ fun DesktopTitleBar(
                         ChromeSeparator(Modifier.chromeFade(chromeAlpha, interactive = !immersive))
                     }
                     val showNavButtons = canGoBack || canGoForward
+                    val navGroupWidth = NavGroupStartPadding + NavSlotWidth * 2
                     val animatedBackSlotWidth by animateDpAsState(
-                        targetValue = if (showNavButtons) ChromeSlotWidth * 2 else 0.dp,
+                        targetValue = if (showNavButtons) navGroupWidth else 0.dp,
                         animationSpec = tween(durationMillis = 200),
                         label = "backSlotWidth",
                     )
@@ -215,8 +228,9 @@ fun DesktopTitleBar(
                         enter = fadeIn(tween(180)) + expandHorizontally(tween(200)),
                         exit = fadeOut(tween(150)) + shrinkHorizontally(tween(200)),
                     ) {
-                        Row(Modifier.fillMaxHeight()) {
+                        Row(Modifier.fillMaxHeight().padding(start = NavGroupStartPadding)) {
                             ChromeSlot(
+                                slotWidth = NavSlotWidth,
                                 enabled = canGoBack,
                                 onClick = onBack,
                                 modifier = Modifier.chromeFade(
@@ -227,10 +241,11 @@ fun DesktopTitleBar(
                                 Icon(
                                     Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = s.common.back,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(NavIconSize),
                                 )
                             }
                             ChromeSlot(
+                                slotWidth = NavSlotWidth,
                                 enabled = canGoForward,
                                 onClick = onForward,
                                 modifier = Modifier.chromeFade(
@@ -241,7 +256,7 @@ fun DesktopTitleBar(
                                 Icon(
                                     Icons.AutoMirrored.Filled.ArrowForward,
                                     contentDescription = s.shortcuts.actionForward,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(NavIconSize),
                                 )
                             }
                         }
@@ -254,10 +269,24 @@ fun DesktopTitleBar(
                     val leftOccupiedWidth = animatedBackSlotWidth +
                         if (isMacOs) (MacosTrafficLightsWidth + ChromeSeparatorWidth) else 0.dp
                     val minTitleDragWidth = if (isMacOs) 120.dp else 0.dp
+                    val titleDragWidth = (rightGroupWidth - leftOccupiedWidth).coerceAtLeast(minTitleDragWidth)
+                    val defaultTitleStart = if (showNavButtons) 12.dp else CpSpacing.pageHorizontal
+                    val targetTitleStart = if (sidebarInset in 1.dp..120.dp) {
+                        val alignedToInnerBorder = (sidebarInset + CpShellCornerRadius) - leftOccupiedWidth
+                        val maxTitleStart = (titleDragWidth - 120.dp).coerceAtLeast(defaultTitleStart)
+                        alignedToInnerBorder.coerceIn(defaultTitleStart, maxTitleStart)
+                    } else {
+                        defaultTitleStart
+                    }
+                    val titleStartPadding by animateDpAsState(
+                        targetValue = targetTitleStart,
+                        animationSpec = tween(durationMillis = 200),
+                        label = "titleStartPadding",
+                    )
                     WindowDragRegion(
                         taoWindow = taoWindow,
                         modifier = Modifier
-                            .width((rightGroupWidth - leftOccupiedWidth).coerceAtLeast(minTitleDragWidth))
+                            .width(titleDragWidth)
                             .fillMaxHeight()
                             // 拖拽区跟随淡出：沉浸态下节点会被摘掉，只留可视的窗口钮。
                             .chromeFade(chromeAlpha, interactive = !immersive),
@@ -275,7 +304,7 @@ fun DesktopTitleBar(
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
-                                modifier = Modifier.padding(start = CpSpacing.pageHorizontal),
+                                modifier = Modifier.padding(start = titleStartPadding),
                             )
                         }
                     }
@@ -381,9 +410,6 @@ fun DesktopTitleBar(
             // 在窗口左上角连成一整块外壳；线要是横穿过去，就等于在外壳中间划一道，
             // 反而把它切成两段。侧栏折叠 / 展开时宽度是动画值，这里跟着逐帧走。
             // 沉浸态跟着底栏一起淡掉：留一条灰线压在播放页的渐变上，比什么都没有更显脏。
-            val sidebarInset = with(LocalDensity.current) {
-                DesktopShell.sidebarOccupiedWidthPx.toDp()
-            }
             // 侧栏在场时再让出内角半径：这条水平线的左端要正好落在外壳内角圆弧的起点
             // (侧栏宽 + r) 上。断在侧栏右缘就会与弧错开一小截，拐角处露白。
             // 没有侧栏（窗口偏窄 / 侧栏未组合）时保持全宽，否则顶栏左侧会凭空缺一段线。
@@ -537,6 +563,7 @@ private fun ChromeSeparator(modifier: Modifier = Modifier) {
 @Suppress("DEPRECATION") // RippleConfiguration(rippleAlpha=) 是 M3 1.5 里唯一能抬 hover alpha 的入口
 private fun ChromeSlot(
     modifier: Modifier = Modifier,
+    slotWidth: Dp = ChromeSlotWidth,
     danger: Boolean = false,
     enabled: Boolean = true,
     onClick: () -> Unit,
@@ -561,7 +588,7 @@ private fun ChromeSlot(
         Box(
             modifier = modifier
                 .fillMaxHeight()
-                .width(ChromeSlotWidth)
+                .width(slotWidth)
                 .clickable(
                     enabled = enabled,
                     interactionSource = remember { MutableInteractionSource() },

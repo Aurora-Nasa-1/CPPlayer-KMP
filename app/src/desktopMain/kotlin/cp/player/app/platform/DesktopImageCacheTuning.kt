@@ -7,6 +7,7 @@ import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
+import cp.player.app.ui.util.ThemedSvgDecoder
 import cp.player.core.util.DesktopDataDir
 import okio.Path.Companion.toOkioPath
 
@@ -63,6 +64,7 @@ fun installDesktopImageCacheLimit() {
                     .build()
             }
             .components {
+                add(ThemedSvgDecoder.Factory())
                 add(SvgDecoder.Factory())
                 add(DesktopCachedCroppedFetcher.Factory())
                 add(DesktopCroppingDecoder.Factory())

@@ -59,6 +59,7 @@ ZIP 根目录必须包含 UTF-8 的 `manifest.json`。
 | 比例与分辨率 | `1:1` 正方形；光栅推荐 `256×256` px（最小 `64×64` px） | 非正方形图片会被居中裁剪；宿主渲染槽位为 `40–56 dp` |
 | 安全区与形态 | 主体置于中心 **70%–75%** 区域，四周留 `12%–15%` 边距 | 静止态为圆角方形（25% 圆角）；下载/安装态会缩放到 `62%` 并变为正圆，避免主体被圆角或正圆裁切 |
 | 主题对比度 | 适配浅/深色卡片背景 | 透明底图标落在浅/深自适应内衬底色上，避免使用无衬底的纯黑或纯白细线条 |
+| SVG 主题取色 | `currentColor` 或 `var(--cp-*)` 自动跟随软件取色；固定色保持不变 | 单色图标写 `fill="currentColor"` / `stroke="currentColor"` 即跟随主题主色（选中态随高亮前景色）；多色自适配可用 `var(--cp-primary)`、`var(--cp-on-primary)`、`var(--cp-primary-container)`、`var(--cp-on-primary-container)`、`var(--cp-secondary)`、`var(--cp-surface)`、`var(--cp-on-surface)`（支持 CSS 回退写法如 `var(--cp-primary, #E60026)`）；写死 `#RRGGBB` 的品牌图标原样保留 |
 | 禁止内嵌元素 | 不自绘进度环、版本角标、`NEW` 标签或小字 | 选中态、更新角标与下载进度圆环均由宿主统一绘制 |
 | SVG 安全边界 | 严格 UTF-8、必须声明 `viewBox`、纯静态自包含 | 禁止 `<script>`、`<foreignObject>`、`<!DOCTYPE>`/`<!ENTITY>`、内联 `on*=` 事件、`javascript:` 与外链 `http(s)://` 资源 |
 | 失败与目录边界 | 目录 `icon` 仅认 `https://`；缺失图标不阻塞播放 | 商店索引因未解包不接受包内相对路径；运行时图标缺失或解码失败静默回退默认图标，不影响安装与播放 |

@@ -44,6 +44,9 @@ import coil3.request.ImageRequest
 import coil3.size.Precision
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpNestedSurface
+import cp.player.app.ui.util.CpSvgThemePalette
+import cp.player.app.ui.util.CpSvgThemePaletteExtraKey
+import cp.player.app.ui.util.toSvgHex
 import cp.player.core.pluginrepo.PluginInstallPhase
 import cp.player.core.pluginrepo.PluginInstallTask
 import kotlin.math.roundToInt
@@ -147,19 +150,47 @@ fun PluginIconWithDownloadProgress(
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
+    val svgCurrentColor = if (selected) {
+        settingsRowHighlightContent()
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+    val scheme = MaterialTheme.colorScheme
+    val svgPalette = remember(
+        svgCurrentColor,
+        scheme.primary,
+        scheme.onPrimary,
+        scheme.primaryContainer,
+        scheme.onPrimaryContainer,
+        scheme.secondary,
+        containerColor,
+        scheme.onSurface,
+    ) {
+        CpSvgThemePalette(
+            currentColorHex = svgCurrentColor.toSvgHex(),
+            primaryHex = scheme.primary.toSvgHex(),
+            onPrimaryHex = scheme.onPrimary.toSvgHex(),
+            primaryContainerHex = scheme.primaryContainer.toSvgHex(),
+            onPrimaryContainerHex = scheme.onPrimaryContainer.toSvgHex(),
+            secondaryHex = scheme.secondary.toSvgHex(),
+            surfaceHex = containerColor.toSvgHex(),
+            onSurfaceHex = scheme.onSurface.toSvgHex(),
+        )
+    }
 
     val context = LocalPlatformContext.current
     val density = LocalDensity.current.density
     val targetPx = (size.value * density).roundToInt().coerceIn(48, 256)
     val cleanIcon = icon?.trim()?.takeIf { it.isNotEmpty() }
-    val request = remember(context, cleanIcon, targetPx, versionHint) {
+    val request = remember(context, cleanIcon, targetPx, versionHint, svgPalette) {
         cleanIcon?.let { data ->
             ImageRequest.Builder(context)
                 .data(data)
                 .size(targetPx, targetPx)
                 .precision(Precision.INEXACT)
-                .memoryCacheKey("plugin_icon:$data:${versionHint.orEmpty()}:$targetPx")
+                .memoryCacheKey("plugin_icon:$data:${versionHint.orEmpty()}:$targetPx:${svgPalette.cacheKey}")
                 .apply {
+                    extras[CpSvgThemePaletteExtraKey] = svgPalette
                     if (data.startsWith("file:", ignoreCase = true)) {
                         diskCachePolicy(CachePolicy.DISABLED)
                     }
