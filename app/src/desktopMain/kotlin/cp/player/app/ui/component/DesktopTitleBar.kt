@@ -298,8 +298,8 @@ fun DesktopTitleBar(
                         AnimatedContent(
                             targetState = title,
                             transitionSpec = {
-                                (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 8 }) togetherWith
-                                    (fadeOut(tween(160)) + slideOutHorizontally(tween(160)) { -it / 8 })
+                                (fadeIn(tween(90), initialAlpha = 0.6f) + slideInHorizontally(tween(150)) { it / 10 }) togetherWith
+                                    (fadeOut(tween(65)) + slideOutHorizontally(tween(120)) { -it / 10 })
                             },
                             label = "desktopTitleBarText",
                         ) { currentTitle ->

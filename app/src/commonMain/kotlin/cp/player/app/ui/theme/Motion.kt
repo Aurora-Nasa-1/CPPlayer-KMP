@@ -63,7 +63,7 @@ object CpMotion {
      * 三处钉在同一个数上，读起来才是「一次交接」：顶栏让位的同时页面长出来。
      * ⚠️ 改这里之前先读上面三个调用点的注释。
      */
-    const val PlayerExpandMs = 260
+    const val PlayerExpandMs = 360
 
     /** Material 3 Emphasized Decelerate（适用于 400ms+ 宏观展开或小浮层弹出）。 */
     val EmphasizedDecelerateEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
@@ -80,29 +80,29 @@ object CpMotion {
      */
     val StandardDecelerateEasing = CubicBezierEasing(0.0f, 0.0f, 0.0f, 1.0f)
 
-    /** 播放页共享元素（封面 / 标题 / 歌手 / 容器）的边界过渡，避免落回 Compose 默认 400 刚度的慢弹簧。 */
+    /** 播放页共享元素（封面 / 标题 / 歌手 / 容器）的边界过渡，保持顺滑且不过度拖尾。 */
     @OptIn(ExperimentalSharedTransitionApi::class)
     val PlayerSharedBoundsTransform = BoundsTransform { _, _ ->
         spring(
-            dampingRatio = 0.9f,
-            stiffness = 950f,
+            dampingRatio = 0.85f,
+            stiffness = 480f,
             visibilityThreshold = Rect.VisibilityThreshold,
         )
     }
 
     /**
-     * 单例 Expressive 动效方案：较系统默认 `MotionScheme.expressive()` 提高刚度并收敛阻尼，
-     * 保持轻微回弹的同时消除 500ms+ 拖尾，确保全应用点击、切换与 M3 控件响应利落。
+     * 单例 Expressive 动效方案：贴近标准 M3 Expressive 节拍（约 400/800/220 刚度），
+     * 保持自然顺滑的轻弹性质感，同时避免低阻尼过度晃动。
      *
      * 单例本身保证跨重组引用稳定，不会触发 `animate*AsState` 误重启。
      */
     private val appMotionScheme: MotionScheme = object : MotionScheme {
-        private val defaultSpatial = spring<Any>(dampingRatio = 0.85f, stiffness = 750f)
-        private val fastSpatial = spring<Any>(dampingRatio = 0.78f, stiffness = 1400f)
-        private val slowSpatial = spring<Any>(dampingRatio = 0.85f, stiffness = 420f)
-        private val defaultEffects = spring<Any>(dampingRatio = 1.0f, stiffness = 2000f)
-        private val fastEffects = spring<Any>(dampingRatio = 1.0f, stiffness = 4500f)
-        private val slowEffects = spring<Any>(dampingRatio = 1.0f, stiffness = 1000f)
+        private val defaultSpatial = spring<Any>(dampingRatio = 0.8f, stiffness = 400f)
+        private val fastSpatial = spring<Any>(dampingRatio = 0.72f, stiffness = 800f)
+        private val slowSpatial = spring<Any>(dampingRatio = 0.82f, stiffness = 220f)
+        private val defaultEffects = spring<Any>(dampingRatio = 1.0f, stiffness = 1400f)
+        private val fastEffects = spring<Any>(dampingRatio = 1.0f, stiffness = 3200f)
+        private val slowEffects = spring<Any>(dampingRatio = 1.0f, stiffness = 750f)
 
         @Suppress("UNCHECKED_CAST")
         override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = defaultSpatial as SpringSpec<T>
@@ -183,20 +183,20 @@ object CpMotion {
          *   与 Android 预测性侧滑返回保持一致的空间物理感。
          */
         fun mobilePage(isPop: Boolean): ContentTransform = if (isPop) {
-            ((slideInHorizontally(popEnterSlideSpec) { -(it * 0.12f).roundToInt() } +
-                scaleIn(tween(240, easing = StandardEasing), initialScale = 0.95f) +
-                fadeIn(popEnterFadeSpec, initialAlpha = 0.55f)) togetherWith
-                (slideOutHorizontally(popExitSlideSpec) { (it * 0.28f).roundToInt() } +
-                    scaleOut(tween(220, easing = StandardEasing), targetScale = 0.97f) +
+            ((slideInHorizontally(popEnterSlideSpec) { -(it * 0.10f).roundToInt() } +
+                scaleIn(tween(210, easing = StandardEasing), initialScale = 0.96f) +
+                fadeIn(popEnterFadeSpec, initialAlpha = 0.80f)) togetherWith
+                (slideOutHorizontally(popExitSlideSpec) { (it * 0.24f).roundToInt() } +
+                    scaleOut(tween(190, easing = StandardEasing), targetScale = 0.98f) +
                     fadeOut(exitFadeSpec)))
                 .apply {
                     targetContentZIndex = -1f
                 }
         } else {
-            ((slideInHorizontally(pushEnterSlideSpec) { (it * 0.28f).roundToInt() } +
-                fadeIn(pushEnterFadeSpec)) togetherWith
-                (slideOutHorizontally(pushExitSlideSpec) { -(it * 0.12f).roundToInt() } +
-                    scaleOut(tween(260, easing = StandardEasing), targetScale = 0.95f) +
+            ((slideInHorizontally(pushEnterSlideSpec) { (it * 0.24f).roundToInt() } +
+                fadeIn(pushEnterFadeSpec, initialAlpha = 0.75f)) togetherWith
+                (slideOutHorizontally(pushExitSlideSpec) { -(it * 0.10f).roundToInt() } +
+                    scaleOut(tween(220, easing = StandardEasing), targetScale = 0.96f) +
                     fadeOut(exitFadeSpec)))
                 .apply {
                     targetContentZIndex = 1f
@@ -206,45 +206,51 @@ object CpMotion {
         /**
          * 桌面端页面钻入 / 返回转场（Fluent Depth Drill）：
          *
-         * 宽屏窗口下不做大距离横扫（避免 300px+ 整屏横移带来的眩晕与拖沓），
-         * 改用克制的 0.978x↔1.0x 景深微缩 + ≤32px 方向微移 + 干脆快淡出。
+         * 宽屏窗口下不做大距离横扫，改用高初始不透明度（避免点击后等淡入的迟滞感）
+         * 配合克制的景深微缩 + ≤28px 方向微移 + 极快退场，支持快速连续切页不堆积。
          */
         fun desktopRoute(isPop: Boolean): ContentTransform = if (isPop) {
-            ((scaleIn(tween(200, easing = StandardEasing), initialScale = 0.988f) +
-                slideInHorizontally(tween(200, easing = StandardEasing)) {
-                    -(it * 0.02f).roundToInt().coerceIn(10, 24)
+            ((scaleIn(tween(180, easing = StandardEasing), initialScale = 0.99f) +
+                slideInHorizontally(tween(180, easing = StandardEasing)) {
+                    -(it * 0.018f).roundToInt().coerceIn(8, 20)
                 } +
-                fadeIn(tween(150, easing = StandardDecelerateEasing), initialAlpha = 0.65f)) togetherWith
-                (scaleOut(tween(180, easing = StandardEasing), targetScale = 0.978f) +
-                    slideOutHorizontally(tween(180, easing = StandardEasing)) {
-                        (it * 0.025f).roundToInt().coerceIn(12, 32)
+                fadeIn(tween(65, easing = LinearEasing), initialAlpha = 0.85f)) togetherWith
+                (scaleOut(tween(140, easing = StandardEasing), targetScale = 0.985f) +
+                    slideOutHorizontally(tween(140, easing = StandardEasing)) {
+                        (it * 0.022f).roundToInt().coerceIn(10, 28)
                     } +
-                    fadeOut(tween(110, easing = FastOutLinearInEasing))))
+                    fadeOut(tween(75, easing = FastOutLinearInEasing))))
                 .apply {
                     targetContentZIndex = -1f
                 }
         } else {
-            ((scaleIn(tween(210, easing = StandardEasing), initialScale = 0.978f) +
-                slideInHorizontally(tween(210, easing = StandardEasing)) {
-                    (it * 0.025f).roundToInt().coerceIn(12, 32)
+            ((scaleIn(tween(190, easing = StandardEasing), initialScale = 0.985f) +
+                slideInHorizontally(tween(190, easing = StandardEasing)) {
+                    (it * 0.022f).roundToInt().coerceIn(10, 28)
                 } +
-                fadeIn(tween(160, easing = StandardDecelerateEasing)) ) togetherWith
-                (scaleOut(tween(170, easing = StandardEasing), targetScale = 0.988f) +
-                    fadeOut(tween(100, easing = LinearEasing))))
+                fadeIn(tween(65, easing = LinearEasing), initialAlpha = 0.78f)) togetherWith
+                fadeOut(tween(55, easing = LinearEasing)))
                 .apply {
                     targetContentZIndex = 1f
                 }
         }
 
         /**
-         * 桌面端侧栏同级面板切换（Fluent Entrance 微上浮淡入）：
-         * 新面板以 8–18px 极轻上浮配合顺滑淡入落位，旧面板 95ms 干脆退场，避免双层重影。
+         * 桌面端侧栏同级面板切换（Fluent Entrance 微上浮）：
+         * 高初始不透明度保证点击即显，6–16px 极轻上浮落位，旧面板 55ms 快速退场。
          */
         fun desktopPane(): ContentTransform =
-            (slideInVertically(tween(200, easing = StandardEasing)) {
-                (it * 0.02f).roundToInt().coerceIn(8, 18)
-            } + fadeIn(tween(170, easing = StandardDecelerateEasing))) togetherWith
-                fadeOut(tween(95, easing = LinearEasing))
+            (slideInVertically(tween(180, easing = StandardEasing)) {
+                (it * 0.018f).roundToInt().coerceIn(6, 16)
+            } + fadeIn(tween(65, easing = LinearEasing), initialAlpha = 0.78f)) togetherWith
+                fadeOut(tween(55, easing = LinearEasing))
+
+        /**
+         * 歌单详情进入转场：配合 CoverFlight 封面飞行使用极短交叉淡入，点击即响应。
+         */
+        fun playlistEnter(): ContentTransform =
+            fadeIn(tween(75, easing = LinearEasing), initialAlpha = 0.65f) togetherWith
+                fadeOut(tween(55, easing = LinearEasing))
 
         /**
          * M3 Shared Axis (X 轴横向位移) 页面切换转场动效（供局部步骤切换等场景复用）。
@@ -273,13 +279,13 @@ object CpMotion {
 }
 
 private val DefaultPageTransitions = CpMotion.Transitions(
-    pushEnterSlideSpec = tween(durationMillis = 260, easing = CpMotion.StandardEasing),
-    pushExitSlideSpec = tween(durationMillis = 260, easing = CpMotion.StandardEasing),
-    popEnterSlideSpec = tween(durationMillis = 240, easing = CpMotion.StandardEasing),
-    popExitSlideSpec = tween(durationMillis = 220, easing = CpMotion.StandardEasing),
-    pushEnterFadeSpec = tween(durationMillis = 160, easing = CpMotion.StandardDecelerateEasing),
-    popEnterFadeSpec = tween(durationMillis = 180, easing = CpMotion.StandardDecelerateEasing),
-    exitFadeSpec = tween(durationMillis = 140, easing = FastOutLinearInEasing),
+    pushEnterSlideSpec = tween(durationMillis = 230, easing = CpMotion.StandardEasing),
+    pushExitSlideSpec = tween(durationMillis = 210, easing = CpMotion.StandardEasing),
+    popEnterSlideSpec = tween(durationMillis = 210, easing = CpMotion.StandardEasing),
+    popExitSlideSpec = tween(durationMillis = 190, easing = CpMotion.StandardEasing),
+    pushEnterFadeSpec = tween(durationMillis = 75, easing = LinearEasing),
+    popEnterFadeSpec = tween(durationMillis = 75, easing = LinearEasing),
+    exitFadeSpec = tween(durationMillis = 80, easing = FastOutLinearInEasing),
 )
 
 /**

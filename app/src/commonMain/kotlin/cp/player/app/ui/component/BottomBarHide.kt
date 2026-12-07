@@ -96,7 +96,7 @@ class BottomBarHideState(
             val target = if (hiddenPx > heightPx * 0.5f) heightPx else 0f
             if (abs(hiddenPx - target) < 0.5f) return@launch
             val anim = Animatable(hiddenPx)
-            anim.animateTo(target, spring(dampingRatio = 0.9f, stiffness = 800f)) {
+            anim.animateTo(target, spring(dampingRatio = 0.92f, stiffness = 460f)) {
                 hiddenPx = value.coerceIn(0f, heightPx)
             }
         }
@@ -104,7 +104,7 @@ class BottomBarHideState(
 
     private companion object {
         /** 连续拖动期间每帧都会重置这个计时（吸附只在手指停下后才真正开始）。 */
-        const val SETTLE_DELAY_MS = 100L
+        const val SETTLE_DELAY_MS = 140L
     }
 }
 

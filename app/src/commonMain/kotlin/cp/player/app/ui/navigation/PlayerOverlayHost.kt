@@ -141,7 +141,7 @@ internal fun PlayerOverlayHost(
     val predictiveDropPx = with(density) { 48.dp.toPx() }
     val predictiveShiftXPx = with(density) { 24.dp.toPx() }
     val resetMotion = CpMotion.spatial<Float>()
-    val dismissMotion = remember { spring<Float>(dampingRatio = 0.92f, stiffness = 1000f) }
+    val dismissMotion = remember { spring<Float>(dampingRatio = 0.88f, stiffness = 500f) }
     val gestureTransform = !desktopMotion && (dragPx > 0f || predictiveProgress > 0f)
     val openAmount = if (desktopMotion) null else transition.animateFloat(
         transitionSpec = { if (targetState) resetMotion else dismissMotion },
@@ -251,7 +251,7 @@ internal fun PlayerOverlayHost(
     } else CpMotion.effects<Float>()
     val exitFade = if (desktopMotion) {
         tween(CpMotion.PlayerExpandMs, easing = FastOutSlowInEasing)
-    } else CpMotion.effectsFast<Float>()
+    } else CpMotion.effects<Float>()
 
     Box(modifier.fillMaxSize()) {
         transition.AnimatedVisibility(

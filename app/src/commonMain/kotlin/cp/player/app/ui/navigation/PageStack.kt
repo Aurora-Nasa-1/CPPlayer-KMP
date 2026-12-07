@@ -227,7 +227,7 @@ internal fun RouteDisplay(
                         initialState.page.motion(),
                         targetState.page.motion(),
                         stack.lastTransitionIsPop,
-                    )
+                    ) using null
                 },
                 label = "RouteDisplayAnimatedContent",
             ) { entry ->

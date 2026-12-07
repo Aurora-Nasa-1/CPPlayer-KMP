@@ -54,7 +54,7 @@ import kotlin.math.sin
 private const val TARGET_WAIT_MS = 1600L
 
 /** 淡出交还 / 取消的时长。 */
-private const val DISMISS_MS = 120L
+private const val DISMISS_MS = 180L
 
 /**
  * 封面飞行（自制共享元素）。
