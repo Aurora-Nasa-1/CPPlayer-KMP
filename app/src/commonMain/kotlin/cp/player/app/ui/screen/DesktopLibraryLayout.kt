@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
@@ -157,7 +156,6 @@ internal fun DesktopLibraryLayout(
                 headerCount = headerCount,
                 isContentReady = state.selectedTab != 0 || !state.loading || state.playlists.isNotEmpty(),
                 respondToActiveTabTap = true,
-                listState = remember(subKey) { androidx.compose.foundation.lazy.LazyListState() },
             )
             val listState = smartScroll.listState
             LazyScrollColumn(
