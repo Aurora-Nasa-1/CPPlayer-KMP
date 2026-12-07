@@ -27,8 +27,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -36,6 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import cp.player.app.ui.component.CpConnectedChoice
+import cp.player.app.ui.component.CpContextMenuSeparator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -747,7 +746,42 @@ internal fun LyricsSourceRowActions(
 ) {
     val p = cpStrings().providerManagement
     var menuOpen by remember { mutableStateOf(false) }
-    Box {
+    val menuItems = remember(source, isFirst, isLast, t) {
+        buildList {
+            add(
+                CpContextMenuItem(
+                    label = t.moveUp,
+                    icon = Icons.Filled.KeyboardArrowUp,
+                    enabled = !isFirst,
+                    onClick = onMoveUp,
+                ),
+            )
+            add(
+                CpContextMenuItem(
+                    label = t.moveDown,
+                    icon = Icons.Filled.KeyboardArrowDown,
+                    enabled = !isLast,
+                    onClick = onMoveDown,
+                ),
+            )
+            if (source.removable) {
+                add(CpContextMenuSeparator)
+                add(
+                    CpContextMenuItem(
+                        label = t.deleteAction,
+                        icon = Icons.Filled.DeleteOutline,
+                        danger = true,
+                        onClick = onDelete,
+                    ),
+                )
+            }
+        }
+    }
+    CpAnchoredMenu(
+        expanded = menuOpen,
+        onDismiss = { menuOpen = false },
+        items = menuItems,
+    ) {
         IconButton(onClick = { menuOpen = true }) {
             Icon(
                 imageVector = Icons.Filled.MoreVert,
@@ -755,42 +789,6 @@ internal fun LyricsSourceRowActions(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
-        }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(
-                text = { CpText(t.moveUp) },
-                leadingIcon = { Icon(Icons.Filled.KeyboardArrowUp, null) },
-                enabled = !isFirst,
-                onClick = {
-                    menuOpen = false
-                    onMoveUp()
-                },
-            )
-            DropdownMenuItem(
-                text = { CpText(t.moveDown) },
-                leadingIcon = { Icon(Icons.Filled.KeyboardArrowDown, null) },
-                enabled = !isLast,
-                onClick = {
-                    menuOpen = false
-                    onMoveDown()
-                },
-            )
-            if (source.removable) {
-                DropdownMenuItem(
-                    text = { CpText(t.deleteAction) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.DeleteOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                        )
-                    },
-                    onClick = {
-                        menuOpen = false
-                        onDelete()
-                    },
-                )
-            }
         }
     }
 }

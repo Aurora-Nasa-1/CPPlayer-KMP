@@ -15,8 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -65,7 +63,26 @@ fun QualityMenuChip(
     // 菜单展开是状态，保留底色；hover 反馈统一交给 Surface 的 M3 ripple。
     val container = if (expanded) cpSheetInnerSurface() else Color.Transparent
 
-    Box(modifier) {
+    val menuItems = remember(options, level, s) {
+        options.map { candidate ->
+            val optionLabel = candidate.customLabel ?: s.quality.labelOf(candidate.targetQuality)
+            val isSelected = candidate.targetQuality == level
+            CpContextMenuItem(
+                label = optionLabel,
+                isSelected = isSelected,
+                onClick = {
+                    if (!isSelected) onSelect(candidate.targetQuality)
+                },
+            )
+        }
+    }
+
+    CpAnchoredMenu(
+        expanded = expanded,
+        onDismiss = { expanded = false },
+        items = menuItems,
+        modifier = modifier,
+    ) {
         Surface(
             onClick = { expanded = true },
             modifier = Modifier.height(30.dp),
@@ -88,30 +105,6 @@ fun QualityMenuChip(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                )
-            }
-        }
-
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { candidate ->
-                val optionLabel = candidate.customLabel ?: s.quality.labelOf(candidate.targetQuality)
-                val isSelected = candidate.targetQuality == level
-                DropdownMenuItem(
-                    text = { CpText(optionLabel) },
-                    trailingIcon = {
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    },
-                    onClick = {
-                        expanded = false
-                        if (!isSelected) onSelect(candidate.targetQuality)
-                    },
                 )
             }
         }

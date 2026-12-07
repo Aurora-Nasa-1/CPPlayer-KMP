@@ -35,9 +35,9 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import cp.player.app.ui.component.CpAnchoredMenu
 import cp.player.app.ui.component.CpCircularWavyProgressIndeterminate
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import cp.player.app.ui.component.CpContextMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -590,7 +590,24 @@ fun VideoPlayerView(
                         // 右侧：清晰度切换与全屏
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             // 清晰度选择按钮
-                            Box {
+                            val qualityMenuItems = remember(state.availableQualities, state.currentQuality?.id) {
+                                state.availableQualities.map { option ->
+                                    CpContextMenuItem(
+                                        label = option.label,
+                                        isSelected = option.id == state.currentQuality?.id,
+                                        onClick = {
+                                            scope.launch {
+                                                controller.switchQuality(option)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                            CpAnchoredMenu(
+                                expanded = qualityMenuExpanded,
+                                onDismiss = { qualityMenuExpanded = false },
+                                items = qualityMenuItems,
+                            ) {
                                 val qualityLabel = state.currentQuality?.label ?: s.quality
                                 Surface(
                                     color = Color.White.copy(alpha = 0.2f),
@@ -605,30 +622,6 @@ fun VideoPlayerView(
                                         fontWeight = FontWeight.Medium,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                     )
-                                }
-
-                                DropdownMenu(
-                                    expanded = qualityMenuExpanded,
-                                    onDismissRequest = { qualityMenuExpanded = false },
-                                ) {
-                                    state.availableQualities.forEach { option ->
-                                        val isSelected = option.id == state.currentQuality?.id
-                                        DropdownMenuItem(
-                                            text = {
-                                                CpText(
-                                                    text = option.label,
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                                )
-                                            },
-                                            onClick = {
-                                                qualityMenuExpanded = false
-                                                scope.launch {
-                                                    controller.switchQuality(option)
-                                                }
-                                            },
-                                        )
-                                    }
                                 }
                             }
 

@@ -35,6 +35,8 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -50,9 +52,10 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import cp.player.app.ui.component.CpAlertDialog
+import cp.player.app.ui.component.CpAnchoredMenu
+import cp.player.app.ui.component.CpContextMenuItem
+import cp.player.app.ui.component.CpContextMenuSeparator
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -1254,61 +1257,73 @@ private fun LibraryFilterMenu(
     val filter = state.libraryFilter
     val badge = filter.activeCount + state.scanSettings.activeRuleCount
 
-    Box {
-        IconButton(onClick = { expanded = true }) {
-            Icon(Icons.Filled.FilterList, contentDescription = strings.downloads.filterAndScanSettings)
-            if (badge > 0) {
-                // 角标画在**右下**而不是右上：右侧紧邻搜索框，右上角那 8dp
-                // 会被输入框的圆角吃掉一半，看起来像落错了位置。
-                Box(
-                    Modifier.align(Alignment.BottomEnd)
-                        .padding(end = 10.dp, bottom = 10.dp)
-                        .size(8.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
-                )
-            }
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            FilterToggle(strings.downloads.losslessOnly, filter.losslessOnly) {
-                model.toggleLibraryFilter { it.copy(losslessOnly = !it.losslessOnly) }
-            }
-            FilterToggle(strings.downloads.duplicatesOnly, filter.duplicatesOnly) {
-                model.toggleLibraryFilter { it.copy(duplicatesOnly = !it.duplicatesOnly) }
-            }
-            FilterToggle(strings.downloads.missingCoverOnly, filter.missingCoverOnly) {
-                model.toggleLibraryFilter { it.copy(missingCoverOnly = !it.missingCoverOnly) }
-            }
-            FilterToggle(strings.downloads.missingTagsOnly, filter.missingTagsOnly) {
-                model.toggleLibraryFilter { it.copy(missingTagsOnly = !it.missingTagsOnly) }
-            }
-            if (!filter.isDefault) {
-                HorizontalDivider()
-                DropdownMenuItem(
-                    text = { CpText(strings.downloads.clearFilters) },
-                    onClick = {
-                        expanded = false
-                        model.clearLibraryFilter()
-                    },
-                )
-            }
-            HorizontalDivider()
-            DropdownMenuItem(
-                text = {
-                    CpText(
-                        buildString {
-                            append(strings.downloads.scanSettings)
-                            if (state.scanSettings.activeRuleCount > 0) {
-                                append(" · ")
-                                append(strings.downloads.scanRuleCount(state.scanSettings.activeRuleCount))
-                            }
-                        },
-                    )
-                },
-                onClick = {
-                    expanded = false
-                    showScanSettings = true
-                },
+    val filterMenuItems = buildList {
+        fun addFilterToggle(label: String, checked: Boolean, onToggle: () -> Unit) {
+            add(
+                CpContextMenuItem(
+                    label = label,
+                    icon = if (checked) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
+                    isSelected = checked,
+                    dismissOnClick = false,
+                    onClick = onToggle,
+                ),
             )
+        }
+        addFilterToggle(strings.downloads.losslessOnly, filter.losslessOnly) {
+            model.toggleLibraryFilter { it.copy(losslessOnly = !it.losslessOnly) }
+        }
+        addFilterToggle(strings.downloads.duplicatesOnly, filter.duplicatesOnly) {
+            model.toggleLibraryFilter { it.copy(duplicatesOnly = !it.duplicatesOnly) }
+        }
+        addFilterToggle(strings.downloads.missingCoverOnly, filter.missingCoverOnly) {
+            model.toggleLibraryFilter { it.copy(missingCoverOnly = !it.missingCoverOnly) }
+        }
+        addFilterToggle(strings.downloads.missingTagsOnly, filter.missingTagsOnly) {
+            model.toggleLibraryFilter { it.copy(missingTagsOnly = !it.missingTagsOnly) }
+        }
+        if (!filter.isDefault) {
+            add(CpContextMenuSeparator)
+            add(
+                CpContextMenuItem(
+                    label = strings.downloads.clearFilters,
+                    onClick = { model.clearLibraryFilter() },
+                ),
+            )
+        }
+        add(CpContextMenuSeparator)
+        add(
+            CpContextMenuItem(
+                label = buildString {
+                    append(strings.downloads.scanSettings)
+                    if (state.scanSettings.activeRuleCount > 0) {
+                        append(" · ")
+                        append(strings.downloads.scanRuleCount(state.scanSettings.activeRuleCount))
+                    }
+                },
+                onClick = { showScanSettings = true },
+            ),
+        )
+    }
+
+    CpAnchoredMenu(
+        expanded = expanded,
+        onDismiss = { expanded = false },
+        items = filterMenuItems,
+    ) {
+        Box {
+            IconButton(onClick = { expanded = true }) {
+                Icon(Icons.Filled.FilterList, contentDescription = strings.downloads.filterAndScanSettings)
+                if (badge > 0) {
+                    // 角标画在**右下**而不是右上：右侧紧邻搜索框，右上角那 8dp
+                    // 会被输入框的圆角吃掉一半，看起来像落错了位置。
+                    Box(
+                        Modifier.align(Alignment.BottomEnd)
+                            .padding(end = 10.dp, bottom = 10.dp)
+                            .size(8.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+            }
         }
     }
 
@@ -1323,17 +1338,6 @@ private fun LibraryFilterMenu(
             },
         )
     }
-}
-
-@Composable
-private fun FilterToggle(label: String, checked: Boolean, onToggle: () -> Unit) {
-    DropdownMenuItem(
-        text = { CpText(label) },
-        trailingIcon = {
-            Checkbox(checked = checked, onCheckedChange = { onToggle() })
-        },
-        onClick = onToggle,
-    )
 }
 
 @Composable
@@ -1891,38 +1895,28 @@ private fun ColumnScope.LocalPlaylistDetail(
                 // 两个独立图标会把 390dp 下的标题挤成「Late Night …」；收进一个溢出菜单，
                 // 标题多出 48dp，删除也仍然要经过 CpConfirmHost 的二次确认。
                 var actionsExpanded by remember { mutableStateOf(false) }
-                Box {
+                val actionItems = listOf(
+                    CpContextMenuItem(
+                        label = strings.library.renamePlaylist,
+                        icon = Icons.Filled.Edit,
+                        onClick = onRename,
+                    ),
+                    CpContextMenuItem(
+                        label = strings.library.deletePlaylist,
+                        icon = Icons.Filled.Delete,
+                        danger = true,
+                        onClick = onDelete,
+                    ),
+                )
+                CpAnchoredMenu(
+                    expanded = actionsExpanded,
+                    onDismiss = { actionsExpanded = false },
+                    items = actionItems,
+                ) {
                     IconButton(onClick = { actionsExpanded = true }) {
                         Icon(
                             Icons.Filled.MoreVert,
                             contentDescription = strings.downloads.playlistOptions,
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = actionsExpanded,
-                        onDismissRequest = { actionsExpanded = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { CpText(strings.library.renamePlaylist) },
-                            leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
-                            onClick = {
-                                actionsExpanded = false
-                                onRename()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { CpText(strings.library.deletePlaylist) },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Filled.Delete,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                )
-                            },
-                            onClick = {
-                                actionsExpanded = false
-                                onDelete()
-                            },
                         )
                     }
                 }
@@ -2126,7 +2120,23 @@ private fun GridSortMenu(
     onSelect: (LocalGridSort) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    Box {
+    val sortItems = LocalGridSort.entries.map { option ->
+        val label = when (option) {
+            LocalGridSort.NAME -> strings.downloads.sortName
+            LocalGridSort.COUNT -> strings.downloads.sortCount
+            LocalGridSort.RECENT -> strings.downloads.sortRecent
+        }
+        CpContextMenuItem(
+            label = label,
+            isSelected = option == current,
+            onClick = { onSelect(option) },
+        )
+    }
+    CpAnchoredMenu(
+        expanded = expanded,
+        onDismiss = { expanded = false },
+        items = sortItems,
+    ) {
         IconButton(onClick = { expanded = true }) {
             Icon(
                 Icons.AutoMirrored.Filled.Sort,
@@ -2134,22 +2144,6 @@ private fun GridSortMenu(
                 tint = if (current == LocalGridSort.NAME) MaterialTheme.colorScheme.onSurfaceVariant
                 else MaterialTheme.colorScheme.primary,
             )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            LocalGridSort.entries.forEach { option ->
-                val label = when (option) {
-                    LocalGridSort.NAME -> strings.downloads.sortName
-                    LocalGridSort.COUNT -> strings.downloads.sortCount
-                    LocalGridSort.RECENT -> strings.downloads.sortRecent
-                }
-                DropdownMenuItem(
-                    text = { CpText(label) },
-                    onClick = {
-                        expanded = false
-                        onSelect(option)
-                    },
-                )
-            }
         }
     }
 }
@@ -2913,7 +2907,23 @@ private fun SortMenu(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val isDefault = current == LocalLibrarySort.TITLE && !descending
-    Box {
+    val sortItems = LocalLibrarySort.entries.map { option ->
+        val active = option == current
+        CpContextMenuItem(
+            label = if (active) {
+                "${option.label} ${if (descending) "↓" else "↑"}"
+            } else {
+                option.label
+            },
+            isSelected = active,
+            onClick = { onSelect(option) },
+        )
+    }
+    CpAnchoredMenu(
+        expanded = expanded,
+        onDismiss = { expanded = false },
+        items = sortItems,
+    ) {
         IconButton(onClick = { expanded = true }) {
             Icon(
                 Icons.AutoMirrored.Filled.Sort,
@@ -2921,28 +2931,6 @@ private fun SortMenu(
                 tint = if (isDefault) MaterialTheme.colorScheme.onSurfaceVariant
                 else MaterialTheme.colorScheme.primary,
             )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            LocalLibrarySort.entries.forEach { option ->
-                val active = option == current
-                DropdownMenuItem(
-                    text = {
-                        CpText(
-                            if (active) {
-                                "${option.label} ${if (descending) "↓" else "↑"}"
-                            } else {
-                                option.label
-                            },
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (active) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                        )
-                    },
-                    onClick = {
-                        expanded = false
-                        onSelect(option)
-                    },
-                )
-            }
         }
     }
 }

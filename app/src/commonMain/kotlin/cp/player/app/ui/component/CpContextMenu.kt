@@ -1,12 +1,18 @@
 package cp.player.app.ui.component
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -66,6 +72,8 @@ data class CpContextMenuItem(
     val danger: Boolean = false,
     /** 当前生效项（排序方式等选择型菜单）：以主题色高亮。 */
     val isSelected: Boolean = false,
+    /** 点击后是否自动关闭菜单；多选过滤等需要连续点选的菜单项可设为 false。 */
+    val dismissOnClick: Boolean = true,
 )
 
 /** 菜单里的水平分隔线占位项。 */
@@ -171,32 +179,65 @@ fun CpContextMenu(
     Box(boxModifier) {
         content()
         val anchor = showAt
-        if (anchor != null && !currentItems.isNullOrEmpty()) {
+        val itemsSnapshot = currentItems.orEmpty()
+        if (anchor != null && itemsSnapshot.isNotEmpty()) {
             val density = LocalDensity.current
             val gapPx = with(density) { 4.dp.roundToPx() }
             val marginPx = with(density) { 8.dp.roundToPx() }
             val positionProvider = remember(anchor, gapPx, marginPx) {
                 CpContextMenuPositionProvider(anchor, gapPx, marginPx)
             }
-            Popup(
-                popupPositionProvider = positionProvider,
-                onDismissRequest = dismissMenu,
-                // clippingEnabled = true：确保右键菜单完全被约束在宿主软件窗口内，
-                // 结合 CpContextMenuPositionProvider 的动态翻转与安全边距钳制，
-                // 彻底杜绝菜单穿出到系统桌面或被边缘截断的问题。
-                properties = PopupProperties(focusable = true, clippingEnabled = true),
-            ) {
-                AnimatedVisibility(
-                    visibleState = visibleState,
-                    enter = fadeIn(CpMotion.effectsFast()),
-                    exit = fadeOut(CpMotion.effectsFast()),
-                ) {
-                    CpContextMenuPanel(
-                        items = currentItems.orEmpty(),
-                        onDismiss = dismissMenu,
-                    )
-                }
-            }
+            CpMenuPopup(
+                visibleState = visibleState,
+                positionProvider = positionProvider,
+                items = itemsSnapshot,
+                onDismiss = dismissMenu,
+            )
+        }
+    }
+}
+
+private val MenuEnterTransition = fadeIn(
+    animationSpec = tween(durationMillis = 100, easing = CpMotion.EmphasizedDecelerateEasing),
+) + scaleIn(
+    initialScale = 0.96f,
+    animationSpec = tween(durationMillis = 100, easing = CpMotion.EmphasizedDecelerateEasing),
+)
+
+private val MenuExitTransition = fadeOut(
+    animationSpec = tween(durationMillis = 75, easing = FastOutLinearInEasing),
+) + scaleOut(
+    targetScale = 0.97f,
+    animationSpec = tween(durationMillis = 75, easing = FastOutLinearInEasing),
+)
+
+/**
+ * 桌面端右键菜单与锚定「更多」菜单共用的弹出层容器，统一快的小淡入淡出动效与面板样式。
+ */
+@Composable
+private fun CpMenuPopup(
+    visibleState: MutableTransitionState<Boolean>,
+    positionProvider: PopupPositionProvider,
+    items: List<CpContextMenuItem>,
+    onDismiss: () -> Unit,
+) {
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismiss,
+        // clippingEnabled = true：确保菜单完全被约束在宿主软件窗口内，
+        // 结合 PositionProvider 的动态翻转与安全边距钳制，
+        // 彻底杜绝菜单穿出到系统桌面或被边缘截断的问题。
+        properties = PopupProperties(focusable = true, clippingEnabled = true),
+    ) {
+        AnimatedVisibility(
+            visibleState = visibleState,
+            enter = MenuEnterTransition,
+            exit = MenuExitTransition,
+        ) {
+            CpContextMenuPanel(
+                items = items,
+                onDismiss = onDismiss,
+            )
         }
     }
 }
@@ -214,8 +255,10 @@ private fun CpContextMenuPanel(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
     ) {
         Column(
-            Modifier.padding(6.dp).widthIn(min = 176.dp, max = 264.dp)
-                .heightIn(max = 420.dp),
+            Modifier.padding(6.dp)
+                .widthIn(min = 176.dp, max = 264.dp)
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState()),
         ) {
             items.forEachIndexed { index, item ->
                 if (item.isSeparator()) {
@@ -244,7 +287,7 @@ private fun CpContextMenuPanel(
                             }
                         )
                         .clickable(enabled = item.enabled) {
-                            onDismiss()
+                            if (item.dismissOnClick) onDismiss()
                             item.onClick()
                         }
                         .padding(horizontal = 10.dp, vertical = 9.dp),
@@ -331,7 +374,11 @@ private fun CpContextMenuBottomSheet(
                         .clickable(enabled = item.enabled) {
                             // 弹层内的动作统一用宿主底部起点，避免 Popup 局部坐标串到主窗口左上角。
                             if (flightKind != null) ParabolicFlight.launchFromSheet(flightKind, null)
-                            feedback.run(feedbackMessage, { item.onClick() }, true)
+                            if (item.dismissOnClick) {
+                                feedback.run(feedbackMessage, { item.onClick() }, true)
+                            } else {
+                                item.onClick()
+                            }
                         }
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -375,26 +422,38 @@ fun CpAnchoredMenu(
     content: @Composable () -> Unit,
 ) {
     val isDesktop = LocalWindowChromeActive.current
+    val visibleState = remember { MutableTransitionState(false) }
+    var lastItems by remember { mutableStateOf(items.orEmpty()) }
+    if (!items.isNullOrEmpty()) {
+        lastItems = items
+    }
+    val hasItems = !items.isNullOrEmpty()
+    if (isDesktop) {
+        visibleState.targetState = expanded && hasItems
+    } else if (visibleState.currentState || visibleState.targetState) {
+        visibleState.targetState = false
+    }
+
     Box(modifier) {
         content()
-        if (expanded && !items.isNullOrEmpty()) {
-            if (isDesktop) {
+        if (isDesktop) {
+            val showPopup = visibleState.currentState || visibleState.targetState
+            if (showPopup && lastItems.isNotEmpty()) {
                 val density = LocalDensity.current
                 val gapPx = with(density) { 4.dp.roundToPx() }
                 val marginPx = with(density) { 8.dp.roundToPx() }
                 val positionProvider = remember(gapPx, marginPx) {
                     CpAnchoredMenuPositionProvider(gapPx, marginPx)
                 }
-                Popup(
-                    popupPositionProvider = positionProvider,
-                    onDismissRequest = onDismiss,
-                    properties = PopupProperties(focusable = true, clippingEnabled = true),
-                ) {
-                    CpContextMenuPanel(items = items.orEmpty(), onDismiss = onDismiss)
-                }
-            } else {
-                CpContextMenuBottomSheet(items = items.orEmpty(), onDismiss = onDismiss)
+                CpMenuPopup(
+                    visibleState = visibleState,
+                    positionProvider = positionProvider,
+                    items = lastItems,
+                    onDismiss = onDismiss,
+                )
             }
+        } else if (expanded && hasItems) {
+            CpContextMenuBottomSheet(items = items.orEmpty(), onDismiss = onDismiss)
         }
     }
 }
@@ -463,17 +522,35 @@ internal class CpContextMenuPositionProvider(
 
         val belowY = cursorY + gapPx
         val aboveY = cursorY - gapPx - popupContentSize.height
-
-        val y = when {
-            belowY + popupContentSize.height <= windowSize.height - marginPx && belowY >= minMarginY -> belowY
-            aboveY >= minMarginY && aboveY + popupContentSize.height <= windowSize.height - minMarginY -> aboveY
-            belowY + popupContentSize.height <= windowSize.height && belowY >= 0 -> belowY.coerceIn(minMarginY, maxMarginY)
-            aboveY >= 0 && aboveY + popupContentSize.height <= windowSize.height -> aboveY.coerceIn(minMarginY, maxMarginY)
-            else -> (if (belowY > maxMarginY) aboveY else belowY).coerceIn(minMarginY, maxMarginY)
-        }
+        val y = resolveMenuVerticalPosition(
+            belowY = belowY,
+            aboveY = aboveY,
+            popupHeight = popupContentSize.height,
+            windowHeight = windowSize.height,
+            minMarginY = minMarginY,
+            maxMarginY = maxMarginY,
+        )
 
         return IntOffset(x, y)
     }
+}
+
+/**
+ * 在优先向下展开与向上翻转之间选择保证菜单完整落入窗口的纵坐标。
+ */
+private fun resolveMenuVerticalPosition(
+    belowY: Int,
+    aboveY: Int,
+    popupHeight: Int,
+    windowHeight: Int,
+    minMarginY: Int,
+    maxMarginY: Int,
+): Int = when {
+    belowY + popupHeight <= windowHeight - minMarginY && belowY >= minMarginY -> belowY
+    aboveY >= minMarginY && aboveY + popupHeight <= windowHeight - minMarginY -> aboveY
+    belowY + popupHeight <= windowHeight && belowY >= 0 -> belowY.coerceIn(minMarginY, maxMarginY)
+    aboveY >= 0 && aboveY + popupHeight <= windowHeight -> aboveY.coerceIn(minMarginY, maxMarginY)
+    else -> (if (belowY > maxMarginY) aboveY else belowY).coerceIn(minMarginY, maxMarginY)
 }
 
 /**
@@ -513,14 +590,14 @@ internal class CpAnchoredMenuPositionProvider(
 
         val belowY = anchorBounds.bottom + gapPx
         val aboveY = anchorBounds.top - gapPx - popupContentSize.height
-
-        val y = when {
-            belowY + popupContentSize.height <= windowSize.height - marginPx && belowY >= minMarginY -> belowY
-            aboveY >= minMarginY && aboveY + popupContentSize.height <= windowSize.height - minMarginY -> aboveY
-            belowY + popupContentSize.height <= windowSize.height && belowY >= 0 -> belowY.coerceIn(minMarginY, maxMarginY)
-            aboveY >= 0 && aboveY + popupContentSize.height <= windowSize.height -> aboveY.coerceIn(minMarginY, maxMarginY)
-            else -> (if (belowY > maxMarginY) aboveY else belowY).coerceIn(minMarginY, maxMarginY)
-        }
+        val y = resolveMenuVerticalPosition(
+            belowY = belowY,
+            aboveY = aboveY,
+            popupHeight = popupContentSize.height,
+            windowHeight = windowSize.height,
+            minMarginY = minMarginY,
+            maxMarginY = maxMarginY,
+        )
 
         return IntOffset(x, y)
     }
