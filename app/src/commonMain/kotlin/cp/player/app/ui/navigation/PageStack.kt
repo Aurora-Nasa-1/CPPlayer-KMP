@@ -152,20 +152,20 @@ private fun RoutePage.motion(): PageMotion = when (this) {
 internal fun cpPredictivePopTransition(swipeEdge: Int): ContentTransform {
     val edgeSign = if (swipeEdge == NavigationEvent.EDGE_RIGHT) -1f else 1f
     val enter = scaleIn(
-        animationSpec = tween(260, easing = LinearEasing),
+        animationSpec = tween(220, easing = LinearEasing),
         initialScale = 0.96f,
     ) + slideInHorizontally(
-        animationSpec = tween(260, easing = LinearEasing),
-    ) { -(it * 0.06f * edgeSign).roundToInt() } +
-        fadeIn(tween(260, easing = LinearEasing), initialAlpha = 0.72f)
+        animationSpec = tween(220, easing = LinearEasing),
+    ) { -(it * 0.08f * edgeSign).roundToInt() } +
+        fadeIn(tween(220, easing = LinearEasing), initialAlpha = 0.75f)
     val exit = scaleOut(
-        animationSpec = tween(260, easing = LinearEasing),
+        animationSpec = tween(220, easing = LinearEasing),
         targetScale = 0.90f,
         transformOrigin = if (edgeSign > 0f) TransformOrigin(0.82f, 0.5f) else TransformOrigin(0.18f, 0.5f),
     ) + slideOutHorizontally(
-        animationSpec = tween(260, easing = LinearEasing),
-    ) { (it * 0.14f * edgeSign).roundToInt() } +
-        fadeOut(tween(260, easing = LinearEasing), targetAlpha = 0.35f)
+        animationSpec = tween(220, easing = LinearEasing),
+    ) { (it * 0.18f * edgeSign).roundToInt() } +
+        fadeOut(tween(220, easing = LinearEasing), targetAlpha = 0f)
     return (enter togetherWith exit).apply {
         targetContentZIndex = -1f
     }

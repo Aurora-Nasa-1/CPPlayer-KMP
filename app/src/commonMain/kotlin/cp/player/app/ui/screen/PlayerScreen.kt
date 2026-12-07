@@ -237,6 +237,7 @@ class PlayerScreen : RoutePage {
                 Modifier.sharedBounds(
                     rememberSharedContentState("player-container"),
                     navAnimScope,
+                    boundsTransform = CpMotion.PlayerSharedBoundsTransform,
                     zIndexInOverlay = 0f,
                 )
             }
@@ -246,6 +247,7 @@ class PlayerScreen : RoutePage {
                 Modifier.sharedBounds(
                     rememberSharedContentState("cover-${currentTrack.id}"),
                     navAnimScope,
+                    boundsTransform = CpMotion.PlayerSharedBoundsTransform,
                     zIndexInOverlay = 1f,
                     clipInOverlayDuringTransition = OverlayClip(MaterialTheme.shapes.medium),
                 )
@@ -256,6 +258,7 @@ class PlayerScreen : RoutePage {
                 Modifier.sharedBounds(
                     rememberSharedContentState("title-${currentTrack.id}"),
                     navAnimScope,
+                    boundsTransform = CpMotion.PlayerSharedBoundsTransform,
                     resizeMode = androidx.compose.animation.SharedTransitionScope.ResizeMode.scaleToBounds(
                         ContentScale.Fit,
                         Alignment.CenterStart,
@@ -269,6 +272,7 @@ class PlayerScreen : RoutePage {
                 Modifier.sharedBounds(
                     rememberSharedContentState("artist-${currentTrack.id}"),
                     navAnimScope,
+                    boundsTransform = CpMotion.PlayerSharedBoundsTransform,
                     resizeMode = androidx.compose.animation.SharedTransitionScope.ResizeMode.scaleToBounds(
                         ContentScale.Fit,
                         Alignment.CenterStart,
@@ -789,6 +793,7 @@ fun androidx.compose.animation.SharedTransitionScope.PlayerScreenContent(
         Modifier.sharedBounds(
             sharedContentState = rememberSharedContentState(key = "player-container"),
             animatedVisibilityScope = animatedVisibilityScope,
+            boundsTransform = CpMotion.PlayerSharedBoundsTransform,
             zIndexInOverlay = 0f,
         )
     } else Modifier
@@ -1253,6 +1258,7 @@ private fun androidx.compose.animation.SharedTransitionScope.PlayerPage(
                 Modifier.sharedBounds(
                     sharedContentState = rememberSharedContentState(key = "cover-${track.id}"),
                     animatedVisibilityScope = animatedVisibilityScope,
+                    boundsTransform = CpMotion.PlayerSharedBoundsTransform,
                     zIndexInOverlay = 1f,
                     clipInOverlayDuringTransition = OverlayClip(coverShape),
                 )
@@ -1261,6 +1267,7 @@ private fun androidx.compose.animation.SharedTransitionScope.PlayerPage(
                 Modifier.sharedBounds(
                     sharedContentState = rememberSharedContentState(key = "title-${track.id}"),
                     animatedVisibilityScope = animatedVisibilityScope,
+                    boundsTransform = CpMotion.PlayerSharedBoundsTransform,
                     resizeMode = androidx.compose.animation.SharedTransitionScope.ResizeMode.scaleToBounds(
                         ContentScale.Fit,
                         Alignment.CenterStart,
@@ -1272,6 +1279,7 @@ private fun androidx.compose.animation.SharedTransitionScope.PlayerPage(
                 Modifier.sharedBounds(
                     sharedContentState = rememberSharedContentState(key = "artist-${track.id}"),
                     animatedVisibilityScope = animatedVisibilityScope,
+                    boundsTransform = CpMotion.PlayerSharedBoundsTransform,
                     resizeMode = androidx.compose.animation.SharedTransitionScope.ResizeMode.scaleToBounds(
                         ContentScale.Fit,
                         Alignment.CenterStart,

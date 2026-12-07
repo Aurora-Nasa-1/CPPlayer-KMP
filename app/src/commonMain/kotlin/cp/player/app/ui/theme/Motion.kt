@@ -1,7 +1,15 @@
 package cp.player.app.ui.theme
 
+import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -16,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 
@@ -31,8 +40,10 @@ import kotlin.math.roundToInt
  * 统一从这里取，就不会混。三档速度（fast / default / slow）分别对应
  * 「小控件即时反馈」/「常规状态切换」/「整页级转场」。
  *
- * ⚠️ 这些 spec 由 `MaterialExpressiveTheme` 注入（见 [CpTheme]）。若主题退化成普通
- * `MaterialTheme`，拿到的会是默认的 standard scheme，动效会变「钝」但不报错。
+ * ⚠️ 这些 spec 由 `MaterialExpressiveTheme` 注入（见 [CpTheme]）。默认 [MotionScheme.expressive]
+ * 的弹簧刚度偏软（defaultSpatial stiffness=380、slow=200、fast damping=0.6），在全站按钮、
+ * 切页与列表反馈上容易显得发钝拖尾；本应用使用 [CpMotion.motionScheme] 在保留 M3E 轻弹性
+ * 质感的同时显著提高刚度，让交互起落更跟手。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 object CpMotion {
@@ -42,16 +53,63 @@ object CpMotion {
      *
      * 沉浸态是一组**必须同拍**的动画，不是一个独立动画：
      *
-     * - `MainScreen`：播放页覆盖层的淡入 / 淡出（AnimatedContent）；
+     * - `MainScreen` / `PlayerOverlayHost`：播放页覆盖层的淡入 / 淡出；
      * - `App`：窗口顶栏占位高度的涨落（背景因此铺到 / 退出窗口顶边）；
      * - `DesktopTitleBar`：标题栏除窗口钮外全部内容的淡出 / 淡入。
      *
      * 三处钉在同一个数上，读起来才是「一次交接」：顶栏让位的同时页面长出来。
-     * 各自用各自习惯的时长（第一版：顶栏 200ms、背景 300ms、页面 400ms）就会出现
-     * 「中间有一段顶栏是空的，页面才姗姗来迟」的时序错位 —— 这正是用户点名的那处。
      * ⚠️ 改这里之前先读上面三个调用点的注释。
      */
-    const val PlayerExpandMs = 400
+    const val PlayerExpandMs = 260
+
+    /** Material 3 Emphasized Decelerate：起步即刻响应、落位顺滑收敛，无弹簧长拖尾。 */
+    val EmphasizedDecelerateEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+
+    /** 播放页共享元素（封面 / 标题 / 歌手 / 容器）的边界过渡，避免落回 Compose 默认 400 刚度的慢弹簧。 */
+    @OptIn(ExperimentalSharedTransitionApi::class)
+    val PlayerSharedBoundsTransform = BoundsTransform { _, _ ->
+        spring(
+            dampingRatio = 0.9f,
+            stiffness = 950f,
+            visibilityThreshold = Rect.VisibilityThreshold,
+        )
+    }
+
+    /**
+     * 单例 Expressive 动效方案：较系统默认 `MotionScheme.expressive()` 提高刚度并收敛阻尼，
+     * 保持轻微回弹的同时消除 500ms+ 拖尾，确保全应用点击、切换与 M3 控件响应利落。
+     *
+     * 单例本身保证跨重组引用稳定，不会触发 `animate*AsState` 误重启。
+     */
+    private val appMotionScheme: MotionScheme = object : MotionScheme {
+        private val defaultSpatial = spring<Any>(dampingRatio = 0.85f, stiffness = 750f)
+        private val fastSpatial = spring<Any>(dampingRatio = 0.78f, stiffness = 1400f)
+        private val slowSpatial = spring<Any>(dampingRatio = 0.85f, stiffness = 420f)
+        private val defaultEffects = spring<Any>(dampingRatio = 1.0f, stiffness = 2000f)
+        private val fastEffects = spring<Any>(dampingRatio = 1.0f, stiffness = 4500f)
+        private val slowEffects = spring<Any>(dampingRatio = 1.0f, stiffness = 1000f)
+
+        @Suppress("UNCHECKED_CAST")
+        override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = defaultSpatial as SpringSpec<T>
+
+        @Suppress("UNCHECKED_CAST")
+        override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = fastSpatial as SpringSpec<T>
+
+        @Suppress("UNCHECKED_CAST")
+        override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> = slowSpatial as SpringSpec<T>
+
+        @Suppress("UNCHECKED_CAST")
+        override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> = defaultEffects as SpringSpec<T>
+
+        @Suppress("UNCHECKED_CAST")
+        override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = fastEffects as SpringSpec<T>
+
+        @Suppress("UNCHECKED_CAST")
+        override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = slowEffects as SpringSpec<T>
+    }
+
+    /** 提供给 [CpTheme] 注入的稳定动效方案实例。 */
+    fun motionScheme(): MotionScheme = appMotionScheme
 
     /** 常规位移：大多数位置 / 尺寸变化的默认值。 */
     @Composable
@@ -86,82 +144,74 @@ object CpMotion {
     /**
      * 页面转场规格快照：一次取值，随处可用。
      *
-     * **为什么不是 `@Composable fun sharedAxisX(isPop: Boolean)`**：
-     * Voyager 的 `ScreenTransition(transition = { … })` 与 `AnimatedContent(transitionSpec = { … })`
-     * 收到的都是**普通 lambda**（`AnimatedContentTransitionScope<*>.() -> ContentTransform`），
-     * 不在组合上下文里。在那里调用 `@Composable` 函数会直接报编译错误
-     * 「@Composable invocations can only happen from the context of a @Composable function」。
-     *
-     * 而 spec 本身只是主题注入的几个不可变对象，**取值需要组合上下文，算转场不需要**。
-     * 所以拆成两步：取值留在组合期（[rememberCpPageTransitions]），
-     * 算转场是纯函数（本类方法）—— 页面切换是每秒都可能发生的事，
-     * 每帧在组合上下文里重算一遍转场既没必要也不成立。
+     * 页面级 push/pop 转场刻意使用有界 [EmphasizedDecelerateEasing] 缓动而非无界低刚度弹簧：
+     * Compose `IntOffset` 的 `VisibilityThreshold` 为 1px，在 1080p+ 屏幕上 25% 屏宽位移用
+     * 软弹簧收尾长达 500–600ms，导致按钮返回比安卓预测性侧滑返回慢一倍以上。
+     * 改用 Emphasized Decelerate 有界时长后，点击首帧即刻响应、约 210ms 干净落位且无尾帧滞留。
      */
     @Stable
     class Transitions internal constructor(
-        private val spatialSpec: FiniteAnimationSpec<IntOffset>,
-        private val effectsSpec: FiniteAnimationSpec<Float>,
-        private val fastEffectsSpec: FiniteAnimationSpec<Float>,
+        private val pushEnterSlideSpec: FiniteAnimationSpec<IntOffset>,
+        private val pushExitSlideSpec: FiniteAnimationSpec<IntOffset>,
+        private val popEnterSlideSpec: FiniteAnimationSpec<IntOffset>,
+        private val popExitSlideSpec: FiniteAnimationSpec<IntOffset>,
+        private val pushEnterFadeSpec: FiniteAnimationSpec<Float>,
+        private val popEnterFadeSpec: FiniteAnimationSpec<Float>,
+        private val exitFadeSpec: FiniteAnimationSpec<Float>,
     ) {
 
         /**
-         * M3 Expressive Shared Axis (X 轴横向位移) 页面切换转场动效。
-         *
-         * 遵循 Material Design 3 / M3 Expressive 标准规范：
-         * - 空间轴 (Spatial): 页面滑动约 25% 距离，采用带弹性且阻尼自然的 Expressive spring (defaultSpatialSpec)
-         * - 效果轴 (Effects): 同步配合透明度进出淡化，采用严禁回弹的 effectsSpec (defaultEffectsSpec / fastEffectsSpec)
+         * M3 Shared Axis (X 轴横向位移) 页面切换转场动效。
          *
          * @param isPop 是否为出栈 (Pop) 返回操作；false 为进栈 (Push) 前进操作
          */
         fun sharedAxisX(isPop: Boolean): ContentTransform = if (isPop) {
-            ((slideInHorizontally(spatialSpec) { -(it * 0.25f).roundToInt() } + fadeIn(effectsSpec)) togetherWith
-                (slideOutHorizontally(spatialSpec) { (it * 0.25f).roundToInt() } + fadeOut(fastEffectsSpec)))
+            ((slideInHorizontally(popEnterSlideSpec) { -(it * 0.12f).roundToInt() } +
+                fadeIn(popEnterFadeSpec, initialAlpha = 0.78f)) togetherWith
+                (slideOutHorizontally(popExitSlideSpec) { (it * 0.22f).roundToInt() } +
+                    fadeOut(exitFadeSpec)))
                 .apply {
                     // 出栈（返回）：当前页在上层滑出，下层目标页从左侧露出，而非新页盖在旧页上。
-                    // Compose 默认 targetContentZIndex=0f 且目标页最后放置、压在旧页之上，
-                    // 二级设置页返回时会出现新页压盖旧页的「奇怪」层级动画；显式压到 -1f 恢复正常叠序。
                     targetContentZIndex = -1f
                 }
         } else {
-            (slideInHorizontally(spatialSpec) { (it * 0.25f).roundToInt() } + fadeIn(effectsSpec)) togetherWith
-                (slideOutHorizontally(spatialSpec) { -(it * 0.25f).roundToInt() } + fadeOut(fastEffectsSpec))
+            (slideInHorizontally(pushEnterSlideSpec) { (it * 0.20f).roundToInt() } +
+                fadeIn(pushEnterFadeSpec)) togetherWith
+                (slideOutHorizontally(pushExitSlideSpec) { -(it * 0.10f).roundToInt() } +
+                    fadeOut(exitFadeSpec))
         }
 
         /**
-         * M3 Expressive Shared Axis (Y 轴纵向位移) 页面切换转场动效。
-         *
-         * 适用于自底向上弹出的全屏页面或垂直层级递进转场。
+         * M3 Shared Axis (Y 轴纵向位移) 页面切换转场动效。
          *
          * @param isPop 是否为出栈 (Pop) 返回操作；false 为进栈 (Push) 前进操作
          */
         fun sharedAxisY(isPop: Boolean): ContentTransform = if (isPop) {
-            (slideInVertically(spatialSpec) { -(it * 0.25f).roundToInt() } + fadeIn(effectsSpec)) togetherWith
-                (slideOutVertically(spatialSpec) { (it * 0.25f).roundToInt() } + fadeOut(fastEffectsSpec))
+            (slideInVertically(popEnterSlideSpec) { -(it * 0.12f).roundToInt() } +
+                fadeIn(popEnterFadeSpec, initialAlpha = 0.78f)) togetherWith
+                (slideOutVertically(popExitSlideSpec) { (it * 0.20f).roundToInt() } +
+                    fadeOut(exitFadeSpec))
         } else {
-            (slideInVertically(spatialSpec) { (it * 0.25f).roundToInt() } + fadeIn(effectsSpec)) togetherWith
-                (slideOutVertically(spatialSpec) { -(it * 0.25f).roundToInt() } + fadeOut(fastEffectsSpec))
+            (slideInVertically(pushEnterSlideSpec) { (it * 0.20f).roundToInt() } +
+                fadeIn(pushEnterFadeSpec)) togetherWith
+                (slideOutVertically(pushExitSlideSpec) { -(it * 0.10f).roundToInt() } +
+                    fadeOut(exitFadeSpec))
         }
     }
 }
 
+private val DefaultPageTransitions = CpMotion.Transitions(
+    pushEnterSlideSpec = tween(durationMillis = 230, easing = CpMotion.EmphasizedDecelerateEasing),
+    pushExitSlideSpec = tween(durationMillis = 210, easing = CpMotion.EmphasizedDecelerateEasing),
+    popEnterSlideSpec = tween(durationMillis = 200, easing = CpMotion.EmphasizedDecelerateEasing),
+    popExitSlideSpec = tween(durationMillis = 190, easing = CpMotion.EmphasizedDecelerateEasing),
+    pushEnterFadeSpec = tween(durationMillis = 170, easing = CpMotion.EmphasizedDecelerateEasing),
+    popEnterFadeSpec = tween(durationMillis = 150, easing = CpMotion.EmphasizedDecelerateEasing),
+    exitFadeSpec = tween(durationMillis = 120, easing = FastOutLinearInEasing),
+)
+
 /**
- * 在组合期取一次转场规格，供**非组合**的 `transitionSpec` / Voyager `transition` 使用。
- *
- * 用法：
- * ```
- * val pageTransitions = rememberCpPageTransitions()   // 组合上下文
- * AnimatedContent(targetState, transitionSpec = { pageTransitions.sharedAxisX(isPop) }) { … }
- * ```
- *
- * 只用 `remember` 缓存而不每次都新建：spec 由 `MaterialTheme.motionScheme` 提供，
- * 换主题（含「减少动效」档位）时 key 变化会重建 —— 这正是我们要的行为。
+ * 在组合期取一次转场规格，供**非组合**的 `transitionSpec` 使用。
  */
 @Composable
-fun rememberCpPageTransitions(): CpMotion.Transitions {
-    val spatialSpec: FiniteAnimationSpec<IntOffset> = CpMotion.spatial()
-    val effectsSpec: FiniteAnimationSpec<Float> = CpMotion.effects()
-    val fastEffectsSpec: FiniteAnimationSpec<Float> = CpMotion.effectsFast()
-    return remember(spatialSpec, effectsSpec, fastEffectsSpec) {
-        CpMotion.Transitions(spatialSpec, effectsSpec, fastEffectsSpec)
-    }
-}
+fun rememberCpPageTransitions(): CpMotion.Transitions = remember { DefaultPageTransitions }

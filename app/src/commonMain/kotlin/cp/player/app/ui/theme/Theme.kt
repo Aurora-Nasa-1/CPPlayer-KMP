@@ -6,7 +6,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -170,11 +169,9 @@ fun CpTheme(
         animated
     }
 
-    // Expressive 动效方案。**必须 remember**：`MotionScheme.expressive()` 每次都返回新实例时，
-    // 所有读 `MaterialTheme.motionScheme` 的 `animate*AsState` 会把 targetState 认成变了，
-    // 于是动画被无限重启动 —— 表现是「控件一直在轻微抖」+ 持续吃 CPU。
-    // （与 TOPICS.md 里 `ColorScheme` 没重写 `equals` 那个坑同源。）
-    val motionScheme = remember { MotionScheme.expressive() }
+    // Expressive 动效方案（单例稳定引用，见 CpMotion.motionScheme）：
+    // 相对默认 MotionScheme.expressive() 提高刚度并收敛阻尼，避免点击与转场发钝拖尾。
+    val motionScheme = remember { CpMotion.motionScheme() }
 
     // 字阶 + 字体。字体要从 Compose 资源读（`Font(Res.font.*)` 是 @Composable），
     // 所以只能在主题里装配，不能放进顶层的 `val AppTypography`（见 Type.kt 的说明）。

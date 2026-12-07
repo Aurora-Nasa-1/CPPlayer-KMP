@@ -118,6 +118,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -289,6 +290,7 @@ class MainScreen : RoutePage {
         val contentAppNavigator = remember(contentNavigator, navigator, playerOverlay) {
             contentNavigator?.let { StackAppNavigator(it, navigator ?: it, playerOverlay) }
         }
+        val isPlayerOverlayExpanded = playerOverlay?.isExpanded == true
         val isPlayerOverlayVisible = playerOverlay?.isVisibleOnScreen == true
         val controller = AppModel.playback
         val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
@@ -569,7 +571,7 @@ class MainScreen : RoutePage {
         }
         if (cp.player.app.platform.isAndroidPlatform()) {
             cp.player.app.platform.BackHandler(
-                enabled = expanded && !tabletExpanded && desktopPane != DesktopPane.Tabs && !isPlayerOverlayVisible && navigator?.lastItem === this@MainScreen,
+                enabled = expanded && !tabletExpanded && desktopPane != DesktopPane.Tabs && !isPlayerOverlayExpanded && navigator?.lastItem === this@MainScreen,
             ) {
                 closeDesktopOverlay()
             }
@@ -826,7 +828,7 @@ class MainScreen : RoutePage {
                                         nav = paneStack,
                                         backEnabled = navigator?.lastItem === this@MainScreen &&
                                             desktopPane == DesktopPane.Tabs &&
-                                            !isPlayerOverlayVisible,
+                                            !isPlayerOverlayExpanded,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .graphicsLayer { alpha = contentLayerAlpha },
@@ -836,7 +838,7 @@ class MainScreen : RoutePage {
                                 AnimatedContent(
                                     targetState = desktopPane,
                                     transitionSpec = {
-                                        fadeIn(tween(240)) togetherWith fadeOut(tween(160))
+                                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
                                     },
                                     label = "DesktopPane",
                                     modifier = Modifier.fillMaxSize(),
@@ -1000,7 +1002,7 @@ class MainScreen : RoutePage {
                             ) {
                                 EmbeddedContentNavigator(
                                     nav = paneStack,
-                                    backEnabled = navigator?.lastItem === this@MainScreen && !isPlayerOverlayVisible,
+                                    backEnabled = navigator?.lastItem === this@MainScreen && !isPlayerOverlayExpanded,
                                     modifier = Modifier.fillMaxSize().padding(padding),
                                 )
                             }
@@ -1406,6 +1408,7 @@ private fun TabContent(
                         Modifier
                             .fillMaxSize()
                             .clipToBounds()
+                            .focusProperties { canFocus = tab.key == effectiveSelectedKey }
                             .graphicsLayer {
                                 alpha = state.alpha.value
                                 translationX = state.slide.value * slideDistance
@@ -1802,8 +1805,8 @@ private fun EmbeddedContentNavigator(
                 backEnabled = backEnabled,
                 predictiveBackEnabled = predictiveBackEnabled,
                 transition = { _, to, isPop ->
-                    if (to == PageMotion.Playlist) {
-                        fadeIn(tween(300)) togetherWith fadeOut(tween(220))
+                    if (!isPop && to == PageMotion.Playlist) {
+                        fadeIn(tween(180)) togetherWith fadeOut(tween(130))
                     } else {
                         pageTransitions.sharedAxisX(isPop = isPop)
                     }

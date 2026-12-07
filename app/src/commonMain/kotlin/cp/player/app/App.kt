@@ -617,15 +617,15 @@ fun App(
                                                     ) {
                                                     RouteDisplay(
                                                         stack = navigator,
-                                                        backEnabled = !playerOverlay.isVisibleOnScreen,
+                                                        backEnabled = !playerOverlay.isExpanded,
                                                         predictiveBackEnabled = predictiveBackEnabled,
                                                         transition = { from, to, isPop ->
-                                                            if (to == PageMotion.Playlist || from == PageMotion.Playlist) {
-                                                                // 歌单详情 fade 转场：配合 CoverFlight 封面飞行器平滑衔接，
-                                                                // 避免整个页面横向硬滑导致封面与主页脱节。
-                                                                fadeIn(tween(300)) togetherWith fadeOut(tween(220))
+                                                            if (!isPop && to == PageMotion.Playlist) {
+                                                                // 仅在进入歌单详情时用快交叉淡入配合 CoverFlight 封面飞行；
+                                                                // 返回（isPop）无封面飞行，直接走统一返回滑出转场，与侧滑返回节奏一致。
+                                                                fadeIn(tween(180)) togetherWith fadeOut(tween(130))
                                                             } else {
-                                                                // 统一遵循 M3 Expressive Shared Axis (X 轴) 动效体系规范
+                                                                // 统一遵循 M3 Shared Axis (X 轴) 动效体系规范
                                                                 if (!isDesktop && from == PageMotion.Main && to != PageMotion.Main) {
                                                                     // 手机端从主页进入无底栏子页面：Shared Axis X 推进并维持层级
                                                                     pageTransitions.sharedAxisX(isPop = false).apply {

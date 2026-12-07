@@ -673,6 +673,7 @@ fun SharedTransitionScope.MiniPlayer(
                     Modifier.sharedBounds(
                         sharedContentState = rememberSharedContentState(key = "player-container"),
                         animatedVisibilityScope = animatedVisibilityScope,
+                        boundsTransform = CpMotion.PlayerSharedBoundsTransform,
                         zIndexInOverlay = 0f,
                         clipInOverlayDuringTransition = OverlayClip(currentShape),
                     )
@@ -1418,6 +1419,7 @@ private fun SharedTransitionScope.MiniCover(
                 .sharedBounds(
                     sharedContentState = rememberSharedContentState(key = "cover-${track.id}"),
                     animatedVisibilityScope = animatedVisibilityScope,
+                    boundsTransform = CpMotion.PlayerSharedBoundsTransform,
                     zIndexInOverlay = 1f,
                     clipInOverlayDuringTransition = OverlayClip(coverShape),
                 )
@@ -1476,6 +1478,7 @@ private fun SharedTransitionScope.MiniTrackInfo(
             modifier = Modifier.sharedBounds(
                 sharedContentState = rememberSharedContentState(key = "title-${track.id}"),
                 animatedVisibilityScope = animatedVisibilityScope,
+                boundsTransform = CpMotion.PlayerSharedBoundsTransform,
                 resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.Fit, Alignment.CenterStart),
                 zIndexInOverlay = 1f,
             )
@@ -1495,6 +1498,7 @@ private fun SharedTransitionScope.MiniTrackInfo(
                 Modifier.sharedBounds(
                     sharedContentState = rememberSharedContentState(key = "artist-${track.id}"),
                     animatedVisibilityScope = animatedVisibilityScope,
+                    boundsTransform = CpMotion.PlayerSharedBoundsTransform,
                     resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.Fit, Alignment.CenterStart),
                     zIndexInOverlay = 1f,
                 )

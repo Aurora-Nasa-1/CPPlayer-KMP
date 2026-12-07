@@ -165,6 +165,7 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
         Modifier.sharedBounds(
             sharedContentState = rememberSharedContentState("player-container"),
             animatedVisibilityScope = animatedVisibilityScope,
+            boundsTransform = CpMotion.PlayerSharedBoundsTransform,
             zIndexInOverlay = 0f,
         )
     } else Modifier
@@ -173,6 +174,7 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
         Modifier.sharedBounds(
             sharedContentState = rememberSharedContentState("cover-${currentTrack.id}"),
             animatedVisibilityScope = animatedVisibilityScope,
+            boundsTransform = CpMotion.PlayerSharedBoundsTransform,
             zIndexInOverlay = 1f,
             clipInOverlayDuringTransition = OverlayClip(MaterialTheme.shapes.medium),
         )
@@ -182,6 +184,7 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
         Modifier.sharedBounds(
             sharedContentState = rememberSharedContentState("title-${currentTrack.id}"),
             animatedVisibilityScope = animatedVisibilityScope,
+            boundsTransform = CpMotion.PlayerSharedBoundsTransform,
             resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.Fit, Alignment.CenterStart),
             zIndexInOverlay = 1f,
         )
@@ -191,6 +194,7 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
         Modifier.sharedBounds(
             sharedContentState = rememberSharedContentState("artist-${currentTrack.id}"),
             animatedVisibilityScope = animatedVisibilityScope,
+            boundsTransform = CpMotion.PlayerSharedBoundsTransform,
             resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.Fit, Alignment.CenterStart),
             zIndexInOverlay = 1f,
         )

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -140,14 +141,15 @@ internal fun PlayerOverlayHost(
     val predictiveDropPx = with(density) { 48.dp.toPx() }
     val predictiveShiftXPx = with(density) { 24.dp.toPx() }
     val resetMotion = CpMotion.spatial<Float>()
+    val dismissMotion = remember { spring<Float>(dampingRatio = 0.92f, stiffness = 1000f) }
     val gestureTransform = !desktopMotion && (dragPx > 0f || predictiveProgress > 0f)
     val openAmount = if (desktopMotion) null else transition.animateFloat(
-        transitionSpec = { resetMotion },
+        transitionSpec = { if (targetState) resetMotion else dismissMotion },
         label = "PlayerSheetPosition",
     ) { expanded -> if (expanded) 1f else 0f }
 
     val isVisible = transition.currentState || transition.targetState ||
-        (openAmount != null && openAmount.value > 0f)
+        (openAmount != null && openAmount.value > 0.005f)
 
     fun resetGesture() {
         resetJob?.cancel()
@@ -195,7 +197,7 @@ internal fun PlayerOverlayHost(
     val navEventState = rememberNavigationEventState(NavigationEventInfo.None)
     NavigationBackHandler(
         state = navEventState,
-        isBackEnabled = isVisible,
+        isBackEnabled = controller.isExpanded,
         onBackCancelled = { if (controller.isExpanded) resetGesture() },
         onBackCompleted = { dismiss() },
     )
@@ -212,7 +214,7 @@ internal fun PlayerOverlayHost(
     }
 
     if (!isAndroidPlatform()) {
-        BackHandler(enabled = isVisible) { dismiss() }
+        BackHandler(enabled = controller.isExpanded) { dismiss() }
     }
 
     val dismissHandler = remember(controller, transition, desktopMotion, dragThresholdPx, flingVelocityPx, haptics, resetMotion) {
@@ -244,24 +246,30 @@ internal fun PlayerOverlayHost(
         }
     }
 
-    val fade = if (desktopMotion) {
+    val enterFade = if (desktopMotion) {
         tween(CpMotion.PlayerExpandMs, easing = FastOutSlowInEasing)
     } else CpMotion.effects<Float>()
+    val exitFade = if (desktopMotion) {
+        tween(CpMotion.PlayerExpandMs, easing = FastOutSlowInEasing)
+    } else CpMotion.effectsFast<Float>()
 
     Box(modifier.fillMaxSize()) {
         transition.AnimatedVisibility(
             visible = { it },
-            enter = fadeIn(fade),
-            exit = fadeOut(fade),
+            enter = fadeIn(enterFade),
+            exit = fadeOut(exitFade),
         ) {
             val animScope = this
             Box(Modifier.fillMaxSize()) {
-                // Swallow gestures in the exposed area while the overlay is present.
-                Box(Modifier.matchParentSize().pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) awaitPointerEvent().changes.forEach { it.consume() }
-                    }
-                })
+                // 仅在展开态吞掉底层空白区域手势；一旦触发收起（!isExpanded）立即放行底层交互，
+                // 避免退场动画尾帧期间隐形遮罩拦截用户的后续点击或二次返回。
+                if (controller.isExpanded) {
+                    Box(Modifier.matchParentSize().pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                        }
+                    })
+                }
                 val sheet = if (openAmount == null) Modifier else Modifier.graphicsLayer {
                     val closed = 1f - openAmount.value.coerceIn(0f, 1f)
                     val dragged = (dragPx / (size.height * 0.65f).coerceAtLeast(1f)).coerceIn(0f, 1f)
