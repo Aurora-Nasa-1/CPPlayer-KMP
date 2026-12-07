@@ -111,6 +111,7 @@ Options:
   --repository-id <id>        v2 repository id
   --release-repo owner/repo   GitHub repo that hosts release assets
   --tag v<version>            Release tag (default v<version>)
+  --icon <https-url>          Plugin icon HTTPS URL for the catalog
   --artifact <spec>           platform,arch,runtime,path[,asset[,priority]]
   --set-version               Write --version into the source manifest before packing
   --version-code <int>        Lyrics versionCode when --set-version is used
@@ -326,6 +327,7 @@ function validateV2(catalog) {
     if (!ID_PATTERN.test(plugin.publisher)) fail(`Invalid v2 publisher: ${plugin.publisher}`);
     if (!["provider", "lyrics"].includes(plugin.kind)) fail(`Invalid v2 kind: ${plugin.kind}`);
     if (!plugin.name?.trim()) fail(`Invalid v2 plugin name: ${key}`);
+    if (plugin.icon !== undefined) requireHttps(plugin.icon, "plugin.icon");
     if (plugin.supportUrl !== undefined) requireHttps(plugin.supportUrl, "plugin.supportUrl");
     if (!Array.isArray(plugin.releases) || plugin.releases.length === 0) {
       fail(`v2 plugin ${key} has no releases`);
@@ -375,6 +377,7 @@ function validateV1(catalog) {
     if (!["provider", "lyrics"].includes(plugin.kind)) fail(`Invalid v1 kind: ${plugin.kind}`);
     if (!ID_PATTERN.test(plugin.id)) fail(`Invalid v1 plugin id: ${plugin.id}`);
     if (!plugin.name?.trim()) fail(`Invalid v1 plugin name: ${key}`);
+    if (plugin.icon !== undefined) requireHttps(plugin.icon, "plugin.icon");
     if (plugin.supportUrl !== undefined) requireHttps(plugin.supportUrl, "plugin.supportUrl");
     if (!SEMVER.test(plugin.version)) fail(`Invalid v1 version: ${key} ${plugin.version}`);
     if (plugin.apiVersion !== undefined && (!Number.isInteger(plugin.apiVersion) || plugin.apiVersion <= 0)) {
@@ -602,7 +605,11 @@ function main() {
     if (kind === "provider" && (flags.supportUrl ?? config.supportUrl ?? manifest.supportUrl)) {
       plugin.supportUrl = flags.supportUrl ?? config.supportUrl ?? manifest.supportUrl;
     }
-    if (flags.icon ?? config.icon) plugin.icon = flags.icon ?? config.icon;
+    const manifestIconUrl = typeof manifest.icon === "string" && manifest.icon.trim().startsWith("https://")
+      ? manifest.icon.trim()
+      : undefined;
+    const iconUrl = flags.icon ?? config.icon ?? manifestIconUrl;
+    if (iconUrl) plugin.icon = iconUrl;
     plugin.status = "active";
 
     const previous = plugin.releases.find((release) => release.version === version);
@@ -681,6 +688,9 @@ function main() {
       author: flags.author ?? config.author ?? old?.author ?? publisher,
       ...(flags.homepage ?? config.homepage ?? manifest.homepage ?? old?.homepage
         ? { homepage: flags.homepage ?? config.homepage ?? manifest.homepage ?? old?.homepage }
+        : {}),
+      ...(flags.icon ?? config.icon ?? (typeof manifest.icon === "string" && manifest.icon.trim().startsWith("https://") ? manifest.icon.trim() : undefined) ?? old?.icon
+        ? { icon: flags.icon ?? config.icon ?? (typeof manifest.icon === "string" && manifest.icon.trim().startsWith("https://") ? manifest.icon.trim() : undefined) ?? old?.icon }
         : {}),
       ...(kind === "provider" && (flags.supportUrl ?? config.supportUrl ?? manifest.supportUrl ?? old?.supportUrl)
         ? { supportUrl: flags.supportUrl ?? config.supportUrl ?? manifest.supportUrl ?? old?.supportUrl }

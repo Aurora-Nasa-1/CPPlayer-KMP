@@ -178,3 +178,64 @@ test("missing entry points fail before a ZIP is written", () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("validates manifest icon as https URL or existing relative image", () => {
+  const root = tempDir();
+  try {
+    assert.deepEqual(
+      manifestIssues({
+        id: "test-provider",
+        name: "Test",
+        version: "1.0.0",
+        type: "js",
+        contract: "kmp-sdk-v1",
+        entryPoint: "index.js",
+        icon: "https://example.com/icon.png",
+      }),
+      [],
+    );
+    assert.ok(
+      manifestIssues({
+        id: "test-provider",
+        name: "Test",
+        version: "1.0.0",
+        type: "js",
+        contract: "kmp-sdk-v1",
+        entryPoint: "index.js",
+        icon: "http://example.com/icon.png",
+      }).some((error) => error.includes("https")),
+    );
+    assert.ok(
+      manifestIssues({
+        id: "test-provider",
+        name: "Test",
+        version: "1.0.0",
+        type: "js",
+        contract: "kmp-sdk-v1",
+        entryPoint: "index.js",
+        icon: "../icon.png",
+      }).some((error) => error.includes("manifest.icon")),
+    );
+    assert.ok(
+      manifestIssues({
+        id: "test-provider",
+        name: "Test",
+        version: "1.0.0",
+        type: "js",
+        contract: "kmp-sdk-v1",
+        entryPoint: "index.js",
+        icon: "icon.txt",
+      }).some((error) => error.includes("manifest.icon")),
+    );
+
+    writeProvider(root, { icon: "assets/icon.png" });
+    assert.throws(() => packDirectory(root, { output: join(root, "out.zip") }), /manifest\.icon does not exist/);
+
+    mkdirSync(join(root, "assets"), { recursive: true });
+    writeFileSync(join(root, "assets", "icon.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const packed = packDirectory(root, { output: join(root, "out.zip") });
+    assert.equal(packed.files, 3);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

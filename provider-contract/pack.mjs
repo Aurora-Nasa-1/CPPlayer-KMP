@@ -24,6 +24,7 @@ import { deflateRawSync } from "node:zlib";
 export const CONTRACT = "kmp-sdk-v1";
 export const MAX_SCRIPT_BYTES = 1024 * 1024;
 export const MAX_NATIVE_BYTES = 64 * 1024 * 1024;
+export const MAX_ICON_BYTES = 2 * 1024 * 1024;
 export const MAX_FILES = 512;
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}$/;
@@ -31,6 +32,7 @@ const SEMVER_PATTERN =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 const CLASS_PATTERN = /^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+$/;
 const SETTING_TYPES = new Set(["string", "password", "switch", "select"]);
+const ICON_EXTENSIONS = new Set(["png", "webp", "jpg", "jpeg", "gif", "bmp"]);
 const DENIED_DIRECTORIES = new Set(["node_modules", ".git", "target"]);
 const IGNORED_FILES = new Set([".DS_Store", "Thumbs.db"]);
 
@@ -161,6 +163,36 @@ export function manifestIssues(manifest) {
         if (item.type === "select") {
           issue(errors, Array.isArray(item.options) && item.options.length > 0,
             `manifest.settingsSchema[${index}].options is required for select`);
+        }
+      }
+    }
+  }
+
+  if (manifest.icon !== undefined && manifest.icon !== null) {
+    if (typeof manifest.icon !== "string") {
+      errors.push("manifest.icon must be a string");
+    } else {
+      const iconValue = manifest.icon.trim();
+      if (iconValue.length > 1024) {
+        errors.push("manifest.icon must be at most 1024 characters");
+      } else if (iconValue.length > 0) {
+        if (iconValue.includes("://") || iconValue.toLowerCase().startsWith("data:")) {
+          let parsed;
+          try {
+            parsed = new URL(iconValue);
+          } catch {
+            parsed = null;
+          }
+          if (!parsed || parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password) {
+            errors.push("manifest.icon URL must use https without credentials");
+          }
+        } else {
+          const ext = iconValue.split("/").pop()?.split(".").pop()?.toLowerCase() ?? "";
+          if (!isSafeRelativePath(iconValue) || !iconValue.includes(".") || !ICON_EXTENSIONS.has(ext)) {
+            errors.push(
+              `manifest.icon must be an https URL or a safe relative image path (${[...ICON_EXTENSIONS].join(", ")})`,
+            );
+          }
         }
       }
     }
@@ -308,6 +340,20 @@ function validateEntryPoint(root, manifest) {
   }
 }
 
+function validateIconFile(root, manifest) {
+  if (typeof manifest.icon !== "string") return;
+  const iconValue = manifest.icon.trim();
+  if (!iconValue || iconValue.toLowerCase().startsWith("https://")) return;
+  const iconPath = join(root, ...iconValue.split("/"));
+  if (!existsSync(iconPath) || !statSync(iconPath).isFile()) {
+    throw new PackageError(`manifest.icon does not exist: ${iconValue}`);
+  }
+  const size = statSync(iconPath).size;
+  if (size <= 0 || size > MAX_ICON_BYTES) {
+    throw new PackageError(`${iconValue} is ${size} bytes; the limit is 1..${MAX_ICON_BYTES} bytes`);
+  }
+}
+
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let index = 0; index < 256; index++) {
@@ -418,6 +464,7 @@ export function packDirectory(inputDirectory, options = {}) {
   }
   const manifest = readManifest(root);
   validateEntryPoint(root, manifest);
+  validateIconFile(root, manifest);
   const outputPath = resolve(
     options.output ?? join(dirname(root), "dist", `${manifest.id}-${manifest.version}.zip`),
   );

@@ -83,6 +83,7 @@ function convert(v1, options) {
       name: plugin.name,
       description: plugin.description ?? "",
       ...(plugin.homepage ? { homepage: plugin.homepage } : {}),
+      ...(plugin.icon ? { icon: plugin.icon } : {}),
       releases: [
         {
           version: plugin.version,

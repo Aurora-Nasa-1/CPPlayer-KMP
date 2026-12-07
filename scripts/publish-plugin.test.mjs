@@ -140,3 +140,25 @@ test("derives native exports per platform and keeps v1 hashes", () => {
     rmSync(workspace, { recursive: true, force: true });
   }
 });
+
+test("carries https icon from manifest or flag into v2 and v1 catalogs", () => {
+  const workspace = tempDir();
+  try {
+    const { plugin, catalog, config } = setupJsPlugin(workspace, "icon-test");
+    const manifestPath = join(plugin, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    manifest.icon = "https://example.com/icon.png";
+    writeJson(manifestPath, manifest);
+
+    const result = run(["--config", config, "--changelog", "add icon"]);
+    assert.equal(result.status, 0, result.stderr);
+
+    const v2 = JSON.parse(readFileSync(join(catalog, "v2", "index.json"), "utf8"));
+    assert.equal(v2.plugins[0].icon, "https://example.com/icon.png");
+
+    const v1 = JSON.parse(readFileSync(join(catalog, "index.json"), "utf8"));
+    assert.equal(v1.plugins[0].icon, "https://example.com/icon.png");
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
