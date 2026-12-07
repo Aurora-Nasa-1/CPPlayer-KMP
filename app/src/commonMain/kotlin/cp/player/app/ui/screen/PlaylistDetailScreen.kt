@@ -139,8 +139,8 @@ import cp.player.app.ui.component.CpExpandableText
 import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.CpSplitButton
 import cp.player.app.ui.component.CpAdaptiveListDetailScaffold
+import cp.player.app.ui.component.rememberCpListDetailPaneScaffoldNavigator
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
-import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
 import cp.player.app.ui.component.PlaylistSortType
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.CpPlaylistHeroSkeleton
@@ -1292,7 +1292,9 @@ private fun WideLayout(
         ),
     )
 
-    val adaptiveNavigator = rememberListDetailPaneScaffoldNavigator<Unit>()
+    val adaptiveNavigator = rememberCpListDetailPaneScaffoldNavigator<Unit>(
+        horizontalPartitionSpacerSize = 0.dp,
+    )
     CpAdaptiveListDetailScaffold(
         navigator = adaptiveNavigator,
         listPane = { isDetailVisible ->
@@ -1306,8 +1308,10 @@ private fun WideLayout(
                 }
                 CpContextMenu(items = railMenu, modifier = Modifier.fillMaxSize()) {
                     ScrollColumn(
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
+                        autoHideScrollbar = true,
                     ) {
                         if (showBackButton) {
                             Row(
@@ -1482,7 +1486,7 @@ private fun WideLayout(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = CpSpacing.pageHorizontal, vertical = 12.dp),
+                            .padding(start = 0.dp, end = CpSpacing.pageHorizontal, top = 12.dp, bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (state.selectionMode) {
@@ -1626,6 +1630,7 @@ private fun TrackList(
     topContentPadding: Dp = 0.dp,
 ) {
     val s = cpStrings()
+    val trackListHorizontalStart = if (withHero) 20.dp else 0.dp
     when {
         state.loading && allTracks.isEmpty() -> {
             // 曲目还没回来，但「这一页有几首、从哪开始」的结构已经定了：
@@ -1633,7 +1638,7 @@ private fun TrackList(
             ScrollColumn(
                 modifier = modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    start = 20.dp,
+                    start = trackListHorizontalStart,
                     end = 20.dp,
                     top = topContentPadding + 8.dp,
                     bottom = 96.dp,
@@ -1873,7 +1878,7 @@ private fun TrackList(
                     state = listState,
                     modifier = Modifier.fillMaxSize().then(listKeyModifier),
                     contentPadding = PaddingValues(
-                        start = 20.dp,
+                        start = trackListHorizontalStart,
                         end = 20.dp,
                         top = topContentPadding + 8.dp,
                         bottom = 96.dp + safeSelectionExtra,

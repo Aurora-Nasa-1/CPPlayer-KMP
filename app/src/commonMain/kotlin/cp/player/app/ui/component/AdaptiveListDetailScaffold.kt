@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 
 /**
  * 创建 [ThreePaneScaffoldNavigator]，允许关闭 `adaptive 1.4` 默认开启的
@@ -29,15 +30,20 @@ import androidx.compose.ui.Modifier
 @Composable
 fun <T> rememberCpListDetailPaneScaffoldNavigator(
     shouldAutoFocusCurrentDestination: Boolean = true,
+    horizontalPartitionSpacerSize: Dp? = null,
 ): ThreePaneScaffoldNavigator<T> {
     val baseDirective = calculatePaneScaffoldDirective(currentWindowAdaptiveInfoV2())
-    val directive = remember(baseDirective, shouldAutoFocusCurrentDestination) {
-        if (baseDirective.shouldAutoFocusCurrentDestination == shouldAutoFocusCurrentDestination) {
+    val targetSpacerSize = horizontalPartitionSpacerSize ?: baseDirective.horizontalPartitionSpacerSize
+    val directive = remember(baseDirective, shouldAutoFocusCurrentDestination, targetSpacerSize) {
+        if (
+            baseDirective.shouldAutoFocusCurrentDestination == shouldAutoFocusCurrentDestination &&
+            baseDirective.horizontalPartitionSpacerSize == targetSpacerSize
+        ) {
             baseDirective
         } else {
             PaneScaffoldDirective(
                 maxHorizontalPartitions = baseDirective.maxHorizontalPartitions,
-                horizontalPartitionSpacerSize = baseDirective.horizontalPartitionSpacerSize,
+                horizontalPartitionSpacerSize = targetSpacerSize,
                 maxVerticalPartitions = baseDirective.maxVerticalPartitions,
                 verticalPartitionSpacerSize = baseDirective.verticalPartitionSpacerSize,
                 defaultPanePreferredWidth = baseDirective.defaultPanePreferredWidth,
