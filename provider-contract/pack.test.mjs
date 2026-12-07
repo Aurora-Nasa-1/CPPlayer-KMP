@@ -235,6 +235,29 @@ test("validates manifest icon as https URL or existing relative image", () => {
     writeFileSync(join(root, "assets", "icon.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     const packed = packDirectory(root, { output: join(root, "out.zip") });
     assert.equal(packed.files, 3);
+
+    writeProvider(root, { icon: "assets/icon.svg" });
+    writeFileSync(
+      join(root, "assets", "icon.svg"),
+      '<svg xmlns="http://www.w3.org/2000/svg"><circle cx="32" cy="32" r="24"/></svg>',
+      "utf8",
+    );
+    assert.throws(() => packDirectory(root, { output: join(root, "out.zip") }), /viewBox/);
+
+    writeFileSync(
+      join(root, "assets", "icon.svg"),
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><script>alert(1)</script></svg>',
+      "utf8",
+    );
+    assert.throws(() => packDirectory(root, { output: join(root, "out.zip") }), /self-contained static SVG/);
+
+    writeFileSync(
+      join(root, "assets", "icon.svg"),
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="24"/></svg>',
+      "utf8",
+    );
+    const packedSvg = packDirectory(root, { output: join(root, "out-svg.zip") });
+    assert.equal(packedSvg.manifest.icon, "assets/icon.svg");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

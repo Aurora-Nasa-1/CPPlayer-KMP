@@ -185,7 +185,7 @@ data class ModuleManifest(
     val supportUrl: String? = null,
     /**
      * 音源图标（可选）。
-     * 可声明包内相对图片路径（如 `"icon.png"`、`"assets/icon.webp"`，支持 PNG/WebP/JPEG/GIF/BMP），
+     * 可声明包内相对图片路径（如 `"icon.svg"`、`"assets/icon.png"`，支持 SVG/PNG/WebP/JPEG/GIF/BMP），
      * 或 `https://` 图片地址；空串等价于未声明。
      */
     val icon: String? = null,
@@ -330,11 +330,31 @@ data class ModuleManifest(
         supports(capability)
 }
 
-/** Allowed raster image extensions for package-relative provider icons. */
-val PROVIDER_ICON_EXTENSIONS: Set<String> = setOf("png", "webp", "jpg", "jpeg", "gif", "bmp")
+/** Allowed vector & raster image extensions for package-relative provider icons. */
+val PROVIDER_ICON_EXTENSIONS: Set<String> = setOf("svg", "png", "webp", "jpg", "jpeg", "gif", "bmp")
 
-/** Maximum byte size for a package-relative provider icon file (2 MiB). */
+/** Maximum byte size for a package-relative raster provider icon file (2 MiB). */
 const val MAX_PROVIDER_ICON_BYTES: Long = 2L * 1024 * 1024
+
+/** Maximum byte size for a package-relative SVG provider icon file (256 KiB). */
+const val MAX_PROVIDER_SVG_ICON_BYTES: Long = 256L * 1024
+
+private val SVG_ROOT_PATTERN = Regex("<svg\\b", RegexOption.IGNORE_CASE)
+private val SVG_FORBIDDEN_PATTERNS = listOf(
+    Regex("<\\s*(script|foreignObject)\\b", RegexOption.IGNORE_CASE),
+    Regex("<!\\s*(DOCTYPE|ENTITY)\\b", RegexOption.IGNORE_CASE),
+    Regex("\\bon[a-z]+\\s*=", RegexOption.IGNORE_CASE),
+    Regex("(javascript|vbscript)\\s*:", RegexOption.IGNORE_CASE),
+    Regex("(xlink:href|href)\\s*=\\s*[\"']\\s*https?://", RegexOption.IGNORE_CASE),
+    Regex("url\\(\\s*[\"']?\\s*https?://", RegexOption.IGNORE_CASE),
+)
+
+/** Validate that an inline/local SVG icon is self-contained and free of active scripts or external fetches. */
+fun isSafeProviderSvgText(svgText: String): Boolean {
+    val trimmed = svgText.trim()
+    if (trimmed.isEmpty() || !SVG_ROOT_PATTERN.containsMatchIn(trimmed)) return false
+    return SVG_FORBIDDEN_PATTERNS.none { it.containsMatchIn(trimmed) }
+}
 
 internal fun isSafePackageRelativePath(path: String): Boolean =
     path.isNotBlank() &&

@@ -49,6 +49,13 @@ internal fun resolveManifestIcon(manifest: ModuleManifest, moduleDir: java.io.Fi
     val root = moduleDir.canonicalFile
     val iconFile = java.io.File(root, raw).canonicalFile
     if (!iconFile.toPath().startsWith(root.toPath()) || iconFile == root || !iconFile.isFile) return null
-    if (iconFile.length() !in 1..MAX_PROVIDER_ICON_BYTES) return null
+    val isSvg = raw.endsWith(".svg", ignoreCase = true)
+    val maxBytes = if (isSvg) MAX_PROVIDER_SVG_ICON_BYTES else MAX_PROVIDER_ICON_BYTES
+    if (iconFile.length() !in 1..maxBytes) return null
+    if (isSvg) {
+        val text = runCatching { iconFile.readBytes().decodeToString(throwOnInvalidSequence = true) }.getOrNull()
+            ?: return null
+        if (!isSafeProviderSvgText(text)) return null
+    }
     return iconFile.toURI().toString()
 }

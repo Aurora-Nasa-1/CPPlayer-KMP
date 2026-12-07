@@ -2,7 +2,9 @@ package cp.player.core.pluginrepo
 
 import cp.player.core.lyricsplugin.PluginManifest
 import cp.player.core.provider.MAX_PROVIDER_ICON_BYTES
+import cp.player.core.provider.MAX_PROVIDER_SVG_ICON_BYTES
 import cp.player.core.provider.ModuleManifest
+import cp.player.core.provider.isSafeProviderSvgText
 import cp.player.core.util.PlatformContext
 import cp.player.core.util.PlatformInfo
 import cp.player.core.util.PlatformSupport
@@ -268,12 +270,28 @@ internal fun verifyRepositoryPackage(
                 if (!iconRef.startsWith("https://", ignoreCase = true)) {
                     requireSafePluginPath(iconRef)
                     val iconEntry = zip.getEntry(iconRef)
+                    val isSvg = iconRef.endsWith(".svg", ignoreCase = true)
+                    val maxIconBytes = if (isSvg) MAX_PROVIDER_SVG_ICON_BYTES else MAX_PROVIDER_ICON_BYTES
                     require(
                         iconEntry != null &&
                             !iconEntry.isDirectory &&
-                            iconEntry.size in 1..MAX_PROVIDER_ICON_BYTES,
+                            iconEntry.size in 1..maxIconBytes,
                     ) {
-                        "Provider icon is missing or exceeds $MAX_PROVIDER_ICON_BYTES bytes"
+                        "Provider icon is missing or exceeds $maxIconBytes bytes"
+                    }
+                    if (isSvg) {
+                        val svgBytes = zip.getInputStream(iconEntry).buffered().use { it.readBytes() }
+                        require(svgBytes.size in 1..MAX_PROVIDER_SVG_ICON_BYTES) {
+                            "Provider SVG icon exceeds $MAX_PROVIDER_SVG_ICON_BYTES bytes"
+                        }
+                        val svgText = runCatching {
+                            svgBytes.decodeToString(throwOnInvalidSequence = true)
+                        }.getOrElse {
+                            throw IllegalArgumentException("Provider SVG icon must be strict UTF-8", it)
+                        }
+                        require(isSafeProviderSvgText(svgText)) {
+                            "Provider SVG icon must be a safe, self-contained SVG without scripts or external links"
+                        }
                     }
                 }
             }

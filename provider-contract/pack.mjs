@@ -25,6 +25,7 @@ export const CONTRACT = "kmp-sdk-v1";
 export const MAX_SCRIPT_BYTES = 1024 * 1024;
 export const MAX_NATIVE_BYTES = 64 * 1024 * 1024;
 export const MAX_ICON_BYTES = 2 * 1024 * 1024;
+export const MAX_SVG_ICON_BYTES = 256 * 1024;
 export const MAX_FILES = 512;
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}$/;
@@ -32,7 +33,15 @@ const SEMVER_PATTERN =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 const CLASS_PATTERN = /^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+$/;
 const SETTING_TYPES = new Set(["string", "password", "switch", "select"]);
-const ICON_EXTENSIONS = new Set(["png", "webp", "jpg", "jpeg", "gif", "bmp"]);
+const ICON_EXTENSIONS = new Set(["svg", "png", "webp", "jpg", "jpeg", "gif", "bmp"]);
+const SVG_FORBIDDEN_PATTERNS = [
+  /<\s*(script|foreignObject)\b/i,
+  /<!\s*(DOCTYPE|ENTITY)\b/i,
+  /\bon[a-z]+\s*=/i,
+  /(javascript|vbscript)\s*:/i,
+  /(xlink:href|href)\s*=\s*["']\s*https?:\/\//i,
+  /url\(\s*["']?\s*https?:\/\//i,
+];
 const DENIED_DIRECTORIES = new Set(["node_modules", ".git", "target"]);
 const IGNORED_FILES = new Set([".DS_Store", "Thumbs.db"]);
 
@@ -349,8 +358,24 @@ function validateIconFile(root, manifest) {
     throw new PackageError(`manifest.icon does not exist: ${iconValue}`);
   }
   const size = statSync(iconPath).size;
-  if (size <= 0 || size > MAX_ICON_BYTES) {
-    throw new PackageError(`${iconValue} is ${size} bytes; the limit is 1..${MAX_ICON_BYTES} bytes`);
+  const isSvg = iconValue.toLowerCase().endsWith(".svg");
+  const limit = isSvg ? MAX_SVG_ICON_BYTES : MAX_ICON_BYTES;
+  if (size <= 0 || size > limit) {
+    throw new PackageError(`${iconValue} is ${size} bytes; the limit is 1..${limit} bytes`);
+  }
+  if (isSvg) {
+    const svgText = decodeUtf8(readFileSync(iconPath), iconValue);
+    if (!/<svg\b/i.test(svgText)) {
+      throw new PackageError(`${iconValue} must contain an <svg> root element`);
+    }
+    if (!/\bviewBox\s*=\s*["'][^"']+["']/i.test(svgText)) {
+      throw new PackageError(`${iconValue} must declare a viewBox attribute for scaling`);
+    }
+    if (SVG_FORBIDDEN_PATTERNS.some((pattern) => pattern.test(svgText))) {
+      throw new PackageError(
+        `${iconValue} must be a self-contained static SVG without scripts, foreignObject, DOCTYPE/ENTITY, or external links`,
+      );
+    }
   }
 }
 

@@ -48,8 +48,10 @@ class ModuleManifestIconTest {
         assertTrue(manifest("  ").isLoadable)
         assertNull(manifest("  ").resolvedIcon)
         assertTrue(manifest("icon.png").isLoadable)
+        assertTrue(manifest("assets/icon.svg").isLoadable)
         assertTrue(manifest("assets/icon.webp").isLoadable)
         assertTrue(manifest("https://example.com/icon.png").isLoadable)
+        assertTrue(manifest("https://example.com/icon.svg").isLoadable)
 
         assertFalse(manifest("http://example.com/icon.png").isLoadable)
         assertFalse(manifest("data:image/png;base64,AAAA").isLoadable)
@@ -72,6 +74,18 @@ class ModuleManifestIconTest {
             }
             val local = assertNotNull(ProviderFactory.create(manifest("assets/icon.png"), dir.absolutePath))
             assertEquals(iconFile.canonicalFile.toURI().toString(), local.icon)
+
+            val validSvg = File(dir, "assets/icon.svg").apply {
+                writeText("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="20"/></svg>""")
+            }
+            val svgProvider = assertNotNull(ProviderFactory.create(manifest("assets/icon.svg"), dir.absolutePath))
+            assertEquals(validSvg.canonicalFile.toURI().toString(), svgProvider.icon)
+
+            File(dir, "assets/unsafe.svg").writeText(
+                """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><script>alert(1)</script></svg>""",
+            )
+            val unsafeSvg = assertNotNull(ProviderFactory.create(manifest("assets/unsafe.svg"), dir.absolutePath))
+            assertNull(unsafeSvg.icon)
 
             val remote = assertNotNull(
                 ProviderFactory.create(manifest("https://example.com/icon.png"), dir.absolutePath),
@@ -121,6 +135,40 @@ class ModuleManifestIconTest {
                 zip.closeEntry()
             }
             verifyRepositoryPackage(validZip, plugin, artifact)
+
+            val unsafeSvgZip = File(dir, "unsafe-svg.zip")
+            ZipOutputStream(unsafeSvgZip.outputStream()).use { zip ->
+                zip.putNextEntry(ZipEntry("manifest.json"))
+                zip.write(Json.encodeToString(manifest("icon.svg")).encodeToByteArray())
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("index.js"))
+                zip.write("globalThis.provider = {};".encodeToByteArray())
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("icon.svg"))
+                zip.write(
+                    """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><image href="https://evil.test/x.png"/></svg>""".encodeToByteArray(),
+                )
+                zip.closeEntry()
+            }
+            assertFailsWith<IllegalArgumentException> {
+                verifyRepositoryPackage(unsafeSvgZip, plugin, artifact)
+            }
+
+            val validSvgZip = File(dir, "valid-svg.zip")
+            ZipOutputStream(validSvgZip.outputStream()).use { zip ->
+                zip.putNextEntry(ZipEntry("manifest.json"))
+                zip.write(Json.encodeToString(manifest("icon.svg")).encodeToByteArray())
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("index.js"))
+                zip.write("globalThis.provider = {};".encodeToByteArray())
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("icon.svg"))
+                zip.write(
+                    """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="20"/></svg>""".encodeToByteArray(),
+                )
+                zip.closeEntry()
+            }
+            verifyRepositoryPackage(validSvgZip, plugin, artifact)
         } finally {
             dir.deleteRecursively()
         }
