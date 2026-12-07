@@ -125,12 +125,6 @@ class MusicRepository(
     private fun currentSourceGen(): Int = sessionContext?.sourceGeneration() ?: runCatching { AppModel.sourceGeneration.value }.getOrDefault(0)
     private fun currentAccountGen(): Int = sessionContext?.accountGeneration() ?: runCatching { AppModel.accountGeneration.value }.getOrDefault(0)
     private fun currentCookieRev(providerId: String): Long = sessionContext?.cookieRevision(providerId) ?: runCatching { AppModel.cookieStorage.revision(providerId, "default") }.getOrDefault(0L)
-    private fun dispatchPlaylistChanged(playlistId: String) {
-        sessionContext?.notifyPlaylistChanged(playlistId) ?: AppModel.notifyPlaylistChanged(playlistId)
-    }
-    private fun dispatchAlbumFavoriteChanged(albumId: String) {
-        sessionContext?.notifyAlbumFavoriteResourceChanged(albumId) ?: AppModel.notifyAlbumFavoriteResourceChanged(albumId)
-    }
 
     private data class PlaylistCacheContext(
         val providerId: String,
