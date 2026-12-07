@@ -3,16 +3,25 @@ package cp.player.app.update
 import cp.player.app.version.AppVersion
 import cp.player.app.platform.desktopPlatform
 import cp.player.app.platform.isAndroidPlatform
+import cp.player.core.flags.RemoteConfigEvaluator
+import cp.player.core.flags.RemoteConfigManager
+import cp.player.core.util.SemVer
+import cp.player.core.util.createHttpClient
+import cp.player.core.util.defaultSettingsStorage
+import cp.player.core.util.runCatchingExceptCancellation
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.http.isSuccess
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 object AppUpdateChecker {
@@ -103,11 +112,16 @@ object AppUpdateChecker {
 
     private const val RELEASE_PAGE_SIZE = 100
     private const val MAX_RELEASE_PAGES = 5
+    private const val RELEASES_CACHE_NAMESPACE = "app_update_releases_cache"
+    private const val KEY_RELEASES_ETAG = "releases_p1_etag"
+    private const val KEY_RELEASES_JSON = "releases_json"
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    private val client = HttpClient {
-        install(ContentNegotiation) { json(this@AppUpdateChecker.json) }
+    private val client: HttpClient by lazy {
+        createHttpClient().config {
+            install(ContentNegotiation) { json(this@AppUpdateChecker.json) }
+        }
     }
 
     /** Public, independently editable remote announcements and migration policy. */
@@ -154,19 +168,73 @@ object AppUpdateChecker {
 
     suspend fun checkUpdate(): UpdateResult? = checkStatus().update
 
-    suspend fun checkStatus(): UpdateStatus {
-        val remoteManifest = fetchRemoteManifest()
-        val announcement = remoteManifest?.announcements
-            ?.firstOrNull { it.isVisibleFor(AppVersion.versionName) }
+    suspend fun checkStatus(
+        forceRefresh: Boolean = false,
+        respectRollout: Boolean = true,
+    ): UpdateStatus {
+        val remoteState = runCatchingExceptCancellation {
+            RemoteConfigManager.refresh(force = forceRefresh)
+        }.getOrNull()
+        val remoteDoc = remoteState?.document
+        val remoteEval = remoteState?.evaluated
+        val remoteContext = RemoteConfigManager.currentContext()
+
+        val legacyManifest = fetchRemoteManifest()
+        val mergedAnnouncements = buildList {
+            remoteEval?.announcements?.forEach { ann ->
+                add(
+                    RemoteAnnouncement(
+                        id = ann.id,
+                        title = ann.title,
+                        message = ann.message,
+                        url = ann.url,
+                        fromVersionInclusive = ann.fromVersionInclusive,
+                        untilVersionExclusive = ann.untilVersionExclusive,
+                    ),
+                )
+            }
+            legacyManifest?.announcements?.forEach { add(it) }
+        }.distinctBy { it.id }
+
+        val mergedDestructive = buildList {
+            remoteEval?.destructiveUpdates?.forEach { rule ->
+                add(
+                    DestructiveUpdatePolicy(
+                        id = rule.id,
+                        fromVersionAtMost = rule.fromVersionAtMost,
+                        toVersionAtLeast = rule.toVersionAtLeast,
+                        title = rule.title,
+                        message = rule.message,
+                        removeLegacyProviders = rule.removeLegacyProviders,
+                    ),
+                )
+            }
+            legacyManifest?.destructiveUpdates?.forEach { add(it) }
+        }.distinctBy { it.id }
+
+        val announcement = mergedAnnouncements
+            .firstOrNull { it.isVisibleFor(AppVersion.versionName) }
         val fetched = fetchReleases()
 
         val releases = fetched.filter { it.isCandidate() }
-        val latest = releases.reduceOrNull { acc, release -> newer(acc, release) }
+        val rolloutGatedReleases = if (respectRollout && remoteDoc?.appUpdateRollout != null) {
+            releases.filter { release ->
+                RemoteConfigEvaluator.isUpdateAllowedForRollout(
+                    rolloutPolicy = remoteDoc.appUpdateRollout,
+                    targetVersion = release.versionName(),
+                    targetTag = release.tagName,
+                    context = remoteContext,
+                )
+            }
+        } else {
+            releases
+        }
+        val latest = rolloutGatedReleases.reduceOrNull { acc, release -> newer(acc, release) }
         val update = latest?.takeIf {
             compareVersions(AppVersion.versionName, it.versionName()) < 0
         }?.let { release ->
             val targetVersion = release.versionName()
-            val policy = remoteManifest?.destructiveUpdates?.firstOrNull {
+            val policy = mergedDestructive.firstOrNull {
                 matchesDestructivePolicy(it, AppVersion.versionName, targetVersion)
             }
             val asset = selectPlatformAsset(release.assets)
@@ -206,38 +274,58 @@ object AppUpdateChecker {
     }
 
     private suspend fun fetchReleases(): List<GitHubRelease> {
+        val cacheStorage = runCatching { defaultSettingsStorage(RELEASES_CACHE_NAMESPACE) }.getOrNull()
+        val cachedEtag = cacheStorage?.getString(KEY_RELEASES_ETAG)?.takeIf { it.isNotBlank() }
+        val cachedList = cacheStorage?.getString(KEY_RELEASES_JSON)?.let { raw ->
+            runCatching { json.decodeFromString<List<GitHubRelease>>(raw) }.getOrNull()
+        }
+
         val all = mutableListOf<GitHubRelease>()
+        var page1Etag: String? = null
         for (page in 1..MAX_RELEASE_PAGES) {
-            val pageItems = try {
+            val outcome = runCatchingExceptCancellation {
                 val response = client.get(AppVersion.RELEASES_API) {
                     header("Accept", "application/vnd.github.v3+json")
                     header("User-Agent", "CPPlayer/${AppVersion.versionName}")
-                    header("Cache-Control", "no-cache")
+                    if (page == 1 && cachedEtag != null && cachedList != null) {
+                        header(HttpHeaders.IfNoneMatch, cachedEtag)
+                    }
                     parameter("per_page", RELEASE_PAGE_SIZE.toString())
                     parameter("page", page.toString())
                 }
-                if (!response.status.isSuccess()) break
+                if (page == 1 && response.status == HttpStatusCode.NotModified && cachedList != null) {
+                    return cachedList
+                }
+                if (!response.status.isSuccess()) return@runCatchingExceptCancellation null
+                if (page == 1) {
+                    page1Etag = response.headers[HttpHeaders.ETag]
+                }
                 response.body<List<GitHubRelease>>()
-            } catch (_: Exception) {
-                break
             }
+            val pageItems = outcome.getOrNull() ?: break
             if (pageItems.isEmpty()) break
             all += pageItems
             if (pageItems.size < RELEASE_PAGE_SIZE) break
         }
-        return all
+        if (all.isNotEmpty() && cacheStorage != null) {
+            runCatching {
+                cacheStorage.putString(KEY_RELEASES_JSON, json.encodeToString(all))
+                if (!page1Etag.isNullOrBlank()) {
+                    cacheStorage.putString(KEY_RELEASES_ETAG, page1Etag)
+                }
+            }
+            return all
+        }
+        return cachedList ?: all
     }
 
-    private suspend fun fetchRemoteManifest(): RemoteUpdateManifest? = try {
+    private suspend fun fetchRemoteManifest(): RemoteUpdateManifest? = runCatchingExceptCancellation {
         val response = client.get(REMOTE_MANIFEST_URL) {
             header("Accept", "application/vnd.github.raw+json")
             header("User-Agent", "CPPlayer/${AppVersion.versionName}")
-            header("Cache-Control", "no-cache")
         }
         if (response.status.isSuccess()) response.body<RemoteUpdateManifest>() else null
-    } catch (_: Exception) {
-        null
-    }
+    }.getOrNull()
 
     private fun RemoteAnnouncement.isVisibleFor(currentVersion: String): Boolean {
         if (id.isBlank() || title.isBlank() || message.isBlank()) return false
@@ -464,45 +552,5 @@ object AppUpdateChecker {
         return compact.joinToString("\n").trim()
     }
 
-    fun compareVersions(v1: String, v2: String): Int {
-        fun parseVersion(version: String): Pair<List<Int>, String?> {
-            val v = version.trim()
-                .removePrefix("debug-v")
-                .removePrefix("v")
-                .substringBefore('+')
-            val dash = v.indexOf('-')
-            val numeric = if (dash >= 0) v.substring(0, dash) else v
-            val pre = if (dash >= 0) v.substring(dash + 1) else null
-            return numeric.split(".").map { it.toIntOrNull() ?: 0 } to pre
-        }
-
-        fun comparePre(pre1: String, pre2: String): Int {
-            val re = Regex("^([a-zA-Z]*)(\\d*)$")
-            val m1 = re.matchEntire(pre1)
-            val m2 = re.matchEntire(pre2)
-            if (m1 != null && m2 != null) {
-                val pc = m1.groupValues[1].compareTo(m2.groupValues[1])
-                if (pc != 0) return pc
-                val n1 = m1.groupValues[2].toIntOrNull() ?: 0
-                val n2 = m2.groupValues[2].toIntOrNull() ?: 0
-                return n1 - n2
-            }
-            return pre1.compareTo(pre2)
-        }
-
-        val (p1, pre1) = parseVersion(v1)
-        val (p2, pre2) = parseVersion(v2)
-        val maxLen = maxOf(p1.size, p2.size)
-        for (i in 0 until maxLen) {
-            val a = p1.getOrElse(i) { 0 }
-            val b = p2.getOrElse(i) { 0 }
-            if (a != b) return a - b
-        }
-        return when {
-            pre1 != null && pre2 != null -> comparePre(pre1, pre2)
-            pre1 != null && pre2 == null -> -1
-            pre1 == null && pre2 != null -> 1
-            else -> 0
-        }
-    }
+    fun compareVersions(v1: String, v2: String): Int = SemVer.compare(v1, v2)
 }
