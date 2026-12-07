@@ -28,6 +28,7 @@ data class RepositoryPlugin(
     val description: String = "",
     val author: String = "",
     val homepage: String? = null,
+    val icon: String? = null,
     val changelog: String = "",
     val minAppVersion: String? = null,
     val versionCode: Int? = null,

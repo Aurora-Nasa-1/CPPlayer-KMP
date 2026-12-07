@@ -44,6 +44,7 @@ ZIP 根目录必须包含 UTF-8 的 `manifest.json`。
 | `qualityOptions` | 业务音质 key 与应用档位的映射 |
 | `updateUrl` | 可选更新描述地址 |
 | `supportUrl` | 可选音源反馈页，仅允许 `https://`；诊断页「打开音源反馈页」使用 |
+| `icon` | 可选音源图标；可为包内相对图片路径（如 `"icon.png"`，支持 `png`/`webp`/`jpg`/`jpeg`/`gif`/`bmp`，≤ 2 MiB）或 `https://` URL；空串等价于未声明 |
 | `apiVersion` / `minHostApiVersion` | 既有仓库元数据，缺省 1；正整数；`minHostApiVersion` 不能高于当前宿主值 3 |
 | `minAppVersion` | 音源可选最低 CPPlayer 版本，严格 SemVer；与宿主 API 版本独立 |
 
@@ -286,6 +287,7 @@ v2 一个仓库可以同时放多个发布者、多个插件、多个版本。�
 | `repository.id` | 稳定仓库身份；URL 可换，ID 不变 |
 | `plugins[].publisher` | 稳定发布者命名空间 |
 | `plugins[].kind` | `provider` / `lyrics`；未知值跳过该插件 |
+| `plugins[].icon` | 可选插件图标 `https://` URL，供发现/更新列表与详情弹窗展示 |
 | `plugins[].status` | `active` / `retired`；退役可带 `replacement` |
 | `plugins[].revocation.below` | 低于该版本全部视为 `revoked`，覆盖目录里没列出的旧安装 |
 | `releases[].version` | 严格 SemVer；歌词同时要求正整数 `versionCode` |
@@ -470,6 +472,7 @@ CPPlayer-Plugins-KMP/
 | `minAppVersion` | provider 可选最低 CPPlayer SemVer；与 ZIP 根 `manifest.json` 一致，缺省不设 App 门槛 |
 | `minHostApiVersion` | 与包内 manifest 一致；未声明时填 1，不按宿主上限补成 3 |
 | `supportUrl` | provider 可选反馈页；仅允许 `https://`，与 ZIP 根 `manifest.json` 的 `supportUrl` 一致 |
+| `icon` | 可选插件图标；仅允许 `https://` URL |
 
 插件 ZIP 结构：
 

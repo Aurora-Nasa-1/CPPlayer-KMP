@@ -70,6 +70,8 @@ import cp.player.app.ui.component.CpAnchoredMenu
 import cp.player.app.ui.component.CpContextMenu
 import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.PluginDownloadVisualState
+import cp.player.app.ui.component.PluginIconWithDownloadProgress
 import cp.player.app.ui.component.ProviderUpdateDetailsDialog
 import cp.player.app.ui.component.ProviderUpdateSourceDialog
 import cp.player.app.ui.component.SettingsButtonItem
@@ -120,6 +122,8 @@ class ProviderManagementScreen(
         val message by model.message.collectAsState()
         val updateStates by model.updateStates.collectAsState()
         val autoCheck by model.autoCheckEnabled.collectAsState()
+        val updatingProviderId by model.updatingProviderId.collectAsState()
+        val updatingProgress by model.updatingProgress.collectAsState()
 
         var updateTarget by remember { mutableStateOf<BackendProvider?>(null) }
         var updateDetailTarget by remember { mutableStateOf<Pair<BackendProvider, ProviderUpdateInfo>?>(null) }
@@ -310,6 +314,12 @@ class ProviderManagementScreen(
                                 }
                                 itemsIndexed(providers, key = { _, provider -> provider.id }) { index, provider ->
                                     val schemas = provider.settingsSchema
+                                    val downloadState = if (updatingProviderId == provider.id) {
+                                        updatingProgress?.let { PluginDownloadVisualState.Progress(it) }
+                                            ?: PluginDownloadVisualState.Indeterminate
+                                    } else {
+                                        PluginDownloadVisualState.Idle
+                                    }
                                     ProviderRow(
                                         provider = provider,
                                         index = index,
@@ -317,6 +327,7 @@ class ProviderManagementScreen(
                                         isActive = provider.id == active?.id,
                                         updateState = updateStates[provider.id],
                                         hasPendingUpdate = AppModel.backend.hasPendingUpdate(provider.id),
+                                        downloadState = downloadState,
                                         onActivate = { model.activate(provider, p) },
                                         onDelete = {
                                             confirm.request(
@@ -490,6 +501,8 @@ class ProviderManagementModel : ViewModel() {
     val autoCheckEnabled: MutableStateFlow<Boolean> get() = presenter.autoCheckEnabled
     val busy: MutableStateFlow<String?> get() = presenter.busy
     val message: MutableStateFlow<String?> get() = presenter.message
+    val updatingProviderId: StateFlow<String?> get() = presenter.updatingProviderId
+    val updatingProgress: StateFlow<Float?> get() = presenter.updatingProgress
 
     fun isAutoCheckEnabled(): Boolean = presenter.isAutoCheckEnabled()
     fun setAutoCheckEnabled(enabled: Boolean) = presenter.setAutoCheckEnabled(enabled)
@@ -537,6 +550,7 @@ internal fun ProviderRow(
     isActive: Boolean,
     updateState: ProviderUpdateState? = null,
     hasPendingUpdate: Boolean = false,
+    downloadState: PluginDownloadVisualState = PluginDownloadVisualState.Idle,
     onActivate: () -> Unit,
     onDelete: () -> Unit,
     onExport: (destPath: String?) -> Boolean,
@@ -628,7 +642,16 @@ internal fun ProviderRow(
         SettingsClickItem(
             title = provider.name,
             subtitle = subtitle,
-            icon = Icons.Filled.FolderZip,
+            leadingContent = {
+                PluginIconWithDownloadProgress(
+                    icon = provider.icon,
+                    downloadState = downloadState,
+                    size = 44.dp,
+                    selected = isActive,
+                    fallbackIcon = Icons.Filled.FolderZip,
+                    versionHint = provider.version,
+                )
+            },
             index = index,
             total = total,
             selected = isActive,

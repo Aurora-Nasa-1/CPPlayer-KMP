@@ -34,6 +34,8 @@ class ProviderManagementPresenter(
 
     val busy = MutableStateFlow<String?>(null)
     val message = MutableStateFlow<String?>(null)
+    val updatingProviderId = MutableStateFlow<String?>(null)
+    val updatingProgress = MutableStateFlow<Float?>(null)
 
     fun isAutoCheckEnabled(): Boolean = updateManager.isAutoCheckEnabled()
 
@@ -105,19 +107,29 @@ class ProviderManagementPresenter(
         strings: ProviderManagementStrings,
     ) {
         scope.launch {
+            updatingProviderId.value = provider.id
+            updatingProgress.value = null
             busy.value = strings.downloading(provider.name, info.version)
-            val result = runCatching {
-                updateManager.downloadAndInstall(provider, info) { written, total ->
-                    if (total != null && total > 0) {
-                        val pct = ((written * 100) / total).coerceIn(0L, 100L).toInt()
-                        busy.value = strings.downloadingPercent(provider.name, info.version, pct)
+            val result = try {
+                runCatching {
+                    updateManager.downloadAndInstall(provider, info) { written, total ->
+                        if (total != null && total > 0) {
+                            if (written > 0) {
+                                updatingProgress.value = (written.toFloat() / total).coerceIn(0f, 1f)
+                            }
+                            val pct = ((written * 100) / total).coerceIn(0L, 100L).toInt()
+                            busy.value = strings.downloadingPercent(provider.name, info.version, pct)
+                        }
                     }
-                }
-            }.fold(
-                onSuccess = { it },
-                onFailure = { ImportResult.Failed(it.message ?: strings.downloadFailed) },
-            )
-            busy.value = null
+                }.fold(
+                    onSuccess = { it },
+                    onFailure = { ImportResult.Failed(it.message ?: strings.downloadFailed) },
+                )
+            } finally {
+                updatingProviderId.value = null
+                updatingProgress.value = null
+                busy.value = null
+            }
             message.value = when (result) {
                 is ImportResult.Activated -> strings.updatedAndActivatedVersioned(result.provider.name, info.version)
                 is ImportResult.Loaded -> strings.updatedVersioned(result.provider.name, info.version)

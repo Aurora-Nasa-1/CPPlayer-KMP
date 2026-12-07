@@ -71,7 +71,10 @@ import cp.player.app.ui.component.CpLoadingIndicator
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.component.LocalIsExpanded
+import cp.player.app.ui.component.PluginDownloadVisualState
+import cp.player.app.ui.component.PluginIconWithDownloadProgress
 import cp.player.app.ui.component.desktopPagerMouseControl
+import cp.player.app.ui.component.isActive
 import cp.player.app.ui.component.rememberConfirmState
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpCardSurface
@@ -183,19 +186,22 @@ class OnboardingScreen(private val replay: Boolean = false) : RoutePage {
             repoState.entries
                 .filter { it.plugin.kind == RepositoryPluginKind.PROVIDER }
                 .map { entry ->
-                    val isInstalling = repoState.task?.key == entry.plugin.key
-                    val progress = if (isInstalling && (repoState.task?.totalBytes ?: 0L) > 0) {
-                        (repoState.task!!.downloadedBytes.toFloat() / repoState.task!!.totalBytes).coerceIn(0f, 1f)
+                    val activeTask = repoState.task?.takeIf {
+                        it.key == entry.plugin.key && it.sourceUrl == entry.source.url && it.isActive()
+                    }
+                    val progress = if (activeTask != null && activeTask.totalBytes > 0L && activeTask.downloadedBytes > 0L) {
+                        (activeTask.downloadedBytes.toFloat() / activeTask.totalBytes).coerceIn(0f, 1f)
                     } else null
                     OnboardCloudProviderItem(
                         key = entry.plugin.key,
                         name = entry.plugin.name,
                         version = entry.plugin.version,
                         description = entry.plugin.description,
+                        icon = entry.plugin.icon,
                         isInstalled = entry.installed != null,
                         isCompatible = entry.artifact != null,
                         incompatibilityReason = entry.incompatibility,
-                        isDownloading = isInstalling,
+                        isDownloading = activeTask != null,
                         downloadProgress = progress,
                     )
                 }
@@ -328,6 +334,7 @@ internal data class OnboardCloudProviderItem(
     val name: String,
     val version: String,
     val description: String?,
+    val icon: String? = null,
     val isInstalled: Boolean,
     val isCompatible: Boolean,
     val incompatibilityReason: String? = null,
@@ -842,10 +849,22 @@ private fun ProviderOnboardingPage(
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        val downloadState = when {
+                                            !item.isDownloading -> PluginDownloadVisualState.Idle
+                                            item.downloadProgress != null && item.downloadProgress > 0f ->
+                                                PluginDownloadVisualState.Progress(item.downloadProgress)
+                                            else -> PluginDownloadVisualState.Indeterminate
+                                        }
+                                        PluginIconWithDownloadProgress(
+                                            icon = item.icon,
+                                            downloadState = downloadState,
+                                            size = 44.dp,
+                                            versionHint = item.version,
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -873,19 +892,13 @@ private fun ProviderOnboardingPage(
                                         }
 
                                         if (item.isDownloading) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                CpLoadingIndicator(Modifier.size(16.dp))
-                                                CpText(
-                                                    text = if (item.downloadProgress != null) {
-                                                        "${(item.downloadProgress * 100).toInt()}%"
-                                                    } else s.onboarding.installing,
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                )
-                                            }
+                                            CpText(
+                                                text = if (item.downloadProgress != null) {
+                                                    "${(item.downloadProgress * 100).toInt()}%"
+                                                } else s.onboarding.installing,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
                                         } else if (item.isInstalled) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,

@@ -19,6 +19,7 @@ class SdkBackendProvider(
     override val defaultCountryCode: String? = null,
     override val imageResizeRule: ProviderImageResizeRule? = null,
     override val supportUrl: String? = null,
+    override val icon: String? = null,
 ) : BackendProvider {
     private val listeners = mutableSetOf<() -> Unit>()
     private var disposed = false

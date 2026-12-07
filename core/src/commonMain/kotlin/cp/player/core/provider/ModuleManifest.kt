@@ -184,6 +184,12 @@ data class ModuleManifest(
      */
     val supportUrl: String? = null,
     /**
+     * 音源图标（可选）。
+     * 可声明包内相对图片路径（如 `"icon.png"`、`"assets/icon.webp"`，支持 PNG/WebP/JPEG/GIF/BMP），
+     * 或 `https://` 图片地址；空串等价于未声明。
+     */
+    val icon: String? = null,
+    /**
      * Native package ABI labels. Omission allows the current platform.
      */
     val supportedAbis: List<String>? = null,
@@ -268,6 +274,10 @@ data class ModuleManifest(
     val resolvedSupportUrl: String?
         get() = supportUrl?.trim()?.takeIf { it.isNotEmpty() }
 
+    /** Trimmed provider icon reference (package-relative image path or https URL). */
+    val resolvedIcon: String?
+        get() = icon?.trim()?.takeIf { it.isNotEmpty() }
+
     /**
      * Contract, runtime, identity, entry path and host-version validation.
      */
@@ -287,16 +297,11 @@ data class ModuleManifest(
                 "Invalid native SDK adapter class name"
             resolvedDefaultCountryCode?.let { !Regex("[0-9]{1,4}").matches(it) } == true ->
                 "Invalid provider defaultCountryCode"
-            resolvedSupportUrl?.let { url ->
-                runCatching {
-                    val parsed = Url(url)
-                    parsed.protocol.name == "https" && parsed.host.isNotBlank() &&
-                        parsed.user == null && parsed.password == null
-                }.getOrDefault(false).not()
-            } == true ->
+            resolvedSupportUrl?.let { !isValidHttpsUrl(it) } == true ->
                 "Provider supportUrl must be an https URL"
-            entryPoint.isBlank() || entryPoint.startsWith("/") || '\\' in entryPoint ||
-                ':' in entryPoint || entryPoint.split('/').any { it.isEmpty() || it == "." || it == ".." } ->
+            resolvedIcon?.let { !isValidProviderIconRef(it) } == true ->
+                "Provider icon must be an https URL or a safe relative image path inside the package"
+            !isSafePackageRelativePath(entryPoint) ->
                 "Provider entryPoint must be a relative path inside the package"
             resolvedApiVersion < 1 || resolvedMinHostApiVersion < 1 ->
                 "Invalid provider API version"
@@ -323,4 +328,33 @@ data class ModuleManifest(
      */
     fun isFeatureAvailable(capability: String): Boolean =
         supports(capability)
+}
+
+/** Allowed raster image extensions for package-relative provider icons. */
+val PROVIDER_ICON_EXTENSIONS: Set<String> = setOf("png", "webp", "jpg", "jpeg", "gif", "bmp")
+
+/** Maximum byte size for a package-relative provider icon file (2 MiB). */
+const val MAX_PROVIDER_ICON_BYTES: Long = 2L * 1024 * 1024
+
+internal fun isSafePackageRelativePath(path: String): Boolean =
+    path.isNotBlank() &&
+        !path.startsWith("/") &&
+        '\\' !in path &&
+        ':' !in path &&
+        path.split('/').none { it.isEmpty() || it == "." || it == ".." }
+
+private fun isValidHttpsUrl(url: String): Boolean = runCatching {
+    val parsed = Url(url)
+    parsed.protocol.name == "https" && parsed.host.isNotBlank() &&
+        parsed.user == null && parsed.password == null
+}.getOrDefault(false)
+
+private fun isValidProviderIconRef(value: String): Boolean {
+    if (value.length > 1024) return false
+    if ("://" in value || value.startsWith("data:", ignoreCase = true)) {
+        return isValidHttpsUrl(value)
+    }
+    if (!isSafePackageRelativePath(value)) return false
+    val ext = value.substringAfterLast('/', value).substringAfterLast('.', "").lowercase()
+    return ext in PROVIDER_ICON_EXTENSIONS
 }

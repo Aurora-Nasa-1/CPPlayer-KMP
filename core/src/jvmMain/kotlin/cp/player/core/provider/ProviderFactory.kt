@@ -37,6 +37,18 @@ actual object ProviderFactory {
             defaultCountryCode = manifest.resolvedDefaultCountryCode,
             imageResizeRule = manifest.imageResize,
             supportUrl = manifest.resolvedSupportUrl,
+            icon = resolveManifestIcon(manifest, root),
         )
     }
+}
+
+internal fun resolveManifestIcon(manifest: ModuleManifest, moduleDir: java.io.File): String? {
+    val raw = manifest.resolvedIcon ?: return null
+    if (raw.startsWith("https://", ignoreCase = true)) return raw
+    if (!manifest.isLoadable) return null
+    val root = moduleDir.canonicalFile
+    val iconFile = java.io.File(root, raw).canonicalFile
+    if (!iconFile.toPath().startsWith(root.toPath()) || iconFile == root || !iconFile.isFile) return null
+    if (iconFile.length() !in 1..MAX_PROVIDER_ICON_BYTES) return null
+    return iconFile.toURI().toString()
 }

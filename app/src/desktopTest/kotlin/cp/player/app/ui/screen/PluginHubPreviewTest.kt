@@ -22,6 +22,8 @@ import cp.player.core.pluginrepo.InstalledRepositoryPlugin
 import cp.player.core.pluginrepo.ManagedPluginInstall
 import cp.player.core.pluginrepo.PluginArtifact
 import cp.player.core.pluginrepo.PluginCatalogEntry
+import cp.player.core.pluginrepo.PluginInstallPhase
+import cp.player.core.pluginrepo.PluginInstallTask
 import cp.player.core.pluginrepo.PluginRepositorySource
 import cp.player.core.pluginrepo.PluginRepositoryState
 import cp.player.core.pluginrepo.RepositoryPlugin
@@ -48,6 +50,7 @@ class PluginHubPreviewTest {
         themeMode: ThemeMode = ThemeMode.DARK,
         language: AppLanguage? = null,
         view: PluginHubView,
+        state: PluginHubUiState = sampleState(),
     ): ByteArray {
         val scene = ImageComposeScene(width = width, height = height, density = Density(1f)) {
             CpTheme(themeMode = themeMode) {
@@ -58,7 +61,7 @@ class PluginHubPreviewTest {
                             LocalWindowChromeActive provides false,
                         ) {
                             PluginHubContent(
-                                state = sampleState(),
+                                state = state,
                                 modifier = Modifier.fillMaxSize(),
                                 initialView = view,
                             )
@@ -112,6 +115,25 @@ class PluginHubPreviewTest {
         val phone = render(390, 844, view = PluginHubView.UPDATES)
         write("build/plugin-hub-updates-phone.png", phone)
         assertTrue(phone.size > 15_000, "手机端更新页预览不应为空，实际 ${phone.size} bytes")
+    }
+
+    @Test
+    fun `discover view renders active download animation on phone`() {
+        val base = sampleState()
+        val downloading = base.copy(
+            repository = base.repository.copy(
+                task = PluginInstallTask(
+                    key = "provider:demo-provider",
+                    sourceUrl = "https://plugins.example.com/catalog.json",
+                    phase = PluginInstallPhase.DOWNLOADING,
+                    downloadedBytes = 420_000L,
+                    totalBytes = 1_048_576L,
+                ),
+            ),
+        )
+        val phone = render(390, 844, view = PluginHubView.DISCOVER, state = downloading)
+        write("build/plugin-hub-discover-downloading-phone.png", phone)
+        assertTrue(phone.size > 15_000, "下载态发现页预览不应为空，实际 ${phone.size} bytes")
     }
 
     private fun write(path: String, bytes: ByteArray) {

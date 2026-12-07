@@ -33,6 +33,14 @@ interface PluginRepositoryIO {
         artifact: PluginArtifact,
         onProgress: (PluginInstallPhase, Long) -> Unit,
     ): String
+
+    suspend fun preparePackageWithTotal(
+        plugin: RepositoryPlugin,
+        artifact: PluginArtifact,
+        onProgress: (PluginInstallPhase, Long, Long?) -> Unit,
+    ): String = preparePackage(plugin, artifact) { phase, downloaded ->
+        onProgress(phase, downloaded, artifact.bytes)
+    }
     suspend fun discardPackage(path: String)
     fun close() {}
 }
@@ -85,6 +93,7 @@ private fun RepositoryPluginV2.toV1Plugin(
         description = description,
         author = publisher,
         homepage = homepage,
+        icon = icon,
         changelog = release?.changelog.orEmpty(),
         minAppVersion = release?.requires?.app?.min,
         versionCode = release?.versionCode,
@@ -371,8 +380,16 @@ class PluginRepositoryService(
             _state.update {
                 it.copy(task = PluginInstallTask(entry.plugin.key, entry.source.url, PluginInstallPhase.DOWNLOADING, totalBytes = artifact.bytes ?: 0))
             }
-            val preparedPath = io.preparePackage(entry.plugin, artifact) { phase, downloaded ->
-                _state.update { it.copy(task = it.task?.copy(phase = phase, downloadedBytes = downloaded)) }
+            val preparedPath = io.preparePackageWithTotal(entry.plugin, artifact) { phase, downloaded, total ->
+                _state.update { current ->
+                    current.copy(
+                        task = current.task?.copy(
+                            phase = phase,
+                            downloadedBytes = downloaded,
+                            totalBytes = total?.takeIf { it > 0 } ?: current.task.totalBytes,
+                        ),
+                    )
+                }
             }
             path = preparedPath
             currentCoroutineContext().ensureActive()
@@ -519,6 +536,16 @@ class PluginRepositoryService(
             if (plugin.name.isBlank() || plugin.name.length > 120) return skip("invalid name")
             if (plugin.description.length > 8192) return skip("description is too long")
             if (plugin.releases.size > 50) return skip("too many releases")
+            val iconUrl = plugin.icon?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+                if (raw.length <= 1024) {
+                    runCatching { requireRepositoryHttpsUrl(raw) }.getOrNull()
+                } else {
+                    null
+                } ?: run {
+                    warnings += "Dropped invalid icon URL for ${plugin.key}"
+                    null
+                }
+            }
 
             val releases = plugin.releases.mapNotNull { release ->
                 validateV2Release(plugin, release, warnings)
@@ -540,7 +567,7 @@ class PluginRepositoryService(
                     revocation
                 }
             }
-            return plugin.copy(releases = releases, revocation = revocation)
+            return plugin.copy(icon = iconUrl, releases = releases, revocation = revocation)
         }
 
         private fun validateV2Release(
@@ -640,6 +667,10 @@ class PluginRepositoryService(
                     plugin.id.substringBefore('.') !in reservedNames && !plugin.id.endsWith('.')
                 ) { "Unsafe plugin ID: ${plugin.id}" }
                 require(plugin.name.isNotBlank() && plugin.name.length <= 120) { "Invalid plugin name" }
+                plugin.icon?.let { iconUrl ->
+                    require(iconUrl.length <= 1024) { "Invalid plugin icon URL" }
+                    requireRepositoryHttpsUrl(iconUrl)
+                }
                 require(plugin.description.length <= 8192 && plugin.changelog.length <= 16384) { "Plugin text is too long" }
                 require(PluginVersion.isValid(plugin.version)) { "Invalid SemVer: ${plugin.version}" }
                 if (plugin.kind == RepositoryPluginKind.LYRICS) {

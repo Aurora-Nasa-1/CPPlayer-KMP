@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,11 +58,16 @@ import cp.player.app.platform.sendPlatformToast
 import cp.player.app.ui.component.CpAlertDialog
 import cp.player.app.ui.component.CpConfirmHost
 import cp.player.app.ui.component.CpConfirmState
-import cp.player.app.ui.component.CpLinearProgress
 import cp.player.app.ui.component.CpLoadingIndicator
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.PluginDownloadVisualState
+import cp.player.app.ui.component.PluginIconWithDownloadProgress
+import cp.player.app.ui.component.isActive
+import cp.player.app.ui.component.toVisualState
+import cp.player.app.ui.component.visualStateFor
+import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpSheetSurface
 import cp.player.app.ui.component.CpToggleChip
 import cp.player.app.ui.component.CpViewSwitcher
@@ -84,6 +90,7 @@ import cp.player.core.lyrics.LyricsSourceEntry
 import cp.player.core.lyrics.LyricsSourceRegistry
 import cp.player.core.pluginrepo.PluginCatalogEntry
 import cp.player.core.pluginrepo.PluginInstallPhase
+import cp.player.core.pluginrepo.PluginInstallTask
 import cp.player.core.pluginrepo.PluginRepositoryState
 import cp.player.core.pluginrepo.RepositoryPluginKind
 import cp.player.core.pluginrepo.requireRepositoryHttpsUrl
@@ -122,6 +129,8 @@ class PluginHubScreen(
         val message by providerModel.message.collectAsState()
         val updateStates by providerModel.updateStates.collectAsState()
         val providerAutoCheck by providerModel.autoCheckEnabled.collectAsState()
+        val updatingProviderId by providerModel.updatingProviderId.collectAsState()
+        val updatingProviderProgress by providerModel.updatingProgress.collectAsState()
         var checkingAll by remember { mutableStateOf(false) }
         var checkResult by remember { mutableStateOf<String?>(null) }
 
@@ -208,6 +217,8 @@ class PluginHubScreen(
             activeProviderId = active?.id,
             providerUpdates = updateStates,
             providerPendingUpdates = pendingProviderUpdates,
+            updatingProviderId = updatingProviderId,
+            updatingProviderProgress = updatingProviderProgress,
             lyricsSources = lyricsSources,
             providerAutoCheck = providerAutoCheck,
             busy = busy,
@@ -379,6 +390,8 @@ internal data class PluginHubUiState(
     val activeProviderId: String? = null,
     val providerUpdates: Map<String, ProviderUpdateState> = emptyMap(),
     val providerPendingUpdates: Set<String> = emptySet(),
+    val updatingProviderId: String? = null,
+    val updatingProviderProgress: Float? = null,
     val lyricsSources: List<LyricsSourceEntry> = emptyList(),
     val providerAutoCheck: Boolean = true,
     val busy: String? = null,
@@ -523,15 +536,22 @@ internal fun PluginHubContent(
     }
 
     details?.let { entry ->
+        val activeTask = state.repository.task?.takeIf {
+            it.key == entry.plugin.key && it.sourceUrl == entry.source.url && it.isActive()
+        }
         PluginDetailsDialog(
             entry = entry,
             t = t,
+            icon = resolveCatalogEntryIcon(entry, state),
+            downloadState = state.repository.task.visualStateFor(entry.plugin.key, entry.source.url),
+            canCancel = activeTask?.phase in setOf(PluginInstallPhase.DOWNLOADING, PluginInstallPhase.VERIFYING),
             enabled = entry.blockReason(t) == null && state.repository.networkEnabled && !installBusy,
             onDismiss = { details = null },
             onInstall = {
                 details = null
                 requestInstall(entry, t, confirm, actions)
             },
+            onCancel = actions.cancelDownload,
         )
     }
 
@@ -621,6 +641,7 @@ private fun LazyListScope.installedItems(
                         isActive = provider.id == state.activeProviderId,
                         updateState = state.providerUpdates[provider.id],
                         hasPendingUpdate = provider.id in state.providerPendingUpdates,
+                        downloadState = providerDownloadVisualState(state, provider.id),
                         onActivate = { actions.activateProvider(provider.id) },
                         onDelete = {
                             confirm.request(
@@ -752,7 +773,15 @@ private fun LazyListScope.installedItems(
                                 else -> t.local
                             },
                         ).joinToString("\n"),
-                        icon = Icons.Filled.Extension,
+                        leadingContent = {
+                            PluginIconWithDownloadProgress(
+                                icon = entry?.let { resolveCatalogEntryIcon(it, state) }
+                                    ?: state.providers.find { "provider:${it.id}" == plugin.key }?.icon,
+                                downloadState = state.repository.task.visualStateFor(plugin.key),
+                                size = 44.dp,
+                                versionHint = plugin.version,
+                            )
+                        },
                         index = index,
                         total = total,
                         showChevron = entry != null,
@@ -826,6 +855,10 @@ private fun LazyListScope.discoverItems(
     } else {
         itemsIndexed(entries, key = { _, entry -> "${entry.source.url}:${entry.plugin.key}" }) { index, entry ->
             val blocked = entry.blockReason(t)
+            val activeTask = state.repository.task?.takeIf {
+                it.key == entry.plugin.key && it.sourceUrl == entry.source.url && it.isActive()
+            }
+            val downloadState = state.repository.task.visualStateFor(entry.plugin.key, entry.source.url)
             SettingsClickItem(
                 title = entry.plugin.name,
                 subtitle = buildString {
@@ -834,6 +867,7 @@ private fun LazyListScope.discoverItems(
                     listOf(entry.plugin.author, entry.source.name)
                         .filter { it.isNotBlank() }
                         .forEach { append(" · ").append(it) }
+                    activeTask?.let { append("\n").append(activeTaskStatusLabel(it, t)) }
                     // 行副标题最多 4 行（见 SettingsKit.RowSubtitle）：拦截原因必须排在
                     // 简介**前面**，否则长简介会把它挤出可视区 —— 用户只看到「安装」是灰的，
                     // 却看不到为什么。完整简介在详情弹窗里仍可读。
@@ -842,24 +876,47 @@ private fun LazyListScope.discoverItems(
                         append("\n").append(entry.plugin.description)
                     }
                 },
-                icon = Icons.Filled.Extension,
+                leadingContent = {
+                    PluginIconWithDownloadProgress(
+                        icon = resolveCatalogEntryIcon(entry, state),
+                        downloadState = downloadState,
+                        size = 44.dp,
+                        versionHint = entry.plugin.version,
+                    )
+                },
                 index = index,
                 total = entries.size,
                 mergeSemantics = false,
                 onClick = { onShowDetails(entry) },
                 trailingContent = {
-                    TextButton(
-                        onClick = { requestInstall(entry, t, confirm, actions) },
-                        enabled = blocked == null && state.repository.networkEnabled && !installBusy,
-                    ) {
-                        CpText(
-                            when {
-                                entry.installed == null -> t.install
-                                entry.updateAvailable -> t.update
-                                else -> t.installed
-                            },
-                            maxLines = 1,
+                    if (activeTask != null) {
+                        val cancellable = activeTask.phase in setOf(
+                            PluginInstallPhase.DOWNLOADING,
+                            PluginInstallPhase.VERIFYING,
                         )
+                        TextButton(
+                            onClick = { if (cancellable) actions.cancelDownload() },
+                            enabled = cancellable,
+                        ) {
+                            CpText(
+                                if (cancellable) t.cancel else t.installing,
+                                maxLines = 1,
+                            )
+                        }
+                    } else {
+                        TextButton(
+                            onClick = { requestInstall(entry, t, confirm, actions) },
+                            enabled = blocked == null && state.repository.networkEnabled && !installBusy,
+                        ) {
+                            CpText(
+                                when {
+                                    entry.installed == null -> t.install
+                                    entry.updateAvailable -> t.update
+                                    else -> t.installed
+                                },
+                                maxLines = 1,
+                            )
+                        }
                     }
                 },
             )
@@ -905,6 +962,10 @@ private fun LazyListScope.updatesItems(
         item { SettingsSection(t.updateSectionPlugins) {} }
         itemsIndexed(pluginUpdates, key = { _, entry -> "update:${entry.source.url}:${entry.plugin.key}" }) { index, entry ->
             val blocked = entry.blockReason(t)
+            val activeTask = state.repository.task?.takeIf {
+                it.key == entry.plugin.key && it.sourceUrl == entry.source.url && it.isActive()
+            }
+            val downloadState = state.repository.task.visualStateFor(entry.plugin.key, entry.source.url)
             SettingsClickItem(
                 title = entry.plugin.name,
                 subtitle = buildString {
@@ -912,19 +973,41 @@ private fun LazyListScope.updatesItems(
                     listOf(entry.plugin.author, entry.source.name)
                         .filter { it.isNotBlank() }
                         .forEach { append(" · ").append(it) }
+                    activeTask?.let { append("\n").append(activeTaskStatusLabel(it, t)) }
                     blocked?.let { append("\n").append(it) }
                 },
-                icon = Icons.Filled.Download,
+                leadingContent = {
+                    PluginIconWithDownloadProgress(
+                        icon = resolveCatalogEntryIcon(entry, state),
+                        downloadState = downloadState,
+                        size = 44.dp,
+                        fallbackIcon = Icons.Filled.Download,
+                        versionHint = entry.plugin.version,
+                    )
+                },
                 index = index,
                 total = pluginUpdates.size,
                 mergeSemantics = false,
                 onClick = { onShowDetails(entry) },
                 trailingContent = {
-                    TextButton(
-                        onClick = { requestInstall(entry, t, confirm, actions) },
-                        enabled = blocked == null && state.repository.networkEnabled && !installBusy,
-                    ) {
-                        CpText(t.update, maxLines = 1)
+                    if (activeTask != null) {
+                        val cancellable = activeTask.phase in setOf(
+                            PluginInstallPhase.DOWNLOADING,
+                            PluginInstallPhase.VERIFYING,
+                        )
+                        TextButton(
+                            onClick = { if (cancellable) actions.cancelDownload() },
+                            enabled = cancellable,
+                        ) {
+                            CpText(if (cancellable) t.cancel else t.installing, maxLines = 1)
+                        }
+                    } else {
+                        TextButton(
+                            onClick = { requestInstall(entry, t, confirm, actions) },
+                            enabled = blocked == null && state.repository.networkEnabled && !installBusy,
+                        ) {
+                            CpText(t.update, maxLines = 1)
+                        }
                     }
                 },
             )
@@ -945,7 +1028,15 @@ private fun LazyListScope.updatesItems(
                         append(t.providerUpdateUnusable(info.minUsableVersion.orEmpty()))
                     }
                 },
-                icon = if (critical) Icons.Filled.Warning else Icons.Filled.Download,
+                leadingContent = {
+                    PluginIconWithDownloadProgress(
+                        icon = provider.icon,
+                        downloadState = providerDownloadVisualState(state, provider.id),
+                        size = 44.dp,
+                        fallbackIcon = if (critical) Icons.Filled.Warning else Icons.Filled.Download,
+                        versionHint = provider.version,
+                    )
+                },
                 index = index,
                 total = providerUpdates.size,
                 mergeSemantics = false,
@@ -1111,36 +1202,73 @@ private fun HubBanners(
             )
         }
         state.repository.task?.let { task ->
-            val label = when (task.phase) {
-                PluginInstallPhase.DOWNLOADING -> "${t.downloading} · ${task.downloadedBytes} / ${task.totalBytes}"
-                PluginInstallPhase.VERIFYING -> t.verifying
-                PluginInstallPhase.INSTALLING -> t.installing
-                PluginInstallPhase.COMPLETE -> listOfNotNull(t.complete, task.message).joinToString("\n")
-                PluginInstallPhase.RESTART_REQUIRED -> t.pendingRestart
-                PluginInstallPhase.FAILED -> "${t.failed}: ${task.message.orEmpty()}"
+            val matchingEntry = state.repository.entries.find {
+                it.plugin.key == task.key && it.source.url == task.sourceUrl
             }
-            Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
-                SettingsNote(
-                    "${task.key}\n$label",
-                    emphasis = when {
-                        task.phase == PluginInstallPhase.FAILED -> SettingsNoteEmphasis.ERROR
-                        task.phase == PluginInstallPhase.RESTART_REQUIRED || task.message != null ->
-                            SettingsNoteEmphasis.WARNING
-                        else -> SettingsNoteEmphasis.INFO
-                    },
-                )
-                if (task.phase == PluginInstallPhase.DOWNLOADING) {
-                    CpLinearProgress(
-                        progress = if (task.totalBytes > 0) {
-                            (task.downloadedBytes.toFloat() / task.totalBytes).coerceIn(0f, 1f)
-                        } else {
-                            0f
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+            val displayName = matchingEntry?.plugin?.name ?: task.key
+            if (task.isActive()) {
+                val cancellable = task.phase in setOf(PluginInstallPhase.DOWNLOADING, PluginInstallPhase.VERIFYING)
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = cpCardSurface(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = CpSpacing.formHorizontal, vertical = 4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = CpSpacing.formRowHorizontal, vertical = CpSpacing.formRowVertical),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(CpSpacing.formRowGap),
+                    ) {
+                        PluginIconWithDownloadProgress(
+                            icon = matchingEntry?.let { resolveCatalogEntryIcon(it, state) }
+                                ?: state.providers.find { "provider:${it.id}" == task.key }?.icon,
+                            downloadState = task.toVisualState(),
+                            size = 44.dp,
+                            versionHint = matchingEntry?.plugin?.version,
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            CpText(
+                                text = displayName,
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                            )
+                            CpText(
+                                text = activeTaskStatusLabel(task, t),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                            )
+                        }
+                        if (cancellable) {
+                            TextButton(onClick = actions.cancelDownload) {
+                                CpText(t.cancel, maxLines = 1)
+                            }
+                        }
+                    }
                 }
-                if (task.phase == PluginInstallPhase.DOWNLOADING || task.phase == PluginInstallPhase.VERIFYING) {
-                    TextButton(onClick = actions.cancelDownload) { CpText(t.cancel) }
+            } else {
+                val label = when (task.phase) {
+                    PluginInstallPhase.COMPLETE -> listOfNotNull(t.complete, task.message).joinToString("\n")
+                    PluginInstallPhase.RESTART_REQUIRED -> t.pendingRestart
+                    PluginInstallPhase.FAILED -> "${t.failed}: ${task.message.orEmpty()}"
+                    else -> ""
+                }
+                if (label.isNotEmpty()) {
+                    SettingsNote(
+                        "$displayName\n$label",
+                        emphasis = when {
+                            task.phase == PluginInstallPhase.FAILED -> SettingsNoteEmphasis.ERROR
+                            task.phase == PluginInstallPhase.RESTART_REQUIRED || task.message != null ->
+                                SettingsNoteEmphasis.WARNING
+                            else -> SettingsNoteEmphasis.INFO
+                        },
+                    )
                 }
             }
         }
@@ -1160,18 +1288,68 @@ private fun HubBanners(
     }
 }
 
+private fun providerDownloadVisualState(
+    state: PluginHubUiState,
+    providerId: String,
+): PluginDownloadVisualState {
+    if (state.updatingProviderId != providerId) return PluginDownloadVisualState.Idle
+    val progress = state.updatingProviderProgress
+    return if (progress != null && progress > 0f) {
+        PluginDownloadVisualState.Progress(progress)
+    } else {
+        PluginDownloadVisualState.Indeterminate
+    }
+}
+
+private fun resolveCatalogEntryIcon(
+    entry: PluginCatalogEntry,
+    state: PluginHubUiState,
+): String? = entry.plugin.icon
+    ?: if (entry.plugin.kind == RepositoryPluginKind.PROVIDER) {
+        state.providers.find { it.id == entry.plugin.id }?.icon
+    } else {
+        null
+    }
+
+private fun activeTaskStatusLabel(
+    task: PluginInstallTask,
+    t: PluginRepositoryStrings,
+): String = when (task.phase) {
+    PluginInstallPhase.DOWNLOADING -> if (task.totalBytes > 0L) {
+        val pct = ((task.downloadedBytes * 100L) / task.totalBytes).coerceIn(0L, 100L)
+        "${t.downloading} · $pct% (${task.downloadedBytes} / ${task.totalBytes})"
+    } else {
+        "${t.downloading} · ${task.downloadedBytes}"
+    }
+    PluginInstallPhase.VERIFYING -> t.verifying
+    PluginInstallPhase.INSTALLING -> t.installing
+    else -> ""
+}
+
 // ============================================================ 对话框
 
 @Composable
 private fun PluginDetailsDialog(
     entry: PluginCatalogEntry,
     t: PluginRepositoryStrings,
+    icon: String?,
+    downloadState: PluginDownloadVisualState,
+    canCancel: Boolean,
     enabled: Boolean,
     onDismiss: () -> Unit,
     onInstall: () -> Unit,
+    onCancel: () -> Unit,
 ) {
     CpAlertDialog(
         onDismissRequest = onDismiss,
+        icon = {
+            PluginIconWithDownloadProgress(
+                icon = icon,
+                downloadState = downloadState,
+                size = 56.dp,
+                versionHint = entry.plugin.version,
+            )
+        },
         title = { CpText(entry.plugin.name, maxLines = Int.MAX_VALUE) },
         text = {
             SelectionContainer {
@@ -1204,17 +1382,26 @@ private fun PluginDetailsDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = onInstall,
-                enabled = enabled && (entry.installed == null || entry.updateAvailable),
-            ) {
-                CpText(
-                    when {
-                        entry.installed == null -> t.install
-                        entry.updateAvailable -> t.update
-                        else -> t.close
-                    },
-                )
+            if (downloadState != PluginDownloadVisualState.Idle) {
+                Button(
+                    onClick = { if (canCancel) onCancel() },
+                    enabled = canCancel,
+                ) {
+                    CpText(if (canCancel) t.cancel else t.installing)
+                }
+            } else {
+                Button(
+                    onClick = onInstall,
+                    enabled = enabled && (entry.installed == null || entry.updateAvailable),
+                ) {
+                    CpText(
+                        when {
+                            entry.installed == null -> t.install
+                            entry.updateAvailable -> t.update
+                            else -> t.close
+                        },
+                    )
+                }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { CpText(t.close) } },

@@ -36,6 +36,12 @@ interface BackendProvider {
     val supportUrl: String? get() = null
 
     /**
+     * 音源图标（可选）。
+     * 可为 `https://` 图片地址，或已解包模块内图标的本地文件 URI，供插件中心与账号页展示。
+     */
+    val icon: String? get() = null
+
+    /**
      * 目标 App 的 Android 包名（可选）。
      * 用于登录页跳转到音源对应官方 App 扫码登录。
      * 仅 Android 端生效。

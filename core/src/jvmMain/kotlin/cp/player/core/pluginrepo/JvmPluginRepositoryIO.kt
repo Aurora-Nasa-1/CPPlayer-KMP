@@ -1,6 +1,7 @@
 package cp.player.core.pluginrepo
 
 import cp.player.core.lyricsplugin.PluginManifest
+import cp.player.core.provider.MAX_PROVIDER_ICON_BYTES
 import cp.player.core.provider.ModuleManifest
 import cp.player.core.util.PlatformContext
 import cp.player.core.util.PlatformInfo
@@ -83,21 +84,30 @@ class JvmPluginRepositoryIO(private val root: File) : PluginRepositoryIO {
         plugin: RepositoryPlugin,
         artifact: PluginArtifact,
         onProgress: (PluginInstallPhase, Long) -> Unit,
+    ): String = preparePackageWithTotal(plugin, artifact) { phase, downloaded, _ ->
+        onProgress(phase, downloaded)
+    }
+
+    override suspend fun preparePackageWithTotal(
+        plugin: RepositoryPlugin,
+        artifact: PluginArtifact,
+        onProgress: (PluginInstallPhase, Long, Long?) -> Unit,
     ): String = withContext(VirtualThreadDispatcher.dispatcher) {
         val directory = File(root, "downloads").apply { mkdirs() }
         val file = File(directory, "${UUID.randomUUID()}.zip")
         try {
             var lastProgress = 0L
             file.outputStream().buffered().use { output ->
-                readResponse(artifact.url, PluginRepositoryService.MAX_PACKAGE_BYTES, output) { bytes ->
+                readResponse(artifact.url, PluginRepositoryService.MAX_PACKAGE_BYTES, output) { bytes, contentLength ->
+                    val effectiveTotal = contentLength?.takeIf { it > 0 } ?: artifact.bytes
                     val now = System.nanoTime()
-                    if (now - lastProgress >= 100_000_000 || artifact.bytes == bytes) {
+                    if (now - lastProgress >= 100_000_000 || (effectiveTotal != null && bytes >= effectiveTotal)) {
                         lastProgress = now
-                        onProgress(PluginInstallPhase.DOWNLOADING, bytes)
+                        onProgress(PluginInstallPhase.DOWNLOADING, bytes, effectiveTotal)
                     }
                 }
             }
-            onProgress(PluginInstallPhase.VERIFYING, file.length())
+            onProgress(PluginInstallPhase.VERIFYING, file.length(), file.length())
             val context = currentCoroutineContext()
             verifyRepositoryPackage(file, plugin, artifact) { context.ensureActive() }
             file.absolutePath
@@ -111,7 +121,7 @@ class JvmPluginRepositoryIO(private val root: File) : PluginRepositoryIO {
         initialUrl: String,
         limit: Long,
         output: OutputStream,
-        onProgress: (Long) -> Unit = {},
+        onProgress: (Long, Long?) -> Unit = { _, _ -> },
     ) {
         var url = requireRepositoryHttpsUrl(initialUrl)
         repeat(6) { redirectCount ->
@@ -139,7 +149,7 @@ class JvmPluginRepositoryIO(private val root: File) : PluginRepositoryIO {
                         total += count
                         require(total <= limit) { "Response exceeds the allowed size" }
                         output.write(buffer, 0, count)
-                        onProgress(total)
+                        onProgress(total, length)
                     }
                     null
                 }
@@ -253,6 +263,19 @@ internal fun verifyRepositoryPackage(
             val entry = zip.getEntry(manifest.entryPoint)
             require(entry != null && !entry.isDirectory && entry.size in 0..manifest.maxEntryPointBytes) {
                 "SDK entryPoint is missing or exceeds ${manifest.maxEntryPointBytes} bytes"
+            }
+            manifest.resolvedIcon?.let { iconRef ->
+                if (!iconRef.startsWith("https://", ignoreCase = true)) {
+                    requireSafePluginPath(iconRef)
+                    val iconEntry = zip.getEntry(iconRef)
+                    require(
+                        iconEntry != null &&
+                            !iconEntry.isDirectory &&
+                            iconEntry.size in 1..MAX_PROVIDER_ICON_BYTES,
+                    ) {
+                        "Provider icon is missing or exceeds $MAX_PROVIDER_ICON_BYTES bytes"
+                    }
+                }
             }
         }
     }

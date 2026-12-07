@@ -452,7 +452,14 @@ class AccountScreen : RoutePage {
                             title = provider?.name ?: s.account.noProvider,
                             subtitle = provider?.let { s.account.providerMeta(it.type.name, it.version) }
                                 ?: s.account.noProviderNote,
-                            icon = Icons.Filled.Extension,
+                            leadingContent = {
+                                cp.player.app.ui.component.PluginIconWithDownloadProgress(
+                                    icon = provider?.icon,
+                                    size = 40.dp,
+                                    fallbackIcon = Icons.Filled.Extension,
+                                    versionHint = provider?.version,
+                                )
+                            },
                             index = 0,
                             total = providerTotalItems,
                             onClick = { navigator.push(AppRoute.PluginHub()) },
