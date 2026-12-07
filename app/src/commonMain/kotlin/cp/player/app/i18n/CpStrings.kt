@@ -1389,6 +1389,8 @@ interface PlayerStrings {
     val lyricPosterTitle: String
     val lyricPosterTabStyle: String
     val lyricPosterTabLyrics: String
+    val lyricPosterSectionTemplate: String
+    val lyricPosterSectionOptions: String
     val lyricPosterTemplateCinema: String
     val lyricPosterTemplateVinyl: String
     val lyricPosterTemplateFluid: String
@@ -1406,6 +1408,12 @@ interface PlayerStrings {
     val lyricPosterSaved: String
     fun lyricPosterSavedTo(path: String): String
     val lyricPosterSaveFailed: String
+    val lyricPosterShare: String
+    val lyricPosterSharing: String
+    val lyricPosterShareTitle: String
+    val lyricPosterSharedClipboard: String
+    val lyricPosterShareFailed: String
+    val lyricPosterShareUnsupported: String
 
     // —— 相似歌曲 ——
     val similarSongs: String
