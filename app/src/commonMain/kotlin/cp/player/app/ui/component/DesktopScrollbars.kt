@@ -246,6 +246,7 @@ fun LazyScrollColumn(
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
     userScrollEnabled: Boolean = true,
+    showScrollbar: Boolean = true,
     autoHideScrollbar: Boolean = false,
     scrollbarBottomPadding: Dp = 0.dp,
     /**
@@ -341,7 +342,7 @@ fun LazyScrollColumn(
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(end = if (autoHideScrollbar) 0.dp else desktopScrollbarGutter),
+                .padding(end = if (!showScrollbar || autoHideScrollbar) 0.dp else desktopScrollbarGutter),
             state = state,
             // 同上：尾留白走 contentPadding（内容一直铺到底），不是裁短视口。
             // ⚠️ 钳非负：留白是 spring 动画值，回落 0 时下冲穿负会直接崩（同 ScrollColumn）。
@@ -406,15 +407,17 @@ fun LazyScrollColumn(
                 )
             }
         }
-        DesktopVerticalScrollbar(
-            state = state,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .fillMaxHeight()
-                .padding(bottom = scrollbarBottomPadding.coerceAtLeast(0.dp)),
-            autoHide = autoHideScrollbar,
-            isContainerHovered = hovered,
-        )
+        if (showScrollbar) {
+            DesktopVerticalScrollbar(
+                state = state,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .padding(bottom = scrollbarBottomPadding.coerceAtLeast(0.dp)),
+                autoHide = autoHideScrollbar,
+                isContainerHovered = hovered,
+            )
+        }
     }
 }
 

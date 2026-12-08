@@ -19,8 +19,11 @@ import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -102,6 +105,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -557,10 +561,16 @@ fun CpExpressiveFastScrollbar(
     }
     val fraction = if (dragging) ((dragY - handle / 2f) / travel).coerceIn(0f, 1f) else position
     val index = (fraction * (labels.size - 1)).roundToInt().coerceIn(labels.indices)
-    val active = dragging || state.isScrollInProgress
+    val hoverSource = remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
+    val active = dragging || hovered || state.isScrollInProgress
     val scheme = MaterialTheme.colorScheme
     val thumbWidth by animateDpAsState(
-        targetValue = if (dragging) 28.dp else 8.dp,
+        targetValue = when {
+            dragging -> 28.dp
+            hovered -> 12.dp
+            else -> 8.dp
+        },
         animationSpec = CpMotion.spatialFast(),
         label = "cp-fast-scroll-handle",
     )
@@ -598,8 +608,9 @@ fun CpExpressiveFastScrollbar(
         Canvas(
             Modifier
                 .align(Alignment.CenterEnd)
-                .width(16.dp)
+                .width(24.dp)
                 .fillMaxHeight()
+                .hoverable(hoverSource)
                 .onSizeChanged { height = it.height }
                 .semantics {
                     if (contentDescription.isNotEmpty()) {
@@ -612,21 +623,33 @@ fun CpExpressiveFastScrollbar(
                     }
                 }
                 .pointerInput(labels.size, headerCount, height) {
-                    detectVerticalDragGestures(
-                        onDragStart = {
-                            dragging = true
-                            dragY = it.y
-                            seek((dragY - handle / 2f) / travel)
-                        },
-                        onDragEnd = { dragging = false },
-                        onDragCancel = { dragging = false },
-                    ) { change, amount ->
-                        change.consume()
-                        dragY = (dragY + amount).coerceIn(
-                            handle / 2f,
-                            (height - handle / 2f).coerceAtLeast(handle / 2f),
-                        )
-                        seek((dragY - handle / 2f) / travel)
+                    val halfHandle = handle / 2f
+                    fun clampY(y: Float): Float =
+                        y.coerceIn(halfHandle, (height - halfHandle).coerceAtLeast(halfHandle))
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        dragging = true
+                        try {
+                            dragY = clampY(down.position.y)
+                            seek((dragY - halfHandle) / travel)
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    break
+                                }
+                                val deltaY = change.positionChange().y
+                                if (deltaY != 0f) {
+                                    change.consume()
+                                    dragY = clampY(dragY + deltaY)
+                                    seek((dragY - halfHandle) / travel)
+                                }
+                            }
+                        } finally {
+                            dragging = false
+                        }
                     }
                 },
         ) {

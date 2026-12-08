@@ -493,6 +493,8 @@ interface AppearanceStrings {
 
     val showSongAlbum: String
     val showSongAlbumNote: String
+    val playlistFastScrollbar: String
+    val playlistFastScrollbarNote: String
 
     val songSwipeActions: String
     val songSwipeActionsNote: String

@@ -1644,6 +1644,30 @@ object AppModel {
         _showSongAlbum.value = enabled
     }
 
+    // ============ 歌单快速字母滚动条（持久化） ============
+
+    private const val KEY_PLAYLIST_FAST_SCROLLBAR = "playlist_fast_scrollbar"
+
+    private val _playlistFastScrollbar = MutableStateFlow(
+        settings.getString(KEY_PLAYLIST_FAST_SCROLLBAR)?.toBooleanStrictOrNull()
+            ?: cp.player.app.platform.isAndroidPlatform()
+    )
+
+    /**
+     * 歌单长列表（≥24 首）右侧是否启用快速字母滚动条。
+     *
+     * 默认在移动端开启、桌面端关闭（桌面端默认保留标准侧边滚动条）；
+     * 开启后在桌面端会替代标准侧边滚动条，避免双条重叠。
+     */
+    val playlistFastScrollbarFlow: StateFlow<Boolean> = _playlistFastScrollbar.asStateFlow()
+
+    fun playlistFastScrollbar(): Boolean = _playlistFastScrollbar.value
+
+    fun setPlaylistFastScrollbar(enabled: Boolean) {
+        settings.putString(KEY_PLAYLIST_FAST_SCROLLBAR, enabled.toString())
+        _playlistFastScrollbar.value = enabled
+    }
+
     // ============ 歌曲列表左右滑动快捷操作（持久化，仅限平板 / 安卓） ============
 
     private const val KEY_SONG_ITEM_SWIPE_ACTIONS = "song_item_swipe_actions"

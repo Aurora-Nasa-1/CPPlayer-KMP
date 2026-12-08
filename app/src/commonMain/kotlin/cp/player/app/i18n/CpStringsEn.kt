@@ -341,6 +341,9 @@ object CpStringsEn : CpStrings {
         override val showSongAlbum = "Show album name"
         override val showSongAlbumNote =
             "Display the album name in track list items; off by default for a cleaner look"
+        override val playlistFastScrollbar = "Playlist fast index scrollbar"
+        override val playlistFastScrollbarNote =
+            "Show a draggable capsule index bar on long playlists (replaces the standard desktop scrollbar when enabled)"
 
         override val songSwipeActions = "Swipe songs for queue actions"
         override val songSwipeActionsNote =

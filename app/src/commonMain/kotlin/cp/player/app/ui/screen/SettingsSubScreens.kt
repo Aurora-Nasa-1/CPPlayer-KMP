@@ -436,6 +436,7 @@ class AppearanceSettingsScreen(
 
                 // 3. 内容与列表呈现
                 val songSwipeActions by AppModel.songItemSwipeActionsFlow.collectAsState()
+                val playlistFastScrollbar by AppModel.playlistFastScrollbarFlow.collectAsState()
                 val playlistDoubleClickToPlay by AppModel.desktopPlaylistDoubleClickFlow.collectAsState()
                 val showSwipeSetting = isAndroid || cp.player.app.ui.util.DesktopShell.isMobileMode
                 val showDesktopDoubleClickSetting = (!isAndroid && !cp.player.app.ui.util.DesktopShell.isMobileMode) ||
@@ -448,6 +449,17 @@ class AppearanceSettingsScreen(
                             subtitle = s.appearance.showSongAlbumNote,
                             checked = showSongAlbum,
                             onCheckedChange = AppModel::setShowSongAlbum,
+                            index = index,
+                            total = total,
+                        )
+                    }
+                    item { index, total ->
+                        SettingsSwitchItem(
+                            title = s.appearance.playlistFastScrollbar,
+                            modifier = Modifier.settingsSearchTarget("appearance_playlist_fast_scrollbar", targetSettingId),
+                            subtitle = s.appearance.playlistFastScrollbarNote,
+                            checked = playlistFastScrollbar,
+                            onCheckedChange = AppModel::setPlaylistFastScrollbar,
                             index = index,
                             total = total,
                         )

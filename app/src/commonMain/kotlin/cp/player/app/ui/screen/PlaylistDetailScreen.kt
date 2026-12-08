@@ -138,6 +138,7 @@ import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpContextMenuSeparator
 import cp.player.app.ui.component.CpExpandableText
 import cp.player.app.ui.component.CpExpressiveFastScrollbar
+import cp.player.app.ui.component.desktopScrollbarGutter
 import cp.player.app.ui.component.CpLocatePlayingButton
 import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.cpScrollViewport
@@ -1902,6 +1903,8 @@ private fun TrackList(
             val playingTrackIndex = remember(displayTracks, currentTrackId) {
                 if (currentTrackId.isNullOrBlank()) -1 else displayTracks.indexOfFirst { it.id == currentTrackId }
             }
+            val fastScrollbarEnabled by AppModel.playlistFastScrollbarFlow.collectAsState()
+            val showFastScrollbar = fastScrollbarEnabled && displayTracks.size >= 24 && !state.selectionMode
             val fastScrollLabels = remember(displayTracks) {
                 displayTracks.map { track -> track.name.trim().take(1).uppercase() }
             }
@@ -1924,6 +1927,7 @@ private fun TrackList(
                         bottom = 96.dp + safeSelectionExtra,
                     ),
                     verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                    showScrollbar = !showFastScrollbar,
                     scrollbarBottomPadding = safeSelectionExtra,
                 ) {
                 // 窄屏 Hero 头部
@@ -2143,7 +2147,7 @@ private fun TrackList(
                 onDismiss = smartScroll::dismissPill,
                 bottomPadding = if (state.selectionMode) 84.dp else 16.dp,
             )
-            if (displayTracks.size >= 24 && !state.selectionMode) {
+            if (showFastScrollbar) {
                 CpExpressiveFastScrollbar(
                     state = listState,
                     labels = fastScrollLabels,
@@ -2154,7 +2158,7 @@ private fun TrackList(
                         .padding(
                             top = topContentPadding + 16.dp,
                             bottom = 96.dp + safeSelectionExtra,
-                            end = 4.dp,
+                            end = if (desktopScrollbarGutter > 0.dp) 6.dp else 4.dp,
                         ),
                 )
             }

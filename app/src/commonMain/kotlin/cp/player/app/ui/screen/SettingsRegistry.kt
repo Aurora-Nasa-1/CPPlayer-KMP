@@ -410,6 +410,13 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                 sectionOf = { it.appearance.sectionContent },
             ),
             SettingsSubItem(
+                id = "appearance_playlist_fast_scrollbar",
+                titleOf = { it.appearance.playlistFastScrollbar },
+                subtitleOf = { it.appearance.playlistFastScrollbarNote },
+                keywords = listOf("滚动条", "首字母", "字母", "索引", "快速滚动", "歌单", "胶囊", "scrollbar", "fast scroll", "index"),
+                sectionOf = { it.appearance.sectionContent },
+            ),
+            SettingsSubItem(
                 id = "appearance_song_swipe_actions",
                 titleOf = { it.appearance.songSwipeActions },
                 subtitleOf = { it.appearance.songSwipeActionsNote },

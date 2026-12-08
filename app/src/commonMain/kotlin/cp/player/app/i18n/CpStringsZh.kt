@@ -330,6 +330,8 @@ object CpStringsZh : CpStrings {
 
         override val showSongAlbum = "显示歌曲专辑名"
         override val showSongAlbumNote = "在歌曲列表显示所属专辑"
+        override val playlistFastScrollbar = "歌单快速字母滚动条"
+        override val playlistFastScrollbarNote = "长歌单右侧显示可拖拽的字母索引胶囊条（桌面端开启后替代标准滚动条）"
 
         override val songSwipeActions = "歌曲滑动快捷操作"
         override val songSwipeActionsNote = "右滑添加到下一首播放，左滑添加到播放队列"
