@@ -2,6 +2,8 @@ package cp.player.app.ui.screen
 
 import cp.player.app.ui.component.CpAutoSizeText
 import cp.player.app.ui.component.CpText
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
@@ -56,6 +58,9 @@ import cp.player.app.ui.component.CpConnectedChoice
 import cp.player.app.ui.component.CpConfirmHost
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSpacing
+import cp.player.app.ui.component.cpPressScale
+import cp.player.app.ui.component.cpScrollViewport
+import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LocalIsExpanded
 import cp.player.app.ui.component.rememberSmartLazyListState
@@ -191,7 +196,10 @@ private fun InsightsContent(initialTab: Int, onBack: () -> Unit) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyScrollColumn(
                 state = smartScroll.listState,
-                modifier = pageModifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
+                modifier = pageModifier
+                    .widthIn(max = CpSpacing.pageMaxWidth)
+                    .fillMaxSize()
+                    .cpScrollViewport(horizontalInset = CpSpacing.pageHorizontal),
                 contentPadding = PaddingValues(
                     start = CpSpacing.pageHorizontal,
                     end = CpSpacing.pageHorizontal,
@@ -597,6 +605,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewTab(
         )
     }
 
+    if (daily.isNotEmpty()) {
+        item { Spacer(Modifier.height(20.dp)) }
+        item {
+            CpListeningDayChart(
+                daily = daily,
+                strings = strings,
+            )
+        }
+    }
+
     item { Spacer(Modifier.height(20.dp)) }
 
     item {
@@ -988,6 +1006,109 @@ private fun BarChart(values: List<Long>, labels: List<String>) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Sona M3E 每日聆听胶囊柱状图：支持 7 天 / 30 天切换与点击柱条查看当日详情。
+ */
+@Composable
+private fun CpListeningDayChart(
+    daily: List<cp.player.core.insights.DailyAgg>,
+    strings: CpStrings,
+) {
+    val isZh = strings.insights.tabOverview == "概览"
+    var windowIndex by remember { mutableIntStateOf(0) }
+    val windowDays = if (windowIndex == 0) 7 else 30
+    val bars = remember(daily, windowDays) {
+        daily.sortedBy { it.date }.takeLast(windowDays)
+    }
+    var selectedDate by remember(bars) { mutableStateOf(bars.lastOrNull()?.date) }
+    val selectedAgg = bars.firstOrNull { it.date == selectedDate } ?: bars.lastOrNull()
+    val maxMs = (bars.maxOfOrNull { it.playedMs } ?: 0L).coerceAtLeast(1L)
+
+    InsightCard(spacing = 12.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(Modifier.weight(1f)) {
+                CpText(
+                    text = if (isZh) "每日聆听趋势" else "Daily Listening Trend",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                selectedAgg?.let { agg ->
+                    CpText(
+                        text = "${agg.date} · ${formatDurationShort(agg.playedMs, strings)} (${agg.playCount}x)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            CpConnectedChoice(
+                selectedIndex = windowIndex,
+                labels = listOf(if (isZh) "7天" else "7D", if (isZh) "30天" else "30D"),
+                onSelect = { windowIndex = it },
+                modifier = Modifier.width(128.dp),
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().height(118.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (bars.size > 14) 3.dp else 8.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            bars.forEachIndexed { idx, agg ->
+                val isSelected = agg.date == selectedAgg?.date
+                val targetFraction = (agg.playedMs.toFloat() / maxMs).coerceIn(0.08f, 1f)
+                val animatedFraction by animateFloatAsState(
+                    targetValue = targetFraction,
+                    animationSpec = CpMotion.spatialFast(),
+                    label = "day-bar-$idx",
+                )
+                val barColor by animateColorAsState(
+                    targetValue = if (isSelected) {
+                        MaterialTheme.colorScheme.tertiary
+                    } else {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
+                    },
+                    animationSpec = CpMotion.effects(),
+                    label = "day-bar-color-$idx",
+                )
+                val labelText = when {
+                    bars.size <= 7 -> agg.date.takeLast(5)
+                    idx == 0 || idx == bars.lastIndex || idx == bars.size / 2 -> agg.date.takeLast(5)
+                    else -> ""
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable { selectedDate = agg.date },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Bottom,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height((92 * animatedFraction).dp)
+                            .clip(CircleShape)
+                            .background(barColor),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    CpText(
+                        text = labelText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isSelected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

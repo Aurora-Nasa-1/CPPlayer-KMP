@@ -104,6 +104,7 @@ import cp.player.app.ui.component.CpShellCornerRadius
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LocalWindowChromeActive
+import cp.player.app.ui.component.formatDurationCompact
 import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.playlistShareText
@@ -266,6 +267,7 @@ internal fun DesktopSidebar(
     onOpenRecentPlays: () -> Unit,
     onOpenMessages: () -> Unit,
     onOpenAllPlaylists: () -> Unit,
+    onOpenInsights: () -> Unit = {},
     /**
      * 上报侧栏当前认得哪些歌单（含收藏夹）。右侧面板正开着的不在这批 id 里时，
      * 宿主应当把它收掉 —— 换账号 / 删除后那份歌单已经不存在了。
@@ -273,6 +275,7 @@ internal fun DesktopSidebar(
     onSidebarPlaylistsChanged: (Set<String>) -> Unit = {},
 ) {
     val profile by AppModel.userProfileFlow.collectAsState()
+    val insightsSummary by AppModel.insightsSummaryFlow.collectAsState()
     // 侧栏只用到 likedPlaylist / userPlaylists，关掉发现内容的加载：
     // 否则首页那一屏七八个并发请求会被整份重打一遍，侧栏还跟着首页一起刷。
     val homeModel = compositionModel { HomeScreenModel(loadDiscovery = false) }
@@ -575,6 +578,16 @@ internal fun DesktopSidebar(
                                             onClick = onOpenMessages,
                                         )
                                     }
+                                }
+
+                                item {
+                                    SidebarListeningOverviewCard(
+                                        todayDuration = formatDurationCompact(insightsSummary.todayMs, s),
+                                        totalDuration = formatDurationCompact(insightsSummary.totalMs, s),
+                                        streakDays = insightsSummary.currentStreak,
+                                        progress = collapseProgress,
+                                        onClick = onOpenInsights,
+                                    )
                                 }
 
                                 if (shownPlaylists.isNotEmpty()) {
@@ -1326,6 +1339,105 @@ private fun SidebarPlaylistRow(
                 scrimColor = (if (selected) activeContent else MaterialTheme.colorScheme.primary)
                     .copy(alpha = if (isDark) 0.18f else 0.12f),
             )
+        }
+    }
+}
+
+/**
+ * 侧栏折叠收起态高度归 0 的 M3E 听歌概况卡：展开态显示今日时长 / 累计时长 / 连续天数，
+ * 点击直达听歌报告页。
+ */
+@Composable
+private fun SidebarListeningOverviewCard(
+    todayDuration: String,
+    totalDuration: String,
+    streakDays: Int,
+    progress: Float,
+    onClick: () -> Unit,
+) {
+    if (progress <= 0.02f) return
+    val s = cpStrings()
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(92.dp * progress)
+            .alpha(progress)
+            .clipToBounds()
+            .padding(top = 8.dp),
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            interactionSource = interactionSource,
+            modifier = Modifier
+                .fillMaxSize()
+                .cpPressScale(interactionSource, 0.98f),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    CpText(
+                        text = s.insights.tabOverview,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 1,
+                    )
+                    if (streakDays > 0) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        ) {
+                            CpText(
+                                text = s.insights.daysLabel(streakDays),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        CpText(
+                            text = "${s.insights.metricToday} $todayDuration",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                        )
+                        CpText(
+                            text = "${s.insights.metricTotal} $totalDuration",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.76f),
+                            maxLines = 1,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
         }
     }
 }
