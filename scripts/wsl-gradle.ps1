@@ -1,9 +1,10 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 $ErrorActionPreference = 'Stop'
 
 # Parse wrapper flags manually so arbitrary Gradle flags (-P..., -x, -D..., --rerun, etc.) pass through untouched.
 $SyncOnly = $false
 $SkipSync = $false
+$ForceSync = $false
 $StopDaemon = $false
 $CleanOldReports = $false
 $UseJemalloc = $true
@@ -26,6 +27,7 @@ for ($idx = 0; $idx -lt $args.Count; $idx++) {
         '-SyncOnly' { $SyncOnly = $true }
         '-SkipSync' { $SkipSync = $true }
         '-NoSync' { $SkipSync = $true }
+        '-ForceSync' { $ForceSync = $true }
         '-StopDaemon' { $StopDaemon = $true }
         '-CleanOldReports' { $CleanOldReports = $true }
         '-Jemalloc' { $UseJemalloc = $true }
@@ -348,6 +350,12 @@ function Sync-RepoToWsl {
     $hasHead = ($headLines[-1].Trim() -eq 'HAS_HEAD')
 
     if ($wslHead -ne $winHead) {
+        if (-not $ForceSync) {
+            & git -C $root merge-base --is-ancestor $wslHead HEAD 2>$null
+            if ($LASTEXITCODE -ne 0) {
+                throw "ABORT: WSL2 HEAD ($($wslHead.Substring(0,8))) has commits not on Windows. Run 'pwsh -File scripts/wsl-sync.ps1 pull' first, or pass -ForceSync to discard WSL2 commits."
+            }
+        }
         if (-not $hasHead) {
             Write-Host "[sync] Streaming missing commits ($($wslHead.Substring(0,8)) -> $($winHead.Substring(0,8))) via stdin..." -ForegroundColor Cyan
             $mergeBase = ((& git -C $root merge-base $wslHead $winHead 2>$null) | Out-String).Trim()
@@ -401,9 +409,11 @@ function Sync-RepoToWsl {
     $tarMs.Write([byte[]]::new(1024), 0, 1024)
     $tarBytes = $tarMs.ToArray()
 
+    $forceSyncFlag = if ($ForceSync) { '1' } else { '0' }
     $applyScript = @"
 set -euo pipefail
 repo=$qWslRepo
+force_sync=$forceSyncFlag
 stage=`$(mktemp -d /tmp/cpp-sync-XXXXXX)
 trap 'rm -rf "`$stage"' EXIT
 
@@ -414,6 +424,55 @@ if [ -s "`$stage/.wsl-sync-meta/active.nul" ]; then
     while IFS= read -r -d '' p; do
         [ -n "`$p" ] && active_map["`$p"]=1
     done < "`$stage/.wsl-sync-meta/active.nul"
+fi
+
+if [ "`$force_sync" != "1" ] && [ -f "`$repo/.git/wsl-sync-state.tsv" ]; then
+    declare -A base_dirty=()
+    declare -A base_del=()
+    while IFS=`$'\t' read -r kind c1 c2; do
+        case "`$kind" in
+            DIRTY) [ -n "`${c2:-}" ] && base_dirty["`$c2"]="`$c1" ;;
+            DEL) [ -n "`${c1:-}" ] && base_del["`$c1"]=1 ;;
+        esac
+    done < "`$repo/.git/wsl-sync-state.tsv"
+
+    conflict_list=()
+    while IFS= read -r -d '' entry; do
+        [ -z "`$entry" ] && continue
+        xy=`${entry:0:2}
+        p=`${entry:3}
+        if [[ "`$xy" == R* || "`$xy" == C* || "`$xy" == ?R || "`$xy" == ?C ]]; then
+            IFS= read -r -d '' _orig || true
+        fi
+        case "`$p" in
+            local.properties|hs_err_pid*.log|replay_pid*.log|*.init.gradle|build-verify-*|.gradle-verify-*|artifacts/*) continue ;;
+        esac
+        cur_tag="C"
+        if [ -f "`$repo/`$p" ]; then
+            cur_tag="F:`$(sha256sum "`$repo/`$p" | cut -d' ' -f1)"
+        elif [ ! -e "`$repo/`$p" ]; then
+            cur_tag="D"
+        fi
+        base_tag="C"
+        if [ -n "`${base_dirty["`$p"]:-}" ]; then
+            base_tag="F:`${base_dirty["`$p"]}"
+        elif [ -n "`${base_del["`$p"]:-}" ]; then
+            base_tag="D"
+        fi
+        if [ "`$cur_tag" != "`$base_tag" ]; then
+            if [ -f "`$stage/`$p" ]; then
+                win_tag="F:`$(sha256sum "`$stage/`$p" | cut -d' ' -f1)"
+                [ "`$cur_tag" != "`$win_tag" ] && conflict_list+=("`$p")
+            elif [ -z "`${active_map["`$p"]+x}" ] || [ "`$cur_tag" != "D" ]; then
+                conflict_list+=("`$p")
+            fi
+        fi
+    done < <(git -C "`$repo" -c core.quotePath=false status --porcelain=v1 -z -uall)
+
+    if [ "`${#conflict_list[@]}" -gt 0 ]; then
+        echo "ABORT_WSL_EDITS:`${conflict_list[*]:0:10}" >&2
+        exit 23
+    fi
 fi
 
 reverted=0
@@ -483,9 +542,39 @@ echo "SYNC_OK updated=`$updated unchanged=`$unchanged reverted=`$reverted stale_
 "@
 
     $syncRes = Invoke-WslWithStream ($applyScript.Replace("`r`n", "`n")) $tarBytes
+    if ($syncRes.ExitCode -eq 23) {
+        throw "ABORT: WSL2 has uncommitted/untracked edits since last sync ($($syncRes.Stderr.Trim())). Run 'pwsh -File scripts/wsl-sync.ps1 pull' first, or pass -ForceSync to overwrite WSL2."
+    }
     if ($syncRes.ExitCode -ne 0) {
         throw "WSL2 sync apply failed ($($syncRes.ExitCode)):`n$($syncRes.Stderr)`n$($syncRes.Stdout)"
     }
+    # Refresh git/working-tree baseline in .git/wsl-sync-state.tsv while preserving existing SHARED hashes
+    $statePath = Join-Path $root '.git\wsl-sync-state.tsv'
+    $sharedLines = [Collections.Generic.List[string]]::new()
+    if (Test-Path -LiteralPath $statePath -PathType Leaf) {
+        foreach ($line in (Get-Content -LiteralPath $statePath -Encoding UTF8)) {
+            if ($line.StartsWith("SHARED`t")) { $sharedLines.Add($line) }
+        }
+    }
+    $stateLines = [Collections.Generic.List[string]]::new()
+    $stateLines.Add("SYNCED_AT`t$([DateTime]::UtcNow.ToString('o'))")
+    $stateLines.Add("HEAD`t$winHead")
+    $stateLines.Add("BRANCH`t$winBranch")
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        foreach ($relPath in ($pushList | Sort-Object)) {
+            $diskPath = Join-Path $root ($relPath.Replace('/', '\'))
+            $fs = [IO.File]::Open($diskPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+            try { $h = [Convert]::ToHexString($sha.ComputeHash($fs)).ToLowerInvariant() } finally { $fs.Dispose() }
+            $stateLines.Add("DIRTY`t$h`t$relPath")
+        }
+    } finally { $sha.Dispose() }
+    foreach ($d in ($deletedList | Sort-Object)) { $stateLines.Add("DEL`t$d") }
+    foreach ($sLine in $sharedLines) { $stateLines.Add($sLine) }
+    $tsvText = ($stateLines -join "`n") + "`n"
+    $tsvBytes = [System.Text.UTF8Encoding]::new($false).GetBytes($tsvText)
+    [IO.File]::WriteAllBytes($statePath, $tsvBytes)
+    [void](Invoke-WslWithStream "cat > $qWslRepo/.git/wsl-sync-state.tsv" $tsvBytes)
     $sw.Stop()
     $elapsedSec = [math]::Round($sw.Elapsed.TotalSeconds, 2)
     Write-Host "[sync] $($syncRes.Stdout.Trim()) (${elapsedSec}s, pushed=$($pushList.Count), deleted=$($deletedList.Count))" -ForegroundColor Green

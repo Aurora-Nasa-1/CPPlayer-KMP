@@ -88,9 +88,9 @@
 
 ## 7. Vibe-AI 测试 / 编译 / 运行全流程（WSL2 + Windows 双端分工）
 
-> **核心分工**：
-> - **Windows（`E:\project\CPPlayer-KMP`）**：唯一源码编辑与 Git 真相源，并承担桌面端最终运行与安装包/Android 构建；
-> - **WSL2（`cachyos`，`/home/vos/workspace/CPPlayer-KMP`）**：桌面代码编译、JVM 单测与 Linux 打包的唯一主力环境，**无需在 Windows 启动 Gradle 或 Kotlin 编译器即可驱动桌面运行**。
+> **双端协作分工**：
+> - **Windows（`E:\project\CPPlayer-KMP`）**：桌面端最终运行、Windows 安装包（Velopack）、Android 构建与 Windows 原生测试环境；
+> - **WSL2（`cachyos`，`/home/vos/workspace/CPPlayer-KMP`）**：桌面代码编译、JVM 单测与 Linux 打包主力环境，**无需在 Windows 启动 Gradle 或 Kotlin 编译器即可驱动桌面运行**；两边均可独立由 AI/开发者编辑，切换工作端前使用 `scripts/wsl-sync.ps1`（Windows）或 `scripts/wsl-sync.sh`（WSL2）做双向同步。
 
 ### 完整端到端流程（3 步闭环）
 
@@ -113,6 +113,13 @@
      pwsh -File scripts/wsl-gradle.ps1 -SkipSync :core:desktopTest --tests "..."
      pwsh -File scripts/wsl-gradle.ps1 -Glibc -StopDaemon :core:compileKotlinDesktop
      pwsh -File scripts/wsl-gradle.ps1 -NoPullArtifacts :app:compileKotlinDesktop :core:compileKotlinDesktop
+
+     # 双向同步（Windows 侧 / WSL2 侧）：
+     pwsh -File scripts/wsl-sync.ps1 status   # 查看双端差异与同步基线
+     pwsh -File scripts/wsl-sync.ps1 auto     # 自动判别单向新改动并同步（冲突时中止）
+     pwsh -File scripts/wsl-sync.ps1 pull     # 把 WSL2 的提交/改动/.workbuddy/AGENTS.md 拉回 Windows
+     pwsh -File scripts/wsl-sync.ps1 migrate  # 全量迁移（含分支/tag/stash/native 源码/reference）
+     # 在 WSL2 内执行：bash scripts/wsl-sync.sh status | auto | push | pull
      ```
    - `scripts/wsl-gradle.ps1` 内部完成的 5 件事：
      1. **零 9P 单向推送**：不读 `/mnt/e`。若 `HEAD` 领先则通过 `stdin` 传增量 `git bundle`；再通过 `stdin` 传 PAX `tar` 流同步所有已跟踪脏文件与 `-uall` 未跟踪文件（`sha256sum` 比对内容保增量 `mtime`，清理 WSL2 侧过期脏/未跟踪文件，不碰 `build/`、`.gradle/`、`.kotlin/`）。
