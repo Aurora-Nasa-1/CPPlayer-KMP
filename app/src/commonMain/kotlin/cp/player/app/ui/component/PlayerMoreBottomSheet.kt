@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.AvTimer
+import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -116,6 +117,7 @@ fun PlayerMoreBottomSheet(
     onHandoff: () -> Unit,
     onOpenDjDesk: () -> Unit = {},
     onOpenLyricPoster: () -> Unit = {},
+    onOpenComments: (() -> Unit)? = null,
     /** 当前全局音质档位（落盘 level，不是展示名）—— 由 [PlayerMoreSheets] 从 AppModel 传入。 */
     qualityLevel: String = "",
     onSelectQuality: (String) -> Unit = {},
@@ -123,32 +125,68 @@ fun PlayerMoreBottomSheet(
     onToggleImmersiveLyrics: (() -> Unit)? = null,
     onOpenPlayerSettings: () -> Unit = {},
 ) {
-    LegacyModalBottomSheet(onDismissRequest = onDismiss) {
-        PlayerMoreContent(
-            track = track,
-            isDownloaded = isDownloaded,
-            sleepAfterTrack = sleepAfterTrack,
-            sleepTimerRemainingMs = sleepTimerRemainingMs,
-            onDismiss = onDismiss,
-            onAddToPlaylist = onAddToPlaylist,
-            onDownload = onDownload,
-            onSleepTimer = onSleepTimer,
-            onShare = onShare,
-            onShowInfo = onShowInfo,
-            onOpenSimilar = onOpenSimilar,
-            onOpenLyricOffset = onOpenLyricOffset,
-            onDislike = onDislike,
-            onListenTogether = onListenTogether,
-            onHandoff = onHandoff,
-            qualityLevel = qualityLevel,
-            onSelectQuality = onSelectQuality,
-            immersiveLyrics = immersiveLyrics,
-            onToggleImmersiveLyrics = onToggleImmersiveLyrics,
-            onOpenPlayerSettings = onOpenPlayerSettings,
-            onOpenDjDesk = onOpenDjDesk,
-            onOpenLyricPoster = onOpenLyricPoster,
-            onClose = onDismiss,
-        )
+    if (LocalWindowChromeActive.current) {
+        DesktopRightSideDrawer(onDismissRequest = onDismiss, width = 420.dp) {
+            PlayerMoreContent(
+                track = track,
+                isDownloaded = isDownloaded,
+                sleepAfterTrack = sleepAfterTrack,
+                sleepTimerRemainingMs = sleepTimerRemainingMs,
+                onDismiss = onDismiss,
+                onAddToPlaylist = onAddToPlaylist,
+                onDownload = onDownload,
+                onSleepTimer = onSleepTimer,
+                onShare = onShare,
+                onShowInfo = onShowInfo,
+                onOpenSimilar = onOpenSimilar,
+                onOpenLyricOffset = onOpenLyricOffset,
+                onDislike = onDislike,
+                onListenTogether = onListenTogether,
+                onHandoff = onHandoff,
+                qualityLevel = qualityLevel,
+                onSelectQuality = onSelectQuality,
+                immersiveLyrics = immersiveLyrics,
+                onToggleImmersiveLyrics = onToggleImmersiveLyrics,
+                onOpenPlayerSettings = onOpenPlayerSettings,
+                onOpenDjDesk = onOpenDjDesk,
+                onOpenLyricPoster = onOpenLyricPoster,
+                onOpenComments = onOpenComments,
+                onClose = onDismiss,
+            )
+        }
+    } else {
+        LegacyModalBottomSheet(
+            onDismissRequest = onDismiss,
+            bottomPadding = 12.dp,
+            skipPartiallyExpanded = true,
+        ) {
+            PlayerMoreContent(
+                track = track,
+                isDownloaded = isDownloaded,
+                sleepAfterTrack = sleepAfterTrack,
+                sleepTimerRemainingMs = sleepTimerRemainingMs,
+                onDismiss = onDismiss,
+                onAddToPlaylist = onAddToPlaylist,
+                onDownload = onDownload,
+                onSleepTimer = onSleepTimer,
+                onShare = onShare,
+                onShowInfo = onShowInfo,
+                onOpenSimilar = onOpenSimilar,
+                onOpenLyricOffset = onOpenLyricOffset,
+                onDislike = onDislike,
+                onListenTogether = onListenTogether,
+                onHandoff = onHandoff,
+                qualityLevel = qualityLevel,
+                onSelectQuality = onSelectQuality,
+                immersiveLyrics = immersiveLyrics,
+                onToggleImmersiveLyrics = onToggleImmersiveLyrics,
+                onOpenPlayerSettings = onOpenPlayerSettings,
+                onOpenDjDesk = onOpenDjDesk,
+                onOpenLyricPoster = onOpenLyricPoster,
+                onOpenComments = onOpenComments,
+                onClose = null,
+            )
+        }
     }
 }
 
@@ -156,7 +194,7 @@ fun PlayerMoreBottomSheet(
  * 「更多」操作面板内容本体。
  *
  * 既供移动端 [PlayerMoreBottomSheet] 作为底部抽屉承载，
- * 又供桌面端作为悬浮双栏面板使用。
+ * 又供桌面端作为右侧悬浮抽屉承载；底部悬浮双胶囊坞固定锚定，滚动列表不顶飞切换栏。
  */
 @Composable
 fun PlayerMoreContent(
@@ -177,6 +215,7 @@ fun PlayerMoreContent(
     onHandoff: () -> Unit,
     onOpenDjDesk: () -> Unit = {},
     onOpenLyricPoster: () -> Unit = {},
+    onOpenComments: (() -> Unit)? = null,
     qualityLevel: String = "",
     onSelectQuality: (String) -> Unit = {},
     immersiveLyrics: Boolean = false,
@@ -210,22 +249,18 @@ fun PlayerMoreContent(
     }
 
     Column(
-        modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-            .padding(top = 4.dp, bottom = 26.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // ── 顶部曲目抬头：圆形封面 + 标题/歌手 + 圆形分享/关闭钮 ──
+        // ── 顶部曲目抬头：52dp 圆形封面 + 标题/歌手 + 圆形分享（桌面端带关闭）──
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
                 Modifier
-                    .size(54.dp)
+                    .size(52.dp)
                     .clip(CircleShape)
                     .background(cpSheetInnerSurface()),
                 contentAlignment = Alignment.Center,
@@ -234,14 +269,14 @@ fun PlayerMoreContent(
                     request = rememberCoverImageRequest(track.coverUrl, targetPx = 192, placeholderBucketPx = 128),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    placeholderCorner = 27.dp,
+                    placeholderCorner = 26.dp,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 CpText(
                     text = track.name,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = colors.onSurface,
                     maxLines = 1,
@@ -258,13 +293,13 @@ fun PlayerMoreContent(
                 shape = CircleShape,
                 color = cpSheetInnerSurface(),
                 contentColor = colors.onSurfaceVariant,
-                modifier = Modifier.size(42.dp).cpPressScale(pressedScale = 0.90f),
+                modifier = Modifier.size(40.dp).cpPressScale(pressedScale = 0.90f),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Filled.Share,
                         contentDescription = s.player.share,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -274,429 +309,418 @@ fun PlayerMoreContent(
                     shape = CircleShape,
                     color = cpSheetInnerSurface(),
                     contentColor = colors.onSurfaceVariant,
-                    modifier = Modifier.size(42.dp).cpPressScale(pressedScale = 0.90f),
+                    modifier = Modifier.size(40.dp).cpPressScale(pressedScale = 0.90f),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Filled.Close,
                             contentDescription = s.common.close,
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
             }
         }
 
-        // ── 主体区：操作（连通快捷条 + M3E 分段列表）↔ 音质切换 ──
+        // ── 可滚动主体：操作 ↔ 音质，不遮挡底部固定切换坞 ──
         val effectsFast = cp.player.app.ui.theme.CpMotion.effectsFast<Float>()
-        AnimatedContent(
-            targetState = if (canSwitchQuality) activeTab else 0,
-            transitionSpec = { fadeIn(effectsFast) togetherWith fadeOut(effectsFast) },
-            label = "playerMoreTabContent",
-        ) { tab ->
-            if (tab == 1 && canSwitchQuality) {
-                Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
-                    qualityOptions.forEachIndexed { idx, candidate ->
-                        val selected = candidate.targetQuality == qualityLevel
-                        val optionLabel = candidate.customLabel ?: s.quality.labelOf(candidate.targetQuality)
-                        LegacyListItem(
-                            index = idx,
-                            total = qualityOptions.size,
-                            onClick = {
-                                if (!selected) onSelectQuality(candidate.targetQuality)
-                            },
-                            emphasized = selected,
-                            containerColor = if (selected) colors.primaryContainer else cpSheetInnerSurface(),
-                            leadingContent = {
-                                Icon(
-                                    imageVector = Icons.Rounded.GraphicEq,
-                                    contentDescription = null,
-                                    tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            },
-                            headlineContent = {
-                                CpText(
-                                    text = optionLabel,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) colors.onPrimaryContainer else colors.onSurface,
-                                    maxLines = 1,
-                                )
-                            },
-                            supportingContent = if (selected) {
-                                {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            AnimatedContent(
+                targetState = if (canSwitchQuality) activeTab else 0,
+                transitionSpec = { fadeIn(effectsFast) togetherWith fadeOut(effectsFast) },
+                label = "playerMoreTabContent",
+            ) { tab ->
+                if (tab == 1 && canSwitchQuality) {
+                    Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
+                        qualityOptions.forEachIndexed { idx, candidate ->
+                            val selected = candidate.targetQuality == qualityLevel
+                            val optionLabel = candidate.customLabel ?: s.quality.labelOf(candidate.targetQuality)
+                            LegacyListItem(
+                                index = idx,
+                                total = qualityOptions.size,
+                                onClick = {
+                                    if (!selected) onSelectQuality(candidate.targetQuality)
+                                },
+                                emphasized = selected,
+                                containerColor = if (selected) colors.primaryContainer else cpSheetInnerSurface(),
+                                leadingContent = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.GraphicEq,
+                                        contentDescription = null,
+                                        tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                },
+                                headlineContent = {
                                     CpText(
-                                        text = s.player.qualityGlobalNote,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.onPrimaryContainer.copy(alpha = 0.8f),
+                                        text = optionLabel,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) colors.onPrimaryContainer else colors.onSurface,
                                         maxLines = 1,
                                     )
-                                }
-                            } else null,
-                            trailingContent = if (selected) {
-                                {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = colors.primary,
-                                        modifier = Modifier.size(24.dp),
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = null,
-                                                tint = colors.onPrimary,
-                                                modifier = Modifier.size(15.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            } else null,
-                        )
-                    }
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    // 1. M3E 顶部连通快捷条（外圆内紧缝，高频三项一触直达）
-                    PlayerMoreConnectedQuickBar(
-                        items = listOf(
-                            PlayerMoreQuickAction(
-                                label = s.player.addToPlaylist,
-                                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-                                emphasized = false,
-                                onClick = { feedback.run(s.player.addToPlaylist, { onAddToPlaylist() }, true) },
-                            ),
-                            PlayerMoreQuickAction(
-                                label = if (isDownloaded) s.player.downloaded else s.player.download,
-                                icon = if (isDownloaded) Icons.Filled.DownloadDone else Icons.Filled.Download,
-                                emphasized = isDownloaded,
-                                onClick = {
-                                    feedback.run(
-                                        if (isDownloaded) s.player.downloaded else s.player.download,
-                                        { if (!isDownloaded) onDownload() },
-                                        true,
-                                    )
                                 },
-                            ),
-                            PlayerMoreQuickAction(
-                                label = s.player.similarSongs,
-                                icon = Icons.Filled.AutoAwesome,
-                                emphasized = false,
-                                onClick = { feedback.run(s.player.similarSongs, { onOpenSimilar() }, true) },
-                            ),
-                        ),
-                    )
-
-                    // 2. A2UI 私人 DJ 台（若开启特性，作为柔和强调卡独立呈现）
-                    if (rememberA2uiEntryEnabled()) {
-                        LegacyListItem(
-                            index = 0,
-                            total = 1,
-                            onClick = { feedback.run(s.ai.djDeskTitle, { onOpenDjDesk() }, true) },
-                            containerColor = colors.tertiaryContainer,
-                            leadingContent = {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = colors.tertiary,
-                                    modifier = Modifier.size(36.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            Icons.Filled.AutoAwesome,
-                                            contentDescription = null,
-                                            tint = colors.onTertiary,
-                                            modifier = Modifier.size(18.dp),
+                                supportingContent = if (selected) {
+                                    {
+                                        CpText(
+                                            text = s.player.qualityGlobalNote,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onPrimaryContainer.copy(alpha = 0.8f),
+                                            maxLines = 1,
                                         )
                                     }
-                                }
-                            },
-                            headlineContent = {
-                                CpText(
-                                    text = s.ai.djDeskTitle,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.onTertiaryContainer,
-                                    maxLines = 1,
-                                )
-                            },
-                            supportingContent = {
-                                CpText(
-                                    text = s.ai.djDeskEntryNote,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onTertiaryContainer.copy(alpha = 0.8f),
-                                    maxLines = 1,
-                                )
-                            },
-                            trailingContent = {
-                                Icon(
-                                    Icons.Rounded.ChevronRight,
-                                    contentDescription = null,
-                                    tint = colors.onTertiaryContainer,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            },
-                        )
+                                } else null,
+                                trailingContent = if (selected) {
+                                    {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = colors.primary,
+                                            modifier = Modifier.size(22.dp),
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = colors.onPrimary,
+                                                    modifier = Modifier.size(14.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else null,
+                            )
+                        }
                     }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // 1. 等宽三键连通快捷栏（外圆 20dp 与下方分段卡严丝合缝对齐）
+                        PlayerMoreConnectedQuickBar(
+                            items = listOf(
+                                PlayerMoreQuickAction(
+                                    label = s.player.addToPlaylist,
+                                    icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                    emphasized = false,
+                                    onClick = { feedback.run(s.player.addToPlaylist, { onAddToPlaylist() }, true) },
+                                ),
+                                PlayerMoreQuickAction(
+                                    label = if (isDownloaded) s.player.downloaded else s.player.download,
+                                    icon = if (isDownloaded) Icons.Filled.DownloadDone else Icons.Filled.Download,
+                                    emphasized = isDownloaded,
+                                    onClick = {
+                                        feedback.run(
+                                            if (isDownloaded) s.player.downloaded else s.player.download,
+                                            { if (!isDownloaded) onDownload() },
+                                            true,
+                                        )
+                                    },
+                                ),
+                                PlayerMoreQuickAction(
+                                    label = s.player.similarSongs,
+                                    icon = Icons.Filled.AutoAwesome,
+                                    emphasized = false,
+                                    onClick = { feedback.run(s.player.similarSongs, { onOpenSimilar() }, true) },
+                                ),
+                            ),
+                        )
 
-                    // 3. 播放、歌词与互动分段列表（外圆 20dp / 内角 4dp / 2dp 缝，按压弹性撑圆）
-                    data class MoreListEntry(
-                        val label: String,
-                        val subtitle: String? = null,
-                        val icon: androidx.compose.ui.graphics.vector.ImageVector,
-                        val highlighted: Boolean = false,
-                        val danger: Boolean = false,
-                        val showChevron: Boolean = true,
-                        val onClick: () -> Unit,
-                    )
-                    val playbackRows = buildList {
-                        add(
-                            MoreListEntry(
-                                label = s.player.sleepTimer,
-                                subtitle = sleepTimerSummary,
-                                icon = Icons.Filled.Timer,
-                                highlighted = sleepTimerSummary != null,
-                                onClick = {
-                                    feedback.run(sleepTimerSummary ?: s.player.sleepTimer, { onSleepTimer() }, true)
-                                },
-                            ),
+                        // 2. 分段功能列表 A：播放与歌词工具
+                        data class MoreListEntry(
+                            val label: String,
+                            val badge: String? = null,
+                            val icon: androidx.compose.ui.graphics.vector.ImageVector,
+                            val highlighted: Boolean = false,
+                            val danger: Boolean = false,
+                            val showChevron: Boolean = false,
+                            val onClick: () -> Unit,
                         )
-                        add(
-                            MoreListEntry(
-                                label = s.player.lyricOffset,
-                                subtitle = lyricOffsetSummary,
-                                icon = Icons.Filled.AvTimer,
-                                highlighted = lyricOffset != 0L,
-                                onClick = {
-                                    feedback.run(s.player.lyricOffset, { onOpenLyricOffset() }, true)
-                                },
-                            ),
-                        )
-                        add(
-                            MoreListEntry(
-                                label = s.player.lyricPoster,
-                                icon = Icons.Filled.Palette,
-                                onClick = { feedback.run(s.player.lyricPoster, { onOpenLyricPoster() }, true) },
-                            ),
-                        )
-                        add(
-                            MoreListEntry(
-                                label = s.player.listenTogether,
-                                icon = Icons.Filled.Headphones,
-                                onClick = { feedback.run(s.player.listenTogether, { onListenTogether() }, true) },
-                            ),
-                        )
-                        add(
-                            MoreListEntry(
-                                label = s.player.transferDevice,
-                                icon = Icons.Filled.Cast,
-                                onClick = { feedback.run(s.player.transferDevice, { onHandoff() }, true) },
-                            ),
-                        )
-                        if (onToggleImmersiveLyrics != null) {
+
+                        val actionRows = buildList {
+                            if (rememberA2uiEntryEnabled()) {
+                                add(
+                                    MoreListEntry(
+                                        label = s.ai.djDeskTitle,
+                                        badge = "AI",
+                                        icon = Icons.Filled.AutoAwesome,
+                                        highlighted = true,
+                                        showChevron = true,
+                                        onClick = { feedback.run(s.ai.djDeskTitle, { onOpenDjDesk() }, true) },
+                                    ),
+                                )
+                            }
                             add(
                                 MoreListEntry(
-                                    label = if (immersiveLyrics) s.player.immersiveLyricsOn else s.player.immersiveLyricsOff,
-                                    icon = Icons.Filled.Fullscreen,
-                                    highlighted = immersiveLyrics,
-                                    showChevron = false,
+                                    label = s.player.sleepTimer,
+                                    badge = sleepTimerSummary,
+                                    icon = Icons.Filled.Timer,
+                                    highlighted = sleepTimerSummary != null,
                                     onClick = {
-                                        val label = if (immersiveLyrics) {
-                                            s.player.immersiveLyricsOn
-                                        } else {
-                                            s.player.immersiveLyricsOff
-                                        }
-                                        feedback.run(label, { onToggleImmersiveLyrics() }, false)
+                                        feedback.run(sleepTimerSummary ?: s.player.sleepTimer, { onSleepTimer() }, true)
                                     },
                                 ),
                             )
-                        }
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
-                        playbackRows.forEachIndexed { idx, entry ->
-                            LegacyListItem(
-                                index = idx,
-                                total = playbackRows.size,
-                                onClick = entry.onClick,
-                                containerColor = if (entry.highlighted) {
-                                    colors.secondaryContainer
-                                } else {
-                                    cpSheetInnerSurface()
-                                },
-                                leadingContent = {
-                                    Icon(
-                                        imageVector = entry.icon,
-                                        contentDescription = null,
-                                        tint = if (entry.highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant,
-                                        modifier = Modifier.size(21.dp),
-                                    )
-                                },
-                                headlineContent = {
-                                    CpText(
-                                        text = entry.label,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = if (entry.highlighted) colors.onSecondaryContainer else colors.onSurface,
-                                        maxLines = 1,
-                                    )
-                                },
-                                supportingContent = entry.subtitle?.let { sub ->
-                                    {
-                                        CpText(
-                                            text = sub,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = if (entry.highlighted) {
-                                                colors.onSecondaryContainer.copy(alpha = 0.82f)
+                            add(
+                                MoreListEntry(
+                                    label = s.player.lyricOffset,
+                                    badge = lyricOffsetSummary,
+                                    icon = Icons.Filled.AvTimer,
+                                    highlighted = lyricOffset != 0L,
+                                    onClick = {
+                                        feedback.run(s.player.lyricOffset, { onOpenLyricOffset() }, true)
+                                    },
+                                ),
+                            )
+                            add(
+                                MoreListEntry(
+                                    label = s.player.lyricPoster,
+                                    icon = Icons.Filled.Palette,
+                                    onClick = { feedback.run(s.player.lyricPoster, { onOpenLyricPoster() }, true) },
+                                ),
+                            )
+                            if (onToggleImmersiveLyrics != null) {
+                                add(
+                                    MoreListEntry(
+                                        label = if (immersiveLyrics) s.player.immersiveLyricsOn else s.player.immersiveLyricsOff,
+                                        badge = if (immersiveLyrics) (if (isZh) "已开启" else "On") else null,
+                                        icon = Icons.Filled.Fullscreen,
+                                        highlighted = immersiveLyrics,
+                                        onClick = {
+                                            val label = if (immersiveLyrics) {
+                                                s.player.immersiveLyricsOn
                                             } else {
-                                                colors.onSurfaceVariant
-                                            },
-                                            maxLines = 1,
-                                        )
-                                    }
-                                },
-                                trailingContent = if (entry.showChevron) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ChevronRight,
-                                            contentDescription = null,
-                                            tint = if (entry.highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant,
-                                            modifier = Modifier.size(19.dp),
-                                        )
-                                    }
-                                } else if (entry.highlighted) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = colors.onSecondaryContainer,
-                                            modifier = Modifier.size(19.dp),
-                                        )
-                                    }
-                                } else null,
+                                                s.player.immersiveLyricsOff
+                                            }
+                                            feedback.run(label, { onToggleImmersiveLyrics() }, false)
+                                        },
+                                    ),
+                                )
+                            }
+                            if (onOpenComments != null) {
+                                add(
+                                    MoreListEntry(
+                                        label = s.player.songComments,
+                                        icon = Icons.AutoMirrored.Rounded.Comment,
+                                        showChevron = true,
+                                        onClick = { feedback.run(s.player.songComments, { onOpenComments() }, true) },
+                                    ),
+                                )
+                            }
+                            add(
+                                MoreListEntry(
+                                    label = s.player.listenTogether,
+                                    icon = Icons.Filled.Headphones,
+                                    onClick = { feedback.run(s.player.listenTogether, { onListenTogether() }, true) },
+                                ),
+                            )
+                            add(
+                                MoreListEntry(
+                                    label = s.player.transferDevice,
+                                    icon = Icons.Filled.Cast,
+                                    onClick = { feedback.run(s.player.transferDevice, { onHandoff() }, true) },
+                                ),
+                            )
+                            add(
+                                MoreListEntry(
+                                    label = s.player.songInfo,
+                                    badge = activeQualityLabel,
+                                    icon = Icons.Rounded.Info,
+                                    showChevron = true,
+                                    onClick = { feedback.run(s.player.songInfo, { onShowInfo() }, true) },
+                                ),
+                            )
+                            add(
+                                MoreListEntry(
+                                    label = s.player.playerSettings,
+                                    icon = Icons.Filled.Tune,
+                                    showChevron = true,
+                                    onClick = { feedback.run(s.player.playerSettings, { onOpenPlayerSettings() }, true) },
+                                ),
                             )
                         }
-                    }
 
-                    // 4. 曲目详情、设置与负向动作分段组
-                    val utilityRows = listOf(
-                        MoreListEntry(
-                            label = s.player.songInfo,
-                            subtitle = activeQualityLabel,
-                            icon = Icons.Rounded.Info,
-                            onClick = { feedback.run(s.player.songInfo, { onShowInfo() }, true) },
-                        ),
-                        MoreListEntry(
-                            label = s.player.playerSettings,
-                            icon = Icons.Filled.Tune,
-                            onClick = { feedback.run(s.player.playerSettings, { onOpenPlayerSettings() }, true) },
-                        ),
-                        MoreListEntry(
+                        Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
+                            actionRows.forEachIndexed { idx, entry ->
+                                PlayerMoreSheetRow(
+                                    index = idx,
+                                    total = actionRows.size,
+                                    label = entry.label,
+                                    badge = entry.badge,
+                                    icon = entry.icon,
+                                    highlighted = entry.highlighted,
+                                    danger = entry.danger,
+                                    showChevron = entry.showChevron,
+                                    onClick = entry.onClick,
+                                )
+                            }
+                        }
+
+                        PlayerMoreSheetRow(
+                            index = 0,
+                            total = 1,
                             label = s.player.dislike,
+                            badge = null,
                             icon = Icons.Filled.Block,
+                            highlighted = false,
                             danger = true,
                             showChevron = false,
                             onClick = { feedback.run(s.player.dislike, { onDislike() }, true) },
-                        ),
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
-                        utilityRows.forEachIndexed { idx, entry ->
-                            LegacyListItem(
-                                index = idx,
-                                total = utilityRows.size,
-                                onClick = entry.onClick,
-                                containerColor = cpSheetInnerSurface(),
-                                leadingContent = {
-                                    Icon(
-                                        imageVector = entry.icon,
-                                        contentDescription = null,
-                                        tint = if (entry.danger) colors.error else colors.onSurfaceVariant,
-                                        modifier = Modifier.size(21.dp),
-                                    )
-                                },
-                                headlineContent = {
-                                    CpText(
-                                        text = entry.label,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = if (entry.danger) colors.error else colors.onSurface,
-                                        maxLines = 1,
-                                    )
-                                },
-                                supportingContent = entry.subtitle?.let { sub ->
-                                    {
-                                        CpText(
-                                            text = sub,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colors.onSurfaceVariant,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                },
-                                trailingContent = if (entry.showChevron) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ChevronRight,
-                                            contentDescription = null,
-                                            tint = colors.onSurfaceVariant,
-                                            modifier = Modifier.size(19.dp),
-                                        )
-                                    }
-                                } else null,
-                            )
-                        }
+                        )
                     }
                 }
             }
         }
 
-        // ── 底部 M3E 悬浮双胶囊切换坞（操作 | 音质）──
+        // ── 底部固定 M3E 悬浮双胶囊切换坞（更多操作 | 音质）──
         if (canSwitchQuality) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = CircleShape,
-                color = cpSheetInnerSurface(),
-            ) {
+            SheetBottomPillSwitcher(
+                selectedIndex = activeTab,
+                tabs = listOf(
+                    (if (isZh) "更多" else "Actions") to Icons.Rounded.MoreHoriz,
+                    (if (isZh) "音质" else "Quality") to Icons.Rounded.GraphicEq,
+                ),
+                onSelect = { activeTab = it },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerMoreSheetRow(
+    index: Int,
+    total: Int,
+    label: String,
+    badge: String?,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    highlighted: Boolean,
+    danger: Boolean,
+    showChevron: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val container = if (highlighted) colors.secondaryContainer else cpSheetInnerSurface()
+    val ink = when {
+        danger -> colors.error
+        highlighted -> colors.onSecondaryContainer
+        else -> colors.onSurface
+    }
+    val iconTint = when {
+        danger -> colors.error
+        highlighted -> colors.onSecondaryContainer
+        else -> colors.onSurfaceVariant
+    }
+    LegacyListItem(
+        index = index,
+        total = total,
+        onClick = onClick,
+        containerColor = container,
+        leadingContent = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp),
+            )
+        },
+        headlineContent = {
+            CpText(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                color = ink,
+                maxLines = 1,
+            )
+        },
+        trailingContent = if (!badge.isNullOrBlank() || showChevron) {
+            {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val tabs = listOf(
-                        Triple(0, if (isZh) "更多操作" else "Actions", Icons.Rounded.MoreHoriz),
-                        Triple(1, if (isZh) "音质" else "Quality", Icons.Rounded.GraphicEq),
-                    )
-                    tabs.forEach { (tabIdx, label, icon) ->
-                        val active = activeTab == tabIdx
-                        val bg by animateColorAsState(
-                            targetValue = if (active) colors.primary else androidx.compose.ui.graphics.Color.Transparent,
-                            animationSpec = cp.player.app.ui.theme.CpMotion.effectsFast(),
-                            label = "playerMoreDockBg$tabIdx",
-                        )
-                        val ink by animateColorAsState(
-                            targetValue = if (active) colors.onPrimary else colors.onSurfaceVariant,
-                            animationSpec = cp.player.app.ui.theme.CpMotion.effectsFast(),
-                            label = "playerMoreDockInk$tabIdx",
-                        )
+                    if (!badge.isNullOrBlank()) {
                         Surface(
-                            onClick = { activeTab = tabIdx },
-                            modifier = Modifier.weight(1f).height(46.dp),
                             shape = CircleShape,
-                            color = bg,
-                            contentColor = ink,
+                            color = if (highlighted) {
+                                colors.onSecondaryContainer.copy(alpha = 0.14f)
+                            } else {
+                                colors.surfaceContainerHighest
+                            },
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(7.dp))
-                                CpText(
-                                    text = label,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                )
-                            }
+                            CpText(
+                                text = badge,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
                         }
+                    }
+                    if (showChevron) {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = iconTint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        } else null,
+    )
+}
+
+@Composable
+internal fun SheetBottomPillSwitcher(
+    selectedIndex: Int,
+    tabs: List<Pair<String, androidx.compose.ui.graphics.vector.ImageVector>>,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = CircleShape,
+        color = cpSheetInnerSurface(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            tabs.forEachIndexed { tabIdx, (label, icon) ->
+                val active = selectedIndex == tabIdx
+                val bg by animateColorAsState(
+                    targetValue = if (active) colors.primary else androidx.compose.ui.graphics.Color.Transparent,
+                    animationSpec = cp.player.app.ui.theme.CpMotion.effectsFast(),
+                    label = "sheetPillTabBg$tabIdx",
+                )
+                val ink by animateColorAsState(
+                    targetValue = if (active) colors.onPrimary else colors.onSurfaceVariant,
+                    animationSpec = cp.player.app.ui.theme.CpMotion.effectsFast(),
+                    label = "sheetPillTabInk$tabIdx",
+                )
+                Surface(
+                    onClick = { onSelect(tabIdx) },
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    shape = CircleShape,
+                    color = bg,
+                    contentColor = ink,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        CpText(
+                            text = label,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -712,7 +736,7 @@ private data class PlayerMoreQuickAction(
 )
 
 /**
- * M3E 连通快捷操作栏：外侧全圆角、相邻内侧 6dp 紧缝，按压时内角随空间弹簧弹性舒张。
+ * M3E 连通快捷操作栏：外角 20dp 与下方分段卡片外缘对齐、内缝 6dp，按压时内角弹性舒张。
  */
 @Composable
 private fun PlayerMoreConnectedQuickBar(
@@ -721,12 +745,12 @@ private fun PlayerMoreConnectedQuickBar(
 ) {
     if (items.isEmpty()) return
     val colors = MaterialTheme.colorScheme
-    val outerR = 24.dp
+    val outerR = 20.dp
     val innerRest = 6.dp
     val innerPress = 14.dp
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
     ) {
         items.forEachIndexed { idx, item ->
             val interaction = remember { MutableInteractionSource() }
@@ -750,7 +774,7 @@ private fun PlayerMoreConnectedQuickBar(
                 onClick = item.onClick,
                 modifier = Modifier
                     .weight(1f)
-                    .height(64.dp)
+                    .height(58.dp)
                     .cpPressScale(interaction, pressedScale = 0.96f),
                 shape = shape,
                 color = bg,
@@ -758,11 +782,11 @@ private fun PlayerMoreConnectedQuickBar(
                 interactionSource = interaction,
             ) {
                 Column(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 ) {
-                    Icon(item.icon, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Icon(item.icon, contentDescription = null, modifier = Modifier.size(19.dp))
                     CpText(
                         text = item.label,
                         style = MaterialTheme.typography.labelMedium,
@@ -818,6 +842,7 @@ fun rememberPlayerMoreSheetState(): PlayerMoreSheetState = remember { PlayerMore
 fun PlayerMoreSheets(
     state: PlaybackUiState,
     sheets: PlayerMoreSheetState,
+    onOpenComments: (() -> Unit)? = null,
 ) {
     val track = state.currentTrack ?: return
     val scope = rememberCoroutineScope()
@@ -878,6 +903,7 @@ fun PlayerMoreSheets(
             },
             onOpenDjDesk = { sheets.showDjDesk = true },
             onOpenLyricPoster = { sheets.showLyricPoster = true },
+            onOpenComments = onOpenComments,
         )
     }
 
@@ -1023,20 +1049,18 @@ fun SongInfoDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // 顶部曲目摘要头
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Box(
                     Modifier
-                        .size(54.dp)
+                        .size(52.dp)
                         .clip(CircleShape)
                         .background(cpSheetInnerSurface()),
                     contentAlignment = Alignment.Center,
@@ -1045,14 +1069,14 @@ fun SongInfoDialog(
                         request = rememberCoverImageRequest(track.coverUrl, targetPx = 192, placeholderBucketPx = 128),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        placeholderCorner = 27.dp,
+                        placeholderCorner = 26.dp,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     CpText(
                         text = track.name,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurface,
                         maxLines = 2,
@@ -1068,242 +1092,213 @@ fun SongInfoDialog(
                 }
             }
 
-            // 内容区：音质切换 或 分段元数据列表
+            // 内容区：可滚动，底部悬浮切换坞保持固定不随内容滚走
             val effectsFast = cp.player.app.ui.theme.CpMotion.effectsFast<Float>()
-            AnimatedContent(
-                targetState = if (canSwitchQuality) selectedTab else 1,
-                transitionSpec = { fadeIn(effectsFast) togetherWith fadeOut(effectsFast) },
-                label = "songInfoQualityTab",
-            ) { tab ->
-                if (tab == 0 && onSelectQuality != null) {
-                    val gen by AppModel.sourceGeneration.collectAsState()
-                    val options = remember(gen) { AppModel.currentQualityOptions() }
-                    Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
-                        options.forEachIndexed { idx, candidate ->
-                            val selected = candidate.targetQuality == qualityLevel
-                            val optionLabel = candidate.customLabel ?: s.quality.labelOf(candidate.targetQuality)
-                            LegacyListItem(
-                                index = idx,
-                                total = options.size,
-                                onClick = {
-                                    if (!selected) onSelectQuality(candidate.targetQuality)
-                                },
-                                emphasized = selected,
-                                containerColor = if (selected) colors.primaryContainer else cpSheetInnerSurface(),
-                                leadingContent = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.GraphicEq,
-                                        contentDescription = null,
-                                        tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                },
-                                headlineContent = {
-                                    CpText(
-                                        text = optionLabel,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) colors.onPrimaryContainer else colors.onSurface,
-                                        maxLines = 1,
-                                    )
-                                },
-                                supportingContent = if (selected) {
-                                    {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                AnimatedContent(
+                    targetState = if (canSwitchQuality) selectedTab else 1,
+                    transitionSpec = { fadeIn(effectsFast) togetherWith fadeOut(effectsFast) },
+                    label = "songInfoQualityTab",
+                ) { tab ->
+                    if (tab == 0 && onSelectQuality != null) {
+                        val gen by AppModel.sourceGeneration.collectAsState()
+                        val options = remember(gen) { AppModel.currentQualityOptions() }
+                        Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
+                            options.forEachIndexed { idx, candidate ->
+                                val selected = candidate.targetQuality == qualityLevel
+                                val optionLabel = candidate.customLabel ?: s.quality.labelOf(candidate.targetQuality)
+                                LegacyListItem(
+                                    index = idx,
+                                    total = options.size,
+                                    onClick = {
+                                        if (!selected) onSelectQuality(candidate.targetQuality)
+                                    },
+                                    emphasized = selected,
+                                    containerColor = if (selected) colors.primaryContainer else cpSheetInnerSurface(),
+                                    leadingContent = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.GraphicEq,
+                                            contentDescription = null,
+                                            tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    },
+                                    headlineContent = {
                                         CpText(
-                                            text = s.player.qualityGlobalNote,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colors.onPrimaryContainer.copy(alpha = 0.8f),
+                                            text = optionLabel,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) colors.onPrimaryContainer else colors.onSurface,
                                             maxLines = 1,
                                         )
-                                    }
-                                } else null,
-                                trailingContent = if (selected) {
-                                    {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = colors.primary,
-                                            modifier = Modifier.size(24.dp),
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Check,
-                                                    contentDescription = null,
-                                                    tint = colors.onPrimary,
-                                                    modifier = Modifier.size(15.dp),
-                                                )
+                                    },
+                                    supportingContent = if (selected) {
+                                        {
+                                            CpText(
+                                                text = s.player.qualityGlobalNote,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.onPrimaryContainer.copy(alpha = 0.8f),
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    } else null,
+                                    trailingContent = if (selected) {
+                                        {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = colors.primary,
+                                                modifier = Modifier.size(22.dp),
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Check,
+                                                        contentDescription = null,
+                                                        tint = colors.onPrimary,
+                                                        modifier = Modifier.size(14.dp),
+                                                    )
+                                                }
                                             }
                                         }
-                                    }
-                                } else null,
-                            )
+                                    } else null,
+                                )
+                            }
                         }
-                    }
-                } else {
-                    data class InfoRowData(
-                        val label: String,
-                        val value: String,
-                        val icon: androidx.compose.ui.graphics.vector.ImageVector,
-                        val onClick: (() -> Unit)? = null,
-                    )
-                    val rows = buildList {
-                        add(
-                            InfoRowData(
-                                label = if (isZh) "时长" else "Duration",
-                                value = formatTimeMs(track.durationMs),
-                                icon = Icons.Rounded.Schedule,
-                            ),
+                    } else {
+                        data class InfoRowData(
+                            val label: String,
+                            val value: String,
+                            val icon: androidx.compose.ui.graphics.vector.ImageVector,
+                            val onClick: (() -> Unit)? = null,
                         )
-                        track.album?.takeIf { it.isNotBlank() }?.let { album ->
+                        val rows = buildList {
                             add(
                                 InfoRowData(
-                                    label = if (isZh) "专辑" else "Album",
-                                    value = album,
-                                    icon = Icons.Rounded.Album,
+                                    label = if (isZh) "时长" else "Duration",
+                                    value = formatTimeMs(track.durationMs),
+                                    icon = Icons.Rounded.Schedule,
+                                ),
+                            )
+                            track.album?.takeIf { it.isNotBlank() }?.let { album ->
+                                add(
+                                    InfoRowData(
+                                        label = if (isZh) "专辑" else "Album",
+                                        value = album,
+                                        icon = Icons.Rounded.Album,
+                                    ),
+                                )
+                            }
+                            add(
+                                InfoRowData(
+                                    label = if (isZh) "音乐人" else "Artist",
+                                    value = track.artist.ifBlank { s.home.unknownArtist },
+                                    icon = Icons.Rounded.Person,
+                                    onClick = onArtistClick,
+                                ),
+                            )
+                            add(
+                                InfoRowData(
+                                    label = if (isZh) "音频信息" else "Audio",
+                                    value = audioSummary,
+                                    icon = Icons.Rounded.Info,
+                                ),
+                            )
+                            if (!lyricsSummary.isNullOrBlank()) {
+                                add(
+                                    InfoRowData(
+                                        label = if (isZh) "歌词" else "Lyrics",
+                                        value = lyricsSummary,
+                                        icon = Icons.Rounded.Lyrics,
+                                    ),
+                                )
+                            }
+                            add(
+                                InfoRowData(
+                                    label = if (isZh) "来源" else "Source",
+                                    value = sourceLine,
+                                    icon = Icons.Rounded.Cloud,
                                 ),
                             )
                         }
-                        add(
-                            InfoRowData(
-                                label = if (isZh) "音乐人" else "Artist",
-                                value = track.artist.ifBlank { s.home.unknownArtist },
-                                icon = Icons.Rounded.Person,
-                                onClick = onArtistClick,
-                            ),
-                        )
-                        add(
-                            InfoRowData(
-                                label = if (isZh) "音频信息" else "Audio",
-                                value = audioSummary,
-                                icon = Icons.Rounded.Info,
-                            ),
-                        )
-                        if (!lyricsSummary.isNullOrBlank()) {
-                            add(
-                                InfoRowData(
-                                    label = if (isZh) "歌词" else "Lyrics",
-                                    value = lyricsSummary,
-                                    icon = Icons.Rounded.Lyrics,
-                                ),
-                            )
-                        }
-                        add(
-                            InfoRowData(
-                                label = if (isZh) "来源" else "Source",
-                                value = sourceLine,
-                                icon = Icons.Rounded.Cloud,
-                            ),
-                        )
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
-                        rows.forEachIndexed { idx, row ->
-                            LegacyListItem(
-                                index = idx,
-                                total = rows.size,
-                                onClick = row.onClick,
-                                containerColor = cpSheetInnerSurface(),
-                                leadingContent = {
-                                    Icon(
-                                        imageVector = row.icon,
-                                        contentDescription = null,
-                                        tint = colors.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                },
-                                headlineContent = {
-                                    CpText(
-                                        text = row.label,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.onSurface,
-                                        maxLines = 1,
-                                    )
-                                },
-                                supportingContent = {
-                                    CpText(
-                                        text = row.value,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.onSurfaceVariant,
-                                        maxLines = 2,
-                                    )
-                                },
-                                trailingContent = if (row.onClick != null) {
-                                    {
+                        Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
+                            rows.forEachIndexed { idx, row ->
+                                LegacyListItem(
+                                    index = idx,
+                                    total = rows.size,
+                                    onClick = row.onClick,
+                                    containerColor = cpSheetInnerSurface(),
+                                    leadingContent = {
                                         Icon(
-                                            imageVector = Icons.Rounded.ChevronRight,
+                                            imageVector = row.icon,
                                             contentDescription = null,
                                             tint = colors.onSurfaceVariant,
                                             modifier = Modifier.size(20.dp),
                                         )
-                                    }
-                                } else null,
-                            )
+                                    },
+                                    headlineContent = {
+                                        CpText(
+                                            text = row.label,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.onSurface,
+                                            maxLines = 1,
+                                        )
+                                    },
+                                    supportingContent = {
+                                        CpText(
+                                            text = row.value,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 2,
+                                        )
+                                    },
+                                    trailingContent = if (row.onClick != null) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ChevronRight,
+                                                contentDescription = null,
+                                                tint = colors.onSurfaceVariant,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    } else null,
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // 底部 M3E 悬浮双胶囊切换坞（音质 | 信息）
+            // 底部固定 M3E 悬浮双胶囊切换坞（音质 | 信息）
             if (canSwitchQuality) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = CircleShape,
-                    color = cpSheetInnerSurface(),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        val tabs = listOf(
-                            Triple(0, if (isZh) "音质" else "Quality", Icons.Rounded.GraphicEq),
-                            Triple(1, if (isZh) "信息" else "Info", Icons.Rounded.Info),
-                        )
-                        tabs.forEach { (tabIdx, label, icon) ->
-                            val active = selectedTab == tabIdx
-                            val bg by animateColorAsState(
-                                targetValue = if (active) colors.primary else androidx.compose.ui.graphics.Color.Transparent,
-                                animationSpec = cp.player.app.ui.theme.CpMotion.effectsFast(),
-                                label = "songInfoTabBg$tabIdx",
-                            )
-                            val ink by animateColorAsState(
-                                targetValue = if (active) colors.onPrimary else colors.onSurfaceVariant,
-                                animationSpec = cp.player.app.ui.theme.CpMotion.effectsFast(),
-                                label = "songInfoTabInk$tabIdx",
-                            )
-                            Surface(
-                                onClick = { selectedTab = tabIdx },
-                                modifier = Modifier.weight(1f).height(46.dp),
-                                shape = CircleShape,
-                                color = bg,
-                                contentColor = ink,
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
-                                ) {
-                                    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(7.dp))
-                                    CpText(
-                                        text = label,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                SheetBottomPillSwitcher(
+                    selectedIndex = selectedTab,
+                    tabs = listOf(
+                        (if (isZh) "音质" else "Quality") to Icons.Rounded.GraphicEq,
+                        (if (isZh) "信息" else "Info") to Icons.Rounded.Info,
+                    ),
+                    onSelect = { selectedTab = it },
+                )
             }
         }
     }
 
     if (LocalWindowChromeActive.current) {
         DesktopRightSideDrawer(onDismissRequest = onDismiss, width = 420.dp) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             sheetBody()
+            Spacer(Modifier.height(14.dp))
         }
     } else {
-        LegacyModalBottomSheet(onDismissRequest = onDismiss, skipPartiallyExpanded = true) {
+        LegacyModalBottomSheet(
+            onDismissRequest = onDismiss,
+            bottomPadding = 12.dp,
+            skipPartiallyExpanded = true,
+        ) {
             sheetBody()
         }
     }

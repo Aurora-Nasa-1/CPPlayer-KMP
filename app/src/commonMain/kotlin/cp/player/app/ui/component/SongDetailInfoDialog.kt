@@ -1,64 +1,78 @@
 package cp.player.app.ui.component
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.MaterialTheme
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
+import cp.player.app.platform.shareText
+import cp.player.app.presentation.navigation.AppRoute
+import cp.player.app.ui.navigation.LocalAppNavigator
+import cp.player.app.ui.theme.cpSheetInnerSurface
 import cp.player.app.ui.util.UiEvents
 import cp.player.app.ui.util.formatBytes
 import cp.player.app.ui.util.formatPublishDate
 import cp.player.app.ui.util.formatTimeMs
+import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.BackendResult
 import cp.player.core.media.LocalMediaItem
+import cp.player.core.music.CPMediaId
 import cp.player.core.music.SongDetailInfo
 import cp.player.core.music.TrackSummary
-import cp.player.core.util.localDateTimeOf
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 「歌曲信息」弹窗 —— 全应用**唯一**一份实现。
+ * M3E 曲库「歌曲详情」抽屉 —— 全应用**唯一**一份实现（供首页 / 歌单 / 专辑 / 搜索 / 最近播放等歌曲更多入口共用）。
  *
- * ## 为什么要抽出来
- *
- * 歌曲的「更多」入口在手机端有**五处**（首页推荐 / 首页最近播放 / 歌单详情 /
- * 专辑详情 / 搜索），它们共用同一个 [SongOptionsSheet]。此前只有歌单详情
- * 传了 `onShowInfo`，于是「歌曲信息」这一格只在歌单详情里出现 —— 同一个弹层
- * 在不同页面长得不一样（详见 [SongOptionsSheet] 的 KDoc）。收口时把这份
- * AlertDialog 从 `PlaylistDetailScreen` 内联代码搬到这里，五处复用同一份：
- * 加载态、失败通知、字段顺序、文案都只有一处可改。
- *
- * ## 内容与来源
- *
- * 解析收敛在 `MusicRepository.getSongDetailInfo`（`song/detail` 接口），
- * UI 只拿强类型 [SongDetailInfo]。拿不到时通知用户并自行关闭 —— 停在一个
- * 永远转圈的弹窗上比什么都不做更糟。
- *
- * ⚠️ 播放页的「歌曲信息」（`SongInfoDialog`）**不是**这个：那份展示的是
- * **播放链路**信息（编码 / 采样率 / 位深 / 码率 / 声道 / 歌词源 / MIME），
- * 数据来自正在播放的会话；这一份展示的是**曲库元数据**（发行时间 / 评论数 /
- * MV / 付费类型）。两者数据源不同，别合并。
- *
- * ## 本地曲目
- *
- * `local://` 条目没有在线 `song/detail`，此前与在线曲目走同一条路径 ⇒ 请求必然
- * 失败 ⇒ 弹窗先转圈、再弹「获取歌曲信息失败」并自动关闭（用户看到的正是
- * 「Info 打不开」）。现在本地曲目**不发网络请求**，直接展示 [LocalMediaItem] 里
- * 的文件信息（大小 / 格式 / 路径 / 来源）；索引里找不到时也退化为列表已知字段，
- * **不会**因为查不到而关闭弹窗。
+ * 与播放页的 [SongInfoDialog] 保持同一套 M3E 分段列表卡片视觉语言：
+ * - 手机端走 [LegacyModalBottomSheet]（紧致边距、零双重底垫），桌面端走 [DesktopRightSideDrawer]；
+ * - 本地曲目不发网络请求，直接按分段卡片展示文件大小 / 格式 / 路径 / 来源；
+ * - 在线曲目拉取 `song/detail` 元数据并支持点「音乐人」直达歌手主页。
  */
 @Composable
 fun SongDetailInfoDialog(
@@ -66,18 +80,20 @@ fun SongDetailInfoDialog(
     onDismiss: () -> Unit,
 ) {
     val s = cpStrings()
+    val isZh = s.player.songInfo == "歌曲信息"
+    val navigator = LocalAppNavigator.current
+    val activeProvider by AppModel.activeProviderFlow.collectAsState()
     val localPath = remember(track.id) { localTrackPath(track.id) }
     val isLocal = localPath != null
     val localItem = remember(track.id) {
         localPath?.let { path ->
             runCatching {
-                cp.player.app.AppModel.localMedia.items().value.firstOrNull { it.path == path }
+                AppModel.localMedia.items().value.firstOrNull { it.path == path }
             }.getOrNull()
         }
     }
     var info by remember(track.id) { mutableStateOf<SongDetailInfo?>(null) }
     LaunchedEffect(track.id) {
-        // 本地曲目没有在线元数据可查：直接渲染本地文件信息，别去网上撞一次必然失败。
         if (isLocal) return@LaunchedEffect
         info = withContext(cp.player.core.util.PlatformDispatchers.IO) {
             val fallback = SongDetailInfo(
@@ -88,93 +104,357 @@ fun SongDetailInfoDialog(
                 durationMs = track.durationMs,
             )
             (runCatching { AppModel.musicRepository.getSongDetailInfo(track.id, fallback) }.getOrNull()
-                    as? BackendResult.Success)?.data
+                as? BackendResult.Success)?.data
         }
         if (info == null) {
             UiEvents.notify(s.library.loadTrackInfoFailed)
             onDismiss()
         }
     }
-    CpAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { CpText(s.library.songDetails, maxLines = 1) },
-        text = {
-            val current = info
-            if (isLocal) {
-                // 整段多行文本：CpText 默认 maxLines=1 会只剩第一行（歌曲名），必须放开。
-                CpText(
-                    buildLocalTrackInfoText(track, localItem, localPath.orEmpty()),
-                    maxLines = Int.MAX_VALUE,
-                )
-            } else if (current == null) {
+
+    val artistClick: (() -> Unit)? = remember(track.artists, navigator) {
+        track.artists.firstOrNull { it.id > 0L || it.resourceId.isNotBlank() }?.let { artist ->
+            {
+                onDismiss()
+                navigator.push(AppRoute.UserProfile(artist.id, artist.name, artist.resourceId))
+            }
+        }
+    }
+
+    val sheetBody: @Composable (showClose: Boolean) -> Unit = { showClose ->
+        val colors = MaterialTheme.colorScheme
+        val current = info
+        val copyText = if (isLocal) {
+            buildLocalTrackInfoText(track, localItem, localPath.orEmpty())
+        } else if (current != null) {
+            buildOnlineTrackInfoText(current)
+        } else null
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // 顶部精致抬头：52dp 圆形封面 + 标题/歌手 + 复制/关闭圆钮
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Box(
-                    Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                    Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(cpSheetInnerSurface()),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CpLoadingIndicator(Modifier.size(32.dp))
+                    CpArtworkImage(
+                        request = rememberCoverImageRequest(track.coverUrl, targetPx = 192, placeholderBucketPx = 128),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        placeholderCorner = 26.dp,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    CpText(
+                        text = current?.name?.takeIf { it.isNotBlank() } ?: track.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                        maxLines = 2,
+                    )
+                    CpText(
+                        text = current?.artist?.takeIf { it.isNotBlank() } ?: track.artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                if (copyText != null) {
+                    Surface(
+                        onClick = { shareText(copyText) },
+                        shape = CircleShape,
+                        color = cpSheetInnerSurface(),
+                        contentColor = colors.onSurfaceVariant,
+                        modifier = Modifier.size(40.dp).cpPressScale(pressedScale = 0.90f),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = s.player.share,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+                if (showClose) {
+                    Surface(
+                        onClick = onDismiss,
+                        shape = CircleShape,
+                        color = cpSheetInnerSurface(),
+                        contentColor = colors.onSurfaceVariant,
+                        modifier = Modifier.size(40.dp).cpPressScale(pressedScale = 0.90f),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = s.common.close,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (!isLocal && current == null) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CpLoadingIndicator(Modifier.size(34.dp))
                 }
             } else {
-                // 整段多行文本：CpText 默认 maxLines=1 会只剩第一行（歌曲名），必须放开。
-                CpText(
-                    buildString {
-                        // 整段进剪贴板 ⇒ 逐行都是文案。`extra` 收「有值才出现」的那些行
-                        // （发行时间 / 评论数 / MV / 码率 / 付费类型），调用方只管判断有没有值。
-                        append(
-                            s.library.shareTrack(
-                                name = current.name,
-                                artist = current.artist,
-                                album = current.album.ifBlank { s.player.unknownAlbum },
-                                duration = formatTimeMs(current.durationMs),
-                                extra = buildString {
-                                    current.publishTimeMs?.let {
-                                        append(
-                                            s.library.songShareLine(
-                                                s.library.publishDate,
-                                                formatPublishDate(it),
-                                            ),
-                                        )
-                                    }
-                                    current.commentCount?.let {
-                                        append(s.library.songShareLine(s.library.commentCount, "$it"))
-                                    }
-                                    // MV ID 是标识符，不翻译。
-                                    current.mvId?.let { append(s.library.songShareLine("MV ID", "$it")) }
-                                    current.maxBitrate?.let {
-                                        append(
-                                            s.library.songShareLine(
-                                                s.library.maxBitrate,
-                                                "${it / 1000}kbps",
-                                            ),
-                                        )
-                                    }
-                                    current.fee?.let { fee ->
-                                        append(
-                                            s.library.songShareLine(
-                                                s.library.paidType,
-                                                when (fee) {
-                                                    0 -> s.library.paidFree
-                                                    // 「VIP」是音源侧的等级名，两端一致，不翻译。
-                                                    1 -> "VIP"
-                                                    4 -> s.library.paidPurchased
-                                                    8 -> s.library.paidLowQualityFree
-                                                    else -> s.library.paidUnknown
-                                                },
-                                            ),
-                                        )
-                                    }
-                                },
+                data class DetailRow(
+                    val label: String,
+                    val value: String,
+                    val icon: ImageVector,
+                    val maxLines: Int = 2,
+                    val onClick: (() -> Unit)? = null,
+                )
+
+                val rows = buildList {
+                    if (isLocal) {
+                        val duration = track.durationMs.takeIf { it > 0L } ?: localItem?.durationMs ?: 0L
+                        add(
+                            DetailRow(
+                                label = if (isZh) "时长" else "Duration",
+                                value = formatTimeMs(duration),
+                                icon = Icons.Rounded.Schedule,
                             ),
                         )
-                        // 「歌曲 ID」是标识符标签，两端都用 ID。
-                        append(s.library.songShareLine("ID", current.songId))
-                    },
-                    maxLines = Int.MAX_VALUE,
-                )            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { CpText(s.common.dismiss) }
-        },
-    )
+                        track.album?.takeIf { it.isNotBlank() }?.let { album ->
+                            add(
+                                DetailRow(
+                                    label = if (isZh) "专辑" else "Album",
+                                    value = album,
+                                    icon = Icons.Rounded.Album,
+                                ),
+                            )
+                        }
+                        add(
+                            DetailRow(
+                                label = if (isZh) "音乐人" else "Artist",
+                                value = track.artist.ifBlank { s.home.unknownArtist },
+                                icon = Icons.Rounded.Person,
+                                onClick = artistClick,
+                            ),
+                        )
+                        val quality = localItem?.metadata?.qualityLabel
+                            ?: localPath.orEmpty().substringAfterLast('.', "").takeIf { it.isNotBlank() }?.uppercase()
+                        if (!quality.isNullOrBlank()) {
+                            add(
+                                DetailRow(
+                                    label = s.player.infoFormat,
+                                    value = quality,
+                                    icon = Icons.Rounded.GraphicEq,
+                                ),
+                            )
+                        }
+                        localItem?.sizeBytes?.takeIf { it > 0L }?.let { bytes ->
+                            add(
+                                DetailRow(
+                                    label = s.player.infoSize,
+                                    value = formatBytes(bytes),
+                                    icon = Icons.Rounded.Storage,
+                                ),
+                            )
+                        }
+                        localItem?.let { media ->
+                            add(
+                                DetailRow(
+                                    label = s.player.infoSource,
+                                    value = if (media.source == cp.player.core.media.LocalMediaOrigin.DOWNLOADED) {
+                                        s.player.downloaded
+                                    } else {
+                                        s.downloads.localImported
+                                    },
+                                    icon = Icons.Rounded.Cloud,
+                                ),
+                            )
+                        }
+                        add(
+                            DetailRow(
+                                label = s.player.infoPath,
+                                value = localPath.orEmpty(),
+                                icon = Icons.Rounded.FolderOpen,
+                                maxLines = 4,
+                            ),
+                        )
+                    } else if (current != null) {
+                        add(
+                            DetailRow(
+                                label = if (isZh) "时长" else "Duration",
+                                value = formatTimeMs(current.durationMs),
+                                icon = Icons.Rounded.Schedule,
+                            ),
+                        )
+                        current.album.takeIf { it.isNotBlank() }?.let { album ->
+                            add(
+                                DetailRow(
+                                    label = if (isZh) "专辑" else "Album",
+                                    value = album,
+                                    icon = Icons.Rounded.Album,
+                                ),
+                            )
+                        }
+                        add(
+                            DetailRow(
+                                label = if (isZh) "音乐人" else "Artist",
+                                value = current.artist.ifBlank { s.home.unknownArtist },
+                                icon = Icons.Rounded.Person,
+                                onClick = artistClick,
+                            ),
+                        )
+                        current.maxBitrate?.takeIf { it > 0 }?.let { br ->
+                            add(
+                                DetailRow(
+                                    label = s.library.maxBitrate,
+                                    value = "${br / 1000} kbps",
+                                    icon = Icons.Rounded.GraphicEq,
+                                ),
+                            )
+                        }
+                        current.publishTimeMs?.takeIf { it > 0L }?.let { ts ->
+                            add(
+                                DetailRow(
+                                    label = s.library.publishDate,
+                                    value = formatPublishDate(ts),
+                                    icon = Icons.Rounded.CalendarMonth,
+                                ),
+                            )
+                        }
+                        current.commentCount?.takeIf { it >= 0 }?.let { count ->
+                            add(
+                                DetailRow(
+                                    label = s.library.commentCount,
+                                    value = "$count",
+                                    icon = Icons.Rounded.Forum,
+                                ),
+                            )
+                        }
+                        current.fee?.let { fee ->
+                            val feeLabel = when (fee) {
+                                0 -> s.library.paidFree
+                                1 -> "VIP"
+                                4 -> s.library.paidPurchased
+                                8 -> s.library.paidLowQualityFree
+                                else -> s.library.paidUnknown
+                            }
+                            add(
+                                DetailRow(
+                                    label = s.library.paidType,
+                                    value = feeLabel,
+                                    icon = Icons.Rounded.WorkspacePremium,
+                                ),
+                            )
+                        }
+                        current.mvId?.takeIf { it > 0L }?.let { mvId ->
+                            add(
+                                DetailRow(
+                                    label = "MV ID",
+                                    value = "$mvId",
+                                    icon = Icons.Rounded.SmartDisplay,
+                                    onClick = {
+                                        onDismiss()
+                                        navigator.push(
+                                            AppRoute.VideoPlayer(
+                                                AppModel.toMvMediaId(mvId, trackId = track.id),
+                                                title = "${track.name} - MV",
+                                            ),
+                                        )
+                                    },
+                                ),
+                            )
+                        }
+                        val rawId = runCatching { CPMediaId.parse(current.songId).resourceId }.getOrDefault(current.songId)
+                        val providerLabel = activeProvider?.name?.takeIf { it.isNotBlank() } ?: "CPPlayer"
+                        add(
+                            DetailRow(
+                                label = if (isZh) "来源" else "Source",
+                                value = "$providerLabel · $rawId",
+                                icon = Icons.Rounded.Info,
+                            ),
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
+                    rows.forEachIndexed { idx, row ->
+                        LegacyListItem(
+                            index = idx,
+                            total = rows.size,
+                            onClick = row.onClick,
+                            containerColor = cpSheetInnerSurface(),
+                            leadingContent = {
+                                Icon(
+                                    imageVector = row.icon,
+                                    contentDescription = null,
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            headlineContent = {
+                                CpText(
+                                    text = row.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                )
+                            },
+                            supportingContent = {
+                                CpText(
+                                    text = row.value,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = row.maxLines,
+                                )
+                            },
+                            trailingContent = if (row.onClick != null) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            } else null,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (LocalWindowChromeActive.current) {
+        DesktopRightSideDrawer(onDismissRequest = onDismiss, width = 420.dp) {
+            Spacer(Modifier.height(8.dp))
+            sheetBody(true)
+            Spacer(Modifier.height(16.dp))
+        }
+    } else {
+        LegacyModalBottomSheet(
+            onDismissRequest = onDismiss,
+            bottomPadding = 12.dp,
+            skipPartiallyExpanded = true,
+        ) {
+            sheetBody(false)
+        }
+    }
 }
 
 /** `local://audio/<path>` / `local://video/<path>` → 文件路径；非本地返回 null。 */
@@ -184,12 +464,48 @@ private fun localTrackPath(mediaId: String): String? {
         .takeIf { it.isNotBlank() }
 }
 
-/**
- * 本地曲目的信息正文。
- *
- * [item] 为 null（列表条目还没进索引 / 路径已失效）时只渲染列表已知字段，
- * 仍然保留路径 —— 那正是用户点「信息」最想确认的东西。
- */
+@Composable
+private fun buildOnlineTrackInfoText(current: SongDetailInfo): String {
+    val s = cpStrings()
+    return buildString {
+        append(
+            s.library.shareTrack(
+                name = current.name,
+                artist = current.artist,
+                album = current.album.ifBlank { s.player.unknownAlbum },
+                duration = formatTimeMs(current.durationMs),
+                extra = buildString {
+                    current.publishTimeMs?.let {
+                        append(s.library.songShareLine(s.library.publishDate, formatPublishDate(it)))
+                    }
+                    current.commentCount?.let {
+                        append(s.library.songShareLine(s.library.commentCount, "$it"))
+                    }
+                    current.mvId?.let { append(s.library.songShareLine("MV ID", "$it")) }
+                    current.maxBitrate?.let {
+                        append(s.library.songShareLine(s.library.maxBitrate, "${it / 1000}kbps"))
+                    }
+                    current.fee?.let { fee ->
+                        append(
+                            s.library.songShareLine(
+                                s.library.paidType,
+                                when (fee) {
+                                    0 -> s.library.paidFree
+                                    1 -> "VIP"
+                                    4 -> s.library.paidPurchased
+                                    8 -> s.library.paidLowQualityFree
+                                    else -> s.library.paidUnknown
+                                },
+                            ),
+                        )
+                    }
+                },
+            ),
+        )
+        append(s.library.songShareLine("ID", current.songId))
+    }
+}
+
 @Composable
 private fun buildLocalTrackInfoText(
     track: TrackSummary,
@@ -221,16 +537,12 @@ private fun buildLocalTrackInfoText(
                             append(s.library.songShareLine(s.player.infoSize, formatBytes(media.sizeBytes)))
                         }
                     }
-                    // 质量标签（`FLAC 24/96` / `320k MP3`）优先用已解析的元数据；
-                    // 未解析时退回扩展名，至少不是空白。
                     val quality = metadata?.qualityLabel
                         ?: path.substringAfterLast('.', "").takeIf { it.isNotBlank() }?.uppercase()
                     quality?.let { append(s.library.songShareLine(s.player.infoFormat, it)) }
                 },
             ),
         )
-        // 文件路径是标识符式数据，不翻译标签以外的内容。
         append(s.library.songShareLine(s.player.infoPath, path))
     }
 }
-
