@@ -392,6 +392,8 @@ private fun HomeScreenContent(model: HomeScreenModel) {
         // 而不是内容栈 —— 桌面宽屏上后者会把播放页塞进侧栏旁边渲染。
         onOpenPlayer = { navigator.pushRoot(AppRoute.Player) },
         onTogglePlayPause = { AppModel.playback.togglePlayPause() },
+        onOpenSearch = { navigator.push(AppRoute.Search()) },
+        onOpenLocalLibrary = { navigator.push(AppRoute.LocalLibrary()) },
     )
 
     val isTabletLayout = (isAndroidPlatform() || cp.player.app.ui.util.DesktopShell.isMobileMode) &&
@@ -542,6 +544,10 @@ internal class HomeActions(
     val onOpenAlbumWall: () -> Unit = {},
     /** 快捷播放 / 暂停切换（M3E）。 */
     val onTogglePlayPause: () -> Unit = {},
+    /** 打开搜索页。 */
+    val onOpenSearch: () -> Unit = {},
+    /** 打开本地音乐曲库。 */
+    val onOpenLocalLibrary: () -> Unit = {},
 )
 
 /**
@@ -1175,14 +1181,15 @@ internal fun MobileHomeLayout(
         state.newSongs.isNotEmpty() || state.newSongsLoading,
     ) {
         buildList {
+            add("greeting")
             if (state.dailySongs.isNotEmpty()) add("daily")
-            add("radio")
-            if (recentTracks.isNotEmpty()) add("recent")
-            if (state.banners.isNotEmpty()) add("banner")
             if (state.visiblePlaylists.isNotEmpty() || state.playlistSourceLoading) {
                 add("discovery")
                 add("discovery_row")
             }
+            add("quick_explore")
+            if (recentTracks.isNotEmpty()) add("recent")
+            if (state.banners.isNotEmpty()) add("banner")
             if (state.rankings.isNotEmpty()) {
                 add("ranking")
                 add("ranking_row")
@@ -1220,6 +1227,9 @@ internal fun MobileHomeLayout(
         ),
         verticalArrangement = Arrangement.spacedBy(CpSpacing.section),
     ) {
+        item {
+            MobileHomeGreetingHeader(onSearchClick = actions.onOpenSearch)
+        }
         if (state.dailySongs.isNotEmpty()) {
             item {
                 DailySelectionFocus(
@@ -1229,7 +1239,50 @@ internal fun MobileHomeLayout(
                 )
             }
         }
-        item { LandingRadioActions(actions, compact = true, dailyAvailable = state.dailySongs.isNotEmpty()) }
+        if (state.visiblePlaylists.isNotEmpty() || state.playlistSourceLoading) {
+            item {
+                // 分段放在标题**下方**而不是标题右侧：窄屏上两者同行必然横向溢出。
+                Column {
+                    SectionHeader(
+                        title = home.discoveryTitle,
+                        supportingText = playlistSourceHint(state.playlistSource, home),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    PlaylistSourceChips(
+                        selected = state.playlistSource,
+                        onChange = actions.onPlaylistSourceChange,
+                    )
+                }
+            }
+            item {
+                if (state.playlistSourceLoading && state.visiblePlaylists.isEmpty()) {
+                    Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                        CpLoadingIndicator(Modifier.size(32.dp))
+                    }
+                } else {
+                    LazyScrollRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(state.visiblePlaylists.take(20), key = { it.resourceId }) { playlist ->
+                            PlaylistCoverCard(
+                                playlist = playlist,
+                                onClick = { actions.onOpenPlaylist(playlist) },
+                                onPlayClick = { actions.onPlayPlaylist(playlist) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.musicGap)) {
+                SectionHeader(
+                    title = if (home.dailyTitle == "每日推荐") "听点别的" else "More to Listen",
+                )
+                MobileExploreQuickList(
+                    actions = actions,
+                    dailyAvailable = state.dailySongs.isNotEmpty(),
+                )
+            }
+        }
         if (recentTracks.isNotEmpty()) {
             item {
                 val activeProvider by AppModel.activeProviderFlow.collectAsState()
@@ -1265,40 +1318,6 @@ internal fun MobileHomeLayout(
         if (state.banners.isNotEmpty()) {
             item {
                 BannerCarousel(state.banners, actions.onBannerClick, Modifier.fillMaxWidth(), height = MobileBannerHeight)
-            }
-        }
-
-        if (state.visiblePlaylists.isNotEmpty() || state.playlistSourceLoading) {
-            item {
-                // 分段放在标题**下方**而不是标题右侧：窄屏上两者同行必然横向溢出。
-                Column {
-                    SectionHeader(
-                        title = home.discoveryTitle,
-                        supportingText = playlistSourceHint(state.playlistSource, home),
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    PlaylistSourceChips(
-                        selected = state.playlistSource,
-                        onChange = actions.onPlaylistSourceChange,
-                    )
-                }
-            }
-            item {
-                if (state.playlistSourceLoading && state.visiblePlaylists.isEmpty()) {
-                    Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                        CpLoadingIndicator(Modifier.size(32.dp))
-                    }
-                } else {
-                    LazyScrollRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(state.visiblePlaylists.take(20), key = { it.resourceId }) { playlist ->
-                            PlaylistCoverCard(
-                                playlist = playlist,
-                                onClick = { actions.onOpenPlaylist(playlist) },
-                                onPlayClick = { actions.onPlayPlaylist(playlist) },
-                            )
-                        }
-                    }
-                }
             }
         }
 

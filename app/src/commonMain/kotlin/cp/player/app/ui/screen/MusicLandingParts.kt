@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
@@ -57,10 +58,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import coil3.compose.AsyncImage
 import cp.player.app.AppModel
+import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.component.CpActionButtonGroup
 import cp.player.app.ui.component.CpActionGroupItem
 import cp.player.app.ui.component.CpContextMenu
 import cp.player.app.ui.component.CpContextMenuItem
+import cp.player.app.ui.component.CpCookie12Shape
 import cp.player.app.ui.component.CpExpressiveArtwork
 import cp.player.app.ui.component.CpPlayPauseButton
 import cp.player.app.ui.component.CpPlayingEqualizer
@@ -68,6 +71,7 @@ import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpSplitButton
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpWavyProgress
+import cp.player.app.ui.component.LegacyListItem
 import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.rememberActiveProviderSupports
 import cp.player.app.ui.theme.CpMotion
@@ -81,6 +85,8 @@ import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.music.TrackSummary
 import cp.player.core.provider.ProviderCapability
+import cp.player.core.util.currentTimeMillis
+import cp.player.core.util.localDateTimeOf
 
 /** Real artwork with a static, readable failure state, including failed requests. */
 @Composable
@@ -101,6 +107,182 @@ internal fun LandingArtwork(url: String?, modifier: Modifier = Modifier) {
     }
 }
 
+/** 根据本地小时数返回问候语（不依赖 kotlinx-datetime，走跨平台 localDateTimeOf）。 */
+@Composable
+internal fun homeTimeGreeting(): String {
+    val isZh = cpStrings().home.dailyTitle == "每日推荐"
+    val hour = remember { localDateTimeOf(currentTimeMillis()).hour }
+    return if (isZh) {
+        when (hour) {
+            in 5..10 -> "早上好"
+            in 11..13 -> "中午好"
+            in 14..17 -> "下午好"
+            in 18..22 -> "晚上好"
+            else -> "夜深了"
+        }
+    } else {
+        when (hour) {
+            in 5..11 -> "Good morning"
+            in 12..17 -> "Good afternoon"
+            in 18..22 -> "Good evening"
+            else -> "Late night"
+        }
+    }
+}
+
+/**
+ * 移动端首页 M3E 编辑感问候头：大号粗体时段问候 + 右侧色调圆钮快捷搜索。
+ */
+@Composable
+internal fun MobileHomeGreetingHeader(
+    onSearchClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val greeting = homeTimeGreeting()
+    val s = cpStrings()
+    val searchInteraction = remember { MutableInteractionSource() }
+    Row(
+        modifier = modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CpText(
+            text = greeting,
+            style = MaterialTheme.typography.displaySmall,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
+        Surface(
+            onClick = onSearchClick,
+            modifier = Modifier
+                .size(44.dp)
+                .cpPressScale(searchInteraction, pressedScale = 0.90f),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            interactionSource = searchInteraction,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = s.navigation.tabSearch,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 移动端「听点别的」分组入口卡：利用 [LegacyListItem] 构成 M3E 外圆内方的分段卡片组。
+ */
+@Composable
+internal fun MobileExploreQuickList(
+    actions: HomeActions,
+    dailyAvailable: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val isZh = cpStrings().home.dailyTitle == "每日推荐"
+    val local = AppModel.activeProvider() == null
+    val recommend = rememberActiveProviderSupports(ProviderCapability.RECOMMEND)
+    data class QuickEntry(
+        val title: String,
+        val subtitle: String,
+        val icon: androidx.compose.ui.graphics.vector.ImageVector,
+        val onClick: () -> Unit,
+    )
+    val entries = buildList {
+        add(
+            QuickEntry(
+                title = if (isZh) "本地音乐" else "Local Music",
+                subtitle = if (isZh) "设备里的音乐，离线也能听" else "Listen offline from your device",
+                icon = Icons.Rounded.FolderOpen,
+                onClick = actions.onOpenLocalLibrary,
+            ),
+        )
+        if (!local && recommend) {
+            add(
+                QuickEntry(
+                    title = if (isZh) "私人 FM" else "Personal FM",
+                    subtitle = if (isZh) "随心漫游，持续推送贴合口味的歌" else "Endless radio tuned to your taste",
+                    icon = Icons.Rounded.Radio,
+                    onClick = actions.onPlayPersonalFm,
+                ),
+            )
+        }
+        if (!local && dailyAvailable) {
+            add(
+                QuickEntry(
+                    title = if (isZh) "心动模式" else "Heartbeat Mode",
+                    subtitle = if (isZh) "围绕红心曲目展开的延伸歌单" else "Dynamic mix built from your favorites",
+                    icon = Icons.Rounded.Favorite,
+                    onClick = actions.onOpenIntelligence,
+                ),
+            )
+        }
+        add(
+            QuickEntry(
+                title = if (isZh) "最近播放" else "Recently Played",
+                subtitle = if (isZh) "续听刚听过的旋律与足迹" else "Pick up right where you left off",
+                icon = Icons.Rounded.History,
+                onClick = actions.onOpenRecentPlays,
+            ),
+        )
+    }
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
+        entries.forEachIndexed { idx, entry ->
+            LegacyListItem(
+                index = idx,
+                total = entries.size,
+                onClick = entry.onClick,
+                containerColor = cpCardSurface(),
+                leadingContent = {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(MaterialTheme.shapes.medium)
+                            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = entry.icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                },
+                headlineContent = {
+                    CpText(
+                        text = entry.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                },
+                supportingContent = {
+                    CpText(
+                        text = entry.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                },
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+            )
+        }
+    }
+}
+
 @Composable
 internal fun DailySelectionFocus(
     songs: List<TrackSummary>,
@@ -109,8 +291,10 @@ internal fun DailySelectionFocus(
     compact: Boolean = false,
 ) {
     val isDark = LocalIsDarkTheme.current
+    val isZh = cpStrings().home.dailyTitle == "每日推荐"
     val interactionSource = remember { MutableInteractionSource() }
     val glowTint = MaterialTheme.colorScheme.tertiary
+    val leadTrack = songs.firstOrNull()
     Surface(
         onClick = actions.onOpenDaily,
         modifier = modifier.cpPressScale(interactionSource, pressedScale = 0.985f),
@@ -122,12 +306,12 @@ internal fun DailySelectionFocus(
             Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    val center = Offset(size.width * 0.82f, size.height * 0.45f)
-                    val radius = size.maxDimension * 0.65f
+                    val center = Offset(size.width * 0.80f, size.height * 0.44f)
+                    val radius = size.maxDimension * 0.68f
                     drawCircle(
                         brush = Brush.radialGradient(
-                            0f to glowTint.copy(alpha = if (isDark) 0.18f else 0.14f),
-                            0.6f to glowTint.copy(alpha = if (isDark) 0.06f else 0.04f),
+                            0f to glowTint.copy(alpha = if (isDark) 0.22f else 0.16f),
+                            0.55f to glowTint.copy(alpha = if (isDark) 0.07f else 0.05f),
                             1f to Color.Transparent,
                             center = center,
                             radius = radius,
@@ -136,57 +320,86 @@ internal fun DailySelectionFocus(
                         center = center,
                     )
                 }
-                .padding(horizontal = CpSpacing.pageHorizontal, vertical = 16.dp),
+                .padding(horizontal = 22.dp, vertical = 18.dp),
         ) {
             val small = maxWidth < 440.dp
             val extraCompact = maxWidth < 280.dp
-            val artworkSize = if (compact || small) CpSpacing.musicArtworkCompact else CpSpacing.musicArtwork
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(CpSpacing.musicGap),
-                    verticalAlignment = Alignment.CenterVertically,
+            val artworkSize = if (compact || small) 128.dp else 148.dp
+            Row(
+                Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         CpText(
-                            "为你精选",
+                            if (isZh) "每日推荐" else "Daily Mix",
                             style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.86f),
                         )
-                        CpText(
-                            "每日推荐",
-                            style = when {
-                                extraCompact -> CpText.titleLargeEmphasized
-                                small -> CpText.headlineSmallEmphasized
-                                else -> CpText.headlineMediumEmphasized
-                            },
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 2,
-                        )
-                        CpText(
-                            if (extraCompact) "${songs.size} 首好歌" else "${songs.size} 首 · 每天更新",
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            CpText(
+                                text = "${songs.size}",
+                                style = CpTypography.timecode(
+                                    if (extraCompact) MaterialTheme.typography.headlineLarge
+                                    else MaterialTheme.typography.displayMedium,
+                                ),
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                            )
+                            CpText(
+                                text = if (isZh) "首" else "tracks",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                                modifier = Modifier.padding(bottom = 8.dp),
+                                maxLines = 1,
+                            )
+                        }
+                        if (leadTrack != null && !extraCompact) {
+                            CpText(
+                                text = leadTrack.name,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
+                                maxLines = 1,
+                            )
+                        }
                     }
-                    DailyRecordStack(
-                        songs = songs,
-                        artworkSize = artworkSize,
+                    CpSplitButton(
+                        onLeadingClick = { leadTrack?.let(actions.onPlayDailyTrack) },
+                        leadingContent = {
+                            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp))
+                            if (!small) {
+                                Spacer(Modifier.width(6.dp))
+                                CpText(
+                                    if (isZh) "立即播放" else "Play",
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        },
+                        onTrailingClick = actions.onOpenDaily,
+                        trailingContent = { Icon(Icons.Rounded.ChevronRight, if (isZh) "查看每日推荐" else "Open daily mix") },
+                        trailingWidth = if (small) 48.dp else 56.dp,
+                        modifier = Modifier
+                            .width(if (small) 136.dp else 216.dp)
+                            .height(CpSpacing.touchTarget),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
                     )
                 }
-                CpSplitButton(
-                    onLeadingClick = { songs.firstOrNull()?.let(actions.onPlayDailyTrack) },
-                    leadingContent = {
-                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp))
-                        Spacer(Modifier.width(8.dp))
-                        CpText("播放推荐", fontWeight = FontWeight.SemiBold)
-                    },
-                    onTrailingClick = actions.onOpenDaily,
-                    trailingContent = { Icon(Icons.Rounded.ChevronRight, "查看每日推荐") },
-                    modifier = Modifier.width(if (compact) 224.dp else 256.dp).height(CpSpacing.touchTarget),
-                    colors = ButtonDefaults.buttonColors(),
+                DailyRecordStack(
+                    songs = songs,
+                    artworkSize = artworkSize,
                 )
             }
         }
@@ -201,47 +414,33 @@ private fun DailyRecordStack(
     val hasStack = songs.size >= 2
     Box(
         modifier = Modifier.size(
-            width = if (hasStack) artworkSize + 18.dp else artworkSize,
+            width = if (hasStack) artworkSize + 14.dp else artworkSize,
             height = artworkSize,
         ),
         contentAlignment = Alignment.CenterEnd,
     ) {
-        songs.getOrNull(2)?.let { third ->
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .offset(x = 2.dp, y = (-3).dp)
-                    .size(artworkSize * 0.78f)
-                    .graphicsLayer {
-                        rotationZ = -9f
-                        alpha = 0.78f
-                    },
-                shape = MaterialTheme.shapes.large,
-                shadowElevation = 2.dp,
-            ) {
-                LandingArtwork(third.coverUrl, Modifier.fillMaxSize())
-            }
-        }
         songs.getOrNull(1)?.let { second ->
             Surface(
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .offset(x = 9.dp, y = 3.dp)
-                    .size(artworkSize * 0.86f)
+                    .align(Alignment.BottomStart)
+                    .offset(x = 2.dp, y = (-4).dp)
+                    .size(artworkSize * 0.68f)
                     .graphicsLayer {
-                        rotationZ = 7f
-                        alpha = 0.90f
+                        rotationZ = -10f
+                        alpha = 0.86f
                     },
-                shape = MaterialTheme.shapes.large,
-                shadowElevation = 4.dp,
+                shape = MaterialTheme.shapes.largeIncreased,
+                shadowElevation = 3.dp,
             ) {
                 LandingArtwork(second.coverUrl, Modifier.fillMaxSize())
             }
         }
-        Box(Modifier.size(artworkSize)) {
-            CpExpressiveArtwork(Modifier.fillMaxSize()) {
-                LandingArtwork(songs.firstOrNull()?.coverUrl, Modifier.fillMaxSize())
-            }
+        Box(
+            Modifier
+                .size(artworkSize)
+                .clip(CpCookie12Shape),
+        ) {
+            LandingArtwork(songs.firstOrNull()?.coverUrl, Modifier.fillMaxSize())
         }
     }
 }

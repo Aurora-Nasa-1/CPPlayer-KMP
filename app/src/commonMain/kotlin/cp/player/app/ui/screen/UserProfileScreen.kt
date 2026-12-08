@@ -2,23 +2,40 @@ package cp.player.app.ui.screen
 
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpExpandableText
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import cp.player.app.ui.component.LocalWindowChromeActive
+import cp.player.app.ui.component.cpPressScale
+import cp.player.app.ui.theme.cpPageSurface
+import cp.player.app.ui.util.rememberCoverImageRequest
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -184,14 +201,14 @@ private fun UserProfileContent(
         if (bundle == null) emptyList()
         else buildList {
             add("hero")
+            if (bundle.isArtist && bundle.albums.isNotEmpty()) {
+                add("albums-header")
+                add("albums-row")
+            }
             if (bundle.isArtist && songs.isNotEmpty()) {
                 add("songs-header")
                 visibleSongs.forEach { add("song-${it.id}") }
                 if (songs.size > SONG_PREVIEW) add("songs-toggle")
-            }
-            if (bundle.isArtist && bundle.albums.isNotEmpty()) {
-                add("albums-header")
-                add("albums-row")
             }
             if (!bundle.isArtist && bundle.playlists.isNotEmpty()) {
                 add("playlists-header")
@@ -204,11 +221,9 @@ private fun UserProfileContent(
         itemKeys = profileItemKeys,
         isContentReady = !state.loading && bundle != null,
     )
+    val useImmersiveArtistShell = bundle?.isArtist == true && !LocalWindowChromeActive.current
 
-    CpRouteScaffold(
-        title = bundle?.nickname ?: displayName ?: s.account.profileFallbackTitle,
-        onBack = onBack,
-    ) { pageModifier ->
+    val pageContent: @Composable (Modifier) -> Unit = { pageModifier ->
         when {
             state.loading && bundle == null -> ScrollColumn(
                 modifier = pageModifier.fillMaxSize(),
@@ -219,8 +234,6 @@ private fun UserProfileContent(
                 ),
                 verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
             ) {
-                // 个人主页的结构（头像 + 昵称 + 统计 + 热门歌曲 + 歌单）是固定的，
-                // 先摆结构再填数据，比居中转圈更接近「页面正在长出来」。
                 CpSkeletonCaption(s.account.profileLoadingNote)
                 CpProfileHeroSkeleton()
                 Spacer(Modifier.height(8.dp))
@@ -228,8 +241,6 @@ private fun UserProfileContent(
                 CpSongRowSkeleton(rows = 6)
                 Spacer(Modifier.height(8.dp))
                 CpSectionHeaderSkeleton(titleWidth = 72.dp, subtitleWidth = 44.dp)
-                // 歌单区在主页是**卡片行**（PlaylistItem：60dp 封面 + 两行字 + 卡片底），
-                // 不是封面栅格 —— 摆成栅格的话数据回来后整块会从方形网格塌成横条。
                 CpCardRowSkeleton(rows = 3, thumbSize = 60.dp)
             }
             bundle == null -> ContentState(
@@ -243,20 +254,69 @@ private fun UserProfileContent(
                 LazyScrollColumn(
                     state = smartScroll.listState,
                     modifier = Modifier.fillMaxSize(),
-                    // 与首页、搜索页取同一个页面内边距：这是「栅格 / 卡片页」，不是表单页。
                     contentPadding = PaddingValues(
-                        start = CpSpacing.pageHorizontal,
-                        end = CpSpacing.pageHorizontal,
                         bottom = CpSpacing.formBottomInset,
                     ),
                     verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
                 ) {
                 item {
-                    ProfileHero(
-                        bundle = bundle,
-                        isMe = isMe,
-                        onOpenChat = onOpenChat,
-                    )
+                    if (bundle.isArtist) {
+                        ArtistEditorialHero(
+                            bundle = bundle,
+                            fullBleed = useImmersiveArtistShell,
+                        )
+                    } else {
+                        Box(Modifier.padding(horizontal = CpSpacing.pageHorizontal)) {
+                            ProfileHero(
+                                bundle = bundle,
+                                isMe = isMe,
+                                onOpenChat = onOpenChat,
+                            )
+                        }
+                    }
+                }
+
+                // 歌手主页优先展示专辑横向轮播，紧承人物英雄图
+                if (bundle.isArtist && bundle.albums.isNotEmpty()) {
+                    item {
+                        SectionHeader(
+                            title = s.account.albumsSection,
+                            supportingText = s.account.albumCount(bundle.albums.size),
+                            modifier = Modifier.padding(
+                                start = CpSpacing.pageHorizontal,
+                                end = CpSpacing.pageHorizontal,
+                                top = 8.dp,
+                            ),
+                        )
+                    }
+                    item {
+                        LazyScrollRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(horizontal = CpSpacing.pageHorizontal),
+                        ) {
+                            items(bundle.albums.size, key = { "album-${bundle.albums[it].resourceId}" }) { index ->
+                                val album = bundle.albums[index]
+                                AlbumCoverCard(
+                                    album = album,
+                                    onClick = { navigator.push(AppRoute.AlbumDetail(album.id, album)) },
+                                    onPlayClick = {
+                                        scope.launch {
+                                            val res = kotlinx.coroutines.withContext(cp.player.core.util.PlatformDispatchers.IO) {
+                                                runCatching { AppModel.musicRepository.getAlbumDetail(album.resourceId) }.getOrNull()
+                                            }
+                                            val tracks = (res as? cp.player.core.BackendResult.Success)?.data?.tracks.orEmpty()
+                                            if (tracks.isEmpty()) {
+                                                UiEvents.notify(s.playlistSheet.noTracksFound)
+                                            } else {
+                                                val ids = tracks.map { AppModel.toMediaId(it.id, provider) }
+                                                AppModel.playback.playQueue(ids, startIndex = 0)
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
 
                 if (bundle.isArtist && songs.isNotEmpty()) {
@@ -264,7 +324,35 @@ private fun UserProfileContent(
                         SectionHeader(
                             title = s.account.topSongs,
                             supportingText = s.account.songCount(songs.size),
-                            modifier = Modifier.padding(top = 8.dp),
+                            modifier = Modifier.padding(
+                                start = CpSpacing.pageHorizontal,
+                                end = CpSpacing.pageHorizontal,
+                                top = 12.dp,
+                            ),
+                            action = {
+                                Surface(
+                                    onClick = {
+                                        val shuffled = mediaIds.shuffled()
+                                        if (shuffled.isNotEmpty()) {
+                                            scope.launch {
+                                                AppModel.playback.playQueue(shuffled, startIndex = 0)
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.size(44.dp).cpPressScale(pressedScale = 0.90f),
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Shuffle,
+                                            contentDescription = s.player.shuffle,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                            },
                         )
                     }
                     items(visibleSongs.size, key = { "song-${visibleSongs[it].id}" }) { index ->
@@ -276,19 +364,17 @@ private fun UserProfileContent(
                             total = visibleSongs.size,
                             isCurrentlyPlaying = track.id == currentTrackId,
                             modifier = Modifier
+                                .padding(horizontal = CpSpacing.pageHorizontal)
                                 .animateItem()
                                 .smartScrollHighlight(smartScroll.highlightedItemKey == songKey),
                             onClick = {
                                 smartScroll.markOpenedPlayer(songKey)
                                 CoverFlight.play(track.id, track.coverUrl)
-                                // 点第 N 首时把**完整**列表交给播放器：否则播完折叠出来的
-                                // 10 首队列就断了，用户会以为「这个歌手的歌只有 10 首」。
                                 AppModel.playTrackClicked(AppModel.toMediaId(track.id, provider)) {
                                     AppModel.playback.playQueue(mediaIds, index)
                                 }
                             },
                             onOptionsClick = { songOptionsTarget = track },
-                            // 桌面端右键菜单
                             actions = SongMenuActions(
                                 onPlay = {
                                     CoverFlight.play(track.id, track.coverUrl)
@@ -328,46 +414,9 @@ private fun UserProfileContent(
                         item {
                             TextButton(
                                 onClick = { songsExpanded = !songsExpanded },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = CpSpacing.pageHorizontal),
                             ) {
                                 CpText(if (songsExpanded) s.player.collapse else s.account.expandAllSongs(songs.size))
-                            }
-                        }
-                    }
-                }
-
-                if (bundle.isArtist && bundle.albums.isNotEmpty()) {
-                    item {
-                        SectionHeader(
-                            title = s.account.albumsSection,
-                            supportingText = s.account.albumCount(bundle.albums.size),
-                            modifier = Modifier.padding(top = 12.dp),
-                        )
-                    }
-                    // 专辑走**横向封面行**而不是竖排列表：这是主页里唯一一类「一次看全」的内容，
-                    // 横排一眼扫完，竖排会把「歌单 / 热门歌曲」挤到很下面。
-                    item {
-                        LazyScrollRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(bundle.albums.size, key = { "album-${bundle.albums[it].resourceId}" }) { index ->
-                                val album = bundle.albums[index]
-                                AlbumCoverCard(
-                                    album = album,
-                                    onClick = { navigator.push(AppRoute.AlbumDetail(album.id, album)) },
-                                    onPlayClick = {
-                                        scope.launch {
-                                            val res = kotlinx.coroutines.withContext(cp.player.core.util.PlatformDispatchers.IO) {
-                                                runCatching { AppModel.musicRepository.getAlbumDetail(album.resourceId) }.getOrNull()
-                                            }
-                                            val tracks = (res as? cp.player.core.BackendResult.Success)?.data?.tracks.orEmpty()
-                                            if (tracks.isEmpty()) {
-                                                UiEvents.notify(s.playlistSheet.noTracksFound)
-                                            } else {
-                                                val ids = tracks.map { AppModel.toMediaId(it.id, provider) }
-                                                AppModel.playback.playQueue(ids, startIndex = 0)
-                                            }
-                                        }
-                                    },
-                                )
                             }
                         }
                     }
@@ -378,7 +427,11 @@ private fun UserProfileContent(
                         SectionHeader(
                             title = s.account.playlistsSection,
                             supportingText = s.account.playlistCount(bundle.playlists.size),
-                            modifier = Modifier.padding(top = 12.dp),
+                            modifier = Modifier.padding(
+                                start = CpSpacing.pageHorizontal,
+                                end = CpSpacing.pageHorizontal,
+                                top = 12.dp,
+                            ),
                         )
                     }
                     items(bundle.playlists.size, key = { "pl-${bundle.playlists[it].resourceId}" }) { index ->
@@ -415,25 +468,25 @@ private fun UserProfileContent(
                         } else {
                             null
                         }
-                        PlaylistItem(
-                            playlist = playlist,
-                            isOwner = isMe,
-                            // 歌单卡片行距 4dp；同一列表里的歌曲行仍是全局 2dp，
-                            // 所以这里用 padding 补足差额而不是改整个列表的 arrangement。
-                            modifier = Modifier
+                        Box(
+                            Modifier
                                 .animateItem()
-                                .padding(vertical = 1.dp)
-                                .smartScrollHighlight(smartScroll.highlightedItemKey == "pl-${playlist.resourceId}"),
-                            onClick = {
-                                smartScroll.markNavigateForward("pl-${playlist.resourceId}")
-                                navigator.push(AppRoute.PlaylistDetail(playlist))
-                            },
-                            // 点击弹歌单动作菜单（原先传的是空 lambda，按钮画得出来、
-                            // 点下去毫无反应）。isOwner 跟着 isMe 走：在自己主页上才有
-                            // 「删除歌单」，看别人的主页只有「取消收藏」。
-                            onOptionsClick = { playlistOptionsTarget = playlist },
-                            menuActions = menuActions,
-                        )
+                                .padding(horizontal = CpSpacing.pageHorizontal),
+                        ) {
+                            PlaylistItem(
+                                playlist = playlist,
+                                isOwner = isMe,
+                                modifier = Modifier
+                                    .padding(vertical = 1.dp)
+                                    .smartScrollHighlight(smartScroll.highlightedItemKey == "pl-${playlist.resourceId}"),
+                                onClick = {
+                                    smartScroll.markNavigateForward("pl-${playlist.resourceId}")
+                                    navigator.push(AppRoute.PlaylistDetail(playlist))
+                                },
+                                onOptionsClick = { playlistOptionsTarget = playlist },
+                                menuActions = menuActions,
+                            )
+                        }
                     }
                 }
 
@@ -460,6 +513,39 @@ private fun UserProfileContent(
                 onDismiss = smartScroll::dismissPill,
             )
             }
+        }
+    }
+
+    if (useImmersiveArtistShell) {
+        Box(Modifier.fillMaxSize().background(cpPageSurface())) {
+            pageContent(Modifier)
+            Surface(
+                onClick = onBack,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(start = 16.dp, top = 10.dp)
+                    .size(44.dp)
+                    .cpPressScale(pressedScale = 0.90f),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.74f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = s.common.back,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
+    } else {
+        CpRouteScaffold(
+            title = bundle?.nickname ?: displayName ?: s.account.profileFallbackTitle,
+            onBack = onBack,
+        ) { pageModifier ->
+            pageContent(pageModifier)
         }
     }
 
@@ -567,6 +653,120 @@ private fun UserProfileContent(
     }
 
     cp.player.app.ui.component.CpConfirmHost(confirm)
+}
+
+/**
+ * M3E 歌手沉浸式英雄区：通栏大图渐隐融入页面底色，左下角锚定大字歌手名与精炼统计胶囊。
+ * 无头像时回落色调渐变容器 + onSurface 文本，避免图上白字失效。
+ */
+@Composable
+private fun ArtistEditorialHero(
+    bundle: ProfileBundle,
+    fullBleed: Boolean,
+) {
+    val s = cpStrings()
+    val colors = MaterialTheme.colorScheme
+    val pageBg = cpPageSurface()
+    val hasCover = !bundle.avatarUrl.isNullOrBlank()
+    val heroHeight = if (fullBleed) 324.dp else 256.dp
+    val scrimBrush = remember(pageBg) {
+        Brush.verticalGradient(
+            0.0f to Color.Transparent,
+            0.40f to Color.Transparent,
+            0.76f to pageBg.copy(alpha = 0.72f),
+            1.0f to pageBg,
+        )
+    }
+    val fallbackBrush = remember(colors.primaryContainer, colors.tertiaryContainer, pageBg) {
+        Brush.verticalGradient(
+            0.0f to colors.primaryContainer,
+            0.55f to colors.tertiaryContainer.copy(alpha = 0.65f),
+            1.0f to pageBg,
+        )
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (fullBleed) {
+                        Modifier.height(heroHeight)
+                    } else {
+                        Modifier
+                            .padding(horizontal = CpSpacing.pageHorizontal, vertical = 4.dp)
+                            .height(heroHeight)
+                            .clip(MaterialTheme.shapes.extraLarge)
+                    },
+                )
+                .background(fallbackBrush),
+        ) {
+            if (hasCover) {
+                AsyncImage(
+                    model = rememberCoverImageRequest(bundle.avatarUrl, targetPx = 1024),
+                    contentDescription = bundle.nickname,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(Modifier.fillMaxSize().background(scrimBrush))
+            }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(horizontal = CpSpacing.pageHorizontal, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CpText(
+                    text = bundle.nickname.ifBlank { s.account.unknownUser },
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = colors.onSurface,
+                    maxLines = 2,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (bundle.primaryCount > 0) {
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.surfaceContainerHigh.copy(alpha = 0.78f),
+                        ) {
+                            CpText(
+                                text = "${bundle.primaryCount} ${s.account.statAlbums}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    if (bundle.followeds > 0) {
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.surfaceContainerHigh.copy(alpha = 0.78f),
+                        ) {
+                            CpText(
+                                text = "${bundle.followeds} ${s.account.statFollowers}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        bundle.signature?.takeIf { it.isNotBlank() }?.let { signature ->
+            CpExpandableText(
+                text = signature.trim(),
+                collapsedMaxLines = 3,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = CpSpacing.pageHorizontal, vertical = 6.dp),
+            )
+        }
+    }
 }
 
 /** 头部：大头像 + 昵称 + 签名 + 统计 + 私信入口。 */
