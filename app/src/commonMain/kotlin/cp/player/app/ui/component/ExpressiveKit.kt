@@ -3,6 +3,7 @@
 package cp.player.app.ui.component
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -53,6 +54,10 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
@@ -870,10 +875,12 @@ fun CpMinimalSeekBar(
  * 用于 Bento 英雄卡装饰底块等静态场景，零帧率开销。
  */
 private val Cookie9StaticMorph = Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Cookie9Sided)
+private val Cookie12StaticMorph = Morph(MaterialShapes.Cookie12Sided, MaterialShapes.Cookie12Sided)
+private val SunnyStaticMorph = Morph(MaterialShapes.Sunny, MaterialShapes.Sunny)
 
-val CpCookie9Shape: Shape = object : Shape {
+private fun staticMorphShape(morph: Morph): Shape = object : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val path = Cookie9StaticMorph.toPath(0f, Path())
+        val path = morph.toPath(0f, Path())
         val bounds = path.getBounds()
         if (bounds.width > 0f && bounds.height > 0f) {
             path.transform(
@@ -885,6 +892,51 @@ val CpCookie9Shape: Shape = object : Shape {
         }
         return Outline.Generic(path)
     }
+}
+
+val CpCookie9Shape: Shape = staticMorphShape(Cookie9StaticMorph)
+
+/** 静态 M3E 十二瓣波浪形状（`MaterialShapes.Cookie12Sided`），适合英雄卡片与海报封面。 */
+val CpCookie12Shape: Shape = staticMorphShape(Cookie12StaticMorph)
+
+/** 静态 M3E 星芒波浪形状（`MaterialShapes.Sunny`），适合播放中大字海报的强调封面。 */
+val CpSunnyShape: Shape = staticMorphShape(SunnyStaticMorph)
+
+/**
+ * 表现力海报封面容器：暂停时为柔和十二瓣饼干（`Cookie12Sided`），播放时弹性舒展为星芒（`Sunny`）。
+ *
+ * 仅在播放状态翻转时驱动一次 `CpMotion.spatial()` 形变，静止零开销。
+ */
+@Composable
+fun CpPosterArtwork(
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val morph = remember { Morph(MaterialShapes.Cookie12Sided, MaterialShapes.Sunny) }
+    val fraction by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = CpMotion.spatial(),
+        label = "cpPosterArtworkMorph",
+    )
+    val shape = remember(morph, fraction) {
+        object : Shape {
+            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+                val path = morph.toPath(fraction, Path())
+                val bounds = path.getBounds()
+                if (bounds.width > 0f && bounds.height > 0f) {
+                    path.transform(
+                        Matrix().apply {
+                            scale(size.width / bounds.width, size.height / bounds.height)
+                            translate(-bounds.left, -bounds.top)
+                        },
+                    )
+                }
+                return Outline.Generic(path)
+            }
+        }
+    }
+    Box(modifier.clip(shape), content = content)
 }
 
 /**
@@ -1884,5 +1936,419 @@ fun CpRefreshablePage(
             }
         }
         CpContextMenu(items = menuItems, modifier = trackedModifier, passive = true, content = content)
+    }
+}
+
+// ---------------------------------------------------------------- M3E 表现力播放控件
+
+/**
+ * M3E 细轨竖胶囊进度条：4dp 圆角纤细轨道 + 利落的竖向胶囊指针（拖动时轻度拉长增粗并触发秒级触感）。
+ *
+ * 动画扩张值仅在 `Canvas` 绘制期读取，零重组开销；松手后由 [rememberHeldSeekTarget] 按住目标，
+ * 避免切点瞬间的回弹抖动。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CpExpressiveSlider(
+    positionMs: Long,
+    durationMs: Long,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    activeColor: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = activeColor.copy(alpha = 0.24f),
+    thumbColor: Color = activeColor,
+    trackKey: Any? = null,
+    onScrubPreview: ((Long?) -> Unit)? = null,
+) {
+    val duration = durationMs.coerceAtLeast(1L).toFloat()
+    var dragging by remember(trackKey) { mutableStateOf(false) }
+    var dragValue by remember(trackKey) { mutableStateOf(0f) }
+    var lastTickSecond by remember(trackKey) { mutableStateOf(-1L) }
+    val held = rememberHeldSeekTarget(positionMs, durationMs, trackKey)
+    val haptics = cp.player.app.ui.feedback.LocalCpHaptics.current
+    val shown = when {
+        dragging -> dragValue
+        held.targetMs >= 0L -> held.targetMs.toFloat()
+        else -> positionMs.toFloat()
+    }.coerceIn(0f, duration)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val expansion = animateFloatAsState(
+        targetValue = if ((pressed || dragging) && enabled) 1f else 0f,
+        animationSpec = CpMotion.spatialFast(),
+        label = "cpExpressiveSliderExpansion",
+    )
+    val sliderState = rememberSliderState(
+        value = shown,
+        trackRange = 0f..duration,
+    )
+    LaunchedEffect(shown) {
+        if (!dragging) sliderState.value = shown
+    }
+    Slider(
+        state = sliderState,
+        modifier = modifier.height(34.dp),
+        enabled = enabled,
+        onValueChange = {
+            dragging = true
+            dragValue = it
+            sliderState.value = it
+            onScrubPreview?.invoke(it.toLong())
+            val sec = (it / 1000f).toLong()
+            if (sec != lastTickSecond) {
+                lastTickSecond = sec
+                haptics.perform(CpHaptic.Tick)
+            }
+        },
+        onValueChangeFinished = {
+            if (dragging && enabled) {
+                val target = dragValue.toLong().coerceIn(0L, durationMs.coerceAtLeast(0L))
+                haptics.perform(CpHaptic.Confirm)
+                held.hold(target)
+                onSeek(target)
+            }
+            dragging = false
+            lastTickSecond = -1L
+            onScrubPreview?.invoke(null)
+        },
+        colors = SliderDefaults.colors(
+            thumbColor = Color.Transparent,
+            activeTrackColor = Color.Transparent,
+            inactiveTrackColor = Color.Transparent,
+            activeTickColor = Color.Transparent,
+            inactiveTickColor = Color.Transparent,
+        ),
+        interactionSource = interactionSource,
+        thumb = {},
+        track = { state: SliderState ->
+            Canvas(Modifier.fillMaxWidth().height(28.dp)) {
+                val e = expansion.value.coerceIn(0f, 1f)
+                val trackH = (3.5.dp + 2.dp * e).toPx()
+                val thumbW = (3.5.dp + 1.5.dp * e).toPx()
+                val thumbH = (18.dp + 7.dp * e).toPx()
+                val gapPx = 4.dp.toPx()
+                val cy = size.height / 2f
+                val trackTop = cy - trackH / 2f
+                val current = if (dragging) dragValue else state.value
+                val fraction = (current / duration).coerceIn(0f, 1f)
+                val padX = thumbW / 2f
+                val usableW = (size.width - padX * 2f).coerceAtLeast(0f)
+                val thumbX = padX + usableW * fraction
+
+                val activeEnd = (thumbX - thumbW / 2f - gapPx).coerceAtLeast(0f)
+                if (activeEnd > 0.5f) {
+                    drawRoundRect(
+                        color = if (enabled) activeColor else activeColor.copy(alpha = 0.35f),
+                        topLeft = Offset(0f, trackTop),
+                        size = Size(activeEnd, trackH),
+                        cornerRadius = CornerRadius(trackH / 2f),
+                    )
+                }
+                val inactiveStart = (thumbX + thumbW / 2f + gapPx).coerceAtMost(size.width)
+                val inactiveW = (size.width - inactiveStart).coerceAtLeast(0f)
+                if (inactiveW > 0.5f) {
+                    drawRoundRect(
+                        color = if (enabled) trackColor else trackColor.copy(alpha = 0.35f),
+                        topLeft = Offset(inactiveStart, trackTop),
+                        size = Size(inactiveW, trackH),
+                        cornerRadius = CornerRadius(trackH / 2f),
+                    )
+                }
+                drawRoundRect(
+                    color = if (enabled) thumbColor else thumbColor.copy(alpha = 0.45f),
+                    topLeft = Offset(thumbX - thumbW / 2f, cy - thumbH / 2f),
+                    size = Size(thumbW, thumbH),
+                    cornerRadius = CornerRadius(thumbW / 2f),
+                )
+            }
+        },
+    )
+}
+
+/** 连通图标动作组的一项。 */
+data class CpConnectedIconAction(
+    val icon: ImageVector,
+    val contentDescription: String,
+    val onClick: () -> Unit,
+    val selected: Boolean = false,
+)
+
+/**
+ * M3E 连通图标按钮组（外端大圆角胶囊、相邻内侧 6dp 紧缝，按压时内角弹性舒张）。
+ *
+ * 适合播放页顶栏右侧「音质与信息 / 播放队列」等成对次级操作，比零散圆钮更有群组秩序。
+ */
+@Composable
+fun CpExpressiveConnectedIconCluster(
+    actions: List<CpConnectedIconAction>,
+    modifier: Modifier = Modifier,
+    buttonSize: Dp = 44.dp,
+    containerColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f),
+    selectedContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    selectedContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+) {
+    if (actions.isEmpty()) return
+    val outerRadius = buttonSize / 2
+    val innerRest = 6.dp
+    val innerPressed = 14.dp
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        actions.forEachIndexed { index, action ->
+            val interaction = remember { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            val innerCorner by animateDpAsState(
+                targetValue = if (pressed || action.selected) innerPressed else innerRest,
+                animationSpec = CpMotion.spatialFast(),
+                label = "cpConnectedIconCorner$index",
+            )
+            val bg by animateColorAsState(
+                targetValue = if (action.selected) selectedContainerColor else containerColor,
+                animationSpec = CpMotion.effectsFast(),
+                label = "cpConnectedIconBg$index",
+            )
+            val ink by animateColorAsState(
+                targetValue = if (action.selected) selectedContentColor else contentColor,
+                animationSpec = CpMotion.effectsFast(),
+                label = "cpConnectedIconInk$index",
+            )
+            val startR = if (index == 0) outerRadius else innerCorner
+            val endR = if (index == actions.lastIndex) outerRadius else innerCorner
+            val shape = RoundedCornerShape(
+                topStart = startR,
+                bottomStart = startR,
+                topEnd = endR,
+                bottomEnd = endR,
+            )
+            Surface(
+                onClick = action.onClick,
+                modifier = Modifier
+                    .size(width = buttonSize + 2.dp, height = buttonSize)
+                    .cpPressScale(interaction, pressedScale = 0.92f),
+                shape = shape,
+                color = bg,
+                contentColor = ink,
+                interactionSource = interaction,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(action.icon, contentDescription = action.contentDescription, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * M3E 雕塑感三键主走带：左右宽胶囊切歌键（主色调）+ 中央对比态播放/暂停键（第三色调）。
+ *
+ * 与常见单色按钮不同，这里利用 Material 3 动态配色里的 `primaryContainer` 与 `tertiaryContainer`
+ * 建立互补色焦点：中央主动作一眼跳出，播放中圆润成正圆、暂停时微收成柔和方圆，按压自带空间弹性形变。
+ */
+@Composable
+fun CpExpressiveTransportCluster(
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    onPrevious: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
+    val s = cpStrings().player
+    val colors = MaterialTheme.colorScheme
+    val haptics = cp.player.app.ui.feedback.LocalCpHaptics.current
+    val buttonHeight = if (compact) 68.dp else 78.dp
+    val sideWidth = if (compact) 84.dp else 96.dp
+    val centerWidth = if (compact) 88.dp else 98.dp
+
+    val sideBg = colors.primaryContainer
+    val sideInk = colors.onPrimaryContainer
+    val centerBg = colors.tertiaryContainer
+    val centerInk = colors.onTertiaryContainer
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ExpressiveSkipPill(
+            icon = Icons.Rounded.SkipPrevious,
+            contentDescription = s.previousTrack,
+            onClick = {
+                haptics.perform(CpHaptic.Tick)
+                onPrevious()
+            },
+            width = sideWidth,
+            height = buttonHeight,
+            containerColor = sideBg,
+            contentColor = sideInk,
+        )
+
+        val playInteraction = remember { MutableInteractionSource() }
+        val playPressed by playInteraction.collectIsPressedAsState()
+        val playCorner by animateDpAsState(
+            targetValue = when {
+                playPressed -> 22.dp
+                isPlaying -> buttonHeight / 2
+                else -> 28.dp
+            },
+            animationSpec = CpMotion.spatialFast(),
+            label = "cpExpressivePlayCorner",
+        )
+        val playIconScale by animateFloatAsState(
+            targetValue = if (playPressed) 0.86f else 1f,
+            animationSpec = CpMotion.spatialFast(),
+            label = "cpExpressivePlayScale",
+        )
+        Surface(
+            onClick = {
+                haptics.perform(CpHaptic.Confirm)
+                onTogglePlay()
+            },
+            modifier = Modifier
+                .size(width = centerWidth, height = buttonHeight)
+                .cpPressScale(playInteraction, pressedScale = 0.94f),
+            shape = RoundedCornerShape(playCorner.coerceAtLeast(0.dp)),
+            color = centerBg,
+            contentColor = centerInk,
+            interactionSource = playInteraction,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (isBuffering) {
+                    CpLoadingIndicator(Modifier.size(32.dp), color = centerInk)
+                } else {
+                    val effectsFast = CpMotion.effectsFast<Float>()
+                    AnimatedContent(
+                        targetState = isPlaying,
+                        transitionSpec = { fadeIn(effectsFast) togetherWith fadeOut(effectsFast) },
+                        label = "cpExpressivePlayIcon",
+                    ) { playing ->
+                        Icon(
+                            imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = s.playOrPause(playing),
+                            modifier = Modifier
+                                .size(if (compact) 34.dp else 38.dp)
+                                .graphicsLayer {
+                                    scaleX = playIconScale
+                                    scaleY = playIconScale
+                                },
+                        )
+                    }
+                }
+            }
+        }
+
+        ExpressiveSkipPill(
+            icon = Icons.Rounded.SkipNext,
+            contentDescription = s.nextTrack,
+            onClick = {
+                haptics.perform(CpHaptic.Tick)
+                onNext()
+            },
+            width = sideWidth,
+            height = buttonHeight,
+            containerColor = sideBg,
+            contentColor = sideInk,
+        )
+    }
+}
+
+@Composable
+private fun ExpressiveSkipPill(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    width: Dp,
+    height: Dp,
+    containerColor: Color,
+    contentColor: Color,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val corner by animateDpAsState(
+        targetValue = if (pressed) 22.dp else height / 2,
+        animationSpec = CpMotion.spatialFast(),
+        label = "cpExpressiveSkipCorner",
+    )
+    Surface(
+        onClick = onClick,
+        modifier = Modifier
+            .size(width = width, height = height)
+            .cpPressScale(interaction, pressedScale = 0.93f),
+        shape = RoundedCornerShape(corner.coerceAtLeast(0.dp)),
+        color = containerColor,
+        contentColor = contentColor,
+        interactionSource = interaction,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(30.dp))
+        }
+    }
+}
+
+/** 底部悬浮胶囊坞里的一项切换或动作。 */
+data class CpDockPillAction(
+    val icon: ImageVector,
+    val contentDescription: String,
+    val onClick: () -> Unit,
+    val selected: Boolean = false,
+)
+
+/**
+ * M3E 悬浮胶囊工具坞：深色半透明胶囊托盘内嵌可切换圆角高亮芯片，收拢次级功能、减轻视觉噪音。
+ */
+@Composable
+fun CpExpressivePillDock(
+    actions: List<CpDockPillAction>,
+    modifier: Modifier = Modifier,
+    trayColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
+    activeChipColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    activeContentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
+    inactiveContentColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.84f),
+) {
+    if (actions.isEmpty()) return
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = trayColor,
+    ) {
+        Row(
+            modifier = Modifier.padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            actions.forEachIndexed { idx, item ->
+                val interaction = remember { MutableInteractionSource() }
+                val bg by animateColorAsState(
+                    targetValue = if (item.selected) activeChipColor else Color.Transparent,
+                    animationSpec = CpMotion.effectsFast(),
+                    label = "cpDockChipBg$idx",
+                )
+                val ink by animateColorAsState(
+                    targetValue = if (item.selected) activeContentColor else inactiveContentColor,
+                    animationSpec = CpMotion.effectsFast(),
+                    label = "cpDockChipInk$idx",
+                )
+                Surface(
+                    onClick = item.onClick,
+                    modifier = Modifier
+                        .height(42.dp)
+                        .width(56.dp)
+                        .cpPressScale(interaction, pressedScale = 0.92f),
+                    shape = CircleShape,
+                    color = bg,
+                    contentColor = ink,
+                    interactionSource = interaction,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(item.icon, contentDescription = item.contentDescription, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
     }
 }

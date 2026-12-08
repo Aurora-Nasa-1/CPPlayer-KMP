@@ -302,8 +302,16 @@ fun SharedTransitionScope.MiniPlayer(
     val isDesktopDocked = presentation == MiniPlayerPresentation.DesktopDocked
     val isMobileDocked = presentation == MiniPlayerPresentation.MobileDocked
     val isEdgeDocked = isDesktopDocked || isMobileDocked
+    val isMobileFloating = presentation == MiniPlayerPresentation.MobileFloatingCapsule ||
+        presentation == MiniPlayerPresentation.MobileFloatingAboveNav
+    val isMobileCapsule = presentation == MiniPlayerPresentation.MobileFloatingCapsule
     val coverCorner by animateDpAsState(
-        targetValue = if (state.isPlaying) 24.dp else if (isTabletFloating) 11.dp else 12.dp,
+        targetValue = when {
+            state.isPlaying -> 24.dp
+            isMobileCapsule -> 18.dp
+            isTabletFloating -> 11.dp
+            else -> 12.dp
+        },
         animationSpec = CpMotion.spatial(),
         label = "miniCoverCornerMorph",
     )
@@ -410,17 +418,17 @@ fun SharedTransitionScope.MiniPlayer(
     val targetTopCorner = when (presentation) {
         MiniPlayerPresentation.DesktopDocked -> 0.dp
         MiniPlayerPresentation.MobileDocked -> mobileDockedMetrics.topCorner
-        MiniPlayerPresentation.DesktopFloating,
-        MiniPlayerPresentation.MobileFloatingAboveNav -> 28.dp
-        MiniPlayerPresentation.MobileFloatingCapsule -> floatingCorner
+        MiniPlayerPresentation.DesktopFloating -> 28.dp
+        MiniPlayerPresentation.MobileFloatingAboveNav -> 30.dp
+        MiniPlayerPresentation.MobileFloatingCapsule -> maxOf(floatingCorner, 34.dp)
         MiniPlayerPresentation.TabletFloating -> 22.dp
     }
     val targetBottomCorner = when (presentation) {
         MiniPlayerPresentation.DesktopDocked -> 0.dp
         MiniPlayerPresentation.MobileDocked -> mobileDockedMetrics.bottomCorner
         MiniPlayerPresentation.DesktopFloating -> 28.dp
-        MiniPlayerPresentation.MobileFloatingAboveNav -> 16.dp
-        MiniPlayerPresentation.MobileFloatingCapsule -> floatingCorner
+        MiniPlayerPresentation.MobileFloatingAboveNav -> 24.dp
+        MiniPlayerPresentation.MobileFloatingCapsule -> maxOf(floatingCorner, 34.dp)
         MiniPlayerPresentation.TabletFloating -> 22.dp
     }
     val animatedBottomCorner by animateDpAsState(
@@ -508,6 +516,26 @@ fun SharedTransitionScope.MiniPlayer(
     val safeVerticalMargin = animatedVerticalMargin.coerceAtLeast(0.dp)
     val safeDockedBottomInset = dockedBottomInset.coerceAtLeast(0.dp)
     val isMobilePhoneBar = !desktop && !isTabletFloating
+
+    val useTonalFloatingPill = isMobileFloating && !pureBlack && !LocalLiquidGlassEnabled.current
+    val tonalPillContainer = androidx.compose.ui.graphics.lerp(
+        MaterialTheme.colorScheme.primaryContainer,
+        MaterialTheme.colorScheme.surfaceContainerHigh,
+        if (isDark) 0.26f else 0.14f,
+    )
+    val tonalPillInk = MaterialTheme.colorScheme.onPrimaryContainer
+    val tonalPillSubInk = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+    val miniBarSurfaceColor = if (LocalLiquidGlassEnabled.current) {
+        Color.Transparent
+    } else {
+        when {
+            presentation == MiniPlayerPresentation.DesktopDocked -> shellChromeColor
+            presentation == MiniPlayerPresentation.MobileDocked -> mobileDockedSurfaceColor
+            presentation == MiniPlayerPresentation.TabletFloating -> cpElevatedSurface()
+            useTonalFloatingPill -> tonalPillContainer
+            else -> cpCardSurface()
+        }
+    }
 
     Surface(
         onClick = onClick,
@@ -686,26 +714,21 @@ fun SharedTransitionScope.MiniPlayer(
                 shape = currentShape,
                 includeScene = true,
             ),
-        color = if (LocalLiquidGlassEnabled.current) {
-            Color.Transparent
-        } else {
-            when (presentation) {
-                MiniPlayerPresentation.DesktopDocked -> shellChromeColor
-                MiniPlayerPresentation.MobileDocked -> mobileDockedSurfaceColor
-                MiniPlayerPresentation.TabletFloating -> cpElevatedSurface()
-                else -> cpCardSurface()
-            }
-        },
+        color = miniBarSurfaceColor,
         tonalElevation = 0.dp,
         shadowElevation = when (presentation) {
             MiniPlayerPresentation.DesktopDocked,
             MiniPlayerPresentation.MobileDocked -> 0.dp
             MiniPlayerPresentation.TabletFloating -> if (isDark) 8.dp else 6.dp
-            else -> if (isDark) 4.dp else 2.dp
+            else -> if (isDark) 6.dp else 4.dp
         },
         border = when {
             isEdgeDocked -> null
             LocalLiquidGlassEnabled.current -> rememberLiquidGlassBorder(LiquidGlassPreset.Floating)
+            useTonalFloatingPill -> BorderStroke(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.18f),
+            )
             else -> BorderStroke(width = 1.dp, brush = glassBorderBrush)
         },
     ) {
@@ -862,6 +885,8 @@ fun SharedTransitionScope.MiniPlayer(
                                         animatedVisibilityScope = animatedVisibilityScope,
                                         secondLineEmphasized = true,
                                         lyricHighlight = true,
+                                        titleColor = if (useTonalFloatingPill) tonalPillInk else MaterialTheme.colorScheme.onSurface,
+                                        subtitleColor = if (useTonalFloatingPill) tonalPillSubInk else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                                 Spacer(Modifier.weight(1f))
@@ -886,17 +911,24 @@ fun SharedTransitionScope.MiniPlayer(
                             CpPlayPauseButton(
                                 isPlaying = state.isPlaying,
                                 onClick = onTogglePlay,
-                                size = if (isMobileDocked) 42.dp else if (isTabletFloating) 38.dp else 40.dp,
+                                size = when {
+                                    isMobileCapsule -> 46.dp
+                                    isMobileDocked -> 42.dp
+                                    isTabletFloating -> 38.dp
+                                    else -> 42.dp
+                                },
                                 isLoading = state.isBuffering,
                             )
-                            MiniBarIconButton(
-                                icon = Icons.Rounded.SkipNext,
-                                contentDescription = s.player.nextTrack,
-                                onClick = onSkipNext,
-                                size = actionBtnSize,
-                                iconSize = actionIconSize,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
+                            if (!isMobileCapsule) {
+                                MiniBarIconButton(
+                                    icon = Icons.Rounded.SkipNext,
+                                    contentDescription = s.player.nextTrack,
+                                    onClick = onSkipNext,
+                                    size = actionBtnSize,
+                                    iconSize = actionIconSize,
+                                    tint = if (useTonalFloatingPill) tonalPillInk else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                         }
                     }
                 }
@@ -923,8 +955,12 @@ fun SharedTransitionScope.MiniPlayer(
                             .fillMaxWidth()
                             .padding(horizontal = animatedProgressHorizontalPadding.coerceAtLeast(0.dp))
                             .padding(bottom = animatedDockedProgressBottomPadding.coerceAtLeast(0.dp)),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f),
+                        color = if (useTonalFloatingPill) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary,
+                        trackColor = if (useTonalFloatingPill) {
+                            tonalPillInk.copy(alpha = 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f)
+                        },
                     )
                 }
                 val errorText = state.error
@@ -1475,6 +1511,8 @@ private fun SharedTransitionScope.MiniTrackInfo(
     animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope,
     secondLineEmphasized: Boolean,
     lyricHighlight: Boolean = true,
+    titleColor: Color = MaterialTheme.colorScheme.onSurface,
+    subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     modifier: Modifier = Modifier,
 ) {
     val isTransitionRunning = animatedVisibilityScope.transition.isRunning
@@ -1484,7 +1522,7 @@ private fun SharedTransitionScope.MiniTrackInfo(
             text = track.name,
             style = titleStyle,
             maxLines = 1,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = titleColor,
             emphasized = true,
             // 暂停或转场期间停住不滚：避免 sharedBounds 过渡期间字形横向滑出裁切。
             marqueeEnabled = isPlaying && !isTransitionRunning,
@@ -1503,7 +1541,7 @@ private fun SharedTransitionScope.MiniTrackInfo(
             color = if (lyricHighlight && !isShowingArtist) {
                 MaterialTheme.colorScheme.primary
             } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
+                subtitleColor
             },
             emphasized = secondLineEmphasized,
             marqueeEnabled = isPlaying && !isTransitionRunning,

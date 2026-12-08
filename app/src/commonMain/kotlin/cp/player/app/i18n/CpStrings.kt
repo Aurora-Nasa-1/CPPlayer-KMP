@@ -511,8 +511,10 @@ interface AppearanceStrings {
     val playerStyleNote: String
     val playerStyleThreePane: String
     val playerStyleStandard: String
+    val playerStyleExpressive: String
     val playerStyleThreePaneNote: String
     val playerStyleStandardNote: String
+    val playerStyleExpressiveNote: String
     val mobilePreferences: String
     val mobilePreferencesNote: String
     val playerSettingsTitle: String

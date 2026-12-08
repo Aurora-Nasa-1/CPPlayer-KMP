@@ -1727,10 +1727,18 @@ object AppModel {
     private const val KEY_MOBILE_PLAYER_CONTROLS_SIZE = "mobile_player_controls_size"
     private const val KEY_MOBILE_PLAYER_LYRICS_IMMERSIVE = "mobile_player_lyrics_immersive"
     private const val KEY_MOBILE_PLAYER_IMMERSIVE_TIMEOUT = "mobile_player_immersive_timeout"
+    private const val KEY_MOBILE_PLAYER_POSTER_MODE = "mobile_player_poster_mode"
+    private const val KEY_MOBILE_PLAYER_STYLE = "mobile_player_style"
 
     private fun loadMobilePlayerCustomConfig(): cp.player.app.ui.model.MobilePlayerCustomConfig {
+        val legacyEnabled = settings.getString(KEY_MODERN_MOBILE_PLAYER)?.toBooleanStrictOrNull() ?: true
+        val resolvedStyle = cp.player.app.ui.model.MobilePlayerStyle.fromStorageKey(
+            key = settings.getString(KEY_MOBILE_PLAYER_STYLE),
+            fallbackEnabled = legacyEnabled,
+        )
         return cp.player.app.ui.model.MobilePlayerCustomConfig(
-            enabled = settings.getString(KEY_MODERN_MOBILE_PLAYER)?.toBooleanStrictOrNull() ?: true,
+            enabled = resolvedStyle != cp.player.app.ui.model.MobilePlayerStyle.ThreePane,
+            style = resolvedStyle,
             coverScale = settings.getString(KEY_MOBILE_PLAYER_COVER_SCALE)?.toFloatOrNull() ?: 0.72f,
             coverCornerDp = settings.getString(KEY_MOBILE_PLAYER_COVER_CORNER)?.toIntOrNull() ?: 24,
             coverElevationDp = settings.getString(KEY_MOBILE_PLAYER_COVER_ELEVATION)?.toIntOrNull() ?: 16,
@@ -1744,6 +1752,7 @@ object AppModel {
             controlsScale = settings.getString(KEY_MOBILE_PLAYER_CONTROLS_SIZE)?.toFloatOrNull() ?: 1.0f,
             lyricsImmersiveEnabled = settings.getString(KEY_MOBILE_PLAYER_LYRICS_IMMERSIVE)?.toBooleanStrictOrNull() ?: true,
             lyricsImmersiveTimeoutSeconds = settings.getString(KEY_MOBILE_PLAYER_IMMERSIVE_TIMEOUT)?.toIntOrNull()?.coerceIn(2, 15) ?: 4,
+            posterMode = settings.getString(KEY_MOBILE_PLAYER_POSTER_MODE)?.toBooleanStrictOrNull() ?: false,
         )
     }
 
@@ -1772,11 +1781,30 @@ object AppModel {
         settings.putString(KEY_MOBILE_PLAYER_CONTROLS_SIZE, updated.controlsScale.toString())
         settings.putString(KEY_MOBILE_PLAYER_LYRICS_IMMERSIVE, updated.lyricsImmersiveEnabled.toString())
         settings.putString(KEY_MOBILE_PLAYER_IMMERSIVE_TIMEOUT, updated.lyricsImmersiveTimeoutSeconds.toString())
+        settings.putString(KEY_MOBILE_PLAYER_POSTER_MODE, updated.posterMode.toString())
+        settings.putString(KEY_MOBILE_PLAYER_STYLE, updated.style.storageKey)
         _mobilePlayerCustomConfig.value = updated
     }
 
+    fun setMobilePlayerStyle(style: cp.player.app.ui.model.MobilePlayerStyle) {
+        updateMobilePlayerCustomConfig {
+            it.copy(
+                enabled = style != cp.player.app.ui.model.MobilePlayerStyle.ThreePane,
+                style = style,
+            )
+        }
+    }
+
     fun setModernMobilePlayerEnabled(enabled: Boolean) {
-        updateMobilePlayerCustomConfig { it.copy(enabled = enabled) }
+        updateMobilePlayerCustomConfig {
+            val nextStyle = when {
+                !enabled -> cp.player.app.ui.model.MobilePlayerStyle.ThreePane
+                it.style == cp.player.app.ui.model.MobilePlayerStyle.ThreePane ->
+                    cp.player.app.ui.model.MobilePlayerStyle.Minimal
+                else -> it.style
+            }
+            it.copy(enabled = enabled, style = nextStyle)
+        }
     }
 
     fun resetMobilePlayerCustomConfig() {

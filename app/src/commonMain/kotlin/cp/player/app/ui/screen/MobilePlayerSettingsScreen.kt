@@ -31,6 +31,8 @@ import cp.player.app.ui.component.SettingsSwitchItem
 import cp.player.app.ui.component.settingsSearchTarget
 import cp.player.app.ui.feedback.CpHaptic
 import cp.player.app.ui.feedback.LocalCpHaptics
+import cp.player.app.ui.model.MobilePlayerStyle
+import cp.player.app.ui.util.DesktopShell
 import kotlin.math.roundToInt
 
 /**
@@ -57,14 +59,26 @@ class MobilePlayerSettingsScreen(private val targetSettingId: String? = null) : 
         CpRouteScaffold(title = s.appearance.playerSettingsTitle, onBack = { navigator.pop() }) { modifier ->
             SettingsPage(modifier) {
                 val isAndroid = isAndroidPlatform()
-                if (isAndroid) {
+                val showMobileStyles = isAndroid || DesktopShell.isMobileMode
+                if (showMobileStyles) {
+                    val styleTitle = when (config.style) {
+                        MobilePlayerStyle.ThreePane -> s.appearance.playerStyleThreePane
+                        MobilePlayerStyle.Minimal -> s.appearance.playerStyleStandard
+                        MobilePlayerStyle.Expressive -> s.appearance.playerStyleExpressive
+                    }
+                    val styleNote = when (config.style) {
+                        MobilePlayerStyle.ThreePane -> s.appearance.playerStyleThreePaneNote
+                        MobilePlayerStyle.Minimal -> s.appearance.playerStyleStandardNote
+                        MobilePlayerStyle.Expressive -> s.appearance.playerStyleExpressiveNote
+                    }
+                    val styleIndex = when (config.style) {
+                        MobilePlayerStyle.ThreePane -> 0
+                        MobilePlayerStyle.Minimal -> 1
+                        MobilePlayerStyle.Expressive -> 2
+                    }
                     SettingsHeroCard(
-                        title = if (config.enabled) s.appearance.playerStyleStandard else s.appearance.playerStyleThreePane,
-                        subtitle = if (config.enabled) {
-                            s.appearance.playerStyleStandardNote
-                        } else {
-                            s.appearance.playerStyleThreePaneNote
-                        },
+                        title = styleTitle,
+                        subtitle = styleNote,
                         icon = Icons.Filled.Tune,
                         badgeText = s.appearance.playerSettingsHeroNote,
                     )
@@ -72,19 +86,22 @@ class MobilePlayerSettingsScreen(private val targetSettingId: String? = null) : 
                     SettingsSection(s.appearance.playerStyle) {
                         SettingsSegmentedItem(
                             title = s.appearance.playerStyle,
-                            subtitle = if (config.enabled) {
-                                s.appearance.playerStyleStandardNote
-                            } else {
-                                s.appearance.playerStyleThreePaneNote
-                            },
+                            subtitle = styleNote,
                             options = listOf(
                                 s.appearance.playerStyleThreePane,
                                 s.appearance.playerStyleStandard,
+                                s.appearance.playerStyleExpressive,
                             ),
-                            selectedIndex = if (config.enabled) 1 else 0,
+                            selectedIndex = styleIndex,
                             onSelect = { index ->
                                 haptics.perform(CpHaptic.Tick)
-                                AppModel.setModernMobilePlayerEnabled(index == 1)
+                                AppModel.setMobilePlayerStyle(
+                                    when (index) {
+                                        0 -> MobilePlayerStyle.ThreePane
+                                        1 -> MobilePlayerStyle.Minimal
+                                        else -> MobilePlayerStyle.Expressive
+                                    },
+                                )
                             },
                             index = 0,
                             total = 1,

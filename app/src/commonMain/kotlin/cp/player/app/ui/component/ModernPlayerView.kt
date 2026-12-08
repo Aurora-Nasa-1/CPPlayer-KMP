@@ -53,6 +53,7 @@ import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.feedback.CpHaptic
 import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.model.CommentScreenModel
+import cp.player.app.ui.model.MobilePlayerStyle
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.util.LocalKeyboardSurfaceActive
 import cp.player.app.ui.util.QueueToggleRegistry
@@ -64,8 +65,17 @@ import cp.player.core.provider.ProviderCapability
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 
-internal fun modernPlayerFallbackColors(colorScheme: ColorScheme): List<Color> =
+internal fun modernPlayerFallbackColors(
+    colorScheme: ColorScheme,
+    expressive: Boolean = false,
+): List<Color> = if (expressive) {
+    val top = androidx.compose.ui.graphics.lerp(colorScheme.primaryContainer, colorScheme.surfaceContainerHigh, 0.35f)
+    val mid = androidx.compose.ui.graphics.lerp(colorScheme.primaryContainer, colorScheme.surfaceContainerLow, 0.52f)
+    val bottom = androidx.compose.ui.graphics.lerp(colorScheme.primaryContainer, colorScheme.surface, 0.65f)
+    listOf(top, mid, bottom)
+} else {
     listOf(colorScheme.surfaceContainerHigh, colorScheme.surfaceContainerLow, colorScheme.surface)
+}
 
 /** Mobile player host. Playback, sheets and navigation stay outside the layout. */
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -200,16 +210,47 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
         )
     } else Modifier
 
+    val isExpressive = config.style == MobilePlayerStyle.Expressive
     val colorScheme = MaterialTheme.colorScheme
     val fallbackColors = remember(
+        isExpressive,
+        colorScheme.primaryContainer,
         colorScheme.surfaceContainerHigh,
         colorScheme.surfaceContainerLow,
         colorScheme.surface,
     ) {
-        modernPlayerFallbackColors(colorScheme)
+        modernPlayerFallbackColors(colorScheme, expressive = isExpressive)
     }
     val backgroundBrush = remember(fallbackColors) { Brush.verticalGradient(fallbackColors) }
     val fluidBackground by AppModel.fluidBackgroundFlow.collectAsState()
+
+    val toggleLyrics: () -> Unit = {
+        haptics.perform(CpHaptic.Tick)
+        val target = !lyricsExpanded
+        lyricsExpanded = target
+        if (!target) {
+            isImmersiveActive = false
+        }
+    }
+    val toggleTranslation: () -> Unit = {
+        AppModel.updateMobilePlayerCustomConfig { it.copy(showTranslation = !it.showTranslation) }
+    }
+    val toggleImmersive: () -> Unit = {
+        haptics.perform(CpHaptic.Tick)
+        isImmersiveActive = !isImmersiveActive
+    }
+    val lyricsSlot: @Composable (Modifier) -> Unit = { lyricsModifier ->
+        LyricContent(
+            state = state,
+            positionFlow = positionFlow,
+            initialPositionMs = initialPositionMs,
+            showTranslation = config.showTranslation,
+            onSeek = onSeek,
+            onChangeSource = onChangeSource,
+            modifier = lyricsModifier,
+            contentPadding = PaddingValues(vertical = 32.dp),
+        )
+    }
 
     Box(
         Modifier.fillMaxSize()
@@ -228,62 +269,77 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
                 coverUrl = state.currentTrack?.coverUrl,
             ),
     ) {
-        MobileNowPlayingLayout(
-            state = state,
-            positionFlow = positionFlow,
-            initialPositionMs = initialPositionMs,
-            config = config,
-            lyricsExpanded = lyricsExpanded,
-            supportsComments = supportsComments,
-            onBack = onBack,
-            onToggleLyrics = {
-                haptics.perform(CpHaptic.Tick)
-                val target = !lyricsExpanded
-                lyricsExpanded = target
-                if (!target) {
-                    isImmersiveActive = false
-                }
-            },
-            onToggleTranslation = {
-                AppModel.updateMobilePlayerCustomConfig { it.copy(showTranslation = !it.showTranslation) }
-            },
-            onTogglePlay = onTogglePlay,
-            onSeek = onSeek,
-            onSkipNext = onSkipNext,
-            onSkipPrevious = onSkipPrev,
-            onLike = { AppModel.toggleFavoriteOf(state.currentTrack?.id) },
-            onArtistClick = onArtist,
-            onQueue = { showQueue = true },
-            onComments = { showComments = true },
-            onMore = { more.showMoreMenu = true },
-            onCast = { more.showDevicePicker = true },
-            onShuffle = onShuffle,
-            onRepeat = onRepeat,
-            modifier = Modifier.fillMaxSize(),
-            contentModifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
-            dismissGesture = dismissGesture,
-            artworkModifier = artworkSharedModifier,
-            titleModifier = titleModifier,
-            artistModifier = artistModifier,
-            isImmersive = isImmersive,
-            onToggleImmersive = {
-                haptics.perform(CpHaptic.Tick)
-                isImmersiveActive = !isImmersiveActive
-            },
-            onImmersiveChange = { active ->
-                isImmersiveActive = active
-            },
-            isTransitionRunning = animatedVisibilityScope.transition.isRunning,
-        ) { modifier ->
-            LyricContent(
+        if (isExpressive) {
+            MobileExpressiveNowPlayingLayout(
                 state = state,
                 positionFlow = positionFlow,
                 initialPositionMs = initialPositionMs,
-                showTranslation = config.showTranslation,
+                config = config,
+                lyricsExpanded = lyricsExpanded,
+                onBack = onBack,
+                onToggleLyrics = toggleLyrics,
+                onToggleTranslation = toggleTranslation,
+                onTogglePlay = onTogglePlay,
                 onSeek = onSeek,
-                onChangeSource = onChangeSource,
-                modifier = modifier,
-                contentPadding = PaddingValues(vertical = 32.dp),
+                onSkipNext = onSkipNext,
+                onSkipPrevious = onSkipPrev,
+                onLike = { AppModel.toggleFavoriteOf(state.currentTrack?.id) },
+                onArtistClick = onArtist,
+                onQueue = { showQueue = true },
+                onMore = { more.showMoreMenu = true },
+                onSongInfoAndQuality = { more.showSongInfo = true },
+                onTogglePosterMode = {
+                    haptics.perform(CpHaptic.Tick)
+                    AppModel.updateMobilePlayerCustomConfig { it.copy(posterMode = !it.posterMode) }
+                },
+                onShuffle = onShuffle,
+                onRepeat = onRepeat,
+                modifier = Modifier.fillMaxSize(),
+                contentModifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
+                dismissGesture = dismissGesture,
+                artworkModifier = artworkSharedModifier,
+                titleModifier = titleModifier,
+                artistModifier = artistModifier,
+                isImmersive = isImmersive,
+                onToggleImmersive = toggleImmersive,
+                onImmersiveChange = { active -> isImmersiveActive = active },
+                isTransitionRunning = animatedVisibilityScope.transition.isRunning,
+                lyricsContent = lyricsSlot,
+            )
+        } else {
+            MobileNowPlayingLayout(
+                state = state,
+                positionFlow = positionFlow,
+                initialPositionMs = initialPositionMs,
+                config = config,
+                lyricsExpanded = lyricsExpanded,
+                supportsComments = supportsComments,
+                onBack = onBack,
+                onToggleLyrics = toggleLyrics,
+                onToggleTranslation = toggleTranslation,
+                onTogglePlay = onTogglePlay,
+                onSeek = onSeek,
+                onSkipNext = onSkipNext,
+                onSkipPrevious = onSkipPrev,
+                onLike = { AppModel.toggleFavoriteOf(state.currentTrack?.id) },
+                onArtistClick = onArtist,
+                onQueue = { showQueue = true },
+                onComments = { showComments = true },
+                onMore = { more.showMoreMenu = true },
+                onCast = { more.showDevicePicker = true },
+                onShuffle = onShuffle,
+                onRepeat = onRepeat,
+                modifier = Modifier.fillMaxSize(),
+                contentModifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
+                dismissGesture = dismissGesture,
+                artworkModifier = artworkSharedModifier,
+                titleModifier = titleModifier,
+                artistModifier = artistModifier,
+                isImmersive = isImmersive,
+                onToggleImmersive = toggleImmersive,
+                onImmersiveChange = { active -> isImmersiveActive = active },
+                isTransitionRunning = animatedVisibilityScope.transition.isRunning,
+                lyricsContent = lyricsSlot,
             )
         }
     }

@@ -480,9 +480,14 @@ class AppearanceSettingsScreen(
                     }
                 }
 
-                // 4. 播放界面与歌词选项（Android 端展示手机播放器样式与偏好，桌面端展示桌面端可调整的歌词选项）
-                if (isAndroid) {
+                // 4. 播放界面与歌词选项（Android 端及桌面手机预览模式展示手机播放器样式与偏好）
+                if (isAndroid || cp.player.app.ui.util.DesktopShell.isMobileMode) {
                     val mobilePlayerConfig by AppModel.mobilePlayerCustomConfigFlow.collectAsState()
+                    val styleIndex = when (mobilePlayerConfig.style) {
+                        cp.player.app.ui.model.MobilePlayerStyle.ThreePane -> 0
+                        cp.player.app.ui.model.MobilePlayerStyle.Minimal -> 1
+                        cp.player.app.ui.model.MobilePlayerStyle.Expressive -> 2
+                    }
                     SettingsSection(s.appearance.sectionMobile) {
                         SettingsSegmentedItem(
                             title = s.appearance.playerStyle,
@@ -491,10 +496,18 @@ class AppearanceSettingsScreen(
                             options = listOf(
                                 s.appearance.playerStyleThreePane,
                                 s.appearance.playerStyleStandard,
+                                s.appearance.playerStyleExpressive,
                             ),
-                            // 三段式 = 经典多页横滑；标准 = 默认单页整合布局（enabled = true）。
-                            selectedIndex = if (mobilePlayerConfig.enabled) 1 else 0,
-                            onSelect = { index -> AppModel.setModernMobilePlayerEnabled(index == 1) },
+                            selectedIndex = styleIndex,
+                            onSelect = { index ->
+                                AppModel.setMobilePlayerStyle(
+                                    when (index) {
+                                        0 -> cp.player.app.ui.model.MobilePlayerStyle.ThreePane
+                                        1 -> cp.player.app.ui.model.MobilePlayerStyle.Minimal
+                                        else -> cp.player.app.ui.model.MobilePlayerStyle.Expressive
+                                    },
+                                )
+                            },
                             index = 0,
                             total = 2,
                         )

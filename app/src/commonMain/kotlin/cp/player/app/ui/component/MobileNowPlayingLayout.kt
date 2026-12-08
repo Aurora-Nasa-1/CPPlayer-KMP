@@ -103,6 +103,7 @@ import cp.player.app.ui.feedback.CpHaptic
 import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.model.MobilePlayerCustomConfig
 import cp.player.app.ui.theme.CpMotion
+import cp.player.app.ui.theme.CpTypography
 import cp.player.app.ui.util.SeekAvailability
 import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.rememberCoverImageRequest
@@ -627,7 +628,7 @@ internal fun AlbumEyebrow(
 }
 
 @Composable
-private fun TrackHeading(
+internal fun TrackHeading(
     track: TrackSummary,
     large: Boolean,
     onArtistClick: ((ArtistSummary) -> Unit)?,
@@ -697,31 +698,63 @@ internal fun PlayerTimeline(
     positionFlow: Flow<Long>? = null,
     initialPositionMs: Long = state.positionMs,
     onSeek: (Long) -> Unit,
+    expressiveStyle: Boolean = false,
+    useWavy: Boolean = false,
+    showLabels: Boolean = true,
 ) {
     val positionMs = positionFlow?.let { flow ->
         flow.collectAsState(initial = initialPositionMs).value
     } ?: state.positionMs
     val duration = state.durationMs.coerceAtLeast(0L)
-    // 拖动中（AM 的行为）：两端时间跟着手指走，松手回落到引擎位置。
-    // 条本身不画气泡 —— AM 的时间就是这两行文字。
-    // ⚠️ 值只能**在标签子组件里**读：在这里读就等于每帧重组整条滑条（含 M3 交互层）。
-    // 按曲目 remember：换歌时清掉未完成的拖动预览 —— 否则时间行会举着上一首的秒数。
     val scrub = remember(state.currentTrack?.id) { mutableStateOf<Long?>(null) }
+    val seekable = SeekAvailability.isSeekable(duration, state.isLocalizing)
     Column(Modifier.fillMaxWidth()) {
-        CpMinimalSeekBar(
-            positionMs = positionMs, durationMs = duration, onSeek = onSeek,
-            enabled = SeekAvailability.isSeekable(duration, state.isLocalizing),
-            trackKey = state.currentTrack?.id,
-            onScrubPreview = remember(scrub) { { ms: Long? -> scrub.value = ms } },
-            modifier = Modifier.fillMaxWidth().testTag("player-seek"),
-        )
-        TimelineLabels(state = state, positionMs = positionMs, durationMs = duration, scrub = scrub)
+        when {
+            expressiveStyle && useWavy -> {
+                CpSeekBar(
+                    positionMs = positionMs,
+                    durationMs = duration,
+                    onSeek = onSeek,
+                    enabled = seekable,
+                    waveFlowing = state.isPlaying,
+                    trackKey = state.currentTrack?.id,
+                    modifier = Modifier.fillMaxWidth().testTag("player-seek"),
+                )
+            }
+            expressiveStyle -> {
+                CpExpressiveSlider(
+                    positionMs = positionMs,
+                    durationMs = duration,
+                    onSeek = onSeek,
+                    enabled = seekable,
+                    trackKey = state.currentTrack?.id,
+                    onScrubPreview = remember(scrub) { { ms: Long? -> scrub.value = ms } },
+                    modifier = Modifier.fillMaxWidth().testTag("player-seek"),
+                )
+            }
+            else -> {
+                CpMinimalSeekBar(
+                    positionMs = positionMs, durationMs = duration, onSeek = onSeek,
+                    enabled = seekable,
+                    trackKey = state.currentTrack?.id,
+                    onScrubPreview = remember(scrub) { { ms: Long? -> scrub.value = ms } },
+                    modifier = Modifier.fillMaxWidth().testTag("player-seek"),
+                )
+            }
+        }
+        if (showLabels) {
+            TimelineLabels(
+                state = state,
+                positionMs = positionMs,
+                durationMs = duration,
+                scrub = scrub,
+                showTotalDuration = expressiveStyle,
+            )
+        }
         SeekAvailability.disabledReason(duration, state.isLocalizing)?.let { reason ->
             CpText(
                 reason, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                // 「无损缓存中，稍后可拖动」这类说明是操作**为什么被禁用**的解释，
-                // 滚走的文字等于没解释：窄屏给它两行完整显示。
                 maxLines = 2,
                 modifier = Modifier.padding(top = 4.dp),
             )
@@ -729,13 +762,14 @@ internal fun PlayerTimeline(
     }
 }
 
-/** 时间行：左「已播」/ 中「音质或睡眠定时」/ 右「剩余」。拖动时两端跟着 [scrub]。 */
+/** 时间行：左「已播」/ 中「音质或睡眠定时」/ 右「总时长或剩余」。拖动时两端跟着 [scrub]。 */
 @Composable
 private fun TimelineLabels(
     state: PlaybackUiState,
     positionMs: Long,
     durationMs: Long,
     scrub: MutableState<Long?>,
+    showTotalDuration: Boolean = false,
 ) {
     val s = cpStrings()
     val duration = durationMs
@@ -746,7 +780,8 @@ private fun TimelineLabels(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         CpText(
-            formatTimeMs(shownPositionMs), style = MaterialTheme.typography.labelMedium,
+            formatTimeMs(shownPositionMs),
+            style = CpTypography.timecode(MaterialTheme.typography.labelMedium),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         val remaining = state.sleepTimerRemainingMs ?: 0L
@@ -789,9 +824,12 @@ private fun TimelineLabels(
             }
         }
         CpText(
-            if (duration > 0L) "-${formatTimeMs((duration - shownPositionMs).coerceAtLeast(0L))}"
-            else SeekAvailability.UNKNOWN_DURATION_LABEL,
-            style = MaterialTheme.typography.labelMedium,
+            when {
+                duration <= 0L -> SeekAvailability.UNKNOWN_DURATION_LABEL
+                showTotalDuration -> formatTimeMs(duration)
+                else -> "-${formatTimeMs((duration - shownPositionMs).coerceAtLeast(0L))}"
+            },
+            style = CpTypography.timecode(MaterialTheme.typography.labelMedium),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

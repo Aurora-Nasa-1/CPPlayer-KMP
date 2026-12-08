@@ -1,14 +1,39 @@
 package cp.player.app.ui.model
 
 /**
+ * 手机端播放页风格：
+ * - [ThreePane]：三段式播放器（经典多页 HorizontalPager）。
+ * - [Minimal]：标准播放器（保留原仿 Apple Music 极简单页排版）。
+ * - [Expressive]：M3E 表现力播放器（经典封面 + 花型大字海报双模式）。
+ */
+enum class MobilePlayerStyle(val storageKey: String) {
+    ThreePane("three_pane"),
+    Minimal("minimal"),
+    Expressive("expressive"),
+    ;
+
+    companion object {
+        fun fromStorageKey(key: String?, fallbackEnabled: Boolean): MobilePlayerStyle = when (key) {
+            ThreePane.storageKey -> ThreePane
+            Minimal.storageKey -> Minimal
+            Expressive.storageKey -> Expressive
+            else -> if (fallbackEnabled) Expressive else ThreePane
+        }
+    }
+}
+
+/**
  * 手机端单页播放器偏好。
  *
  * 封面比例、圆角、光晕、波形、对齐与按键缩放等旧字段仅为持久化兼容保留；
  * 新版由版式统一决定视觉，使用手势、歌词字号、逐字高亮和翻译偏好。
  */
 data class MobilePlayerCustomConfig(
-    /** true = 标准播放器（单页整合布局）；false = 三段式播放器（经典多页 HorizontalPager）。 */
+    /** true = 单页宿主（标准仿 AM / M3E 表现力）；false = 三段式播放器（经典多页 HorizontalPager）。 */
     val enabled: Boolean = true,
+
+    /** 手机端播放页风格。与 [enabled] 保持同步（ThreePane 对应 enabled = false）。 */
+    val style: MobilePlayerStyle = if (enabled) MobilePlayerStyle.Expressive else MobilePlayerStyle.ThreePane,
 
     /** 封面宽度占屏幕宽度的比例 (0.55f ~ 0.95f，默认 0.72f)。 */
     val coverScale: Float = 0.72f,
@@ -48,4 +73,7 @@ data class MobilePlayerCustomConfig(
 
     /** 歌词沉浸等待时间（秒，范围 2 ~ 15 秒，默认 4 秒）。 */
     val lyricsImmersiveTimeoutSeconds: Int = 4,
+
+    /** 是否开启 M3E 表现力大字海报模式（false = 经典大封面 + 双行歌词预览，true = 大字排版 + 有机星芒封面）。 */
+    val posterMode: Boolean = false,
 )
