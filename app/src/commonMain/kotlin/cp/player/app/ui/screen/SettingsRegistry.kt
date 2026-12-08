@@ -234,6 +234,13 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                 sectionOf = { it.appearance.sectionLook },
             ),
             SettingsSubItem(
+                id = "appearance_fixed_color_preset",
+                titleOf = { it.appearance.fixedColorPreset },
+                subtitleOf = { it.appearance.fixedColorPresetNote },
+                keywords = listOf("固定配色", "主题色", "预设", "色板", "fixed color", "accent", "preset"),
+                sectionOf = { it.appearance.sectionLook },
+            ),
+            SettingsSubItem(
                 id = "appearance_player_cover_scope",
                 titleOf = { it.appearance.playerCoverScope },
                 subtitleOf = {
@@ -293,6 +300,13 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                 titleOf = { it.appearance.customBackgroundColorExtract },
                 subtitleOf = { it.appearance.customBackgroundColorExtractNote },
                 keywords = listOf("背景取色", "取色", "动态取色", "配色", "主题色", "extract color", "background color", "palette"),
+                sectionOf = { it.appearance.sectionCustomBackground },
+            ),
+            SettingsSubItem(
+                id = "appearance_custom_background_split_tuning",
+                titleOf = { it.appearance.customBackgroundSplitTuning },
+                subtitleOf = { it.appearance.customBackgroundSplitTuningNote },
+                keywords = listOf("分别调节", "独立调节", "压暗", "模糊", "split", "player", "interface", "dim", "blur"),
                 sectionOf = { it.appearance.sectionCustomBackground },
             ),
             SettingsSubItem(

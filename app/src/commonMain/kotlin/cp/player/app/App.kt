@@ -1153,6 +1153,10 @@ private fun PlaybackMediaControlsBridge() {
 internal fun AppTheme(content: @Composable () -> Unit) {
     val themeMode by AppModel.themeModeFlow.collectAsState()
     val colorSource by AppModel.colorSourceFlow.collectAsState()
+    val fixedColorPresetId by AppModel.fixedColorPresetIdFlow.collectAsState()
+    val fixedSeedColor = remember(fixedColorPresetId) {
+        cp.player.app.ui.theme.resolveFixedSeedColor(fixedColorPresetId)
+    }
     val pureBlack by AppModel.pureBlackFlow.collectAsState()
     val coverSeed by AppModel.coverSeedFlow.collectAsState()
     val wallpaperSeed by AppModel.wallpaperSeedFlow.collectAsState()
@@ -1166,6 +1170,7 @@ internal fun AppTheme(content: @Composable () -> Unit) {
     cp.player.app.ui.theme.CpTheme(
         themeMode = themeMode,
         colorSource = colorSource,
+        fixedSeedColor = fixedSeedColor,
         pureBlack = pureBlack,
         coverSeed = coverSeed,
         wallpaperSeed = wallpaperSeed,

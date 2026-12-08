@@ -158,8 +158,12 @@ internal fun rememberCustomBackgroundFor(
         CustomBackgroundTarget.PLAYER -> AppModel.customBackgroundPlayerImagePathFlow
         CustomBackgroundTarget.INTERFACE -> AppModel.customBackgroundInterfaceImagePathFlow
     }.collectAsState()
-    val dim by AppModel.customBackgroundDimFlow.collectAsState()
-    val blur by AppModel.customBackgroundBlurFlow.collectAsState()
+    val splitTuning by AppModel.customBackgroundSplitTuningFlow.collectAsState()
+    val usePlayerTuning = target == CustomBackgroundTarget.PLAYER && splitTuning
+    val dim by (if (usePlayerTuning) AppModel.customBackgroundPlayerDimFlow else AppModel.customBackgroundDimFlow)
+        .collectAsState()
+    val blur by (if (usePlayerTuning) AppModel.customBackgroundPlayerBlurFlow else AppModel.customBackgroundBlurFlow)
+        .collectAsState()
 
     val activeForTarget = shouldEnableCustomBackgroundFor(enabled, scope, imagePath, target)
     val bitmap = rememberCustomBackgroundBitmap(enabled = activeForTarget, imagePath = imagePath)

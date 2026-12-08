@@ -25,7 +25,9 @@ import cp.player.app.AppModel
  */
 @Composable
 internal fun MiniPlayerCoverThemeHost(content: @Composable () -> Unit) {
+    val customBgPlayerSeed by AppModel.customBackgroundPlayerSeedFlow.collectAsState()
     PlayerCoverThemeHost(
+        customBgSeed = customBgPlayerSeed,
         selectSeed = ::coverSeedForMini,
         content = content,
     )
@@ -42,7 +44,8 @@ internal fun MiniPlayerCoverThemeHost(content: @Composable () -> Unit) {
 internal fun FullPlayerCoverThemeHost(content: @Composable () -> Unit) {
     val customBgPlayerSeed by AppModel.customBackgroundPlayerSeedFlow.collectAsState()
     PlayerCoverThemeHost(
-        selectSeed = { scope, coverSeed -> customBgPlayerSeed ?: coverSeedForFull(scope, coverSeed) },
+        customBgSeed = customBgPlayerSeed,
+        selectSeed = ::coverSeedForFull,
         animate = false,
         content = content,
     )
@@ -51,6 +54,7 @@ internal fun FullPlayerCoverThemeHost(content: @Composable () -> Unit) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PlayerCoverThemeHost(
+    customBgSeed: Color?,
     selectSeed: (PlayerCoverScope, Color?) -> Color?,
     animate: Boolean = true,
     content: @Composable () -> Unit,
@@ -60,7 +64,7 @@ private fun PlayerCoverThemeHost(
     val dark = LocalIsDarkTheme.current
     val pureBlack = LocalPureBlack.current
     val parentScheme = MaterialTheme.colorScheme
-    val seed = selectSeed(scope, coverSeed)
+    val seed = customBgSeed ?: selectSeed(scope, coverSeed)
 
     val generated = if (seed != null) {
         rememberDynamicColorScheme(

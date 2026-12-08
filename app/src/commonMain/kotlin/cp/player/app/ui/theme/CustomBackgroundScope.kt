@@ -60,3 +60,11 @@ fun CustomBackgroundScope.description(strings: CpStrings): String = when (this) 
     CustomBackgroundScope.INTERFACE -> strings.appearance.customBackgroundScopeDescInterface
     CustomBackgroundScope.BOTH -> strings.appearance.customBackgroundScopeDescBoth
 }
+
+/** 设置项副标题：描述当前自定义背景图片取色的作用范围。 */
+fun CustomBackgroundScope.colorExtractDescription(strings: CpStrings): String = when (this) {
+    CustomBackgroundScope.OFF -> strings.appearance.customBackgroundColorExtractDescOff
+    CustomBackgroundScope.PLAYER -> strings.appearance.customBackgroundColorExtractDescPlayer
+    CustomBackgroundScope.INTERFACE -> strings.appearance.customBackgroundColorExtractDescInterface
+    CustomBackgroundScope.BOTH -> strings.appearance.customBackgroundColorExtractDescBoth
+}

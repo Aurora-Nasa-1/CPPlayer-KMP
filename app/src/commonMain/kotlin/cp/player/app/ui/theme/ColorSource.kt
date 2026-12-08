@@ -27,12 +27,12 @@ enum class ColorSource {
      */
     COVER,
 
-    /** 内置固定种子色 [DefaultSeedColor]。 */
+    /** 内置固定种子色（默认 [DefaultSeedColor]，可在固定配色预设中切换）。 */
     FIXED,
 }
 
 /**
- * [ColorSource.FIXED] 的种子色，也是另外两种来源取不到值时的最终回退。
+ * [ColorSource.FIXED] 的默认种子色，也是各来源取不到值时的兜底。
  *
  * 刻意复用静态回退色板的蓝紫主色：这样「主题取不到色」与「根本没有主题功能」
  * 在观感上是一致的，不会出现「同一个 App 两套默认配色」。
@@ -40,13 +40,34 @@ enum class ColorSource {
 val DefaultSeedColor: Color = PrimaryLight
 
 /**
+ * 固定配色预设色卡，用于 [ColorSource.FIXED] 下的多色搭配选择。
+ */
+data class FixedThemeColorPreset(
+    val id: String,
+    val color: Color,
+    val label: (CpStrings) -> String,
+)
+
+const val DefaultFixedColorPresetId: String = "indigo"
+
+val FixedThemeColorPresets: List<FixedThemeColorPreset> = listOf(
+    FixedThemeColorPreset("indigo", DefaultSeedColor) { it.appearance.fixedColorIndigo },
+    FixedThemeColorPreset("sky", Color(0xFF2B6CB0)) { it.appearance.fixedColorSky },
+    FixedThemeColorPreset("teal", Color(0xFF0F766E)) { it.appearance.fixedColorTeal },
+    FixedThemeColorPreset("emerald", Color(0xFF2F855A)) { it.appearance.fixedColorEmerald },
+    FixedThemeColorPreset("amber", Color(0xFFB45309)) { it.appearance.fixedColorAmber },
+    FixedThemeColorPreset("coral", Color(0xFFC2415E)) { it.appearance.fixedColorCoral },
+    FixedThemeColorPreset("crimson", Color(0xFFB91C1C)) { it.appearance.fixedColorCrimson },
+    FixedThemeColorPreset("plum", Color(0xFF7E22CE)) { it.appearance.fixedColorPlum },
+)
+
+fun findFixedThemeColorPreset(id: String?): FixedThemeColorPreset =
+    FixedThemeColorPresets.firstOrNull { it.id == id } ?: FixedThemeColorPresets.first()
+
+fun resolveFixedSeedColor(id: String?): Color = findFixedThemeColorPreset(id).color
+
+/**
  * 设置页用的短标签。放这里而不是 UI 层，避免两个设置页各写一份文案。
- *
- * ⚠️ 三个标签都以「跟随」/「固定」开头，是为了**自解释**：旧版叫「系统 / 封面 / 默认」，
- * 其中「默认」尤其含糊（默认什么的默认？），而「系统」又与主题模式那边的「跟随系统」
- * 不一致 —— 同一页里两个选项组用了两套措辞。
- *
- * 收 [CpStrings] 而不是无参，理由同 [cp.player.app.ui.theme.ThemeMode.displayName]。
  */
 fun ColorSource.displayName(strings: CpStrings): String = when (this) {
     ColorSource.PLATFORM -> strings.appearance.colorSourcePlatform

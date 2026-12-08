@@ -217,7 +217,18 @@ object CpStringsEn : CpStrings {
         override val colorSourcePlatformOff = "Not supported on this platform — falls back to the fixed palette"
         override val colorSourceCoverNote =
             "Taken from the current track's artwork; falls back to the system wallpaper when nothing is playing"
-        override val colorSourceFixedNote = "Always uses the built-in palette, independent of content and system"
+        override val colorSourceFixedNote = "Uses the selected fixed accent below, independent of content and system"
+
+        override val fixedColorPreset = "Fixed accent color"
+        override val fixedColorPresetNote = "Pick a built-in accent color"
+        override val fixedColorIndigo = "Indigo"
+        override val fixedColorSky = "Sky Blue"
+        override val fixedColorTeal = "Teal"
+        override val fixedColorEmerald = "Emerald"
+        override val fixedColorAmber = "Amber"
+        override val fixedColorCoral = "Coral Rose"
+        override val fixedColorCrimson = "Crimson"
+        override val fixedColorPlum = "Plum"
 
         override val playerCoverScope = "Player color scope"
         override val playerCoverScopeOff = "Off"
@@ -230,7 +241,7 @@ object CpStringsEn : CpStrings {
         override val playerCoverScopeDescMini = "Only the mini player follows artwork colors"
         override val playerCoverScopeDescFull = "Only the full player (background, glow & controls) follows artwork colors"
         override val playerCoverScopeDescBoth = "Both mini and full players follow artwork colors"
-        override val playerCoverScopeGlobalHint = "Global theme follows artwork"
+        override val playerCoverScopeGlobalHint = "Global theme follows artwork (controls fluid/frosted override)"
         override val playerCoverScopeNote =
             "Independently applies artwork colors to the mini or full player (background, glow, and controls) " +
                 "without changing the global Color source. Full player is enabled by default."
@@ -268,6 +279,8 @@ object CpStringsEn : CpStrings {
         override val fluidBackgroundNote =
             "A slowly drifting gradient behind the player, inspired by Apple Music. Colors follow the " +
                 "current theme and artwork palette. Turn it off to save power."
+        override val fluidBackgroundCustomOverrideNote =
+            "Custom player background image is active and takes priority over fluid background"
 
         override val fluidBackgroundStyle = "Fluid background style"
         override val fluidBackgroundStyleNote = "Choose the classic gradient or frosted album artwork"
@@ -294,11 +307,25 @@ object CpStringsEn : CpStrings {
         override val customBackgroundImageLoadFailed = "Could not load the selected image"
         override val customBackgroundColorExtract = "Extract theme color from background"
         override val customBackgroundColorExtractNote =
-            "Extract Material theme colors from the active interface or player background image"
+            "Choose independently whether to sample theme colors from the player or interface background"
+        override val customBackgroundColorExtractPlayer = "Player"
+        override val customBackgroundColorExtractInterface = "Interface"
+        override val customBackgroundColorExtractDescOff = "Off · keeps your Color source and Player color scope settings"
+        override val customBackgroundColorExtractDescPlayer = "Player (full & mini) follows the background image; interface keeps global color"
+        override val customBackgroundColorExtractDescInterface = "Interface follows the interface image; player keeps artwork/global color"
+        override val customBackgroundColorExtractDescBoth = "Both player and interface sample colors from their own images"
+        override val customBackgroundSplitTuning = "Separate player & interface tuning"
+        override val customBackgroundSplitTuningNote = "Adjust dimming and blur independently for player and interface"
         override val customBackgroundDim = "Dimming"
         override val customBackgroundDimNote = "Darken the background image to keep foreground text readable"
         override val customBackgroundBlur = "Blur"
         override val customBackgroundBlurNote = "Soften the custom background image with blur"
+        override val customBackgroundPlayerDim = "Player dimming"
+        override val customBackgroundPlayerBlur = "Player blur"
+        override val customBackgroundInterfaceDim = "Interface dimming"
+        override val customBackgroundInterfaceBlur = "Interface blur"
+        override val customBackgroundSyncFromPlayer = "Use player image"
+        override val customBackgroundSyncFromInterface = "Use interface image"
         override val customBackgroundGlass = "Liquid glass controls"
         override val customBackgroundGlassNote = "Apply translucent frosted glass with real-time backdrop blur to bars and cards"
         override fun customBackgroundPercent(percent: Int) = "$percent%"

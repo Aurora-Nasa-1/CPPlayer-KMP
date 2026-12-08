@@ -489,6 +489,7 @@ object AppModel {
      */
     private val KEY_DYNAMIC_COLOR_LEGACY = "dynamic_color"
     private val KEY_COLOR_SOURCE = "color_source"
+    private val KEY_FIXED_COLOR_PRESET = "fixed_color_preset"
     private val KEY_PLAYER_COVER_SCOPE = "player_cover_scope"
     private val KEY_PURE_BLACK = "pure_black"
     private val KEY_FLUID_BACKGROUND = "fluid_background"
@@ -501,8 +502,12 @@ object AppModel {
     private val KEY_CUSTOM_BACKGROUND_PLAYER_IMAGE = "custom_background_player_image"
     private val KEY_CUSTOM_BACKGROUND_INTERFACE_IMAGE = "custom_background_interface_image"
     private val KEY_CUSTOM_BACKGROUND_COLOR_EXTRACT = "custom_background_color_extract"
+    private val KEY_CUSTOM_BACKGROUND_COLOR_EXTRACT_SCOPE = "custom_background_color_extract_scope"
+    private val KEY_CUSTOM_BACKGROUND_SPLIT_TUNING = "custom_background_split_tuning"
     private val KEY_CUSTOM_BACKGROUND_DIM = "custom_background_dim"
     private val KEY_CUSTOM_BACKGROUND_BLUR = "custom_background_blur"
+    private val KEY_CUSTOM_BACKGROUND_PLAYER_DIM = "custom_background_player_dim"
+    private val KEY_CUSTOM_BACKGROUND_PLAYER_BLUR = "custom_background_player_blur"
     private val KEY_CUSTOM_BACKGROUND_GLASS = "custom_background_glass"
     private val KEY_DESKTOP_PLAYER_VOLUME_VISIBLE = "desktop_player_volume_visible"
     private val KEY_PLAYBACK_QUALITY = "playback_quality"
@@ -543,6 +548,9 @@ object AppModel {
 
     private val _colorSource = MutableStateFlow(colorSource())
     val colorSourceFlow: StateFlow<cp.player.app.ui.theme.ColorSource> = _colorSource.asStateFlow()
+
+    private val _fixedColorPresetId = MutableStateFlow(fixedColorPresetId())
+    val fixedColorPresetIdFlow: StateFlow<String> = _fixedColorPresetId.asStateFlow()
 
     /**
      * 封面色允许出现在哪些播放器界面。与 [colorSourceFlow] 正交：全局主题仍由后者决定。
@@ -617,6 +625,15 @@ object AppModel {
     fun setColorSource(source: cp.player.app.ui.theme.ColorSource) {
         settings.putString(KEY_COLOR_SOURCE, source.name)
         _colorSource.value = source
+    }
+
+    fun fixedColorPresetId(): String =
+        cp.player.app.ui.theme.findFixedThemeColorPreset(settings.getString(KEY_FIXED_COLOR_PRESET)).id
+
+    fun setFixedColorPresetId(id: String) {
+        val normalized = cp.player.app.ui.theme.findFixedThemeColorPreset(id).id
+        settings.putString(KEY_FIXED_COLOR_PRESET, normalized)
+        _fixedColorPresetId.value = normalized
     }
 
     fun playerCoverScope(): cp.player.app.ui.theme.PlayerCoverScope =
@@ -795,15 +812,62 @@ object AppModel {
         }
     }
 
-    private val _customBackgroundColorExtract = MutableStateFlow(customBackgroundColorExtract())
+    private val _customBackgroundColorExtractScope = MutableStateFlow(customBackgroundColorExtractScope())
+    val customBackgroundColorExtractScopeFlow: StateFlow<cp.player.app.ui.theme.CustomBackgroundScope> =
+        _customBackgroundColorExtractScope.asStateFlow()
+
+    private val _customBackgroundColorExtract = MutableStateFlow(
+        _customBackgroundColorExtractScope.value != cp.player.app.ui.theme.CustomBackgroundScope.OFF,
+    )
     val customBackgroundColorExtractFlow: StateFlow<Boolean> = _customBackgroundColorExtract.asStateFlow()
 
+    fun customBackgroundColorExtractScope(): cp.player.app.ui.theme.CustomBackgroundScope {
+        settings.getString(KEY_CUSTOM_BACKGROUND_COLOR_EXTRACT_SCOPE)?.let { raw ->
+            return cp.player.app.ui.theme.CustomBackgroundScope.fromPreference(raw)
+        }
+        val legacyEnabled = settings.getString(KEY_CUSTOM_BACKGROUND_COLOR_EXTRACT)?.toBooleanStrictOrNull() ?: false
+        return if (legacyEnabled) {
+            cp.player.app.ui.theme.CustomBackgroundScope.BOTH
+        } else {
+            cp.player.app.ui.theme.CustomBackgroundScope.OFF
+        }
+    }
+
+    fun setCustomBackgroundColorExtractScope(scope: cp.player.app.ui.theme.CustomBackgroundScope) {
+        settings.putString(KEY_CUSTOM_BACKGROUND_COLOR_EXTRACT_SCOPE, scope.name)
+        settings.putString(
+            KEY_CUSTOM_BACKGROUND_COLOR_EXTRACT,
+            (scope != cp.player.app.ui.theme.CustomBackgroundScope.OFF).toString(),
+        )
+        _customBackgroundColorExtractScope.value = scope
+        _customBackgroundColorExtract.value = scope != cp.player.app.ui.theme.CustomBackgroundScope.OFF
+    }
+
     fun customBackgroundColorExtract(): Boolean =
-        settings.getString(KEY_CUSTOM_BACKGROUND_COLOR_EXTRACT)?.toBooleanStrictOrNull() ?: false
+        _customBackgroundColorExtractScope.value != cp.player.app.ui.theme.CustomBackgroundScope.OFF
 
     fun setCustomBackgroundColorExtract(enabled: Boolean) {
-        settings.putString(KEY_CUSTOM_BACKGROUND_COLOR_EXTRACT, enabled.toString())
-        _customBackgroundColorExtract.value = enabled
+        setCustomBackgroundColorExtractScope(
+            if (enabled) cp.player.app.ui.theme.CustomBackgroundScope.BOTH
+            else cp.player.app.ui.theme.CustomBackgroundScope.OFF,
+        )
+    }
+
+    private val _customBackgroundSplitTuning = MutableStateFlow(customBackgroundSplitTuning())
+    val customBackgroundSplitTuningFlow: StateFlow<Boolean> = _customBackgroundSplitTuning.asStateFlow()
+
+    fun customBackgroundSplitTuning(): Boolean =
+        settings.getString(KEY_CUSTOM_BACKGROUND_SPLIT_TUNING)?.toBooleanStrictOrNull() ?: false
+
+    fun setCustomBackgroundSplitTuning(enabled: Boolean) {
+        if (enabled && !settings.contains(KEY_CUSTOM_BACKGROUND_PLAYER_DIM)) {
+            setCustomBackgroundPlayerDim(_customBackgroundDim.value)
+        }
+        if (enabled && !settings.contains(KEY_CUSTOM_BACKGROUND_PLAYER_BLUR)) {
+            setCustomBackgroundPlayerBlur(_customBackgroundBlur.value)
+        }
+        settings.putString(KEY_CUSTOM_BACKGROUND_SPLIT_TUNING, enabled.toString())
+        _customBackgroundSplitTuning.value = enabled
     }
 
     private val _customBackgroundInterfaceSeed = MutableStateFlow<androidx.compose.ui.graphics.Color?>(null)
@@ -850,6 +914,42 @@ object AppModel {
         val clamped = blur.coerceIn(0f, 1f)
         settings.putString(KEY_CUSTOM_BACKGROUND_BLUR, clamped.toString())
         _customBackgroundBlur.value = clamped
+    }
+
+    private val _customBackgroundPlayerDim = MutableStateFlow(customBackgroundPlayerDim())
+    val customBackgroundPlayerDimFlow: StateFlow<Float> = _customBackgroundPlayerDim.asStateFlow()
+
+    fun customBackgroundPlayerDim(): Float =
+        (settings.getString(KEY_CUSTOM_BACKGROUND_PLAYER_DIM)?.toFloatOrNull()
+            ?: customBackgroundDim())
+            .coerceIn(0f, 1f)
+
+    fun previewCustomBackgroundPlayerDim(dim: Float) {
+        _customBackgroundPlayerDim.value = dim.coerceIn(0f, 1f)
+    }
+
+    fun setCustomBackgroundPlayerDim(dim: Float) {
+        val clamped = dim.coerceIn(0f, 1f)
+        settings.putString(KEY_CUSTOM_BACKGROUND_PLAYER_DIM, clamped.toString())
+        _customBackgroundPlayerDim.value = clamped
+    }
+
+    private val _customBackgroundPlayerBlur = MutableStateFlow(customBackgroundPlayerBlur())
+    val customBackgroundPlayerBlurFlow: StateFlow<Float> = _customBackgroundPlayerBlur.asStateFlow()
+
+    fun customBackgroundPlayerBlur(): Float =
+        (settings.getString(KEY_CUSTOM_BACKGROUND_PLAYER_BLUR)?.toFloatOrNull()
+            ?: customBackgroundBlur())
+            .coerceIn(0f, 1f)
+
+    fun previewCustomBackgroundPlayerBlur(blur: Float) {
+        _customBackgroundPlayerBlur.value = blur.coerceIn(0f, 1f)
+    }
+
+    fun setCustomBackgroundPlayerBlur(blur: Float) {
+        val clamped = blur.coerceIn(0f, 1f)
+        settings.putString(KEY_CUSTOM_BACKGROUND_PLAYER_BLUR, clamped.toString())
+        _customBackgroundPlayerBlur.value = clamped
     }
 
     private val _customBackgroundGlass = MutableStateFlow(customBackgroundGlass())
@@ -1852,9 +1952,16 @@ object AppModel {
                 customBackgroundEnabledFlow,
                 customBackgroundScopeFlow,
                 customBackgroundInterfaceImagePathFlow,
-                customBackgroundColorExtractFlow,
-            ) { enabled, scope, path, extract ->
-                if (enabled && extract && scope.appliesToInterface()) path?.takeIf { it.isNotBlank() } else null
+                customBackgroundPlayerImagePathFlow,
+                customBackgroundColorExtractScopeFlow,
+            ) { enabled, scope, interfacePath, playerPath, extractScope ->
+                if (!enabled || !extractScope.appliesToInterface()) {
+                    null
+                } else {
+                    val activeInterface = interfacePath?.takeIf { scope.appliesToInterface() && it.isNotBlank() }
+                    val activePlayer = playerPath?.takeIf { scope.appliesToPlayer() && it.isNotBlank() }
+                    activeInterface ?: activePlayer
+                }
             }
                 .distinctUntilChanged()
                 .collectLatest { path ->
@@ -1868,9 +1975,16 @@ object AppModel {
                 customBackgroundEnabledFlow,
                 customBackgroundScopeFlow,
                 customBackgroundPlayerImagePathFlow,
-                customBackgroundColorExtractFlow,
-            ) { enabled, scope, path, extract ->
-                if (enabled && extract && scope.appliesToPlayer()) path?.takeIf { it.isNotBlank() } else null
+                customBackgroundInterfaceImagePathFlow,
+                customBackgroundColorExtractScopeFlow,
+            ) { enabled, scope, playerPath, interfacePath, extractScope ->
+                if (!enabled || !extractScope.appliesToPlayer()) {
+                    null
+                } else {
+                    val activePlayer = playerPath?.takeIf { scope.appliesToPlayer() && it.isNotBlank() }
+                    val activeInterface = interfacePath?.takeIf { scope.appliesToInterface() && it.isNotBlank() }
+                    activePlayer ?: activeInterface
+                }
             }
                 .distinctUntilChanged()
                 .collectLatest { path ->

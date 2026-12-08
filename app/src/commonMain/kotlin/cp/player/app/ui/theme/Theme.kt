@@ -76,6 +76,7 @@ private val defaultFontFaceEnabledMap: Map<AppFontFace, Boolean> =
 fun CpTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     colorSource: ColorSource = ColorSource.FIXED,
+    fixedSeedColor: Color = DefaultSeedColor,
     pureBlack: Boolean = false,
     coverSeed: Color? = null,
     wallpaperSeed: Color? = null,
@@ -119,20 +120,10 @@ fun CpTheme(
         platformScheme != null -> null
         colorSource == ColorSource.PLATFORM -> platformAccentSeed()
         colorSource == ColorSource.COVER -> coverSeed ?: wallpaperSeed
-        else -> DefaultSeedColor
+        else -> fixedSeedColor
     }
 
     // 第 2 段：生成方案。只有拿不到平台 Monet 时才需要 materialkolor 展开。
-    //
-    // 两个参数刻意分开看，别一起动：
-    // - `specVersion = SPEC_2025`：**要保留**。这是当前的色彩映射规范，2021 那套
-    //   在高彩度种子下会明显偏灰。
-    // - `style = TonalSpot`：经典柔和档，与 Android 系统 Monet / Material Theme Builder
-    //   同一档，是「取色和其他 MD3 应用一致」的基准。
-    //
-    // ⚠️ **不要把 style 改成 `Expressive`**。那一档会把色相偏移与容器对比整体拉高，
-    // 表现就是「取色很怪、和系统对不上」—— 已经踩过一次，用户一眼就能看出来。
-    // M3E 的表达性主要来自形状与动效（见 `Motion.kt` / `Shape.kt`），不是配色饱和度。
     val generated = if (platformScheme == null && seed != null) {
         rememberDynamicColorScheme(
             seedColor = seed,

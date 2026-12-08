@@ -96,7 +96,8 @@ fun Modifier.cpFluidBackground(
     if (!enabled) return this.background(fallback)
     val style by AppModel.fluidBackgroundStyleFlow.collectAsState()
     val playerCoverScope by AppModel.playerCoverScopeFlow.collectAsState()
-    val allowCover = playerCoverScope.appliesToFull()
+    val customBgPlayerSeed by AppModel.customBackgroundPlayerSeedFlow.collectAsState()
+    val allowCover = customBgPlayerSeed == null && playerCoverScope.appliesToFull()
 
     // "Frosted Cover" 模式：直接显示模糊的封面图；仅在允许大播放器取封面色时生效，
     // 否则退回经典主题流体色板，避免大播放器在「关闭/仅迷你」下仍透出封面色。

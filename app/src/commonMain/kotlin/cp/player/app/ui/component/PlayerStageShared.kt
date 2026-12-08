@@ -106,8 +106,9 @@ internal fun PlayerArtworkStage(
     val isDark = LocalIsDarkTheme.current
     val primary = MaterialTheme.colorScheme.primary
     val playerCoverScope by AppModel.playerCoverScopeFlow.collectAsState()
-    val allowCover = playerCoverScope.appliesToFull()
-    // 订阅当前封面动态色盘，保证异步取色完成后光晕同步平滑切换；范围不含大播放器时跳过缓存直落主题主色。
+    val customBgPlayerSeed by AppModel.customBackgroundPlayerSeedFlow.collectAsState()
+    val allowCover = customBgPlayerSeed == null && playerCoverScope.appliesToFull()
+    // 订阅当前封面动态色盘，保证异步取色完成后光晕同步平滑切换；范围不含大播放器或已启用自定义背景取色时直落主题主色。
     val currentFluidPalette by AppModel.currentCoverFluidPalette.collectAsState()
     val rawGlowColor = remember(track.coverUrl, isDark, currentFluidPalette, primary, allowCover) {
         val cached = if (allowCover) {

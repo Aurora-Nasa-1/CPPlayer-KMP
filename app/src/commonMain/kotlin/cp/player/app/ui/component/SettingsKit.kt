@@ -1038,7 +1038,7 @@ fun SettingsMultiToggleItem(
 }
 
 @Composable
-private fun SettingsOptionBlockItem(
+internal fun SettingsOptionBlockItem(
     title: String,
     index: Int,
     total: Int,

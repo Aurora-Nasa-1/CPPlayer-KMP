@@ -390,6 +390,17 @@ interface AppearanceStrings {
     val colorSourceCoverNote: String
     val colorSourceFixedNote: String
 
+    val fixedColorPreset: String
+    val fixedColorPresetNote: String
+    val fixedColorIndigo: String
+    val fixedColorSky: String
+    val fixedColorTeal: String
+    val fixedColorEmerald: String
+    val fixedColorAmber: String
+    val fixedColorCoral: String
+    val fixedColorCrimson: String
+    val fixedColorPlum: String
+
     val playerCoverScope: String
     val playerCoverScopeOff: String
     val playerCoverScopeMini: String
@@ -426,6 +437,7 @@ interface AppearanceStrings {
 
     val fluidBackground: String
     val fluidBackgroundNote: String
+    val fluidBackgroundCustomOverrideNote: String
     val fluidBackgroundDarkOverlay: String
     val fluidBackgroundDarkOverlayNote: String
     val fluidBackgroundStyle: String
@@ -453,10 +465,24 @@ interface AppearanceStrings {
     val customBackgroundImageLoadFailed: String
     val customBackgroundColorExtract: String
     val customBackgroundColorExtractNote: String
+    val customBackgroundColorExtractPlayer: String
+    val customBackgroundColorExtractInterface: String
+    val customBackgroundColorExtractDescOff: String
+    val customBackgroundColorExtractDescPlayer: String
+    val customBackgroundColorExtractDescInterface: String
+    val customBackgroundColorExtractDescBoth: String
+    val customBackgroundSplitTuning: String
+    val customBackgroundSplitTuningNote: String
     val customBackgroundDim: String
     val customBackgroundDimNote: String
     val customBackgroundBlur: String
     val customBackgroundBlurNote: String
+    val customBackgroundPlayerDim: String
+    val customBackgroundPlayerBlur: String
+    val customBackgroundInterfaceDim: String
+    val customBackgroundInterfaceBlur: String
+    val customBackgroundSyncFromPlayer: String
+    val customBackgroundSyncFromInterface: String
     val customBackgroundGlass: String
     val customBackgroundGlassNote: String
     fun customBackgroundPercent(percent: Int): String

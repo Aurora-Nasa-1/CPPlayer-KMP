@@ -21,11 +21,13 @@ import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.SettingsClickItem
+import cp.player.app.ui.component.SettingsMultiToggleItem
 import cp.player.app.ui.component.SettingsNote
 import cp.player.app.ui.component.SettingsPage
 import cp.player.app.ui.component.SettingsSection
 import cp.player.app.ui.component.SettingsSegmentedItem
 import cp.player.app.ui.component.SettingsSwitchItem
+import cp.player.app.ui.component.SettingsToggleOption
 import cp.player.app.ui.component.settingsRowHighlightContent
 import cp.player.app.ui.theme.ColorSource
 import cp.player.app.ui.theme.LocalIsDarkTheme
@@ -52,6 +54,8 @@ class DarkThemeSettingsScreen : RoutePage {
         val themeMode by AppModel.themeModeFlow.collectAsState()
         val pureBlack by AppModel.pureBlackFlow.collectAsState()
         val colorSource by AppModel.colorSourceFlow.collectAsState()
+        val fixedColorPresetId by AppModel.fixedColorPresetIdFlow.collectAsState()
+        val playerCoverScope by AppModel.playerCoverScopeFlow.collectAsState()
         val isDark = LocalIsDarkTheme.current
         val platformAvailable = isPlatformColorSourceAvailable()
 
@@ -110,6 +114,9 @@ class DarkThemeSettingsScreen : RoutePage {
                 SettingsNote(s.appearance.pureBlackDetail)
 
                 // 4. 色彩系统与取色来源
+                val showFixedPreset = colorSource == ColorSource.FIXED
+                val colorSectionTotal = if (showFixedPreset) 3 else 2
+                var colorRowIndex = 0
                 SettingsSection(s.appearance.colorSource) {
                     SettingsSegmentedItem(
                         title = s.appearance.colorSource,
@@ -120,8 +127,45 @@ class DarkThemeSettingsScreen : RoutePage {
                         onSelect = { index ->
                             availableSources.getOrNull(index)?.let(AppModel::setColorSource)
                         },
-                        index = 0,
-                        total = 1,
+                        index = colorRowIndex++,
+                        total = colorSectionTotal,
+                    )
+                    if (showFixedPreset) {
+                        FixedColorPresetRow(
+                            selectedPresetId = fixedColorPresetId,
+                            onSelectPreset = AppModel::setFixedColorPresetId,
+                            index = colorRowIndex++,
+                            total = colorSectionTotal,
+                        )
+                    }
+                    val scopeSummary = remember(playerCoverScope, colorSource, s) {
+                        if (colorSource == ColorSource.COVER) {
+                            "${playerCoverScope.description(s)} · ${s.appearance.playerCoverScopeGlobalHint}"
+                        } else {
+                            playerCoverScope.description(s)
+                        }
+                    }
+                    SettingsMultiToggleItem(
+                        title = s.appearance.playerCoverScope,
+                        subtitle = scopeSummary,
+                        options = listOf(
+                            SettingsToggleOption(
+                                label = s.appearance.playerCoverScopeMiniTarget,
+                                checked = playerCoverScope.appliesToMini(),
+                                onCheckedChange = { enabled ->
+                                    AppModel.setPlayerCoverScope(playerCoverScope.withMini(enabled))
+                                },
+                            ),
+                            SettingsToggleOption(
+                                label = s.appearance.playerCoverScopeFullTarget,
+                                checked = playerCoverScope.appliesToFull(),
+                                onCheckedChange = { enabled ->
+                                    AppModel.setPlayerCoverScope(playerCoverScope.withFull(enabled))
+                                },
+                            ),
+                        ),
+                        index = colorRowIndex,
+                        total = colorSectionTotal,
                     )
                 }
                 SettingsNote(colorSource.description(s, platformAvailable))

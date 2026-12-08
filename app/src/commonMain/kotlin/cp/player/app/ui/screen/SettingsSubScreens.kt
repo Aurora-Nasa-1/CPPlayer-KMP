@@ -1,17 +1,31 @@
 package cp.player.app.ui.screen
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Cached
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
@@ -64,6 +78,7 @@ import cp.player.app.ui.component.SettingsSliderItem
 import cp.player.app.ui.component.SettingsSwitchItem
 import cp.player.app.ui.component.SettingsToggleOption
 import cp.player.app.ui.component.SettingsMultiToggleItem
+import cp.player.app.ui.component.SettingsOptionBlockItem
 import cp.player.app.ui.component.extractCustomBackgroundFileName
 import cp.player.app.ui.component.isTabletLayout
 import cp.player.app.ui.component.rememberCustomBackgroundBitmap
@@ -75,9 +90,11 @@ import cp.player.app.ui.model.songCacheCapacityIndex
 import cp.player.app.ui.util.formatBytes
 import cp.player.app.ui.theme.ColorSource
 import cp.player.app.ui.theme.CustomBackgroundScope
+import cp.player.app.ui.theme.FixedThemeColorPresets
 import cp.player.app.ui.theme.FluidBackgroundStyle
 import cp.player.app.ui.theme.PlayerCoverScope
 import cp.player.app.ui.theme.ThemeMode
+import cp.player.app.ui.theme.colorExtractDescription
 import cp.player.app.ui.theme.description
 import cp.player.app.ui.theme.displayName
 import cp.player.app.ui.theme.isPlatformColorSourceAvailable
@@ -97,6 +114,7 @@ class AppearanceSettingsScreen(
         val s = cpStrings()
         val themeMode by AppModel.themeModeFlow.collectAsState()
         val colorSource by AppModel.colorSourceFlow.collectAsState()
+        val fixedColorPresetId by AppModel.fixedColorPresetIdFlow.collectAsState()
         val playerCoverScope by AppModel.playerCoverScopeFlow.collectAsState()
         val pureBlack by AppModel.pureBlackFlow.collectAsState()
         val bottomBarAutoHide by AppModel.bottomBarAutoHideFlow.collectAsState()
@@ -184,6 +202,18 @@ class AppearanceSettingsScreen(
                             index = index,
                             total = total,
                         )
+                    }
+                    if (colorSource == ColorSource.FIXED || targetSettingId == "appearance_fixed_color_preset") {
+                        item { index, total ->
+                            FixedColorPresetRow(
+                                selectedPresetId = fixedColorPresetId,
+                                onSelectPreset = AppModel::setFixedColorPresetId,
+                                enabled = colorSource == ColorSource.FIXED,
+                                modifier = Modifier.settingsSearchTarget("appearance_fixed_color_preset", targetSettingId),
+                                index = index,
+                                total = total,
+                            )
+                        }
                     }
                     item { index, total ->
                         val scopeSummary = remember(playerCoverScope, colorSource, s) {
@@ -273,7 +303,11 @@ class AppearanceSettingsScreen(
                         SettingsSwitchItem(
                             title = s.appearance.fluidBackground,
                             modifier = Modifier.settingsSearchTarget("appearance_fluid_background", targetSettingId),
-                            subtitle = s.appearance.fluidBackgroundNote,
+                            subtitle = if (customPlayerBgActive) {
+                                s.appearance.fluidBackgroundCustomOverrideNote
+                            } else {
+                                s.appearance.fluidBackgroundNote
+                            },
                             checked = fluidBackground,
                             onCheckedChange = AppModel::setFluidBackground,
                             index = index,
@@ -537,9 +571,12 @@ private fun CustomBackgroundSection(targetSettingId: String?) {
     val customBgScope by AppModel.customBackgroundScopeFlow.collectAsState()
     val playerBgPath by AppModel.customBackgroundPlayerImagePathFlow.collectAsState()
     val interfaceBgPath by AppModel.customBackgroundInterfaceImagePathFlow.collectAsState()
-    val colorExtract by AppModel.customBackgroundColorExtractFlow.collectAsState()
+    val colorExtractScope by AppModel.customBackgroundColorExtractScopeFlow.collectAsState()
+    val splitTuning by AppModel.customBackgroundSplitTuningFlow.collectAsState()
     val customBgDim by AppModel.customBackgroundDimFlow.collectAsState()
     val customBgBlur by AppModel.customBackgroundBlurFlow.collectAsState()
+    val customBgPlayerDim by AppModel.customBackgroundPlayerDimFlow.collectAsState()
+    val customBgPlayerBlur by AppModel.customBackgroundPlayerBlurFlow.collectAsState()
     val customBgGlass by AppModel.customBackgroundGlassFlow.collectAsState()
 
     val pickPlayerImage = cp.player.app.platform.rememberImagePicker { picked ->
@@ -580,6 +617,7 @@ private fun CustomBackgroundSection(targetSettingId: String?) {
         "appearance_custom_background_player_image",
         "appearance_custom_background_interface_image",
         "appearance_custom_background_color_extract",
+        "appearance_custom_background_split_tuning",
         "appearance_custom_background_dim",
         "appearance_custom_background_blur",
         "appearance_custom_background_glass",
@@ -590,9 +628,13 @@ private fun CustomBackgroundSection(targetSettingId: String?) {
         targetSettingId == "appearance_custom_background_player_image"
     val showInterfacePicker = (showCustomBgDetails && customBgScope.appliesToInterface()) ||
         targetSettingId == "appearance_custom_background_interface_image"
+    val showSplitTuningToggle = (showCustomBgDetails && customBgScope == CustomBackgroundScope.BOTH) ||
+        targetSettingId == "appearance_custom_background_split_tuning"
+    val showSplitSliders = splitTuning && customBgScope == CustomBackgroundScope.BOTH
     val showTuningItems = (showCustomBgDetails && hasAnyScope) ||
         targetSettingId in setOf(
             "appearance_custom_background_color_extract",
+            "appearance_custom_background_split_tuning",
             "appearance_custom_background_dim",
             "appearance_custom_background_blur",
             "appearance_custom_background_glass",
@@ -640,12 +682,17 @@ private fun CustomBackgroundSection(targetSettingId: String?) {
         }
         if (showPlayerPicker) {
             item { index, total ->
+                val canSyncFromInterface = !interfaceBgPath.isNullOrBlank() && interfaceBgPath != playerBgPath
                 CustomBackgroundImageRow(
                     title = s.appearance.customBackgroundPlayerImage,
                     imagePath = playerBgPath,
                     enabled = customBgEnabled && customBgScope.appliesToPlayer(),
                     onPick = pickPlayerImage,
                     onClear = { AppModel.setCustomBackgroundPlayerImagePath(null) },
+                    syncFromOtherLabel = if (canSyncFromInterface) s.appearance.customBackgroundSyncFromInterface else null,
+                    onSyncFromOther = if (canSyncFromInterface) {
+                        { AppModel.setCustomBackgroundPlayerImagePath(interfaceBgPath) }
+                    } else null,
                     modifier = Modifier.settingsSearchTarget("appearance_custom_background_player_image", targetSettingId),
                     index = index,
                     total = total,
@@ -654,12 +701,17 @@ private fun CustomBackgroundSection(targetSettingId: String?) {
         }
         if (showInterfacePicker) {
             item { index, total ->
+                val canSyncFromPlayer = !playerBgPath.isNullOrBlank() && playerBgPath != interfaceBgPath
                 CustomBackgroundImageRow(
                     title = s.appearance.customBackgroundInterfaceImage,
                     imagePath = interfaceBgPath,
                     enabled = customBgEnabled && customBgScope.appliesToInterface(),
                     onPick = pickInterfaceImage,
                     onClear = { AppModel.setCustomBackgroundInterfaceImagePath(null) },
+                    syncFromOtherLabel = if (canSyncFromPlayer) s.appearance.customBackgroundSyncFromPlayer else null,
+                    onSyncFromOther = if (canSyncFromPlayer) {
+                        { AppModel.setCustomBackgroundInterfaceImagePath(playerBgPath) }
+                    } else null,
                     modifier = Modifier.settingsSearchTarget("appearance_custom_background_interface_image", targetSettingId),
                     index = index,
                     total = total,
@@ -668,50 +720,148 @@ private fun CustomBackgroundSection(targetSettingId: String?) {
         }
         if (showTuningItems) {
             item { index, total ->
-                SettingsSwitchItem(
+                val extractOptions = listOf(
+                    SettingsToggleOption(
+                        label = s.appearance.customBackgroundColorExtractPlayer,
+                        checked = colorExtractScope.appliesToPlayer(),
+                        onCheckedChange = { enabled ->
+                            AppModel.setCustomBackgroundColorExtractScope(colorExtractScope.withPlayer(enabled))
+                        },
+                    ),
+                    SettingsToggleOption(
+                        label = s.appearance.customBackgroundColorExtractInterface,
+                        checked = colorExtractScope.appliesToInterface(),
+                        onCheckedChange = { enabled ->
+                            AppModel.setCustomBackgroundColorExtractScope(colorExtractScope.withInterface(enabled))
+                        },
+                    ),
+                )
+                SettingsMultiToggleItem(
                     title = s.appearance.customBackgroundColorExtract,
-                    subtitle = s.appearance.customBackgroundColorExtractNote,
-                    checked = colorExtract,
-                    onCheckedChange = AppModel::setCustomBackgroundColorExtract,
+                    subtitle = colorExtractScope.colorExtractDescription(s),
+                    options = extractOptions,
                     enabled = customBgEnabled,
                     modifier = Modifier.settingsSearchTarget("appearance_custom_background_color_extract", targetSettingId),
                     index = index,
                     total = total,
                 )
             }
-            item { index, total ->
-                SettingsSliderItem(
-                    title = s.appearance.customBackgroundDim,
-                    subtitle = s.appearance.customBackgroundDimNote,
-                    value = customBgDim,
-                    onValueChange = AppModel::previewCustomBackgroundDim,
-                    onValueChangeFinished = {
-                        AppModel.setCustomBackgroundDim(AppModel.customBackgroundDimFlow.value)
-                    },
-                    valueRange = 0f..1f,
-                    valueLabel = s.appearance.customBackgroundPercent((customBgDim * 100f).roundToInt().coerceIn(0, 100)),
-                    enabled = customBgEnabled,
-                    modifier = Modifier.settingsSearchTarget("appearance_custom_background_dim", targetSettingId),
-                    index = index,
-                    total = total,
-                )
+            if (showSplitTuningToggle) {
+                item { index, total ->
+                    SettingsSwitchItem(
+                        title = s.appearance.customBackgroundSplitTuning,
+                        subtitle = s.appearance.customBackgroundSplitTuningNote,
+                        checked = splitTuning,
+                        onCheckedChange = AppModel::setCustomBackgroundSplitTuning,
+                        enabled = customBgEnabled,
+                        modifier = Modifier.settingsSearchTarget("appearance_custom_background_split_tuning", targetSettingId),
+                        index = index,
+                        total = total,
+                    )
+                }
             }
-            item { index, total ->
-                SettingsSliderItem(
-                    title = s.appearance.customBackgroundBlur,
-                    subtitle = s.appearance.customBackgroundBlurNote,
-                    value = customBgBlur,
-                    onValueChange = AppModel::previewCustomBackgroundBlur,
-                    onValueChangeFinished = {
-                        AppModel.setCustomBackgroundBlur(AppModel.customBackgroundBlurFlow.value)
-                    },
-                    valueRange = 0f..1f,
-                    valueLabel = s.appearance.customBackgroundPercent((customBgBlur * 100f).roundToInt().coerceIn(0, 100)),
-                    enabled = customBgEnabled,
-                    modifier = Modifier.settingsSearchTarget("appearance_custom_background_blur", targetSettingId),
-                    index = index,
-                    total = total,
-                )
+            if (showSplitSliders) {
+                item { index, total ->
+                    SettingsSliderItem(
+                        title = s.appearance.customBackgroundPlayerDim,
+                        subtitle = s.appearance.customBackgroundDimNote,
+                        value = customBgPlayerDim,
+                        onValueChange = AppModel::previewCustomBackgroundPlayerDim,
+                        onValueChangeFinished = {
+                            AppModel.setCustomBackgroundPlayerDim(AppModel.customBackgroundPlayerDimFlow.value)
+                        },
+                        valueRange = 0f..1f,
+                        valueLabel = s.appearance.customBackgroundPercent((customBgPlayerDim * 100f).roundToInt().coerceIn(0, 100)),
+                        enabled = customBgEnabled,
+                        modifier = Modifier.settingsSearchTarget("appearance_custom_background_dim", targetSettingId),
+                        index = index,
+                        total = total,
+                    )
+                }
+                item { index, total ->
+                    SettingsSliderItem(
+                        title = s.appearance.customBackgroundPlayerBlur,
+                        subtitle = s.appearance.customBackgroundBlurNote,
+                        value = customBgPlayerBlur,
+                        onValueChange = AppModel::previewCustomBackgroundPlayerBlur,
+                        onValueChangeFinished = {
+                            AppModel.setCustomBackgroundPlayerBlur(AppModel.customBackgroundPlayerBlurFlow.value)
+                        },
+                        valueRange = 0f..1f,
+                        valueLabel = s.appearance.customBackgroundPercent((customBgPlayerBlur * 100f).roundToInt().coerceIn(0, 100)),
+                        enabled = customBgEnabled,
+                        modifier = Modifier.settingsSearchTarget("appearance_custom_background_blur", targetSettingId),
+                        index = index,
+                        total = total,
+                    )
+                }
+                item { index, total ->
+                    SettingsSliderItem(
+                        title = s.appearance.customBackgroundInterfaceDim,
+                        subtitle = s.appearance.customBackgroundDimNote,
+                        value = customBgDim,
+                        onValueChange = AppModel::previewCustomBackgroundDim,
+                        onValueChangeFinished = {
+                            AppModel.setCustomBackgroundDim(AppModel.customBackgroundDimFlow.value)
+                        },
+                        valueRange = 0f..1f,
+                        valueLabel = s.appearance.customBackgroundPercent((customBgDim * 100f).roundToInt().coerceIn(0, 100)),
+                        enabled = customBgEnabled,
+                        index = index,
+                        total = total,
+                    )
+                }
+                item { index, total ->
+                    SettingsSliderItem(
+                        title = s.appearance.customBackgroundInterfaceBlur,
+                        subtitle = s.appearance.customBackgroundBlurNote,
+                        value = customBgBlur,
+                        onValueChange = AppModel::previewCustomBackgroundBlur,
+                        onValueChangeFinished = {
+                            AppModel.setCustomBackgroundBlur(AppModel.customBackgroundBlurFlow.value)
+                        },
+                        valueRange = 0f..1f,
+                        valueLabel = s.appearance.customBackgroundPercent((customBgBlur * 100f).roundToInt().coerceIn(0, 100)),
+                        enabled = customBgEnabled,
+                        index = index,
+                        total = total,
+                    )
+                }
+            } else {
+                item { index, total ->
+                    SettingsSliderItem(
+                        title = s.appearance.customBackgroundDim,
+                        subtitle = s.appearance.customBackgroundDimNote,
+                        value = customBgDim,
+                        onValueChange = AppModel::previewCustomBackgroundDim,
+                        onValueChangeFinished = {
+                            AppModel.setCustomBackgroundDim(AppModel.customBackgroundDimFlow.value)
+                        },
+                        valueRange = 0f..1f,
+                        valueLabel = s.appearance.customBackgroundPercent((customBgDim * 100f).roundToInt().coerceIn(0, 100)),
+                        enabled = customBgEnabled,
+                        modifier = Modifier.settingsSearchTarget("appearance_custom_background_dim", targetSettingId),
+                        index = index,
+                        total = total,
+                    )
+                }
+                item { index, total ->
+                    SettingsSliderItem(
+                        title = s.appearance.customBackgroundBlur,
+                        subtitle = s.appearance.customBackgroundBlurNote,
+                        value = customBgBlur,
+                        onValueChange = AppModel::previewCustomBackgroundBlur,
+                        onValueChangeFinished = {
+                            AppModel.setCustomBackgroundBlur(AppModel.customBackgroundBlurFlow.value)
+                        },
+                        valueRange = 0f..1f,
+                        valueLabel = s.appearance.customBackgroundPercent((customBgBlur * 100f).roundToInt().coerceIn(0, 100)),
+                        enabled = customBgEnabled,
+                        modifier = Modifier.settingsSearchTarget("appearance_custom_background_blur", targetSettingId),
+                        index = index,
+                        total = total,
+                    )
+                }
             }
             if ((showCustomBgDetails && customBgScope.appliesToInterface()) ||
                 targetSettingId == "appearance_custom_background_glass"
@@ -733,6 +883,80 @@ private fun CustomBackgroundSection(targetSettingId: String?) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun FixedColorPresetRow(
+    selectedPresetId: String,
+    onSelectPreset: (String) -> Unit,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    index: Int,
+    total: Int,
+) {
+    val s = cpStrings()
+    val currentPreset = remember(selectedPresetId) {
+        cp.player.app.ui.theme.findFixedThemeColorPreset(selectedPresetId)
+    }
+    SettingsOptionBlockItem(
+        title = s.appearance.fixedColorPreset,
+        subtitle = "${currentPreset.label(s)} · ${s.appearance.fixedColorPresetNote}",
+        index = index,
+        total = total,
+        modifier = modifier,
+    ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            FixedThemeColorPresets.forEach { preset ->
+                val selected = preset.id == currentPreset.id
+                val swatchColor = if (enabled) preset.color else preset.color.copy(alpha = 0.4f)
+                val checkTint = if (preset.color.luminance() > 0.45f) {
+                    MaterialTheme.colorScheme.scrim
+                } else {
+                    androidx.compose.ui.graphics.Color.White
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(swatchColor)
+                        .then(
+                            if (selected) {
+                                Modifier.border(
+                                    width = 2.5.dp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    shape = CircleShape,
+                                )
+                            } else {
+                                Modifier.border(
+                                    width = 1.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                    shape = CircleShape,
+                                )
+                            },
+                        )
+                        .clickable(
+                            enabled = enabled,
+                            role = Role.RadioButton,
+                            onClick = { onSelectPreset(preset.id) },
+                        ),
+                ) {
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = preset.label(s),
+                            tint = checkTint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun CustomBackgroundImageRow(
     title: String,
@@ -740,6 +964,8 @@ private fun CustomBackgroundImageRow(
     enabled: Boolean,
     onPick: () -> Unit,
     onClear: () -> Unit,
+    syncFromOtherLabel: String? = null,
+    onSyncFromOther: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     index: Int,
     total: Int,
@@ -770,23 +996,39 @@ private fun CustomBackgroundImageRow(
                 )
             }
         },
-        trailingContent = if (hasImage) {
+        trailingContent = if (hasImage || (syncFromOtherLabel != null && onSyncFromOther != null)) {
             {
-                IconButton(
-                    enabled = enabled,
-                    onClick = onClear,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = s.appearance.customBackgroundImageClear,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (syncFromOtherLabel != null && onSyncFromOther != null) {
+                        IconButton(
+                            enabled = enabled,
+                            onClick = onSyncFromOther,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ContentCopy,
+                                contentDescription = syncFromOtherLabel,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    if (hasImage) {
+                        IconButton(
+                            enabled = enabled,
+                            onClick = onClear,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = s.appearance.customBackgroundImageClear,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
         } else null,
-        showChevron = !hasImage,
+        showChevron = !hasImage && syncFromOtherLabel == null,
         enabled = enabled,
-        mergeSemantics = !hasImage,
+        mergeSemantics = !hasImage && syncFromOtherLabel == null,
         onClick = onPick,
         modifier = modifier,
         index = index,
