@@ -911,7 +911,7 @@ class UnifiedMusicSourceImpl private constructor(
 }
 
 internal fun Playlist.toDomain() = PlaylistSummary(
-    id.toLongOrNull() ?: 0L, title, coverUrl, trackCount ?: 0, creatorName, id,
+    id.toLongOrNull() ?: 0L, title, coverUrl, trackCount ?: 0, creatorName?.takeIf(String::isNotBlank), id,
 )
 internal fun Album.toDomain() = AlbumSummary(
     id = id.toLongOrNull() ?: 0L, name = title, coverUrl = coverUrl,
@@ -924,9 +924,10 @@ internal fun CatalogArtist.toSummary() = ArtistSummary(id.toLongOrNull() ?: 0L, 
 
 internal fun Track.toDomain(providerId: String): TrackSummary = TrackSummary(
     id = CPMediaId(providerId, "song", id).toString(),
-    name = title, artist = artists.joinToString(" / ") { it.name },
+    name = title,
+    artist = artists.mapNotNull { it.name.takeIf(String::isNotBlank) }.joinToString(" / "),
     album = album, coverUrl = coverUrl, durationMs = durationMs,
-    artists = artists.map {
+    artists = artists.filter { it.name.isNotBlank() }.map {
         ArtistSummary(id = it.id?.toLongOrNull() ?: 0, name = it.name, avatarUrl = null, resourceId = it.id.orEmpty())
     },
 )

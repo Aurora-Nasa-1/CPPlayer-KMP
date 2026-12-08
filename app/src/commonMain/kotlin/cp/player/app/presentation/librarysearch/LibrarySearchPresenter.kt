@@ -110,8 +110,8 @@ class LibrarySearchPresenter(
             loadedCount = (loadedCount + page.tracks.size).coerceAtMost(MAX_TRACKS_PER_PLAYLIST)
             onPage(page.tracks)
             val hasMore = page.hasMore || (!page.paginationSpecified && page.tracks.size >= PAGE_SIZE)
-            if (!hasMore || page.tracks.isEmpty() || offset + PAGE_SIZE >= MAX_TRACKS_PER_PLAYLIST) break
-            offset += PAGE_SIZE
+            if (!hasMore || page.tracks.isEmpty() || offset + page.tracks.size >= MAX_TRACKS_PER_PLAYLIST) break
+            offset += page.tracks.size
         }
     }
 

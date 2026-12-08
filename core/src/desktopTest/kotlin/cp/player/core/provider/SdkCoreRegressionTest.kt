@@ -395,6 +395,36 @@ class SdkCoreRegressionTest {
         }
     }
 
+    @Test
+    fun `playlist loading tolerates oversized pages, stale totals, and blank artist or creator names`() {
+        runBlocking {
+            val items = List(420) { index ->
+                val artists = if (index == 0) listOf(Artist("0", "")) else listOf(Artist("a$index", "Artist $index"))
+                Track("t$index", "Track $index", artists, 1_000)
+            }
+            val host = host(object : MusicProvider {
+                override suspend fun capabilities() = Capabilities(listOf(Capability.PLAYLIST, Capability.PLAYLIST_TRACKS))
+                override suspend fun getPlaylist(request: IdRequest) =
+                    Playlist(request.id, "Big Playlist", trackCount = 420, creatorName = "")
+                override suspend fun getPlaylistTracks(request: PagedIdRequest) =
+                    TrackPage(items, total = 410L, hasMore = false)
+            })
+            try {
+                val source = UnifiedMusicSourceImpl(SdkEmptyLocal(), { host })
+                val detail = source.getPlaylistDetail("review://playlist/pl-420").getOrThrow()
+                assertEquals(420, detail.summary.trackCount)
+                assertNull(detail.summary.creatorName)
+
+                val pageResult = source.getPlaylistTracks("review://playlist/pl-420", limit = 300, offset = 0)
+                val page = (pageResult as? BackendResult.Success)?.data
+                    ?: fail("Expected Success but got $pageResult")
+                assertEquals(420, page.items.size)
+                assertEquals("", page.items.first().artist)
+                assertEquals(false, page.hasMore)
+            } finally { host.close() }
+        }
+    }
+
     private abstract class TestSource : UnifiedMusicSource {
         override suspend fun getTrackDetail(mediaId: String): BackendResult<TrackSummary> = BackendResult.Unsupported("No detail")
         override suspend fun getTrackDetails(mediaIds: List<String>): BackendResult<List<TrackSummary>> = BackendResult.Unsupported("No detail")

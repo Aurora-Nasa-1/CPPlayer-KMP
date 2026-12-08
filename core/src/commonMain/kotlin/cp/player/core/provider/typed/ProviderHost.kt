@@ -961,9 +961,15 @@ private fun validateCommentRequest(id: String, type: String, limit: Int) {
     validateId(id)
     require(type.isNotBlank() && type.length <= 32 && limit in 1..MAX_ITEMS)
 }
-private fun <T> validatePage(items: List<T>, limit: Int, total: Long?, validate: (T) -> Unit) {
-    require(items.size <= limit)
-    require(total == null || total in items.size.toLong()..MAX_SAFE_INTEGER)
+private fun <T> validatePage(
+    items: List<T>,
+    @Suppress("UNUSED_PARAMETER") limit: Int,
+    total: Long?,
+    validate: (T) -> Unit,
+) {
+    // Allow up to Wire's MAX_ITEMS (500) in case a provider ignores a smaller page limit (e.g. 300).
+    require(items.size <= MAX_ITEMS) { "Page item count exceeds wire limit" }
+    require(total == null || total in 0L..MAX_SAFE_INTEGER) { "Invalid page total" }
     items.forEach(validate)
 }
 private fun validateTitle(value: String) { require(value.isNotBlank() && value.length <= 4096) }
@@ -977,7 +983,7 @@ private fun validatePlaylist(value: Playlist) {
     value.coverUrl?.let(::validateHttpUrl)
     validateCount(value.trackCount)
     value.creatorId?.let(::validateId)
-    value.creatorName?.let(::validateTitle)
+    value.creatorName?.let { require(it.length <= 4096) { "Creator name too long" } }
     require((value.description?.length ?: 0) <= 65536)
 }
 private fun validateAlbum(value: Album) {
@@ -1010,7 +1016,10 @@ fun validateTrack(track: Track) {
     require(track.title.isNotBlank() && track.title.length <= 4096)
     require(track.durationMs in 0..MAX_SAFE_INTEGER)
     require(track.artists.size <= 64)
-    track.artists.forEach { require(it.name.isNotBlank() && it.name.length <= 4096); it.id?.let(::validateId) }
+    track.artists.forEach {
+        require(it.name.length <= 4096) { "Artist name too long" }
+        it.id?.let(::validateId)
+    }
     track.coverUrl?.let(::validateHttpUrl)
     require(track.album?.let { it.length <= 4096 } != false)
     track.write(WireWriter())
