@@ -1,6 +1,7 @@
 package cp.player.app.ui.component
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
@@ -11,27 +12,39 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import cp.player.app.ui.theme.cpElevatedSurface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -39,14 +52,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -58,6 +84,9 @@ import androidx.compose.ui.window.PopupProperties
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.anim.ParabolicFlight
 import cp.player.app.ui.theme.CpMotion
+import cp.player.app.ui.theme.LocalIsDarkTheme
+import cp.player.app.ui.theme.cpElevatedSurface
+import cp.player.app.ui.theme.cpSheetInnerSurface
 import kotlin.math.roundToInt
 
 /**
@@ -123,6 +152,10 @@ fun CpContextMenu(
     val currentItems by rememberUpdatedState(items)
     var showAt by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     val visibleState = remember { MutableTransitionState(false) }
+    var lastItems by remember { mutableStateOf(items.orEmpty()) }
+    if (!items.isNullOrEmpty()) {
+        lastItems = items
+    }
     val dismissMenu = { visibleState.targetState = false }
     LaunchedEffect(visibleState.currentState, visibleState.targetState) {
         if (!visibleState.currentState && !visibleState.targetState) showAt = null
@@ -138,6 +171,7 @@ fun CpContextMenu(
                 // Press 只记录坐标 + 在 Initial 阶段消费掉（避免行内 combinedClickable
                 // 把右键当成又一次点击 / 长按），等 Release 再弹就干净了。
                 var pressAt: androidx.compose.ui.geometry.Offset? = null
+                val dragSlopPx = 32.dp.toPx()
                 // passive：Main 被动等（见 KDoc）；默认 Initial 抢先消费。
                 val pass = if (passive) PointerEventPass.Main else PointerEventPass.Initial
                 while (true) {
@@ -157,17 +191,28 @@ fun CpContextMenu(
                         }
                         // pressAt 非空 ⇒ 上一条 Press 是右键（主键按下不会走到这），此时副键
                         // 已松开（isSecondaryPressed 为 false），确认是右键的 Release。
+                        // 拖离宿主区域或拖拽距离过大时取消弹出，避免右拖误触菜单。
                         event.type == PointerEventType.Release &&
                             !event.buttons.isSecondaryPressed &&
                             pressAt != null -> {
-                            if (currentItems != null) {
-                                showAt = pressAt
-                                visibleState.targetState = true
+                            val releasePos = change.position
+                            val inBounds = releasePos.x in 0f..size.width.toFloat() &&
+                                releasePos.y in 0f..size.height.toFloat()
+                            val withinSlop = (releasePos - pressAt).getDistance() <= dragSlopPx
+                            if (inBounds && withinSlop) {
+                                val latest = currentItems
+                                if (!latest.isNullOrEmpty()) {
+                                    lastItems = latest
+                                    showAt = releasePos
+                                    visibleState.targetState = true
+                                }
                             }
                             pressAt = null
                         }
-                        // 右键按下后又拖出了别的手势（滚动取消等），别把过期坐标留给下次释放。
-                        event.type == PointerEventType.Press -> pressAt = null
+                        // 右键按下后又触发滚轮或其他按键时取消，避免过期坐标在后续释放时误弹。
+                        event.type == PointerEventType.Scroll || event.type == PointerEventType.Press -> {
+                            pressAt = null
+                        }
                     }
                 }
             }
@@ -179,8 +224,8 @@ fun CpContextMenu(
     Box(boxModifier) {
         content()
         val anchor = showAt
-        val itemsSnapshot = currentItems.orEmpty()
-        if (anchor != null && itemsSnapshot.isNotEmpty()) {
+        val showPopup = visibleState.currentState || visibleState.targetState
+        if (anchor != null && showPopup && lastItems.isNotEmpty()) {
             val density = LocalDensity.current
             val gapPx = with(density) { 4.dp.roundToPx() }
             val marginPx = with(density) { 8.dp.roundToPx() }
@@ -190,7 +235,7 @@ fun CpContextMenu(
             CpMenuPopup(
                 visibleState = visibleState,
                 positionProvider = positionProvider,
-                items = itemsSnapshot,
+                items = lastItems,
                 onDismiss = dismissMenu,
             )
         }
@@ -242,72 +287,190 @@ private fun CpMenuPopup(
     }
 }
 
+private fun splitContextMenuGroups(items: List<CpContextMenuItem>): List<List<CpContextMenuItem>> {
+    val groups = mutableListOf<List<CpContextMenuItem>>()
+    var current = mutableListOf<CpContextMenuItem>()
+    for (item in items) {
+        if (item.isSeparator()) {
+            if (current.isNotEmpty()) {
+                groups.add(current)
+                current = mutableListOf()
+            }
+        } else {
+            current.add(item)
+        }
+    }
+    if (current.isNotEmpty()) {
+        groups.add(current)
+    }
+    return groups
+}
+
+/**
+ * 桌面端右键 / 锚定菜单面板。
+ *
+ * 采用统一的高架背景面板承载所有菜单分组与分割线，并为桌面鼠标提供即时悬停高亮、
+ * 手型指针提示、内容自适应宽度与键盘上下导航，避免移动端分段卡片留白透底和触屏水波纹拖沓感。
+ */
 @Composable
-private fun CpContextMenuPanel(
+internal fun CpContextMenuPanel(
     items: List<CpContextMenuItem>,
     onDismiss: () -> Unit,
 ) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = cpElevatedSurface(),
-        tonalElevation = 0.dp,
-        shadowElevation = 8.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-    ) {
-        Column(
-            Modifier.padding(6.dp)
-                .widthIn(min = 176.dp, max = 264.dp)
-                .heightIn(max = 420.dp)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            items.forEachIndexed { index, item ->
-                if (item.isSeparator()) {
-                    if (index in 1 until items.size - 1) {
-                        HorizontalDivider(
-                            Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        )
-                    }
-                    return@forEachIndexed
-                }
-                val contentColor = when {
-                    !item.enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                    item.danger -> MaterialTheme.colorScheme.error
-                    item.isSelected -> MaterialTheme.colorScheme.primary
-                    else -> MaterialTheme.colorScheme.onSurface
-                }
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clip(MaterialTheme.shapes.small)
-                        .background(
-                            when {
-                                item.danger -> MaterialTheme.colorScheme.error.copy(alpha = 0.06f)
-                                item.isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                                else -> androidx.compose.ui.graphics.Color.Transparent
-                            }
-                        )
-                        .clickable(enabled = item.enabled) {
-                            if (item.dismissOnClick) onDismiss()
-                            item.onClick()
+    val indexedGroups = remember(items) {
+        var nextIndex = 0
+        splitContextMenuGroups(items).map { group ->
+            group.map { item -> nextIndex++ to item }
+        }
+    }
+    val flatItems = remember(indexedGroups) { indexedGroups.flatten().map { it.second } }
+    val enabledIndices = remember(flatItems) {
+        flatItems.mapIndexedNotNull { idx, item -> idx.takeIf { item.enabled } }
+    }
+    val hasAnyIcon = remember(flatItems) { flatItems.any { it.icon != null } }
+
+    var keyboardFocusedIndex by remember(items) { mutableIntStateOf(-1) }
+    val bringIntoViewRequesters = remember(flatItems.size) {
+        List(flatItems.size) { BringIntoViewRequester() }
+    }
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        try {
+            focusRequester.requestFocus()
+        } catch (_: IllegalStateException) {
+            // Popup 节点尚未完成焦点树附着时忽略首帧请求，避免崩溃。
+        }
+    }
+    LaunchedEffect(keyboardFocusedIndex) {
+        if (keyboardFocusedIndex in bringIntoViewRequesters.indices) {
+            bringIntoViewRequesters[keyboardFocusedIndex].bringIntoView()
+        }
+    }
+
+    val colors = MaterialTheme.colorScheme
+    val isDark = LocalIsDarkTheme.current
+    val liquidGlass = LocalLiquidGlassEnabled.current
+    val basePanelColor = cpElevatedSurface()
+    // 独立 Popup 无法直接采样主窗口壁纸模糊层；开启流体玻璃时保留轻微透底但抬高不透明度，保证菜单文字可读。
+    val panelColor = if (liquidGlass) basePanelColor.copy(alpha = 0.90f) else basePanelColor
+    val panelShape = MaterialTheme.shapes.large
+    val itemShape = MaterialTheme.shapes.medium
+    val panelBorder = if (liquidGlass) {
+        rememberLiquidGlassBorder(LiquidGlassPreset.Floating)
+    } else {
+        BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (isDark) 0.36f else 0.45f))
+    }
+
+    val scrollState = rememberScrollState()
+    val panelInteraction = remember { MutableInteractionSource() }
+    val panelHovered by panelInteraction.collectIsHoveredAsState()
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
+
+    // 外层留出透明内边距，防止面板阴影被 Popup 窗口边缘裁断
+    Box(modifier = Modifier.padding(6.dp)) {
+        Surface(
+            shape = panelShape,
+            color = panelColor,
+            tonalElevation = 0.dp,
+            shadowElevation = if (isDark) 12.dp else 8.dp,
+            border = panelBorder,
+            modifier = Modifier
+                .focusRequester(focusRequester)
+                .focusable()
+                .hoverable(panelInteraction)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.Escape -> {
+                            onDismiss()
+                            true
                         }
-                        .padding(horizontal = 10.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    item.icon?.let {
-                        Icon(
-                            it,
-                            contentDescription = null,
-                            tint = contentColor,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        Key.DirectionDown -> {
+                            if (enabledIndices.isEmpty()) return@onPreviewKeyEvent false
+                            val pos = enabledIndices.indexOf(keyboardFocusedIndex)
+                            keyboardFocusedIndex = if (pos < 0 || pos == enabledIndices.lastIndex) {
+                                enabledIndices.first()
+                            } else {
+                                enabledIndices[pos + 1]
+                            }
+                            true
+                        }
+                        Key.DirectionUp -> {
+                            if (enabledIndices.isEmpty()) return@onPreviewKeyEvent false
+                            val pos = enabledIndices.indexOf(keyboardFocusedIndex)
+                            keyboardFocusedIndex = if (pos <= 0) {
+                                enabledIndices.last()
+                            } else {
+                                enabledIndices[pos - 1]
+                            }
+                            true
+                        }
+                        Key.MoveHome -> {
+                            if (enabledIndices.isEmpty()) return@onPreviewKeyEvent false
+                            keyboardFocusedIndex = enabledIndices.first()
+                            true
+                        }
+                        Key.MoveEnd -> {
+                            if (enabledIndices.isEmpty()) return@onPreviewKeyEvent false
+                            keyboardFocusedIndex = enabledIndices.last()
+                            true
+                        }
+                        Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                            val target = flatItems.getOrNull(keyboardFocusedIndex)
+                            if (target != null && target.enabled) {
+                                if (target.dismissOnClick) onDismiss()
+                                target.onClick()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        else -> false
                     }
-                    CpText(
-                        item.label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = contentColor,
-                        fontWeight = if (item.isSelected) FontWeight.SemiBold else null,
-                        maxLines = 1,
+                },
+        ) {
+            Box {
+                Column(
+                    modifier = Modifier
+                        .widthIn(min = 200.dp, max = 280.dp)
+                        .width(IntrinsicSize.Max)
+                        .heightIn(max = 440.dp)
+                        .onSizeChanged { viewportHeightPx = it.height }
+                        .verticalScroll(scrollState)
+                        .padding(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                ) {
+                    indexedGroups.forEachIndexed { groupIndex, group ->
+                        if (groupIndex > 0) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                thickness = 1.dp,
+                                color = colors.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.38f),
+                            )
+                        }
+                        group.forEach { (flatIndex, item) ->
+                            CpContextMenuRow(
+                                item = item,
+                                shape = itemShape,
+                                hasAnyIcon = hasAnyIcon,
+                                isKeyboardFocused = keyboardFocusedIndex == flatIndex,
+                                bringIntoViewRequester = bringIntoViewRequesters[flatIndex],
+                                onHoverEntered = { keyboardFocusedIndex = -1 },
+                                onDismiss = onDismiss,
+                            )
+                        }
+                    }
+                }
+                if (scrollState.maxValue > 0 && viewportHeightPx > 0) {
+                    val scrollbarHeight = with(LocalDensity.current) { viewportHeightPx.toDp() }
+                    DesktopVerticalScrollbar(
+                        state = scrollState,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .height(scrollbarHeight)
+                            .padding(vertical = 4.dp),
+                        autoHide = true,
+                        isContainerHovered = panelHovered,
                     )
                 }
             }
@@ -315,10 +478,115 @@ private fun CpContextMenuPanel(
     }
 }
 
+@Composable
+private fun CpContextMenuRow(
+    item: CpContextMenuItem,
+    shape: androidx.compose.ui.graphics.Shape,
+    hasAnyIcon: Boolean,
+    isKeyboardFocused: Boolean,
+    bringIntoViewRequester: BringIntoViewRequester,
+    onHoverEntered: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val isDark = LocalIsDarkTheme.current
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
+
+    LaunchedEffect(hovered) {
+        if (hovered) onHoverEntered()
+    }
+
+    val highlighted = item.enabled && (hovered || isKeyboardFocused)
+    val contentColor = when {
+        !item.enabled -> colors.onSurface.copy(alpha = 0.38f)
+        item.danger -> colors.error
+        item.isSelected -> colors.onSecondaryContainer
+        else -> colors.onSurface
+    }
+    val iconTint = when {
+        !item.enabled -> colors.onSurface.copy(alpha = 0.38f)
+        item.danger -> colors.error
+        item.isSelected -> colors.onSecondaryContainer
+        highlighted || pressed -> colors.onSurface
+        else -> colors.onSurfaceVariant
+    }
+    val targetRowBg = when {
+        !item.enabled -> Color.Transparent
+        item.danger && pressed -> colors.error.copy(alpha = if (isDark) 0.24f else 0.17f)
+        item.danger && highlighted -> colors.error.copy(alpha = if (isDark) 0.16f else 0.11f)
+        item.isSelected && (pressed || highlighted) -> colors.onSecondaryContainer
+            .copy(alpha = if (pressed) 0.12f else 0.07f)
+            .compositeOver(colors.secondaryContainer)
+        item.isSelected -> colors.secondaryContainer
+        pressed -> colors.onSurface.copy(alpha = if (isDark) 0.16f else 0.12f)
+        highlighted -> colors.onSurface.copy(alpha = if (isDark) 0.10f else 0.07f)
+        else -> Color.Transparent
+    }
+    val rowBg by animateColorAsState(
+        targetValue = targetRowBg,
+        animationSpec = CpMotion.effectsFast(),
+        label = "contextMenuRowBg",
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 36.dp)
+            .bringIntoViewRequester(bringIntoViewRequester)
+            .then(if (item.enabled) Modifier.cpPressScale(interaction, pressedScale = 0.985f) else Modifier)
+            .clip(shape)
+            .background(rowBg)
+            .hoverable(interaction, enabled = item.enabled)
+            .pointerHoverIcon(if (item.enabled) PointerIcon.Hand else PointerIcon.Default)
+            .clickable(
+                enabled = item.enabled,
+                interactionSource = interaction,
+                indication = null,
+            ) {
+                if (item.dismissOnClick) onDismiss()
+                item.onClick()
+            }
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (item.icon != null) {
+            Icon(
+                item.icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(17.dp),
+            )
+        } else if (hasAnyIcon) {
+            Spacer(Modifier.size(17.dp))
+        }
+        CpText(
+            item.label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = contentColor,
+            fontWeight = if (item.isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            reveal = CpTextReveal.None,
+            modifier = Modifier.weight(1f),
+        )
+        if (item.isSelected) {
+            Icon(
+                Icons.Rounded.Check,
+                contentDescription = null,
+                tint = colors.onSecondaryContainer,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
 /**
  * 移动端底部动作菜单（自适应形态）。
  *
- * 手机/触屏形态下替代桌面端光标悬浮菜单，以 M3 标准底部抽屉展示动作列表。
+ * 手机/触屏形态下替代桌面端光标悬浮菜单，以 M3E 分段列表底部抽屉展示动作列表。
  */
 @Composable
 private fun CpContextMenuBottomSheet(
@@ -326,79 +594,112 @@ private fun CpContextMenuBottomSheet(
     onDismiss: () -> Unit,
 ) {
     val s = cpStrings()
+    val colors = MaterialTheme.colorScheme
     val feedback = rememberSheetFeedback(onDismiss)
+    val groups = remember(items) { splitContextMenuGroups(items) }
     LegacyModalBottomSheet(
         onDismissRequest = onDismiss,
+        bottomPadding = 12.dp,
+        skipPartiallyExpanded = true,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
+                .padding(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            items.forEachIndexed { index, item ->
-                if (item.isSeparator()) {
-                    if (index in 1 until items.size - 1) {
-                        HorizontalDivider(
-                            Modifier.padding(vertical = 6.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            groups.forEach { group ->
+                Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
+                    group.forEachIndexed { idx, item ->
+                        val interaction = remember { MutableInteractionSource() }
+                        val pressed by interaction.collectIsPressedAsState()
+                        val shape = rememberSegmentShape(
+                            index = idx,
+                            total = group.size,
+                            pressed = pressed && item.enabled,
+                            emphasized = item.isSelected,
                         )
-                    }
-                    return@forEachIndexed
-                }
-                val contentColor = when {
-                    !item.enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                    item.danger -> MaterialTheme.colorScheme.error
-                    item.isSelected -> MaterialTheme.colorScheme.primary
-                    else -> MaterialTheme.colorScheme.onSurface
-                }
-                val flightKind = when (item.label) {
-                    s.library.addToQueue -> ParabolicFlight.Kind.ADD_TO_QUEUE
-                    s.library.playNext, s.contextMenu.playNext -> ParabolicFlight.Kind.PLAY_NEXT
-                    else -> null
-                }
-                val feedbackMessage = when (item.label) {
-                    s.library.addToQueue -> s.library.queuedToPlay
-                    else -> item.label
-                }
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(
-                            when {
-                                item.danger -> MaterialTheme.colorScheme.error.copy(alpha = 0.08f)
-                                item.isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
-                                else -> androidx.compose.ui.graphics.Color.Transparent
-                            }
-                        )
-                        .clickable(enabled = item.enabled) {
-                            // 弹层内的动作统一用宿主底部起点，避免 Popup 局部坐标串到主窗口左上角。
-                            if (flightKind != null) ParabolicFlight.launchFromSheet(flightKind, null)
-                            if (item.dismissOnClick) {
-                                feedback.run(feedbackMessage, { item.onClick() }, true)
-                            } else {
-                                item.onClick()
+                        val contentColor = when {
+                            !item.enabled -> colors.onSurface.copy(alpha = 0.38f)
+                            item.danger -> colors.error
+                            item.isSelected -> colors.onSecondaryContainer
+                            else -> colors.onSurface
+                        }
+                        val iconTint = when {
+                            !item.enabled -> colors.onSurface.copy(alpha = 0.38f)
+                            item.danger -> colors.error
+                            item.isSelected -> colors.onSecondaryContainer
+                            else -> colors.onSurfaceVariant
+                        }
+                        val containerColor = when {
+                            item.danger -> colors.errorContainer.copy(alpha = 0.32f)
+                            item.isSelected -> colors.secondaryContainer
+                            else -> cpSheetInnerSurface()
+                        }
+                        val flightKind = when (item.label) {
+                            s.library.addToQueue -> ParabolicFlight.Kind.ADD_TO_QUEUE
+                            s.library.playNext, s.contextMenu.playNext -> ParabolicFlight.Kind.PLAY_NEXT
+                            else -> null
+                        }
+                        val feedbackMessage = when (item.label) {
+                            s.library.addToQueue -> s.library.queuedToPlay
+                            else -> item.label
+                        }
+                        Surface(
+                            onClick = {
+                                // 弹层内的动作统一用宿主底部起点，避免 Popup 局部坐标串到主窗口左上角。
+                                if (flightKind != null) ParabolicFlight.launchFromSheet(flightKind, null)
+                                if (item.dismissOnClick) {
+                                    feedback.run(feedbackMessage, { item.onClick() }, true)
+                                } else {
+                                    item.onClick()
+                                }
+                            },
+                            enabled = item.enabled,
+                            interactionSource = interaction,
+                            shape = shape,
+                            color = containerColor,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .cpPressScale(interaction, pressedScale = 0.985f),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                item.icon?.let {
+                                    Icon(
+                                        it,
+                                        contentDescription = null,
+                                        tint = iconTint,
+                                        modifier = Modifier.size(21.dp),
+                                    )
+                                    Spacer(Modifier.width(14.dp))
+                                }
+                                CpText(
+                                    item.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = contentColor,
+                                    fontWeight = if (item.isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (item.isSelected) {
+                                    Icon(
+                                        Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = colors.onSecondaryContainer,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
                             }
                         }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    item.icon?.let {
-                        Icon(
-                            it,
-                            contentDescription = null,
-                            tint = contentColor,
-                            modifier = Modifier.size(22.dp),
-                        )
                     }
-                    CpText(
-                        item.label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = contentColor,
-                        fontWeight = if (item.isSelected) FontWeight.SemiBold else null,
-                        maxLines = 1,
-                    )
                 }
             }
         }

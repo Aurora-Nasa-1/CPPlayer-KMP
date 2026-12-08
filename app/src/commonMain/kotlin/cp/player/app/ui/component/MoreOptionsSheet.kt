@@ -77,17 +77,14 @@ import cp.player.core.music.TrackSummary
 /** Playlist sort order shared by the playlist options sheet and screen models. */
 typealias PlaylistSortType = cp.player.app.presentation.playlistdetail.PlaylistSortType
 
-/**
- * 弹层统一边距。与设置页的 16dp、筛选区的 20dp 刻意分开：弹层内容自带圆角容器，
- * 左右 20dp 才能让封面、主胶囊、分段列表的**外缘**落在同一条竖线上。
- */
-private val SheetHorizontalPadding = 20.dp
+/** 弹层统一水平外边距（16dp，与歌曲信息 / 播放器更多弹层严丝合缝对齐）。 */
+private val SheetHorizontalPadding = 16.dp
 
-/** 头部缩略图边长。与播放器更多弹层、歌曲信息抽屉保持统一精致的 56dp 比例。 */
-private val SheetHeroSize = 56.dp
+/** 头部缩略图边长。与播放器更多弹层、歌曲信息抽屉保持统一精致的 52dp 比例。 */
+private val SheetHeroSize = 52.dp
 
 /** 分段列表行高下限。 */
-private val SheetRowMinHeight = 56.dp
+private val SheetRowMinHeight = 52.dp
 
 /**
  * 歌曲「更多」弹层 —— 手机端**唯一**一份。
@@ -142,7 +139,11 @@ fun SongOptionsSheet(
     deleteLabel: String? = null,
     onDislike: (() -> Unit)? = null,
 ) {
-    LegacyModalBottomSheet(onDismissRequest = onDismiss) {
+    LegacyModalBottomSheet(
+        onDismissRequest = onDismiss,
+        bottomPadding = 12.dp,
+        skipPartiallyExpanded = true,
+    ) {
         SongOptionsSheetContent(
             songName = songName,
             artistName = artistName,
@@ -180,7 +181,11 @@ fun SongOptionsSheet(
     actions: SongMenuActions,
     onDismiss: () -> Unit,
 ) {
-    LegacyModalBottomSheet(onDismissRequest = onDismiss) {
+    LegacyModalBottomSheet(
+        onDismissRequest = onDismiss,
+        bottomPadding = 12.dp,
+        skipPartiallyExpanded = true,
+    ) {
         SongOptionsSheetContent(
             songName = track.name,
             artistName = track.artist,
@@ -245,11 +250,10 @@ internal fun SongOptionsSheetContent(
         Column(
             Modifier.widthIn(max = 640.dp).fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = SheetHorizontalPadding)
-                .padding(top = 4.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = SheetHorizontalPadding),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-                // 顶部精致抬头：56dp 圆形封面 + 歌名/歌手 + 右侧分享圆钮（与播放器更多弹层同源）
+                // 顶部精致抬头：52dp 圆形封面 + 歌名/歌手 + 右侧分享圆钮（与播放器更多弹层同源）
                 SheetHeader(
                     title = songName,
                     subtitle = artistName,
@@ -262,13 +266,13 @@ internal fun SongOptionsSheetContent(
                                 shape = CircleShape,
                                 color = cpSheetInnerSurface(),
                                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(42.dp).cpPressScale(pressedScale = 0.90f),
+                                modifier = Modifier.size(40.dp).cpPressScale(pressedScale = 0.90f),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Filled.Share,
                                         contentDescription = s.player.share,
-                                        modifier = Modifier.size(19.dp),
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                             }
@@ -276,7 +280,8 @@ internal fun SongOptionsSheetContent(
                     } else null,
                 )
 
-                // M3E 连通快捷操作栏：播放（主色调高亮）+ 下一首播放 + 收藏（外圆内紧缝、按压弹性撑角）
+                // M3E 等宽连通快捷操作栏：播放（主色调高亮）+ 下一首 + 收藏（外角 20dp 与下方列表对齐）
+                val isZh = s.player.songInfo == "歌曲信息"
                 val primaryQuickItems = buildList {
                     if (onPlay != null) {
                         add(
@@ -284,7 +289,6 @@ internal fun SongOptionsSheetContent(
                                 label = s.player.play,
                                 icon = Icons.Filled.PlayArrow,
                                 primary = true,
-                                weight = 1.35f,
                                 onClick = { feedback.run(s.library.play, { onPlay() }, true) },
                             ),
                         )
@@ -292,24 +296,22 @@ internal fun SongOptionsSheetContent(
                     if (onPlayNext != null) {
                         add(
                             SheetConnectedAction(
-                                label = s.contextMenu.playNext,
+                                label = if (isZh) "下一首" else "Next",
                                 icon = Icons.Filled.SkipNext,
                                 flightKind = ParabolicFlight.Kind.PLAY_NEXT,
                                 coverUrl = coverUrl,
-                                weight = 1.15f,
                                 onClick = { feedback.run(s.library.playNext, { onPlayNext() }, true) },
                             ),
                         )
                     }
                     if (onToggleFavorite != null) {
                         val favLabel = favoriteLabel
-                            ?: if (isFavorite) s.contextMenu.unfavorite else s.contextMenu.favorite
+                            ?: if (isFavorite) (if (isZh) "已收藏" else "Liked") else s.contextMenu.favorite
                         add(
                             SheetConnectedAction(
                                 label = favLabel,
                                 icon = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                                 highlighted = isFavorite,
-                                weight = 0.9f,
                                 onClick = {
                                     feedback.run(
                                         if (isFavorite) s.library.unfavorited else s.library.favorited,
@@ -506,7 +508,11 @@ fun PlaylistOptionsSheet(
         isFavorite -> s.contextMenu.favoritedPlaylist
         else -> s.contextMenu.publicPlaylist
     }
-    LegacyModalBottomSheet(onDismissRequest = onDismiss) {
+    LegacyModalBottomSheet(
+        onDismissRequest = onDismiss,
+        bottomPadding = 12.dp,
+        skipPartiallyExpanded = true,
+    ) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Column(
                 Modifier.widthIn(max = 640.dp).fillMaxWidth()
@@ -693,7 +699,11 @@ fun AlbumOptionsSheet(
     val feedback = rememberSheetFeedback(onDismiss)
     val headerSourceKey = remember(album.resourceId) { "source/album-sheet:${album.resourceId}" }
     val subtitle = albumSubtitle(album, s).ifEmpty { s.album.fallbackTitle }
-    LegacyModalBottomSheet(onDismissRequest = onDismiss) {
+    LegacyModalBottomSheet(
+        onDismissRequest = onDismiss,
+        bottomPadding = 12.dp,
+        skipPartiallyExpanded = true,
+    ) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Column(
                 Modifier.widthIn(max = 640.dp).fillMaxWidth()
@@ -829,7 +839,11 @@ fun ArtistOptionsSheet(
     val s = cpStrings()
     val feedback = rememberSheetFeedback(onDismiss)
     val headerSourceKey = remember(artist.resourceId) { "source/artist-sheet:${artist.resourceId}" }
-    LegacyModalBottomSheet(onDismissRequest = onDismiss) {
+    LegacyModalBottomSheet(
+        onDismissRequest = onDismiss,
+        bottomPadding = 12.dp,
+        skipPartiallyExpanded = true,
+    ) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Column(
                 Modifier.widthIn(max = 640.dp).fillMaxWidth()
@@ -956,14 +970,14 @@ private data class SheetConnectedAction(
     val coverUrl: String? = null,
 )
 
-/** M3E 连通快捷条（用于歌曲更多弹层的「播放 / 下一首 / 收藏」主动作组）。 */
+/** M3E 等宽连通快捷条（外角 20dp 与下方分段卡片外缘对齐）。 */
 @Composable
 private fun SheetConnectedActionBar(
     items: List<SheetConnectedAction>,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val outerR = 24.dp
+    val outerR = 20.dp
     val innerRest = 6.dp
     val innerPress = 14.dp
     Row(
@@ -1005,7 +1019,7 @@ private fun SheetConnectedActionBar(
                 },
                 modifier = Modifier
                     .weight(item.weight)
-                    .height(64.dp)
+                    .height(58.dp)
                     .cpPressScale(interaction, pressedScale = 0.96f),
                 shape = shape,
                 color = bg,
@@ -1013,11 +1027,11 @@ private fun SheetConnectedActionBar(
                 interactionSource = interaction,
             ) {
                 Column(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 ) {
-                    Icon(item.icon, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Icon(item.icon, contentDescription = null, modifier = Modifier.size(19.dp))
                     CpText(
                         text = item.label,
                         style = MaterialTheme.typography.labelMedium,
@@ -1039,7 +1053,10 @@ private fun SheetHeader(
     sourceKey: String? = null,
     trailingAction: (@Composable () -> Unit)? = null,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Surface(
             modifier = Modifier.size(SheetHeroSize),
             shape = if (circleCover) CircleShape else MaterialTheme.shapes.large,
@@ -1055,16 +1072,16 @@ private fun SheetHeader(
             } else {
                 CpCoverPlaceholder(
                     modifier = Modifier.fillMaxSize(),
-                    corner = if (circleCover) 28.dp else 16.dp,
+                    corner = if (circleCover) 26.dp else 16.dp,
                     animated = false,
                 )
             }
         }
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             CpText(
                 title,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,

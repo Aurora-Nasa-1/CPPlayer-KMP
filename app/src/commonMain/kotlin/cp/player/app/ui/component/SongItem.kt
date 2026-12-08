@@ -189,10 +189,15 @@ fun SongItem(
     val effectiveContextMenu = contextMenuOverride ?: actions?.let { songContextMenuItems(it) }
     val hasContextMenu = !effectiveContextMenu.isNullOrEmpty()
     val showMoreButton = !selectionMode && (onOptionsClick != null || hasContextMenu)
+    val useMobileSongOptionsSheet = !LocalWindowChromeActive.current &&
+        onOptionsClick == null &&
+        contextMenuOverride == null &&
+        actions != null
     // 桌面端（窗口 chrome 接管）且传入了菜单项 ⇒ MoreVert 走锚定菜单；
-    // 移动端若未传入专用的 onOptionsClick 弹层，只要提供了 actions，
-    // 同样走具备自适应底部抽屉能力（CpContextMenuBottomSheet）的 CpAnchoredMenu。
-    val useAnchoredMenu = hasContextMenu && (LocalWindowChromeActive.current || onOptionsClick == null)
+    // 移动端若未传 onOptionsClick 但传了 actions ⇒ 直接走 M3E SongOptionsSheet；
+    // 仅有自定义菜单项时回退到 M3E CpContextMenuBottomSheet。
+    val useAnchoredMenu = hasContextMenu && !useMobileSongOptionsSheet &&
+        (LocalWindowChromeActive.current || onOptionsClick == null)
 
     // 「勾中」与「当前播放」是**两个不同的语义**，用两个角色，不能共用一支颜色：
     // - 勾中 = 主色强调块（primaryContainer），是用户正在施加的操作；
@@ -517,10 +522,8 @@ fun SongItem(
                     )
                 }
                 if (showMoreButton) {
-                    // 桌面端：MoreVert 点击弹出锚定菜单（与右键同一份 items，见 CpAnchoredMenu），
-                    // 不再走底部弹层；移动端若未提供 onOptionsClick（如本地歌曲场景），
-                    // 回退到自适应底部弹层 CpContextMenuBottomSheet。
                     var menuExpanded by remember { mutableStateOf(false) }
+                    var songSheetExpanded by remember { mutableStateOf(false) }
                     val moreContainerColor = when {
                         isCurrent -> MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.08f)
                         else -> cpNestedSurface()
@@ -536,7 +539,11 @@ fun SongItem(
                     ) {
                         IconButton(
                             onClick = {
-                                if (useAnchoredMenu) menuExpanded = true else onOptionsClick?.invoke()
+                                when {
+                                    useMobileSongOptionsSheet -> songSheetExpanded = true
+                                    useAnchoredMenu -> menuExpanded = true
+                                    else -> onOptionsClick?.invoke()
+                                }
                             },
                             colors = IconButtonDefaults.iconButtonColors(
                                 containerColor = moreContainerColor,
@@ -550,6 +557,13 @@ fun SongItem(
                                 modifier = Modifier.size(20.dp),
                             )
                         }
+                    }
+                    if (songSheetExpanded && actions != null) {
+                        SongOptionsSheet(
+                            track = track,
+                            actions = actions,
+                            onDismiss = { songSheetExpanded = false },
+                        )
                     }
                 }
             }
