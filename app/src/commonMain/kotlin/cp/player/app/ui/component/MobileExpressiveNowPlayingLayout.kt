@@ -852,9 +852,12 @@ private fun EditorialPosterStage(
         val stageHeightT = ((maxHeight - 260.dp) / (480.dp - 260.dp)).coerceIn(0f, 1f)
         val scaleT = minOf(metrics.widthFraction, stageHeightT)
         val tightVertical = maxHeight < 300.dp || metrics.fontScale > 1.25f
-        val maxTitleFontSize = (42f + (74f - 42f) * scaleT).sp
-        val minTitleFontSize = if (tightVertical || metrics.narrow) 20.sp else 24.sp
-        val titleMaxLines = if (maxHeight < 280.dp) 2 else 3
+        // 标题只是舞台的点睛，不抢封面：字号封顶 34~54sp，行数据可用高度收敛到 2 行，
+        // 再给一段高度预算（舞台的 28%）兜底——长标题最多在这个预算内降号，绝不把花型封面挤出舞台。
+        val maxTitleFontSize = (34f + (54f - 34f) * scaleT).sp
+        val minTitleFontSize = if (tightVertical || metrics.narrow) 18.sp else 21.sp
+        val titleMaxLines = if (maxHeight < 340.dp) 2 else 3
+        val titleHeightBudget = (maxHeight * 0.28f).coerceIn(44.dp, 168.dp)
         val widthArtFactor = if (metrics.narrow) 0.48f else 0.54f
         val maxArtCap = lerp(164.dp, 236.dp, scaleT)
         val minArtFloor = minOf(maxWidth * widthArtFactor, (maxHeight * 0.36f).coerceAtLeast(72.dp), 108.dp)
@@ -877,6 +880,7 @@ private fun EditorialPosterStage(
                 text = titleInfo.boldText,
                 modifier = Modifier
                     .fillMaxWidth(0.95f)
+                    .heightIn(max = titleHeightBudget)
                     .then(titleModifier)
                     .testTag("player-track-title"),
                 style = MaterialTheme.typography.displayLarge.copy(
