@@ -21,7 +21,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
@@ -41,6 +44,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import cp.player.app.ui.theme.CpText as CpTextStyles
 import cp.player.app.ui.theme.cpCardSurface
 
 /** 当前窗口是否处于 Expanded 宽度（≥840dp），由 [ProvideIsExpanded] 在根 Navigator 之上提供。 */
@@ -295,7 +299,7 @@ fun PageHeader(
         Column(Modifier.weight(1f)) {
             CpText(
                 title,
-                style = MaterialTheme.typography.headlineMedium,
+                style = CpTextStyles.headlineMediumBold,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
             )
@@ -330,7 +334,7 @@ fun SectionHeader(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            CpText(title, style = MaterialTheme.typography.titleLarge)
+            CpText(title, style = CpTextStyles.titleLargeBold)
             if (!supportingText.isNullOrBlank()) {
                 CpText(
                     supportingText,
@@ -343,6 +347,7 @@ fun SectionHeader(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ContentState(
     title: String,
@@ -364,17 +369,26 @@ fun ContentState(
             // 一眼就能看出「这块是老 UI，那块是新 UI」。
             CpLoadingIndicator(Modifier.size(36.dp))
         } else {
-            Icon(
-                imageVector = if (error) Icons.Filled.ErrorOutline else Icons.Filled.Inbox,
-                contentDescription = null,
-                modifier = Modifier.size(40.dp),
-                tint = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            CpShapeBadge(
+                icon = if (error) Icons.Filled.ErrorOutline else Icons.Filled.Inbox,
+                polygon = MaterialShapes.Cookie9Sided,
+                size = 88.dp,
+                containerColor = if (error) {
+                    MaterialTheme.colorScheme.errorContainer
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                },
+                contentColor = if (error) {
+                    MaterialTheme.colorScheme.onErrorContainer
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                },
             )
         }
         Spacer(Modifier.height(16.dp))
         // 空态 / 错误态是用户**唯一**能读到原因的路径（列表里没有别的地方可看），
         // 默认单行会把「为什么失败、下一步做什么」截掉。
-        CpText(title, style = MaterialTheme.typography.titleMedium, maxLines = Int.MAX_VALUE)
+        CpText(title, style = CpTextStyles.titleMediumEmphasized, maxLines = Int.MAX_VALUE)
         if (!message.isNullOrBlank()) {
             Spacer(Modifier.height(6.dp))
             CpText(
@@ -386,7 +400,7 @@ fun ContentState(
         }
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(20.dp))
-            Button(onClick = onAction) { CpText(actionLabel) }
+            Button(onClick = onAction, shapes = ButtonDefaults.shapes()) { CpText(actionLabel) }
         }
     }
 }

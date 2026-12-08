@@ -2143,10 +2143,10 @@ fun CpExpressiveConnectedIconCluster(
 }
 
 /**
- * M3E 雕塑感三键主走带：左右宽胶囊切歌键（主色调）+ 中央对比态播放/暂停键（第三色调）。
+ * M3E 雕塑感三键主走带：左右宽胶囊切歌键（`primary`）+ 中央对比态播放/暂停键（`tertiaryFixedDim`）。
  *
- * 与常见单色按钮不同，这里利用 Material 3 动态配色里的 `primaryContainer` 与 `tertiaryContainer`
- * 建立互补色焦点：中央主动作一眼跳出，播放中圆润成正圆、暂停时微收成柔和方圆，按压自带空间弹性形变。
+ * 按下任意按键时触发 140ms 按压锁存：自身 `weight` 扩至 `1.12f` 抢占空间，两侧邻键同步让位至 `0.90f`，
+ * 同时圆角从完整胶囊（50%）收紧至方圆（26%），复刻 Sona 雕塑级挤压物理反馈。
  */
 @Composable
 fun CpExpressiveTransportCluster(
@@ -2157,22 +2157,87 @@ fun CpExpressiveTransportCluster(
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    buttonHeight: Dp = if (compact) 64.dp else 74.dp,
 ) {
     val s = cpStrings().player
     val colors = MaterialTheme.colorScheme
     val haptics = cp.player.app.ui.feedback.LocalCpHaptics.current
-    val buttonHeight = if (compact) 68.dp else 78.dp
-    val sideWidth = if (compact) 84.dp else 96.dp
-    val centerWidth = if (compact) 88.dp else 98.dp
+    val resolvedHeight = buttonHeight.coerceIn(52.dp, 84.dp)
+    val playIconSize = (resolvedHeight * 0.48f).coerceIn(26.dp, 38.dp)
+    val skipIconSize = (resolvedHeight * 0.39f).coerceIn(24.dp, 30.dp)
 
-    val sideBg = colors.primaryContainer
-    val sideInk = colors.onPrimaryContainer
-    val centerBg = colors.tertiaryContainer
-    val centerInk = colors.onTertiaryContainer
+    val sideBg = colors.primary
+    val sideInk = colors.onPrimary
+    val centerBg = colors.tertiaryFixedDim
+    val centerInk = colors.onTertiaryFixed
+
+    val prevInteraction = remember { MutableInteractionSource() }
+    val playInteraction = remember { MutableInteractionSource() }
+    val nextInteraction = remember { MutableInteractionSource() }
+
+    val prevPressed by prevInteraction.collectIsPressedAsState()
+    val playPressed by playInteraction.collectIsPressedAsState()
+    val nextPressed by nextInteraction.collectIsPressedAsState()
+
+    val prevLatched = rememberPressLatch(prevPressed)
+    val playLatched = rememberPressLatch(playPressed)
+    val nextLatched = rememberPressLatch(nextPressed)
+    val anyPressed = prevLatched || playLatched || nextLatched
+
+    val weightSpec = CpMotion.spatialFast<Float>()
+    val prevWeight by animateFloatAsState(
+        targetValue = when {
+            prevLatched -> 1.12f
+            anyPressed -> 0.90f
+            else -> 1f
+        },
+        animationSpec = weightSpec,
+        label = "cpExpressivePrevWeight",
+    )
+    val playWeight by animateFloatAsState(
+        targetValue = when {
+            playLatched -> 1.12f
+            anyPressed -> 0.90f
+            else -> 1f
+        },
+        animationSpec = weightSpec,
+        label = "cpExpressivePlayWeight",
+    )
+    val nextWeight by animateFloatAsState(
+        targetValue = when {
+            nextLatched -> 1.12f
+            anyPressed -> 0.90f
+            else -> 1f
+        },
+        animationSpec = weightSpec,
+        label = "cpExpressiveNextWeight",
+    )
+
+    val cornerSpec = CpMotion.spatialFast<Dp>()
+    val prevCorner by animateDpAsState(
+        targetValue = if (prevLatched) resolvedHeight * 0.26f else resolvedHeight * 0.50f,
+        animationSpec = cornerSpec,
+        label = "cpExpressivePrevCorner",
+    )
+    val playCorner by animateDpAsState(
+        targetValue = if (playLatched) resolvedHeight * 0.26f else resolvedHeight * 0.50f,
+        animationSpec = cornerSpec,
+        label = "cpExpressivePlayCorner",
+    )
+    val nextCorner by animateDpAsState(
+        targetValue = if (nextLatched) resolvedHeight * 0.26f else resolvedHeight * 0.50f,
+        animationSpec = cornerSpec,
+        label = "cpExpressiveNextCorner",
+    )
+    val playIconScale by animateFloatAsState(
+        targetValue = if (playLatched) 0.88f else 1f,
+        animationSpec = CpMotion.spatialFast(),
+        label = "cpExpressivePlayScale",
+    )
 
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ExpressiveSkipPill(
@@ -2182,36 +2247,24 @@ fun CpExpressiveTransportCluster(
                 haptics.perform(CpHaptic.Tick)
                 onPrevious()
             },
-            width = sideWidth,
-            height = buttonHeight,
+            height = resolvedHeight,
+            corner = prevCorner,
+            iconSize = skipIconSize,
+            interactionSource = prevInteraction,
             containerColor = sideBg,
             contentColor = sideInk,
+            modifier = Modifier.weight(prevWeight),
         )
 
-        val playInteraction = remember { MutableInteractionSource() }
-        val playPressed by playInteraction.collectIsPressedAsState()
-        val playCorner by animateDpAsState(
-            targetValue = when {
-                playPressed -> 22.dp
-                isPlaying -> buttonHeight / 2
-                else -> 28.dp
-            },
-            animationSpec = CpMotion.spatialFast(),
-            label = "cpExpressivePlayCorner",
-        )
-        val playIconScale by animateFloatAsState(
-            targetValue = if (playPressed) 0.86f else 1f,
-            animationSpec = CpMotion.spatialFast(),
-            label = "cpExpressivePlayScale",
-        )
         Surface(
             onClick = {
                 haptics.perform(CpHaptic.Confirm)
                 onTogglePlay()
             },
             modifier = Modifier
-                .size(width = centerWidth, height = buttonHeight)
-                .cpPressScale(playInteraction, pressedScale = 0.94f),
+                .weight(playWeight)
+                .height(resolvedHeight)
+                .cpPressScale(playInteraction, pressedScale = 0.96f),
             shape = RoundedCornerShape(playCorner.coerceAtLeast(0.dp)),
             color = centerBg,
             contentColor = centerInk,
@@ -2219,7 +2272,7 @@ fun CpExpressiveTransportCluster(
         ) {
             Box(contentAlignment = Alignment.Center) {
                 if (isBuffering) {
-                    CpLoadingIndicator(Modifier.size(32.dp), color = centerInk)
+                    CpLoadingIndicator(Modifier.size((playIconSize * 0.85f).coerceAtLeast(24.dp)), color = centerInk)
                 } else {
                     val effectsFast = CpMotion.effectsFast<Float>()
                     AnimatedContent(
@@ -2231,7 +2284,7 @@ fun CpExpressiveTransportCluster(
                             imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = s.playOrPause(playing),
                             modifier = Modifier
-                                .size(if (compact) 34.dp else 38.dp)
+                                .size(playIconSize)
                                 .graphicsLayer {
                                     scaleX = playIconScale
                                     scaleY = playIconScale
@@ -2249,10 +2302,13 @@ fun CpExpressiveTransportCluster(
                 haptics.perform(CpHaptic.Tick)
                 onNext()
             },
-            width = sideWidth,
-            height = buttonHeight,
+            height = resolvedHeight,
+            corner = nextCorner,
+            iconSize = skipIconSize,
+            interactionSource = nextInteraction,
             containerColor = sideBg,
             contentColor = sideInk,
+            modifier = Modifier.weight(nextWeight),
         )
     }
 }
@@ -2262,30 +2318,26 @@ private fun ExpressiveSkipPill(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
-    width: Dp,
     height: Dp,
+    corner: Dp,
+    iconSize: Dp,
+    interactionSource: MutableInteractionSource,
     containerColor: Color,
     contentColor: Color,
+    modifier: Modifier = Modifier,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val corner by animateDpAsState(
-        targetValue = if (pressed) 22.dp else height / 2,
-        animationSpec = CpMotion.spatialFast(),
-        label = "cpExpressiveSkipCorner",
-    )
     Surface(
         onClick = onClick,
-        modifier = Modifier
-            .size(width = width, height = height)
-            .cpPressScale(interaction, pressedScale = 0.93f),
+        modifier = modifier
+            .height(height)
+            .cpPressScale(interactionSource, pressedScale = 0.96f),
         shape = RoundedCornerShape(corner.coerceAtLeast(0.dp)),
         color = containerColor,
         contentColor = contentColor,
-        interactionSource = interaction,
+        interactionSource = interactionSource,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(30.dp))
+            Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(iconSize))
         }
     }
 }
@@ -2305,6 +2357,7 @@ data class CpDockPillAction(
 fun CpExpressivePillDock(
     actions: List<CpDockPillAction>,
     modifier: Modifier = Modifier,
+    chipWidth: Dp = 50.dp,
     trayColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
     activeChipColor: Color = MaterialTheme.colorScheme.secondaryContainer,
     activeContentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -2318,7 +2371,7 @@ fun CpExpressivePillDock(
     ) {
         Row(
             modifier = Modifier.padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             actions.forEachIndexed { idx, item ->
@@ -2336,8 +2389,8 @@ fun CpExpressivePillDock(
                 Surface(
                     onClick = item.onClick,
                     modifier = Modifier
-                        .height(42.dp)
-                        .width(56.dp)
+                        .height(40.dp)
+                        .width(chipWidth)
                         .cpPressScale(interaction, pressedScale = 0.92f),
                     shape = CircleShape,
                     color = bg,

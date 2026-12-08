@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -38,8 +39,8 @@ import androidx.compose.ui.unit.lerp
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpCardSurface
 
-/** 分组列表的**外**圆角：分组首/末行朝外的那两个角，也是按下时整行撑到的目标值。 */
-private val SegmentOuterRadius = 20.dp
+/** 分组列表的**外**圆角：分组首/末行朝外的那两个角，也是按下/凸显时整行撑到的目标值（对齐 M3E 24dp）。 */
+private val SegmentOuterRadius = 24.dp
 
 /** 分组列表的**内**圆角：组内行朝里的角、以及中间行的全部四角。 */
 private val SegmentInnerRadius = 4.dp
@@ -111,7 +112,10 @@ fun LegacyListItem(
     // Surface 自带 onClick 不支持长按/双击，需要时改用 combinedClickable
     val content: @Composable () -> Unit = {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -238,7 +242,7 @@ fun rememberSegmentShape(
         label = "segmentShapeMorph",
     )
     val c = segmentCorners(index, total)
-    val targetRadius = if (emphasized) 36.dp else SegmentOuterRadius
+    val targetRadius = SegmentOuterRadius
     return RoundedCornerShape(
         topStart = lerp(c[0], targetRadius, morph),
         topEnd = lerp(c[1], targetRadius, morph),

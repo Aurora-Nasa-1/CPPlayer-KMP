@@ -922,15 +922,13 @@ fun SettingsSwitchItem(
                     checked = checked,
                     onCheckedChange = null,
                     enabled = enabled,
-                    thumbContent = if (checked) {
-                        {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(SwitchDefaults.IconSize),
-                            )
-                        }
-                    } else null,
+                    thumbContent = {
+                        Icon(
+                            imageVector = if (checked) Icons.Filled.Check else Icons.Filled.Close,
+                            contentDescription = null,
+                            modifier = Modifier.size(SwitchDefaults.IconSize),
+                        )
+                    },
                 )
             },
         )

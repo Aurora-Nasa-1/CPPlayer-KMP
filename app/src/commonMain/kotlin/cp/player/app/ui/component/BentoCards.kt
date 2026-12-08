@@ -71,6 +71,10 @@ fun bentoOutline(): BorderStroke = BorderStroke(
     ),
 )
 
+@Composable
+internal fun bentoOptionalOutline(): BorderStroke? =
+    if (LocalPureBlack.current) bentoOutline() else null
+
 /** [contentColorFor] 只认语义角色，拿到未知色会返回 Unspecified，这里兜底成 onSurface。 */
 @Composable
 private fun bentoContentColor(container: Color): Color {
@@ -98,14 +102,14 @@ fun BentoCard(
     onClick: (() -> Unit)? = null,
     containerColor: Color = cpCardSurface(),
     contentColor: Color = bentoContentColor(containerColor),
-    border: BorderStroke? = if (containerColor == cpCardSurface()) bentoOutline() else null,
+    border: BorderStroke? = if (containerColor == cpCardSurface()) bentoOptionalOutline() else null,
     contentPadding: PaddingValues = PaddingValues(18.dp),
     fillHeight: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val (interactionSource, pressModifier) = rememberPressedScale()
     val liquidGlass = LocalLiquidGlassEnabled.current && containerColor == cpCardSurface()
-    val resolvedBorder = if (liquidGlass && border == bentoOutline()) {
+    val resolvedBorder = if (liquidGlass && border == bentoOptionalOutline()) {
         rememberLiquidGlassBorder(LiquidGlassPreset.Card)
     } else {
         border
@@ -307,7 +311,7 @@ fun BentoStatCard(
         contentColor = contentColor,
         border = when {
             liquidGlass -> rememberLiquidGlassBorder(LiquidGlassPreset.Card)
-            containerColor == cpCardSurface() -> bentoOutline()
+            containerColor == cpCardSurface() -> bentoOptionalOutline()
             else -> null
         },
     ) {
@@ -407,7 +411,7 @@ fun BentoPill(
         modifier = modifier.then(pressModifier),
         shape = CircleShape,
         color = cpCardSurface(),
-        border = bentoOutline(),
+        border = bentoOptionalOutline(),
         interactionSource = interactionSource,
     ) {
         Row(
