@@ -262,6 +262,12 @@ internal fun DailySelectionFocus(
     val interactionSource = remember { MutableInteractionSource() }
     val glowTint = MaterialTheme.colorScheme.tertiary
     val leadTrack = songs.firstOrNull()
+    // 背面那张封面：日选是一整组歌，底层叠第二首的专辑图（没有就退回主封面），
+    // 与前景九瓣封面错开角度，做出「一叠唱片」的层次。
+    val backingCoverUrl = songs.asSequence().drop(1)
+        .mapNotNull { track -> track.coverUrl?.takeIf { it.isNotBlank() } }
+        .firstOrNull()
+        ?: leadTrack?.coverUrl
 
     BoxWithConstraints(modifier) {
         val isCompact = compact || maxWidth < 420.dp
@@ -375,6 +381,7 @@ internal fun DailySelectionFocus(
             // 移动端封面采用 M3E 有机多角形，轻探出卡片顶缘营造层次感，互动时同步形变。
             DailyPolygonCover(
                 coverUrl = leadTrack?.coverUrl,
+                backingCoverUrl = backingCoverUrl,
                 engaged = coverEngaged,
                 pressed = coverPressed || cardPressed,
                 size = coverSize,
@@ -478,6 +485,7 @@ internal fun DailySelectionFocus(
 
                     DailyPolygonCover(
                         coverUrl = leadTrack?.coverUrl,
+                        backingCoverUrl = backingCoverUrl,
                         engaged = coverEngaged,
                         pressed = cardPressed,
                         size = coverSize,
@@ -700,7 +708,9 @@ private fun DailyActionButtonGroup(
 
 /**
  * 每日推荐卡的 M3E 多角形封面：静置为九瓣波浪饼干（`Cookie9Sided`），悬停/按压时弹性形变为
- * 十二瓣轮廓（`Cookie12Sided`），底层叠一枚微旋的多角形色块增强层次，静止零动画开销。
+ * 十二瓣轮廓（`Cookie12Sided`）。底层错开角度叠一张**第二首的封面**（[backingCoverUrl]，
+ * 缺图时退回纯色块），用卡片容器色压淡，读起来是「一叠唱片」而不是一块留白；
+ * 静止零动画开销。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -710,6 +720,7 @@ private fun DailyPolygonCover(
     pressed: Boolean,
     size: Dp,
     isDark: Boolean,
+    backingCoverUrl: String? = null,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
@@ -743,6 +754,9 @@ private fun DailyPolygonCover(
         CpMorphShape(MaterialShapes.Cookie9Sided, morph, morphFraction)
     }
     val backingColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.14f)
+    // 背面封面的"压淡"蒙层：向卡片容器色靠拢，让它退到前景之后但仍看得出是一张专辑图。
+    val backingScrim = MaterialTheme.colorScheme.primaryContainer
+        .copy(alpha = if (isDark) 0.58f else 0.52f)
 
     Box(
         modifier = modifier.size(size),
@@ -758,7 +772,12 @@ private fun DailyPolygonCover(
                 }
                 .clip(CpCookie12Shape)
                 .background(backingColor),
-        )
+        ) {
+            if (!backingCoverUrl.isNullOrBlank()) {
+                LandingArtwork(backingCoverUrl, Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(backingScrim))
+            }
+        }
         Box(
             Modifier
                 .fillMaxSize()
