@@ -2,6 +2,7 @@ package cp.player.app.ui.screen
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
@@ -17,12 +18,16 @@ import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.presentation.navigation.AppRoute
+import cp.player.app.ui.component.CpConnectedChoice
+import cp.player.app.ui.component.CpCoverShapeGrid
+import cp.player.app.ui.component.CpPlayerStylePreviewPair
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.SettingsButtonItem
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.component.SettingsClickItem
 import cp.player.app.ui.component.SettingsDynamicSection
 import cp.player.app.ui.component.SettingsHeroCard
+import cp.player.app.ui.component.SettingsOptionBlockItem
 import cp.player.app.ui.component.SettingsPage
 import cp.player.app.ui.component.SettingsSection
 import cp.player.app.ui.component.SettingsSegmentedItem
@@ -31,6 +36,7 @@ import cp.player.app.ui.component.SettingsSwitchItem
 import cp.player.app.ui.component.settingsSearchTarget
 import cp.player.app.ui.feedback.CpHaptic
 import cp.player.app.ui.feedback.LocalCpHaptics
+import cp.player.app.ui.model.CoverShapeMode
 import cp.player.app.ui.model.MobilePlayerStyle
 import cp.player.app.ui.util.DesktopShell
 import kotlin.math.roundToInt
@@ -83,6 +89,21 @@ class MobilePlayerSettingsScreen(private val targetSettingId: String? = null) : 
                         badgeText = s.appearance.playerSettingsHeroNote,
                     )
 
+                    CpPlayerStylePreviewPair(
+                        classicLabel = s.appearance.playerStyleStandard,
+                        boldLabel = s.appearance.playerStyleExpressive,
+                        isBoldSelected = config.style == MobilePlayerStyle.Expressive,
+                        onSelectClassic = {
+                            haptics.perform(CpHaptic.Tick)
+                            AppModel.setMobilePlayerStyle(MobilePlayerStyle.Minimal)
+                        },
+                        onSelectBold = {
+                            haptics.perform(CpHaptic.Tick)
+                            AppModel.setMobilePlayerStyle(MobilePlayerStyle.Expressive)
+                        },
+                        shapeIndex = config.coverFixedShapeIndex,
+                    )
+
                     SettingsSection(s.appearance.playerStyle) {
                         SettingsSegmentedItem(
                             title = s.appearance.playerStyle,
@@ -110,6 +131,58 @@ class MobilePlayerSettingsScreen(private val targetSettingId: String? = null) : 
                                 targetSettingId,
                             ),
                         )
+                    }
+                }
+
+                SettingsSection(
+                    title = if (s.appearance.playerStyle == "播放器样式") "封面形态与波形进度" else "Cover Shape & Seek Bar",
+                    animateSize = true,
+                ) {
+                    val isZh = s.appearance.playerStyle == "播放器样式"
+                    SettingsSwitchItem(
+                        title = if (isZh) "波浪动态进度条" else "Wavy Progress Seek Bar",
+                        subtitle = if (isZh) "在播放页中展示随播放状态律动的 M3E 波浪进度条" else "Animate expressive wavy seek bar during playback",
+                        icon = Icons.Filled.GraphicEq,
+                        checked = config.useWavySeekBar,
+                        onCheckedChange = { checked ->
+                            haptics.perform(CpHaptic.Tick)
+                            AppModel.updateMobilePlayerCustomConfig { it.copy(useWavySeekBar = checked) }
+                        },
+                        index = 0,
+                        total = 2,
+                    )
+                    SettingsOptionBlockItem(
+                        title = if (isZh) "专辑封面几何裁剪" else "Artwork Shape Mode",
+                        subtitle = if (isZh) "选择按歌曲切换、固定几何形状或连续轮换" else "Per-song, fixed geometry, or cycling polygons",
+                        index = 1,
+                        total = 2,
+                    ) {
+                        val modeLabels = listOf(
+                            if (isZh) "每首切换" else "Per song",
+                            if (isZh) "固定形状" else "Fixed",
+                            if (isZh) "连续轮换" else "Cycle",
+                        )
+                        CpConnectedChoice(
+                            selectedIndex = config.coverShapeMode.ordinal,
+                            labels = modeLabels,
+                            onSelect = { idx ->
+                                haptics.perform(CpHaptic.Tick)
+                                AppModel.updateMobilePlayerCustomConfig {
+                                    it.copy(coverShapeMode = CoverShapeMode.entries[idx])
+                                }
+                            },
+                        )
+                        if (config.coverShapeMode == CoverShapeMode.Fixed) {
+                            CpCoverShapeGrid(
+                                selectedIndex = config.coverFixedShapeIndex,
+                                onSelect = { shapeIdx ->
+                                    haptics.perform(CpHaptic.Tick)
+                                    AppModel.updateMobilePlayerCustomConfig {
+                                        it.copy(coverFixedShapeIndex = shapeIdx)
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
 

@@ -419,16 +419,16 @@ fun SharedTransitionScope.MiniPlayer(
         MiniPlayerPresentation.DesktopDocked -> 0.dp
         MiniPlayerPresentation.MobileDocked -> mobileDockedMetrics.topCorner
         MiniPlayerPresentation.DesktopFloating -> 28.dp
-        MiniPlayerPresentation.MobileFloatingAboveNav -> 30.dp
-        MiniPlayerPresentation.MobileFloatingCapsule -> maxOf(floatingCorner, 34.dp)
+        MiniPlayerPresentation.MobileFloatingAboveNav -> 28.dp
+        MiniPlayerPresentation.MobileFloatingCapsule -> 32.dp
         MiniPlayerPresentation.TabletFloating -> 22.dp
     }
     val targetBottomCorner = when (presentation) {
         MiniPlayerPresentation.DesktopDocked -> 0.dp
         MiniPlayerPresentation.MobileDocked -> mobileDockedMetrics.bottomCorner
         MiniPlayerPresentation.DesktopFloating -> 28.dp
-        MiniPlayerPresentation.MobileFloatingAboveNav -> 24.dp
-        MiniPlayerPresentation.MobileFloatingCapsule -> maxOf(floatingCorner, 34.dp)
+        MiniPlayerPresentation.MobileFloatingAboveNav -> 20.dp
+        MiniPlayerPresentation.MobileFloatingCapsule -> 32.dp
         MiniPlayerPresentation.TabletFloating -> 22.dp
     }
     val animatedBottomCorner by animateDpAsState(
@@ -822,6 +822,10 @@ fun SharedTransitionScope.MiniPlayer(
                     )
                 } else {
                     val rowModifier = when {
+                        isMobileCapsule -> Modifier.fillMaxWidth().padding(
+                            horizontal = 8.dp,
+                            vertical = 7.dp,
+                        )
                         isTabletFloating -> Modifier.fillMaxWidth().padding(
                             start = animatedInnerHorizontalPadding.coerceAtLeast(0.dp),
                             end = (animatedInnerHorizontalPadding - 4.dp).coerceAtLeast(0.dp),
@@ -948,14 +952,14 @@ fun SharedTransitionScope.MiniPlayer(
                     if (isDesktopDocked) {
                         Spacer(Modifier.height(2.dp))
                     }
-                } else {
+                } else if (!isMobileCapsule) {
                     CpLinearProgress(
                         progress = progress,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = animatedProgressHorizontalPadding.coerceAtLeast(0.dp))
                             .padding(bottom = animatedDockedProgressBottomPadding.coerceAtLeast(0.dp)),
-                        color = if (useTonalFloatingPill) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.primary,
                         trackColor = if (useTonalFloatingPill) {
                             tonalPillInk.copy(alpha = 0.16f)
                         } else {

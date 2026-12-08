@@ -510,6 +510,7 @@ object AppModel {
     private val KEY_CUSTOM_BACKGROUND_PLAYER_BLUR = "custom_background_player_blur"
     private val KEY_CUSTOM_BACKGROUND_GLASS = "custom_background_glass"
     private val KEY_DESKTOP_PLAYER_VOLUME_VISIBLE = "desktop_player_volume_visible"
+    private val KEY_DESKTOP_PLAYER_EXPRESSIVE_STYLE = "desktop_player_expressive_style"
     private val KEY_PLAYBACK_QUALITY = "playback_quality"
     private val KEY_METERED_PLAYBACK_QUALITY = "playback_quality_metered"
     private val KEY_LISTEN_TOGETHER_ADD_NEXT = "listen_together_add_next"
@@ -702,6 +703,16 @@ object AppModel {
     fun setDesktopPlayerVolumeVisible(visible: Boolean) {
         settings.putString(KEY_DESKTOP_PLAYER_VOLUME_VISIBLE, visible.toString())
         _desktopPlayerVolumeVisible.value = visible
+    }
+
+    private val _desktopPlayerExpressiveStyle = MutableStateFlow(
+        settings.getString(KEY_DESKTOP_PLAYER_EXPRESSIVE_STYLE)?.toBooleanStrictOrNull() ?: true,
+    )
+    val desktopPlayerExpressiveStyleFlow = _desktopPlayerExpressiveStyle.asStateFlow()
+
+    fun setDesktopPlayerExpressiveStyle(expressive: Boolean) {
+        settings.putString(KEY_DESKTOP_PLAYER_EXPRESSIVE_STYLE, expressive.toString())
+        _desktopPlayerExpressiveStyle.value = expressive
     }
 
     private val _fluidBackgroundFps = MutableStateFlow(fluidBackgroundFps())
@@ -1729,6 +1740,8 @@ object AppModel {
     private const val KEY_MOBILE_PLAYER_IMMERSIVE_TIMEOUT = "mobile_player_immersive_timeout"
     private const val KEY_MOBILE_PLAYER_POSTER_MODE = "mobile_player_poster_mode"
     private const val KEY_MOBILE_PLAYER_STYLE = "mobile_player_style"
+    private const val KEY_MOBILE_PLAYER_COVER_SHAPE_MODE = "mobile_player_cover_shape_mode"
+    private const val KEY_MOBILE_PLAYER_COVER_SHAPE_INDEX = "mobile_player_cover_shape_index"
 
     private fun loadMobilePlayerCustomConfig(): cp.player.app.ui.model.MobilePlayerCustomConfig {
         val legacyEnabled = settings.getString(KEY_MODERN_MOBILE_PLAYER)?.toBooleanStrictOrNull() ?: true
@@ -1743,7 +1756,7 @@ object AppModel {
             coverCornerDp = settings.getString(KEY_MOBILE_PLAYER_COVER_CORNER)?.toIntOrNull() ?: 24,
             coverElevationDp = settings.getString(KEY_MOBILE_PLAYER_COVER_ELEVATION)?.toIntOrNull() ?: 16,
             ambientGlow = settings.getString(KEY_MOBILE_PLAYER_AMBIENT_GLOW)?.toBooleanStrictOrNull() ?: true,
-            useWavySeekBar = settings.getString(KEY_MOBILE_PLAYER_WAVY_SEEKBAR)?.toBooleanStrictOrNull() ?: false,
+            useWavySeekBar = settings.getString(KEY_MOBILE_PLAYER_WAVY_SEEKBAR)?.toBooleanStrictOrNull() ?: true,
             lyricsLines = settings.getString(KEY_MOBILE_PLAYER_LYRICS_LINES)?.toIntOrNull() ?: 2,
             lyricsFontSizeSp = settings.getString(KEY_MOBILE_PLAYER_LYRICS_FONT_SIZE)?.toIntOrNull() ?: 17,
             lyricsAlignStart = settings.getString(KEY_MOBILE_PLAYER_LYRICS_ALIGN)?.toBooleanStrictOrNull() ?: false,
@@ -1753,6 +1766,10 @@ object AppModel {
             lyricsImmersiveEnabled = settings.getString(KEY_MOBILE_PLAYER_LYRICS_IMMERSIVE)?.toBooleanStrictOrNull() ?: true,
             lyricsImmersiveTimeoutSeconds = settings.getString(KEY_MOBILE_PLAYER_IMMERSIVE_TIMEOUT)?.toIntOrNull()?.coerceIn(2, 15) ?: 4,
             posterMode = settings.getString(KEY_MOBILE_PLAYER_POSTER_MODE)?.toBooleanStrictOrNull() ?: false,
+            coverShapeMode = cp.player.app.ui.model.CoverShapeMode.fromStorageKey(
+                settings.getString(KEY_MOBILE_PLAYER_COVER_SHAPE_MODE),
+            ),
+            coverFixedShapeIndex = settings.getString(KEY_MOBILE_PLAYER_COVER_SHAPE_INDEX)?.toIntOrNull()?.coerceIn(0, 6) ?: 1,
         )
     }
 
@@ -1783,6 +1800,8 @@ object AppModel {
         settings.putString(KEY_MOBILE_PLAYER_IMMERSIVE_TIMEOUT, updated.lyricsImmersiveTimeoutSeconds.toString())
         settings.putString(KEY_MOBILE_PLAYER_POSTER_MODE, updated.posterMode.toString())
         settings.putString(KEY_MOBILE_PLAYER_STYLE, updated.style.storageKey)
+        settings.putString(KEY_MOBILE_PLAYER_COVER_SHAPE_MODE, updated.coverShapeMode.storageKey)
+        settings.putString(KEY_MOBILE_PLAYER_COVER_SHAPE_INDEX, updated.coverFixedShapeIndex.toString())
         _mobilePlayerCustomConfig.value = updated
     }
 

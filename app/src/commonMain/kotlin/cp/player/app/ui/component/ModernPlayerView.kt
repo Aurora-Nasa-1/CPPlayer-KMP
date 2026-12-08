@@ -276,6 +276,7 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
                 initialPositionMs = initialPositionMs,
                 config = config,
                 lyricsExpanded = lyricsExpanded,
+                supportsComments = supportsComments,
                 onBack = onBack,
                 onToggleLyrics = toggleLyrics,
                 onToggleTranslation = toggleTranslation,
@@ -286,6 +287,8 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
                 onLike = { AppModel.toggleFavoriteOf(state.currentTrack?.id) },
                 onArtistClick = onArtist,
                 onQueue = { showQueue = true },
+                onComments = { showComments = true },
+                onCast = { more.showDevicePicker = true },
                 onMore = { more.showMoreMenu = true },
                 onSongInfoAndQuality = { more.showSongInfo = true },
                 onTogglePosterMode = {
@@ -364,7 +367,11 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
             onRepeat = onRepeat,
         )
     }
-    PlayerMoreSheets(state = state, sheets = more)
+    PlayerMoreSheets(
+        state = state,
+        sheets = more,
+        onOpenComments = if (supportsComments) ({ showComments = true }) else null,
+    )
 }
 
 @Composable

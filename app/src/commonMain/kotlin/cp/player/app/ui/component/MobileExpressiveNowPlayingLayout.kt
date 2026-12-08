@@ -23,16 +23,22 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -77,9 +83,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.isAndroidPlatform
@@ -90,6 +101,7 @@ import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpTypography
 import cp.player.app.ui.theme.containsKana
 import cp.player.app.ui.theme.cpNestedSurface
+import cp.player.app.ui.theme.parsePlayerTitle
 import cp.player.app.ui.util.LyricOffsetManager
 import cp.player.app.ui.util.SeekAvailability
 import cp.player.app.ui.util.formatTimeMs
@@ -107,6 +119,74 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
+ * 手机端 Expressive 播放页的响应式尺寸与上下动态边距参数。
+ *
+ * 所有纵向参数基于扣除系统栏安全区后的 `safeHeight / fontScale` 连续插值，
+ * 避免在窄矮屏上溢出裁切，同时在修长屏上为顶栏与底栏留出呼吸感。
+ */
+internal data class ExpressiveLayoutMetrics(
+    val safeWidth: Dp,
+    val safeHeight: Dp,
+    val fontScale: Float,
+    val heightFraction: Float,
+    val widthFraction: Float,
+    val compact: Boolean,
+    val narrow: Boolean,
+    val horizontalPadding: Dp,
+    val topOuterPadding: Dp,
+    val topBarBottomPadding: Dp,
+    val topButtonSize: Dp,
+    val topBarGap: Dp,
+    val bottomTopPadding: Dp,
+    val bottomOuterPadding: Dp,
+    val controlsGap: Dp,
+    val transportHeight: Dp,
+    val modeBarHeight: Dp,
+    val lyricsBarTopPadding: Dp,
+    val lyricsBarBottomPadding: Dp,
+)
+
+internal fun computeExpressiveLayoutMetrics(
+    safeWidth: Dp,
+    safeHeight: Dp,
+    fontScale: Float = 1f,
+): ExpressiveLayoutMetrics {
+    val normalizedFontScale = fontScale.coerceIn(1f, 1.35f)
+    val effectiveHeight = (safeHeight.value / normalizedFontScale).dp
+    val heightFraction = ((effectiveHeight - 560.dp) / (880.dp - 560.dp)).coerceIn(0f, 1f)
+    val widthFraction = ((safeWidth - 320.dp) / (440.dp - 320.dp)).coerceIn(0f, 1f)
+    val compact = effectiveHeight < 680.dp || fontScale > 1.25f
+    val narrow = safeWidth < 360.dp
+    val horizontalPadding = when {
+        safeWidth < 360.dp -> 16.dp
+        safeWidth < 400.dp -> 20.dp
+        safeWidth < 440.dp -> 24.dp
+        else -> CpSpacing.playerHorizontal
+    }
+    return ExpressiveLayoutMetrics(
+        safeWidth = safeWidth,
+        safeHeight = safeHeight,
+        fontScale = fontScale,
+        heightFraction = heightFraction,
+        widthFraction = widthFraction,
+        compact = compact,
+        narrow = narrow,
+        horizontalPadding = horizontalPadding,
+        topOuterPadding = lerp(4.dp, 20.dp, heightFraction),
+        topBarBottomPadding = lerp(6.dp, 14.dp, heightFraction),
+        topButtonSize = if (narrow) 40.dp else 44.dp,
+        topBarGap = if (narrow) 8.dp else 10.dp,
+        bottomTopPadding = lerp(4.dp, 12.dp, heightFraction),
+        bottomOuterPadding = lerp(8.dp, 28.dp, heightFraction),
+        controlsGap = lerp(8.dp, 18.dp, heightFraction),
+        transportHeight = lerp(60.dp, 76.dp, heightFraction),
+        modeBarHeight = lerp(50.dp, 58.dp, heightFraction),
+        lyricsBarTopPadding = lerp(4.dp, 10.dp, heightFraction),
+        lyricsBarBottomPadding = lerp(8.dp, 24.dp, heightFraction),
+    )
+}
+
+/**
  * M3 Expressive 表现力移动端播放版式（与原仿 AM 版式共用同一 [ModernPlayerScreenContent] 宿主）。
  *
  * 特点：
@@ -121,6 +201,7 @@ internal fun MobileExpressiveNowPlayingLayout(
     initialPositionMs: Long = state.positionMs,
     config: MobilePlayerCustomConfig,
     lyricsExpanded: Boolean,
+    supportsComments: Boolean = false,
     onBack: () -> Unit,
     onToggleLyrics: () -> Unit,
     onToggleTranslation: () -> Unit,
@@ -131,6 +212,8 @@ internal fun MobileExpressiveNowPlayingLayout(
     onLike: () -> Unit,
     onArtistClick: ((ArtistSummary) -> Unit)?,
     onQueue: () -> Unit,
+    onComments: (() -> Unit)? = null,
+    onCast: (() -> Unit)? = null,
     onMore: () -> Unit,
     onSongInfoAndQuality: (() -> Unit)? = null,
     onTogglePosterMode: (() -> Unit)? = null,
@@ -190,59 +273,64 @@ internal fun MobileExpressiveNowPlayingLayout(
         }
     } else Modifier
 
-    BoxWithConstraints(
+    Box(
         modifier,
         contentAlignment = Alignment.TopCenter,
     ) {
-        val compact = maxHeight < 700.dp || LocalDensity.current.fontScale > 1.25f
-        val horizontalPadding = when {
-            maxWidth < 380.dp -> 20.dp
-            maxWidth < 440.dp -> 24.dp
-            else -> CpSpacing.playerHorizontal
-        }
-        val track = state.currentTrack
-        val topTonalColor = colors.onSurface.copy(alpha = 0.11f)
-
-        Column(
-            contentModifier.widthIn(max = CpSpacing.playerMaxWidth).fillMaxSize()
-                .padding(horizontal = horizontalPadding)
-                .then(immersiveInteractionModifier),
+        // ⚠️ BoxWithConstraints 必须放在 contentModifier（含 systemBars）内层，
+        // 否则测到的是未扣状态栏/导航栏的屏幕总高，compact 与上下动态边距会失真。
+        BoxWithConstraints(
+            contentModifier.widthIn(max = CpSpacing.playerMaxWidth).fillMaxSize(),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            // ── M3E 顶栏：左侧收起圆钮 + 中间曲目抬头 + 右侧连通按钮组 ──
-            AnimatedVisibility(
-                visible = !isImmersive,
-                enter = fadeIn(CpMotion.effects()) + expandVertically(CpMotion.spatial()),
-                exit = fadeOut(CpMotion.effects()) + shrinkVertically(CpMotion.spatial()),
+            val metrics = computeExpressiveLayoutMetrics(
+                safeWidth = maxWidth,
+                safeHeight = maxHeight,
+                fontScale = LocalDensity.current.fontScale,
+            )
+            val track = state.currentTrack
+            val topTonalColor = colors.onSurface.copy(alpha = 0.11f)
+
+            Column(
+                Modifier.fillMaxSize()
+                    .padding(horizontal = metrics.horizontalPadding)
+                    .then(immersiveInteractionModifier),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = if (compact) 6.dp else 10.dp, bottom = if (compact) 8.dp else 12.dp)
-                        .then(dismissGesture),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                // ── M3E 顶栏：左侧收起圆钮 + 中间曲目抬头 + 右侧连通按钮组 ──
+                AnimatedVisibility(
+                    visible = !isImmersive,
+                    enter = fadeIn(CpMotion.effects()) + expandVertically(CpMotion.spatial()),
+                    exit = fadeOut(CpMotion.effects()) + shrinkVertically(CpMotion.spatial()),
                 ) {
-                    val collapseInteraction = remember { MutableInteractionSource() }
-                    Surface(
-                        onClick = onBack,
+                    Row(
                         modifier = Modifier
-                            .size(44.dp)
-                            .cpPressScale(collapseInteraction, pressedScale = 0.90f)
-                            .semantics { contentDescription = s.player.collapse }
-                            .testTag("player-collapse"),
-                        shape = CircleShape,
-                        color = topTonalColor,
-                        contentColor = colors.onSurface,
-                        interactionSource = collapseInteraction,
+                            .fillMaxWidth()
+                            .padding(top = metrics.topOuterPadding, bottom = metrics.topBarBottomPadding)
+                            .then(dismissGesture),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(metrics.topBarGap),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = s.player.collapse,
-                                modifier = Modifier.size(24.dp),
-                            )
+                        val collapseInteraction = remember { MutableInteractionSource() }
+                        Surface(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .size(metrics.topButtonSize)
+                                .cpPressScale(collapseInteraction, pressedScale = 0.90f)
+                                .semantics { contentDescription = s.player.collapse }
+                                .testTag("player-collapse"),
+                            shape = CircleShape,
+                            color = topTonalColor,
+                            contentColor = colors.onSurface,
+                            interactionSource = collapseInteraction,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = s.player.collapse,
+                                    modifier = Modifier.size(if (metrics.narrow) 22.dp else 24.dp),
+                                )
+                            }
                         }
-                    }
 
                     Box(Modifier.weight(1f)) {
                         val showHeaderTrack = track != null && (lyricsExpanded || !config.posterMode)
@@ -285,15 +373,34 @@ internal fun MobileExpressiveNowPlayingLayout(
                                     ),
                                 )
                             }
-                        } else if (onTogglePosterMode != null) {
-                            add(
-                                CpConnectedIconAction(
-                                    icon = Icons.Rounded.AutoAwesome,
-                                    contentDescription = if (isZh) "切换花型海报模式" else "Toggle poster mode",
-                                    onClick = onTogglePosterMode,
-                                    selected = config.posterMode,
-                                ),
-                            )
+                        } else {
+                            if (onTogglePosterMode != null) {
+                                add(
+                                    CpConnectedIconAction(
+                                        icon = Icons.Rounded.AutoAwesome,
+                                        contentDescription = if (isZh) "切换花型海报模式" else "Toggle poster mode",
+                                        onClick = onTogglePosterMode,
+                                        selected = config.posterMode,
+                                    ),
+                                )
+                            }
+                            if (supportsComments && onComments != null) {
+                                add(
+                                    CpConnectedIconAction(
+                                        icon = Icons.AutoMirrored.Rounded.Comment,
+                                        contentDescription = s.player.songComments,
+                                        onClick = onComments,
+                                    ),
+                                )
+                            } else if (onCast != null) {
+                                add(
+                                    CpConnectedIconAction(
+                                        icon = Icons.Rounded.Cast,
+                                        contentDescription = s.player.audioOutputDevice,
+                                        onClick = onCast,
+                                    ),
+                                )
+                            }
                         }
                         if (onSongInfoAndQuality != null) {
                             add(
@@ -314,7 +421,7 @@ internal fun MobileExpressiveNowPlayingLayout(
                     }
                     CpExpressiveConnectedIconCluster(
                         actions = topActions,
-                        buttonSize = 44.dp,
+                        buttonSize = metrics.topButtonSize,
                         containerColor = topTonalColor,
                         selectedContainerColor = colors.primaryContainer,
                         contentColor = colors.onSurface,
@@ -388,8 +495,9 @@ internal fun MobileExpressiveNowPlayingLayout(
                             config = config,
                             positionFlow = positionFlow,
                             initialPositionMs = initialPositionMs,
-                            compact = compact,
+                            metrics = metrics,
                             onToggleLyrics = onToggleLyrics,
+                            onTogglePosterMode = onTogglePosterMode,
                             onArtistClick = onArtistClick,
                             onSkipNext = onSkipNext,
                             onSkipPrevious = onSkipPrevious,
@@ -408,8 +516,9 @@ internal fun MobileExpressiveNowPlayingLayout(
                             config = config,
                             positionFlow = positionFlow,
                             initialPositionMs = initialPositionMs,
-                            compact = compact,
+                            metrics = metrics,
                             onToggleLyrics = onToggleLyrics,
+                            onTogglePosterMode = onTogglePosterMode,
                             onSkipNext = onSkipNext,
                             onSkipPrevious = onSkipPrevious,
                             dismissGesture = dismissGesture,
@@ -436,16 +545,16 @@ internal fun MobileExpressiveNowPlayingLayout(
                         onCollapseLyrics = onToggleLyrics,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 8.dp, bottom = if (compact) 12.dp else 18.dp)
+                            .padding(top = metrics.lyricsBarTopPadding, bottom = metrics.lyricsBarBottomPadding)
                             .testTag("player-transport"),
                     )
                 } else {
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .padding(top = if (compact) 4.dp else 8.dp, bottom = if (compact) 12.dp else 20.dp)
+                            .padding(top = metrics.bottomTopPadding, bottom = metrics.bottomOuterPadding)
                             .testTag("player-transport"),
-                        verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(metrics.controlsGap),
                     ) {
                         PlayerTimeline(
                             state = state,
@@ -462,7 +571,8 @@ internal fun MobileExpressiveNowPlayingLayout(
                             onPrevious = onSkipPrevious,
                             onTogglePlay = onTogglePlay,
                             onNext = onSkipNext,
-                            compact = compact,
+                            compact = metrics.compact,
+                            buttonHeight = metrics.transportHeight,
                             modifier = Modifier.testTag("player-play-pause"),
                         )
                         state.error?.takeIf(String::isNotBlank)?.let { error ->
@@ -473,82 +583,62 @@ internal fun MobileExpressiveNowPlayingLayout(
                                 maxLines = 3,
                             )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val dockActions = buildList {
-                                if (onShuffle != null) {
-                                    add(
-                                        CpDockPillAction(
-                                            icon = Icons.Rounded.Shuffle,
-                                            contentDescription = s.player.shuffle,
-                                            onClick = onShuffle,
-                                            selected = state.shuffleEnabled,
-                                        ),
-                                    )
-                                }
-                                if (onRepeat != null) {
-                                    add(
-                                        CpDockPillAction(
-                                            icon = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                                            contentDescription = when (state.repeatMode) {
-                                                RepeatMode.ONE -> s.player.repeatOne
-                                                RepeatMode.ALL -> s.player.repeatAll
-                                                RepeatMode.OFF -> s.player.repeat
-                                            },
-                                            onClick = onRepeat,
-                                            selected = state.repeatMode != RepeatMode.OFF,
-                                        ),
-                                    )
-                                }
+                        val modeSegments = buildList {
+                            if (onShuffle != null) {
                                 add(
-                                    CpDockPillAction(
-                                        icon = if (state.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                        contentDescription = if (state.isFavorite) s.player.unlike else s.player.like,
-                                        onClick = onLike,
-                                        selected = state.isFavorite,
-                                    ),
-                                )
-                                add(
-                                    CpDockPillAction(
-                                        icon = Icons.Rounded.MoreHoriz,
-                                        contentDescription = s.player.more,
-                                        onClick = onMore,
+                                    CpModeBarSegment(
+                                        active = state.shuffleEnabled,
+                                        icon = Icons.Rounded.Shuffle,
+                                        contentDescription = s.player.shuffle,
+                                        onClick = onShuffle,
                                     ),
                                 )
                             }
-                            CpExpressivePillDock(
-                                actions = dockActions,
-                                trayColor = colors.onSurface.copy(alpha = 0.12f),
-                                activeChipColor = colors.primaryContainer,
-                                activeContentColor = colors.onPrimaryContainer,
-                                inactiveContentColor = colors.onSurface.copy(alpha = 0.86f),
+                            if (onRepeat != null) {
+                                add(
+                                    CpModeBarSegment(
+                                        active = state.repeatMode != RepeatMode.OFF,
+                                        icon = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                        contentDescription = when (state.repeatMode) {
+                                            RepeatMode.ONE -> s.player.repeatOne
+                                            RepeatMode.ALL -> s.player.repeatAll
+                                            RepeatMode.OFF -> s.player.repeat
+                                        },
+                                        onClick = onRepeat,
+                                    ),
+                                )
+                            }
+                            add(
+                                CpModeBarSegment(
+                                    active = state.isFavorite,
+                                    icon = if (state.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = if (state.isFavorite) s.player.unlike else s.player.like,
+                                    onClick = onLike,
+                                ),
                             )
-                            val lyricsInteraction = remember { MutableInteractionSource() }
-                            Surface(
-                                onClick = onToggleLyrics,
-                                modifier = Modifier
-                                    .size(50.dp)
-                                    .cpPressScale(lyricsInteraction, pressedScale = 0.90f)
-                                    .testTag("player-lyrics-toggle"),
-                                shape = CircleShape,
-                                color = colors.onSurface.copy(alpha = 0.12f),
-                                contentColor = colors.onSurface,
-                                interactionSource = lyricsInteraction,
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Lyrics,
-                                        contentDescription = s.player.lyricsExpand,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                            }
+                            add(
+                                CpModeBarSegment(
+                                    active = false,
+                                    icon = Icons.Rounded.MoreHoriz,
+                                    contentDescription = s.player.more,
+                                    onClick = onMore,
+                                ),
+                            )
                         }
+                        CpPlayerModeBar(
+                            segments = modeSegments,
+                            trailingIcon = Icons.Rounded.Lyrics,
+                            trailingContentDescription = s.player.lyricsExpand,
+                            onTrailingClick = onToggleLyrics,
+                            trailingActive = lyricsExpanded,
+                            height = metrics.modeBarHeight,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("player-lyrics-toggle"),
+                        )
                     }
                 }
+            }
             }
         }
     }
@@ -625,8 +715,9 @@ private fun ClassicCoverStage(
     config: MobilePlayerCustomConfig,
     positionFlow: Flow<Long>?,
     initialPositionMs: Long,
-    compact: Boolean,
+    metrics: ExpressiveLayoutMetrics,
     onToggleLyrics: () -> Unit,
+    onTogglePosterMode: (() -> Unit)?,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
     dismissGesture: Modifier,
@@ -640,19 +731,32 @@ private fun ClassicCoverStage(
         animationSpec = CpMotion.spatialSlow(),
         label = "expressiveClassicArtScale",
     )
-    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        val lyricsAllowance = if (compact) 54.dp else 72.dp
-        val gap = if (compact) 10.dp else 16.dp
+    BoxWithConstraints(
+        modifier.padding(vertical = lerp(4.dp, 16.dp, metrics.heightFraction)),
+        contentAlignment = Alignment.Center,
+    ) {
+        val effectiveCompact = metrics.compact || maxHeight < 290.dp
+        val lyricsAllowance = if (effectiveCompact) {
+            (48f * metrics.fontScale.coerceAtLeast(1f)).dp
+        } else {
+            (68f * metrics.fontScale.coerceAtLeast(1f)).dp
+        }
+        val gap = lerp(10.dp, 20.dp, metrics.heightFraction)
+        val maxArtWidth = minOf(maxWidth, 384.dp)
+        val minArtSize = minOf(maxArtWidth, (maxHeight * 0.48f).coerceAtLeast(64.dp), 120.dp)
         val artSize = minOf(
-            maxWidth,
-            (maxHeight - lyricsAllowance - gap - 8.dp).coerceAtLeast(140.dp),
+            maxArtWidth,
+            (maxHeight - lyricsAllowance - gap - 6.dp).coerceAtLeast(minArtSize),
         )
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Surface(
+            CpBufferingArtwork(
+                buffering = state.isBuffering,
+                shape = MaterialTheme.shapes.extraLarge,
+                bufferingKey = track.id,
                 modifier = Modifier
                     .size(artSize)
                     .graphicsLayer {
@@ -666,10 +770,8 @@ private fun ClassicCoverStage(
                     .then(artworkModifier)
                     .then(dismissGesture)
                     .then(swipeMod)
+                    .then(if (onTogglePosterMode != null) Modifier.clickable(onClick = onTogglePosterMode) else Modifier)
                     .testTag("player-artwork"),
-                shape = MaterialTheme.shapes.extraLarge,
-                color = cpNestedSurface(),
-                shadowElevation = 6.dp,
             ) {
                 CpArtworkImage(
                     request = rememberCoverImageRequest(track.coverUrl, targetPx = 512, placeholderBucketPx = 128),
@@ -685,7 +787,7 @@ private fun ClassicCoverStage(
                 config = config,
                 positionFlow = positionFlow,
                 initialPositionMs = initialPositionMs,
-                compact = compact,
+                compact = effectiveCompact,
                 onClick = onToggleLyrics,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -718,24 +820,6 @@ private fun ClassicInlineLyricsLeaf(
     )
 }
 
-/** 拆出标题括号里的版本后缀（如「如果爱忘了 (live)」→ 主标题「如果爱忘了」+ 副标「live」）。 */
-private fun splitEditorialTitle(rawTitle: String): Pair<String, String?> {
-    val trimmed = rawTitle.trim()
-    val match = Regex("""^(.*?)\s*[（(]([^()（）]{1,24})[)）]\s*$""").matchEntire(trimmed)
-    if (match != null) {
-        val main = match.groupValues[1].trim()
-        val tag = match.groupValues[2].trim()
-        if (main.isNotEmpty() && tag.isNotEmpty()) return main to tag
-    }
-    return trimmed to null
-}
-
-/**
- * M3E 表现力花型海报舞台：
- * - 上区：巨幅粗体主标题；
- * - 中区：实时平滑逐字歌词条（填补中间呼吸空白，点击展开全屏歌词）；
- * - 下区：左下元数据与等宽实时时间码 + 右下 [CpPosterArtwork] 花型/星芒变形封面。
- */
 @Composable
 private fun EditorialPosterStage(
     track: TrackSummary,
@@ -743,8 +827,9 @@ private fun EditorialPosterStage(
     config: MobilePlayerCustomConfig,
     positionFlow: Flow<Long>?,
     initialPositionMs: Long,
-    compact: Boolean,
+    metrics: ExpressiveLayoutMetrics,
     onToggleLyrics: () -> Unit,
+    onTogglePosterMode: (() -> Unit)?,
     onArtistClick: ((ArtistSummary) -> Unit)?,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -755,42 +840,62 @@ private fun EditorialPosterStage(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val (headline, versionTag) = remember(track.name) { splitEditorialTitle(track.name) }
+    val titleInfo = remember(track.name) { parsePlayerTitle(track.name) }
+    val versionTag = titleInfo.version.takeIf(String::isNotBlank)
     val (swipeX, swipeMod) = rememberExpressiveArtworkSwipe(track.id, onSkipNext, onSkipPrevious)
     val maxSwipeOffsetPx = with(LocalDensity.current) { 104.dp.toPx() }
-    val headlineFontSize = when {
-        compact && headline.length > 10 -> 24.sp
-        headline.length <= 6 -> 42.sp
-        headline.length <= 12 -> 32.sp
-        else -> 26.sp
-    }
-    val headlineLineHeight = (headlineFontSize.value * 1.15f).sp
 
     BoxWithConstraints(
-        modifier = modifier.then(dismissGesture).padding(vertical = 2.dp),
+        modifier = modifier.then(dismissGesture),
+        contentAlignment = Alignment.Center,
     ) {
-        val artSize = minOf(maxWidth * 0.54f, maxHeight * 0.46f).coerceIn(146.dp, 214.dp)
+        val stageHeightT = ((maxHeight - 260.dp) / (480.dp - 260.dp)).coerceIn(0f, 1f)
+        val scaleT = minOf(metrics.widthFraction, stageHeightT)
+        val tightVertical = maxHeight < 300.dp || metrics.fontScale > 1.25f
+        val maxTitleFontSize = (42f + (74f - 42f) * scaleT).sp
+        val minTitleFontSize = if (tightVertical || metrics.narrow) 20.sp else 24.sp
+        val titleMaxLines = if (maxHeight < 280.dp) 2 else 3
+        val widthArtFactor = if (metrics.narrow) 0.48f else 0.54f
+        val maxArtCap = lerp(164.dp, 236.dp, scaleT)
+        val minArtFloor = minOf(maxWidth * widthArtFactor, (maxHeight * 0.36f).coerceAtLeast(72.dp), 108.dp)
+        val artSize = minOf(maxWidth * widthArtFactor, maxHeight * 0.44f, maxArtCap).coerceAtLeast(minArtFloor)
+        val stageTopPad = lerp(2.dp, 10.dp, stageHeightT)
+        val stageBottomPad = lerp(4.dp, 14.dp, stageHeightT)
+        val minGapAboveLyrics = lerp(4.dp, 12.dp, stageHeightT)
+        val minGapBelowLyrics = lerp(6.dp, 14.dp, stageHeightT)
+        val denseMetadata = metrics.narrow || maxHeight < 310.dp
 
         Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 500.dp)
+                .fillMaxHeight()
+                .padding(top = stageTopPad, bottom = stageBottomPad),
         ) {
-            // 上区：巨幅编辑感主标题
-            CpText(
-                text = headline,
+            // 上区：Sona 同款 TextAutoSize + CJK 平衡断行 Black 大字主标题
+            BasicText(
+                text = titleInfo.boldText,
                 modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .padding(top = if (compact) 2.dp else 6.dp)
+                    .fillMaxWidth(0.95f)
                     .then(titleModifier)
                     .testTag("player-track-title"),
-                style = MaterialTheme.typography.displaySmall.copy(
-                    fontSize = headlineFontSize,
-                    lineHeight = headlineLineHeight,
-                    fontWeight = FontWeight.ExtraBold,
+                style = MaterialTheme.typography.displayLarge.copy(
+                    color = colors.primary,
+                    fontWeight = FontWeight.Black,
+                    lineHeight = TextUnit.Unspecified,
+                    lineBreak = LineBreak.Heading,
                 ),
-                color = colors.primary,
-                maxLines = 2,
+                maxLines = titleMaxLines,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = minTitleFontSize,
+                    maxFontSize = maxTitleFontSize,
+                    stepSize = 2.sp,
+                ),
             )
+
+            Spacer(Modifier.height(minGapAboveLyrics))
+            Spacer(Modifier.weight(0.42f))
 
             // 中区：实时逐字卡拉OK歌词（独立叶子节点，仅本区块在播放时丝滑插值扫词）
             PosterKaraokeLyricsStrip(
@@ -798,24 +903,23 @@ private fun EditorialPosterStage(
                 config = config,
                 positionFlow = positionFlow,
                 initialPositionMs = initialPositionMs,
-                compact = compact,
+                fontSizeSp = (16f + (21f - 16f) * scaleT).sp,
                 onClick = onToggleLyrics,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = if (compact) 4.dp else 8.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
+
+            Spacer(Modifier.height(minGapBelowLyrics))
+            Spacer(Modifier.weight(0.58f))
 
             // 下区：左下元数据与时间码 + 右下有机花型变形封面
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = if (compact) 4.dp else 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(if (metrics.narrow) 10.dp else 12.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (denseMetadata) 3.dp else 5.dp),
                 ) {
                     val badgeLabel = versionTag ?: state.sourceQualityLabel?.takeIf { it.isNotBlank() }
                     if (!badgeLabel.isNullOrBlank()) {
@@ -837,7 +941,8 @@ private fun EditorialPosterStage(
                         track = track,
                         onArtistClick = onArtistClick,
                         modifier = Modifier.then(artistModifier).testTag("player-track-artist"),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = (if (denseMetadata) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium)
+                            .copy(fontWeight = FontWeight.SemiBold),
                         color = colors.onSurface,
                         maxLines = 2,
                     )
@@ -854,11 +959,13 @@ private fun EditorialPosterStage(
                         state = state,
                         positionFlow = positionFlow,
                         initialPositionMs = initialPositionMs,
+                        dense = denseMetadata,
                     )
                 }
 
-                CpPosterArtwork(
-                    isPlaying = state.isPlaying,
+                CpTrackMorphArtwork(
+                    trackKey = track.id,
+                    isBuffering = state.isBuffering,
                     modifier = Modifier
                         .size(artSize)
                         .graphicsLayer {
@@ -869,6 +976,7 @@ private fun EditorialPosterStage(
                         }
                         .then(artworkModifier)
                         .then(swipeMod)
+                        .then(if (onTogglePosterMode != null) Modifier.clickable(onClick = onTogglePosterMode) else Modifier)
                         .testTag("player-artwork"),
                 ) {
                     CpArtworkImage(
@@ -898,7 +1006,7 @@ private fun PosterKaraokeLyricsStrip(
     config: MobilePlayerCustomConfig,
     positionFlow: Flow<Long>?,
     initialPositionMs: Long,
-    compact: Boolean,
+    fontSizeSp: TextUnit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -997,13 +1105,13 @@ private fun PosterKaraokeLyricsStrip(
     }
     val secondaryText = translation ?: nextLineText
     val isSecondaryJapanese = translation == null && (isJapaneseLyrics || secondaryText.containsKana())
-    val lyricFontSp = if (compact) 17.sp else 20.sp
+    val lyricFontSp = fontSizeSp
 
     Column(
         modifier = modifier
             .clip(MaterialTheme.shapes.large)
             .clickable(role = Role.Button, onClickLabel = s.player.lyricsExpand, onClick = onClick)
-            .padding(vertical = 6.dp),
+            .padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         CpText(
@@ -1037,6 +1145,7 @@ private fun PosterTimecodeLeaf(
     state: PlaybackUiState,
     positionFlow: Flow<Long>?,
     initialPositionMs: Long,
+    dense: Boolean = false,
 ) {
     val positionMs = positionFlow?.let { flow ->
         flow.collectAsState(initial = initialPositionMs).value
@@ -1045,7 +1154,9 @@ private fun PosterTimecodeLeaf(
     val totalText = if (duration > 0L) formatTimeMs(duration) else SeekAvailability.UNKNOWN_DURATION_LABEL
     CpText(
         text = "${formatTimeMs(positionMs)} / $totalText",
-        style = CpTypography.timecode(MaterialTheme.typography.titleMedium),
+        style = CpTypography.timecode(
+            if (dense) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
+        ),
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,

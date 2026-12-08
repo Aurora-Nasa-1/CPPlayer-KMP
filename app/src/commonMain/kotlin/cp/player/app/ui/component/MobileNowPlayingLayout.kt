@@ -163,44 +163,12 @@ internal fun MobileNowPlayingLayout(
 ) {
     val colors = MaterialTheme.colorScheme
     val s = cpStrings()
-    var lastInteractionTime by remember { mutableLongStateOf(currentTimeMillis()) }
-
-    LaunchedEffect(
-        lyricsExpanded,
-        isImmersive,
-        lastInteractionTime,
-        config.lyricsImmersiveEnabled,
-        config.lyricsImmersiveTimeoutSeconds,
-    ) {
-        if (!lyricsExpanded || !config.lyricsImmersiveEnabled || isImmersive) {
-            return@LaunchedEffect
-        }
-        val timeoutMs = config.lyricsImmersiveTimeoutSeconds.coerceIn(2, 15) * 1000L
-        while (true) {
-            val elapsed = currentTimeMillis() - lastInteractionTime
-            val remaining = timeoutMs - elapsed
-            if (remaining <= 0L) {
-                onImmersiveChange(true)
-                break
-            }
-            delay(remaining.coerceAtLeast(100L))
-        }
-    }
-
-    val immersiveInteractionModifier = if (lyricsExpanded && config.lyricsImmersiveEnabled) {
-        Modifier.pointerInput(isImmersive) {
-            awaitPointerEventScope {
-                while (true) {
-                    val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                    lastInteractionTime = currentTimeMillis()
-                    if (isImmersive) {
-                        onImmersiveChange(false)
-                        event.changes.forEach { it.consume() }
-                    }
-                }
-            }
-        }
-    } else Modifier
+    val immersiveInteractionModifier = rememberPlayerImmersiveIdleModifier(
+        lyricsExpanded = lyricsExpanded,
+        isImmersive = isImmersive,
+        config = config,
+        onImmersiveChange = onImmersiveChange,
+    )
 
     BoxWithConstraints(
         modifier,
@@ -369,60 +337,12 @@ internal fun MobileNowPlayingLayout(
                             (maxHeight - titleHeight - artworkGap - topGap - bottomGap)
                                 .coerceAtLeast(0.dp),
                         )
-                        val artworkSwipeX = remember { Animatable(0f) }
-                        val artworkScope = rememberCoroutineScope()
-                        val haptics = LocalCpHaptics.current
-                        val dismissHandler = LocalPlayerDismissHandler.current
-                        val density = LocalDensity.current
-                        val swipeThresholdPx = with(density) { 72.dp.toPx() }
-                        val maxSwipeOffsetPx = with(density) { 104.dp.toPx() }
-                        val flingVelocityPx = with(density) { 650.dp.toPx() }
-                        val currentSkipNext by rememberUpdatedState(onSkipNext)
-                        val currentSkipPrev by rememberUpdatedState(onSkipPrevious)
-                        val swipeReturnSpec = CpMotion.spatial<Float>()
-                        val artworkSwipeModifier = Modifier.pointerInput(track.id, swipeThresholdPx) {
-                            val tracker = VelocityTracker()
-                            var totalDrag = 0f
-                            var armed = false
-                            detectHorizontalDragGestures(
-                                onDragStart = {
-                                    tracker.resetTracking()
-                                    totalDrag = 0f
-                                    armed = false
-                                },
-                                onHorizontalDrag = { change, dragAmount ->
-                                    if (dismissHandler?.isDragging == true) return@detectHorizontalDragGestures
-                                    tracker.addPosition(change.uptimeMillis, change.position)
-                                    change.consume()
-                                    totalDrag += dragAmount
-                                    val visualX = (totalDrag * 0.55f).coerceIn(-maxSwipeOffsetPx, maxSwipeOffsetPx)
-                                    artworkScope.launch { artworkSwipeX.snapTo(visualX) }
-                                    val nextArmed = abs(totalDrag) >= swipeThresholdPx
-                                    if (nextArmed && !armed) {
-                                        armed = true
-                                        haptics.perform(CpHaptic.Tick)
-                                    } else if (!nextArmed) {
-                                        armed = false
-                                    }
-                                },
-                                onDragEnd = {
-                                    val velocityX = runCatching { tracker.calculateVelocity().x }.getOrDefault(0f)
-                                    val triggered = abs(totalDrag) >= swipeThresholdPx || abs(velocityX) >= flingVelocityPx
-                                    if (triggered) {
-                                        if (!armed) haptics.perform(CpHaptic.Tick)
-                                        if (totalDrag < 0f || (totalDrag == 0f && velocityX < 0f)) {
-                                            currentSkipNext()
-                                        } else {
-                                            currentSkipPrev()
-                                        }
-                                    }
-                                    artworkScope.launch { artworkSwipeX.animateTo(0f, swipeReturnSpec) }
-                                },
-                                onDragCancel = {
-                                    artworkScope.launch { artworkSwipeX.animateTo(0f, swipeReturnSpec) }
-                                },
-                            )
-                        }
+                        val (artworkSwipeX, artworkSwipeModifier) = rememberPlayerArtworkSwipe(
+                            trackId = track.id,
+                            onSkipNext = onSkipNext,
+                            onSkipPrevious = onSkipPrevious,
+                        )
+                        val maxSwipeOffsetPx = with(LocalDensity.current) { 104.dp.toPx() }
                         Column(Modifier.fillMaxWidth()) {
                             Spacer(Modifier.height(topGap))
                             PlayerArtwork(
@@ -711,12 +631,12 @@ internal fun PlayerTimeline(
     Column(Modifier.fillMaxWidth()) {
         when {
             expressiveStyle && useWavy -> {
-                CpSeekBar(
+                CpWaveSeekBar(
                     positionMs = positionMs,
                     durationMs = duration,
-                    onSeek = onSeek,
+                    isPlaying = state.isPlaying,
                     enabled = seekable,
-                    waveFlowing = state.isPlaying,
+                    onSeek = onSeek,
                     trackKey = state.currentTrack?.id,
                     modifier = Modifier.fillMaxWidth().testTag("player-seek"),
                 )

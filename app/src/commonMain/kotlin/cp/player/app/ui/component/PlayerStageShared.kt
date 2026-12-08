@@ -4,6 +4,8 @@ package cp.player.app.ui.component
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -14,6 +16,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -32,14 +35,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +65,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -60,6 +77,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
+import cp.player.app.ui.feedback.CpHaptic
+import cp.player.app.ui.feedback.LocalCpHaptics
+import cp.player.app.ui.model.CoverShapeMode
+import cp.player.app.ui.model.MobilePlayerCustomConfig
 import cp.player.app.ui.theme.CoverFluidPaletteCache
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.LocalIsDarkTheme
@@ -69,6 +90,11 @@ import cp.player.core.music.ArtistSummary
 import cp.player.core.music.TrackSummary
 import cp.player.core.playback.PlaybackUiState
 import cp.player.core.playback.PlaybackSessionSettings
+import cp.player.core.playback.RepeatMode
+import cp.player.core.util.currentTimeMillis
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /**
  * 解析封面舞台外晕色。抽成纯函数便于单测：
@@ -434,5 +460,210 @@ private fun PlayerBadgePill(
             color = container,
             border = if (outlined) BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)) else null,
         ) { label() }
+    }
+}
+
+/**
+ * 封面左右滑动切歌交互：跟手阻尼偏移 + 临界震动提示 + 速度/位移松手判定。
+ *
+ * 供经典单页与 M3E 表现力播放页共用，避免两处重复维护手势状态。
+ */
+@Composable
+internal fun rememberPlayerArtworkSwipe(
+    trackId: String,
+    onSkipNext: () -> Unit,
+    onSkipPrevious: () -> Unit,
+): Pair<Animatable<Float, AnimationVector1D>, Modifier> {
+    val artworkSwipeX = remember { Animatable(0f) }
+    val artworkScope = rememberCoroutineScope()
+    val haptics = LocalCpHaptics.current
+    val dismissHandler = LocalPlayerDismissHandler.current
+    val density = LocalDensity.current
+    val swipeThresholdPx = with(density) { 72.dp.toPx() }
+    val maxSwipeOffsetPx = with(density) { 104.dp.toPx() }
+    val flingVelocityPx = with(density) { 650.dp.toPx() }
+    val currentSkipNext by rememberUpdatedState(onSkipNext)
+    val currentSkipPrev by rememberUpdatedState(onSkipPrevious)
+    val swipeReturnSpec = CpMotion.spatial<Float>()
+    val modifier = Modifier.pointerInput(trackId, swipeThresholdPx) {
+        val tracker = VelocityTracker()
+        var totalDrag = 0f
+        var armed = false
+        detectHorizontalDragGestures(
+            onDragStart = {
+                tracker.resetTracking()
+                totalDrag = 0f
+                armed = false
+            },
+            onHorizontalDrag = { change, dragAmount ->
+                if (dismissHandler?.isDragging == true) return@detectHorizontalDragGestures
+                tracker.addPosition(change.uptimeMillis, change.position)
+                change.consume()
+                totalDrag += dragAmount
+                val visualX = (totalDrag * 0.55f).coerceIn(-maxSwipeOffsetPx, maxSwipeOffsetPx)
+                artworkScope.launch { artworkSwipeX.snapTo(visualX) }
+                val nextArmed = abs(totalDrag) >= swipeThresholdPx
+                if (nextArmed && !armed) {
+                    armed = true
+                    haptics.perform(CpHaptic.Tick)
+                } else if (!nextArmed) {
+                    armed = false
+                }
+            },
+            onDragEnd = {
+                val velocityX = runCatching { tracker.calculateVelocity().x }.getOrDefault(0f)
+                val triggered = abs(totalDrag) >= swipeThresholdPx || abs(velocityX) >= flingVelocityPx
+                if (triggered) {
+                    if (!armed) haptics.perform(CpHaptic.Tick)
+                    if (totalDrag < 0f || (totalDrag == 0f && velocityX < 0f)) {
+                        currentSkipNext()
+                    } else {
+                        currentSkipPrev()
+                    }
+                }
+                artworkScope.launch { artworkSwipeX.animateTo(0f, swipeReturnSpec) }
+            },
+            onDragCancel = {
+                artworkScope.launch { artworkSwipeX.animateTo(0f, swipeReturnSpec) }
+            },
+        )
+    }
+    return artworkSwipeX to modifier
+}
+
+/**
+ * 歌词展开后的无操作自动沉浸计时器：超时后调用 [onImmersiveChange] 进入沉浸态，
+ * 任一指针交互即时唤醒并消费该次恢复事件。
+ */
+@Composable
+internal fun rememberPlayerImmersiveIdleModifier(
+    lyricsExpanded: Boolean,
+    isImmersive: Boolean,
+    config: MobilePlayerCustomConfig,
+    onImmersiveChange: (Boolean) -> Unit,
+): Modifier {
+    var lastInteractionTime by remember { mutableLongStateOf(currentTimeMillis()) }
+
+    LaunchedEffect(
+        lyricsExpanded,
+        isImmersive,
+        lastInteractionTime,
+        config.lyricsImmersiveEnabled,
+        config.lyricsImmersiveTimeoutSeconds,
+    ) {
+        if (!lyricsExpanded || !config.lyricsImmersiveEnabled || isImmersive) {
+            return@LaunchedEffect
+        }
+        val timeoutMs = config.lyricsImmersiveTimeoutSeconds.coerceIn(2, 15) * 1000L
+        while (true) {
+            val elapsed = currentTimeMillis() - lastInteractionTime
+            val remaining = timeoutMs - elapsed
+            if (remaining <= 0L) {
+                onImmersiveChange(true)
+                break
+            }
+            delay(remaining.coerceAtLeast(100L))
+        }
+    }
+
+    return if (lyricsExpanded && config.lyricsImmersiveEnabled) {
+        Modifier.pointerInput(isImmersive) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                    lastInteractionTime = currentTimeMillis()
+                    if (isImmersive) {
+                        onImmersiveChange(false)
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            }
+        }
+    } else {
+        Modifier
+    }
+}
+
+/**
+ * 构造播放页底部 [CpPlayerModeBar] 的模式分段列表（随机 / 循环 / 红心 / 可选更多）。
+ */
+@Composable
+internal fun rememberPlayerModeBarSegments(
+    state: PlaybackUiState,
+    onShuffle: (() -> Unit)?,
+    onRepeat: (() -> Unit)?,
+    onLike: () -> Unit,
+    onMore: (() -> Unit)? = null,
+): List<CpModeBarSegment> {
+    val s = cpStrings().player
+    return buildList {
+        if (onShuffle != null) {
+            add(
+                CpModeBarSegment(
+                    active = state.shuffleEnabled,
+                    icon = Icons.Rounded.Shuffle,
+                    contentDescription = s.shuffle,
+                    onClick = onShuffle,
+                ),
+            )
+        }
+        if (onRepeat != null) {
+            add(
+                CpModeBarSegment(
+                    active = state.repeatMode != RepeatMode.OFF,
+                    icon = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                    contentDescription = when (state.repeatMode) {
+                        RepeatMode.ONE -> s.repeatOne
+                        RepeatMode.ALL -> s.repeatAll
+                        RepeatMode.OFF -> s.repeat
+                    },
+                    onClick = onRepeat,
+                ),
+            )
+        }
+        add(
+            CpModeBarSegment(
+                active = state.isFavorite,
+                icon = if (state.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                contentDescription = if (state.isFavorite) s.unlike else s.like,
+                onClick = onLike,
+            ),
+        )
+        if (onMore != null) {
+            add(
+                CpModeBarSegment(
+                    active = false,
+                    icon = Icons.Rounded.MoreHoriz,
+                    contentDescription = s.more,
+                    onClick = onMore,
+                ),
+            )
+        }
+    }
+}
+
+/**
+ * 按 [CoverShapeMode] 解析当前曲目应使用的花型索引（null 表示走 [trackId] 稳定哈希）。
+ */
+@Composable
+internal fun rememberResolvedCoverShapeIndex(
+    trackId: String,
+    mode: CoverShapeMode,
+    fixedIndex: Int,
+): Int? {
+    var cycleIndex by remember { mutableIntStateOf(fixedIndex.coerceIn(0, CpCoverPolygons.lastIndex)) }
+    var lastTrackId by remember { mutableStateOf(trackId) }
+    LaunchedEffect(trackId, mode) {
+        if (mode == CoverShapeMode.Cycle && trackId != lastTrackId) {
+            lastTrackId = trackId
+            cycleIndex = (cycleIndex + 1) % CpCoverPolygons.size
+        } else if (trackId != lastTrackId) {
+            lastTrackId = trackId
+        }
+    }
+    return when (mode) {
+        CoverShapeMode.Fixed -> fixedIndex.coerceIn(0, CpCoverPolygons.lastIndex)
+        CoverShapeMode.Cycle -> cycleIndex
+        CoverShapeMode.PerSong -> null
     }
 }

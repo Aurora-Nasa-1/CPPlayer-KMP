@@ -3,15 +3,12 @@ package cp.player.app.ui.component
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -109,6 +106,21 @@ fun LyricContent(
             is LyricsState.Error -> s.player.lyricsError(lyricState.message)
             else -> s.player.lyricsIdle
         }
+
+        // 「没词」是用户最想换源的时刻：用完整的 M3E 空状态承接，而不是只留两行小字。
+        if (lyricState is LyricsState.NoLyrics) {
+            Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                CpEmptyState(
+                    title = label,
+                    message = s.playback.lyricsSourceNote,
+                    icon = Icons.Filled.MusicNote,
+                    actionLabel = onChangeSource?.let { s.lyricsPlugin.changeSourceAction },
+                    onAction = onChangeSource,
+                )
+            }
+            return
+        }
+
         Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CpText(
@@ -117,13 +129,6 @@ fun LyricContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
-                // 「没词」是用户最想换源的时刻：把换源入口放在这里，而不是让他回设置里翻。
-                if (lyricState is LyricsState.NoLyrics && onChangeSource != null) {
-                    Spacer(Modifier.height(12.dp))
-                    TextButton(onClick = onChangeSource) {
-                        CpText(s.lyricsPlugin.changeSourceAction)
-                    }
-                }
             }
         }
         return
