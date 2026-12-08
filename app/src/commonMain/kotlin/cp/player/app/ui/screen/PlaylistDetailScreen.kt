@@ -348,8 +348,12 @@ fun PlaylistDetailContent(
     val summary = state.summary ?: playlist
     // 虚拟歌单没有"创建者"概念，一律按非本人处理，避免出现删除 / 添加等必然失败的操作
     val isOwner = !isLocalPlaylist && !isCloudDrive && model.isOwner()
-    val trackCount = if (state.tracks.isNotEmpty()) state.tracks.size
-        else (state.summary?.trackCount ?: playlist.trackCount)
+    val summaryTrackCount = state.summary?.trackCount ?: playlist.trackCount
+    val trackCount = when {
+        state.tracks.isEmpty() -> summaryTrackCount
+        state.hasMore -> maxOf(state.tracks.size, summaryTrackCount)
+        else -> state.tracks.size
+    }
     val durationStr = if (state.tracks.isEmpty()) "…" else formatTimeMs(totalDurationMs)
 
     // "添加"按钮：仅创建者可向歌单导入歌曲；云盘不是歌单，没有"向云盘导入"这个动作。
