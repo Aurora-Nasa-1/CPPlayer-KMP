@@ -238,7 +238,7 @@ fun rememberSegmentShape(
         label = "segmentShapeMorph",
     )
     val c = segmentCorners(index, total)
-    val targetRadius = if (emphasized) 24.dp else SegmentOuterRadius
+    val targetRadius = if (emphasized) 36.dp else SegmentOuterRadius
     return RoundedCornerShape(
         topStart = lerp(c[0], targetRadius, morph),
         topEnd = lerp(c[1], targetRadius, morph),
