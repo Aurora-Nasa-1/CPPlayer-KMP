@@ -114,10 +114,10 @@ internal fun ColorScheme.withConsistentContainerPairs(dark: Boolean): ColorSchem
  * 两者必须分开：M3E 的 surface 本来就是「带一点主题色相的中性色」，背景完全去色
  * 会丢掉分组模型的味道；而文字带色相压在同色相底色上才是「脏 + 发糊」的真正来源。
  *
- * - 背景 [SurfaceNeutralization]：0.35 —— 保留可见的主题色调，但不至于整屏染色；
+ * - 背景 [SurfaceNeutralization]：0.18 —— 保留更明显的主题色调，但不至于整屏染色；
  * - 文字 [ContentNeutralization]：0.92 —— 近乎中性，保证任何种子色下都可读。
  */
-private const val SurfaceNeutralization = 0.35f
+private const val SurfaceNeutralization = 0.18f
 private const val ContentNeutralization = 0.92f
 
 /**
@@ -189,7 +189,7 @@ private fun Color.hctOutlineCapped(cleanMaxChroma: Double, muddyMaxChroma: Doubl
  */
 internal fun ColorScheme.withReadableDarkSurfaces(): ColorScheme {
     fun Color.darkSurface(targetTone: Double, chromaScale: Double = 1.0): Color =
-        hctCapped(targetTone = targetTone, cleanMaxChroma = 6.8, muddyMaxChroma = 3.2, chromaScale = chromaScale)
+        hctCapped(targetTone = targetTone, cleanMaxChroma = 9.5, muddyMaxChroma = 3.2, chromaScale = chromaScale)
 
     val page = surface.darkSurface(targetTone = 7.0, chromaScale = 0.75)
     val highest = surfaceContainerHighest.darkSurface(targetTone = 22.0, chromaScale = 1.08)
@@ -220,7 +220,7 @@ internal fun ColorScheme.withReadableDarkSurfaces(): ColorScheme {
  * - **回归标准 M3E Tone 间距**：`Lowest` 纯白 `T100` / `Bright` `T99` / `surface` `T98` /
  *   `Low` `T96` / `Container` `T94` / `High` `T92` / `Highest` `T90` / `Dim` `T87`，
  *   与卡片模型（`T94` 分组底 + `T96` 栏位/Chrome + `T100` 白卡）拉开充足呼吸感；
- * - **适度保留主题染色**：蓝/紫/青/粉/红允许 `Chroma ≤ 7.5`，让页面底色与强调容器色属于同一套调色板；
+ * - **适度保留主题染色**：蓝/紫/青/粉/红允许 `Chroma ≤ 10.5`，让页面底色与强调容器色属于同一套调色板；
  *   褐/琥珀/黄/橄榄区间（45°..105°，含两侧 20° 缓冲）平滑收紧到 `2.2`，消除纸面发黄发脏；
  * - **描边与字色**：`outline` / `outlineVariant` 保留 `NeutralVariant` 色调（上限 `10.0`，黄褐 `4.0`），
  *   不再压到比表面还灰；`onSurface` 回到标准 `T10`、`onSurfaceVariant` 回到 `T30`。
@@ -229,7 +229,7 @@ internal fun ColorScheme.withReadableDarkSurfaces(): ColorScheme {
  */
 internal fun ColorScheme.withStandardLightM3ESurfaces(): ColorScheme {
     fun Color.lightSurface(targetTone: Double, chromaScale: Double = 1.0): Color =
-        hctCapped(targetTone = targetTone, cleanMaxChroma = 7.5, muddyMaxChroma = 2.2, chromaScale = chromaScale)
+        hctCapped(targetTone = targetTone, cleanMaxChroma = 10.5, muddyMaxChroma = 2.2, chromaScale = chromaScale)
 
     val page = surfaceContainer.lightSurface(targetTone = 94.0, chromaScale = 1.0)
     val base = surface.lightSurface(targetTone = 98.0, chromaScale = 0.72)

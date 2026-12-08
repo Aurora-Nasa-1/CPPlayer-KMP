@@ -43,10 +43,9 @@ import kotlin.math.roundToInt
  * 统一从这里取，就不会混。三档速度（fast / default / slow）分别对应
  * 「小控件即时反馈」/「常规状态切换」/「整页级转场」。
  *
- * ⚠️ 这些 spec 由 `MaterialExpressiveTheme` 注入（见 [CpTheme]）。默认 [MotionScheme.expressive]
- * 的弹簧刚度偏软（defaultSpatial stiffness=380、slow=200、fast damping=0.6），在全站按钮、
- * 切页与列表反馈上容易显得发钝拖尾；本应用使用 [CpMotion.motionScheme] 在保留 M3E 轻弹性
- * 质感的同时显著提高刚度，让交互起落更跟手。
+ * ⚠️ 这些 spec 由 `MaterialExpressiveTheme` 注入（见 [CpTheme]）。本应用使用
+ * [CpMotion.motionScheme] 贴近官方 [MotionScheme.expressive] 的空间弹性节拍（带轻盈回弹），
+ * 并在 effects 频道保持临界阻尼（绝不回弹），让交互起落既跟手又有 M3E 质感。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 object CpMotion {
@@ -80,26 +79,26 @@ object CpMotion {
      */
     val StandardDecelerateEasing = CubicBezierEasing(0.0f, 0.0f, 0.0f, 1.0f)
 
-    /** 播放页共享元素（封面 / 标题 / 歌手 / 容器）的边界过渡，保持顺滑且不过度拖尾。 */
+    /** 播放页共享元素（封面 / 标题 / 歌手 / 容器）的边界过渡，保留 M3E 弹性空间感。 */
     @OptIn(ExperimentalSharedTransitionApi::class)
     val PlayerSharedBoundsTransform = BoundsTransform { _, _ ->
         spring(
-            dampingRatio = 0.85f,
-            stiffness = 480f,
+            dampingRatio = 0.78f,
+            stiffness = 420f,
             visibilityThreshold = Rect.VisibilityThreshold,
         )
     }
 
     /**
-     * 单例 Expressive 动效方案：贴近标准 M3 Expressive 节拍（约 400/800/220 刚度），
-     * 保持自然顺滑的轻弹性质感，同时避免低阻尼过度晃动。
+     * 单例 Expressive 动效方案：贴近官方 [MotionScheme.expressive] 的空间弹簧节拍，
+     * 赋予位置 / 缩放 / 圆角变形自然的轻回弹，同时 effects 保持无回弹临界阻尼。
      *
      * 单例本身保证跨重组引用稳定，不会触发 `animate*AsState` 误重启。
      */
     private val appMotionScheme: MotionScheme = object : MotionScheme {
-        private val defaultSpatial = spring<Any>(dampingRatio = 0.8f, stiffness = 400f)
-        private val fastSpatial = spring<Any>(dampingRatio = 0.72f, stiffness = 800f)
-        private val slowSpatial = spring<Any>(dampingRatio = 0.82f, stiffness = 220f)
+        private val defaultSpatial = spring<Any>(dampingRatio = 0.72f, stiffness = 380f)
+        private val fastSpatial = spring<Any>(dampingRatio = 0.62f, stiffness = 800f)
+        private val slowSpatial = spring<Any>(dampingRatio = 0.76f, stiffness = 200f)
         private val defaultEffects = spring<Any>(dampingRatio = 1.0f, stiffness = 1400f)
         private val fastEffects = spring<Any>(dampingRatio = 1.0f, stiffness = 3200f)
         private val slowEffects = spring<Any>(dampingRatio = 1.0f, stiffness = 750f)

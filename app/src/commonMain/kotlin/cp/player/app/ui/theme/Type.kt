@@ -200,6 +200,92 @@ object CpText {
             fontWeight = FontWeight.Medium,
             letterSpacing = 0.25.sp,
         )
+
+    /** 首页时间感知大字问候（44sp Black）。 */
+    val displayHero: TextStyle
+        @Composable
+        get() = MaterialTheme.typography.displaySmall.copy(
+            fontSize = 44.sp,
+            lineHeight = 52.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = (-0.5).sp,
+        )
+
+    /** Hero 统计大数字（50sp Black）。 */
+    val displayMetric: TextStyle
+        @Composable
+        get() = MaterialTheme.typography.displayMedium.copy(
+            fontSize = 50.sp,
+            lineHeight = 54.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = (-0.5).sp,
+        )
+
+    val headlineLargeBlack: TextStyle
+        @Composable
+        get() = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Black)
+
+    val headlineMediumBold: TextStyle
+        @Composable
+        get() = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
+
+    val headlineSmallExtraBold: TextStyle
+        @Composable
+        get() = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold)
+
+    val titleLargeBold: TextStyle
+        @Composable
+        get() = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+}
+
+/**
+ * 播放页大字排版标题解析结果（跨平台纯 Kotlin 实现）。
+ *
+ * 将尾部版本后缀（如 `(Live)` / `（Remix）`）拆为 [version]，
+ * 并为纯 CJK 标题生成平衡的两行换行（[boldText]：4→2+2、5→3+2、6→3+3、7→4+3、8..10→5+余）。
+ */
+data class CpPlayerTitle(val main: String, val version: String = "") {
+    private val cleanMain: String = main.filterNot { it.isWhitespace() }
+    private val isCjk: Boolean = cleanMain.isNotEmpty() && cleanMain.all { ch ->
+        ch.isHan() || ch.isKana() || ch in '\uAC00'..'\uD7A3' || ch == '\u30FC' || ch == '\uFF70'
+    }
+
+    val isShortCjk: Boolean get() = cleanMain.length in 1..6 && isCjk
+    val isLongCjk: Boolean get() = cleanMain.length > 6 && isCjk
+
+    val boldColumns: Int?
+        get() = if (!isCjk) null else when (cleanMain.length) {
+            4 -> 2
+            5 -> 3
+            6 -> 3
+            7 -> 4
+            in 8..10 -> 5
+            else -> null
+        }
+
+    val boldText: String
+        get() {
+            val columns = boldColumns ?: return main
+            return cleanMain.take(columns) + "\n" + cleanMain.drop(columns)
+        }
+}
+
+private val PlayerTitleSuffixRegex = Regex(
+    "\\s*[（(]((?:Live|现场版|现场|Remix|伴奏|Instrumental|Acoustic)[^()（）]*)[）)]$",
+    RegexOption.IGNORE_CASE,
+)
+
+/** 从曲目标题中拆出主标题与常见版本后缀（非版本括号保持完整）。 */
+fun parsePlayerTitle(title: String): CpPlayerTitle {
+    val suffix = PlayerTitleSuffixRegex.find(title)
+    return if (suffix != null && suffix.range.first > 0) {
+        CpPlayerTitle(
+            main = title.take(suffix.range.first).trim(),
+            version = suffix.groupValues[1],
+        )
+    } else {
+        CpPlayerTitle(title)
+    }
 }
 
 /**

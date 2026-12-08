@@ -3,9 +3,13 @@ package cp.player.app.ui.theme
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -71,7 +75,17 @@ internal const val ColorTransitionMillis = 600
 private val defaultFontFaceEnabledMap: Map<AppFontFace, Boolean> =
     AppFontFace.entries.associateWith { true }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
+private val DesktopRippleConfiguration = RippleConfiguration(
+    rippleAlpha = RippleAlpha(
+        draggedAlpha = 0.08f,
+        focusedAlpha = 0.08f,
+        hoveredAlpha = 0.06f,
+        pressedAlpha = 0.04f,
+    ),
+)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CpTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -208,13 +222,19 @@ fun CpTheme(
         // Expressive 主题：相对普通 `MaterialTheme` 的差别就是注入 `MotionScheme`，
         // 让所有 material3 组件的默认动画从「匀速 tween」变成带回弹的 spring。
         // 这是「一眼看上去像 M3 Expressive」成本最低的一步。
+        val isMobileInteraction = cp.player.app.platform.isAndroidPlatform() ||
+            cp.player.app.ui.util.DesktopShell.isMobileMode
+        val rippleConfig = if (isMobileInteraction) null else DesktopRippleConfiguration
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
             motionScheme = motionScheme,
             typography = typography,
             shapes = AppShapes,
-            content = content,
-        )
+        ) {
+            // 移动端/移动预览全局关闭水波纹，把按压反馈交给形状变形、缩放与挤让；
+            // 桌面端保留极轻的 hover/focus 反馈同时淡化点击波纹。
+            CompositionLocalProvider(LocalRippleConfiguration provides rippleConfig, content = content)
+        }
     }
 }
 

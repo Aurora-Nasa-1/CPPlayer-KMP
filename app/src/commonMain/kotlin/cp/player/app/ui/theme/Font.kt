@@ -12,14 +12,14 @@ import cp.player.app.resources.google_sans_flex
 import org.jetbrains.compose.resources.Font
 
 /**
- * 应用使用的五档字重（可变字体里就是 `wght` 轴的取值）。
+ * 应用使用的七档字重（可变字体里就是 `wght` 轴的取值）。
  *
  * 三款字体全部**共享这一张表**：Google Sans Flex 与 MiSans VF 都是可变字体，
- * 不给每档显式带 `wght` 的话，五档拿到的都是默认实例（渲染出来一模一样）。
+ * 不给每档显式带 `wght` 的话，各档拿到的都是默认实例（渲染出来一模一样）。
  * 放在这里是为了「加一档」时三处一起动，不会出现某个字体少一档。
  *
- * 300 Light · 400 Normal · 500 Medium · 600 SemiBold · 700 Bold
- * （M3 字阶只用到 400 / 500 / 700，300 与 600 是给 `CpText` 的自定义字重留的）
+ * 300 Light · 400 Normal · 500 Medium · 600 SemiBold · 700 Bold · 800 ExtraBold · 900 Black
+ * （800 / 900 支撑 M3 Expressive 大字标题与数字计数）
  */
 internal val AppFontWeights: List<Pair<Int, FontWeight>> = listOf(
     300 to FontWeight.Light,
@@ -27,6 +27,8 @@ internal val AppFontWeights: List<Pair<Int, FontWeight>> = listOf(
     500 to FontWeight.Medium,
     600 to FontWeight.SemiBold,
     700 to FontWeight.Bold,
+    800 to FontWeight.ExtraBold,
+    900 to FontWeight.Black,
 )
 
 /**
@@ -56,13 +58,15 @@ internal fun googleSansFlexFamily(roundness: Int?): FontFamily {
     val medium = googleSansFlex(500, FontWeight.Medium, roundness)
     val semiBold = googleSansFlex(600, FontWeight.SemiBold, roundness)
     val bold = googleSansFlex(700, FontWeight.Bold, roundness)
+    val extraBold = googleSansFlex(800, FontWeight.ExtraBold, roundness)
+    val black = googleSansFlex(900, FontWeight.Black, roundness)
 
     // 必须 remember：桌面端 `Font(资源)` 是**异步**加载的（先返回一个占位 Font，
     // 字节读进来后再换真的）。不 remember 的话每次重组都新建一个 FontFamily，
     // 进而让整棵树的 Typography 变身份 ⇒ 所有读 `MaterialTheme.typography` 的
     // composable 跟着重组。ResourceFont 是 data class，所以拿它当 key 是可靠的。
-    return remember(light, normal, medium, semiBold, bold) {
-        FontFamily(light, normal, medium, semiBold, bold)
+    return remember(light, normal, medium, semiBold, bold, extraBold, black) {
+        FontFamily(light, normal, medium, semiBold, bold, extraBold, black)
     }
 }
 
