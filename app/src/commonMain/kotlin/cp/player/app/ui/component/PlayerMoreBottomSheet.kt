@@ -1,7 +1,15 @@
 package cp.player.app.ui.component
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +26,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -36,6 +46,16 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.AvTimer
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import cp.player.app.ui.theme.cpSheetInnerSurface
@@ -166,398 +186,591 @@ fun PlayerMoreContent(
     modifier: Modifier = Modifier,
 ) {
     val s = cpStrings()
+    val isZh = s.player.songInfo == "歌曲信息"
     val colors = MaterialTheme.colorScheme
     val feedback = rememberSheetFeedback(onDismiss)
+    val canSwitchQuality = qualityLevel.isNotBlank()
+    var activeTab by remember { mutableStateOf(0) } // 0 = 更多操作, 1 = 音质切换
     val lyricOffset = LyricOffsetManager.getOffset(track.id)
-    val lyricOffsetLabel = if (lyricOffset == 0L) s.player.lyricOffset else {
+    val lyricOffsetSummary = if (lyricOffset == 0L) null else {
         val sign = if (lyricOffset > 0L) "+" else ""
-        s.player.lyricOffsetChipValue(s.player.lyricOffset, "$sign${lyricOffset / 1000f}s")
+        "$sign${lyricOffset / 1000f}s"
     }
+    val sleepTimerSummary = when {
+        sleepAfterTrack -> s.player.sleepTimerAfterTrack()
+        sleepTimerRemainingMs != null -> s.player.sleepTimerRemaining((sleepTimerRemainingMs / 60_000L) + 1)
+        else -> null
+    }
+    val gen by AppModel.sourceGeneration.collectAsState()
+    val qualityOptions = remember(gen) { AppModel.currentQualityOptions() }
+    val activeQualityLabel = remember(qualityOptions, qualityLevel, s) {
+        if (qualityLevel.isBlank()) null
+        else qualityOptions.firstOrNull { it.targetQuality == qualityLevel }?.customLabel
+            ?: s.quality.labelOf(qualityLevel)
+    }
+
     Column(
-        // 可滚动：加入「音质」卡片后这一屏在 640dp 级的手机上会顶到窗口底，
-        // 而 ModalBottomSheet 不会自己给内容套滚动 —— 不加就是**底部被裁掉**，
-        // 用户看不到最后那张详情卡，也不知道下面还有东西。
         modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
-            .padding(bottom = 28.dp),
+            .padding(top = 4.dp, bottom = 26.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-            // PixelPlayer 风格顶部歌曲卡片：大圆角封面 + 歌名/艺术家 + 右侧圆形分享胶囊
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+        // ── 顶部曲目抬头：圆形封面 + 标题/歌手 + 圆形分享/关闭钮 ──
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(54.dp)
+                    .clip(CircleShape)
+                    .background(cpSheetInnerSurface()),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    Modifier.size(76.dp).aspectRatio(1f).clip(MaterialTheme.shapes.large)
-                        .background(cpSheetInnerSurface()),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (!track.coverUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = rememberCoverImageRequest(track.coverUrl, targetPx = 256, placeholderBucketPx = 128),
-                            contentDescription = null,
-                            modifier = Modifier.size(76.dp).clip(MaterialTheme.shapes.large),
-                            contentScale = ContentScale.Crop,
-                        )
-                    } else {
-                        CpCoverPlaceholder(
-                            modifier = Modifier.fillMaxSize(),
-                            corner = 20.dp,
-                            animated = false,
-                        )
-                    }
-                }
-                Column(Modifier.weight(1f)) {
-                    CpText(
-                        text = track.name,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                CpArtworkImage(
+                    request = rememberCoverImageRequest(track.coverUrl, targetPx = 192, placeholderBucketPx = 128),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    placeholderCorner = 27.dp,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                CpText(
+                    text = track.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                )
+                CpText(
+                    text = track.artist + (track.album?.takeIf(String::isNotBlank)?.let { " · $it" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            Surface(
+                onClick = { feedback.run(s.player.share, { onShare() }, true) },
+                shape = CircleShape,
+                color = cpSheetInnerSurface(),
+                contentColor = colors.onSurfaceVariant,
+                modifier = Modifier.size(42.dp).cpPressScale(pressedScale = 0.90f),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.Share,
+                        contentDescription = s.player.share,
+                        modifier = Modifier.size(19.dp),
                     )
-                    Spacer(Modifier.height(2.dp))
-                    CpText(
-                        text = track.artist + (track.album?.takeIf(String::isNotBlank)?.let { " · $it" } ?: ""),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
                 }
+            }
+            if (onClose != null) {
                 Surface(
+                    onClick = onClose,
                     shape = CircleShape,
                     color = cpSheetInnerSurface(),
-                    modifier = Modifier.size(44.dp).clip(CircleShape).clickable {
-                        feedback.run(s.player.share, { onShare() }, true)
-                    },
+                    contentColor = colors.onSurfaceVariant,
+                    modifier = Modifier.size(42.dp).cpPressScale(pressedScale = 0.90f),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Filled.Share,
-                            contentDescription = s.player.share,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp),
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = s.common.close,
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                 }
-                if (onClose != null) {
-                    Surface(
-                        shape = CircleShape,
-                        color = cpSheetInnerSurface(),
-                        modifier = Modifier.size(44.dp).clip(CircleShape).clickable { onClose() },
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = s.common.close,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                }
             }
+        }
 
-            // A2UI 私人 DJ 台：当前曲目、队列与真实声场动作。
-            if (rememberA2uiEntryEnabled()) {
-            Surface(
-                onClick = {
-                    feedback.run(s.ai.djDeskTitle, { onOpenDjDesk() }, true)
-                },
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Filled.AutoAwesome,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onTertiary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                    Column(Modifier.weight(1f)) {
-                        CpText(
-                            s.ai.djDeskTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        )
-                        CpText(
-                            s.ai.djDeskEntryNote,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
-                        )
-                    }
-                    Icon(
-                        Icons.Filled.PlayArrow,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-            }
-
-            // 动作胶囊按钮网格（PixelPlayer 风格流线型双列胶囊）
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    PlayerPillButton(
-                        modifier = Modifier.weight(1f),
-                        text = s.player.addToPlaylist,
-                        icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-                        bgColor = MaterialTheme.colorScheme.secondaryContainer,
-                        textColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        onClick = {
-                            feedback.run(s.player.addToPlaylist, { onAddToPlaylist() }, true)
-                        },
-                    )
-                    PlayerPillButton(
-                        modifier = Modifier.weight(1f),
-                        text = if (isDownloaded) s.player.downloaded else s.player.download,
-                        icon = if (isDownloaded) Icons.Filled.DownloadDone else Icons.Filled.Download,
-                        bgColor = MaterialTheme.colorScheme.tertiaryContainer,
-                        textColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                        onClick = {
-                            feedback.run(
-                                if (isDownloaded) s.player.downloaded else s.player.download,
-                                { if (!isDownloaded) onDownload() },
-                                true,
-                            )
-                        },
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    PlayerPillButton(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        text = s.player.similarSongs,
-                        icon = Icons.Filled.AutoAwesome,
-                        bgColor = colors.primaryContainer,
-                        textColor = colors.onPrimaryContainer,
-                        maxLines = 2,
-                        onClick = {
-                            feedback.run(s.player.similarSongs, { onOpenSimilar() }, true)
-                        },
-                    )
-                    PlayerPillButton(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        text = lyricOffsetLabel,
-                        icon = Icons.Filled.AvTimer,
-                        bgColor = if (lyricOffset != 0L) colors.secondaryContainer else cpSheetInnerSurface(),
-                        textColor = if (lyricOffset != 0L) colors.onSecondaryContainer else colors.onSurface,
-                        maxLines = 2,
-                        onClick = {
-                            feedback.run(lyricOffsetLabel, { onOpenLyricOffset() }, true)
-                        },
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    PlayerPillButton(
-                        modifier = Modifier.weight(1f),
-                        text = when {
-                            sleepAfterTrack -> s.player.sleepTimerAfterTrack()
-                            sleepTimerRemainingMs != null ->
-                                s.player.sleepTimerRemaining((sleepTimerRemainingMs / 60_000L) + 1)
-                            else -> s.player.sleepTimer
-                        },
-                        icon = Icons.Filled.Timer,
-                        bgColor = cpSheetInnerSurface(),
-                        textColor = MaterialTheme.colorScheme.onSurface,
-                        onClick = {
-                            val label = when {
-                                sleepAfterTrack -> s.player.sleepTimerAfterTrack()
-                                sleepTimerRemainingMs != null ->
-                                    s.player.sleepTimerRemaining((sleepTimerRemainingMs / 60_000L) + 1)
-                                else -> s.player.sleepTimer
-                            }
-                            feedback.run(label, { onSleepTimer() }, true)
-                        },
-                    )
-                    PlayerPillButton(
-                        modifier = Modifier.weight(1f),
-                        text = s.player.dislike,
-                        icon = Icons.Filled.Block,
-                        bgColor = MaterialTheme.colorScheme.errorContainer,
-                        textColor = MaterialTheme.colorScheme.onErrorContainer,
-                        onClick = {
-                            feedback.run(s.player.dislike, { onDislike() }, true)
-                        },
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    PlayerPillButton(
-                        modifier = Modifier.weight(1f),
-                        text = s.player.listenTogether,
-                        icon = Icons.Filled.Headphones,
-                        bgColor = cpSheetInnerSurface(),
-                        textColor = MaterialTheme.colorScheme.onSurface,
-                        onClick = {
-                            feedback.run(s.player.listenTogether, { onListenTogether() }, true)
-                        },
-                    )
-                    PlayerPillButton(
-                        modifier = Modifier.weight(1f),
-                        text = s.player.transferDevice,
-                        icon = Icons.Filled.Cast,
-                        bgColor = cpSheetInnerSurface(),
-                        textColor = MaterialTheme.colorScheme.onSurface,
-                        onClick = {
-                            feedback.run(s.player.transferDevice, { onHandoff() }, true)
-                        },
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (onToggleImmersiveLyrics != null) {
-                        PlayerPillButton(
-                            modifier = Modifier.weight(1f),
-                            text = if (immersiveLyrics) s.player.immersiveLyricsOn else s.player.immersiveLyricsOff,
-                            icon = Icons.Filled.Fullscreen,
-                            bgColor = if (immersiveLyrics) MaterialTheme.colorScheme.primaryContainer else cpSheetInnerSurface(),
-                            textColor = if (immersiveLyrics) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        // ── 主体区：操作（连通快捷条 + M3E 分段列表）↔ 音质切换 ──
+        val effectsFast = cp.player.app.ui.theme.CpMotion.effectsFast<Float>()
+        AnimatedContent(
+            targetState = if (canSwitchQuality) activeTab else 0,
+            transitionSpec = { fadeIn(effectsFast) togetherWith fadeOut(effectsFast) },
+            label = "playerMoreTabContent",
+        ) { tab ->
+            if (tab == 1 && canSwitchQuality) {
+                Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
+                    qualityOptions.forEachIndexed { idx, candidate ->
+                        val selected = candidate.targetQuality == qualityLevel
+                        val optionLabel = candidate.customLabel ?: s.quality.labelOf(candidate.targetQuality)
+                        LegacyListItem(
+                            index = idx,
+                            total = qualityOptions.size,
                             onClick = {
-                                val label = if (immersiveLyrics) {
-                                    s.player.immersiveLyricsOn
-                                } else {
-                                    s.player.immersiveLyricsOff
+                                if (!selected) onSelectQuality(candidate.targetQuality)
+                            },
+                            emphasized = selected,
+                            containerColor = if (selected) colors.primaryContainer else cpSheetInnerSurface(),
+                            leadingContent = {
+                                Icon(
+                                    imageVector = Icons.Rounded.GraphicEq,
+                                    contentDescription = null,
+                                    tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            headlineContent = {
+                                CpText(
+                                    text = optionLabel,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) colors.onPrimaryContainer else colors.onSurface,
+                                    maxLines = 1,
+                                )
+                            },
+                            supportingContent = if (selected) {
+                                {
+                                    CpText(
+                                        text = s.player.qualityGlobalNote,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onPrimaryContainer.copy(alpha = 0.8f),
+                                        maxLines = 1,
+                                    )
                                 }
-                                feedback.run(label, { onToggleImmersiveLyrics() }, false)
-                            },
-                        )
-                    } else {
-                        PlayerPillButton(
-                            modifier = Modifier.weight(1f),
-                            text = s.player.songInfo,
-                            icon = Icons.Filled.Info,
-                            bgColor = cpSheetInnerSurface(),
-                            textColor = colors.onSurface,
-                            onClick = {
-                                feedback.run(s.player.songInfo, { onShowInfo() }, true)
-                            },
+                            } else null,
+                            trailingContent = if (selected) {
+                                {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = colors.primary,
+                                        modifier = Modifier.size(24.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = colors.onPrimary,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            } else null,
                         )
                     }
-                    PlayerPillButton(
-                        modifier = Modifier.weight(1f),
-                        text = s.player.playerSettings,
-                        icon = Icons.Filled.Tune,
-                        bgColor = cpSheetInnerSurface(),
-                        textColor = MaterialTheme.colorScheme.onSurface,
-                        onClick = {
-                            feedback.run(s.player.playerSettings, { onOpenPlayerSettings() }, true)
-                        },
-                    )
-                }
-            }
-
-            // 音质：档位是**全局设置**（写盘 + 同步给控制器），不是「只对这首生效」。
-            if (qualityLevel.isNotBlank()) {
-                QualitySectionCard(level = qualityLevel, onSelect = onSelectQuality)
-            }
-
-            if (onToggleImmersiveLyrics != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    PlayerPillButton(
-                        modifier = Modifier.weight(1f),
-                        text = s.player.lyricPoster,
-                        icon = Icons.Filled.Palette,
-                        bgColor = colors.secondaryContainer,
-                        textColor = colors.onSecondaryContainer,
-                        onClick = {
-                            feedback.run(s.player.lyricPoster, { onOpenLyricPoster() }, true)
-                        },
-                    )
-                    PlayerPillButton(
-                        modifier = Modifier.weight(1f),
-                        text = s.player.songInfo,
-                        icon = Icons.Filled.Info,
-                        bgColor = cpSheetInnerSurface(),
-                        textColor = MaterialTheme.colorScheme.onSurface,
-                        onClick = {
-                            feedback.run(s.player.songInfo, { onShowInfo() }, true)
-                        },
-                    )
                 }
             } else {
-                PlayerPillButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    text = s.player.lyricPoster,
-                    icon = Icons.Filled.Palette,
-                    bgColor = colors.secondaryContainer,
-                    textColor = colors.onSecondaryContainer,
-                    onClick = {
-                        feedback.run(s.player.lyricPoster, { onOpenLyricPoster() }, true)
-                    },
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    // 1. M3E 顶部连通快捷条（外圆内紧缝，高频三项一触直达）
+                    PlayerMoreConnectedQuickBar(
+                        items = listOf(
+                            PlayerMoreQuickAction(
+                                label = s.player.addToPlaylist,
+                                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                emphasized = false,
+                                onClick = { feedback.run(s.player.addToPlaylist, { onAddToPlaylist() }, true) },
+                            ),
+                            PlayerMoreQuickAction(
+                                label = if (isDownloaded) s.player.downloaded else s.player.download,
+                                icon = if (isDownloaded) Icons.Filled.DownloadDone else Icons.Filled.Download,
+                                emphasized = isDownloaded,
+                                onClick = {
+                                    feedback.run(
+                                        if (isDownloaded) s.player.downloaded else s.player.download,
+                                        { if (!isDownloaded) onDownload() },
+                                        true,
+                                    )
+                                },
+                            ),
+                            PlayerMoreQuickAction(
+                                label = s.player.similarSongs,
+                                icon = Icons.Filled.AutoAwesome,
+                                emphasized = false,
+                                onClick = { feedback.run(s.player.similarSongs, { onOpenSimilar() }, true) },
+                            ),
+                        ),
+                    )
+
+                    // 2. A2UI 私人 DJ 台（若开启特性，作为柔和强调卡独立呈现）
+                    if (rememberA2uiEntryEnabled()) {
+                        LegacyListItem(
+                            index = 0,
+                            total = 1,
+                            onClick = { feedback.run(s.ai.djDeskTitle, { onOpenDjDesk() }, true) },
+                            containerColor = colors.tertiaryContainer,
+                            leadingContent = {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = colors.tertiary,
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Filled.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = colors.onTertiary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            },
+                            headlineContent = {
+                                CpText(
+                                    text = s.ai.djDeskTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.onTertiaryContainer,
+                                    maxLines = 1,
+                                )
+                            },
+                            supportingContent = {
+                                CpText(
+                                    text = s.ai.djDeskEntryNote,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onTertiaryContainer.copy(alpha = 0.8f),
+                                    maxLines = 1,
+                                )
+                            },
+                            trailingContent = {
+                                Icon(
+                                    Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = colors.onTertiaryContainer,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                        )
+                    }
+
+                    // 3. 播放、歌词与互动分段列表（外圆 20dp / 内角 4dp / 2dp 缝，按压弹性撑圆）
+                    data class MoreListEntry(
+                        val label: String,
+                        val subtitle: String? = null,
+                        val icon: androidx.compose.ui.graphics.vector.ImageVector,
+                        val highlighted: Boolean = false,
+                        val danger: Boolean = false,
+                        val showChevron: Boolean = true,
+                        val onClick: () -> Unit,
+                    )
+                    val playbackRows = buildList {
+                        add(
+                            MoreListEntry(
+                                label = s.player.sleepTimer,
+                                subtitle = sleepTimerSummary,
+                                icon = Icons.Filled.Timer,
+                                highlighted = sleepTimerSummary != null,
+                                onClick = {
+                                    feedback.run(sleepTimerSummary ?: s.player.sleepTimer, { onSleepTimer() }, true)
+                                },
+                            ),
+                        )
+                        add(
+                            MoreListEntry(
+                                label = s.player.lyricOffset,
+                                subtitle = lyricOffsetSummary,
+                                icon = Icons.Filled.AvTimer,
+                                highlighted = lyricOffset != 0L,
+                                onClick = {
+                                    feedback.run(s.player.lyricOffset, { onOpenLyricOffset() }, true)
+                                },
+                            ),
+                        )
+                        add(
+                            MoreListEntry(
+                                label = s.player.lyricPoster,
+                                icon = Icons.Filled.Palette,
+                                onClick = { feedback.run(s.player.lyricPoster, { onOpenLyricPoster() }, true) },
+                            ),
+                        )
+                        add(
+                            MoreListEntry(
+                                label = s.player.listenTogether,
+                                icon = Icons.Filled.Headphones,
+                                onClick = { feedback.run(s.player.listenTogether, { onListenTogether() }, true) },
+                            ),
+                        )
+                        add(
+                            MoreListEntry(
+                                label = s.player.transferDevice,
+                                icon = Icons.Filled.Cast,
+                                onClick = { feedback.run(s.player.transferDevice, { onHandoff() }, true) },
+                            ),
+                        )
+                        if (onToggleImmersiveLyrics != null) {
+                            add(
+                                MoreListEntry(
+                                    label = if (immersiveLyrics) s.player.immersiveLyricsOn else s.player.immersiveLyricsOff,
+                                    icon = Icons.Filled.Fullscreen,
+                                    highlighted = immersiveLyrics,
+                                    showChevron = false,
+                                    onClick = {
+                                        val label = if (immersiveLyrics) {
+                                            s.player.immersiveLyricsOn
+                                        } else {
+                                            s.player.immersiveLyricsOff
+                                        }
+                                        feedback.run(label, { onToggleImmersiveLyrics() }, false)
+                                    },
+                                ),
+                            )
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
+                        playbackRows.forEachIndexed { idx, entry ->
+                            LegacyListItem(
+                                index = idx,
+                                total = playbackRows.size,
+                                onClick = entry.onClick,
+                                containerColor = if (entry.highlighted) {
+                                    colors.secondaryContainer
+                                } else {
+                                    cpSheetInnerSurface()
+                                },
+                                leadingContent = {
+                                    Icon(
+                                        imageVector = entry.icon,
+                                        contentDescription = null,
+                                        tint = if (entry.highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                                        modifier = Modifier.size(21.dp),
+                                    )
+                                },
+                                headlineContent = {
+                                    CpText(
+                                        text = entry.label,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (entry.highlighted) colors.onSecondaryContainer else colors.onSurface,
+                                        maxLines = 1,
+                                    )
+                                },
+                                supportingContent = entry.subtitle?.let { sub ->
+                                    {
+                                        CpText(
+                                            text = sub,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (entry.highlighted) {
+                                                colors.onSecondaryContainer.copy(alpha = 0.82f)
+                                            } else {
+                                                colors.onSurfaceVariant
+                                            },
+                                            maxLines = 1,
+                                        )
+                                    }
+                                },
+                                trailingContent = if (entry.showChevron) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ChevronRight,
+                                            contentDescription = null,
+                                            tint = if (entry.highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
+                                } else if (entry.highlighted) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = colors.onSecondaryContainer,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
+                                } else null,
+                            )
+                        }
+                    }
+
+                    // 4. 曲目详情、设置与负向动作分段组
+                    val utilityRows = listOf(
+                        MoreListEntry(
+                            label = s.player.songInfo,
+                            subtitle = activeQualityLabel,
+                            icon = Icons.Rounded.Info,
+                            onClick = { feedback.run(s.player.songInfo, { onShowInfo() }, true) },
+                        ),
+                        MoreListEntry(
+                            label = s.player.playerSettings,
+                            icon = Icons.Filled.Tune,
+                            onClick = { feedback.run(s.player.playerSettings, { onOpenPlayerSettings() }, true) },
+                        ),
+                        MoreListEntry(
+                            label = s.player.dislike,
+                            icon = Icons.Filled.Block,
+                            danger = true,
+                            showChevron = false,
+                            onClick = { feedback.run(s.player.dislike, { onDislike() }, true) },
+                        ),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
+                        utilityRows.forEachIndexed { idx, entry ->
+                            LegacyListItem(
+                                index = idx,
+                                total = utilityRows.size,
+                                onClick = entry.onClick,
+                                containerColor = cpSheetInnerSurface(),
+                                leadingContent = {
+                                    Icon(
+                                        imageVector = entry.icon,
+                                        contentDescription = null,
+                                        tint = if (entry.danger) colors.error else colors.onSurfaceVariant,
+                                        modifier = Modifier.size(21.dp),
+                                    )
+                                },
+                                headlineContent = {
+                                    CpText(
+                                        text = entry.label,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (entry.danger) colors.error else colors.onSurface,
+                                        maxLines = 1,
+                                    )
+                                },
+                                supportingContent = entry.subtitle?.let { sub ->
+                                    {
+                                        CpText(
+                                            text = sub,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                },
+                                trailingContent = if (entry.showChevron) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ChevronRight,
+                                            contentDescription = null,
+                                            tint = colors.onSurfaceVariant,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
+                                } else null,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── 底部 M3E 悬浮双胶囊切换坞（操作 | 音质）──
+        if (canSwitchQuality) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = CircleShape,
+                color = cpSheetInnerSurface(),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val tabs = listOf(
+                        Triple(0, if (isZh) "更多操作" else "Actions", Icons.Rounded.MoreHoriz),
+                        Triple(1, if (isZh) "音质" else "Quality", Icons.Rounded.GraphicEq),
+                    )
+                    tabs.forEach { (tabIdx, label, icon) ->
+                        val active = activeTab == tabIdx
+                        val bg by animateColorAsState(
+                            targetValue = if (active) colors.primary else androidx.compose.ui.graphics.Color.Transparent,
+                            animationSpec = cp.player.app.ui.theme.CpMotion.effectsFast(),
+                            label = "playerMoreDockBg$tabIdx",
+                        )
+                        val ink by animateColorAsState(
+                            targetValue = if (active) colors.onPrimary else colors.onSurfaceVariant,
+                            animationSpec = cp.player.app.ui.theme.CpMotion.effectsFast(),
+                            label = "playerMoreDockInk$tabIdx",
+                        )
+                        Surface(
+                            onClick = { activeTab = tabIdx },
+                            modifier = Modifier.weight(1f).height(46.dp),
+                            shape = CircleShape,
+                            color = bg,
+                            contentColor = ink,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(7.dp))
+                                CpText(
+                                    text = label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
+}
 
+private data class PlayerMoreQuickAction(
+    val label: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val emphasized: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+/**
+ * M3E 连通快捷操作栏：外侧全圆角、相邻内侧 6dp 紧缝，按压时内角随空间弹簧弹性舒张。
+ */
 @Composable
-private fun PlayerPillButton(
-    text: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    bgColor: androidx.compose.ui.graphics.Color,
-    textColor: androidx.compose.ui.graphics.Color,
+private fun PlayerMoreConnectedQuickBar(
+    items: List<PlayerMoreQuickAction>,
     modifier: Modifier = Modifier,
-    maxLines: Int = 1,
-    onClick: () -> Unit,
 ) {
-    Surface(
-        modifier = modifier.heightIn(min = 54.dp),
-        shape = MaterialTheme.shapes.large,
-        color = bgColor,
-        onClick = onClick,
+    if (items.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    val outerR = 24.dp
+    val innerRest = 6.dp
+    val innerPress = 14.dp
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(icon, contentDescription = null, tint = textColor, modifier = Modifier.size(20.dp))
-            CpText(
-                text = text,
-                color = textColor,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = maxLines,
+        items.forEachIndexed { idx, item ->
+            val interaction = remember { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            val innerCorner by animateDpAsState(
+                targetValue = if (pressed) innerPress else innerRest,
+                animationSpec = cp.player.app.ui.theme.CpMotion.spatialFast(),
+                label = "playerMoreQuickCorner$idx",
             )
+            val startR = if (idx == 0) outerR else innerCorner
+            val endR = if (idx == items.lastIndex) outerR else innerCorner
+            val shape = RoundedCornerShape(
+                topStart = startR,
+                bottomStart = startR,
+                topEnd = endR,
+                bottomEnd = endR,
+            )
+            val bg = if (item.emphasized) colors.primaryContainer else cpSheetInnerSurface()
+            val ink = if (item.emphasized) colors.onPrimaryContainer else colors.onSurface
+            Surface(
+                onClick = item.onClick,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(64.dp)
+                    .cpPressScale(interaction, pressedScale = 0.96f),
+                shape = shape,
+                color = bg,
+                contentColor = ink,
+                interactionSource = interaction,
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+                ) {
+                    Icon(item.icon, contentDescription = null, modifier = Modifier.size(20.dp))
+                    CpText(
+                        text = item.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }
@@ -712,11 +925,20 @@ fun PlayerMoreSheets(
     }
 
     if (sheets.showSongInfo) {
+        val appNavigator = LocalAppNavigator.current
         SongInfoDialog(
             track = track,
             formatInfo = state.formatInfo,
             lyricsInfo = state.lyricsInfo,
             sourceQualityLabel = state.sourceQualityLabel,
+            qualityLevel = qualityLevel,
+            onSelectQuality = AppModel::setPlaybackQuality,
+            onArtistClick = track.artists.firstOrNull { it.id > 0L || it.resourceId.isNotBlank() }?.let { artist ->
+                {
+                    sheets.showSongInfo = false
+                    appNavigator.push(AppRoute.UserProfile(artist.id, artist.name, artist.resourceId))
+                }
+            },
             onDismiss = { sheets.showSongInfo = false },
         )
     }
@@ -740,7 +962,12 @@ fun PlayerMoreSheets(
     }
 }
 
-/** 歌曲完整信息，含音频 MIME 类型。 */
+/**
+ * M3E 歌曲信息与音质双标签底部抽屉。
+ *
+ * 将「曲目信息（分段列表卡）」与「音质档位切换」收口在同一个底部抽屉里，
+ * 底部通过悬浮双胶囊切换器在两页间丝滑切换。
+ */
 @Composable
 fun SongInfoDialog(
     track: TrackSummary,
@@ -748,68 +975,336 @@ fun SongInfoDialog(
     lyricsInfo: LyricsInfo?,
     onDismiss: () -> Unit,
     sourceQualityLabel: String? = null,
+    qualityLevel: String = "",
+    onSelectQuality: ((String) -> Unit)? = null,
+    onArtistClick: (() -> Unit)? = null,
 ) {
     val s = cpStrings()
-    CpAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { CpText(s.player.songInfo, maxLines = 1) },
-        text = {
-            val info = formatInfo
-            // 整段多行文本：CpText 默认 maxLines=1 会只剩第一行（歌曲名），必须放开。
-            CpText(
-                buildString {
-                    // 整段进剪贴板，**逐行**都是文案 —— 中英的行标签与分隔符都不同
-                    // （中文「歌手：」无空格，英文 "Artist: " 带空格），不能在调用方拼。
-                    append(
-                        s.player.shareTrack(
-                            name = track.name,
-                            artist = track.artist,
-                            album = track.album ?: s.player.unknownAlbum,
-                            duration = formatTimeMs(track.durationMs),
-                            id = track.id,
-                        ),
+    val isZh = s.player.songInfo == "歌曲信息"
+    val canSwitchQuality = qualityLevel.isNotBlank() && onSelectQuality != null
+    var selectedTab by remember { mutableStateOf(1) } // 0 = 音质, 1 = 信息
+
+    val sheetBody: @Composable () -> Unit = {
+        val colors = MaterialTheme.colorScheme
+        val activeProvider by AppModel.activeProviderFlow.collectAsState()
+        val rawResourceId = remember(track.id) {
+            runCatching { CPMediaId.parse(track.id).resourceId }.getOrDefault(track.id)
+        }
+        val sourceLine = remember(activeProvider, rawResourceId, track.id) {
+            val providerName = activeProvider?.name?.takeIf { it.isNotBlank() }
+                ?: if (CPMediaId.isLocal(track.id)) (if (isZh) "本地文件" else "Local") else "CPPlayer"
+            "$providerName · $rawResourceId"
+        }
+        val audioSummary = remember(formatInfo, sourceQualityLabel, isZh) {
+            buildList {
+                sourceQualityLabel?.takeIf { it.isNotBlank() }?.let { add(it) }
+                formatInfo?.codecName?.takeIf { it.isNotBlank() }?.uppercase()?.let { add(it) }
+                formatInfo?.bitrate?.takeIf { it > 0 }?.let { add("${it / 1000} kbps") }
+                val sr = formatInfo?.sampleRate?.takeIf { it > 0 }
+                val bd = formatInfo?.bitDepth?.takeIf { it > 0 }
+                if (sr != null && bd != null) {
+                    add("${sr / 1000.0} kHz / ${bd}-bit")
+                } else if (sr != null) {
+                    add("${sr / 1000.0} kHz")
+                }
+            }.distinct().joinToString(" · ").ifBlank { if (isZh) "标准音频流" else "Standard stream" }
+        }
+        val lyricsSummary = remember(lyricsInfo, isZh) {
+            lyricsInfo?.let { lyric ->
+                buildList {
+                    if (lyric.source.isNotBlank()) add(lyric.source)
+                    if (lyric.format.isNotBlank()) add(lyric.format.uppercase())
+                    if (lyric.hasWordLevel) add(if (isZh) "逐字" else "Word-synced")
+                    if (lyric.hasTranslation) add(if (isZh) "含翻译" else "Translated")
+                }.joinToString(" · ")
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // 顶部曲目摘要头
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(54.dp)
+                        .clip(CircleShape)
+                        .background(cpSheetInnerSurface()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CpArtworkImage(
+                        request = rememberCoverImageRequest(track.coverUrl, targetPx = 192, placeholderBucketPx = 128),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        placeholderCorner = 27.dp,
+                        modifier = Modifier.fillMaxSize(),
                     )
-                    sourceQualityLabel?.takeIf { it.isNotBlank() }?.let {
-                        append("\n${s.player.quality}: $it")
+                }
+                Column(Modifier.weight(1f)) {
+                    CpText(
+                        text = track.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                        maxLines = 2,
+                    )
+                    if (track.artist.isNotBlank()) {
+                        CpText(
+                            text = track.artist,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                        )
                     }
-                    lyricsInfo?.let { lyric ->
-                        append("\n\n")
-                        append(
-                            s.player.shareLyrics(
-                                source = lyric.source,
-                                format = lyric.format,
-                                wordLevel = if (lyric.hasWordLevel) s.player.yes else s.player.no,
-                                extra = buildString {
-                                    if (lyric.hasTranslation) {
-                                        append("\n${s.player.infoTranslation}: ${s.player.yes}")
-                                    }
-                                    if (lyric.hasPhonetic) {
-                                        append("\n${s.player.infoPhonetic}: ${s.player.yes}")
-                                    }
+                }
+            }
+
+            // 内容区：音质切换 或 分段元数据列表
+            val effectsFast = cp.player.app.ui.theme.CpMotion.effectsFast<Float>()
+            AnimatedContent(
+                targetState = if (canSwitchQuality) selectedTab else 1,
+                transitionSpec = { fadeIn(effectsFast) togetherWith fadeOut(effectsFast) },
+                label = "songInfoQualityTab",
+            ) { tab ->
+                if (tab == 0 && onSelectQuality != null) {
+                    val gen by AppModel.sourceGeneration.collectAsState()
+                    val options = remember(gen) { AppModel.currentQualityOptions() }
+                    Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
+                        options.forEachIndexed { idx, candidate ->
+                            val selected = candidate.targetQuality == qualityLevel
+                            val optionLabel = candidate.customLabel ?: s.quality.labelOf(candidate.targetQuality)
+                            LegacyListItem(
+                                index = idx,
+                                total = options.size,
+                                onClick = {
+                                    if (!selected) onSelectQuality(candidate.targetQuality)
                                 },
+                                emphasized = selected,
+                                containerColor = if (selected) colors.primaryContainer else cpSheetInnerSurface(),
+                                leadingContent = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.GraphicEq,
+                                        contentDescription = null,
+                                        tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                },
+                                headlineContent = {
+                                    CpText(
+                                        text = optionLabel,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) colors.onPrimaryContainer else colors.onSurface,
+                                        maxLines = 1,
+                                    )
+                                },
+                                supportingContent = if (selected) {
+                                    {
+                                        CpText(
+                                            text = s.player.qualityGlobalNote,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onPrimaryContainer.copy(alpha = 0.8f),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                } else null,
+                                trailingContent = if (selected) {
+                                    {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = colors.primary,
+                                            modifier = Modifier.size(24.dp),
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = colors.onPrimary,
+                                                    modifier = Modifier.size(15.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else null,
+                            )
+                        }
+                    }
+                } else {
+                    data class InfoRowData(
+                        val label: String,
+                        val value: String,
+                        val icon: androidx.compose.ui.graphics.vector.ImageVector,
+                        val onClick: (() -> Unit)? = null,
+                    )
+                    val rows = buildList {
+                        add(
+                            InfoRowData(
+                                label = if (isZh) "时长" else "Duration",
+                                value = formatTimeMs(track.durationMs),
+                                icon = Icons.Rounded.Schedule,
+                            ),
+                        )
+                        track.album?.takeIf { it.isNotBlank() }?.let { album ->
+                            add(
+                                InfoRowData(
+                                    label = if (isZh) "专辑" else "Album",
+                                    value = album,
+                                    icon = Icons.Rounded.Album,
+                                ),
+                            )
+                        }
+                        add(
+                            InfoRowData(
+                                label = if (isZh) "音乐人" else "Artist",
+                                value = track.artist.ifBlank { s.home.unknownArtist },
+                                icon = Icons.Rounded.Person,
+                                onClick = onArtistClick,
+                            ),
+                        )
+                        add(
+                            InfoRowData(
+                                label = if (isZh) "音频信息" else "Audio",
+                                value = audioSummary,
+                                icon = Icons.Rounded.Info,
+                            ),
+                        )
+                        if (!lyricsSummary.isNullOrBlank()) {
+                            add(
+                                InfoRowData(
+                                    label = if (isZh) "歌词" else "Lyrics",
+                                    value = lyricsSummary,
+                                    icon = Icons.Rounded.Lyrics,
+                                ),
+                            )
+                        }
+                        add(
+                            InfoRowData(
+                                label = if (isZh) "来源" else "Source",
+                                value = sourceLine,
+                                icon = Icons.Rounded.Cloud,
                             ),
                         )
                     }
-                    if (info != null) {
-                        append("\n\n")
-                        append(
-                            s.player.shareAudio(
-                                codec = info.codecName?.takeIf(String::isNotBlank),
-                                sampleRate = info.sampleRate?.takeIf { it > 0 }?.toString(),
-                                bitDepth = info.bitDepth?.takeIf { it > 0 }?.toString(),
-                                bitrate = info.bitrate?.takeIf { it > 0 }?.let { "${it / 1000}" },
-                                channels = info.channels?.takeIf { it > 0 }?.toString(),
-                            ),
-                        )
-                        // MIME 类型名不翻译（IETF 注册名，两端一致）。
-                        info.mimeType?.takeIf(String::isNotBlank)?.let { append("\nMIME: ").append(it) }
+                    Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
+                        rows.forEachIndexed { idx, row ->
+                            LegacyListItem(
+                                index = idx,
+                                total = rows.size,
+                                onClick = row.onClick,
+                                containerColor = cpSheetInnerSurface(),
+                                leadingContent = {
+                                    Icon(
+                                        imageVector = row.icon,
+                                        contentDescription = null,
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                },
+                                headlineContent = {
+                                    CpText(
+                                        text = row.label,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                    )
+                                },
+                                supportingContent = {
+                                    CpText(
+                                        text = row.value,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 2,
+                                    )
+                                },
+                                trailingContent = if (row.onClick != null) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ChevronRight,
+                                            contentDescription = null,
+                                            tint = colors.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                } else null,
+                            )
+                        }
                     }
-                },
-                maxLines = Int.MAX_VALUE,
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { CpText(s.common.dismiss) }
-        },
-    )
+                }
+            }
+
+            // 底部 M3E 悬浮双胶囊切换坞（音质 | 信息）
+            if (canSwitchQuality) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                    color = cpSheetInnerSurface(),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val tabs = listOf(
+                            Triple(0, if (isZh) "音质" else "Quality", Icons.Rounded.GraphicEq),
+                            Triple(1, if (isZh) "信息" else "Info", Icons.Rounded.Info),
+                        )
+                        tabs.forEach { (tabIdx, label, icon) ->
+                            val active = selectedTab == tabIdx
+                            val bg by animateColorAsState(
+                                targetValue = if (active) colors.primary else androidx.compose.ui.graphics.Color.Transparent,
+                                animationSpec = cp.player.app.ui.theme.CpMotion.effectsFast(),
+                                label = "songInfoTabBg$tabIdx",
+                            )
+                            val ink by animateColorAsState(
+                                targetValue = if (active) colors.onPrimary else colors.onSurfaceVariant,
+                                animationSpec = cp.player.app.ui.theme.CpMotion.effectsFast(),
+                                label = "songInfoTabInk$tabIdx",
+                            )
+                            Surface(
+                                onClick = { selectedTab = tabIdx },
+                                modifier = Modifier.weight(1f).height(46.dp),
+                                shape = CircleShape,
+                                color = bg,
+                                contentColor = ink,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(7.dp))
+                                    CpText(
+                                        text = label,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (LocalWindowChromeActive.current) {
+        DesktopRightSideDrawer(onDismissRequest = onDismiss, width = 420.dp) {
+            Spacer(Modifier.height(8.dp))
+            sheetBody()
+        }
+    } else {
+        LegacyModalBottomSheet(onDismissRequest = onDismiss, skipPartiallyExpanded = true) {
+            sheetBody()
+        }
+    }
 }

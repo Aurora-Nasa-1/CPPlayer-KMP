@@ -1,6 +1,9 @@
 package cp.player.app.ui.component
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,10 +48,12 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,11 +83,11 @@ typealias PlaylistSortType = cp.player.app.presentation.playlistdetail.PlaylistS
  */
 private val SheetHorizontalPadding = 20.dp
 
-/** 头部缩略图边长。与设置列表的 60dp 接近，但弹层里要压住标题，取 72dp。 */
-private val SheetHeroSize = 72.dp
+/** 头部缩略图边长。与播放器更多弹层、歌曲信息抽屉保持统一精致的 56dp 比例。 */
+private val SheetHeroSize = 56.dp
 
-/** 分段列表行高下限。图标块 36dp 加上下内边距后要留出稳定的触控高度。 */
-private val SheetRowMinHeight = 58.dp
+/** 分段列表行高下限。 */
+private val SheetRowMinHeight = 56.dp
 
 /**
  * 歌曲「更多」弹层 —— 手机端**唯一**一份。
@@ -244,35 +249,67 @@ internal fun SongOptionsSheetContent(
                 .padding(top = 4.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+                // 顶部精致抬头：56dp 圆形封面 + 歌名/歌手 + 右侧分享圆钮（与播放器更多弹层同源）
                 SheetHeader(
                     title = songName,
                     subtitle = artistName,
                     coverUrl = coverUrl,
                     circleCover = true,
+                    trailingAction = if (onShare != null) {
+                        {
+                            Surface(
+                                onClick = { feedback.run(s.player.share, { onShare() }, true) },
+                                shape = CircleShape,
+                                color = cpSheetInnerSurface(),
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(42.dp).cpPressScale(pressedScale = 0.90f),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Share,
+                                        contentDescription = s.player.share,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
+                            }
+                        }
+                    } else null,
                 )
 
-                if (onPlay != null || onToggleFavorite != null || onShare != null) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (onPlay != null) {
-                            SheetHeroButton(
+                // M3E 连通快捷操作栏：播放（主色调高亮）+ 下一首播放 + 收藏（外圆内紧缝、按压弹性撑角）
+                val primaryQuickItems = buildList {
+                    if (onPlay != null) {
+                        add(
+                            SheetConnectedAction(
                                 label = s.player.play,
                                 icon = Icons.Filled.PlayArrow,
+                                primary = true,
+                                weight = 1.35f,
                                 onClick = { feedback.run(s.library.play, { onPlay() }, true) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        } else {
-                            Spacer(Modifier.weight(1f))
-                        }
-                        if (onToggleFavorite != null) {
-                            val favLabel = favoriteLabel
-                                ?: if (isFavorite) s.contextMenu.unfavorite else s.contextMenu.favorite
-                            SheetIconButton(
-                                icon = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            ),
+                        )
+                    }
+                    if (onPlayNext != null) {
+                        add(
+                            SheetConnectedAction(
+                                label = s.contextMenu.playNext,
+                                icon = Icons.Filled.SkipNext,
+                                flightKind = ParabolicFlight.Kind.PLAY_NEXT,
+                                coverUrl = coverUrl,
+                                weight = 1.15f,
+                                onClick = { feedback.run(s.library.playNext, { onPlayNext() }, true) },
+                            ),
+                        )
+                    }
+                    if (onToggleFavorite != null) {
+                        val favLabel = favoriteLabel
+                            ?: if (isFavorite) s.contextMenu.unfavorite else s.contextMenu.favorite
+                        add(
+                            SheetConnectedAction(
                                 label = favLabel,
+                                icon = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                highlighted = isFavorite,
+                                weight = 0.9f,
                                 onClick = {
                                     feedback.run(
                                         if (isFavorite) s.library.unfavorited else s.library.favorited,
@@ -280,44 +317,15 @@ internal fun SongOptionsSheetContent(
                                         true,
                                     )
                                 },
-                                containerColor = if (isFavorite) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    cpSheetInnerSurface()
-                                },
-                                contentColor = if (isFavorite) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-                        if (onShare != null) {
-                            SheetIconButton(
-                                icon = Icons.Filled.Share,
-                                label = s.player.share,
-                                onClick = { feedback.run(s.player.share, { onShare() }, true) },
-                                containerColor = cpSheetInnerSurface(),
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                shape = CircleShape,
-                            )
-                        }
+                            ),
+                        )
                     }
+                }
+                if (primaryQuickItems.isNotEmpty()) {
+                    SheetConnectedActionBar(primaryQuickItems)
                 }
 
                 val actionRows = buildList {
-                    if (onPlayNext != null) {
-                        add(
-                            SheetAction(
-                                label = s.contextMenu.playNext,
-                                icon = Icons.Filled.SkipNext,
-                                sourceKey = actionSourceKey,
-                                flightKind = ParabolicFlight.Kind.PLAY_NEXT,
-                                coverUrl = coverUrl,
-                                onClick = { feedback.run(s.library.playNext, { onPlayNext() }, true) },
-                            )
-                        )
-                    }
                     if (onAddToQueue != null) {
                         add(
                             SheetAction(
@@ -330,12 +338,23 @@ internal fun SongOptionsSheetContent(
                             )
                         )
                     }
+                    if (onAddToPlaylist != null) {
+                        add(
+                            SheetAction(
+                                label = s.contextMenu.playlist,
+                                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                showChevron = true,
+                                onClick = { feedback.run(s.player.addToPlaylist, { onAddToPlaylist() }, true) },
+                            )
+                        )
+                    }
                     if (onDownload != null) {
                         add(
                             SheetAction(
                                 label = if (isDownloaded) s.player.downloaded else s.player.download,
                                 icon = if (isDownloaded) Icons.Filled.DownloadDone else Icons.Filled.Download,
                                 enabled = !isDownloaded,
+                                selected = isDownloaded,
                                 onClick = {
                                     feedback.run(
                                         if (isDownloaded) s.player.downloaded else s.player.download,
@@ -346,29 +365,12 @@ internal fun SongOptionsSheetContent(
                             )
                         )
                     }
-                    if (onAddToPlaylist != null) {
-                        add(
-                            SheetAction(
-                                label = s.contextMenu.playlist,
-                                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-                                onClick = { feedback.run(s.player.addToPlaylist, { onAddToPlaylist() }, true) },
-                            )
-                        )
-                    }
-                    if (onShowInfo != null) {
-                        add(
-                            SheetAction(
-                                label = s.player.songInfo,
-                                icon = Icons.Filled.Info,
-                                onClick = { feedback.run(s.player.songInfo, { onShowInfo() }, true) },
-                            )
-                        )
-                    }
                     if (onPlayMv != null) {
                         add(
                             SheetAction(
                                 label = s.contextMenu.playMv,
                                 icon = Icons.Filled.SmartDisplay,
+                                showChevron = true,
                                 onClick = { feedback.run(s.contextMenu.playMv, { onPlayMv() }, true) },
                             )
                         )
@@ -378,6 +380,7 @@ internal fun SongOptionsSheetContent(
                             SheetAction(
                                 label = s.contextMenu.addToLocalPlaylist,
                                 icon = Icons.Filled.AddCircleOutline,
+                                showChevron = true,
                                 onClick = {
                                     feedback.run(
                                         s.contextMenu.addToLocalPlaylist,
@@ -393,6 +396,7 @@ internal fun SongOptionsSheetContent(
                             SheetAction(
                                 label = s.contextMenu.openInFileManager,
                                 icon = Icons.Filled.FolderOpen,
+                                showChevron = true,
                                 onClick = {
                                     feedback.run(
                                         s.contextMenu.openInFileManager,
@@ -400,6 +404,16 @@ internal fun SongOptionsSheetContent(
                                         true,
                                     )
                                 },
+                            )
+                        )
+                    }
+                    if (onShowInfo != null) {
+                        add(
+                            SheetAction(
+                                label = s.player.songInfo,
+                                icon = Icons.Filled.Info,
+                                showChevron = true,
+                                onClick = { feedback.run(s.player.songInfo, { onShowInfo() }, true) },
                             )
                         )
                     }
@@ -925,10 +939,96 @@ private data class SheetAction(
     val enabled: Boolean = true,
     val danger: Boolean = false,
     val selected: Boolean = false,
+    val showChevron: Boolean = false,
     val sourceKey: String? = null,
     val flightKind: ParabolicFlight.Kind? = null,
     val coverUrl: String? = null,
 )
+
+private data class SheetConnectedAction(
+    val label: String,
+    val icon: ImageVector,
+    val onClick: () -> Unit,
+    val primary: Boolean = false,
+    val highlighted: Boolean = false,
+    val weight: Float = 1f,
+    val flightKind: ParabolicFlight.Kind? = null,
+    val coverUrl: String? = null,
+)
+
+/** M3E 连通快捷条（用于歌曲更多弹层的「播放 / 下一首 / 收藏」主动作组）。 */
+@Composable
+private fun SheetConnectedActionBar(
+    items: List<SheetConnectedAction>,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val outerR = 24.dp
+    val innerRest = 6.dp
+    val innerPress = 14.dp
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        items.forEachIndexed { idx, item ->
+            val interaction = remember { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            val innerCorner by animateDpAsState(
+                targetValue = if (pressed) innerPress else innerRest,
+                animationSpec = cp.player.app.ui.theme.CpMotion.spatialFast(),
+                label = "songSheetQuickCorner$idx",
+            )
+            val startR = if (idx == 0) outerR else innerCorner
+            val endR = if (idx == items.lastIndex) outerR else innerCorner
+            val shape = RoundedCornerShape(
+                topStart = startR,
+                bottomStart = startR,
+                topEnd = endR,
+                bottomEnd = endR,
+            )
+            val bg = when {
+                item.primary -> colors.primary
+                item.highlighted -> colors.primaryContainer
+                else -> cpSheetInnerSurface()
+            }
+            val ink = when {
+                item.primary -> colors.onPrimary
+                item.highlighted -> colors.onPrimaryContainer
+                else -> colors.onSurface
+            }
+            Surface(
+                onClick = {
+                    if (item.flightKind != null) {
+                        ParabolicFlight.launchFromSheet(item.flightKind, item.coverUrl)
+                    }
+                    item.onClick()
+                },
+                modifier = Modifier
+                    .weight(item.weight)
+                    .height(64.dp)
+                    .cpPressScale(interaction, pressedScale = 0.96f),
+                shape = shape,
+                color = bg,
+                contentColor = ink,
+                interactionSource = interaction,
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+                ) {
+                    Icon(item.icon, contentDescription = null, modifier = Modifier.size(20.dp))
+                    CpText(
+                        text = item.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun SheetHeader(
@@ -937,6 +1037,7 @@ private fun SheetHeader(
     coverUrl: String?,
     circleCover: Boolean,
     sourceKey: String? = null,
+    trailingAction: (@Composable () -> Unit)? = null,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Surface(
@@ -954,26 +1055,30 @@ private fun SheetHeader(
             } else {
                 CpCoverPlaceholder(
                     modifier = Modifier.fillMaxSize(),
-                    corner = if (circleCover) 36.dp else 16.dp,
+                    corner = if (circleCover) 28.dp else 16.dp,
                     animated = false,
                 )
             }
         }
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             CpText(
                 title,
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
             )
             CpText(
                 subtitle,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
+        }
+        if (trailingAction != null) {
+            Spacer(Modifier.width(10.dp))
+            trailingAction()
         }
     }
 }
@@ -1076,17 +1181,27 @@ private fun SheetActionRow(action: SheetAction, index: Int, total: Int) {
         action.selected -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val morphShape = rememberSegmentShape(
+        index = index,
+        total = total,
+        pressed = pressed && action.enabled,
+    )
     Surface(
         onClick = {
-            // 同上：弹层内动作统一用宿主底部起点，不复用 Popup 局部坐标。
             if (action.flightKind != null) {
                 ParabolicFlight.launchFromSheet(action.flightKind, action.coverUrl)
             }
             action.onClick()
         },
         enabled = action.enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = SheetRowMinHeight),
-        shape = legacySegmentShape(index, total),
+        interactionSource = interaction,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = SheetRowMinHeight)
+            .cpPressScale(interaction, pressedScale = 0.985f),
+        shape = morphShape,
         color = cpSheetInnerSurface(),
     ) {
         Row(
@@ -1097,12 +1212,12 @@ private fun SheetActionRow(action: SheetAction, index: Int, total: Int) {
                 action.icon,
                 contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(21.dp),
             )
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(14.dp))
             CpText(
                 action.label,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = if (action.selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = contentColor,
                 maxLines = 1,
@@ -1113,7 +1228,14 @@ private fun SheetActionRow(action: SheetAction, index: Int, total: Int) {
                     Icons.Filled.Check,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(19.dp),
+                )
+            } else if (action.showChevron) {
+                Icon(
+                    Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp),
                 )
             }
         }
