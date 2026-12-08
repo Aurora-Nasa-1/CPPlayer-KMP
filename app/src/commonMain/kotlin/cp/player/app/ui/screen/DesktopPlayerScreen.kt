@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -89,7 +91,11 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
@@ -97,31 +103,41 @@ import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.BackHandler
 import cp.player.app.presentation.navigation.AppRoute
+import cp.player.app.ui.component.CpChunkySlider
+import cp.player.app.ui.component.CpConnectedIconAction
 import cp.player.app.ui.component.CpContextMenu
 import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpContextMenuSeparator
+import cp.player.app.ui.component.CpExpressiveConnectedIconCluster
+import cp.player.app.ui.component.CpExpressiveTransportCluster
 import cp.player.app.ui.component.CpLoadingIndicator
+import cp.player.app.ui.component.CpPlayerModeBar
 import cp.player.app.ui.component.CpSeekBar
 import cp.player.app.ui.component.CpHoverReveal
 import cp.player.app.ui.component.CpHoverRevealPlacement
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.CpTrackMorphArtwork
 import cp.player.app.ui.component.PlayerArtworkStage
 import cp.player.app.ui.component.PlayerInlineActionButton
 import cp.player.app.ui.component.PlayerMoreSheets
 import cp.player.app.ui.component.PlayerSecondarySheet
 import cp.player.app.ui.component.PlayerSheet
 import cp.player.app.ui.component.PlayerTrackInfoBlock
+import cp.player.app.ui.component.TrackArtistText
 import cp.player.app.ui.component.cpFluidBackground
 import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.miniPlayerMouseWheel
 import cp.player.app.ui.component.miniPlayerWheelVolume
 import cp.player.app.ui.component.rememberActiveProviderSupports
+import cp.player.app.ui.component.rememberPlayerModeBarSegments
 import cp.player.app.ui.component.rememberPlayerMoreSheetState
+import cp.player.app.ui.component.rememberResolvedCoverShapeIndex
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpTypography
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.cpNestedSurface
+import cp.player.app.ui.theme.parsePlayerTitle
 import cp.player.app.ui.util.LocalKeyboardSurfaceActive
 import cp.player.app.ui.util.QueueToggleRegistry
 import cp.player.app.ui.util.SeekAvailability
@@ -132,6 +148,7 @@ import cp.player.core.playback.PlaybackUiState
 import cp.player.core.playback.RepeatMode
 import cp.player.core.provider.ProviderCapability
 import kotlinx.coroutines.flow.Flow
+import kotlin.math.roundToInt
 
 /**
  * 桌面播放页：左侧封面与播放控件，右侧歌词。队列和评论由独立入口打开。
@@ -214,7 +231,13 @@ private data class PlayerMetrics(
 // The desktop columns start below the 24 dp grabber, which sits 8 dp from the top.
 private val DesktopColumnsTopPadding = 36.dp
 
-private fun playerMetrics(maxWidth: Dp, maxHeight: Dp, desktop: Boolean, showVolume: Boolean): PlayerMetrics {
+private fun playerMetrics(
+    maxWidth: Dp,
+    maxHeight: Dp,
+    desktop: Boolean,
+    showVolume: Boolean,
+    expressiveStyle: Boolean,
+): PlayerMetrics {
     val isVeryShort = maxHeight < 580.dp
     val isShort = maxHeight < 700.dp
     val isUltraWide = maxWidth >= 2200.dp
@@ -268,8 +291,13 @@ private fun playerMetrics(maxWidth: Dp, maxHeight: Dp, desktop: Boolean, showVol
     }
 
     val gapsBudget = if (isVeryShort) 24.dp else if (isShort) 34.dp else 48.dp
-    val controlsHeightBudget = 74.dp + 48.dp + (62.dp * transportScale) +
-        (if (showVolume) 40.dp else 0.dp) + gapsBudget
+    val controlsHeightBudget = if (expressiveStyle) {
+        74.dp + 54.dp + (if (isShort) 64.dp else 74.dp) + 52.dp +
+            (if (showVolume) 56.dp else 0.dp) + gapsBudget
+    } else {
+        74.dp + 48.dp + (62.dp * transportScale) +
+            (if (showVolume) 40.dp else 0.dp) + gapsBudget
+    }
     val maxArtByHeight = (availableHeight - controlsHeightBudget).coerceAtLeast(140.dp)
 
     val maxArtworkSize = minOf(leftColumnWidth, maxArtByHeight, if (isWide) 500.dp else 420.dp)
@@ -373,6 +401,10 @@ internal fun DesktopPlayerLayout(
         onDispose { QueueToggleRegistry.unregister(queueEntry) }
     }
     var isZenMode by remember { mutableStateOf(false) }
+    val expressiveStyle by AppModel.desktopPlayerExpressiveStyleFlow.collectAsState()
+    val toggleDesktopPlayerStyle = {
+        AppModel.setDesktopPlayerExpressiveStyle(!expressiveStyle)
+    }
     val desktopVolumeVisible by AppModel.desktopPlayerVolumeVisibleFlow.collectAsState()
     val showVolume = !isZenMode && (!desktop || desktopVolumeVisible)
     val supportsComments = rememberActiveProviderSupports(ProviderCapability.COMMENTS)
@@ -387,11 +419,17 @@ internal fun DesktopPlayerLayout(
     val duration = state.durationMs.coerceAtLeast(0L)
     val seekable = SeekAvailability.isSeekable(duration, state.isLocalizing)
 
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
     val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
+    val surfaceContainer = MaterialTheme.colorScheme.surfaceContainer
     val background0 = MaterialTheme.colorScheme.surface
-    val background = remember(surfaceHigh, background0) {
+    val background = remember(expressiveStyle, primaryContainer, surfaceHigh, surfaceContainer, background0) {
         Brush.radialGradient(
-            colors = listOf(surfaceHigh, background0),
+            colors = if (expressiveStyle) {
+                listOf(primaryContainer, surfaceContainer)
+            } else {
+                listOf(surfaceHigh, background0)
+            },
             radius = 1200f,
         )
     }
@@ -414,8 +452,8 @@ internal fun DesktopPlayerLayout(
             .then(containerModifier),
     ) {
         val effectiveHeight = (maxHeight - topChromeInset).coerceAtLeast(200.dp)
-        val metrics = remember(maxWidth, effectiveHeight, desktop, showVolume) {
-            playerMetrics(maxWidth, effectiveHeight, desktop, showVolume)
+        val metrics = remember(maxWidth, effectiveHeight, desktop, showVolume, expressiveStyle) {
+            playerMetrics(maxWidth, effectiveHeight, desktop, showVolume, expressiveStyle)
         }
         val leftColumnWidth = metrics.leftColumnWidth
         val columnsTopPadding = if (desktop) DesktopColumnsTopPadding else metrics.verticalPadding
@@ -504,6 +542,14 @@ internal fun DesktopPlayerLayout(
 
                 add(CpContextMenuSeparator)
 
+                add(
+                    CpContextMenuItem(
+                        label = if (expressiveStyle) "切换经典桌面样式" else "切换 M3E 表现力样式",
+                        icon = Icons.Rounded.AutoAwesome,
+                        isSelected = expressiveStyle,
+                        onClick = toggleDesktopPlayerStyle,
+                    ),
+                )
                 add(
                     CpContextMenuItem(
                         label = s.player.showQueue,
@@ -638,74 +684,185 @@ internal fun DesktopPlayerLayout(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = if (desktop) Arrangement.Top else Arrangement.Center,
                     ) {
-                        val artHoverInteraction = remember { MutableInteractionSource() }
-                        val artHovered by artHoverInteraction.collectIsHoveredAsState()
-                        val artSize = minOf(metrics.maxArtworkSize, leftColumnWidth)
-
-                        PlayerArtworkStage(
-                            track = track,
-                            isPlaying = state.isPlaying,
-                            size = artSize,
-                            modifier = Modifier.hoverable(artHoverInteraction),
-                            artworkModifier = artworkModifier,
-                            pinTopEdge = desktop,
-                            overlay = {
-                                androidx.compose.animation.AnimatedVisibility(
-                                    visible = cp.player.app.platform.isAndroidPlatform() && (artHovered || isZenMode),
-                                    enter = fadeIn(CpMotion.effectsFast()),
-                                    exit = fadeOut(CpMotion.effectsFast()),
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(12.dp),
+                        if (expressiveStyle) {
+                            val titleInfo = remember(track.name) { parsePlayerTitle(track.name) }
+                            val scheme = MaterialTheme.colorScheme
+                            val maxTitleFont = (leftColumnWidth.value * 0.22f).coerceIn(36f, 84f).sp
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                            ) {
+                                val posterArtSize = minOf(maxWidth * 0.54f, maxHeight * 0.56f)
+                                    .coerceIn(112.dp, 260.dp)
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    CpHoverReveal(
-                                        fullText = if (isZenMode) s.player.exitImmersive else s.player.immersive,
-                                        placement = CpHoverRevealPlacement.Above,
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f)
+                                            .then(titleModifier),
+                                        contentAlignment = Alignment.TopStart,
                                     ) {
-                                        Surface(
-                                            onClick = { isZenMode = !isZenMode },
-                                            shape = CircleShape,
-                                            color = Color.Black.copy(alpha = if (isDark) 0.45f else 0.36f),
-                                            border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.24f)),
-                                            modifier = Modifier.size(34.dp).cpPressScale(),
+                                        BasicText(
+                                            text = titleInfo.boldText,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { moreSheets.showSongInfo = true },
+                                            style = MaterialTheme.typography.displayLarge.copy(
+                                                color = scheme.primary,
+                                                fontWeight = FontWeight.Black,
+                                                lineHeight = TextUnit.Unspecified,
+                                                lineBreak = LineBreak.Heading,
+                                            ),
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis,
+                                            autoSize = TextAutoSize.StepBased(
+                                                minFontSize = 24.sp,
+                                                maxFontSize = maxTitleFont,
+                                                stepSize = 2.sp,
+                                            ),
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                        verticalAlignment = Alignment.Bottom,
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
                                         ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = if (isZenMode) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                                    contentDescription = if (isZenMode) s.player.exitImmersive else s.player.immersive,
-                                                    modifier = Modifier.size(18.dp),
-                                                    tint = Color.White,
+                                            if (titleInfo.version.isNotBlank()) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = scheme.secondaryContainer,
+                                                    contentColor = scheme.onSecondaryContainer,
+                                                ) {
+                                                    CpText(
+                                                        text = titleInfo.version,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                                    )
+                                                }
+                                            }
+                                            TrackArtistText(
+                                                track = track,
+                                                onArtistClick = onArtistClick,
+                                                modifier = Modifier.then(artistModifier),
+                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = scheme.onSurface,
+                                                maxLines = 2,
+                                            )
+                                            track.album?.takeIf(String::isNotBlank)?.let { album ->
+                                                CpText(
+                                                    text = album,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = scheme.onSurfaceVariant,
+                                                    maxLines = 1,
                                                 )
                                             }
                                         }
+                                        val resolvedShapeIndex = rememberResolvedCoverShapeIndex(
+                                            trackId = track.id,
+                                            mode = playerConfig.coverShapeMode,
+                                            fixedIndex = playerConfig.coverFixedShapeIndex,
+                                        )
+                                        CpTrackMorphArtwork(
+                                            trackKey = track.id,
+                                            isBuffering = state.isBuffering,
+                                            fixedPolygonIndex = resolvedShapeIndex,
+                                            modifier = Modifier
+                                                .size(posterArtSize)
+                                                .then(artworkModifier)
+                                                .clickable(onClick = toggleDesktopPlayerStyle),
+                                        ) {
+                                            Artwork(
+                                                url = track.coverUrl,
+                                                modifier = Modifier.fillMaxSize(),
+                                                targetSize = posterArtSize,
+                                            )
+                                        }
                                     }
                                 }
-                            },
-                        )
+                            }
+                            Spacer(Modifier.height(metrics.titleToSeek))
+                        } else {
+                            val artHoverInteraction = remember { MutableInteractionSource() }
+                            val artHovered by artHoverInteraction.collectIsHoveredAsState()
+                            val artSize = minOf(metrics.maxArtworkSize, leftColumnWidth)
 
-                        Spacer(Modifier.height(metrics.artToTitle))
+                            PlayerArtworkStage(
+                                track = track,
+                                isPlaying = state.isPlaying,
+                                size = artSize,
+                                modifier = Modifier.hoverable(artHoverInteraction),
+                                artworkModifier = artworkModifier,
+                                pinTopEdge = desktop,
+                                overlay = {
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = cp.player.app.platform.isAndroidPlatform() && (artHovered || isZenMode),
+                                        enter = fadeIn(CpMotion.effectsFast()),
+                                        exit = fadeOut(CpMotion.effectsFast()),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(12.dp),
+                                    ) {
+                                        CpHoverReveal(
+                                            fullText = if (isZenMode) s.player.exitImmersive else s.player.immersive,
+                                            placement = CpHoverRevealPlacement.Above,
+                                        ) {
+                                            Surface(
+                                                onClick = { isZenMode = !isZenMode },
+                                                shape = CircleShape,
+                                                color = Color.Black.copy(alpha = if (isDark) 0.45f else 0.36f),
+                                                border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.24f)),
+                                                modifier = Modifier.size(34.dp).cpPressScale(),
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = if (isZenMode) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                                        contentDescription = if (isZenMode) s.player.exitImmersive else s.player.immersive,
+                                                        modifier = Modifier.size(18.dp),
+                                                        tint = Color.White,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+
+                            Spacer(Modifier.height(metrics.artToTitle))
+                        }
 
                         Column(
                             modifier = Modifier.width(metrics.controlsWidth),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            PlayerTrackInfoBlock(
-                                state = state,
-                                track = track,
-                                titleStyle = titleStyle,
-                                artistStyle = artistStyle,
-                                onArtistClick = onArtistClick,
-                                onLike = onLike,
-                                onOpenMv = { mvId -> navigator.push(AppRoute.VideoPlayer(AppModel.toMvMediaId(mvId, trackId = track.id))) },
-                                onOpenAudioEngine = { navigator.push(AppRoute.AudioEngineSettings) },
-                                showMetaChips = metrics.showMetaChips && !isZenMode,
-                                touchFriendly = false,
-                                outlinedQualityBadge = desktop,
-                                titleModifier = titleModifier,
-                                artistModifier = artistModifier,
-                            )
+                            if (!expressiveStyle) {
+                                PlayerTrackInfoBlock(
+                                    state = state,
+                                    track = track,
+                                    titleStyle = titleStyle,
+                                    artistStyle = artistStyle,
+                                    onArtistClick = onArtistClick,
+                                    onLike = onLike,
+                                    onOpenMv = { mvId -> navigator.push(AppRoute.VideoPlayer(AppModel.toMvMediaId(mvId, trackId = track.id))) },
+                                    onOpenAudioEngine = { navigator.push(AppRoute.AudioEngineSettings) },
+                                    showMetaChips = metrics.showMetaChips && !isZenMode,
+                                    touchFriendly = false,
+                                    outlinedQualityBadge = desktop,
+                                    titleModifier = titleModifier,
+                                    artistModifier = artistModifier,
+                                )
 
-                            Spacer(Modifier.height(metrics.titleToSeek))
+                                Spacer(Modifier.height(metrics.titleToSeek))
+                            }
 
                             DesktopProgressSection(
                                 state = state,
@@ -719,17 +876,47 @@ internal fun DesktopPlayerLayout(
 
                             Spacer(Modifier.height(metrics.seekToTransport))
 
-                            PlayerTransportRow(
-                                state = state,
-                                onTogglePlay = onTogglePlay,
-                                onSkipNext = onSkipNext,
-                                onSkipPrev = onSkipPrev,
-                                onRepeat = onRepeat,
-                                onShuffle = onShuffle,
-                                scale = metrics.transportScale,
-                                modifier = Modifier.fillMaxWidth(),
-                                subtle = desktop,
-                            )
+                            if (expressiveStyle) {
+                                CpExpressiveTransportCluster(
+                                    isPlaying = state.isPlaying,
+                                    isBuffering = state.isBuffering,
+                                    onPrevious = onSkipPrev,
+                                    onTogglePlay = onTogglePlay,
+                                    onNext = onSkipNext,
+                                    compact = metrics.isShort || !desktop,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+
+                                Spacer(Modifier.height(if (metrics.isShort) 8.dp else 10.dp))
+
+                                val modeSegments = rememberPlayerModeBarSegments(
+                                    state = state,
+                                    onShuffle = onShuffle,
+                                    onRepeat = onRepeat,
+                                    onLike = onLike,
+                                )
+                                CpPlayerModeBar(
+                                    segments = modeSegments,
+                                    trailingIcon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                    trailingContentDescription = s.player.queue,
+                                    onTrailingClick = { playerSheet = PlayerSheet.Queue },
+                                    trailingActive = playerSheet == PlayerSheet.Queue,
+                                    height = if (metrics.isShort) 48.dp else 52.dp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else {
+                                PlayerTransportRow(
+                                    state = state,
+                                    onTogglePlay = onTogglePlay,
+                                    onSkipNext = onSkipNext,
+                                    onSkipPrev = onSkipPrev,
+                                    onRepeat = onRepeat,
+                                    onShuffle = onShuffle,
+                                    scale = metrics.transportScale,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    subtle = desktop,
+                                )
+                            }
 
                             AnimatedVisibility(
                                 visible = showVolume,
@@ -738,11 +925,19 @@ internal fun DesktopPlayerLayout(
                             ) {
                                 Column {
                                     Spacer(Modifier.height(metrics.transportToVolume))
-                                    DesktopVolumeControl(
-                                        volume = volume,
-                                        onVolumeChange = onVolumeChange,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
+                                    if (expressiveStyle) {
+                                        DesktopExpressiveVolumeControl(
+                                            volume = volume,
+                                            onVolumeChange = onVolumeChange,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    } else {
+                                        DesktopVolumeControl(
+                                            volume = volume,
+                                            onVolumeChange = onVolumeChange,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -769,45 +964,51 @@ internal fun DesktopPlayerLayout(
                             exit = fadeOut(CpMotion.effects()) + shrinkVertically(CpMotion.spatial()),
                             modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
                         ) {
-                            val glassBorder = remember(isDark) {
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = if (isDark) 0.16f else 0.50f),
-                                        Color.White.copy(alpha = if (isDark) 0.03f else 0.10f),
+                            val topClusterActions = buildList {
+                                add(
+                                    CpConnectedIconAction(
+                                        icon = Icons.Rounded.AutoAwesome,
+                                        contentDescription = if (expressiveStyle) "切换经典桌面样式" else "切换 M3E 表现力样式",
+                                        onClick = toggleDesktopPlayerStyle,
+                                        selected = expressiveStyle,
+                                    ),
+                                )
+                                if (supportsComments) {
+                                    add(
+                                        CpConnectedIconAction(
+                                            icon = Icons.AutoMirrored.Rounded.Comment,
+                                            contentDescription = s.player.songComments,
+                                            onClick = { playerSheet = PlayerSheet.Comments },
+                                            selected = playerSheet == PlayerSheet.Comments,
+                                        ),
+                                    )
+                                }
+                                add(
+                                    CpConnectedIconAction(
+                                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                        contentDescription = s.player.queue,
+                                        onClick = { playerSheet = PlayerSheet.Queue },
+                                        selected = playerSheet == PlayerSheet.Queue,
+                                    ),
+                                )
+                                add(
+                                    CpConnectedIconAction(
+                                        icon = Icons.Rounded.MoreHoriz,
+                                        contentDescription = s.player.more,
+                                        onClick = { moreSheets.showMoreMenu = true },
                                     ),
                                 )
                             }
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(
-                                    alpha = if (isDark) 0.42f else 0.62f,
+                            CpExpressiveConnectedIconCluster(
+                                actions = topClusterActions,
+                                buttonSize = 38.dp,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(
+                                    alpha = if (isDark) 0.56f else 0.72f,
                                 ),
-                                border = BorderStroke(1.dp, glassBorder),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    if (supportsComments) {
-                                        PlayerInlineActionButton(
-                                            icon = Icons.AutoMirrored.Rounded.Comment,
-                                            label = s.player.songComments,
-                                            onClick = { playerSheet = PlayerSheet.Comments },
-                                        )
-                                    }
-                                    PlayerInlineActionButton(
-                                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                                        label = s.player.queue,
-                                        onClick = { playerSheet = PlayerSheet.Queue },
-                                    )
-                                    PlayerInlineActionButton(
-                                        icon = Icons.Rounded.MoreHoriz,
-                                        label = s.player.more,
-                                        onClick = { moreSheets.showMoreMenu = true },
-                                    )
-                                }
-                            }
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
                         }
                         Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
                             val glassBorder = remember(isDark) {
@@ -1295,6 +1496,32 @@ internal fun DesktopVolumeControl(
             }
         }
     }
+}
+
+@Composable
+private fun DesktopExpressiveVolumeControl(
+    volume: Float,
+    onVolumeChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val s = cpStrings()
+    val isMuted = volume <= 0.001f
+
+    CpChunkySlider(
+        value = volume.coerceIn(0f, 1f),
+        onValueChange = onVolumeChange,
+        leadingIcon = when {
+            isMuted -> Icons.AutoMirrored.Rounded.VolumeOff
+            volume < 0.35f -> Icons.AutoMirrored.Rounded.VolumeMute
+            else -> Icons.AutoMirrored.Rounded.VolumeUp
+        },
+        trailingLabel = "${(volume.coerceIn(0f, 1f) * 100f).roundToInt()}%",
+        contentDescription = if (isMuted) s.player.unmute else s.player.mute,
+        haloColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier.miniPlayerMouseWheel { deltaY ->
+            onVolumeChange(miniPlayerWheelVolume(volume, deltaY))
+        },
+    )
 }
 
 @Composable
