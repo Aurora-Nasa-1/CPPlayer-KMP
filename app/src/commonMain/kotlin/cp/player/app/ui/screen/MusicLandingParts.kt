@@ -1,8 +1,10 @@
 package cp.player.app.ui.screen
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -12,32 +14,37 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -55,30 +62,33 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
+import androidx.graphics.shapes.Morph
 import coil3.compose.AsyncImage
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
-import cp.player.app.ui.component.CpActionButtonGroup
 import cp.player.app.ui.component.CpActionGroupItem
 import cp.player.app.ui.component.CpContextMenu
 import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpCookie12Shape
 import cp.player.app.ui.component.CpExpressiveArtwork
+import cp.player.app.ui.component.CpMorphShape
 import cp.player.app.ui.component.CpPlayPauseButton
+import cp.player.app.ui.component.CpShapeBadge
 import cp.player.app.ui.component.CpPlayingEqualizer
 import cp.player.app.ui.component.CpSpacing
-import cp.player.app.ui.component.CpSplitButton
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpWavyProgress
 import cp.player.app.ui.component.LegacyListItem
+import cp.player.app.ui.component.bentoOutline
 import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.rememberActiveProviderSupports
+import cp.player.app.ui.component.rememberPressLatch
+import cp.player.app.ui.feedback.CpHaptic
+import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.theme.CpMotion
-import cp.player.app.ui.theme.CpText
+import cp.player.app.ui.theme.CpText as CpTextStyles
 import cp.player.app.ui.theme.CpTypography
 import cp.player.app.ui.theme.LocalIsDarkTheme
-import cp.player.app.ui.component.bentoOutline
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.formatTimeMs
@@ -126,50 +136,6 @@ internal fun homeTimeGreeting(): String {
             in 12..17 -> "Good afternoon"
             in 18..22 -> "Good evening"
             else -> "Late night"
-        }
-    }
-}
-
-/**
- * 移动端首页 M3E 编辑感问候头：大号粗体时段问候 + 右侧色调圆钮快捷搜索。
- */
-@Composable
-internal fun MobileHomeGreetingHeader(
-    onSearchClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val greeting = homeTimeGreeting()
-    val s = cpStrings()
-    val searchInteraction = remember { MutableInteractionSource() }
-    Row(
-        modifier = modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CpText(
-            text = greeting,
-            style = MaterialTheme.typography.displaySmall,
-            fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-        )
-        Surface(
-            onClick = onSearchClick,
-            modifier = Modifier
-                .size(44.dp)
-                .cpPressScale(searchInteraction, pressedScale = 0.90f),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            interactionSource = searchInteraction,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = s.navigation.tabSearch,
-                    modifier = Modifier.size(21.dp),
-                )
-            }
         }
     }
 }
@@ -283,6 +249,7 @@ internal fun MobileExploreQuickList(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun DailySelectionFocus(
     songs: List<TrackSummary>,
@@ -295,50 +262,69 @@ internal fun DailySelectionFocus(
     val interactionSource = remember { MutableInteractionSource() }
     val glowTint = MaterialTheme.colorScheme.tertiary
     val leadTrack = songs.firstOrNull()
-    Surface(
-        onClick = actions.onOpenDaily,
-        modifier = modifier.cpPressScale(interactionSource, pressedScale = 0.985f),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        interactionSource = interactionSource,
-    ) {
-        BoxWithConstraints(
-            Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    val center = Offset(size.width * 0.80f, size.height * 0.44f)
-                    val radius = size.maxDimension * 0.68f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            0f to glowTint.copy(alpha = if (isDark) 0.22f else 0.16f),
-                            0.55f to glowTint.copy(alpha = if (isDark) 0.07f else 0.05f),
-                            1f to Color.Transparent,
-                            center = center,
-                            radius = radius,
-                        ),
-                        radius = radius,
-                        center = center,
-                    )
-                }
-                .padding(horizontal = 22.dp, vertical = 18.dp),
-        ) {
-            val small = maxWidth < 440.dp
-            val extraCompact = maxWidth < 280.dp
-            val artworkSize = if (compact || small) 128.dp else 148.dp
-            Row(
-                Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
+
+    BoxWithConstraints(modifier) {
+        val isCompact = compact || maxWidth < 420.dp
+        val extraCompact = maxWidth < 280.dp
+
+        if (isCompact) {
+            val boundedHeight = maxHeight != Dp.Infinity
+            val cardTop = if (boundedHeight) 14.dp else 18.dp
+            val coverSize = if (boundedHeight) {
+                minOf(maxWidth * 0.40f, maxHeight * 0.56f).coerceIn(108.dp, 144.dp)
+            } else {
+                (maxWidth * 0.41f).coerceIn(124.dp, 162.dp)
+            }
+            val coverInteraction = remember { MutableInteractionSource() }
+            val coverPressed by coverInteraction.collectIsPressedAsState()
+            val coverHovered by coverInteraction.collectIsHoveredAsState()
+            val cardPressed by interactionSource.collectIsPressedAsState()
+            val cardHovered by interactionSource.collectIsHoveredAsState()
+            val coverEngaged = coverPressed || coverHovered || cardPressed || cardHovered
+            val textMinHeight = (coverSize - cardTop - 18.dp).coerceAtLeast(88.dp)
+
+            Surface(
+                onClick = actions.onOpenDaily,
+                modifier = Modifier
+                    .padding(top = cardTop)
+                    .fillMaxWidth()
+                    .cpPressScale(interactionSource, pressedScale = 0.985f),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                interactionSource = interactionSource,
             ) {
                 Column(
-                    Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .drawBehind {
+                            val center = Offset(size.width * 0.80f, size.height * 0.36f)
+                            val radius = size.maxDimension * 0.68f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0f to glowTint.copy(alpha = if (isDark) 0.24f else 0.17f),
+                                    0.55f to glowTint.copy(alpha = if (isDark) 0.08f else 0.05f),
+                                    1f to Color.Transparent,
+                                    center = center,
+                                    radius = radius,
+                                ),
+                                radius = radius,
+                                center = center,
+                            )
+                        }
+                        .padding(horizontal = 20.dp, vertical = if (boundedHeight) 16.dp else 18.dp),
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(end = coverSize + 8.dp)
+                            .heightIn(min = textMinHeight),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         CpText(
                             if (isZh) "每日推荐" else "Daily Mix",
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.86f),
                         )
                         Row(
@@ -348,99 +334,453 @@ internal fun DailySelectionFocus(
                             CpText(
                                 text = "${songs.size}",
                                 style = CpTypography.timecode(
-                                    if (extraCompact) MaterialTheme.typography.headlineLarge
-                                    else MaterialTheme.typography.displayMedium,
+                                    if (extraCompact) MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Black)
+                                    else CpTextStyles.displayMetric,
                                 ),
-                                fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 maxLines = 1,
                             )
                             CpText(
                                 text = if (isZh) "首" else "tracks",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Medium,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
                                 modifier = Modifier.padding(bottom = 8.dp),
                                 maxLines = 1,
                             )
                         }
                         if (leadTrack != null && !extraCompact) {
+                            Spacer(Modifier.height(2.dp))
                             CpText(
                                 text = leadTrack.name,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.74f),
                                 maxLines = 1,
                             )
                         }
                     }
-                    CpSplitButton(
-                        onLeadingClick = { leadTrack?.let(actions.onPlayDailyTrack) },
-                        leadingContent = {
-                            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp))
-                            if (!small) {
-                                Spacer(Modifier.width(6.dp))
-                                CpText(
-                                    if (isZh) "立即播放" else "Play",
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        },
-                        onTrailingClick = actions.onOpenDaily,
-                        trailingContent = { Icon(Icons.Rounded.ChevronRight, if (isZh) "查看每日推荐" else "Open daily mix") },
-                        trailingWidth = if (small) 48.dp else 56.dp,
-                        modifier = Modifier
-                            .width(if (small) 136.dp else 216.dp)
-                            .height(CpSpacing.touchTarget),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
+
+                    Spacer(Modifier.height(if (boundedHeight) 12.dp else 16.dp))
+
+                    DailyActionButtonGroup(
+                        isZh = isZh,
+                        playEnabled = leadTrack != null,
+                        onPlay = { leadTrack?.let(actions.onPlayDailyTrack) },
+                        onOpenDaily = actions.onOpenDaily,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                DailyRecordStack(
-                    songs = songs,
-                    artworkSize = artworkSize,
+            }
+
+            // 移动端封面采用 M3E 有机多角形，轻探出卡片顶缘营造层次感，互动时同步形变。
+            DailyPolygonCover(
+                coverUrl = leadTrack?.coverUrl,
+                engaged = coverEngaged,
+                pressed = coverPressed || cardPressed,
+                size = coverSize,
+                isDark = isDark,
+                onClick = actions.onOpenDaily,
+                interactionSource = coverInteraction,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 16.dp),
+            )
+        } else {
+            val coverSize = (maxHeight - 36.dp).coerceIn(136.dp, 180.dp)
+            val cardPressed by interactionSource.collectIsPressedAsState()
+            val cardHovered by interactionSource.collectIsHoveredAsState()
+            val coverEngaged = cardPressed || cardHovered
+            Surface(
+                onClick = actions.onOpenDaily,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .cpPressScale(interactionSource, pressedScale = 0.985f),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                interactionSource = interactionSource,
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxSize()
+                        .drawBehind {
+                            val center = Offset(size.width * 0.80f, size.height * 0.44f)
+                            val radius = size.maxDimension * 0.68f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0f to glowTint.copy(alpha = if (isDark) 0.22f else 0.16f),
+                                    0.55f to glowTint.copy(alpha = if (isDark) 0.07f else 0.05f),
+                                    1f to Color.Transparent,
+                                    center = center,
+                                    radius = radius,
+                                ),
+                                radius = radius,
+                                center = center,
+                            )
+                        }
+                        .padding(horizontal = 24.dp, vertical = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight(),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            CpText(
+                                if (isZh) "每日推荐" else "Daily Mix",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.86f),
+                            )
+                            Row(
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                CpText(
+                                    text = "${songs.size}",
+                                    style = CpTypography.timecode(
+                                        if (extraCompact) MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Black)
+                                        else CpTextStyles.displayMetric,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                )
+                                CpText(
+                                    text = if (isZh) "首" else "tracks",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                                    modifier = Modifier.padding(bottom = 8.dp),
+                                    maxLines = 1,
+                                )
+                            }
+                            if (leadTrack != null && !extraCompact) {
+                                Spacer(Modifier.height(2.dp))
+                                CpText(
+                                    text = leadTrack.name,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.74f),
+                                    maxLines = 1,
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                        }
+
+                        DailyActionButtonGroup(
+                            isZh = isZh,
+                            playEnabled = leadTrack != null,
+                            onPlay = { leadTrack?.let(actions.onPlayDailyTrack) },
+                            onOpenDaily = actions.onOpenDaily,
+                            modifier = Modifier.widthIn(max = 276.dp).fillMaxWidth(),
+                        )
+                    }
+
+                    DailyPolygonCover(
+                        coverUrl = leadTrack?.coverUrl,
+                        engaged = coverEngaged,
+                        pressed = cardPressed,
+                        size = coverSize,
+                        isDark = isDark,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 每日推荐卡底部的 M3E 连通分组按钮（播放 / 进入歌单）：
+ * 外端完整胶囊、相邻内角紧缝 6dp，按压时触发 140ms 锁存与空间弹簧——
+ * 被按按钮横向扩张、内角舒张至 18dp，邻键顺势让位，配合图标微缩放与触感反馈。
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun DailyActionButtonGroup(
+    isZh: Boolean,
+    playEnabled: Boolean,
+    onPlay: () -> Unit,
+    onOpenDaily: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = LocalCpHaptics.current
+    val buttonHeight = CpSpacing.touchTarget
+    val outerRadius = buttonHeight / 2
+    val innerRest = 6.dp
+    val innerHover = 12.dp
+    val innerPressed = 18.dp
+
+    val playInteraction = remember { MutableInteractionSource() }
+    val openInteraction = remember { MutableInteractionSource() }
+    val playPressed by playInteraction.collectIsPressedAsState()
+    val openPressed by openInteraction.collectIsPressedAsState()
+    val playHovered by playInteraction.collectIsHoveredAsState()
+    val openHovered by openInteraction.collectIsHoveredAsState()
+    val playLatched = rememberPressLatch(playPressed)
+    val openLatched = rememberPressLatch(openPressed)
+
+    val playBaseWeight = 1f
+    val openBaseWeight = 1.24f
+    val weightSpec = CpMotion.spatialFast<Float>()
+    val playWeight by animateFloatAsState(
+        targetValue = when {
+            playLatched -> playBaseWeight * 1.15f
+            openLatched -> playBaseWeight * 0.86f
+            playHovered -> playBaseWeight * 1.05f
+            openHovered -> playBaseWeight * 0.96f
+            else -> playBaseWeight
+        },
+        animationSpec = weightSpec,
+        label = "dailyGroupPlayWeight",
+    )
+    val openWeight by animateFloatAsState(
+        targetValue = when {
+            openLatched -> openBaseWeight * 1.14f
+            playLatched -> openBaseWeight * 0.86f
+            openHovered -> openBaseWeight * 1.05f
+            playHovered -> openBaseWeight * 0.96f
+            else -> openBaseWeight
+        },
+        animationSpec = weightSpec,
+        label = "dailyGroupOpenWeight",
+    )
+
+    val cornerSpec = CpMotion.spatialFast<Dp>()
+    val playInnerCorner by animateDpAsState(
+        targetValue = when {
+            !playEnabled -> innerRest
+            playLatched -> innerPressed
+            playHovered -> innerHover
+            else -> innerRest
+        },
+        animationSpec = cornerSpec,
+        label = "dailyGroupPlayCorner",
+    )
+    val openInnerCorner by animateDpAsState(
+        targetValue = when {
+            openLatched -> innerPressed
+            openHovered -> innerHover
+            else -> innerRest
+        },
+        animationSpec = cornerSpec,
+        label = "dailyGroupOpenCorner",
+    )
+
+    val playIconScale by animateFloatAsState(
+        targetValue = when {
+            !playEnabled -> 1f
+            playLatched -> 0.90f
+            playHovered -> 1.12f
+            else -> 1f
+        },
+        animationSpec = CpMotion.spatialFast(),
+        label = "dailyGroupPlayIconScale",
+    )
+    val openIconScale by animateFloatAsState(
+        targetValue = when {
+            openLatched -> 0.92f
+            openHovered -> 1.08f
+            else -> 1f
+        },
+        animationSpec = CpMotion.spatialFast(),
+        label = "dailyGroupOpenIconScale",
+    )
+
+    val onContainer = MaterialTheme.colorScheme.onPrimaryContainer
+    val openBg by animateColorAsState(
+        targetValue = when {
+            openLatched -> onContainer.copy(alpha = 0.24f)
+            openHovered -> onContainer.copy(alpha = 0.18f)
+            else -> onContainer.copy(alpha = 0.13f)
+        },
+        animationSpec = CpMotion.effectsFast(),
+        label = "dailyGroupOpenBg",
+    )
+    val playBg = if (playEnabled) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
+    }
+
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            onClick = {
+                haptics.perform(CpHaptic.Confirm)
+                onPlay()
+            },
+            enabled = playEnabled,
+            interactionSource = playInteraction,
+            modifier = Modifier
+                .weight(playWeight)
+                .height(buttonHeight)
+                .cpPressScale(playInteraction, pressedScale = 0.97f),
+            shape = RoundedCornerShape(
+                topStart = outerRadius,
+                bottomStart = outerRadius,
+                topEnd = playInnerCorner,
+                bottomEnd = playInnerCorner,
+            ),
+            color = playBg,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+        ) {
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer {
+                            scaleX = playIconScale
+                            scaleY = playIconScale
+                        },
+                )
+                Spacer(Modifier.width(5.dp))
+                CpText(
+                    text = if (isZh) "播放" else "Play",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+        }
+
+        Surface(
+            onClick = {
+                haptics.perform(CpHaptic.Tick)
+                onOpenDaily()
+            },
+            interactionSource = openInteraction,
+            modifier = Modifier
+                .weight(openWeight)
+                .height(buttonHeight)
+                .cpPressScale(openInteraction, pressedScale = 0.97f),
+            shape = RoundedCornerShape(
+                topStart = openInnerCorner,
+                bottomStart = openInnerCorner,
+                topEnd = outerRadius,
+                bottomEnd = outerRadius,
+            ),
+            color = openBg,
+            contentColor = onContainer,
+        ) {
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .graphicsLayer {
+                            scaleX = openIconScale
+                            scaleY = openIconScale
+                        },
+                )
+                Spacer(Modifier.width(6.dp))
+                CpText(
+                    text = if (isZh) "进入歌单" else "Open Mix",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
                 )
             }
         }
     }
 }
 
+/**
+ * 每日推荐卡的 M3E 多角形封面：静置为九瓣波浪饼干（`Cookie9Sided`），悬停/按压时弹性形变为
+ * 十二瓣轮廓（`Cookie12Sided`），底层叠一枚微旋的多角形色块增强层次，静止零动画开销。
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun DailyRecordStack(
-    songs: List<TrackSummary>,
-    artworkSize: Dp,
+private fun DailyPolygonCover(
+    coverUrl: String?,
+    engaged: Boolean,
+    pressed: Boolean,
+    size: Dp,
+    isDark: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
-    val hasStack = songs.size >= 2
+    val morph = remember { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Cookie12Sided) }
+    val morphFraction by animateFloatAsState(
+        targetValue = if (engaged) 1f else 0f,
+        animationSpec = CpMotion.spatialFast(),
+        label = "dailyCoverMorph",
+    )
+    val coverScale by animateFloatAsState(
+        targetValue = when {
+            pressed -> 0.97f
+            engaged -> 1.03f
+            else -> 1f
+        },
+        animationSpec = CpMotion.spatialFast(),
+        label = "dailyCoverScale",
+    )
+    val coverRotation by animateFloatAsState(
+        targetValue = if (engaged) -3f else 0f,
+        animationSpec = CpMotion.spatialFast(),
+        label = "dailyCoverRotation",
+    )
+    val backingRotation by animateFloatAsState(
+        targetValue = if (engaged) 24f else 15f,
+        animationSpec = CpMotion.spatialFast(),
+        label = "dailyCoverBackingRotation",
+    )
+    val coverShape = remember(morph, morphFraction) {
+        CpMorphShape(MaterialShapes.Cookie9Sided, morph, morphFraction)
+    }
+    val backingColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.14f)
+
     Box(
-        modifier = Modifier.size(
-            width = if (hasStack) artworkSize + 14.dp else artworkSize,
-            height = artworkSize,
-        ),
-        contentAlignment = Alignment.CenterEnd,
+        modifier = modifier.size(size),
+        contentAlignment = Alignment.Center,
     ) {
-        songs.getOrNull(1)?.let { second ->
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .offset(x = 2.dp, y = (-4).dp)
-                    .size(artworkSize * 0.68f)
-                    .graphicsLayer {
-                        rotationZ = -10f
-                        alpha = 0.86f
-                    },
-                shape = MaterialTheme.shapes.largeIncreased,
-                shadowElevation = 3.dp,
-            ) {
-                LandingArtwork(second.coverUrl, Modifier.fillMaxSize())
-            }
-        }
         Box(
             Modifier
-                .size(artworkSize)
-                .clip(CpCookie12Shape),
+                .fillMaxSize()
+                .graphicsLayer {
+                    rotationZ = backingRotation
+                    scaleX = 1.04f
+                    scaleY = 1.04f
+                }
+                .clip(CpCookie12Shape)
+                .background(backingColor),
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = coverScale
+                    scaleY = coverScale
+                    rotationZ = coverRotation
+                }
+                .clip(coverShape)
+                .then(
+                    if (onClick != null) {
+                        Modifier.clickable(
+                            interactionSource = interactionSource,
+                            indication = androidx.compose.material3.ripple(),
+                            onClick = onClick,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
-            LandingArtwork(songs.firstOrNull()?.coverUrl, Modifier.fillMaxSize())
+            LandingArtwork(coverUrl, Modifier.fillMaxSize())
         }
     }
 }
@@ -676,6 +1016,123 @@ internal fun LandingTrackRow(
                 IconButton(onClick = onOptions, modifier = Modifier.size(CpSpacing.touchTarget)) {
                     Icon(Icons.Rounded.MoreHoriz, "更多", Modifier.size(20.dp))
                 }
+            }
+        }
+    }
+}
+
+private data class HomeGenrePreset(
+    val titleZh: String,
+    val titleEn: String,
+    val queryZh: String,
+    val queryEn: String,
+)
+
+private val HomeGenrePresets = listOf(
+    HomeGenrePreset("华语精选", "Mandopop", "华语流行", "Mandopop"),
+    HomeGenrePreset("深夜Lo-Fi", "Chill & Lo-Fi", "轻音乐", "Lo-Fi"),
+    HomeGenrePreset("独立摇滚", "Indie & Rock", "独立摇滚", "Indie Rock"),
+    HomeGenrePreset("爵士民谣", "Jazz & Folk", "爵士", "Jazz"),
+)
+
+/**
+ * M3E 曲风探索卡片组：
+ * - 移动端为 2×2 双列彩色容器卡
+ * - 桌面端为 4 等分单行陈列
+ * 复用 `CpShapeBadge` 形成高辨识度发现入口。
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun HomeGenreExploreCards(
+    onSelectGenre: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
+    val isZh = cpStrings().home.dailyTitle == "每日推荐"
+    val colorScheme = MaterialTheme.colorScheme
+    val columns = if (compact) 2 else 4
+    val polygons = remember {
+        listOf(
+            MaterialShapes.Cookie9Sided,
+            MaterialShapes.Burst,
+            MaterialShapes.Clover4Leaf,
+            MaterialShapes.Sunny,
+        )
+    }
+    val icons = remember {
+        listOf(
+            Icons.Rounded.Album,
+            Icons.Rounded.GraphicEq,
+            Icons.Rounded.Radio,
+            Icons.Rounded.Favorite,
+        )
+    }
+    val containers = listOf(
+        colorScheme.primaryContainer to colorScheme.onPrimaryContainer,
+        colorScheme.secondaryContainer to colorScheme.onSecondaryContainer,
+        colorScheme.tertiaryContainer to colorScheme.onTertiaryContainer,
+        colorScheme.surfaceContainerHighest to colorScheme.onSurface,
+    )
+    val badgeContainers = listOf(
+        colorScheme.primary to colorScheme.onPrimary,
+        colorScheme.secondary to colorScheme.onSecondary,
+        colorScheme.tertiary to colorScheme.onTertiary,
+        colorScheme.primaryContainer to colorScheme.onPrimaryContainer,
+    )
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        HomeGenrePresets.chunked(columns).forEachIndexed { rowIdx, rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                rowItems.forEachIndexed { colIdx, preset ->
+                    val index = rowIdx * columns + colIdx
+                    val (bg, fg) = containers[index % containers.size]
+                    val (badgeBg, badgeFg) = badgeContainers[index % badgeContainers.size]
+                    val title = if (isZh) preset.titleZh else preset.titleEn
+                    val query = if (isZh) preset.queryZh else preset.queryEn
+                    val interaction = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = { onSelectGenre(query) },
+                        shape = RoundedCornerShape(24.dp),
+                        color = bg,
+                        contentColor = fg,
+                        interactionSource = interaction,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(if (compact) 76.dp else 82.dp)
+                            .cpPressScale(interaction, pressedScale = 0.96f),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CpShapeBadge(
+                                icon = icons[index % icons.size],
+                                polygon = polygons[index % polygons.size],
+                                size = 44.dp,
+                                containerColor = badgeBg,
+                                contentColor = badgeFg,
+                            )
+                            CpText(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = fg,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+                repeat(columns - rowItems.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

@@ -19,14 +19,22 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -62,7 +70,9 @@ import cp.player.app.ui.component.AddToPlaylistSheet
 import cp.player.app.ui.component.AlbumCoverCard
 import cp.player.app.ui.component.ArtistAvatar
 import cp.player.app.ui.component.ContentState
+import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpRouteScaffold
+import cp.player.app.ui.component.cpCarouselCaption
 import cp.player.app.ui.component.SongDetailInfoDialog
 import cp.player.app.ui.component.SongOptionsSheet
 import cp.player.app.ui.navigation.LocalAppNavigator
@@ -290,30 +300,102 @@ private fun UserProfileContent(
                         )
                     }
                     item {
-                        LazyScrollRow(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(horizontal = CpSpacing.pageHorizontal),
-                        ) {
-                            items(bundle.albums.size, key = { "album-${bundle.albums[it].resourceId}" }) { index ->
-                                val album = bundle.albums[index]
-                                AlbumCoverCard(
-                                    album = album,
-                                    onClick = { navigator.push(AppRoute.AlbumDetail(album.id, album)) },
-                                    onPlayClick = {
-                                        scope.launch {
-                                            val res = kotlinx.coroutines.withContext(cp.player.core.util.PlatformDispatchers.IO) {
-                                                runCatching { AppModel.musicRepository.getAlbumDetail(album.resourceId) }.getOrNull()
-                                            }
-                                            val tracks = (res as? cp.player.core.BackendResult.Success)?.data?.tracks.orEmpty()
-                                            if (tracks.isEmpty()) {
-                                                UiEvents.notify(s.playlistSheet.noTracksFound)
-                                            } else {
-                                                val ids = tracks.map { AppModel.toMediaId(it.id, provider) }
-                                                AppModel.playback.playQueue(ids, startIndex = 0)
-                                            }
+                        val playAlbum: (cp.player.core.music.AlbumSummary) -> Unit = { album ->
+                            scope.launch {
+                                val res = kotlinx.coroutines.withContext(cp.player.core.util.PlatformDispatchers.IO) {
+                                    runCatching { AppModel.musicRepository.getAlbumDetail(album.resourceId) }.getOrNull()
+                                }
+                                val tracks = (res as? cp.player.core.BackendResult.Success)?.data?.tracks.orEmpty()
+                                if (tracks.isEmpty()) {
+                                    UiEvents.notify(s.playlistSheet.noTracksFound)
+                                } else {
+                                    val ids = tracks.map { AppModel.toMediaId(it.id, provider) }
+                                    AppModel.playback.playQueue(ids, startIndex = 0)
+                                }
+                            }
+                        }
+                        if (bundle.albums.size >= 3) {
+                            @OptIn(ExperimentalMaterial3Api::class)
+                            val carouselState = rememberCarouselState { bundle.albums.size }
+                            val tileShape = RoundedCornerShape(24.dp)
+                            @OptIn(ExperimentalMaterial3Api::class)
+                            HorizontalMultiBrowseCarousel(
+                                state = carouselState,
+                                preferredItemWidth = 172.dp,
+                                itemSpacing = 12.dp,
+                                contentPadding = PaddingValues(horizontal = CpSpacing.pageHorizontal),
+                                modifier = Modifier.fillMaxWidth().height(222.dp),
+                            ) { idx ->
+                                val album = bundle.albums[idx]
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clickable {
+                                            navigator.push(AppRoute.AlbumDetail(album.id, album))
+                                        },
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(172.dp)
+                                            .maskClip(tileShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                    ) {
+                                        CpCoverPlaceholder(
+                                            modifier = Modifier.fillMaxSize(),
+                                            corner = 0.dp,
+                                            animated = false,
+                                        )
+                                        if (!album.coverUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = rememberCoverImageRequest(album.coverUrl, targetPx = 512),
+                                                contentDescription = album.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
                                         }
-                                    },
-                                )
+                                        FilledTonalIconButton(
+                                            onClick = { playAlbum(album) },
+                                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                            ),
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(8.dp)
+                                                .size(34.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PlayArrow,
+                                                contentDescription = s.library.playAll,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                    CpText(
+                                        text = album.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        modifier = Modifier.cpCarouselCaption(carouselItemDrawInfo),
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyScrollRow(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                contentPadding = PaddingValues(horizontal = CpSpacing.pageHorizontal),
+                            ) {
+                                items(bundle.albums.size, key = { "album-${bundle.albums[it].resourceId}" }) { index ->
+                                    val album = bundle.albums[index]
+                                    AlbumCoverCard(
+                                        album = album,
+                                        onClick = { navigator.push(AppRoute.AlbumDetail(album.id, album)) },
+                                        onPlayClick = { playAlbum(album) },
+                                    )
+                                }
                             }
                         }
                     }

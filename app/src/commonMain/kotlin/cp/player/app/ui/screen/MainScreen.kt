@@ -734,6 +734,11 @@ class MainScreen : RoutePage {
                                 }
                             },
                             onOpenAllPlaylists = { selectTab(TAB_LIBRARY) },
+                            onOpenInsights = {
+                                desktopPane = DesktopPane.Tabs
+                                contentNavigator?.popUntilRoot()
+                                (contentAppNavigator ?: rootAppNavigator).push(AppRoute.Insights())
+                            },
                             // 侧栏那份歌单列表换了内容（换账号 / 切音源 / 删除）之后，
                             // 右侧面板若还挂着其中一个已经消失的歌单就收掉它 ——
                             // 否则会出现「左边列表里已经没有这个歌单了，右边还开着」。
@@ -997,7 +1002,11 @@ class MainScreen : RoutePage {
                             // 三个 tab 的顶栏完全一致：标题 = tab 名，动作一律在右侧。
                             // 「我的」页不再特殊化（昵称由页内问候区承担，见 LibraryScreen）。
                             AppTopBar(
-                                title = tabs.firstOrNull { it.key == selectedTabKey }?.labelOf(s.navigation).orEmpty(),
+                                title = if (selectedTabKey == TAB_HOME) {
+                                    homeTimeGreeting()
+                                } else {
+                                    tabs.firstOrNull { it.key == selectedTabKey }?.labelOf(s.navigation).orEmpty()
+                                },
                                 navigator = navigator,
                                 scrollBehavior = scrollBehavior,
                                 onOpenSettings = { rootAppNavigator.push(AppRoute.Settings) },

@@ -86,6 +86,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -136,7 +137,10 @@ import cp.player.app.ui.component.CpContextMenu
 import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpContextMenuSeparator
 import cp.player.app.ui.component.CpExpandableText
+import cp.player.app.ui.component.CpExpressiveFastScrollbar
+import cp.player.app.ui.component.CpLocatePlayingButton
 import cp.player.app.ui.component.LocalWindowChromeActive
+import cp.player.app.ui.component.cpScrollViewport
 import cp.player.app.ui.component.CpSplitButton
 import cp.player.app.ui.component.CpAdaptiveListDetailScaffold
 import cp.player.app.ui.component.rememberCpListDetailPaneScaffoldNavigator
@@ -1895,10 +1899,24 @@ private fun TrackList(
                     )
                 }
             } else null
+            val playingTrackIndex = remember(displayTracks, currentTrackId) {
+                if (currentTrackId.isNullOrBlank()) -1 else displayTracks.indexOfFirst { it.id == currentTrackId }
+            }
+            val fastScrollLabels = remember(displayTracks) {
+                displayTracks.map { track -> track.name.trim().take(1).uppercase() }
+            }
+            val showLocatePlaying by remember(listState, playingTrackIndex, headerCount, state.selectionMode, smartScroll.activePill) {
+                derivedStateOf {
+                    !state.selectionMode &&
+                        smartScroll.activePill == null &&
+                        playingTrackIndex >= 0 &&
+                        listState.layoutInfo.visibleItemsInfo.none { it.index == playingTrackIndex + headerCount }
+                }
+            }
             Box(modifier.fillMaxSize()) {
                 LazyScrollColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().then(listKeyModifier),
+                    modifier = Modifier.fillMaxSize().cpScrollViewport().then(listKeyModifier),
                     contentPadding = PaddingValues(
                         start = trackListHorizontalStart,
                         end = 20.dp,
@@ -2125,6 +2143,34 @@ private fun TrackList(
                 onDismiss = smartScroll::dismissPill,
                 bottomPadding = if (state.selectionMode) 84.dp else 16.dp,
             )
+            if (displayTracks.size >= 24 && !state.selectionMode) {
+                CpExpressiveFastScrollbar(
+                    state = listState,
+                    labels = fastScrollLabels,
+                    headerCount = headerCount,
+                    contentDescription = summary.name,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(
+                            top = topContentPadding + 16.dp,
+                            bottom = 96.dp + safeSelectionExtra,
+                            end = 4.dp,
+                        ),
+                )
+            }
+            if (showLocatePlaying) {
+                CpLocatePlayingButton(
+                    onClick = {
+                        scope.launch {
+                            listState.animateScrollToItem((playingTrackIndex + headerCount).coerceAtLeast(0))
+                        }
+                    },
+                    contentDescription = if (s.library.playAll == "全部播放") "定位正在播放" else "Locate current track",
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 20.dp, bottom = 20.dp),
+                )
+            }
             }
         }
     }

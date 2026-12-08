@@ -65,10 +65,12 @@ import cp.player.app.ui.component.ArtistOptionsSheet
 import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.CpAnimatedSuggestionDropdown
 import cp.player.app.ui.component.CpCardRowSkeleton
+import cp.player.app.ui.component.CpConnectedChoice
 import cp.player.app.ui.component.CpNativeSearchBar
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSearchField
 import cp.player.app.ui.component.CpSearchFieldHeight
+import cp.player.app.ui.component.cpScrollViewport
 import cp.player.app.ui.component.LocalIsExpanded
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.component.CpSectionHeaderSkeleton
@@ -611,6 +613,17 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                                         }
                                         item { Spacer(Modifier.height(CpSpacing.section)) }
                                     }
+                                    item { SectionHeader(title = "按风格浏览") }
+                                    item {
+                                        HomeGenreExploreCards(
+                                            onSelectGenre = { query ->
+                                                collapse()
+                                                model.search(query)
+                                            },
+                                            compact = !LocalIsExpanded.current,
+                                        )
+                                    }
+                                    item { Spacer(Modifier.height(CpSpacing.section)) }
                                     if (state.hotSearches.isNotEmpty()) {
                                         item { SectionHeader(title = "热门搜索") }
                                         items(state.hotSearches.size) { index ->
@@ -744,31 +757,21 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
             }
             Spacer(Modifier.height(8.dp))
             if (state.query.isNotBlank() || state.result != null) {
-                LazyScrollRow(
+                val types = listOf(
+                    SearchType.SONG to "歌曲",
+                    SearchType.ALBUM to "专辑",
+                    SearchType.ARTIST to "歌手",
+                    SearchType.PLAYLIST to "歌单",
+                )
+                CpConnectedChoice(
+                    selectedIndex = types.indexOfFirst { it.first == state.searchType }.coerceAtLeast(0),
+                    labels = types.map { it.second },
+                    onSelect = { idx -> model.selectSearchType(types[idx].first) },
                     modifier = Modifier
                         .widthIn(max = CpSpacing.pageMaxWidth)
-                        .fillMaxWidth()
-                        .align(Alignment.CenterHorizontally)
-                        .padding(horizontal = CpSpacing.pageHorizontal),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val types = listOf(
-                        SearchType.SONG to "歌曲",
-                        SearchType.ALBUM to "专辑",
-                        SearchType.ARTIST to "歌手",
-                        SearchType.PLAYLIST to "歌单",
-                    )
-                    items(types.size) { index ->
-                        val (type, label) = types[index]
-                        // Expressive 切换按钮：选中态由**形状**表达（圆角方形 ↔ 胶囊），
-                        // 而不是只有底色变化 —— 与桌面播放页的三个页签保持同一套语言。
-                        cp.player.app.ui.component.CpToggleChip(
-                            checked = state.searchType == type,
-                            onCheckedChange = { model.selectSearchType(type) },
-                            label = label,
-                        )
-                    }
-                }
+                        .padding(horizontal = CpSpacing.pageHorizontal)
+                        .align(Alignment.CenterHorizontally),
+                )
             }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 when {
@@ -827,7 +830,10 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                     state.result == null -> {
                         // 可滚动容器展示最近搜索与热门搜索推荐
                         LazyScrollColumn(
-                            Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
+                            Modifier
+                                .widthIn(max = CpSpacing.pageMaxWidth)
+                                .fillMaxSize()
+                                .cpScrollViewport(horizontalInset = CpSpacing.pageHorizontal),
                             state = historySmartScroll.listState,
                             contentPadding = PaddingValues(
                                 start = CpSpacing.pageHorizontal,
@@ -864,13 +870,17 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                                 }
                             }
                             if (state.query.isBlank()) {
-                                // 区块间距：两块之间必须是**区块**级的空白（28dp），不是行间距（4dp）。
-                                // 原先两块只隔 12dp，最近搜索的最后一条与「热门搜索」标题几乎贴在一起，
-                                // 读起来像同一个列表的两个标题。
-                                // ⚠️ 只在上面那块真的画出来时才补 —— 否则页面顶部会多一段空。
                                 if (state.searchHistory.isNotEmpty()) {
                                     item { Spacer(Modifier.height(CpSpacing.section)) }
                                 }
+                                item { SectionHeader(title = "按风格浏览") }
+                                item {
+                                    HomeGenreExploreCards(
+                                        onSelectGenre = { query -> model.search(query) },
+                                        compact = !LocalIsExpanded.current,
+                                    )
+                                }
+                                item { Spacer(Modifier.height(CpSpacing.section)) }
                                 item { SectionHeader(title = "热门搜索") }
                                 items(state.hotSearches.size) { index ->
                                     val hot = state.hotSearches[index]
@@ -928,7 +938,10 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                             LazyScrollColumn(
                                 // ⚠️ `widthIn` 必须写在 `fillMaxSize` **之前**。宽屏上不收口的话，
                                 // 结果列表会比上面的搜索框 / 类型切换行宽出一圈（两侧常留白不同）。
-                                Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
+                                Modifier
+                                    .widthIn(max = CpSpacing.pageMaxWidth)
+                                    .fillMaxSize()
+                                    .cpScrollViewport(horizontalInset = CpSpacing.pageHorizontal),
                                 state = resultSmartScroll.listState,
                                 // 与上方的搜索框、类型切换行取同一个页面内边距。原先这里是 12dp ——
                                 // 结果列表比搜索框左右各缩进 8dp，同一屏里两套边距。

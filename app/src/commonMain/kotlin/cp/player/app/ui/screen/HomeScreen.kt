@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -121,6 +122,7 @@ import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LazyScrollRow
 import cp.player.app.ui.component.LocalIsExpanded
 import cp.player.app.ui.component.LocalWindowAdaptiveInfo
+import cp.player.app.ui.component.cpScrollViewport
 import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.ui.component.PlaylistCoverCard
 import cp.player.app.ui.component.PageHeader
@@ -146,6 +148,7 @@ import cp.player.app.ui.model.NewSongRegion
 import cp.player.app.ui.model.PlaylistDetailScreenModel
 import cp.player.app.ui.model.PlaylistSource
 import cp.player.app.ui.theme.CpMotion
+import cp.player.app.ui.theme.CpText as CpTextStyles
 import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.BackendResult
@@ -635,23 +638,11 @@ internal fun TabletHomeLayout(
                 Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(CpSpacing.section),
             ) {
-                PageHeader(
-                    title = home.title,
+                HomeGreetingHeader(
                     subtitle = home.subtitle,
-                    action = {
-                        FilledTonalButton(
-                            onClick = actions.onOpenAlbumWall,
-                            modifier = Modifier.cpPressScale(),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                            ),
-                        ) {
-                            Icon(PosterWallIcon, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            CpText(home.posterWall)
-                        }
-                    },
+                    posterWallLabel = home.posterWall,
+                    onOpenAlbumWall = actions.onOpenAlbumWall,
+                    onOpenSearch = actions.onOpenSearch,
                 )
 
                 Row(
@@ -894,23 +885,11 @@ internal fun DesktopHomeLayout(
                 modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(CpSpacing.section),
             ) {
-                PageHeader(
-                    title = home.title,
+                HomeGreetingHeader(
                     subtitle = home.subtitle,
-                    action = {
-                        FilledTonalButton(
-                            onClick = actions.onOpenAlbumWall,
-                            modifier = Modifier.cpPressScale(),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                            ),
-                        ) {
-                            Icon(PosterWallIcon, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            CpText(home.posterWall)
-                        }
-                    },
+                    posterWallLabel = home.posterWall,
+                    onOpenAlbumWall = actions.onOpenAlbumWall,
+                    onOpenSearch = actions.onOpenSearch,
                 )
 
                 val bannerShownInHero = state.dailySongs.isNotEmpty() &&
@@ -1181,7 +1160,6 @@ internal fun MobileHomeLayout(
         state.newSongs.isNotEmpty() || state.newSongsLoading,
     ) {
         buildList {
-            add("greeting")
             if (state.dailySongs.isNotEmpty()) add("daily")
             if (state.visiblePlaylists.isNotEmpty() || state.playlistSourceLoading) {
                 add("discovery")
@@ -1217,7 +1195,9 @@ internal fun MobileHomeLayout(
         sectionIdOfIndex = { idx -> mobileSectionKeys.getOrNull(idx)?.removeSuffix("_row")?.removeSuffix("_list") },
     )
     LazyScrollColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .cpScrollViewport(horizontalInset = CpSpacing.pageHorizontal),
         state = smartScroll.listState,
         contentPadding = PaddingValues(
             top = CpSpacing.pageTop,
@@ -1227,9 +1207,6 @@ internal fun MobileHomeLayout(
         ),
         verticalArrangement = Arrangement.spacedBy(CpSpacing.section),
     ) {
-        item {
-            MobileHomeGreetingHeader(onSearchClick = actions.onOpenSearch)
-        }
         if (state.dailySongs.isNotEmpty()) {
             item {
                 DailySelectionFocus(
@@ -1826,6 +1803,63 @@ private fun <T> CoverTileGrid(
                     )
                 }
                 repeat(safeColumns - rowItems.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** 桌面/平板端首页 Sona 式大字时段问候头 + 海报墙 / 搜索按钮。 */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun HomeGreetingHeader(
+    subtitle: String,
+    posterWallLabel: String,
+    onOpenAlbumWall: () -> Unit,
+    onOpenSearch: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            CpText(
+                text = homeTimeGreeting(),
+                style = CpTextStyles.displayHero,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+            if (subtitle.isNotBlank()) {
+                CpText(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilledTonalButton(
+                onClick = onOpenAlbumWall,
+                shapes = ButtonDefaults.shapes(),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                ),
+            ) {
+                Icon(PosterWallIcon, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                CpText(posterWallLabel)
+            }
+            FilledTonalIconButton(
+                onClick = onOpenSearch,
+                shapes = IconButtonDefaults.shapes(),
+                modifier = Modifier.size(44.dp),
+            ) {
+                Icon(Icons.Filled.Search, contentDescription = null)
             }
         }
     }
