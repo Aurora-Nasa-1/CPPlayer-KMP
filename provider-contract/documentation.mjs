@@ -1,8 +1,10 @@
 // Documentation metadata only. Wire layouts, tags and defaults remain in schema.mjs.
+import schema from "./schema.mjs";
+
 export const operations = {
   search: "Search audio tracks using item-offset pagination.",
   get: "Get one track by its exact provider-local ID; return the same ID or NotFound.",
-  getMany: "Get one outcome per input ID, in order, including duplicates. The default calls get and preserves per-item failures.",
+  getMany: "Get one outcome per input ID, in order, including duplicates. The default calls get through parallelGetMany with bounded concurrency, so a get override must tolerate concurrent calls.",
   resolve: "Resolve playable audio with the actual quality and explicit resource headers, not the account credential.",
   resolveDrm: "Resolve audio for one of the host-supported DRM key systems and return its resource plus license descriptor; unsupported key systems must fail explicitly.",
   exchangeLicense: "Exchange one host CDM challenge for a provider license. Treat challenge and license bytes as sensitive and never log or persist them.",
@@ -363,6 +365,7 @@ export const fields = {
   headers: "Explicit headers; no implicit account Cookie or Authorization forwarding.",
   url: "Absolute resource URL.",
   coverUrl: "Optional cover image URL.",
+  albumId: "Optional provider-local album ID that links this track to its album page; opaque, not a CPMediaId.",
   avatarUrl: "Optional avatar image URL.",
   imageUrl: "Image URL.",
   imageUrls: "Ordered image URLs.",
@@ -560,12 +563,12 @@ export const fields = {
   last: "True marks the final chunk; the provider verifies declared file-size boundaries.",
   complete: "Whole-chunk acknowledgement; must equal the input last flag.",
   tags: "Playlist tags; null leaves unchanged, an empty list clears them.",
-  reason: "Optional machine-readable failure sub-reason, such as credentialExpired, httpStatus, geoBlocked, signatureFailed, captchaRequired, copyrightRestricted or vipRequired.",
+  reason: "Optional machine-readable failure sub-reason drawn from FailureReason.",
   userMessage: "Optional sanitized message suitable for user-facing display; never include credentials or stack traces.",
   upstreamCode: "Optional short upstream error code for triage; never include secrets or full upstream payloads.",
   retryable: "Optional hint indicating whether retrying the operation later may succeed; null means unknown.",
   retryAfterMs: "Optional nonnegative retry backoff hint in milliseconds.",
-  recoveryAction: "Optional recovery action hint: none, retry, reauth, checkNetwork, updateProvider, switchQuality or contactSupport.",
+  recoveryAction: "Optional recovery action hint drawn from RecoveryAction.",
   severity: "Diagnostic issue severity: info, warning or error.",
   affectedCapabilities: "Capability identifiers impacted by this diagnostic issue.",
   probeUpstream: "When true, the provider may perform lightweight upstream checks in addition to local inspection.",
@@ -586,7 +589,7 @@ export const fieldOverrides = {
   "Bytes.value": "Raw bytes. Pass an empty array for no-argument business operations.",
   "StorageRequest.value": "Bytes to store; null deletes the key. Not persistent across account-session replacement.",
   "StorageValue.value": "Stored bytes or null when the key is absent.",
-  "Failure.category": "Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse or Runtime.",
+  "Failure.category": "Canonical failure category drawn from FailureCategory.",
   "UserRecordsRequest.type": "0 = all-time records, 1 = weekly records.",
   "CommentReply.userId": "Existing v1 numeric user ID; a string-ID redesign requires a new compatible operation/record.",
   "CommentItem.id": "Existing v1 positive numeric comment ID within JavaScript safe-integer bounds.",
@@ -640,13 +643,35 @@ export const fieldOverrides = {
   "DrmDescriptor.serverCertificate": "Optional certificate bytes, at most 1048576; never a private device key.",
   "DrmResolveRequest.keySystems": "1..8 distinct host-supported key systems; the provider must not return a descriptor outside this list.",
   "ResolvedMedia.drm": "Null only when the resource is clear; a protected resource requires a matching descriptor.",
-  "Problem.category": "Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse or Runtime.",
+  "Problem.category": "Canonical failure category drawn from FailureCategory; it must equal Failure.category on the same provider failure.",
   "Problem.retryAfterMs": "Nonnegative retry backoff in milliseconds within JavaScript safe-integer bounds; null means unspecified.",
   "DiagnosticEntry.key": "Non-blank diagnostic metadata key, at most 128 characters.",
   "DiagnosticEntry.value": "Sanitized diagnostic metadata value, at most 4096 characters; never include secrets.",
   "DiagnosticIssue.id": "Stable non-blank issue identifier scoped to the provider, at most 1024 characters.",
   "DiagnosticIssue.severity": "info, warning or error.",
-  "DiagnosticIssue.category": "Failure category associated with this issue, such as Authentication, Network, Runtime or InvalidResponse.",
+  "DiagnosticIssue.category": "Failure category associated with this issue, drawn from FailureCategory.",
   "DiagnosticIssue.affectedCapabilities": "Up to 500 capability identifiers impacted by this issue.",
   "ProviderDiagnostics.status": "Overall diagnostic health: ok, degraded, error or unknown.",
+};
+
+/**
+ * Records whose `category` / `reason` / `recoveryAction` field is constrained by
+ * a canonical vocabulary in schema.mjs. The allowed values are appended to the
+ * field description so generated KDoc, TypeScript and the reference tables can
+ * never drift from the constants.
+ */
+export const failureVocabulary = {
+  "Failure.category": schema.failures.categories,
+  "Problem.category": schema.failures.categories,
+  "DiagnosticIssue.category": schema.failures.categories,
+  "Problem.reason": schema.failures.reasons,
+  "DiagnosticIssue.reason": schema.failures.reasons,
+  "Problem.recoveryAction": schema.failures.actions,
+  "DiagnosticIssue.recoveryAction": schema.failures.actions,
+};
+
+export const describeField = (record, field) => {
+  const base = fieldOverrides[`${record}.${field}`] ?? fields[field];
+  const vocabulary = failureVocabulary[`${record}.${field}`];
+  return vocabulary ? `${base} Allowed values: ${Object.values(vocabulary).join(", ")}.` : base;
 };

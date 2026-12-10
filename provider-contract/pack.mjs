@@ -22,6 +22,8 @@ import { pathToFileURL } from "node:url";
 import { deflateRawSync } from "node:zlib";
 
 export const CONTRACT = "kmp-sdk-v1";
+/** Must stay equal to PROVIDER_SDK_CONTRACT_REVISION in ModuleManifest.kt. */
+export const CONTRACT_REVISION = 2;
 export const MAX_SCRIPT_BYTES = 1024 * 1024;
 export const MAX_NATIVE_BYTES = 64 * 1024 * 1024;
 export const MAX_ICON_BYTES = 2 * 1024 * 1024;
@@ -131,13 +133,16 @@ export function manifestIssues(manifest) {
       "manifest.nativeFactoryClass must be a fully qualified class name");
   }
 
-  for (const key of ["apiVersion", "minHostApiVersion"]) {
+  for (const key of ["apiVersion", "minHostApiVersion", "contractRevision"]) {
     const value = manifest[key];
     if (value === undefined || value === null) continue;
     issue(errors, Number.isInteger(value) && value >= 1, `manifest.${key} must be a positive integer`);
   }
   if (Number.isInteger(manifest.minHostApiVersion) && manifest.minHostApiVersion > 4) {
     errors.push("manifest.minHostApiVersion must not exceed the current host API version 4");
+  }
+  if (Number.isInteger(manifest.contractRevision) && manifest.contractRevision > CONTRACT_REVISION) {
+    errors.push(`manifest.contractRevision must not exceed the current contract revision ${CONTRACT_REVISION}`);
   }
 
   if (manifest.sdkOrigins !== undefined) {

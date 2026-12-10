@@ -147,6 +147,16 @@ const val HOST_PROVIDER_API_VERSION: Int = 3
 /** The only installable music-provider contract. Its major is unrelated to old API versions. */
 const val PROVIDER_SDK_CONTRACT: String = "kmp-sdk-v1"
 
+/**
+ * 当前宿主实现的 `kmp-sdk-v1` 修订号。
+ *
+ * 主版本 `contract` 只表达「是不是同一套契约」；修订号表达「按哪一版语义编译的」。
+ * 修订号只增不改：新增字段、新增能力、收紧校验都必须进位，宿主接受
+ * `contractRevision <= PROVIDER_SDK_CONTRACT_REVISION` 的包，并拒绝更高修订号
+ * （提示升级应用），避免用旧代码执行新语义。
+ */
+const val PROVIDER_SDK_CONTRACT_REVISION: Int = 2
+
 @Serializable
 data class ModuleManifest(
     val id: String,
@@ -227,6 +237,13 @@ data class ModuleManifest(
      * Null, standard, netease-legacy and unknown majors are rejected, never guessed.
      */
     val contract: String? = null,
+    /**
+     * 本包编译所依据的 `kmp-sdk-v1` 修订号（缺省 = 1）。
+     *
+     * 只在需要表达「本包用到了某修订才有的字段或语义」时声明。宿主拒绝
+     * `contractRevision > PROVIDER_SDK_CONTRACT_REVISION` 的包，并提示升级应用。
+     */
+    val contractRevision: Int? = null,
     /** Exact HTTP origins available to a kmp-sdk-v1 session. Empty denies HTTP. */
     val sdkOrigins: List<String> = emptyList(),
     /**
@@ -255,6 +272,9 @@ data class ModuleManifest(
 
     /** 已解析的宿主最低要求（缺省 1）。 */
     val resolvedMinHostApiVersion: Int get() = minHostApiVersion ?: 1
+
+    /** 已解析的契约修订号（缺省 1）；必须 ≤ [PROVIDER_SDK_CONTRACT_REVISION]。 */
+    val resolvedContractRevision: Int get() = contractRevision ?: 1
 
     /**
      * 已解析的接口代际标签：去空白之后仍非空才算声明。
@@ -305,6 +325,11 @@ data class ModuleManifest(
                 "Provider entryPoint must be a relative path inside the package"
             resolvedApiVersion < 1 || resolvedMinHostApiVersion < 1 ->
                 "Invalid provider API version"
+            resolvedContractRevision < 1 ->
+                "Invalid provider contractRevision"
+            resolvedContractRevision > PROVIDER_SDK_CONTRACT_REVISION ->
+                "Provider requires contract revision $resolvedContractRevision " +
+                    "(supported: $PROVIDER_SDK_CONTRACT_REVISION); update the application"
             resolvedMinHostApiVersion > HOST_PROVIDER_API_VERSION ->
                 "Provider requires host API $resolvedMinHostApiVersion (supported: $HOST_PROVIDER_API_VERSION)"
             else -> null

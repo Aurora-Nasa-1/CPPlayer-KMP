@@ -1,6 +1,10 @@
 package cp.player.sdk
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 const val MAX_CAPABILITIES = 256
 
@@ -12,12 +16,43 @@ interface MusicProvider : LyricsProvider, Playlists, Albums, Artists, Recommenda
     suspend fun search(request: SearchRequest): TrackPage = unsupported()
     /** Get one track by its exact provider-local ID; return the same ID or NotFound. Capability: tracks.get. Tag: 3. Undeclared or unimplemented capabilities fail with Unsupported. */
     suspend fun get(request: IdRequest): Track = unsupported()
-    /** Get one outcome per input ID, in order, including duplicates. The default calls get and preserves per-item failures. Capability: tracks.getMany. Tag: 4. The host also permits the default batch path when tracks.get is declared. */
-    suspend fun getMany(request: BatchRequest): TrackBatch = TrackBatch(request.ids.map { id ->
-        try { TrackOutcome(id, get(IdRequest(id))) }
-        catch (e: CancellationException) { throw e }
-        catch (e: ProviderException) { TrackOutcome(id, failure = e.failure) }
-    })
+    /**
+     * Get one outcome per input ID, in order, including duplicates. The default calls
+     * [get] through [parallelGetMany] with bounded concurrency, so overrides of `get`
+     * must be safe to call from several coroutines at once. Capability: tracks.getMany.
+     * Tag: 4. The host also permits the default batch path when tracks.get is declared.
+     */
+    /** Get one outcome per input ID, in order, including duplicates. The default calls get through parallelGetMany with bounded concurrency, so a get override must tolerate concurrent calls. Capability: tracks.getMany. Tag: 4. The host also permits the default batch path when tracks.get is declared. */
+    suspend fun getMany(request: BatchRequest): TrackBatch = parallelGetMany(request)
+    /**
+     * Run a batch through [get] with bounded parallelism, for providers that opt in
+     * by overriding `getMany` and calling this helper.
+     *
+     * Output keeps one outcome per input ID, in order, including duplicates. The
+     * default `getMany` stays sequential on purpose: existing providers may keep
+     * mutable state in their session and must not be switched to concurrent calls
+     * behind their back. [concurrency] defaults to 4, half of the host's eight
+     * per-session call slots.
+     */
+    suspend fun parallelGetMany(request: BatchRequest, concurrency: Int = 4): TrackBatch = coroutineScope {
+        val limit = concurrency.coerceIn(1, 8)
+        val outcomes = arrayOfNulls<TrackOutcome>(request.ids.size)
+        val gate = Semaphore(limit)
+        request.ids.forEachIndexed { index, id ->
+            launch {
+                gate.withPermit {
+                    outcomes[index] = try {
+                        TrackOutcome(id, get(IdRequest(id)))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: ProviderException) {
+                        TrackOutcome(id, failure = e.failure)
+                    }
+                }
+            }
+        }
+        TrackBatch(outcomes.map { it ?: error("Batch outcome missing") })
+    }
     /** Resolve playable audio with the actual quality and explicit resource headers, not the account credential. Capability: tracks.resolve. Tag: 5. Undeclared or unimplemented capabilities fail with Unsupported. */
     suspend fun resolve(request: ResolveRequest): MediaResource = unsupported()
     /**
@@ -26,6 +61,17 @@ interface MusicProvider : LyricsProvider, Playlists, Albums, Artists, Recommenda
      * `manifest.json` `imageResize` rules or local high-to-low downscaling automatically.
      */
     fun resolveCoverUrl(rawUrl: String, targetPx: Int): String? = null
+    /**
+     * Optional suspending cover resolver for CDNs that need a signature or a network
+     * round trip. Returns null to let the host fall back to `manifest.json`
+     * `imageResize` rules or local downscaling.
+     *
+     * Defaults to [resolveCoverUrl], so a provider that only implements the
+     * synchronous form keeps working; the host prefers this method when it is
+     * overridden.
+     */
+    suspend fun resolveCoverUrlAsync(rawUrl: String, targetPx: Int): String? =
+        resolveCoverUrl(rawUrl, targetPx)
     /** Release owned resources after cancellation and draining; the host closes an instance once. */
     suspend fun close() {}
 }
@@ -214,52 +260,22 @@ interface Scrobbling {
     suspend fun scrobble(request: ScrobbleRequest): MutationResult = unsupported()
 }
 
-object FailureCategory {
-    const val UNSUPPORTED = "Unsupported"
-    const val NOT_FOUND = "NotFound"
-    const val AUTHENTICATION = "Authentication"
-    const val NETWORK = "Network"
-    const val RATE_LIMIT = "RateLimit"
-    const val TIMEOUT = "Timeout"
-    const val INVALID_RESPONSE = "InvalidResponse"
-    const val RUNTIME = "Runtime"
-
-    val ALL: Set<String> = setOf(
-        UNSUPPORTED, NOT_FOUND, AUTHENTICATION, NETWORK,
-        RATE_LIMIT, TIMEOUT, INVALID_RESPONSE, RUNTIME,
-    )
-}
-
-/** Canonical machine-readable sub-reasons carried by [Problem.reason]. */
-object FailureReason {
-    const val LOGIN_REQUIRED = "auth.login_required"
-    const val SESSION_EXPIRED = "auth.session_expired"
-    const val CHALLENGE_REQUIRED = "auth.challenge_required"
-    const val ENTITLEMENT_REQUIRED = "auth.entitlement_required"
-    const val NOT_FOUND = "resource.not_found"
-    const val GEO_BLOCKED = "resource.geo_blocked"
-    const val COPYRIGHT_UNAVAILABLE = "resource.copyright_unavailable"
-    const val INVALID_SETTING = "config.invalid_setting"
-    const val RATE_LIMITED = "upstream.rate_limited"
-    const val HTTP_ERROR = "upstream.http_error"
-    const val PROTOCOL_CHANGED = "upstream.protocol_changed"
-}
-
-/** Canonical host guidance carried by [Problem.recoveryAction]. */
-object RecoveryAction {
-    const val RELOGIN = "relogin"
-    const val OPEN_SETTINGS = "open_settings"
-    const val SWITCH_QUALITY = "switch_quality"
-    const val UPDATE_PROVIDER = "update_provider"
-    const val RETRY_LATER = "retry_later"
-    const val NONE = "none"
-}
-
+/**
+ * Business failure raised by a provider.
+ *
+ * The one-argument secondary constructor is deliberate: installable JAR adapters are
+ * compiled against this class and throw the two-field form, so that signature must
+ * stay in the binary surface. A plain secondary constructor is used instead of
+ * `@JvmOverloads`, which does not exist in the common source set (wasm target).
+ */
 class ProviderException(
-    val failure: Failure,
+    failure: Failure,
     /** Optional structured diagnostics; null for legacy two-field failures. */
     val problem: Problem? = null,
 ) : Exception(failure.message.ifBlank { failure.category }) {
+    constructor(failure: Failure) : this(failure, null)
+    /** Category is single-sourced: an extended failure wins over the two-field failure. */
+    val failure: Failure = if (problem != null) Failure(problem.category, failure.message) else failure
     val category: String get() = failure.category
     val reason: String? get() = problem?.reason
     val userMessage: String? get() = problem?.userMessage

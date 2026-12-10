@@ -48,7 +48,7 @@
 
 ## 3. 可选方式二：动态 URL 覆盖 `MusicProvider.resolveCoverUrl`
 
-对于无法用简单静态模板表达的图床（例如需要调整路径分段 `300x300` -> `800x800`），Kotlin / 原生适配器可按需覆盖 [`MusicProvider.resolveCoverUrl`](file:///workspace/nimble-bose/provider-sdk-kmp/src/commonMain/kotlin/cp/player/sdk/MusicProvider.kt)：
+对于无法用简单静态模板表达的图床（例如需要调整路径分段 `300x300` -> `800x800`），Kotlin / 原生适配器可按需覆盖 [`MusicProvider.resolveCoverUrl`](../../../provider-sdk-kmp/src/commonMain/kotlin/cp/player/sdk/MusicProvider.kt)：
 
 ```kotlin
 override fun resolveCoverUrl(rawUrl: String, targetPx: Int): String? {
@@ -57,6 +57,8 @@ override fun resolveCoverUrl(rawUrl: String, targetPx: Int): String? {
     return rawUrl.replace("/size/original/", "/size/${targetPx}x${targetPx}/")
 }
 ```
+
+需要签名或网络往返的图床覆盖 `suspend fun resolveCoverUrlAsync(rawUrl, targetPx)`：它默认委托同步版本，两者都返回 `null` 时宿主照常回退。JS Provider 不参与这一层，只能依赖 `manifest.json` 的 `imageResize` 规则。
 
 ---
 

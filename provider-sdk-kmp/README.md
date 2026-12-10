@@ -1,7 +1,7 @@
 # KMP Provider SDK（预览）
 
 > Provider 强类型契约、数据类型与受控 runtime。不依赖 core、Compose 或宿主数据库。
-> 版本 `0.1.0` 是本地预览，不是已发布的 Maven 坐标。
+> 版本 `1.0.0` 起按 GA 口径分发：`-PproviderSdkRepositoryUrl` 指定真实仓库，未指定时写文件式预览仓库。
 
 主链路：统一 Kotlin 数据层 → KMP SDK → Kotlin / JS / native 适配器 → Provider。作者只实现业务方法，不写 `callApi`、`apiMap`、CPPlayer JSON 封套或 v1/v3 响应约定。
 
@@ -26,7 +26,7 @@ class MyProvider(private val context: ProviderContext) : MusicProvider {
 
 | 项 | 说明 |
 |---|---|
-| `getMany` | 有可取消、保序的逐项默认实现；上游有真批量接口才覆盖 |
+| `getMany` | 默认走 `parallelGetMany`：可取消、保序、保留重复、4 路并发；覆写 `get` 必须能承受并发调用 |
 | NotFound | 是 typed `ProviderException`，不是空 `Track` |
 | 可编译示例 | [`examples/kotlin/CatalogProvider.kt`](examples/kotlin/CatalogProvider.kt) |
 | 上游请求 | 走 `ProviderContext.runtime.http`，origin 限制与会话归属留在宿主 |
@@ -152,7 +152,7 @@ node provider-contract/generate.mjs --check
 
 | 项 | 内容 |
 |---|---|
-| 业务操作 | 164 个 typed 操作 |
+| 业务操作 | 168 个 typed 操作 |
 | tag 61..126 | 评论删除、私信、一起听房间与同步、MV / 视频、DJ、日历 / 事件、歌单元数据、账号与库操作 |
 | tag 127..165 | 扩展搜索、游标评论、独立专辑浏览、通知、排序、导入、二进制上传、视频 / DJ 浏览、最近媒体、账号绑定、音质枚举 |
 | tag 166 | 有界喜欢的 ID 分页（`accounts.likes.page`），宿主聚合完整收藏集合 |

@@ -52,9 +52,26 @@ C ABI 改按符号名直调：每包一个动态库句柄，绑定天然独立�
 | `T?` | 1 字节存在位（同 bool）+ 存在时的值 |
 | `List<T>` | `i32` 元素个数 + 依次编码的元素 |
 
-记录是纯位置序列化：字段顺序就是 [SDK_TYPES](SDK_TYPES.md) 表格的行顺序。不能跳过、不能换序、只能在末尾追加。
+记录是纯位置序列化：字段顺序就是 [SDK_TYPES](SDK_TYPES.md) 表格的行顺序。不能跳过、不能换序、不能删除、不能改类型。
 
-对 `getCurrentAccount`（tag `59`）返回的 [`AccountSession`](SDK_TYPES.md#accountsession)：宿主 `NativeWireCodec` 兼容在 `avatarUrl` 后直接结束的既有 Native v1 响应（此时 `accountType` 与 `expiresAtEpochMs` 读作 `null`）；若响应带有后续字节，则必须完整编码这两个可选字段，不得留有部分或多余字节。
+**尾部可选（唯一的扩展方式）**：
+
+| 规则 | 内容 |
+|---|---|
+| 追加位置 | 新字段只能追加到记录末尾 |
+| 追加约束 | 追加字段必须带默认值（可空、数组或 `defaults` 声明的标量）；追加必填字段不被允许 |
+| 容忍窗口 | 一条记录能被省略的尾部，是从末尾往前**连续带默认值**的一段；遇到第一个必填字段即封顶 |
+| 生效位置 | **只有响应根记录**启用容忍窗口；嵌套在列表或其他记录里的记录一律严格按全字段读 |
+| 读端行为 | 根记录在容忍窗口内结束 → 取默认值；必填字段处结束 → `Truncated wire value`；嵌套记录缺任一字段 → `Truncated wire value` |
+| 写端行为 | 永远写全量字段；消息末尾多出的字节由旧宿主 `finish()` 判为 `Trailing wire data` |
+
+**为什么容忍只在根生效**：`WireReader` 只能判断「整条消息是否读完」，无法知道嵌套记录在哪结束。若对列表元素启用容忍，一个少写了尾部字段的旧包会让宿主把**下一条记录的字节**当成缺失字段吃进去，症状是 `Invalid wire boolean` 之类的错位报错，而不是明确失败。所以容忍窗口封在消息边界上，嵌套记录一律严格——语义上就是「根记录可以少写尾巴，列表元素必须写全」。
+
+生成器负责这条规则：`provider-contract/generate.mjs` 为每个记录生成 `read(r: WireReader, tolerant: Boolean = false)`，只有响应根调用点传 `tolerant = true`，嵌套调用（`Track.read(this)` 等）走默认的严格路径；`provider-contract/records-baseline.json` 是 GA 冻结基线，改序、改类型、删字段或追加必填字段都会在生成期直接失败。
+
+用上新字段的包必须在 `manifest.json` 声明相应的 `minAppVersion` 和 `contractRevision`：宿主版本更旧时 `finish()` 会拒绝带多余字节的响应，而不是静默丢弃。
+
+[`AccountSession`](SDK_TYPES.md#accountsession) 的 `accountType` / `expiresAtEpochMs` 是这条规则的首个实例，由同一套 `trailing` 读法在根层处理；**不需要也不会再为单个记录手写兼容分支**。修订 2 的 `Track.albumId` 是反例：它嵌在 `TrackPage.items` 里，因此**没有**容忍窗口，所有返回曲目的包都必须按 7 字段编码并重编。
 
 ### 3.2 响应封套
 
@@ -74,12 +91,12 @@ tag `1` 永远保留给只有两字段的旧失败；新库只有在 `Problem` �
 
 ### 3.3 操作码
 
-`operation` 即 [SDK_OPERATIONS](SDK_OPERATIONS.md) 第一列的 tag，`2..169`（排除 `6..9` 运行时操作）为业务操作。请求按该操作的请求 DTO 编码，响应按响应 DTO 编码。
+`operation` 即 [SDK_OPERATIONS](SDK_OPERATIONS.md) 第一列的 tag，`2..173`（排除 `6..9` 运行时操作）为业务操作。请求按该操作的请求 DTO 编码，响应按响应 DTO 编码。
 
 | 操作码 | 含义 | 要求 |
 |---|---|---|
 | `1` | `CAPABILITIES` | 原生包必须实现：请求 `Bytes`，响应 `Capabilities { supported: List<String> }` |
-| `2..169` | 业务操作（排除 `6..9`） | 按 tag 编码 |
+| `2..173` | 业务操作（排除 `6..9`） | 按 tag 编码 |
 | `6..9` | `HTTP` / `SHA256` / `STORAGEGET` / `STORAGESET` | SDK 有 DTO，宿主不向原生包派发 |
 
 宿主每次调用前先取能力表；不实现 `operation = 1`，所有业务调用都会以 `Unsupported` 结束。

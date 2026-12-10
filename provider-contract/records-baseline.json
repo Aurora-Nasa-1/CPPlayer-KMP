@@ -1,0 +1,2734 @@
+{
+  "protocolVersion": 1,
+  "contractRevision": 2,
+  "records": {
+    "Artist": {
+      "id": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "name": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "Track": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "title": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "artists": {
+        "type": "Artist[]",
+        "sinceRevision": 1
+      },
+      "durationMs": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "album": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "coverUrl": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "albumId": {
+        "type": "string?",
+        "sinceRevision": 2
+      }
+    },
+    "SearchRequest": {
+      "keyword": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "offset": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "TrackPage": {
+      "items": {
+        "type": "Track[]",
+        "sinceRevision": 1
+      },
+      "total": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "hasMore": {
+        "type": "bool?",
+        "sinceRevision": 1
+      }
+    },
+    "ResolveRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "quality": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "Header": {
+      "name": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "value": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "MediaResource": {
+      "url": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "actualQuality": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "headers": {
+        "type": "Header[]",
+        "sinceRevision": 1
+      },
+      "expiresAtEpochMs": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "format": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "bitrate": {
+        "type": "int?",
+        "sinceRevision": 1
+      },
+      "sizeBytes": {
+        "type": "long?",
+        "sinceRevision": 1
+      }
+    },
+    "DrmDescriptor": {
+      "keySystem": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "licenseUrl": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "headers": {
+        "type": "Header[]",
+        "sinceRevision": 1
+      },
+      "schemeIdUri": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "initData": {
+        "type": "bytes?",
+        "sinceRevision": 1
+      },
+      "keyId": {
+        "type": "bytes?",
+        "sinceRevision": 1
+      },
+      "keyUri": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "serverCertificate": {
+        "type": "bytes?",
+        "sinceRevision": 1
+      },
+      "persistent": {
+        "type": "bool",
+        "sinceRevision": 1
+      }
+    },
+    "DrmResolveRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "quality": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "keySystems": {
+        "type": "string[]",
+        "sinceRevision": 1
+      }
+    },
+    "ResolvedMedia": {
+      "resource": {
+        "type": "MediaResource",
+        "sinceRevision": 1
+      },
+      "drm": {
+        "type": "DrmDescriptor?",
+        "sinceRevision": 1
+      }
+    },
+    "LicenseRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "keySystem": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "challenge": {
+        "type": "bytes",
+        "sinceRevision": 1
+      },
+      "licenseUrl": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "headers": {
+        "type": "Header[]",
+        "sinceRevision": 1
+      },
+      "keyUri": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "LicenseResponse": {
+      "license": {
+        "type": "bytes",
+        "sinceRevision": 1
+      }
+    },
+    "Failure": {
+      "category": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "message": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "Problem": {
+      "category": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "message": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "reason": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "userMessage": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "upstreamCode": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "retryable": {
+        "type": "bool?",
+        "sinceRevision": 1
+      },
+      "retryAfterMs": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "recoveryAction": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "DiagnosticEntry": {
+      "key": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "value": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "DiagnosticIssue": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "severity": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "category": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "reason": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "message": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "userMessage": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "upstreamCode": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "recoveryAction": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "affectedCapabilities": {
+        "type": "string[]",
+        "sinceRevision": 1
+      }
+    },
+    "DiagnoseRequest": {
+      "probeUpstream": {
+        "type": "bool",
+        "sinceRevision": 1
+      }
+    },
+    "ProviderDiagnostics": {
+      "status": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "summary": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "issues": {
+        "type": "DiagnosticIssue[]",
+        "sinceRevision": 1
+      },
+      "metadata": {
+        "type": "DiagnosticEntry[]",
+        "sinceRevision": 1
+      }
+    },
+    "TrackOutcome": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "track": {
+        "type": "Track?",
+        "sinceRevision": 1
+      },
+      "failure": {
+        "type": "Failure?",
+        "sinceRevision": 1
+      }
+    },
+    "TrackBatch": {
+      "items": {
+        "type": "TrackOutcome[]",
+        "sinceRevision": 1
+      }
+    },
+    "IdRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "BatchRequest": {
+      "ids": {
+        "type": "string[]",
+        "sinceRevision": 1
+      }
+    },
+    "Capabilities": {
+      "supported": {
+        "type": "string[]",
+        "sinceRevision": 1
+      }
+    },
+    "HttpRequest": {
+      "url": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "method": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "headers": {
+        "type": "Header[]",
+        "sinceRevision": 1
+      },
+      "body": {
+        "type": "bytes?",
+        "sinceRevision": 1
+      }
+    },
+    "HttpResponse": {
+      "status": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "headers": {
+        "type": "Header[]",
+        "sinceRevision": 1
+      },
+      "body": {
+        "type": "bytes",
+        "sinceRevision": 1
+      }
+    },
+    "Bytes": {
+      "value": {
+        "type": "bytes",
+        "sinceRevision": 1
+      }
+    },
+    "StorageRequest": {
+      "key": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "value": {
+        "type": "bytes?",
+        "sinceRevision": 1
+      }
+    },
+    "StorageValue": {
+      "value": {
+        "type": "bytes?",
+        "sinceRevision": 1
+      }
+    },
+    "PagedIdRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "offset": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "RecommendationsRequest": {
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "mode": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "FmModeRequest": {
+      "mode": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "subMode": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "PlaylistBrowseRequest": {
+      "category": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "order": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "AlbumBrowseRequest": {
+      "area": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "TopSongsRequest": {
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "region": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "UserRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "UserRecordsRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "type": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "UserListRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "offset": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "UserProfile": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "nickname": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "avatarUrl": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "signature": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "playlistCount": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "follows": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "followeds": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "IdList": {
+      "items": {
+        "type": "string[]",
+        "sinceRevision": 1
+      }
+    },
+    "IdPage": {
+      "items": {
+        "type": "string[]",
+        "sinceRevision": 1
+      },
+      "total": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "hasMore": {
+        "type": "bool",
+        "sinceRevision": 1
+      }
+    },
+    "MutationResult": {
+      "success": {
+        "type": "bool",
+        "sinceRevision": 1
+      },
+      "id": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "PlaylistTracksRequest": {
+      "playlistId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "trackIds": {
+        "type": "string[]",
+        "sinceRevision": 1
+      }
+    },
+    "PlaylistNameRequest": {
+      "playlistId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "name": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "PlaylistSubscribeRequest": {
+      "playlistId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "subscribed": {
+        "type": "bool",
+        "sinceRevision": 1
+      }
+    },
+    "CreatePlaylistRequest": {
+      "name": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "privacy": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "SongLikeRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "liked": {
+        "type": "bool",
+        "sinceRevision": 1
+      }
+    },
+    "CommentReply": {
+      "userId": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "nickname": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "content": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "CommentItem": {
+      "id": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "content": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "user": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "avatar": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "time": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "likedCount": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "liked": {
+        "type": "bool",
+        "sinceRevision": 1
+      },
+      "replyCount": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "beReplied": {
+        "type": "CommentReply[]",
+        "sinceRevision": 1
+      },
+      "userId": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "timeMs": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "parentCommentId": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "ipLocation": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "isHot": {
+        "type": "bool",
+        "sinceRevision": 1
+      },
+      "topReplies": {
+        "type": "CommentItem[]",
+        "sinceRevision": 1
+      }
+    },
+    "CommentPage": {
+      "comments": {
+        "type": "CommentItem[]",
+        "sinceRevision": 1
+      },
+      "totalCount": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "hasMore": {
+        "type": "bool",
+        "sinceRevision": 1
+      },
+      "cursor": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "sortType": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "CommentFloorPage": {
+      "replies": {
+        "type": "CommentItem[]",
+        "sinceRevision": 1
+      },
+      "totalCount": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "hasMore": {
+        "type": "bool",
+        "sinceRevision": 1
+      },
+      "nextTime": {
+        "type": "long",
+        "sinceRevision": 1
+      }
+    },
+    "CommentPageRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "type": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "offset": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "sortType": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "CommentFloorRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "parentCommentId": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "type": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "time": {
+        "type": "long",
+        "sinceRevision": 1
+      }
+    },
+    "PostCommentRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "type": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "content": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "replyToCommentId": {
+        "type": "long?",
+        "sinceRevision": 1
+      }
+    },
+    "CommentLikeRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "commentId": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "type": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "liked": {
+        "type": "bool",
+        "sinceRevision": 1
+      }
+    },
+    "CreatedComment": {
+      "comment": {
+        "type": "CommentItem?",
+        "sinceRevision": 1
+      }
+    },
+    "SimilarSongsRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "IntelligenceSongsRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "playlistId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "AlbumSubscribeRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "subscribed": {
+        "type": "bool",
+        "sinceRevision": 1
+      }
+    },
+    "SearchSuggestionRequest": {
+      "keyword": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "Keyword": {
+      "keyword": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "description": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "KeywordPage": {
+      "items": {
+        "type": "Keyword[]",
+        "sinceRevision": 1
+      }
+    },
+    "ScrobbleRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "sourceId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "playedSeconds": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "AccountSession": {
+      "loggedIn": {
+        "type": "bool",
+        "sinceRevision": 1
+      },
+      "userId": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "nickname": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "avatarUrl": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "accountType": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "expiresAtEpochMs": {
+        "type": "long?",
+        "sinceRevision": 1
+      }
+    },
+    "AuthActionRequest": {
+      "action": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "email": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "phone": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "password": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "captcha": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "md5": {
+        "type": "bool",
+        "sinceRevision": 1
+      },
+      "imageCaptcha": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "challengeCookie": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "key": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "sessionId": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "verifyId": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "extraJson": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "countryCode": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "AuthActionResult": {
+      "success": {
+        "type": "bool",
+        "sinceRevision": 1
+      },
+      "code": {
+        "type": "int?",
+        "sinceRevision": 1
+      },
+      "status": {
+        "type": "int?",
+        "sinceRevision": 1
+      },
+      "key": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "url": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "imageBase64": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "cookie": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "verifyUrl": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "challenge": {
+        "type": "bool",
+        "sinceRevision": 1
+      },
+      "message": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "SuggestionPage": {
+      "items": {
+        "type": "string[]",
+        "sinceRevision": 1
+      }
+    },
+    "Lyrics": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "lrc": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "ttml": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "yrc": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "translation": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "romanization": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "Playlist": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "title": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "coverUrl": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "trackCount": {
+        "type": "int?",
+        "sinceRevision": 1
+      },
+      "creatorId": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "creatorName": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "description": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "PlaylistPage": {
+      "items": {
+        "type": "Playlist[]",
+        "sinceRevision": 1
+      },
+      "total": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "hasMore": {
+        "type": "bool?",
+        "sinceRevision": 1
+      }
+    },
+    "Album": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "title": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "artists": {
+        "type": "Artist[]",
+        "sinceRevision": 1
+      },
+      "coverUrl": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "trackCount": {
+        "type": "int?",
+        "sinceRevision": 1
+      },
+      "releasedAtEpochMs": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "company": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "description": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "AlbumPage": {
+      "items": {
+        "type": "Album[]",
+        "sinceRevision": 1
+      },
+      "total": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "hasMore": {
+        "type": "bool?",
+        "sinceRevision": 1
+      }
+    },
+    "AlbumDetails": {
+      "album": {
+        "type": "Album",
+        "sinceRevision": 1
+      },
+      "tracks": {
+        "type": "Track[]",
+        "sinceRevision": 1
+      }
+    },
+    "CatalogArtist": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "name": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "avatarUrl": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "description": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "aliases": {
+        "type": "string[]",
+        "sinceRevision": 1
+      },
+      "albumCount": {
+        "type": "int?",
+        "sinceRevision": 1
+      },
+      "trackCount": {
+        "type": "int?",
+        "sinceRevision": 1
+      }
+    },
+    "ArtistPage": {
+      "items": {
+        "type": "CatalogArtist[]",
+        "sinceRevision": 1
+      },
+      "total": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "hasMore": {
+        "type": "bool?",
+        "sinceRevision": 1
+      }
+    },
+    "Banner": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "imageUrl": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "title": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "targetType": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "targetId": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "BannerPage": {
+      "items": {
+        "type": "Banner[]",
+        "sinceRevision": 1
+      }
+    },
+    "Ranking": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "title": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "coverUrl": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "updateFrequency": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "trackCount": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "RankingPage": {
+      "items": {
+        "type": "Ranking[]",
+        "sinceRevision": 1
+      }
+    },
+    "PageRequest": {
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "offset": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "CursorRequest": {
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "cursor": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "DeleteCommentRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "type": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "commentId": {
+        "type": "long",
+        "sinceRevision": 1
+      }
+    },
+    "SocialUser": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "nickname": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "avatarUrl": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "SocialUserPage": {
+      "items": {
+        "type": "SocialUser[]",
+        "sinceRevision": 1
+      },
+      "total": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "hasMore": {
+        "type": "bool?",
+        "sinceRevision": 1
+      }
+    },
+    "UnreadCount": {
+      "privateMessages": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "comments": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "mentions": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "notices": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "PrivateMessage": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "sender": {
+        "type": "SocialUser",
+        "sinceRevision": 1
+      },
+      "recipient": {
+        "type": "SocialUser",
+        "sinceRevision": 1
+      },
+      "text": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "sentAtEpochMs": {
+        "type": "long",
+        "sinceRevision": 1
+      }
+    },
+    "MessagePage": {
+      "items": {
+        "type": "PrivateMessage[]",
+        "sinceRevision": 1
+      },
+      "hasMore": {
+        "type": "bool?",
+        "sinceRevision": 1
+      },
+      "cursor": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "Conversation": {
+      "user": {
+        "type": "SocialUser",
+        "sinceRevision": 1
+      },
+      "lastMessage": {
+        "type": "PrivateMessage?",
+        "sinceRevision": 1
+      },
+      "unreadCount": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "ConversationPage": {
+      "items": {
+        "type": "Conversation[]",
+        "sinceRevision": 1
+      },
+      "hasMore": {
+        "type": "bool?",
+        "sinceRevision": 1
+      },
+      "cursor": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "MessageHistoryRequest": {
+      "userId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "cursor": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "SendMessageRequest": {
+      "userIds": {
+        "type": "string[]",
+        "sinceRevision": 1
+      },
+      "text": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "ListenInvitationRequest": {
+      "roomId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "inviterId": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "ListenRoomRequest": {
+      "roomId": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "ListenMember": {
+      "user": {
+        "type": "SocialUser",
+        "sinceRevision": 1
+      },
+      "online": {
+        "type": "bool",
+        "sinceRevision": 1
+      }
+    },
+    "ListenRoom": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "members": {
+        "type": "ListenMember[]",
+        "sinceRevision": 1
+      },
+      "creatorId": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "roomType": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "createdAtEpochMs": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "effectiveDurationMs": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "waitMs": {
+        "type": "long?",
+        "sinceRevision": 1
+      }
+    },
+    "ListenStatus": {
+      "inRoom": {
+        "type": "bool",
+        "sinceRevision": 1
+      },
+      "room": {
+        "type": "ListenRoom?",
+        "sinceRevision": 1
+      },
+      "connectionStatus": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "ListenRoomCheck": {
+      "joinable": {
+        "type": "bool",
+        "sinceRevision": 1
+      },
+      "message": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "ListenHeartbeatRequest": {
+      "roomId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "trackId": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "positionMs": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "playStatus": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "ListenHeartbeat": {
+      "intervalMs": {
+        "type": "long",
+        "sinceRevision": 1
+      }
+    },
+    "ListenCommand": {
+      "action": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "trackId": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "positionMs": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "sequence": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "playStatus": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "formerTrackId": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "serverSequence": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "userId": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "ListenCommandRequest": {
+      "roomId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "command": {
+        "type": "ListenCommand",
+        "sinceRevision": 1
+      }
+    },
+    "ListenQueueRequest": {
+      "roomId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "trackIds": {
+        "type": "string[]",
+        "sinceRevision": 1
+      },
+      "version": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "userId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "action": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "ListenQueueVersion": {
+      "userId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "version": {
+        "type": "long",
+        "sinceRevision": 1
+      }
+    },
+    "ListenPlaylist": {
+      "trackIds": {
+        "type": "string[]",
+        "sinceRevision": 1
+      },
+      "replace": {
+        "type": "bool",
+        "sinceRevision": 1
+      },
+      "versions": {
+        "type": "ListenQueueVersion[]",
+        "sinceRevision": 1
+      }
+    },
+    "ListenSnapshot": {
+      "command": {
+        "type": "ListenCommand?",
+        "sinceRevision": 1
+      },
+      "playlist": {
+        "type": "ListenPlaylist?",
+        "sinceRevision": 1
+      }
+    },
+    "VideoItem": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "title": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "coverUrl": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "durationMs": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "creators": {
+        "type": "Artist[]",
+        "sinceRevision": 1
+      },
+      "description": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "playCount": {
+        "type": "long?",
+        "sinceRevision": 1
+      }
+    },
+    "VideoPage": {
+      "items": {
+        "type": "VideoItem[]",
+        "sinceRevision": 1
+      },
+      "total": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "hasMore": {
+        "type": "bool?",
+        "sinceRevision": 1
+      }
+    },
+    "VideoBrowseRequest": {
+      "area": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "offset": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "VideoResolveRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "resolution": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "SubscriptionRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "subscribed": {
+        "type": "bool",
+        "sinceRevision": 1
+      }
+    },
+    "Category": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "name": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "CategoryPage": {
+      "items": {
+        "type": "Category[]",
+        "sinceRevision": 1
+      }
+    },
+    "DjRadio": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "title": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "coverUrl": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "description": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "creator": {
+        "type": "SocialUser?",
+        "sinceRevision": 1
+      },
+      "programCount": {
+        "type": "int?",
+        "sinceRevision": 1
+      }
+    },
+    "DjRadioPage": {
+      "items": {
+        "type": "DjRadio[]",
+        "sinceRevision": 1
+      },
+      "total": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "hasMore": {
+        "type": "bool?",
+        "sinceRevision": 1
+      }
+    },
+    "DjProgram": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "title": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "radioId": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "track": {
+        "type": "Track",
+        "sinceRevision": 1
+      },
+      "description": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "publishedAtEpochMs": {
+        "type": "long?",
+        "sinceRevision": 1
+      }
+    },
+    "DjProgramPage": {
+      "items": {
+        "type": "DjProgram[]",
+        "sinceRevision": 1
+      },
+      "total": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "hasMore": {
+        "type": "bool?",
+        "sinceRevision": 1
+      }
+    },
+    "DjProgramsRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "offset": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "ascending": {
+        "type": "bool",
+        "sinceRevision": 1
+      }
+    },
+    "CalendarRequest": {
+      "startAtEpochMs": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "endAtEpochMs": {
+        "type": "long?",
+        "sinceRevision": 1
+      }
+    },
+    "CalendarEntry": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "title": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "startsAtEpochMs": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "endsAtEpochMs": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "coverUrl": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "resourceId": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "resourceType": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "CalendarPage": {
+      "items": {
+        "type": "CalendarEntry[]",
+        "sinceRevision": 1
+      }
+    },
+    "EventOrigin": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "user": {
+        "type": "SocialUser",
+        "sinceRevision": 1
+      },
+      "text": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "publishedAtEpochMs": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "resourceId": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "resourceType": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "resourceTitle": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "resourceCoverUrl": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "resourceSubtitle": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "imageUrls": {
+        "type": "string[]",
+        "sinceRevision": 1
+      },
+      "liked": {
+        "type": "bool",
+        "sinceRevision": 1
+      },
+      "likedCount": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "commentCount": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "forwardCount": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "location": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "SocialEvent": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "user": {
+        "type": "SocialUser",
+        "sinceRevision": 1
+      },
+      "text": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "publishedAtEpochMs": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "resourceId": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "resourceType": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "resourceTitle": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "resourceCoverUrl": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "resourceSubtitle": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "imageUrls": {
+        "type": "string[]",
+        "sinceRevision": 1
+      },
+      "liked": {
+        "type": "bool",
+        "sinceRevision": 1
+      },
+      "likedCount": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "commentCount": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "forwardCount": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "forwardedFrom": {
+        "type": "EventOrigin?",
+        "sinceRevision": 1
+      },
+      "location": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "EventPage": {
+      "items": {
+        "type": "SocialEvent[]",
+        "sinceRevision": 1
+      },
+      "hasMore": {
+        "type": "bool?",
+        "sinceRevision": 1
+      },
+      "cursor": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "EventPageRequest": {
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "cursor": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "EventSearchRequest": {
+      "keyword": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "cursor": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "PublishEventRequest": {
+      "text": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "UserEventRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "cursor": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "ForwardEventRequest": {
+      "eventId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "userId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "text": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "ResourceLikeRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "type": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "liked": {
+        "type": "bool",
+        "sinceRevision": 1
+      }
+    },
+    "ShareResourceRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "type": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "text": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "PlaylistUpdateRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "name": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "description": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "tags": {
+        "type": "string[]?",
+        "sinceRevision": 1
+      }
+    },
+    "UserProfileUpdateRequest": {
+      "nickname": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "signature": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "gender": {
+        "type": "int?",
+        "sinceRevision": 1
+      },
+      "birthdayEpochMs": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "province": {
+        "type": "int?",
+        "sinceRevision": 1
+      },
+      "city": {
+        "type": "int?",
+        "sinceRevision": 1
+      }
+    },
+    "SigninResult": {
+      "success": {
+        "type": "bool",
+        "sinceRevision": 1
+      },
+      "points": {
+        "type": "int?",
+        "sinceRevision": 1
+      }
+    },
+    "FollowUserRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "followed": {
+        "type": "bool",
+        "sinceRevision": 1
+      }
+    },
+    "CloudImportRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "matchId": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "CloudMatchRequest": {
+      "userId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "adjustId": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "ArtistBrowseRequest": {
+      "type": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "area": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "initial": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "offset": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "FollowCount": {
+      "count": {
+        "type": "long",
+        "sinceRevision": 1
+      }
+    },
+    "RecommendationHistory": {
+      "dates": {
+        "type": "string[]",
+        "sinceRevision": 1
+      }
+    },
+    "HistoryTracksRequest": {
+      "date": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "TrackAvailabilityRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "bitrate": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "TrackAvailability": {
+      "available": {
+        "type": "bool",
+        "sinceRevision": 1
+      },
+      "message": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "CommentQuery": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "type": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "offset": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "sortType": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "cursor": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "AlbumPageRequest": {
+      "area": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "offset": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "AlbumChartRequest": {
+      "area": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "kind": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "year": {
+        "type": "int?",
+        "sinceRevision": 1
+      },
+      "month": {
+        "type": "int?",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "offset": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "UserCursorRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "cursor": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "Notification": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "text": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "sentAtEpochMs": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "sender": {
+        "type": "SocialUser?",
+        "sinceRevision": 1
+      },
+      "resourceId": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "resourceType": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "commentId": {
+        "type": "long?",
+        "sinceRevision": 1
+      }
+    },
+    "NotificationPage": {
+      "items": {
+        "type": "Notification[]",
+        "sinceRevision": 1
+      },
+      "total": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "hasMore": {
+        "type": "bool?",
+        "sinceRevision": 1
+      },
+      "cursor": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "PlaylistOrderRequest": {
+      "playlistIds": {
+        "type": "string[]",
+        "sinceRevision": 1
+      }
+    },
+    "PlaylistTrackOrderRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "trackIds": {
+        "type": "string[]",
+        "sinceRevision": 1
+      }
+    },
+    "PlaylistCoverRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "imageId": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "ImageUploadRequest": {
+      "filename": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "mimeType": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "content": {
+        "type": "bytes",
+        "sinceRevision": 1
+      }
+    },
+    "PlaylistImageUploadRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "filename": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "mimeType": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "content": {
+        "type": "bytes",
+        "sinceRevision": 1
+      }
+    },
+    "ImageUploadResult": {
+      "imageId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "imageUrl": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "ImportTrack": {
+      "title": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "artist": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "album": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "PlaylistImportRequest": {
+      "name": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "tracks": {
+        "type": "ImportTrack[]",
+        "sinceRevision": 1
+      },
+      "text": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "links": {
+        "type": "string[]",
+        "sinceRevision": 1
+      },
+      "importLiked": {
+        "type": "bool",
+        "sinceRevision": 1
+      }
+    },
+    "PlaylistImportTask": {
+      "taskId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "status": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "playlistIds": {
+        "type": "string[]",
+        "sinceRevision": 1
+      },
+      "matchedCount": {
+        "type": "int?",
+        "sinceRevision": 1
+      },
+      "failedCount": {
+        "type": "int?",
+        "sinceRevision": 1
+      },
+      "message": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "CloudUploadPrepareRequest": {
+      "filename": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "sizeBytes": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "md5": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "bitrate": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "CloudUploadSession": {
+      "uploadId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "needsUpload": {
+        "type": "bool",
+        "sinceRevision": 1
+      },
+      "offset": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "chunkSize": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "CloudUploadChunkRequest": {
+      "uploadId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "offset": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "content": {
+        "type": "bytes",
+        "sinceRevision": 1
+      },
+      "last": {
+        "type": "bool",
+        "sinceRevision": 1
+      }
+    },
+    "CloudUploadProgress": {
+      "uploadId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "offset": {
+        "type": "long",
+        "sinceRevision": 1
+      },
+      "complete": {
+        "type": "bool",
+        "sinceRevision": 1
+      }
+    },
+    "CloudUploadCompleteRequest": {
+      "uploadId": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "title": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "artist": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "album": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "DjRankingRequest": {
+      "kind": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 1
+      },
+      "offset": {
+        "type": "int",
+        "sinceRevision": 1
+      }
+    },
+    "AccountBinding": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "type": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "name": {
+        "type": "string?",
+        "sinceRevision": 1
+      },
+      "maskedAccount": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "AccountBindingPage": {
+      "items": {
+        "type": "AccountBinding[]",
+        "sinceRevision": 1
+      }
+    },
+    "PhoneBindingRequest": {
+      "phone": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "countryCode": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "captcha": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "password": {
+        "type": "string?",
+        "sinceRevision": 1
+      }
+    },
+    "PhoneReplacementRequest": {
+      "phone": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "countryCode": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "captcha": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "oldCaptcha": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "MediaQualityRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "type": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    },
+    "QualityOption": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "label": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "bitrate": {
+        "type": "int?",
+        "sinceRevision": 1
+      },
+      "sizeBytes": {
+        "type": "long?",
+        "sinceRevision": 1
+      },
+      "available": {
+        "type": "bool",
+        "sinceRevision": 1
+      }
+    },
+    "QualityPage": {
+      "items": {
+        "type": "QualityOption[]",
+        "sinceRevision": 1
+      }
+    },
+    "ResourceMessageRequest": {
+      "userIds": {
+        "type": "string[]",
+        "sinceRevision": 1
+      },
+      "id": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "type": {
+        "type": "string",
+        "sinceRevision": 1
+      },
+      "text": {
+        "type": "string",
+        "sinceRevision": 1
+      }
+    }
+  }
+}

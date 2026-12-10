@@ -23,7 +23,7 @@
 | `capabilities()` | 无 | `Capabilities`，会话内不可变 |
 | `search(SearchRequest)` | `tracks.search` | `TrackPage` |
 | `get(IdRequest)` | `tracks.get` | `Track` |
-| `getMany(BatchRequest)` | `tracks.getMany`，或不声明而用默认逐项实现 | `TrackBatch` |
+| `getMany(BatchRequest)` | `tracks.getMany`，或不声明而用默认的 4 路并发实现 | `TrackBatch` |
 | `resolve(ResolveRequest)` | `tracks.resolve` | `MediaResource` |
 | `resolveDrm(DrmResolveRequest)` | `tracks.resolveDrm`（tag 168） | `ResolvedMedia` |
 | `exchangeLicense(LicenseRequest)` | `tracks.exchangeLicense`（tag 169） | `LicenseResponse` |
@@ -31,7 +31,7 @@
 
 已支持只读目录：远端歌词、歌单（搜索 / 详情 / 曲目 / 用户歌单）、专辑（搜索 / 详情）、歌手（搜索 / 详情 / 曲目 / 专辑）。
 
-扩展业务已接入登录、推荐、评论/私信、一起听、MV/视频、DJ、日历/动态、账号/云盘、目录写入与 DRM，共 164 个操作。签名与能力名见 [SDK_OPERATIONS](SDK_OPERATIONS.md)。
+扩展业务已接入登录、推荐、评论/私信、一起听、MV/视频、DJ、日历/动态、账号/云盘、目录写入与 DRM，共 168 个操作。签名与能力名见 [SDK_OPERATIONS](SDK_OPERATIONS.md)。
 
 | 规则 | 说明 |
 |---|---|
@@ -53,7 +53,7 @@
 
 ## 3. Kotlin
 
-仓库内依赖 `project(":provider-sdk-kmp")`。版本 `0.1.0` 是本地预览，不是已发布的 Maven 坐标；目标为 Android / JVM，Kotlin 二进制包不能当插件 ZIP 安装。
+仓库内依赖 `project(":provider-sdk-kmp")`。版本 `1.0.0` 起按 GA 口径发布：发布仓库由 `-PproviderSdkRepositoryUrl` 指定，未指定时仍写文件式预览仓库；目标为 Android / JVM，Kotlin 二进制包不能当插件 ZIP 安装。
 
 ```kotlin
 class MyProvider(private val context: ProviderContext) : MusicProvider {
@@ -107,6 +107,8 @@ class MyProvider(private val context: ProviderContext) : MusicProvider {
 账号页会展示 [`AccountSession`](SDK_TYPES.md#accountsession) 提供的 `accountType`（如 `VIP`）和 `expiresAtEpochMs`，到期时刻按用户设备的本地时区显示。这个时间表示会员或账号权益到期，凭证是否有效仍由 `loggedIn` 报告。未知、长期有效或不适用时保留 `null`。该扩展对已有 Native v1 响应兼容，编码细节见 [Native 契约](NATIVE.md)。
 
 错误用统一类别表达。Kotlin 抛 `ProviderException(Failure(category, message))`，JS 抛带 `category` 的 `Error`。
+
+词表唯一真源是 `schema.mjs` 生成的 `FailureCategory` / `FailureReason` / `RecoveryAction`（`Failures.generated.kt`，字段文档自动附带同一份允许值）。带 `Problem` 时它的 `category` 优先，宿主不再保留第二个类别。
 
 | 类别 | 使用场景 |
 |---|---|

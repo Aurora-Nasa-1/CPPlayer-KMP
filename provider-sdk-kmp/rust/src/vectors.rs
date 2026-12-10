@@ -29,14 +29,14 @@ fn vector_0_search_request() {
 
 #[test]
 fn vector_1_track() {
-    let value: Track = Track { id: "001".to_string(), title: "Track 音乐".to_string(), artists: vec![Artist { id: None, name: "Artist".to_string() }, Artist { id: Some("artist-B".to_string()), name: "B".to_string() }], duration_ms: 9500i64, album: None, cover_url: Some("https://example.test/cover.png".to_string()) };
-    round_trip(value, "030000003030310c000000547261636b20e99fb3e4b99002000000000600000041727469737401080000006172746973742d4201000000421c2500000000000000011e00000068747470733a2f2f6578616d706c652e746573742f636f7665722e706e67", Track::write, Track::read);
+    let value: Track = Track { id: "001".to_string(), title: "Track 音乐".to_string(), artists: vec![Artist { id: None, name: "Artist".to_string() }, Artist { id: Some("artist-B".to_string()), name: "B".to_string() }], duration_ms: 9500i64, album: None, cover_url: Some("https://example.test/cover.png".to_string()), album_id: Some("18905".to_string()) };
+    round_trip(value, "030000003030310c000000547261636b20e99fb3e4b99002000000000600000041727469737401080000006172746973742d4201000000421c2500000000000000011e00000068747470733a2f2f6578616d706c652e746573742f636f7665722e706e6701050000003138393035", Track::write, Track::read);
 }
 
 #[test]
 fn vector_2_track_page() {
-    let value: TrackPage = TrackPage { items: vec![Track { id: "A".to_string(), title: "A".to_string(), artists: vec![], duration_ms: 1i64, album: None, cover_url: None }], total: None, has_more: Some(false) };
-    round_trip(value, "01000000010000004101000000410000000001000000000000000000000100", TrackPage::write, TrackPage::read);
+    let value: TrackPage = TrackPage { items: vec![Track { id: "A".to_string(), title: "A".to_string(), artists: vec![], duration_ms: 1i64, album: None, cover_url: None, album_id: None }], total: None, has_more: Some(false) };
+    round_trip(value, "0100000001000000410100000041000000000100000000000000000000000100", TrackPage::write, TrackPage::read);
 }
 
 #[test]

@@ -9,15 +9,29 @@ import cp.player.sdk.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.security.KeyFactory
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.Signature
+import java.security.spec.PKCS8EncodedKeySpec
+import java.security.spec.X509EncodedKeySpec
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import javax.crypto.Cipher
 import javax.crypto.Mac
+import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 private val providerRandom by lazy { SecureRandom() }
+
+/** Only digests that upstream legacy protocols actually sign with. */
+private fun providerDigest(name: String): String = when (name.uppercase()) {
+    "SHA-256", "SHA256" -> "SHA256"
+    "SHA-1", "SHA1" -> "SHA1"
+    "MD5" -> "MD5"
+    else -> throw IllegalArgumentException("Unsupported RSA digest: $name")
+}
 
 /** One engine/thread per account session. Only constant bridge programs execute. */
 class JsSdkProvider(
@@ -94,6 +108,56 @@ class JsSdkProvider(
                 require(bytes.size <= MAX_BYTES) { "Crypto input limit" }
                 withContext(Dispatchers.Default) { MessageDigest.getInstance("MD5").digest(bytes) }
             }
+            js.asyncFunction<ByteArray>("__sdkAesCbc") { args ->
+                require(args.size == 4) { "Expected key, iv, data and mode" }
+                val key = valueBytes(args[0])
+                val iv = valueBytes(args[1])
+                val data = valueBytes(args[2])
+                val decrypt = valueBool(args[3])
+                require(key.size in setOf(16, 24, 32)) { "AES key must be 16, 24 or 32 bytes" }
+                require(iv.size == 16) { "AES-CBC iv must be 16 bytes" }
+                require(data.size <= MAX_BYTES) { "Crypto input limit" }
+                withContext(Dispatchers.Default) {
+                    Cipher.getInstance("AES/CBC/PKCS5Padding").run {
+                        init(if (decrypt) Cipher.DECRYPT_MODE else Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+                        doFinal(data)
+                    }
+                }
+            }
+            js.asyncFunction<ByteArray>("__sdkRsaSign") { args ->
+                require(args.size == 3) { "Expected key, data and digest" }
+                val key = valueBytes(args[0])
+                val data = valueBytes(args[1])
+                val digest = providerDigest(valueString(args[2]))
+                require(key.size <= 65_536) { "Crypto input limit" }
+                require(data.size <= MAX_BYTES) { "Crypto input limit" }
+                withContext(Dispatchers.Default) {
+                    Signature.getInstance("${digest}withRSA").run {
+                        initSign(KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(key)))
+                        update(data)
+                        sign()
+                    }
+                }
+            }
+            // Returns one byte rather than Boolean: ByteArray is the only async
+            // return shape the rest of this bridge already relies on.
+            js.asyncFunction<ByteArray>("__sdkRsaVerify") { args ->
+                require(args.size == 4) { "Expected key, data, signature and digest" }
+                val key = valueBytes(args[0])
+                val data = valueBytes(args[1])
+                val signature = valueBytes(args[2])
+                val digest = providerDigest(valueString(args[3]))
+                require(key.size <= 65_536) { "Crypto input limit" }
+                require(data.size <= MAX_BYTES) { "Crypto input limit" }
+                val verified = withContext(Dispatchers.Default) {
+                    Signature.getInstance("${digest}withRSA").run {
+                        initVerify(KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(key)))
+                        update(data)
+                        verify(signature)
+                    }
+                }
+                byteArrayOf(if (verified) 1 else 0)
+            }
             js.function<String>("__sdkText") { args -> valueBytes(args.single()).decodeToString(throwOnInvalidSequence = true) }
             js.function<ByteArray>("__sdkUtf8") { args -> valueString(args.single()).encodeToByteArray() }
             js.asyncFunction<ByteArray?>("__sdkRead") { args -> context.runtime.read(valueString(args.single())) }
@@ -160,7 +224,21 @@ class JsSdkProvider(
                         async hmacSha256(key, message) {
                             return __sdkHmacSha256(signedBytes(key, 4096), signedBytes(message, $MAX_BYTES));
                         },
-                        async md5(bytes) { return __sdkMd5(signedBytes(bytes, $MAX_BYTES)); }
+                        async md5(bytes) { return __sdkMd5(signedBytes(bytes, $MAX_BYTES)); },
+                        async aesCbcEncrypt(key, iv, data) {
+                            return __sdkAesCbc(signedBytes(key, 4096), signedBytes(iv, 16), signedBytes(data, $MAX_BYTES), false);
+                        },
+                        async aesCbcDecrypt(key, iv, data) {
+                            return __sdkAesCbc(signedBytes(key, 4096), signedBytes(iv, 16), signedBytes(data, $MAX_BYTES), true);
+                        },
+                        async rsaSign(key, data, digest) {
+                            return __sdkRsaSign(signedBytes(key, 65536), signedBytes(data, $MAX_BYTES), String(digest));
+                        },
+                        async rsaVerify(key, data, signature, digest) {
+                            const result = await __sdkRsaVerify(signedBytes(key, 65536), signedBytes(data, $MAX_BYTES),
+                                signedBytes(signature, 65536), String(digest));
+                            return result[0] === 1;
+                        }
                     });
                 })();
                 globalThis.context = Object.freeze({

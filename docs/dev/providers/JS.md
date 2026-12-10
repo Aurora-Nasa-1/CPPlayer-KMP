@@ -71,6 +71,10 @@ const catalog = JSON.parse(context.text(response.body));
 | `crypto.randomBytes(length)` | 使用宿主的安全随机源，长度为 0 至 65,536 的整数 |
 | `crypto.hmacSha256(key, message)` | 返回 32 字节的消息认证码，密钥 1 至 4,096 字节，消息最多 4 MiB |
 | `crypto.md5(bytes)` | 返回 16 字节的 MD5 摘要，输入最多 4 MiB。仅用于兼容上游旧协议 |
+| `crypto.aesCbcEncrypt(key, iv, data)` | AES-CBC + PKCS#7 填充；key 为 16 / 24 / 32 字节，iv 恰好 16 字节，data 最多 4 MiB |
+| `crypto.aesCbcDecrypt(key, iv, data)` | 同上，解密并去除填充；填充不合法时抛错 |
+| `crypto.rsaSign(key, data, digest)` | PKCS#1 v1.5 签名；key 为 PKCS#8 私钥（最多 64 KiB），digest 取 `SHA-256` / `SHA-1` / `MD5` |
+| `crypto.rsaVerify(key, data, signature, digest)` | 用 X.509 公钥验签，返回布尔；签名不匹配返回 `false`，不抛错 |
 
 密码学方法返回 Promise。二进制参数与结果均使用 `Int8Array` 或 `Uint8Array`。签名的字符串编码按上游协议选择。下面以无填充 Base64URL 为例：
 

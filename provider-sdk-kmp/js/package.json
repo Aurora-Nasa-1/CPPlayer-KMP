@@ -1,7 +1,11 @@
 {
   "name": "@cpplayer/provider-kmp-sdk",
   "version": "0.1.0",
-  "private": true,
+  "private": false,
+  "description": "Type-only contract and helpers for CPPlayer kmp-sdk-v1 JavaScript providers.",
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "exports": {
     ".": { "types": "./index.d.mts", "import": "./index.mjs" }

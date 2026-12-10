@@ -36,6 +36,25 @@ class WireReader(private val input: ByteArray) {
         return input[offset++].toInt() and 255
     }
     fun hasRemaining(): Boolean = offset < input.size
+    /** True once every byte of this message has been consumed. */
+    val exhausted: Boolean get() = offset >= input.size
+    /**
+     * Read a field that must be present. A message ending before a required field
+     * is truncated and rejected, never defaulted.
+     */
+    fun <T> required(read: WireReader.() -> T): T {
+        require(!exhausted) { "Truncated wire value" }
+        return read()
+    }
+    /**
+     * Read a trailing field that an older provider may have omitted.
+     *
+     * Only the defaulted suffix of a record may use this. Appended fields must
+     * carry a default, and a required field after a defaulted one permanently
+     * caps the tolerance window: the record can then only be extended up to that
+     * required field.
+     */
+    fun <T> trailing(fallback: T, read: WireReader.() -> T): T = if (exhausted) fallback else read()
     /**
      * Response envelope discriminator:
      * 0 = success DTO, 1 = legacy [Failure], 2 = extended [Problem].

@@ -17,9 +17,18 @@ data class Artist(
         "name" to name,
     )
     companion object {
-        fun read(r: WireReader): Artist = with(r) { Artist(
-            optional { string() },
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): Artist = with(r) { Artist(
+            required { optional { string() } },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): Artist = Artist(
             v["id"]?.let { valueString(it) },
@@ -42,7 +51,13 @@ data class Track(
     val album: String? = null,
     /** Optional cover image URL. */
     val coverUrl: String? = null,
+    /** Optional provider-local album ID that links this track to its album page; opaque, not a CPMediaId. */
+    val albumId: String? = null,
 ) {
+    /** Compatibility overload for adapters compiled against revision 1. */
+    constructor(id: String, title: String, artists: List<Artist>, durationMs: Long, album: String?, coverUrl: String?) :
+        this(id, title, artists, durationMs, album, coverUrl, null)
+
     fun write(w: WireWriter) { with(w) {
         string(this@Track.id)
         string(this@Track.title)
@@ -50,6 +65,7 @@ data class Track(
         long(this@Track.durationMs)
         optional(this@Track.album) { v -> string(v) }
         optional(this@Track.coverUrl) { v -> string(v) }
+        optional(this@Track.albumId) { v -> string(v) }
     } }
     fun values(): Map<String, Any?> = mapOf(
         "id" to id,
@@ -58,15 +74,26 @@ data class Track(
         "durationMs" to durationMs,
         "album" to album?.let { it },
         "coverUrl" to coverUrl?.let { it },
+        "albumId" to albumId?.let { it },
     )
     companion object {
-        fun read(r: WireReader): Track = with(r) { Track(
-            string(),
-            string(),
-            list { Artist.read(this) },
-            long(),
-            optional { string() },
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): Track = with(r) { Track(
+            required { string() },
+            required { string() },
+            required { list { Artist.read(this) } },
+            required { long() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): Track = Track(
             valueString(v["id"]),
@@ -75,6 +102,7 @@ data class Track(
             valueLong(v["durationMs"]),
             v["album"]?.let { valueString(it) },
             v["coverUrl"]?.let { valueString(it) },
+            v["albumId"]?.let { valueString(it) },
         )
     }
 }
@@ -99,10 +127,19 @@ data class SearchRequest(
         "offset" to offset,
     )
     companion object {
-        fun read(r: WireReader): SearchRequest = with(r) { SearchRequest(
-            string(),
-            int(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): SearchRequest = with(r) { SearchRequest(
+            required { string() },
+            if (tolerant) trailing(30) { int() } else required { int() },
+            if (tolerant) trailing(0) { int() } else required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): SearchRequest = SearchRequest(
             valueString(v["keyword"]),
@@ -132,10 +169,19 @@ data class TrackPage(
         "hasMore" to hasMore?.let { it },
     )
     companion object {
-        fun read(r: WireReader): TrackPage = with(r) { TrackPage(
-            list { Track.read(this) },
-            optional { long() },
-            optional { bool() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): TrackPage = with(r) { TrackPage(
+            if (tolerant) trailing(emptyList()) { list { Track.read(this) } } else required { list { Track.read(this) } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { bool() } } else required { optional { bool() } },
         ) }
         fun fromValues(v: Map<String, Any?>): TrackPage = TrackPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { Track.fromValues(valueObject(it)) },
@@ -161,9 +207,18 @@ data class ResolveRequest(
         "quality" to quality,
     )
     companion object {
-        fun read(r: WireReader): ResolveRequest = with(r) { ResolveRequest(
-            string(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ResolveRequest = with(r) { ResolveRequest(
+            required { string() },
+            if (tolerant) trailing("standard") { string() } else required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): ResolveRequest = ResolveRequest(
             valueString(v["id"]),
@@ -188,9 +243,18 @@ data class Header(
         "value" to value,
     )
     companion object {
-        fun read(r: WireReader): Header = with(r) { Header(
-            string(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): Header = with(r) { Header(
+            required { string() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): Header = Header(
             valueString(v["name"]),
@@ -235,14 +299,23 @@ data class MediaResource(
         "sizeBytes" to sizeBytes?.let { it },
     )
     companion object {
-        fun read(r: WireReader): MediaResource = with(r) { MediaResource(
-            string(),
-            string(),
-            list { Header.read(this) },
-            optional { long() },
-            optional { string() },
-            optional { int() },
-            optional { long() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): MediaResource = with(r) { MediaResource(
+            required { string() },
+            required { string() },
+            if (tolerant) trailing(emptyList()) { list { Header.read(this) } } else required { list { Header.read(this) } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { int() } } else required { optional { int() } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
         ) }
         fun fromValues(v: Map<String, Any?>): MediaResource = MediaResource(
             valueString(v["url"]),
@@ -300,16 +373,25 @@ data class DrmDescriptor(
         "persistent" to persistent,
     )
     companion object {
-        fun read(r: WireReader): DrmDescriptor = with(r) { DrmDescriptor(
-            string(),
-            optional { string() },
-            list { Header.read(this) },
-            optional { string() },
-            optional { bytes() },
-            optional { bytes() },
-            optional { string() },
-            optional { bytes() },
-            bool(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): DrmDescriptor = with(r) { DrmDescriptor(
+            required { string() },
+            required { optional { string() } },
+            required { list { Header.read(this) } },
+            required { optional { string() } },
+            required { optional { bytes() } },
+            required { optional { bytes() } },
+            required { optional { string() } },
+            required { optional { bytes() } },
+            required { bool() },
         ) }
         fun fromValues(v: Map<String, Any?>): DrmDescriptor = DrmDescriptor(
             valueString(v["keySystem"]),
@@ -345,10 +427,19 @@ data class DrmResolveRequest(
         "keySystems" to keySystems.map { it },
     )
     companion object {
-        fun read(r: WireReader): DrmResolveRequest = with(r) { DrmResolveRequest(
-            string(),
-            string(),
-            list { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): DrmResolveRequest = with(r) { DrmResolveRequest(
+            required { string() },
+            required { string() },
+            if (tolerant) trailing(emptyList()) { list { string() } } else required { list { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): DrmResolveRequest = DrmResolveRequest(
             valueString(v["id"]),
@@ -374,9 +465,18 @@ data class ResolvedMedia(
         "drm" to drm?.let { it.values() },
     )
     companion object {
-        fun read(r: WireReader): ResolvedMedia = with(r) { ResolvedMedia(
-            MediaResource.read(this),
-            optional { DrmDescriptor.read(this) },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ResolvedMedia = with(r) { ResolvedMedia(
+            required { MediaResource.read(this) },
+            if (tolerant) trailing(null) { optional { DrmDescriptor.read(this) } } else required { optional { DrmDescriptor.read(this) } },
         ) }
         fun fromValues(v: Map<String, Any?>): ResolvedMedia = ResolvedMedia(
             MediaResource.fromValues(valueObject(v["resource"])),
@@ -417,13 +517,22 @@ data class LicenseRequest(
         "keyUri" to keyUri?.let { it },
     )
     companion object {
-        fun read(r: WireReader): LicenseRequest = with(r) { LicenseRequest(
-            string(),
-            string(),
-            bytes(),
-            optional { string() },
-            list { Header.read(this) },
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): LicenseRequest = with(r) { LicenseRequest(
+            required { string() },
+            required { string() },
+            required { bytes() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(emptyList()) { list { Header.read(this) } } else required { list { Header.read(this) } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): LicenseRequest = LicenseRequest(
             valueString(v["id"]),
@@ -448,8 +557,17 @@ data class LicenseResponse(
         "license" to license,
     )
     companion object {
-        fun read(r: WireReader): LicenseResponse = with(r) { LicenseResponse(
-            bytes(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): LicenseResponse = with(r) { LicenseResponse(
+            required { bytes() },
         ) }
         fun fromValues(v: Map<String, Any?>): LicenseResponse = LicenseResponse(
             valueBytes(v["license"]),
@@ -459,7 +577,7 @@ data class LicenseResponse(
 
 /** Sanitized, categorized business failure; never include credentials or private request bodies. */
 data class Failure(
-    /** Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse or Runtime. */
+    /** Canonical failure category drawn from FailureCategory. Allowed values: Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse, Runtime. */
     val category: String,
     /** Sanitized human-readable explanation, not a credential or upstream response dump. */
     val message: String,
@@ -473,9 +591,18 @@ data class Failure(
         "message" to message,
     )
     companion object {
-        fun read(r: WireReader): Failure = with(r) { Failure(
-            string(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): Failure = with(r) { Failure(
+            required { string() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): Failure = Failure(
             valueString(v["category"]),
@@ -486,11 +613,11 @@ data class Failure(
 
 /** Extended sanitized failure payload emitted on wire envelope tag 2 when optional diagnostic fields are present. */
 data class Problem(
-    /** Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse or Runtime. */
+    /** Canonical failure category drawn from FailureCategory; it must equal Failure.category on the same provider failure. Allowed values: Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse, Runtime. */
     val category: String,
     /** Sanitized human-readable explanation, not a credential or upstream response dump. */
     val message: String,
-    /** Optional machine-readable failure sub-reason, such as credentialExpired, httpStatus, geoBlocked, signatureFailed, captchaRequired, copyrightRestricted or vipRequired. */
+    /** Optional machine-readable failure sub-reason drawn from FailureReason. Allowed values: auth.login_required, auth.session_expired, auth.challenge_required, auth.entitlement_required, resource.not_found, resource.geo_blocked, resource.copyright_unavailable, config.invalid_setting, upstream.rate_limited, upstream.http_error, upstream.protocol_changed. */
     val reason: String? = null,
     /** Optional sanitized message suitable for user-facing display; never include credentials or stack traces. */
     val userMessage: String? = null,
@@ -500,7 +627,7 @@ data class Problem(
     val retryable: Boolean? = null,
     /** Nonnegative retry backoff in milliseconds within JavaScript safe-integer bounds; null means unspecified. */
     val retryAfterMs: Long? = null,
-    /** Optional recovery action hint: none, retry, reauth, checkNetwork, updateProvider, switchQuality or contactSupport. */
+    /** Optional recovery action hint drawn from RecoveryAction. Allowed values: relogin, open_settings, switch_quality, update_provider, retry_later, none. */
     val recoveryAction: String? = null,
 ) {
     fun write(w: WireWriter) { with(w) {
@@ -524,15 +651,24 @@ data class Problem(
         "recoveryAction" to recoveryAction?.let { it },
     )
     companion object {
-        fun read(r: WireReader): Problem = with(r) { Problem(
-            string(),
-            string(),
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            optional { bool() },
-            optional { long() },
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): Problem = with(r) { Problem(
+            required { string() },
+            required { string() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { bool() } } else required { optional { bool() } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): Problem = Problem(
             valueString(v["category"]),
@@ -563,9 +699,18 @@ data class DiagnosticEntry(
         "value" to value,
     )
     companion object {
-        fun read(r: WireReader): DiagnosticEntry = with(r) { DiagnosticEntry(
-            string(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): DiagnosticEntry = with(r) { DiagnosticEntry(
+            required { string() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): DiagnosticEntry = DiagnosticEntry(
             valueString(v["key"]),
@@ -580,9 +725,9 @@ data class DiagnosticIssue(
     val id: String,
     /** info, warning or error. */
     val severity: String,
-    /** Failure category associated with this issue, such as Authentication, Network, Runtime or InvalidResponse. */
+    /** Failure category associated with this issue, drawn from FailureCategory. Allowed values: Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse, Runtime. */
     val category: String,
-    /** Optional machine-readable failure sub-reason, such as credentialExpired, httpStatus, geoBlocked, signatureFailed, captchaRequired, copyrightRestricted or vipRequired. */
+    /** Optional machine-readable failure sub-reason drawn from FailureReason. Allowed values: auth.login_required, auth.session_expired, auth.challenge_required, auth.entitlement_required, resource.not_found, resource.geo_blocked, resource.copyright_unavailable, config.invalid_setting, upstream.rate_limited, upstream.http_error, upstream.protocol_changed. */
     val reason: String? = null,
     /** Sanitized human-readable explanation, not a credential or upstream response dump. */
     val message: String,
@@ -590,7 +735,7 @@ data class DiagnosticIssue(
     val userMessage: String? = null,
     /** Optional short upstream error code for triage; never include secrets or full upstream payloads. */
     val upstreamCode: String? = null,
-    /** Optional recovery action hint: none, retry, reauth, checkNetwork, updateProvider, switchQuality or contactSupport. */
+    /** Optional recovery action hint drawn from RecoveryAction. Allowed values: relogin, open_settings, switch_quality, update_provider, retry_later, none. */
     val recoveryAction: String? = null,
     /** Up to 500 capability identifiers impacted by this issue. */
     val affectedCapabilities: List<String> = emptyList(),
@@ -618,16 +763,25 @@ data class DiagnosticIssue(
         "affectedCapabilities" to affectedCapabilities.map { it },
     )
     companion object {
-        fun read(r: WireReader): DiagnosticIssue = with(r) { DiagnosticIssue(
-            string(),
-            string(),
-            string(),
-            optional { string() },
-            string(),
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            list { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): DiagnosticIssue = with(r) { DiagnosticIssue(
+            required { string() },
+            required { string() },
+            required { string() },
+            required { optional { string() } },
+            required { string() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(emptyList()) { list { string() } } else required { list { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): DiagnosticIssue = DiagnosticIssue(
             valueString(v["id"]),
@@ -655,8 +809,17 @@ data class DiagnoseRequest(
         "probeUpstream" to probeUpstream,
     )
     companion object {
-        fun read(r: WireReader): DiagnoseRequest = with(r) { DiagnoseRequest(
-            bool(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): DiagnoseRequest = with(r) { DiagnoseRequest(
+            if (tolerant) trailing(false) { bool() } else required { bool() },
         ) }
         fun fromValues(v: Map<String, Any?>): DiagnoseRequest = DiagnoseRequest(
             valueBool(v["probeUpstream"]),
@@ -688,11 +851,20 @@ data class ProviderDiagnostics(
         "metadata" to metadata.map { it.values() },
     )
     companion object {
-        fun read(r: WireReader): ProviderDiagnostics = with(r) { ProviderDiagnostics(
-            string(),
-            optional { string() },
-            list { DiagnosticIssue.read(this) },
-            list { DiagnosticEntry.read(this) },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ProviderDiagnostics = with(r) { ProviderDiagnostics(
+            required { string() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(emptyList()) { list { DiagnosticIssue.read(this) } } else required { list { DiagnosticIssue.read(this) } },
+            if (tolerant) trailing(emptyList()) { list { DiagnosticEntry.read(this) } } else required { list { DiagnosticEntry.read(this) } },
         ) }
         fun fromValues(v: Map<String, Any?>): ProviderDiagnostics = ProviderDiagnostics(
             valueString(v["status"]),
@@ -723,10 +895,19 @@ data class TrackOutcome(
         "failure" to failure?.let { it.values() },
     )
     companion object {
-        fun read(r: WireReader): TrackOutcome = with(r) { TrackOutcome(
-            string(),
-            optional { Track.read(this) },
-            optional { Failure.read(this) },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): TrackOutcome = with(r) { TrackOutcome(
+            required { string() },
+            if (tolerant) trailing(null) { optional { Track.read(this) } } else required { optional { Track.read(this) } },
+            if (tolerant) trailing(null) { optional { Failure.read(this) } } else required { optional { Failure.read(this) } },
         ) }
         fun fromValues(v: Map<String, Any?>): TrackOutcome = TrackOutcome(
             valueString(v["id"]),
@@ -748,8 +929,17 @@ data class TrackBatch(
         "items" to items.map { it.values() },
     )
     companion object {
-        fun read(r: WireReader): TrackBatch = with(r) { TrackBatch(
-            list { TrackOutcome.read(this) },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): TrackBatch = with(r) { TrackBatch(
+            if (tolerant) trailing(emptyList()) { list { TrackOutcome.read(this) } } else required { list { TrackOutcome.read(this) } },
         ) }
         fun fromValues(v: Map<String, Any?>): TrackBatch = TrackBatch(
             valueList(v["items"] ?: emptyList<Any?>()).map { TrackOutcome.fromValues(valueObject(it)) },
@@ -769,8 +959,17 @@ data class IdRequest(
         "id" to id,
     )
     companion object {
-        fun read(r: WireReader): IdRequest = with(r) { IdRequest(
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): IdRequest = with(r) { IdRequest(
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): IdRequest = IdRequest(
             valueString(v["id"]),
@@ -790,8 +989,17 @@ data class BatchRequest(
         "ids" to ids.map { it },
     )
     companion object {
-        fun read(r: WireReader): BatchRequest = with(r) { BatchRequest(
-            list { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): BatchRequest = with(r) { BatchRequest(
+            if (tolerant) trailing(emptyList()) { list { string() } } else required { list { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): BatchRequest = BatchRequest(
             valueList(v["ids"] ?: emptyList<Any?>()).map { valueString(it) },
@@ -811,8 +1019,17 @@ data class Capabilities(
         "supported" to supported.map { it },
     )
     companion object {
-        fun read(r: WireReader): Capabilities = with(r) { Capabilities(
-            list { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): Capabilities = with(r) { Capabilities(
+            if (tolerant) trailing(emptyList()) { list { string() } } else required { list { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): Capabilities = Capabilities(
             valueList(v["supported"] ?: emptyList<Any?>()).map { valueString(it) },
@@ -844,11 +1061,20 @@ data class HttpRequest(
         "body" to body?.let { it },
     )
     companion object {
-        fun read(r: WireReader): HttpRequest = with(r) { HttpRequest(
-            string(),
-            string(),
-            list { Header.read(this) },
-            optional { bytes() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): HttpRequest = with(r) { HttpRequest(
+            required { string() },
+            required { string() },
+            if (tolerant) trailing(emptyList()) { list { Header.read(this) } } else required { list { Header.read(this) } },
+            if (tolerant) trailing(null) { optional { bytes() } } else required { optional { bytes() } },
         ) }
         fun fromValues(v: Map<String, Any?>): HttpRequest = HttpRequest(
             valueString(v["url"]),
@@ -879,10 +1105,19 @@ data class HttpResponse(
         "body" to body,
     )
     companion object {
-        fun read(r: WireReader): HttpResponse = with(r) { HttpResponse(
-            int(),
-            list { Header.read(this) },
-            bytes(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): HttpResponse = with(r) { HttpResponse(
+            required { int() },
+            required { list { Header.read(this) } },
+            required { bytes() },
         ) }
         fun fromValues(v: Map<String, Any?>): HttpResponse = HttpResponse(
             valueInt(v["status"]),
@@ -904,8 +1139,17 @@ data class Bytes(
         "value" to value,
     )
     companion object {
-        fun read(r: WireReader): Bytes = with(r) { Bytes(
-            bytes(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): Bytes = with(r) { Bytes(
+            required { bytes() },
         ) }
         fun fromValues(v: Map<String, Any?>): Bytes = Bytes(
             valueBytes(v["value"]),
@@ -929,9 +1173,18 @@ data class StorageRequest(
         "value" to value?.let { it },
     )
     companion object {
-        fun read(r: WireReader): StorageRequest = with(r) { StorageRequest(
-            string(),
-            optional { bytes() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): StorageRequest = with(r) { StorageRequest(
+            required { string() },
+            if (tolerant) trailing(null) { optional { bytes() } } else required { optional { bytes() } },
         ) }
         fun fromValues(v: Map<String, Any?>): StorageRequest = StorageRequest(
             valueString(v["key"]),
@@ -952,8 +1205,17 @@ data class StorageValue(
         "value" to value?.let { it },
     )
     companion object {
-        fun read(r: WireReader): StorageValue = with(r) { StorageValue(
-            optional { bytes() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): StorageValue = with(r) { StorageValue(
+            if (tolerant) trailing(null) { optional { bytes() } } else required { optional { bytes() } },
         ) }
         fun fromValues(v: Map<String, Any?>): StorageValue = StorageValue(
             v["value"]?.let { valueBytes(it) },
@@ -981,10 +1243,19 @@ data class PagedIdRequest(
         "offset" to offset,
     )
     companion object {
-        fun read(r: WireReader): PagedIdRequest = with(r) { PagedIdRequest(
-            string(),
-            int(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PagedIdRequest = with(r) { PagedIdRequest(
+            required { string() },
+            if (tolerant) trailing(30) { int() } else required { int() },
+            if (tolerant) trailing(0) { int() } else required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): PagedIdRequest = PagedIdRequest(
             valueString(v["id"]),
@@ -1010,9 +1281,18 @@ data class RecommendationsRequest(
         "mode" to mode,
     )
     companion object {
-        fun read(r: WireReader): RecommendationsRequest = with(r) { RecommendationsRequest(
-            int(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): RecommendationsRequest = with(r) { RecommendationsRequest(
+            if (tolerant) trailing(30) { int() } else required { int() },
+            if (tolerant) trailing("daily") { string() } else required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): RecommendationsRequest = RecommendationsRequest(
             valueInt(v["limit"]),
@@ -1041,10 +1321,19 @@ data class FmModeRequest(
         "limit" to limit,
     )
     companion object {
-        fun read(r: WireReader): FmModeRequest = with(r) { FmModeRequest(
-            string(),
-            string(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): FmModeRequest = with(r) { FmModeRequest(
+            if (tolerant) trailing("DEFAULT") { string() } else required { string() },
+            if (tolerant) trailing("") { string() } else required { string() },
+            if (tolerant) trailing(3) { int() } else required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): FmModeRequest = FmModeRequest(
             valueString(v["mode"]),
@@ -1074,10 +1363,19 @@ data class PlaylistBrowseRequest(
         "order" to order,
     )
     companion object {
-        fun read(r: WireReader): PlaylistBrowseRequest = with(r) { PlaylistBrowseRequest(
-            string(),
-            int(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PlaylistBrowseRequest = with(r) { PlaylistBrowseRequest(
+            required { string() },
+            required { int() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): PlaylistBrowseRequest = PlaylistBrowseRequest(
             valueString(v["category"]),
@@ -1103,9 +1401,18 @@ data class AlbumBrowseRequest(
         "limit" to limit,
     )
     companion object {
-        fun read(r: WireReader): AlbumBrowseRequest = with(r) { AlbumBrowseRequest(
-            string(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): AlbumBrowseRequest = with(r) { AlbumBrowseRequest(
+            required { string() },
+            required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): AlbumBrowseRequest = AlbumBrowseRequest(
             valueString(v["area"]),
@@ -1130,9 +1437,18 @@ data class TopSongsRequest(
         "region" to region,
     )
     companion object {
-        fun read(r: WireReader): TopSongsRequest = with(r) { TopSongsRequest(
-            int(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): TopSongsRequest = with(r) { TopSongsRequest(
+            required { int() },
+            required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): TopSongsRequest = TopSongsRequest(
             valueInt(v["limit"]),
@@ -1153,8 +1469,17 @@ data class UserRequest(
         "id" to id,
     )
     companion object {
-        fun read(r: WireReader): UserRequest = with(r) { UserRequest(
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): UserRequest = with(r) { UserRequest(
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): UserRequest = UserRequest(
             valueString(v["id"]),
@@ -1182,10 +1507,19 @@ data class UserRecordsRequest(
         "limit" to limit,
     )
     companion object {
-        fun read(r: WireReader): UserRecordsRequest = with(r) { UserRecordsRequest(
-            string(),
-            int(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): UserRecordsRequest = with(r) { UserRecordsRequest(
+            required { string() },
+            required { int() },
+            required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): UserRecordsRequest = UserRecordsRequest(
             valueString(v["id"]),
@@ -1215,10 +1549,19 @@ data class UserListRequest(
         "offset" to offset,
     )
     companion object {
-        fun read(r: WireReader): UserListRequest = with(r) { UserListRequest(
-            string(),
-            int(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): UserListRequest = with(r) { UserListRequest(
+            required { string() },
+            required { int() },
+            required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): UserListRequest = UserListRequest(
             valueString(v["id"]),
@@ -1264,14 +1607,23 @@ data class UserProfile(
         "followeds" to followeds,
     )
     companion object {
-        fun read(r: WireReader): UserProfile = with(r) { UserProfile(
-            string(),
-            string(),
-            optional { string() },
-            optional { string() },
-            int(),
-            int(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): UserProfile = with(r) { UserProfile(
+            required { string() },
+            required { string() },
+            required { optional { string() } },
+            required { optional { string() } },
+            required { int() },
+            required { int() },
+            required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): UserProfile = UserProfile(
             valueString(v["id"]),
@@ -1297,8 +1649,17 @@ data class IdList(
         "items" to items.map { it },
     )
     companion object {
-        fun read(r: WireReader): IdList = with(r) { IdList(
-            list { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): IdList = with(r) { IdList(
+            if (tolerant) trailing(emptyList()) { list { string() } } else required { list { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): IdList = IdList(
             valueList(v["items"] ?: emptyList<Any?>()).map { valueString(it) },
@@ -1326,10 +1687,19 @@ data class IdPage(
         "hasMore" to hasMore,
     )
     companion object {
-        fun read(r: WireReader): IdPage = with(r) { IdPage(
-            list { string() },
-            optional { long() },
-            bool(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): IdPage = with(r) { IdPage(
+            required { list { string() } },
+            required { optional { long() } },
+            required { bool() },
         ) }
         fun fromValues(v: Map<String, Any?>): IdPage = IdPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { valueString(it) },
@@ -1355,9 +1725,18 @@ data class MutationResult(
         "id" to id?.let { it },
     )
     companion object {
-        fun read(r: WireReader): MutationResult = with(r) { MutationResult(
-            bool(),
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): MutationResult = with(r) { MutationResult(
+            required { bool() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): MutationResult = MutationResult(
             valueBool(v["success"]),
@@ -1382,9 +1761,18 @@ data class PlaylistTracksRequest(
         "trackIds" to trackIds.map { it },
     )
     companion object {
-        fun read(r: WireReader): PlaylistTracksRequest = with(r) { PlaylistTracksRequest(
-            string(),
-            list { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PlaylistTracksRequest = with(r) { PlaylistTracksRequest(
+            required { string() },
+            if (tolerant) trailing(emptyList()) { list { string() } } else required { list { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): PlaylistTracksRequest = PlaylistTracksRequest(
             valueString(v["playlistId"]),
@@ -1409,9 +1797,18 @@ data class PlaylistNameRequest(
         "name" to name,
     )
     companion object {
-        fun read(r: WireReader): PlaylistNameRequest = with(r) { PlaylistNameRequest(
-            string(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PlaylistNameRequest = with(r) { PlaylistNameRequest(
+            required { string() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): PlaylistNameRequest = PlaylistNameRequest(
             valueString(v["playlistId"]),
@@ -1436,9 +1833,18 @@ data class PlaylistSubscribeRequest(
         "subscribed" to subscribed,
     )
     companion object {
-        fun read(r: WireReader): PlaylistSubscribeRequest = with(r) { PlaylistSubscribeRequest(
-            string(),
-            bool(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PlaylistSubscribeRequest = with(r) { PlaylistSubscribeRequest(
+            required { string() },
+            required { bool() },
         ) }
         fun fromValues(v: Map<String, Any?>): PlaylistSubscribeRequest = PlaylistSubscribeRequest(
             valueString(v["playlistId"]),
@@ -1463,9 +1869,18 @@ data class CreatePlaylistRequest(
         "privacy" to privacy,
     )
     companion object {
-        fun read(r: WireReader): CreatePlaylistRequest = with(r) { CreatePlaylistRequest(
-            string(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CreatePlaylistRequest = with(r) { CreatePlaylistRequest(
+            required { string() },
+            required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): CreatePlaylistRequest = CreatePlaylistRequest(
             valueString(v["name"]),
@@ -1490,9 +1905,18 @@ data class SongLikeRequest(
         "liked" to liked,
     )
     companion object {
-        fun read(r: WireReader): SongLikeRequest = with(r) { SongLikeRequest(
-            string(),
-            bool(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): SongLikeRequest = with(r) { SongLikeRequest(
+            required { string() },
+            required { bool() },
         ) }
         fun fromValues(v: Map<String, Any?>): SongLikeRequest = SongLikeRequest(
             valueString(v["id"]),
@@ -1521,10 +1945,19 @@ data class CommentReply(
         "content" to content,
     )
     companion object {
-        fun read(r: WireReader): CommentReply = with(r) { CommentReply(
-            long(),
-            string(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CommentReply = with(r) { CommentReply(
+            required { long() },
+            required { string() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): CommentReply = CommentReply(
             valueLong(v["userId"]),
@@ -1602,22 +2035,31 @@ data class CommentItem(
         "topReplies" to topReplies.map { it.values() },
     )
     companion object {
-        fun read(r: WireReader): CommentItem = with(r) { CommentItem(
-            long(),
-            string(),
-            string(),
-            string(),
-            string(),
-            int(),
-            bool(),
-            int(),
-            list { CommentReply.read(this) },
-            long(),
-            long(),
-            long(),
-            string(),
-            bool(),
-            list { CommentItem.read(this) },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CommentItem = with(r) { CommentItem(
+            required { long() },
+            required { string() },
+            required { string() },
+            required { string() },
+            required { string() },
+            required { int() },
+            required { bool() },
+            required { int() },
+            required { list { CommentReply.read(this) } },
+            required { long() },
+            required { long() },
+            required { long() },
+            required { string() },
+            required { bool() },
+            if (tolerant) trailing(emptyList()) { list { CommentItem.read(this) } } else required { list { CommentItem.read(this) } },
         ) }
         fun fromValues(v: Map<String, Any?>): CommentItem = CommentItem(
             valueLong(v["id"]),
@@ -1667,12 +2109,21 @@ data class CommentPage(
         "sortType" to sortType,
     )
     companion object {
-        fun read(r: WireReader): CommentPage = with(r) { CommentPage(
-            list { CommentItem.read(this) },
-            long(),
-            bool(),
-            string(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CommentPage = with(r) { CommentPage(
+            required { list { CommentItem.read(this) } },
+            required { long() },
+            required { bool() },
+            required { string() },
+            required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): CommentPage = CommentPage(
             valueList(v["comments"] ?: emptyList<Any?>()).map { CommentItem.fromValues(valueObject(it)) },
@@ -1708,11 +2159,20 @@ data class CommentFloorPage(
         "nextTime" to nextTime,
     )
     companion object {
-        fun read(r: WireReader): CommentFloorPage = with(r) { CommentFloorPage(
-            list { CommentItem.read(this) },
-            int(),
-            bool(),
-            long(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CommentFloorPage = with(r) { CommentFloorPage(
+            required { list { CommentItem.read(this) } },
+            required { int() },
+            required { bool() },
+            required { long() },
         ) }
         fun fromValues(v: Map<String, Any?>): CommentFloorPage = CommentFloorPage(
             valueList(v["replies"] ?: emptyList<Any?>()).map { CommentItem.fromValues(valueObject(it)) },
@@ -1751,12 +2211,21 @@ data class CommentPageRequest(
         "sortType" to sortType,
     )
     companion object {
-        fun read(r: WireReader): CommentPageRequest = with(r) { CommentPageRequest(
-            string(),
-            string(),
-            int(),
-            int(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CommentPageRequest = with(r) { CommentPageRequest(
+            required { string() },
+            required { string() },
+            required { int() },
+            required { int() },
+            required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): CommentPageRequest = CommentPageRequest(
             valueString(v["id"]),
@@ -1796,12 +2265,21 @@ data class CommentFloorRequest(
         "time" to time,
     )
     companion object {
-        fun read(r: WireReader): CommentFloorRequest = with(r) { CommentFloorRequest(
-            string(),
-            long(),
-            string(),
-            int(),
-            long(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CommentFloorRequest = with(r) { CommentFloorRequest(
+            required { string() },
+            required { long() },
+            required { string() },
+            required { int() },
+            required { long() },
         ) }
         fun fromValues(v: Map<String, Any?>): CommentFloorRequest = CommentFloorRequest(
             valueString(v["id"]),
@@ -1837,11 +2315,20 @@ data class PostCommentRequest(
         "replyToCommentId" to replyToCommentId?.let { it },
     )
     companion object {
-        fun read(r: WireReader): PostCommentRequest = with(r) { PostCommentRequest(
-            string(),
-            string(),
-            string(),
-            optional { long() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PostCommentRequest = with(r) { PostCommentRequest(
+            required { string() },
+            required { string() },
+            required { string() },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
         ) }
         fun fromValues(v: Map<String, Any?>): PostCommentRequest = PostCommentRequest(
             valueString(v["id"]),
@@ -1876,11 +2363,20 @@ data class CommentLikeRequest(
         "liked" to liked,
     )
     companion object {
-        fun read(r: WireReader): CommentLikeRequest = with(r) { CommentLikeRequest(
-            string(),
-            long(),
-            string(),
-            bool(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CommentLikeRequest = with(r) { CommentLikeRequest(
+            required { string() },
+            required { long() },
+            required { string() },
+            required { bool() },
         ) }
         fun fromValues(v: Map<String, Any?>): CommentLikeRequest = CommentLikeRequest(
             valueString(v["id"]),
@@ -1903,8 +2399,17 @@ data class CreatedComment(
         "comment" to comment?.let { it.values() },
     )
     companion object {
-        fun read(r: WireReader): CreatedComment = with(r) { CreatedComment(
-            optional { CommentItem.read(this) },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CreatedComment = with(r) { CreatedComment(
+            if (tolerant) trailing(null) { optional { CommentItem.read(this) } } else required { optional { CommentItem.read(this) } },
         ) }
         fun fromValues(v: Map<String, Any?>): CreatedComment = CreatedComment(
             v["comment"]?.let { CommentItem.fromValues(valueObject(it)) },
@@ -1928,9 +2433,18 @@ data class SimilarSongsRequest(
         "limit" to limit,
     )
     companion object {
-        fun read(r: WireReader): SimilarSongsRequest = with(r) { SimilarSongsRequest(
-            string(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): SimilarSongsRequest = with(r) { SimilarSongsRequest(
+            required { string() },
+            required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): SimilarSongsRequest = SimilarSongsRequest(
             valueString(v["id"]),
@@ -1959,10 +2473,19 @@ data class IntelligenceSongsRequest(
         "limit" to limit,
     )
     companion object {
-        fun read(r: WireReader): IntelligenceSongsRequest = with(r) { IntelligenceSongsRequest(
-            string(),
-            string(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): IntelligenceSongsRequest = with(r) { IntelligenceSongsRequest(
+            required { string() },
+            required { string() },
+            required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): IntelligenceSongsRequest = IntelligenceSongsRequest(
             valueString(v["id"]),
@@ -1988,9 +2511,18 @@ data class AlbumSubscribeRequest(
         "subscribed" to subscribed,
     )
     companion object {
-        fun read(r: WireReader): AlbumSubscribeRequest = with(r) { AlbumSubscribeRequest(
-            string(),
-            bool(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): AlbumSubscribeRequest = with(r) { AlbumSubscribeRequest(
+            required { string() },
+            required { bool() },
         ) }
         fun fromValues(v: Map<String, Any?>): AlbumSubscribeRequest = AlbumSubscribeRequest(
             valueString(v["id"]),
@@ -2015,9 +2547,18 @@ data class SearchSuggestionRequest(
         "limit" to limit,
     )
     companion object {
-        fun read(r: WireReader): SearchSuggestionRequest = with(r) { SearchSuggestionRequest(
-            string(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): SearchSuggestionRequest = with(r) { SearchSuggestionRequest(
+            required { string() },
+            required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): SearchSuggestionRequest = SearchSuggestionRequest(
             valueString(v["keyword"]),
@@ -2042,9 +2583,18 @@ data class Keyword(
         "description" to description,
     )
     companion object {
-        fun read(r: WireReader): Keyword = with(r) { Keyword(
-            string(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): Keyword = with(r) { Keyword(
+            required { string() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): Keyword = Keyword(
             valueString(v["keyword"]),
@@ -2065,8 +2615,17 @@ data class KeywordPage(
         "items" to items.map { it.values() },
     )
     companion object {
-        fun read(r: WireReader): KeywordPage = with(r) { KeywordPage(
-            list { Keyword.read(this) },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): KeywordPage = with(r) { KeywordPage(
+            if (tolerant) trailing(emptyList()) { list { Keyword.read(this) } } else required { list { Keyword.read(this) } },
         ) }
         fun fromValues(v: Map<String, Any?>): KeywordPage = KeywordPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { Keyword.fromValues(valueObject(it)) },
@@ -2094,10 +2653,19 @@ data class ScrobbleRequest(
         "playedSeconds" to playedSeconds,
     )
     companion object {
-        fun read(r: WireReader): ScrobbleRequest = with(r) { ScrobbleRequest(
-            string(),
-            string(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ScrobbleRequest = with(r) { ScrobbleRequest(
+            required { string() },
+            required { string() },
+            required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): ScrobbleRequest = ScrobbleRequest(
             valueString(v["id"]),
@@ -2139,13 +2707,22 @@ data class AccountSession(
         "expiresAtEpochMs" to expiresAtEpochMs?.let { it },
     )
     companion object {
-        fun read(r: WireReader): AccountSession = with(r) { AccountSession(
-            bool(),
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            optional { long() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): AccountSession = with(r) { AccountSession(
+            required { bool() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
         ) }
         fun fromValues(v: Map<String, Any?>): AccountSession = AccountSession(
             valueBool(v["loggedIn"]),
@@ -2218,20 +2795,29 @@ data class AuthActionRequest(
         "countryCode" to countryCode?.let { it },
     )
     companion object {
-        fun read(r: WireReader): AuthActionRequest = with(r) { AuthActionRequest(
-            string(),
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            bool(),
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): AuthActionRequest = with(r) { AuthActionRequest(
+            required { string() },
+            required { optional { string() } },
+            required { optional { string() } },
+            required { optional { string() } },
+            required { optional { string() } },
+            required { bool() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): AuthActionRequest = AuthActionRequest(
             valueString(v["action"]),
@@ -2299,17 +2885,26 @@ data class AuthActionResult(
         "message" to message?.let { it },
     )
     companion object {
-        fun read(r: WireReader): AuthActionResult = with(r) { AuthActionResult(
-            bool(),
-            optional { int() },
-            optional { int() },
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            bool(),
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): AuthActionResult = with(r) { AuthActionResult(
+            required { bool() },
+            required { optional { int() } },
+            required { optional { int() } },
+            required { optional { string() } },
+            required { optional { string() } },
+            required { optional { string() } },
+            required { optional { string() } },
+            required { optional { string() } },
+            required { bool() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): AuthActionResult = AuthActionResult(
             valueBool(v["success"]),
@@ -2338,8 +2933,17 @@ data class SuggestionPage(
         "items" to items.map { it },
     )
     companion object {
-        fun read(r: WireReader): SuggestionPage = with(r) { SuggestionPage(
-            list { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): SuggestionPage = with(r) { SuggestionPage(
+            if (tolerant) trailing(emptyList()) { list { string() } } else required { list { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): SuggestionPage = SuggestionPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { valueString(it) },
@@ -2379,13 +2983,22 @@ data class Lyrics(
         "romanization" to romanization?.let { it },
     )
     companion object {
-        fun read(r: WireReader): Lyrics = with(r) { Lyrics(
-            string(),
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): Lyrics = with(r) { Lyrics(
+            required { string() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): Lyrics = Lyrics(
             valueString(v["id"]),
@@ -2434,14 +3047,23 @@ data class Playlist(
         "description" to description?.let { it },
     )
     companion object {
-        fun read(r: WireReader): Playlist = with(r) { Playlist(
-            string(),
-            string(),
-            optional { string() },
-            optional { int() },
-            optional { string() },
-            optional { string() },
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): Playlist = with(r) { Playlist(
+            required { string() },
+            required { string() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { int() } } else required { optional { int() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): Playlist = Playlist(
             valueString(v["id"]),
@@ -2475,10 +3097,19 @@ data class PlaylistPage(
         "hasMore" to hasMore?.let { it },
     )
     companion object {
-        fun read(r: WireReader): PlaylistPage = with(r) { PlaylistPage(
-            list { Playlist.read(this) },
-            optional { long() },
-            optional { bool() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PlaylistPage = with(r) { PlaylistPage(
+            if (tolerant) trailing(emptyList()) { list { Playlist.read(this) } } else required { list { Playlist.read(this) } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { bool() } } else required { optional { bool() } },
         ) }
         fun fromValues(v: Map<String, Any?>): PlaylistPage = PlaylistPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { Playlist.fromValues(valueObject(it)) },
@@ -2528,15 +3159,24 @@ data class Album(
         "description" to description?.let { it },
     )
     companion object {
-        fun read(r: WireReader): Album = with(r) { Album(
-            string(),
-            string(),
-            list { Artist.read(this) },
-            optional { string() },
-            optional { int() },
-            optional { long() },
-            optional { string() },
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): Album = with(r) { Album(
+            required { string() },
+            required { string() },
+            if (tolerant) trailing(emptyList()) { list { Artist.read(this) } } else required { list { Artist.read(this) } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { int() } } else required { optional { int() } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): Album = Album(
             valueString(v["id"]),
@@ -2571,10 +3211,19 @@ data class AlbumPage(
         "hasMore" to hasMore?.let { it },
     )
     companion object {
-        fun read(r: WireReader): AlbumPage = with(r) { AlbumPage(
-            list { Album.read(this) },
-            optional { long() },
-            optional { bool() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): AlbumPage = with(r) { AlbumPage(
+            if (tolerant) trailing(emptyList()) { list { Album.read(this) } } else required { list { Album.read(this) } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { bool() } } else required { optional { bool() } },
         ) }
         fun fromValues(v: Map<String, Any?>): AlbumPage = AlbumPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { Album.fromValues(valueObject(it)) },
@@ -2600,9 +3249,18 @@ data class AlbumDetails(
         "tracks" to tracks.map { it.values() },
     )
     companion object {
-        fun read(r: WireReader): AlbumDetails = with(r) { AlbumDetails(
-            Album.read(this),
-            list { Track.read(this) },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): AlbumDetails = with(r) { AlbumDetails(
+            required { Album.read(this) },
+            if (tolerant) trailing(emptyList()) { list { Track.read(this) } } else required { list { Track.read(this) } },
         ) }
         fun fromValues(v: Map<String, Any?>): AlbumDetails = AlbumDetails(
             Album.fromValues(valueObject(v["album"])),
@@ -2647,14 +3305,23 @@ data class CatalogArtist(
         "trackCount" to trackCount?.let { it },
     )
     companion object {
-        fun read(r: WireReader): CatalogArtist = with(r) { CatalogArtist(
-            string(),
-            string(),
-            optional { string() },
-            optional { string() },
-            list { string() },
-            optional { int() },
-            optional { int() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CatalogArtist = with(r) { CatalogArtist(
+            required { string() },
+            required { string() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(emptyList()) { list { string() } } else required { list { string() } },
+            if (tolerant) trailing(null) { optional { int() } } else required { optional { int() } },
+            if (tolerant) trailing(null) { optional { int() } } else required { optional { int() } },
         ) }
         fun fromValues(v: Map<String, Any?>): CatalogArtist = CatalogArtist(
             valueString(v["id"]),
@@ -2688,10 +3355,19 @@ data class ArtistPage(
         "hasMore" to hasMore?.let { it },
     )
     companion object {
-        fun read(r: WireReader): ArtistPage = with(r) { ArtistPage(
-            list { CatalogArtist.read(this) },
-            optional { long() },
-            optional { bool() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ArtistPage = with(r) { ArtistPage(
+            if (tolerant) trailing(emptyList()) { list { CatalogArtist.read(this) } } else required { list { CatalogArtist.read(this) } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { bool() } } else required { optional { bool() } },
         ) }
         fun fromValues(v: Map<String, Any?>): ArtistPage = ArtistPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { CatalogArtist.fromValues(valueObject(it)) },
@@ -2729,12 +3405,21 @@ data class Banner(
         "targetId" to targetId,
     )
     companion object {
-        fun read(r: WireReader): Banner = with(r) { Banner(
-            string(),
-            string(),
-            string(),
-            int(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): Banner = with(r) { Banner(
+            required { string() },
+            required { string() },
+            required { string() },
+            required { int() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): Banner = Banner(
             valueString(v["id"]),
@@ -2758,8 +3443,17 @@ data class BannerPage(
         "items" to items.map { it.values() },
     )
     companion object {
-        fun read(r: WireReader): BannerPage = with(r) { BannerPage(
-            list { Banner.read(this) },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): BannerPage = with(r) { BannerPage(
+            if (tolerant) trailing(emptyList()) { list { Banner.read(this) } } else required { list { Banner.read(this) } },
         ) }
         fun fromValues(v: Map<String, Any?>): BannerPage = BannerPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { Banner.fromValues(valueObject(it)) },
@@ -2795,12 +3489,21 @@ data class Ranking(
         "trackCount" to trackCount,
     )
     companion object {
-        fun read(r: WireReader): Ranking = with(r) { Ranking(
-            string(),
-            string(),
-            optional { string() },
-            optional { string() },
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): Ranking = with(r) { Ranking(
+            required { string() },
+            required { string() },
+            required { optional { string() } },
+            required { optional { string() } },
+            required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): Ranking = Ranking(
             valueString(v["id"]),
@@ -2824,8 +3527,17 @@ data class RankingPage(
         "items" to items.map { it.values() },
     )
     companion object {
-        fun read(r: WireReader): RankingPage = with(r) { RankingPage(
-            list { Ranking.read(this) },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): RankingPage = with(r) { RankingPage(
+            if (tolerant) trailing(emptyList()) { list { Ranking.read(this) } } else required { list { Ranking.read(this) } },
         ) }
         fun fromValues(v: Map<String, Any?>): RankingPage = RankingPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { Ranking.fromValues(valueObject(it)) },
@@ -2849,9 +3561,18 @@ data class PageRequest(
         "offset" to offset,
     )
     companion object {
-        fun read(r: WireReader): PageRequest = with(r) { PageRequest(
-            int(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PageRequest = with(r) { PageRequest(
+            if (tolerant) trailing(30) { int() } else required { int() },
+            if (tolerant) trailing(0) { int() } else required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): PageRequest = PageRequest(
             valueInt(v["limit"]),
@@ -2876,9 +3597,18 @@ data class CursorRequest(
         "cursor" to cursor?.let { it },
     )
     companion object {
-        fun read(r: WireReader): CursorRequest = with(r) { CursorRequest(
-            int(),
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CursorRequest = with(r) { CursorRequest(
+            if (tolerant) trailing(30) { int() } else required { int() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): CursorRequest = CursorRequest(
             valueInt(v["limit"]),
@@ -2907,10 +3637,19 @@ data class DeleteCommentRequest(
         "commentId" to commentId,
     )
     companion object {
-        fun read(r: WireReader): DeleteCommentRequest = with(r) { DeleteCommentRequest(
-            string(),
-            string(),
-            long(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): DeleteCommentRequest = with(r) { DeleteCommentRequest(
+            required { string() },
+            required { string() },
+            required { long() },
         ) }
         fun fromValues(v: Map<String, Any?>): DeleteCommentRequest = DeleteCommentRequest(
             valueString(v["id"]),
@@ -2940,10 +3679,19 @@ data class SocialUser(
         "avatarUrl" to avatarUrl?.let { it },
     )
     companion object {
-        fun read(r: WireReader): SocialUser = with(r) { SocialUser(
-            string(),
-            string(),
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): SocialUser = with(r) { SocialUser(
+            required { string() },
+            required { string() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): SocialUser = SocialUser(
             valueString(v["id"]),
@@ -2973,10 +3721,19 @@ data class SocialUserPage(
         "hasMore" to hasMore?.let { it },
     )
     companion object {
-        fun read(r: WireReader): SocialUserPage = with(r) { SocialUserPage(
-            list { SocialUser.read(this) },
-            optional { long() },
-            optional { bool() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): SocialUserPage = with(r) { SocialUserPage(
+            if (tolerant) trailing(emptyList()) { list { SocialUser.read(this) } } else required { list { SocialUser.read(this) } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { bool() } } else required { optional { bool() } },
         ) }
         fun fromValues(v: Map<String, Any?>): SocialUserPage = SocialUserPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { SocialUser.fromValues(valueObject(it)) },
@@ -3010,11 +3767,20 @@ data class UnreadCount(
         "notices" to notices,
     )
     companion object {
-        fun read(r: WireReader): UnreadCount = with(r) { UnreadCount(
-            int(),
-            int(),
-            int(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): UnreadCount = with(r) { UnreadCount(
+            required { int() },
+            required { int() },
+            required { int() },
+            required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): UnreadCount = UnreadCount(
             valueInt(v["privateMessages"]),
@@ -3053,12 +3819,21 @@ data class PrivateMessage(
         "sentAtEpochMs" to sentAtEpochMs,
     )
     companion object {
-        fun read(r: WireReader): PrivateMessage = with(r) { PrivateMessage(
-            string(),
-            SocialUser.read(this),
-            SocialUser.read(this),
-            string(),
-            long(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PrivateMessage = with(r) { PrivateMessage(
+            required { string() },
+            required { SocialUser.read(this) },
+            required { SocialUser.read(this) },
+            required { string() },
+            required { long() },
         ) }
         fun fromValues(v: Map<String, Any?>): PrivateMessage = PrivateMessage(
             valueString(v["id"]),
@@ -3090,10 +3865,19 @@ data class MessagePage(
         "cursor" to cursor?.let { it },
     )
     companion object {
-        fun read(r: WireReader): MessagePage = with(r) { MessagePage(
-            list { PrivateMessage.read(this) },
-            optional { bool() },
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): MessagePage = with(r) { MessagePage(
+            if (tolerant) trailing(emptyList()) { list { PrivateMessage.read(this) } } else required { list { PrivateMessage.read(this) } },
+            if (tolerant) trailing(null) { optional { bool() } } else required { optional { bool() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): MessagePage = MessagePage(
             valueList(v["items"] ?: emptyList<Any?>()).map { PrivateMessage.fromValues(valueObject(it)) },
@@ -3123,10 +3907,19 @@ data class Conversation(
         "unreadCount" to unreadCount,
     )
     companion object {
-        fun read(r: WireReader): Conversation = with(r) { Conversation(
-            SocialUser.read(this),
-            optional { PrivateMessage.read(this) },
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): Conversation = with(r) { Conversation(
+            required { SocialUser.read(this) },
+            required { optional { PrivateMessage.read(this) } },
+            required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): Conversation = Conversation(
             SocialUser.fromValues(valueObject(v["user"])),
@@ -3156,10 +3949,19 @@ data class ConversationPage(
         "cursor" to cursor?.let { it },
     )
     companion object {
-        fun read(r: WireReader): ConversationPage = with(r) { ConversationPage(
-            list { Conversation.read(this) },
-            optional { bool() },
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ConversationPage = with(r) { ConversationPage(
+            if (tolerant) trailing(emptyList()) { list { Conversation.read(this) } } else required { list { Conversation.read(this) } },
+            if (tolerant) trailing(null) { optional { bool() } } else required { optional { bool() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): ConversationPage = ConversationPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { Conversation.fromValues(valueObject(it)) },
@@ -3189,10 +3991,19 @@ data class MessageHistoryRequest(
         "cursor" to cursor?.let { it },
     )
     companion object {
-        fun read(r: WireReader): MessageHistoryRequest = with(r) { MessageHistoryRequest(
-            string(),
-            int(),
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): MessageHistoryRequest = with(r) { MessageHistoryRequest(
+            required { string() },
+            if (tolerant) trailing(30) { int() } else required { int() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): MessageHistoryRequest = MessageHistoryRequest(
             valueString(v["userId"]),
@@ -3218,9 +4029,18 @@ data class SendMessageRequest(
         "text" to text,
     )
     companion object {
-        fun read(r: WireReader): SendMessageRequest = with(r) { SendMessageRequest(
-            list { string() },
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): SendMessageRequest = with(r) { SendMessageRequest(
+            required { list { string() } },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): SendMessageRequest = SendMessageRequest(
             valueList(v["userIds"] ?: emptyList<Any?>()).map { valueString(it) },
@@ -3245,9 +4065,18 @@ data class ListenInvitationRequest(
         "inviterId" to inviterId,
     )
     companion object {
-        fun read(r: WireReader): ListenInvitationRequest = with(r) { ListenInvitationRequest(
-            string(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ListenInvitationRequest = with(r) { ListenInvitationRequest(
+            required { string() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): ListenInvitationRequest = ListenInvitationRequest(
             valueString(v["roomId"]),
@@ -3268,8 +4097,17 @@ data class ListenRoomRequest(
         "roomId" to roomId,
     )
     companion object {
-        fun read(r: WireReader): ListenRoomRequest = with(r) { ListenRoomRequest(
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ListenRoomRequest = with(r) { ListenRoomRequest(
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): ListenRoomRequest = ListenRoomRequest(
             valueString(v["roomId"]),
@@ -3293,9 +4131,18 @@ data class ListenMember(
         "online" to online,
     )
     companion object {
-        fun read(r: WireReader): ListenMember = with(r) { ListenMember(
-            SocialUser.read(this),
-            bool(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ListenMember = with(r) { ListenMember(
+            required { SocialUser.read(this) },
+            required { bool() },
         ) }
         fun fromValues(v: Map<String, Any?>): ListenMember = ListenMember(
             SocialUser.fromValues(valueObject(v["user"])),
@@ -3340,14 +4187,23 @@ data class ListenRoom(
         "waitMs" to waitMs?.let { it },
     )
     companion object {
-        fun read(r: WireReader): ListenRoom = with(r) { ListenRoom(
-            string(),
-            list { ListenMember.read(this) },
-            optional { string() },
-            optional { string() },
-            optional { long() },
-            optional { long() },
-            optional { long() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ListenRoom = with(r) { ListenRoom(
+            required { string() },
+            if (tolerant) trailing(emptyList()) { list { ListenMember.read(this) } } else required { list { ListenMember.read(this) } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
         ) }
         fun fromValues(v: Map<String, Any?>): ListenRoom = ListenRoom(
             valueString(v["id"]),
@@ -3381,10 +4237,19 @@ data class ListenStatus(
         "connectionStatus" to connectionStatus?.let { it },
     )
     companion object {
-        fun read(r: WireReader): ListenStatus = with(r) { ListenStatus(
-            bool(),
-            optional { ListenRoom.read(this) },
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ListenStatus = with(r) { ListenStatus(
+            required { bool() },
+            if (tolerant) trailing(null) { optional { ListenRoom.read(this) } } else required { optional { ListenRoom.read(this) } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): ListenStatus = ListenStatus(
             valueBool(v["inRoom"]),
@@ -3410,9 +4275,18 @@ data class ListenRoomCheck(
         "message" to message?.let { it },
     )
     companion object {
-        fun read(r: WireReader): ListenRoomCheck = with(r) { ListenRoomCheck(
-            bool(),
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ListenRoomCheck = with(r) { ListenRoomCheck(
+            required { bool() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): ListenRoomCheck = ListenRoomCheck(
             valueBool(v["joinable"]),
@@ -3445,11 +4319,20 @@ data class ListenHeartbeatRequest(
         "playStatus" to playStatus,
     )
     companion object {
-        fun read(r: WireReader): ListenHeartbeatRequest = with(r) { ListenHeartbeatRequest(
-            string(),
-            optional { string() },
-            long(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ListenHeartbeatRequest = with(r) { ListenHeartbeatRequest(
+            required { string() },
+            required { optional { string() } },
+            required { long() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): ListenHeartbeatRequest = ListenHeartbeatRequest(
             valueString(v["roomId"]),
@@ -3472,8 +4355,17 @@ data class ListenHeartbeat(
         "intervalMs" to intervalMs,
     )
     companion object {
-        fun read(r: WireReader): ListenHeartbeat = with(r) { ListenHeartbeat(
-            long(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ListenHeartbeat = with(r) { ListenHeartbeat(
+            required { long() },
         ) }
         fun fromValues(v: Map<String, Any?>): ListenHeartbeat = ListenHeartbeat(
             valueLong(v["intervalMs"]),
@@ -3521,15 +4413,24 @@ data class ListenCommand(
         "userId" to userId?.let { it },
     )
     companion object {
-        fun read(r: WireReader): ListenCommand = with(r) { ListenCommand(
-            string(),
-            optional { string() },
-            long(),
-            long(),
-            string(),
-            optional { string() },
-            long(),
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ListenCommand = with(r) { ListenCommand(
+            required { string() },
+            required { optional { string() } },
+            required { long() },
+            required { long() },
+            required { string() },
+            required { optional { string() } },
+            required { long() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): ListenCommand = ListenCommand(
             valueString(v["action"]),
@@ -3560,9 +4461,18 @@ data class ListenCommandRequest(
         "command" to command.values(),
     )
     companion object {
-        fun read(r: WireReader): ListenCommandRequest = with(r) { ListenCommandRequest(
-            string(),
-            ListenCommand.read(this),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ListenCommandRequest = with(r) { ListenCommandRequest(
+            required { string() },
+            required { ListenCommand.read(this) },
         ) }
         fun fromValues(v: Map<String, Any?>): ListenCommandRequest = ListenCommandRequest(
             valueString(v["roomId"]),
@@ -3599,12 +4509,21 @@ data class ListenQueueRequest(
         "action" to action,
     )
     companion object {
-        fun read(r: WireReader): ListenQueueRequest = with(r) { ListenQueueRequest(
-            string(),
-            list { string() },
-            long(),
-            string(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ListenQueueRequest = with(r) { ListenQueueRequest(
+            required { string() },
+            required { list { string() } },
+            required { long() },
+            required { string() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): ListenQueueRequest = ListenQueueRequest(
             valueString(v["roomId"]),
@@ -3632,9 +4551,18 @@ data class ListenQueueVersion(
         "version" to version,
     )
     companion object {
-        fun read(r: WireReader): ListenQueueVersion = with(r) { ListenQueueVersion(
-            string(),
-            long(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ListenQueueVersion = with(r) { ListenQueueVersion(
+            required { string() },
+            required { long() },
         ) }
         fun fromValues(v: Map<String, Any?>): ListenQueueVersion = ListenQueueVersion(
             valueString(v["userId"]),
@@ -3663,10 +4591,19 @@ data class ListenPlaylist(
         "versions" to versions.map { it.values() },
     )
     companion object {
-        fun read(r: WireReader): ListenPlaylist = with(r) { ListenPlaylist(
-            list { string() },
-            bool(),
-            list { ListenQueueVersion.read(this) },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ListenPlaylist = with(r) { ListenPlaylist(
+            required { list { string() } },
+            required { bool() },
+            if (tolerant) trailing(emptyList()) { list { ListenQueueVersion.read(this) } } else required { list { ListenQueueVersion.read(this) } },
         ) }
         fun fromValues(v: Map<String, Any?>): ListenPlaylist = ListenPlaylist(
             valueList(v["trackIds"] ?: emptyList<Any?>()).map { valueString(it) },
@@ -3692,9 +4629,18 @@ data class ListenSnapshot(
         "playlist" to playlist?.let { it.values() },
     )
     companion object {
-        fun read(r: WireReader): ListenSnapshot = with(r) { ListenSnapshot(
-            optional { ListenCommand.read(this) },
-            optional { ListenPlaylist.read(this) },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ListenSnapshot = with(r) { ListenSnapshot(
+            if (tolerant) trailing(null) { optional { ListenCommand.read(this) } } else required { optional { ListenCommand.read(this) } },
+            if (tolerant) trailing(null) { optional { ListenPlaylist.read(this) } } else required { optional { ListenPlaylist.read(this) } },
         ) }
         fun fromValues(v: Map<String, Any?>): ListenSnapshot = ListenSnapshot(
             v["command"]?.let { ListenCommand.fromValues(valueObject(it)) },
@@ -3739,14 +4685,23 @@ data class VideoItem(
         "playCount" to playCount?.let { it },
     )
     companion object {
-        fun read(r: WireReader): VideoItem = with(r) { VideoItem(
-            string(),
-            string(),
-            optional { string() },
-            long(),
-            list { Artist.read(this) },
-            optional { string() },
-            optional { long() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): VideoItem = with(r) { VideoItem(
+            required { string() },
+            required { string() },
+            required { optional { string() } },
+            required { long() },
+            if (tolerant) trailing(emptyList()) { list { Artist.read(this) } } else required { list { Artist.read(this) } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
         ) }
         fun fromValues(v: Map<String, Any?>): VideoItem = VideoItem(
             valueString(v["id"]),
@@ -3780,10 +4735,19 @@ data class VideoPage(
         "hasMore" to hasMore?.let { it },
     )
     companion object {
-        fun read(r: WireReader): VideoPage = with(r) { VideoPage(
-            list { VideoItem.read(this) },
-            optional { long() },
-            optional { bool() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): VideoPage = with(r) { VideoPage(
+            if (tolerant) trailing(emptyList()) { list { VideoItem.read(this) } } else required { list { VideoItem.read(this) } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { bool() } } else required { optional { bool() } },
         ) }
         fun fromValues(v: Map<String, Any?>): VideoPage = VideoPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { VideoItem.fromValues(valueObject(it)) },
@@ -3813,10 +4777,19 @@ data class VideoBrowseRequest(
         "offset" to offset,
     )
     companion object {
-        fun read(r: WireReader): VideoBrowseRequest = with(r) { VideoBrowseRequest(
-            string(),
-            int(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): VideoBrowseRequest = with(r) { VideoBrowseRequest(
+            if (tolerant) trailing("全部") { string() } else required { string() },
+            if (tolerant) trailing(30) { int() } else required { int() },
+            if (tolerant) trailing(0) { int() } else required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): VideoBrowseRequest = VideoBrowseRequest(
             valueString(v["area"]),
@@ -3842,9 +4815,18 @@ data class VideoResolveRequest(
         "resolution" to resolution,
     )
     companion object {
-        fun read(r: WireReader): VideoResolveRequest = with(r) { VideoResolveRequest(
-            string(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): VideoResolveRequest = with(r) { VideoResolveRequest(
+            required { string() },
+            if (tolerant) trailing(1080) { int() } else required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): VideoResolveRequest = VideoResolveRequest(
             valueString(v["id"]),
@@ -3869,9 +4851,18 @@ data class SubscriptionRequest(
         "subscribed" to subscribed,
     )
     companion object {
-        fun read(r: WireReader): SubscriptionRequest = with(r) { SubscriptionRequest(
-            string(),
-            bool(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): SubscriptionRequest = with(r) { SubscriptionRequest(
+            required { string() },
+            required { bool() },
         ) }
         fun fromValues(v: Map<String, Any?>): SubscriptionRequest = SubscriptionRequest(
             valueString(v["id"]),
@@ -3896,9 +4887,18 @@ data class Category(
         "name" to name,
     )
     companion object {
-        fun read(r: WireReader): Category = with(r) { Category(
-            string(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): Category = with(r) { Category(
+            required { string() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): Category = Category(
             valueString(v["id"]),
@@ -3919,8 +4919,17 @@ data class CategoryPage(
         "items" to items.map { it.values() },
     )
     companion object {
-        fun read(r: WireReader): CategoryPage = with(r) { CategoryPage(
-            list { Category.read(this) },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CategoryPage = with(r) { CategoryPage(
+            if (tolerant) trailing(emptyList()) { list { Category.read(this) } } else required { list { Category.read(this) } },
         ) }
         fun fromValues(v: Map<String, Any?>): CategoryPage = CategoryPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { Category.fromValues(valueObject(it)) },
@@ -3960,13 +4969,22 @@ data class DjRadio(
         "programCount" to programCount?.let { it },
     )
     companion object {
-        fun read(r: WireReader): DjRadio = with(r) { DjRadio(
-            string(),
-            string(),
-            optional { string() },
-            optional { string() },
-            optional { SocialUser.read(this) },
-            optional { int() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): DjRadio = with(r) { DjRadio(
+            required { string() },
+            required { string() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { SocialUser.read(this) } } else required { optional { SocialUser.read(this) } },
+            if (tolerant) trailing(null) { optional { int() } } else required { optional { int() } },
         ) }
         fun fromValues(v: Map<String, Any?>): DjRadio = DjRadio(
             valueString(v["id"]),
@@ -3999,10 +5017,19 @@ data class DjRadioPage(
         "hasMore" to hasMore?.let { it },
     )
     companion object {
-        fun read(r: WireReader): DjRadioPage = with(r) { DjRadioPage(
-            list { DjRadio.read(this) },
-            optional { long() },
-            optional { bool() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): DjRadioPage = with(r) { DjRadioPage(
+            if (tolerant) trailing(emptyList()) { list { DjRadio.read(this) } } else required { list { DjRadio.read(this) } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { bool() } } else required { optional { bool() } },
         ) }
         fun fromValues(v: Map<String, Any?>): DjRadioPage = DjRadioPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { DjRadio.fromValues(valueObject(it)) },
@@ -4044,13 +5071,22 @@ data class DjProgram(
         "publishedAtEpochMs" to publishedAtEpochMs?.let { it },
     )
     companion object {
-        fun read(r: WireReader): DjProgram = with(r) { DjProgram(
-            string(),
-            string(),
-            optional { string() },
-            Track.read(this),
-            optional { string() },
-            optional { long() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): DjProgram = with(r) { DjProgram(
+            required { string() },
+            required { string() },
+            required { optional { string() } },
+            required { Track.read(this) },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
         ) }
         fun fromValues(v: Map<String, Any?>): DjProgram = DjProgram(
             valueString(v["id"]),
@@ -4083,10 +5119,19 @@ data class DjProgramPage(
         "hasMore" to hasMore?.let { it },
     )
     companion object {
-        fun read(r: WireReader): DjProgramPage = with(r) { DjProgramPage(
-            list { DjProgram.read(this) },
-            optional { long() },
-            optional { bool() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): DjProgramPage = with(r) { DjProgramPage(
+            if (tolerant) trailing(emptyList()) { list { DjProgram.read(this) } } else required { list { DjProgram.read(this) } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { bool() } } else required { optional { bool() } },
         ) }
         fun fromValues(v: Map<String, Any?>): DjProgramPage = DjProgramPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { DjProgram.fromValues(valueObject(it)) },
@@ -4120,11 +5165,20 @@ data class DjProgramsRequest(
         "ascending" to ascending,
     )
     companion object {
-        fun read(r: WireReader): DjProgramsRequest = with(r) { DjProgramsRequest(
-            string(),
-            int(),
-            int(),
-            bool(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): DjProgramsRequest = with(r) { DjProgramsRequest(
+            required { string() },
+            if (tolerant) trailing(30) { int() } else required { int() },
+            if (tolerant) trailing(0) { int() } else required { int() },
+            if (tolerant) trailing(false) { bool() } else required { bool() },
         ) }
         fun fromValues(v: Map<String, Any?>): DjProgramsRequest = DjProgramsRequest(
             valueString(v["id"]),
@@ -4151,9 +5205,18 @@ data class CalendarRequest(
         "endAtEpochMs" to endAtEpochMs?.let { it },
     )
     companion object {
-        fun read(r: WireReader): CalendarRequest = with(r) { CalendarRequest(
-            optional { long() },
-            optional { long() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CalendarRequest = with(r) { CalendarRequest(
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
         ) }
         fun fromValues(v: Map<String, Any?>): CalendarRequest = CalendarRequest(
             v["startAtEpochMs"]?.let { valueLong(it) },
@@ -4198,14 +5261,23 @@ data class CalendarEntry(
         "resourceType" to resourceType?.let { it },
     )
     companion object {
-        fun read(r: WireReader): CalendarEntry = with(r) { CalendarEntry(
-            string(),
-            string(),
-            long(),
-            optional { long() },
-            optional { string() },
-            optional { string() },
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CalendarEntry = with(r) { CalendarEntry(
+            required { string() },
+            required { string() },
+            required { long() },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): CalendarEntry = CalendarEntry(
             valueString(v["id"]),
@@ -4231,8 +5303,17 @@ data class CalendarPage(
         "items" to items.map { it.values() },
     )
     companion object {
-        fun read(r: WireReader): CalendarPage = with(r) { CalendarPage(
-            list { CalendarEntry.read(this) },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CalendarPage = with(r) { CalendarPage(
+            if (tolerant) trailing(emptyList()) { list { CalendarEntry.read(this) } } else required { list { CalendarEntry.read(this) } },
         ) }
         fun fromValues(v: Map<String, Any?>): CalendarPage = CalendarPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { CalendarEntry.fromValues(valueObject(it)) },
@@ -4308,22 +5389,31 @@ data class EventOrigin(
         "location" to location?.let { it },
     )
     companion object {
-        fun read(r: WireReader): EventOrigin = with(r) { EventOrigin(
-            string(),
-            SocialUser.read(this),
-            string(),
-            long(),
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            list { string() },
-            bool(),
-            int(),
-            int(),
-            int(),
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): EventOrigin = with(r) { EventOrigin(
+            required { string() },
+            required { SocialUser.read(this) },
+            required { string() },
+            required { long() },
+            required { optional { string() } },
+            required { optional { string() } },
+            required { optional { string() } },
+            required { optional { string() } },
+            required { optional { string() } },
+            required { list { string() } },
+            required { bool() },
+            required { int() },
+            required { int() },
+            required { int() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): EventOrigin = EventOrigin(
             valueString(v["id"]),
@@ -4417,23 +5507,32 @@ data class SocialEvent(
         "location" to location?.let { it },
     )
     companion object {
-        fun read(r: WireReader): SocialEvent = with(r) { SocialEvent(
-            string(),
-            SocialUser.read(this),
-            string(),
-            long(),
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            optional { string() },
-            list { string() },
-            bool(),
-            int(),
-            int(),
-            int(),
-            optional { EventOrigin.read(this) },
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): SocialEvent = with(r) { SocialEvent(
+            required { string() },
+            required { SocialUser.read(this) },
+            required { string() },
+            required { long() },
+            required { optional { string() } },
+            required { optional { string() } },
+            required { optional { string() } },
+            required { optional { string() } },
+            required { optional { string() } },
+            required { list { string() } },
+            required { bool() },
+            required { int() },
+            required { int() },
+            required { int() },
+            if (tolerant) trailing(null) { optional { EventOrigin.read(this) } } else required { optional { EventOrigin.read(this) } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): SocialEvent = SocialEvent(
             valueString(v["id"]),
@@ -4476,10 +5575,19 @@ data class EventPage(
         "cursor" to cursor?.let { it },
     )
     companion object {
-        fun read(r: WireReader): EventPage = with(r) { EventPage(
-            list { SocialEvent.read(this) },
-            optional { bool() },
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): EventPage = with(r) { EventPage(
+            if (tolerant) trailing(emptyList()) { list { SocialEvent.read(this) } } else required { list { SocialEvent.read(this) } },
+            if (tolerant) trailing(null) { optional { bool() } } else required { optional { bool() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): EventPage = EventPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { SocialEvent.fromValues(valueObject(it)) },
@@ -4505,9 +5613,18 @@ data class EventPageRequest(
         "cursor" to cursor?.let { it },
     )
     companion object {
-        fun read(r: WireReader): EventPageRequest = with(r) { EventPageRequest(
-            int(),
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): EventPageRequest = with(r) { EventPageRequest(
+            if (tolerant) trailing(30) { int() } else required { int() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): EventPageRequest = EventPageRequest(
             valueInt(v["limit"]),
@@ -4536,10 +5653,19 @@ data class EventSearchRequest(
         "cursor" to cursor?.let { it },
     )
     companion object {
-        fun read(r: WireReader): EventSearchRequest = with(r) { EventSearchRequest(
-            string(),
-            int(),
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): EventSearchRequest = with(r) { EventSearchRequest(
+            required { string() },
+            if (tolerant) trailing(30) { int() } else required { int() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): EventSearchRequest = EventSearchRequest(
             valueString(v["keyword"]),
@@ -4561,8 +5687,17 @@ data class PublishEventRequest(
         "text" to text,
     )
     companion object {
-        fun read(r: WireReader): PublishEventRequest = with(r) { PublishEventRequest(
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PublishEventRequest = with(r) { PublishEventRequest(
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): PublishEventRequest = PublishEventRequest(
             valueString(v["text"]),
@@ -4590,10 +5725,19 @@ data class UserEventRequest(
         "cursor" to cursor?.let { it },
     )
     companion object {
-        fun read(r: WireReader): UserEventRequest = with(r) { UserEventRequest(
-            string(),
-            int(),
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): UserEventRequest = with(r) { UserEventRequest(
+            required { string() },
+            if (tolerant) trailing(30) { int() } else required { int() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): UserEventRequest = UserEventRequest(
             valueString(v["id"]),
@@ -4623,10 +5767,19 @@ data class ForwardEventRequest(
         "text" to text,
     )
     companion object {
-        fun read(r: WireReader): ForwardEventRequest = with(r) { ForwardEventRequest(
-            string(),
-            string(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ForwardEventRequest = with(r) { ForwardEventRequest(
+            required { string() },
+            required { string() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): ForwardEventRequest = ForwardEventRequest(
             valueString(v["eventId"]),
@@ -4656,10 +5809,19 @@ data class ResourceLikeRequest(
         "liked" to liked,
     )
     companion object {
-        fun read(r: WireReader): ResourceLikeRequest = with(r) { ResourceLikeRequest(
-            string(),
-            string(),
-            bool(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ResourceLikeRequest = with(r) { ResourceLikeRequest(
+            required { string() },
+            required { string() },
+            required { bool() },
         ) }
         fun fromValues(v: Map<String, Any?>): ResourceLikeRequest = ResourceLikeRequest(
             valueString(v["id"]),
@@ -4689,10 +5851,19 @@ data class ShareResourceRequest(
         "text" to text,
     )
     companion object {
-        fun read(r: WireReader): ShareResourceRequest = with(r) { ShareResourceRequest(
-            string(),
-            string(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ShareResourceRequest = with(r) { ShareResourceRequest(
+            required { string() },
+            required { string() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): ShareResourceRequest = ShareResourceRequest(
             valueString(v["id"]),
@@ -4726,11 +5897,20 @@ data class PlaylistUpdateRequest(
         "tags" to tags?.let { it.map { it } },
     )
     companion object {
-        fun read(r: WireReader): PlaylistUpdateRequest = with(r) { PlaylistUpdateRequest(
-            string(),
-            optional { string() },
-            optional { string() },
-            optional { list { string() } },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PlaylistUpdateRequest = with(r) { PlaylistUpdateRequest(
+            required { string() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { list { string() } } } else required { optional { list { string() } } },
         ) }
         fun fromValues(v: Map<String, Any?>): PlaylistUpdateRequest = PlaylistUpdateRequest(
             valueString(v["id"]),
@@ -4773,13 +5953,22 @@ data class UserProfileUpdateRequest(
         "city" to city?.let { it },
     )
     companion object {
-        fun read(r: WireReader): UserProfileUpdateRequest = with(r) { UserProfileUpdateRequest(
-            optional { string() },
-            optional { string() },
-            optional { int() },
-            optional { long() },
-            optional { int() },
-            optional { int() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): UserProfileUpdateRequest = with(r) { UserProfileUpdateRequest(
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { int() } } else required { optional { int() } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { int() } } else required { optional { int() } },
+            if (tolerant) trailing(null) { optional { int() } } else required { optional { int() } },
         ) }
         fun fromValues(v: Map<String, Any?>): UserProfileUpdateRequest = UserProfileUpdateRequest(
             v["nickname"]?.let { valueString(it) },
@@ -4808,9 +5997,18 @@ data class SigninResult(
         "points" to points?.let { it },
     )
     companion object {
-        fun read(r: WireReader): SigninResult = with(r) { SigninResult(
-            bool(),
-            optional { int() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): SigninResult = with(r) { SigninResult(
+            required { bool() },
+            if (tolerant) trailing(null) { optional { int() } } else required { optional { int() } },
         ) }
         fun fromValues(v: Map<String, Any?>): SigninResult = SigninResult(
             valueBool(v["success"]),
@@ -4835,9 +6033,18 @@ data class FollowUserRequest(
         "followed" to followed,
     )
     companion object {
-        fun read(r: WireReader): FollowUserRequest = with(r) { FollowUserRequest(
-            string(),
-            bool(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): FollowUserRequest = with(r) { FollowUserRequest(
+            required { string() },
+            required { bool() },
         ) }
         fun fromValues(v: Map<String, Any?>): FollowUserRequest = FollowUserRequest(
             valueString(v["id"]),
@@ -4862,9 +6069,18 @@ data class CloudImportRequest(
         "matchId" to matchId,
     )
     companion object {
-        fun read(r: WireReader): CloudImportRequest = with(r) { CloudImportRequest(
-            string(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CloudImportRequest = with(r) { CloudImportRequest(
+            required { string() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): CloudImportRequest = CloudImportRequest(
             valueString(v["id"]),
@@ -4893,10 +6109,19 @@ data class CloudMatchRequest(
         "adjustId" to adjustId,
     )
     companion object {
-        fun read(r: WireReader): CloudMatchRequest = with(r) { CloudMatchRequest(
-            string(),
-            string(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CloudMatchRequest = with(r) { CloudMatchRequest(
+            required { string() },
+            required { string() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): CloudMatchRequest = CloudMatchRequest(
             valueString(v["userId"]),
@@ -4934,12 +6159,21 @@ data class ArtistBrowseRequest(
         "offset" to offset,
     )
     companion object {
-        fun read(r: WireReader): ArtistBrowseRequest = with(r) { ArtistBrowseRequest(
-            int(),
-            int(),
-            string(),
-            int(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ArtistBrowseRequest = with(r) { ArtistBrowseRequest(
+            if (tolerant) trailing(-1) { int() } else required { int() },
+            if (tolerant) trailing(-100) { int() } else required { int() },
+            if (tolerant) trailing("") { string() } else required { string() },
+            if (tolerant) trailing(30) { int() } else required { int() },
+            if (tolerant) trailing(0) { int() } else required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): ArtistBrowseRequest = ArtistBrowseRequest(
             valueInt(v["type"]),
@@ -4963,8 +6197,17 @@ data class FollowCount(
         "count" to count,
     )
     companion object {
-        fun read(r: WireReader): FollowCount = with(r) { FollowCount(
-            long(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): FollowCount = with(r) { FollowCount(
+            required { long() },
         ) }
         fun fromValues(v: Map<String, Any?>): FollowCount = FollowCount(
             valueLong(v["count"]),
@@ -4984,8 +6227,17 @@ data class RecommendationHistory(
         "dates" to dates.map { it },
     )
     companion object {
-        fun read(r: WireReader): RecommendationHistory = with(r) { RecommendationHistory(
-            list { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): RecommendationHistory = with(r) { RecommendationHistory(
+            if (tolerant) trailing(emptyList()) { list { string() } } else required { list { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): RecommendationHistory = RecommendationHistory(
             valueList(v["dates"] ?: emptyList<Any?>()).map { valueString(it) },
@@ -5005,8 +6257,17 @@ data class HistoryTracksRequest(
         "date" to date,
     )
     companion object {
-        fun read(r: WireReader): HistoryTracksRequest = with(r) { HistoryTracksRequest(
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): HistoryTracksRequest = with(r) { HistoryTracksRequest(
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): HistoryTracksRequest = HistoryTracksRequest(
             valueString(v["date"]),
@@ -5030,9 +6291,18 @@ data class TrackAvailabilityRequest(
         "bitrate" to bitrate,
     )
     companion object {
-        fun read(r: WireReader): TrackAvailabilityRequest = with(r) { TrackAvailabilityRequest(
-            string(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): TrackAvailabilityRequest = with(r) { TrackAvailabilityRequest(
+            required { string() },
+            required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): TrackAvailabilityRequest = TrackAvailabilityRequest(
             valueString(v["id"]),
@@ -5057,9 +6327,18 @@ data class TrackAvailability(
         "message" to message?.let { it },
     )
     companion object {
-        fun read(r: WireReader): TrackAvailability = with(r) { TrackAvailability(
-            bool(),
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): TrackAvailability = with(r) { TrackAvailability(
+            required { bool() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): TrackAvailability = TrackAvailability(
             valueBool(v["available"]),
@@ -5100,13 +6379,22 @@ data class CommentQuery(
         "cursor" to cursor?.let { it },
     )
     companion object {
-        fun read(r: WireReader): CommentQuery = with(r) { CommentQuery(
-            string(),
-            string(),
-            int(),
-            int(),
-            int(),
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CommentQuery = with(r) { CommentQuery(
+            required { string() },
+            required { string() },
+            if (tolerant) trailing(20) { int() } else required { int() },
+            if (tolerant) trailing(0) { int() } else required { int() },
+            if (tolerant) trailing(1) { int() } else required { int() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): CommentQuery = CommentQuery(
             valueString(v["id"]),
@@ -5139,10 +6427,19 @@ data class AlbumPageRequest(
         "offset" to offset,
     )
     companion object {
-        fun read(r: WireReader): AlbumPageRequest = with(r) { AlbumPageRequest(
-            string(),
-            int(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): AlbumPageRequest = with(r) { AlbumPageRequest(
+            if (tolerant) trailing("ALL") { string() } else required { string() },
+            if (tolerant) trailing(30) { int() } else required { int() },
+            if (tolerant) trailing(0) { int() } else required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): AlbumPageRequest = AlbumPageRequest(
             valueString(v["area"]),
@@ -5184,13 +6481,22 @@ data class AlbumChartRequest(
         "offset" to offset,
     )
     companion object {
-        fun read(r: WireReader): AlbumChartRequest = with(r) { AlbumChartRequest(
-            string(),
-            string(),
-            optional { int() },
-            optional { int() },
-            int(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): AlbumChartRequest = with(r) { AlbumChartRequest(
+            if (tolerant) trailing("ALL") { string() } else required { string() },
+            if (tolerant) trailing("new") { string() } else required { string() },
+            if (tolerant) trailing(null) { optional { int() } } else required { optional { int() } },
+            if (tolerant) trailing(null) { optional { int() } } else required { optional { int() } },
+            if (tolerant) trailing(50) { int() } else required { int() },
+            if (tolerant) trailing(0) { int() } else required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): AlbumChartRequest = AlbumChartRequest(
             valueString(v["area"]),
@@ -5223,10 +6529,19 @@ data class UserCursorRequest(
         "cursor" to cursor?.let { it },
     )
     companion object {
-        fun read(r: WireReader): UserCursorRequest = with(r) { UserCursorRequest(
-            string(),
-            int(),
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): UserCursorRequest = with(r) { UserCursorRequest(
+            required { string() },
+            if (tolerant) trailing(30) { int() } else required { int() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): UserCursorRequest = UserCursorRequest(
             valueString(v["id"]),
@@ -5272,14 +6587,23 @@ data class Notification(
         "commentId" to commentId?.let { it },
     )
     companion object {
-        fun read(r: WireReader): Notification = with(r) { Notification(
-            string(),
-            string(),
-            long(),
-            optional { SocialUser.read(this) },
-            optional { string() },
-            optional { string() },
-            optional { long() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): Notification = with(r) { Notification(
+            required { string() },
+            required { string() },
+            required { long() },
+            if (tolerant) trailing(null) { optional { SocialUser.read(this) } } else required { optional { SocialUser.read(this) } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
         ) }
         fun fromValues(v: Map<String, Any?>): Notification = Notification(
             valueString(v["id"]),
@@ -5317,11 +6641,20 @@ data class NotificationPage(
         "cursor" to cursor?.let { it },
     )
     companion object {
-        fun read(r: WireReader): NotificationPage = with(r) { NotificationPage(
-            list { Notification.read(this) },
-            optional { long() },
-            optional { bool() },
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): NotificationPage = with(r) { NotificationPage(
+            if (tolerant) trailing(emptyList()) { list { Notification.read(this) } } else required { list { Notification.read(this) } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { bool() } } else required { optional { bool() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): NotificationPage = NotificationPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { Notification.fromValues(valueObject(it)) },
@@ -5344,8 +6677,17 @@ data class PlaylistOrderRequest(
         "playlistIds" to playlistIds.map { it },
     )
     companion object {
-        fun read(r: WireReader): PlaylistOrderRequest = with(r) { PlaylistOrderRequest(
-            list { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PlaylistOrderRequest = with(r) { PlaylistOrderRequest(
+            if (tolerant) trailing(emptyList()) { list { string() } } else required { list { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): PlaylistOrderRequest = PlaylistOrderRequest(
             valueList(v["playlistIds"] ?: emptyList<Any?>()).map { valueString(it) },
@@ -5369,9 +6711,18 @@ data class PlaylistTrackOrderRequest(
         "trackIds" to trackIds.map { it },
     )
     companion object {
-        fun read(r: WireReader): PlaylistTrackOrderRequest = with(r) { PlaylistTrackOrderRequest(
-            string(),
-            list { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PlaylistTrackOrderRequest = with(r) { PlaylistTrackOrderRequest(
+            required { string() },
+            if (tolerant) trailing(emptyList()) { list { string() } } else required { list { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): PlaylistTrackOrderRequest = PlaylistTrackOrderRequest(
             valueString(v["id"]),
@@ -5396,9 +6747,18 @@ data class PlaylistCoverRequest(
         "imageId" to imageId,
     )
     companion object {
-        fun read(r: WireReader): PlaylistCoverRequest = with(r) { PlaylistCoverRequest(
-            string(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PlaylistCoverRequest = with(r) { PlaylistCoverRequest(
+            required { string() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): PlaylistCoverRequest = PlaylistCoverRequest(
             valueString(v["id"]),
@@ -5427,10 +6787,19 @@ data class ImageUploadRequest(
         "content" to content,
     )
     companion object {
-        fun read(r: WireReader): ImageUploadRequest = with(r) { ImageUploadRequest(
-            string(),
-            string(),
-            bytes(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ImageUploadRequest = with(r) { ImageUploadRequest(
+            required { string() },
+            required { string() },
+            required { bytes() },
         ) }
         fun fromValues(v: Map<String, Any?>): ImageUploadRequest = ImageUploadRequest(
             valueString(v["filename"]),
@@ -5464,11 +6833,20 @@ data class PlaylistImageUploadRequest(
         "content" to content,
     )
     companion object {
-        fun read(r: WireReader): PlaylistImageUploadRequest = with(r) { PlaylistImageUploadRequest(
-            string(),
-            string(),
-            string(),
-            bytes(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PlaylistImageUploadRequest = with(r) { PlaylistImageUploadRequest(
+            required { string() },
+            required { string() },
+            required { string() },
+            required { bytes() },
         ) }
         fun fromValues(v: Map<String, Any?>): PlaylistImageUploadRequest = PlaylistImageUploadRequest(
             valueString(v["id"]),
@@ -5495,9 +6873,18 @@ data class ImageUploadResult(
         "imageUrl" to imageUrl?.let { it },
     )
     companion object {
-        fun read(r: WireReader): ImageUploadResult = with(r) { ImageUploadResult(
-            string(),
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ImageUploadResult = with(r) { ImageUploadResult(
+            required { string() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): ImageUploadResult = ImageUploadResult(
             valueString(v["imageId"]),
@@ -5526,10 +6913,19 @@ data class ImportTrack(
         "album" to album?.let { it },
     )
     companion object {
-        fun read(r: WireReader): ImportTrack = with(r) { ImportTrack(
-            string(),
-            optional { string() },
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ImportTrack = with(r) { ImportTrack(
+            required { string() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): ImportTrack = ImportTrack(
             valueString(v["title"]),
@@ -5567,12 +6963,21 @@ data class PlaylistImportRequest(
         "importLiked" to importLiked,
     )
     companion object {
-        fun read(r: WireReader): PlaylistImportRequest = with(r) { PlaylistImportRequest(
-            string(),
-            list { ImportTrack.read(this) },
-            optional { string() },
-            list { string() },
-            bool(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PlaylistImportRequest = with(r) { PlaylistImportRequest(
+            required { string() },
+            required { list { ImportTrack.read(this) } },
+            required { optional { string() } },
+            required { list { string() } },
+            required { bool() },
         ) }
         fun fromValues(v: Map<String, Any?>): PlaylistImportRequest = PlaylistImportRequest(
             valueString(v["name"]),
@@ -5616,13 +7021,22 @@ data class PlaylistImportTask(
         "message" to message?.let { it },
     )
     companion object {
-        fun read(r: WireReader): PlaylistImportTask = with(r) { PlaylistImportTask(
-            string(),
-            string(),
-            list { string() },
-            optional { int() },
-            optional { int() },
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PlaylistImportTask = with(r) { PlaylistImportTask(
+            required { string() },
+            required { string() },
+            if (tolerant) trailing(emptyList()) { list { string() } } else required { list { string() } },
+            if (tolerant) trailing(null) { optional { int() } } else required { optional { int() } },
+            if (tolerant) trailing(null) { optional { int() } } else required { optional { int() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): PlaylistImportTask = PlaylistImportTask(
             valueString(v["taskId"]),
@@ -5659,11 +7073,20 @@ data class CloudUploadPrepareRequest(
         "bitrate" to bitrate,
     )
     companion object {
-        fun read(r: WireReader): CloudUploadPrepareRequest = with(r) { CloudUploadPrepareRequest(
-            string(),
-            long(),
-            string(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CloudUploadPrepareRequest = with(r) { CloudUploadPrepareRequest(
+            required { string() },
+            required { long() },
+            required { string() },
+            required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): CloudUploadPrepareRequest = CloudUploadPrepareRequest(
             valueString(v["filename"]),
@@ -5698,11 +7121,20 @@ data class CloudUploadSession(
         "chunkSize" to chunkSize,
     )
     companion object {
-        fun read(r: WireReader): CloudUploadSession = with(r) { CloudUploadSession(
-            string(),
-            bool(),
-            long(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CloudUploadSession = with(r) { CloudUploadSession(
+            required { string() },
+            required { bool() },
+            required { long() },
+            required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): CloudUploadSession = CloudUploadSession(
             valueString(v["uploadId"]),
@@ -5737,11 +7169,20 @@ data class CloudUploadChunkRequest(
         "last" to last,
     )
     companion object {
-        fun read(r: WireReader): CloudUploadChunkRequest = with(r) { CloudUploadChunkRequest(
-            string(),
-            long(),
-            bytes(),
-            bool(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CloudUploadChunkRequest = with(r) { CloudUploadChunkRequest(
+            required { string() },
+            required { long() },
+            required { bytes() },
+            required { bool() },
         ) }
         fun fromValues(v: Map<String, Any?>): CloudUploadChunkRequest = CloudUploadChunkRequest(
             valueString(v["uploadId"]),
@@ -5772,10 +7213,19 @@ data class CloudUploadProgress(
         "complete" to complete,
     )
     companion object {
-        fun read(r: WireReader): CloudUploadProgress = with(r) { CloudUploadProgress(
-            string(),
-            long(),
-            bool(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CloudUploadProgress = with(r) { CloudUploadProgress(
+            required { string() },
+            required { long() },
+            required { bool() },
         ) }
         fun fromValues(v: Map<String, Any?>): CloudUploadProgress = CloudUploadProgress(
             valueString(v["uploadId"]),
@@ -5809,11 +7259,20 @@ data class CloudUploadCompleteRequest(
         "album" to album?.let { it },
     )
     companion object {
-        fun read(r: WireReader): CloudUploadCompleteRequest = with(r) { CloudUploadCompleteRequest(
-            string(),
-            optional { string() },
-            optional { string() },
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): CloudUploadCompleteRequest = with(r) { CloudUploadCompleteRequest(
+            required { string() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): CloudUploadCompleteRequest = CloudUploadCompleteRequest(
             valueString(v["uploadId"]),
@@ -5844,10 +7303,19 @@ data class DjRankingRequest(
         "offset" to offset,
     )
     companion object {
-        fun read(r: WireReader): DjRankingRequest = with(r) { DjRankingRequest(
-            string(),
-            int(),
-            int(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): DjRankingRequest = with(r) { DjRankingRequest(
+            if (tolerant) trailing("new") { string() } else required { string() },
+            if (tolerant) trailing(30) { int() } else required { int() },
+            if (tolerant) trailing(0) { int() } else required { int() },
         ) }
         fun fromValues(v: Map<String, Any?>): DjRankingRequest = DjRankingRequest(
             valueString(v["kind"]),
@@ -5881,11 +7349,20 @@ data class AccountBinding(
         "maskedAccount" to maskedAccount?.let { it },
     )
     companion object {
-        fun read(r: WireReader): AccountBinding = with(r) { AccountBinding(
-            string(),
-            string(),
-            optional { string() },
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): AccountBinding = with(r) { AccountBinding(
+            required { string() },
+            required { string() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): AccountBinding = AccountBinding(
             valueString(v["id"]),
@@ -5908,8 +7385,17 @@ data class AccountBindingPage(
         "items" to items.map { it.values() },
     )
     companion object {
-        fun read(r: WireReader): AccountBindingPage = with(r) { AccountBindingPage(
-            list { AccountBinding.read(this) },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): AccountBindingPage = with(r) { AccountBindingPage(
+            if (tolerant) trailing(emptyList()) { list { AccountBinding.read(this) } } else required { list { AccountBinding.read(this) } },
         ) }
         fun fromValues(v: Map<String, Any?>): AccountBindingPage = AccountBindingPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { AccountBinding.fromValues(valueObject(it)) },
@@ -5941,11 +7427,20 @@ data class PhoneBindingRequest(
         "password" to password?.let { it },
     )
     companion object {
-        fun read(r: WireReader): PhoneBindingRequest = with(r) { PhoneBindingRequest(
-            string(),
-            string(),
-            string(),
-            optional { string() },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PhoneBindingRequest = with(r) { PhoneBindingRequest(
+            required { string() },
+            required { string() },
+            required { string() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
         ) }
         fun fromValues(v: Map<String, Any?>): PhoneBindingRequest = PhoneBindingRequest(
             valueString(v["phone"]),
@@ -5980,11 +7475,20 @@ data class PhoneReplacementRequest(
         "oldCaptcha" to oldCaptcha,
     )
     companion object {
-        fun read(r: WireReader): PhoneReplacementRequest = with(r) { PhoneReplacementRequest(
-            string(),
-            string(),
-            string(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PhoneReplacementRequest = with(r) { PhoneReplacementRequest(
+            required { string() },
+            required { string() },
+            required { string() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): PhoneReplacementRequest = PhoneReplacementRequest(
             valueString(v["phone"]),
@@ -6011,9 +7515,18 @@ data class MediaQualityRequest(
         "type" to type,
     )
     companion object {
-        fun read(r: WireReader): MediaQualityRequest = with(r) { MediaQualityRequest(
-            string(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): MediaQualityRequest = with(r) { MediaQualityRequest(
+            required { string() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): MediaQualityRequest = MediaQualityRequest(
             valueString(v["id"]),
@@ -6050,12 +7563,21 @@ data class QualityOption(
         "available" to available,
     )
     companion object {
-        fun read(r: WireReader): QualityOption = with(r) { QualityOption(
-            string(),
-            string(),
-            optional { int() },
-            optional { long() },
-            bool(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): QualityOption = with(r) { QualityOption(
+            required { string() },
+            required { string() },
+            required { optional { int() } },
+            required { optional { long() } },
+            required { bool() },
         ) }
         fun fromValues(v: Map<String, Any?>): QualityOption = QualityOption(
             valueString(v["id"]),
@@ -6079,8 +7601,17 @@ data class QualityPage(
         "items" to items.map { it.values() },
     )
     companion object {
-        fun read(r: WireReader): QualityPage = with(r) { QualityPage(
-            list { QualityOption.read(this) },
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): QualityPage = with(r) { QualityPage(
+            if (tolerant) trailing(emptyList()) { list { QualityOption.read(this) } } else required { list { QualityOption.read(this) } },
         ) }
         fun fromValues(v: Map<String, Any?>): QualityPage = QualityPage(
             valueList(v["items"] ?: emptyList<Any?>()).map { QualityOption.fromValues(valueObject(it)) },
@@ -6112,11 +7643,20 @@ data class ResourceMessageRequest(
         "text" to text,
     )
     companion object {
-        fun read(r: WireReader): ResourceMessageRequest = with(r) { ResourceMessageRequest(
-            list { string() },
-            string(),
-            string(),
-            string(),
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ResourceMessageRequest = with(r) { ResourceMessageRequest(
+            required { list { string() } },
+            required { string() },
+            required { string() },
+            required { string() },
         ) }
         fun fromValues(v: Map<String, Any?>): ResourceMessageRequest = ResourceMessageRequest(
             valueList(v["userIds"] ?: emptyList<Any?>()).map { valueString(it) },

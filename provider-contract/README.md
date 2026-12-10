@@ -33,7 +33,7 @@ npm run --prefix provider-sdk-kmp/js check:types
 | `generate.mjs` | 重写全部生成物 |
 | `--check` | 文档元数据缺失 / 过期或生成物漂移即失败 |
 | `rust.mjs --check` | Rust DTO、`provider.h`、Wire 向量或 Kotlin 向量测试漂移即失败 |
-| `documentation.test.mjs` | 全部 164 个业务方法与 162 个 DTO 都有文档 |
+| `documentation.test.mjs` | 全部 168 个业务方法与 162 个 DTO 都有文档 |
 
 生成器维护 `MusicProvider.kt` / `CatalogProvider.kt` 的方法 KDoc，但保留手写的实现与默认方法体。运行期与生命周期声明仍是手写。
 
@@ -43,14 +43,23 @@ npm run --prefix provider-sdk-kmp/js check:types
 |---|---|
 | 既有布局 | 不改字段顺序、类型与操作 tag；记录的二进制序列化是位置式 |
 | 新增方法 | 必须保留 `Unsupported` 默认实现 |
-| 改线格式 | 需要显式的兼容 / 版本决策 |
+| 新增字段 | 只能追加到记录末尾，且必须带默认值；`records-baseline.json` 在生成期强制这条规则 |
+| 改线格式 | 需要显式的兼容 / 版本决策，并进位 `contractRevision` |
 | 描述边界 | 描述 Provider 责任与宿主校验要分开写 |
+
+### 3.1 冻结基线与尾部可选
+
+`provider-contract/records-baseline.json` 是 GA 冻结快照（`generate.mjs --write-baseline` 只在冻结时执行一次，此后直到下一个契约主版本都不再更新）。每次生成都会校验：既有记录不得删除、既有字段不得改序或改类型、追加字段必须带默认值。违反直接失败。
+
+读端由生成器按「容忍窗口」生成：一条记录从末尾往前连续带默认值的字段可以用 `trailing(...)` 读，遇到第一个必填字段即封顶，之后一律 `required { }`。因此旧 Provider 发来的短消息能被新宿主正常解码，而截断到必填字段处仍然报 `Truncated wire value`。
+
+`AccountSession.accountType` 与 `AccountSession.expiresAtEpochMs` 是这条机制的首个实例：TS / JS / Kotlin / Rust 按 6 字段契约编解码，宿主 `NativeWireCodec` 也走同一套 `trailing` 读法，不再有单独的手写兼容分支。用上新字段的包必须声明相应的 `minAppVersion`，因为旧宿主的 `finish()` 会把多余字节判为 `Trailing wire data`。
 
 DRM 的 `DrmDescriptor` 只承载信令（key system、scheme、init data、key URI、可选 license URL），不承载 content key 或 license。`resolveDrm`（168）与 `exchangeLicense`（169）的字段顺序、Wire 向量与 Rust/Kotlin 编解码必须同步生成；challenge / license 字节不得进入夹具日志或文档示例。
 
 `AuthActionRequest.countryCode` 在 Kotlin / TS DTO 中存在，但不追加到 Native v1 的位置式请求字节里：native 编解码器把显式值镜像进既有的 auth-only `extraJson` 字段，缺省时该字段不变，Provider 保持原有默认（含适用时的 `86`）。
 
-`AccountSession.accountType` 与 `AccountSession.expiresAtEpochMs` 作为尾随可选字段追加在 `AccountSession` 末尾：TS / JS / Kotlin / Rust 按 6 字段契约编解码；同时宿主 `NativeWireCodec` 在解码 `getCurrentAccount`（tag `59`）响应时，若既有 Native v1 二进制在 `avatarUrl` 后结束，则将这两个新字段兼容读作 `null`，既支持新版音源上报账号类型与到期时间，又不破坏已编译的旧原生包。
+`AccountSession.accountType` 与 `AccountSession.expiresAtEpochMs` 就是 §3.1 机制的首个实例，行为与其它记录完全一致，不再单独描述。
 
 ## 4. 生成产物
 

@@ -1,5 +1,11 @@
 export default {
   "version": 1,
+  /**
+   * kmp-sdk-v1 的修订号（与 ModuleManifest.PROVIDER_SDK_CONTRACT_REVISION 一致）。
+   * 任何记录字段的形状变化都必须进一位：records-baseline.json 会按此号给新字段盖章，
+   * 没进位就新增字段会被生成期拒绝。
+   */
+  "contractRevision": 2,
   "defaults": {
     "SearchRequest": { "limit": 30, "offset": 0 },
     "ResolveRequest": { "quality": "standard" },
@@ -25,7 +31,7 @@ export default {
   },
   "records": {
     "Artist": { "id": "string?", "name": "string" },
-    "Track": { "id": "string", "title": "string", "artists": "Artist[]", "durationMs": "long", "album": "string?", "coverUrl": "string?" },
+    "Track": { "id": "string", "title": "string", "artists": "Artist[]", "durationMs": "long", "album": "string?", "coverUrl": "string?", "albumId": "string?" },
     "SearchRequest": { "keyword": "string", "limit": "int", "offset": "int" },
     "TrackPage": { "items": "Track[]", "total": "long?", "hasMore": "bool?" },
     "ResolveRequest": { "id": "string", "quality": "string" },
@@ -194,6 +200,39 @@ export default {
     "QualityOption": { "id": "string", "label": "string", "bitrate": "int?", "sizeBytes": "long?", "available": "bool" },
     "QualityPage": { "items": "QualityOption[]" },
     "ResourceMessageRequest": { "userIds": "string[]", "id": "string", "type": "string", "text": "string" }
+  },
+  "failures": {
+    "categories": {
+      "UNSUPPORTED": "Unsupported",
+      "NOT_FOUND": "NotFound",
+      "AUTHENTICATION": "Authentication",
+      "NETWORK": "Network",
+      "RATE_LIMIT": "RateLimit",
+      "TIMEOUT": "Timeout",
+      "INVALID_RESPONSE": "InvalidResponse",
+      "RUNTIME": "Runtime"
+    },
+    "reasons": {
+      "LOGIN_REQUIRED": "auth.login_required",
+      "SESSION_EXPIRED": "auth.session_expired",
+      "CHALLENGE_REQUIRED": "auth.challenge_required",
+      "ENTITLEMENT_REQUIRED": "auth.entitlement_required",
+      "NOT_FOUND": "resource.not_found",
+      "GEO_BLOCKED": "resource.geo_blocked",
+      "COPYRIGHT_UNAVAILABLE": "resource.copyright_unavailable",
+      "INVALID_SETTING": "config.invalid_setting",
+      "RATE_LIMITED": "upstream.rate_limited",
+      "HTTP_ERROR": "upstream.http_error",
+      "PROTOCOL_CHANGED": "upstream.protocol_changed"
+    },
+    "actions": {
+      "RELOGIN": "relogin",
+      "OPEN_SETTINGS": "open_settings",
+      "SWITCH_QUALITY": "switch_quality",
+      "UPDATE_PROVIDER": "update_provider",
+      "RETRY_LATER": "retry_later",
+      "NONE": "none"
+    }
   },
   "operations": {
     "capabilities": { "tag": 1, "request": "Bytes", "response": "Capabilities" },

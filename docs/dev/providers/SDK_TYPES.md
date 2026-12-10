@@ -52,6 +52,7 @@ Used by: `get`.
 | `durationMs` | `Long` | `number` | `required` | Duration in milliseconds; never infer seconds from magnitude. |
 | `album` | `String?` | `string \| null` | `null` | Album name. |
 | `coverUrl` | `String?` | `string \| null` | `null` | Optional cover image URL. |
+| `albumId` | `String?` | `string \| null` | `null` | Optional provider-local album ID that links this track to its album page; opaque, not a CPMediaId. |
 
 ## SearchRequest
 
@@ -189,7 +190,7 @@ Used by: nested record.
 
 | Field | Kotlin | TypeScript | Default | Meaning |
 |---|---|---|---|---|
-| `category` | `String` | `string` | `required` | Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse or Runtime. |
+| `category` | `String` | `string` | `required` | Canonical failure category drawn from FailureCategory. Allowed values: Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse, Runtime. |
 | `message` | `String` | `string` | `required` | Sanitized human-readable explanation, not a credential or upstream response dump. |
 
 ## Problem
@@ -200,14 +201,14 @@ Used by: nested record.
 
 | Field | Kotlin | TypeScript | Default | Meaning |
 |---|---|---|---|---|
-| `category` | `String` | `string` | `required` | Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse or Runtime. |
+| `category` | `String` | `string` | `required` | Canonical failure category drawn from FailureCategory; it must equal Failure.category on the same provider failure. Allowed values: Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse, Runtime. |
 | `message` | `String` | `string` | `required` | Sanitized human-readable explanation, not a credential or upstream response dump. |
-| `reason` | `String?` | `string \| null` | `null` | Optional machine-readable failure sub-reason, such as credentialExpired, httpStatus, geoBlocked, signatureFailed, captchaRequired, copyrightRestricted or vipRequired. |
+| `reason` | `String?` | `string \| null` | `null` | Optional machine-readable failure sub-reason drawn from FailureReason. Allowed values: auth.login_required, auth.session_expired, auth.challenge_required, auth.entitlement_required, resource.not_found, resource.geo_blocked, resource.copyright_unavailable, config.invalid_setting, upstream.rate_limited, upstream.http_error, upstream.protocol_changed. |
 | `userMessage` | `String?` | `string \| null` | `null` | Optional sanitized message suitable for user-facing display; never include credentials or stack traces. |
 | `upstreamCode` | `String?` | `string \| null` | `null` | Optional short upstream error code for triage; never include secrets or full upstream payloads. |
 | `retryable` | `Boolean?` | `boolean \| null` | `null` | Optional hint indicating whether retrying the operation later may succeed; null means unknown. |
 | `retryAfterMs` | `Long?` | `number \| null` | `null` | Nonnegative retry backoff in milliseconds within JavaScript safe-integer bounds; null means unspecified. |
-| `recoveryAction` | `String?` | `string \| null` | `null` | Optional recovery action hint: none, retry, reauth, checkNetwork, updateProvider, switchQuality or contactSupport. |
+| `recoveryAction` | `String?` | `string \| null` | `null` | Optional recovery action hint drawn from RecoveryAction. Allowed values: relogin, open_settings, switch_quality, update_provider, retry_later, none. |
 
 ## DiagnosticEntry
 
@@ -230,12 +231,12 @@ Used by: nested record.
 |---|---|---|---|---|
 | `id` | `String` | `string` | `required` | Stable non-blank issue identifier scoped to the provider, at most 1024 characters. |
 | `severity` | `String` | `string` | `required` | info, warning or error. |
-| `category` | `String` | `string` | `required` | Failure category associated with this issue, such as Authentication, Network, Runtime or InvalidResponse. |
-| `reason` | `String?` | `string \| null` | `null` | Optional machine-readable failure sub-reason, such as credentialExpired, httpStatus, geoBlocked, signatureFailed, captchaRequired, copyrightRestricted or vipRequired. |
+| `category` | `String` | `string` | `required` | Failure category associated with this issue, drawn from FailureCategory. Allowed values: Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse, Runtime. |
+| `reason` | `String?` | `string \| null` | `null` | Optional machine-readable failure sub-reason drawn from FailureReason. Allowed values: auth.login_required, auth.session_expired, auth.challenge_required, auth.entitlement_required, resource.not_found, resource.geo_blocked, resource.copyright_unavailable, config.invalid_setting, upstream.rate_limited, upstream.http_error, upstream.protocol_changed. |
 | `message` | `String` | `string` | `required` | Sanitized human-readable explanation, not a credential or upstream response dump. |
 | `userMessage` | `String?` | `string \| null` | `null` | Optional sanitized message suitable for user-facing display; never include credentials or stack traces. |
 | `upstreamCode` | `String?` | `string \| null` | `null` | Optional short upstream error code for triage; never include secrets or full upstream payloads. |
-| `recoveryAction` | `String?` | `string \| null` | `null` | Optional recovery action hint: none, retry, reauth, checkNetwork, updateProvider, switchQuality or contactSupport. |
+| `recoveryAction` | `String?` | `string \| null` | `null` | Optional recovery action hint drawn from RecoveryAction. Allowed values: relogin, open_settings, switch_quality, update_provider, retry_later, none. |
 | `affectedCapabilities` | `List<String>` | `string[]` | `[]` | Up to 500 capability identifiers impacted by this issue. |
 
 ## DiagnoseRequest

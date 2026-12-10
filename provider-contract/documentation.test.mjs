@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import schema from "./schema.mjs";
-import { operations, records, fields, fieldOverrides } from "./documentation.mjs";
+import { operations, records, fields, fieldOverrides, describeField } from "./documentation.mjs";
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const kotlin = [
@@ -37,7 +37,7 @@ test("every record and field has generated editor and reference semantics", () =
     assert.ok(models.includes(`/** ${records[name]} */\ndata class ${name}(`), name);
     assert.ok(ts.includes(`/** ${records[name]} */\nexport interface ${name} {`), name);
     for (const field of Object.keys(record)) {
-      const description = fieldOverrides[`${name}.${field}`] ?? fields[field];
+      const description = describeField(name, field);
       assert.ok(description, `${name}.${field}`);
       assert.ok(models.includes(`/** ${description} */\n    val ${field}:`), `${name}.${field}`);
       assert.ok(ts.includes(`/** ${description} */\n  readonly ${field}`), `${name}.${field}`);
@@ -87,6 +87,25 @@ test("documentation links resolve to local files and type anchors", () => {
         const headings = [...typeTable.matchAll(/^## (\w+)$/gm)].map(([, h]) => h.toLowerCase());
         assert.ok(headings.includes(url.hash.slice(1)), `${path}: ${target}`);
       }
+    }
+  }
+});
+
+test("hand-written docs quote the current operation count", () => {
+  const business = Object.values(schema.operations).filter(operation => operation.capability);
+  const counted = [
+    "docs/dev/providers/GUIDE.md",
+    "docs/dev/providers/QUICKSTART.md",
+    "docs/dev/providers/index.md",
+    "docs/dev/providers/CONTRACT_REVISIONS.md",
+    "provider-sdk-kmp/README.md",
+    "provider-contract/README.md",
+  ];
+  const pattern = /(\d+) 个业务操作|共 (\d+) 个操作|(\d+) 个，含登录|(\d+) 个 typed 操作|全部 (\d+) 个业务方法/g;
+  for (const path of counted) {
+    for (const match of read(path).matchAll(pattern)) {
+      const value = Number(match.slice(1).find(Boolean));
+      assert.equal(value, business.length, `${path}: stale operation count ${value}`);
     }
   }
 });

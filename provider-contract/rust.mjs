@@ -402,13 +402,14 @@ const vectors = [
       durationMs: 9500,
       album: null,
       coverUrl: "https://example.test/cover.png",
+      albumId: "18905",
     },
   },
   {
     name: "TrackPage",
     type: "TrackPage",
     value: {
-      items: [{ id: "A", title: "A", artists: [], durationMs: 1, album: null, coverUrl: null }],
+      items: [{ id: "A", title: "A", artists: [], durationMs: 1, album: null, coverUrl: null, albumId: null }],
       total: null,
       hasMore: false,
     },

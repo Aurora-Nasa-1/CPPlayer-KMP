@@ -24,6 +24,8 @@ export interface Track {
   readonly album?: string | null;
   /** Optional cover image URL. */
   readonly coverUrl?: string | null;
+  /** Optional provider-local album ID that links this track to its album page; opaque, not a CPMediaId. */
+  readonly albumId?: string | null;
 }
 
 /** Keyword search with bounded item-offset pagination. */
@@ -144,7 +146,7 @@ export interface LicenseResponse {
 
 /** Sanitized, categorized business failure; never include credentials or private request bodies. */
 export interface Failure {
-  /** Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse or Runtime. */
+  /** Canonical failure category drawn from FailureCategory. Allowed values: Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse, Runtime. */
   readonly category: string;
   /** Sanitized human-readable explanation, not a credential or upstream response dump. */
   readonly message: string;
@@ -152,11 +154,11 @@ export interface Failure {
 
 /** Extended sanitized failure payload emitted on wire envelope tag 2 when optional diagnostic fields are present. */
 export interface Problem {
-  /** Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse or Runtime. */
+  /** Canonical failure category drawn from FailureCategory; it must equal Failure.category on the same provider failure. Allowed values: Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse, Runtime. */
   readonly category: string;
   /** Sanitized human-readable explanation, not a credential or upstream response dump. */
   readonly message: string;
-  /** Optional machine-readable failure sub-reason, such as credentialExpired, httpStatus, geoBlocked, signatureFailed, captchaRequired, copyrightRestricted or vipRequired. */
+  /** Optional machine-readable failure sub-reason drawn from FailureReason. Allowed values: auth.login_required, auth.session_expired, auth.challenge_required, auth.entitlement_required, resource.not_found, resource.geo_blocked, resource.copyright_unavailable, config.invalid_setting, upstream.rate_limited, upstream.http_error, upstream.protocol_changed. */
   readonly reason?: string | null;
   /** Optional sanitized message suitable for user-facing display; never include credentials or stack traces. */
   readonly userMessage?: string | null;
@@ -166,7 +168,7 @@ export interface Problem {
   readonly retryable?: boolean | null;
   /** Nonnegative retry backoff in milliseconds within JavaScript safe-integer bounds; null means unspecified. */
   readonly retryAfterMs?: number | null;
-  /** Optional recovery action hint: none, retry, reauth, checkNetwork, updateProvider, switchQuality or contactSupport. */
+  /** Optional recovery action hint drawn from RecoveryAction. Allowed values: relogin, open_settings, switch_quality, update_provider, retry_later, none. */
   readonly recoveryAction?: string | null;
 }
 
@@ -184,9 +186,9 @@ export interface DiagnosticIssue {
   readonly id: string;
   /** info, warning or error. */
   readonly severity: string;
-  /** Failure category associated with this issue, such as Authentication, Network, Runtime or InvalidResponse. */
+  /** Failure category associated with this issue, drawn from FailureCategory. Allowed values: Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse, Runtime. */
   readonly category: string;
-  /** Optional machine-readable failure sub-reason, such as credentialExpired, httpStatus, geoBlocked, signatureFailed, captchaRequired, copyrightRestricted or vipRequired. */
+  /** Optional machine-readable failure sub-reason drawn from FailureReason. Allowed values: auth.login_required, auth.session_expired, auth.challenge_required, auth.entitlement_required, resource.not_found, resource.geo_blocked, resource.copyright_unavailable, config.invalid_setting, upstream.rate_limited, upstream.http_error, upstream.protocol_changed. */
   readonly reason?: string | null;
   /** Sanitized human-readable explanation, not a credential or upstream response dump. */
   readonly message: string;
@@ -194,7 +196,7 @@ export interface DiagnosticIssue {
   readonly userMessage?: string | null;
   /** Optional short upstream error code for triage; never include secrets or full upstream payloads. */
   readonly upstreamCode?: string | null;
-  /** Optional recovery action hint: none, retry, reauth, checkNetwork, updateProvider, switchQuality or contactSupport. */
+  /** Optional recovery action hint drawn from RecoveryAction. Allowed values: relogin, open_settings, switch_quality, update_provider, retry_later, none. */
   readonly recoveryAction?: string | null;
   /** Up to 500 capability identifiers impacted by this issue. */
   readonly affectedCapabilities?: string[];
@@ -2050,7 +2052,7 @@ export interface Tracks {
   search(request: SearchRequest, context: Context): Promise<TrackPage>;
   /** Get one track by its exact provider-local ID; return the same ID or NotFound. Capability: tracks.get. Tag: 3. Undeclared or unimplemented capabilities fail with Unsupported. */
   get(request: IdRequest, context: Context): Promise<Track>;
-  /** Get one outcome per input ID, in order, including duplicates. The default calls get and preserves per-item failures. Capability: tracks.getMany. Tag: 4. The host also permits the default batch path when tracks.get is declared. */
+  /** Get one outcome per input ID, in order, including duplicates. The default calls get through parallelGetMany with bounded concurrency, so a get override must tolerate concurrent calls. Capability: tracks.getMany. Tag: 4. The host also permits the default batch path when tracks.get is declared. */
   getMany(request: BatchRequest, context: Context): Promise<TrackBatch>;
   /** Resolve playable audio with the actual quality and explicit resource headers, not the account credential. Capability: tracks.resolve. Tag: 5. Undeclared or unimplemented capabilities fail with Unsupported. */
   resolve(request: ResolveRequest, context: Context): Promise<MediaResource>;
@@ -2499,6 +2501,14 @@ export interface Context {
     hmacSha256(key: Binary, message: Binary): Promise<Binary>;
     /** Raw MD5 digest for legacy protocol compatibility. Input: at most 4 MiB. */
     md5(bytes: Binary): Promise<Binary>;
+    /** AES-CBC with PKCS#5/PKCS#7 padding. Key: 16, 24 or 32 bytes. IV: exactly 16 bytes. */
+    aesCbcEncrypt(key: Binary, iv: Binary, data: Binary): Promise<Binary>;
+    /** AES-CBC decryption with PKCS#5/PKCS#7 padding removal. Same bounds as encryption. */
+    aesCbcDecrypt(key: Binary, iv: Binary, data: Binary): Promise<Binary>;
+    /** RSA PKCS#1 v1.5 signature over a PKCS#8 private key; digest is SHA-256, SHA-1 or MD5. */
+    rsaSign(key: Binary, data: Binary, digest: string): Promise<Binary>;
+    /** RSA PKCS#1 v1.5 verification with an X.509 public key; returns false, never throws, on mismatch. */
+    rsaVerify(key: Binary, data: Binary, signature: Binary, digest: string): Promise<boolean>;
   };
   /** Copy of session-local stored bytes, or null. Total storage is bounded to 1 MiB. */
   read(key: string): Promise<Binary | null>;

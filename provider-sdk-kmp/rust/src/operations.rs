@@ -557,7 +557,7 @@ pub trait MusicProvider: Send {
         unsupported()
     }
 
-    /// Get one outcome per input ID, in order, including duplicates. The default calls get and preserves per-item failures. Capability: `tracks.getMany`. Tag: 4.
+    /// Get one outcome per input ID, in order, including duplicates. The default calls get through parallelGetMany with bounded concurrency, so a get override must tolerate concurrent calls. Capability: `tracks.getMany`. Tag: 4.
     fn get_many(&mut self, request: BatchRequest, context: &ProviderContext) -> ProviderResult<TrackBatch> {
         let _ = (request, context);
         unsupported()

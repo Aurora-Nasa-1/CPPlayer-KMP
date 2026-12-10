@@ -7,13 +7,26 @@ plugins {
 }
 
 group = "cp.player"
-version = "0.1.0"
+version = "1.0.0"
 
 publishing {
     repositories {
         maven {
             name = "ProviderPreview"
             url = rootProject.layout.projectDirectory.dir("artifacts/provider-sdk/maven").asFile.toURI()
+        }
+        // GA coordinates: set the three properties to publish a real, resolvable
+        // artifact instead of the file-based preview repository.
+        val sdkRepositoryUrl = providers.gradleProperty("providerSdkRepositoryUrl").orNull
+        if (sdkRepositoryUrl != null) {
+            maven {
+                name = "ProviderRelease"
+                url = uri(sdkRepositoryUrl)
+                credentials {
+                    username = providers.gradleProperty("providerSdkRepositoryUser").orNull
+                    password = providers.gradleProperty("providerSdkRepositoryPassword").orNull
+                }
+            }
         }
     }
 }

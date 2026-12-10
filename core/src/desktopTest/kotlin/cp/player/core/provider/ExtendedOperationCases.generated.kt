@@ -788,7 +788,7 @@ private fun extendedCase87(): ExtendedOperationCase {
 
 private fun extendedCase88(): ExtendedOperationCase {
         val request = DjProgramsRequest(id = "Opaque-A", limit = 30, offset = 1, ascending = true)
-        val response = DjProgramPage(items = listOf(DjProgram(id = "Opaque-A", title = "title", radioId = null, track = Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null), description = null, publishedAtEpochMs = null)), total = 1L, hasMore = true)
+        val response = DjProgramPage(items = listOf(DjProgram(id = "Opaque-A", title = "title", radioId = null, track = Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null), description = null, publishedAtEpochMs = null)), total = 1L, hasMore = true)
         return ExtendedOperationCase("getDjPrograms", "dj.programs", 88, request, request.values(), response, response.values(),
             { it.getDjPrograms(request).values() },
             { source -> when (val result = source.getDjPrograms(request)) {
@@ -932,7 +932,7 @@ private fun extendedCase93(): ExtendedOperationCase {
 
 private fun extendedCase94(): ExtendedOperationCase {
         val request = PageRequest(limit = 30, offset = 1)
-        val response = DjProgramPage(items = listOf(DjProgram(id = "Opaque-A", title = "title", radioId = null, track = Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null), description = null, publishedAtEpochMs = null)), total = 1L, hasMore = true)
+        val response = DjProgramPage(items = listOf(DjProgram(id = "Opaque-A", title = "title", radioId = null, track = Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null), description = null, publishedAtEpochMs = null)), total = 1L, hasMore = true)
         return ExtendedOperationCase("getRecommendedPrograms", "dj.recommendedPrograms", 94, request, request.values(), response, response.values(),
             { it.getRecommendedPrograms(request).values() },
             { source -> when (val result = source.getRecommendedPrograms(request)) {
@@ -956,7 +956,7 @@ private fun extendedCase94(): ExtendedOperationCase {
 
 private fun extendedCase95(): ExtendedOperationCase {
         val request = IdRequest(id = "Opaque-A")
-        val response = DjProgram(id = "Opaque-A", title = "title", radioId = "Opaque-A", track = Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null), description = "description", publishedAtEpochMs = 1L)
+        val response = DjProgram(id = "Opaque-A", title = "title", radioId = "Opaque-A", track = Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null), description = "description", publishedAtEpochMs = 1L)
         return ExtendedOperationCase("getDjProgram", "dj.program", 95, request, request.values(), response, response.values(),
             { it.getDjProgram(request).values() },
             { source -> when (val result = source.getDjProgram(request)) {
@@ -1388,7 +1388,7 @@ private fun extendedCase112(): ExtendedOperationCase {
 
 private fun extendedCase113(): ExtendedOperationCase {
         val request = PageRequest(limit = 30, offset = 1)
-        val response = TrackPage(items = listOf(Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null)), total = 1L, hasMore = true)
+        val response = TrackPage(items = listOf(Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null)), total = 1L, hasMore = true)
         return ExtendedOperationCase("getRecentTracks", "accounts.recentTracks", 113, request, request.values(), response, response.values(),
             { it.getRecentTracks(request).values() },
             { source -> when (val result = source.getRecentTracks(request)) {
@@ -1652,7 +1652,7 @@ private fun extendedCase123(): ExtendedOperationCase {
 
 private fun extendedCase124(): ExtendedOperationCase {
         val request = HistoryTracksRequest(date = "2026-11-10")
-        val response = TrackPage(items = listOf(Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null)), total = 1L, hasMore = true)
+        val response = TrackPage(items = listOf(Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null)), total = 1L, hasMore = true)
         return ExtendedOperationCase("getRecommendationHistoryTracks", "recommendations.historyTracks", 124, request, request.values(), response, response.values(),
             { it.getRecommendationHistoryTracks(request).values() },
             { source -> when (val result = source.getRecommendationHistoryTracks(request)) {

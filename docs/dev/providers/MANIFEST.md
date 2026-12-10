@@ -34,6 +34,7 @@ ZIP 根目录必须包含 UTF-8 的 `manifest.json`。
 | `version` | 插件版本；仓库更新使用严格 SemVer |
 | `type` | `js` / `script`，或原生适配器 `native`；`jni` 仅为历史别名 |
 | `contract` | 必须精确为 `kmp-sdk-v1`；缺省、旧契约、未知主版本均拒绝 |
+| `contractRevision` | 可选正整数，缺省 = 1；声明本包编译所依据的契约修订号。高于宿主 `PROVIDER_SDK_CONTRACT_REVISION` 时拒绝并提示升级应用 |
 | `entryPoint` | 包内相对路径；不能是绝对路径，不能含反斜杠、冒号、空段、`.` 或 `..` 段 |
 | `nativeFactoryClass` | 可选自定义 JAR 适配器类；直接安装 DLL / SO / dylib 时不需要 |
 | `supportedAbis` | 原生包可选 ABI 列表；声明时必须包含当前平台 ABI |

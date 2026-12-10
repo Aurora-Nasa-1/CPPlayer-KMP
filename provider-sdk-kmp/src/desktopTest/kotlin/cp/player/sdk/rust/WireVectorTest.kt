@@ -19,16 +19,16 @@ class WireVectorTest {
 
     @Test
     fun `Track matches rust vectors`() {
-        val value = Track(id = "001", title = "Track 音乐", artists = listOf(Artist(id = null, name = "Artist"), Artist(id = "artist-B", name = "B")), durationMs = 9500L, album = null, coverUrl = "https://example.test/cover.png")
+        val value = Track(id = "001", title = "Track 音乐", artists = listOf(Artist(id = null, name = "Artist"), Artist(id = "artist-B", name = "B")), durationMs = 9500L, album = null, coverUrl = "https://example.test/cover.png", albumId = "18905")
         val bytes = WireWriter().also { value.write(it) }.finish()
-        assertEquals("030000003030310c000000547261636b20e99fb3e4b99002000000000600000041727469737401080000006172746973742d4201000000421c2500000000000000011e00000068747470733a2f2f6578616d706c652e746573742f636f7665722e706e67", bytes.joinToString("") { "%02x".format(it) })
+        assertEquals("030000003030310c000000547261636b20e99fb3e4b99002000000000600000041727469737401080000006172746973742d4201000000421c2500000000000000011e00000068747470733a2f2f6578616d706c652e746573742f636f7665722e706e6701050000003138393035", bytes.joinToString("") { "%02x".format(it) })
     }
 
     @Test
     fun `TrackPage matches rust vectors`() {
-        val value = TrackPage(items = listOf(Track(id = "A", title = "A", artists = listOf(), durationMs = 1L, album = null, coverUrl = null)), total = null, hasMore = false)
+        val value = TrackPage(items = listOf(Track(id = "A", title = "A", artists = listOf(), durationMs = 1L, album = null, coverUrl = null, albumId = null)), total = null, hasMore = false)
         val bytes = WireWriter().also { value.write(it) }.finish()
-        assertEquals("01000000010000004101000000410000000001000000000000000000000100", bytes.joinToString("") { "%02x".format(it) })
+        assertEquals("0100000001000000410100000041000000000100000000000000000000000100", bytes.joinToString("") { "%02x".format(it) })
     }
 
     @Test
