@@ -52,12 +52,15 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.ShortNavigationBarItemDefaults
+import androidx.compose.material3.WideNavigationRail
+import androidx.compose.material3.WideNavigationRailDefaults
+import androidx.compose.material3.WideNavigationRailItem
+import androidx.compose.material3.WideNavigationRailItemDefaults
+import androidx.compose.material3.WideNavigationRailValue
+import androidx.compose.material3.rememberWideNavigationRailState
 import androidx.compose.material3.Surface
 import androidx.compose.ui.text.font.FontWeight
 import cp.player.app.ui.theme.LocalIsDarkTheme
@@ -676,15 +679,20 @@ class MainScreen : RoutePage {
             bottomBarHide.enabled = bottomBarAutoHide
             if (!bottomBarAutoHide) bottomBarHide.reset()
         }
-        // 观察底栏可见高度变动（手势拖拽、吸附回弹、测量更新），实时同步给 DesktopShell
+        // 观察底栏可见高度变动（手势拖拽、吸附回弹、测量更新），实时同步给 DesktopShell。
+        // **高度与收起进度一起发**：根层 MiniPlayer 的位移、圆角、内容让位都吃这一个数，
+        // 分两路发会在同一帧里先后生效，卡片的变形就永远比底栏慢半拍。
         androidx.compose.runtime.LaunchedEffect(bottomBarHide) {
-            androidx.compose.runtime.snapshotFlow { bottomBarHide.visibleHeightPx }
-                .collect { visiblePx ->
-                    cp.player.app.ui.util.DesktopShell.miniPlayerBottomBarVisiblePx = visiblePx
-                }
+            androidx.compose.runtime.snapshotFlow {
+                bottomBarHide.visibleHeightPx to bottomBarHide.fraction
+            }.collect { (visiblePx, collapse) ->
+                cp.player.app.ui.util.DesktopShell.miniPlayerBottomBarVisiblePx = visiblePx
+                cp.player.app.ui.util.DesktopShell.miniPlayerBottomBarCollapseFraction = collapse
+            }
         }
         androidx.compose.runtime.SideEffect {
             cp.player.app.ui.util.DesktopShell.miniPlayerBottomBarVisiblePx = bottomBarHide.visibleHeightPx
+            cp.player.app.ui.util.DesktopShell.miniPlayerBottomBarCollapseFraction = bottomBarHide.fraction
         }
 
         Box(Modifier.fillMaxSize()) {
@@ -1045,6 +1053,8 @@ class MainScreen : RoutePage {
                                     bottomBarHide.barHeightPx = height.toFloat()
                                     cp.player.app.ui.util.DesktopShell.miniPlayerBottomBarVisiblePx =
                                         bottomBarHide.visibleHeightPx
+                                    cp.player.app.ui.util.DesktopShell.miniPlayerBottomBarCollapseFraction =
+                                        bottomBarHide.fraction
                                 },
                             )
                         },
@@ -1480,7 +1490,7 @@ private fun AppNavigationBar(
                 MaterialTheme.colorScheme.surfaceContainerLow
             }.let { if (customInterfaceBg) it.copy(alpha = 0.80f) else it }
         }
-        NavigationBar(
+        ShortNavigationBar(
             modifier = Modifier
                 .cpLiquidGlass(
                     preset = cp.player.app.ui.component.LiquidGlassPreset.Chrome,
@@ -1500,7 +1510,7 @@ private fun AppNavigationBar(
                 animationSpec = cp.player.app.ui.theme.CpMotion.spatialFast(),
                 label = "navIconScale$index",
             )
-            NavigationBarItem(
+            ShortNavigationBarItem(
                 selected = selected,
                 onClick = {
                     // 只在真的换了 tab 时给轻点：重复点当前 tab 没有状态变化，
@@ -1524,10 +1534,11 @@ private fun AppNavigationBar(
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     )
                 },
-                colors = NavigationBarItemDefaults.colors(
+                colors = ShortNavigationBarItemDefaults.colors(
                     selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                    selectedTextColorTopIconPosition = MaterialTheme.colorScheme.onSurface,
+                    selectedTextColorStartIconPosition = MaterialTheme.colorScheme.onSurface,
+                    selectedIndicatorColor = MaterialTheme.colorScheme.secondaryContainer,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
@@ -1558,17 +1569,22 @@ internal fun AppNavigationRail(
     val density = LocalDensity.current
     val customInterfaceBg = cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive.current
     val liquidGlass = cp.player.app.ui.component.LocalLiquidGlassEnabled.current
-    NavigationRail(
-        modifier = Modifier.cpLiquidGlass(
-            preset = cp.player.app.ui.component.LiquidGlassPreset.Chrome,
-        ),
-        containerColor = if (liquidGlass) {
+    val railState = rememberWideNavigationRailState()
+    val railContainerColor = if (liquidGlass) {
             Color.Transparent
         } else {
             MaterialTheme.colorScheme.surfaceContainerLow.let {
                 if (customInterfaceBg) it.copy(alpha = 0.78f) else it
             }
-        },
+    }
+    WideNavigationRail(
+        state = railState,
+        modifier = Modifier.cpLiquidGlass(
+            preset = cp.player.app.ui.component.LiquidGlassPreset.Chrome,
+        ),
+        colors = WideNavigationRailDefaults.colors(containerColor = railContainerColor),
+        arrangement = Arrangement.Center,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
     ) {
         val haptics = cp.player.app.ui.feedback.LocalCpHaptics.current
         // ⚠️ rail 内**不能**用 fillMaxWidth：NavigationRail 只把 minWidth 钉在 80dp，
@@ -1576,7 +1592,7 @@ internal fun AppNavigationRail(
         // constraints.minWidth 就是整窗宽，再被 maxOf(constraints.minWidth, …) 取成最终
         // 宽度 —— 左侧导航栏直接撑满全屏（平板界面「导航栏全屏」的根因）。
         // 宽度交给 M3 的 rail item token，高度才由 weight(1f) 吃满。
-        BoxWithConstraints(Modifier.weight(1f)) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val viewportHeight = maxHeight
             Layout(
                 modifier = Modifier
@@ -1637,7 +1653,7 @@ internal fun AppNavigationRail(
                         tabs.forEach { tab ->
                             val selected = selectedTabKey == tab.key
                             val label = tab.labelOf(s.navigation)
-                            NavigationRailItem(
+                            WideNavigationRailItem(
                                 selected = selected,
                                 onClick = {
                                     if (!selected) haptics.perform(cp.player.app.ui.feedback.CpHaptic.Tick)
@@ -1655,11 +1671,12 @@ internal fun AppNavigationRail(
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                     )
                                 },
-                                alwaysShowLabel = true,
-                                colors = NavigationRailItemDefaults.colors(
+                                railExpanded = railState.currentValue == WideNavigationRailValue.Expanded,
+                                colors = WideNavigationRailItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    selectedTextColorTopIconPosition = MaterialTheme.colorScheme.onSurface,
+                                    selectedTextColorStartIconPosition = MaterialTheme.colorScheme.onSurface,
+                                    selectedIndicatorColor = MaterialTheme.colorScheme.secondaryContainer,
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 ),

@@ -123,53 +123,40 @@ class BottomBarMiniPlayerLayoutTest {
         assertTrue(shouldShowMiniPlayer(true, false, false, DesktopShell.miniPlayerBlockedByChat))
     }
 
+    /**
+     * 底栏下沉**中途**的形态必须是两端之间的插值。
+     *
+     * 旧实现按 `hasBottomNavBarBelow` 二选一：底栏彻底消失那一帧，底部圆角从 0 直接跳到
+     * 物理圆角、内底垫从 0 跳到 10dp、进度留白从 6 跳到 8 —— 肉眼看就是「卡片突然变形」。
+     * 现在这三项都吃同一个 `collapse`（= 底栏收起进度），滑到一半就该是一半。
+     */
     @Test
-    fun `手机端无底栏或底栏隐藏时迷你播放器按同心圆角和悬浮边距进行胶囊化过渡`() {
-        val screenCorner = 32.dp
+    fun `贴边底片在底栏下沉中途按比例长出底角与内底垫`() {
+        val mid = computeMobileDockedLayoutMetrics(
+            hasBottomNavBarBelow = true,
+            bottomEdgeGap = 40.dp,
+            dockedBottomInset = 0.dp,
+            screenCorner = 44.dp,
+            physicalBottomCorner = 40.dp,
+            hasPhysicalScreenCorners = true,
+            collapse = 0.5f,
+        )
+        assertEquals(20.dp, mid.bottomCorner, "底角应取物理圆角的一半，而不是等底栏消失才出现")
+        assertEquals(5.dp, mid.effectiveBottomInset, "内底垫应同步长出一半（10dp × 0.5）")
+        assertEquals(7.dp, mid.progressBottomPadding, "进度留白应 6dp → 8dp 同步插值")
 
-        fun computeLayout(
-            isDesktop: Boolean,
-            isDockedToBottomBar: Boolean,
-            isTablet: Boolean = false,
-        ): Triple<Pair<androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp>, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp> {
-            val isDocked = isDockedToBottomBar && !isTablet
-            val horizontalMargin = when {
-                isTablet -> 16.dp
-                isDesktop || isDocked -> 8.dp
-                else -> 12.dp
-            }
-            val innerHorizontalPadding = if (isDesktop || isDocked) 12.dp else 16.dp
-            val floatingCorner = (screenCorner - horizontalMargin).coerceAtLeast(0.dp)
-            val defaultCorner = if (isTablet) screenCorner else floatingCorner
-            val topCorner = if (isDesktop || isDocked) 28.dp else defaultCorner
-            val bottomCorner = if (isDesktop || isDocked) 16.dp else defaultCorner
-            return Triple(topCorner to bottomCorner, horizontalMargin, innerHorizontalPadding)
-        }
-
-        // 1. 桌面端：始终保持默认圆角 (28dp, 16dp)，外边距 8dp，内边距 12dp
-        val desktopLayout = computeLayout(isDesktop = true, isDockedToBottomBar = false)
-        assertEquals(28.dp to 16.dp, desktopLayout.first)
-        assertEquals(8.dp, desktopLayout.second)
-        assertEquals(12.dp, desktopLayout.third)
-
-        // 2. 手机端有底栏（主页停靠态）：默认圆角 (28dp, 16dp)，外边距 8dp，内边距 12dp
-        val dockedLayout = computeLayout(isDesktop = false, isDockedToBottomBar = true)
-        assertEquals(28.dp to 16.dp, dockedLayout.first)
-        assertEquals(8.dp, dockedLayout.second)
-        assertEquals(12.dp, dockedLayout.third)
-
-        // 3. 手机端无底栏或收缩隐藏态（精致悬浮胶囊）：同心圆角 (20dp)，外边距扩展至 12dp，内边距补偿至 16dp
-        val floatingLayout = computeLayout(isDesktop = false, isDockedToBottomBar = false)
-        assertEquals(20.dp to 20.dp, floatingLayout.first)
-        assertEquals(12.dp, floatingLayout.second)
-        assertEquals(16.dp, floatingLayout.third)
-
-        // 4. 平板端（侧边栏无底栏）：默认与屏幕物理圆角完全一致 (32dp)，四边外边距统一 16dp
-        //    （底部为宿主 gap 12dp + 卡片内边距 4dp），内边距 16dp
-        val tabletLayout = computeLayout(isDesktop = false, isDockedToBottomBar = true, isTablet = true)
-        assertEquals(32.dp to 32.dp, tabletLayout.first)
-        assertEquals(16.dp, tabletLayout.second)
-        assertEquals(16.dp, tabletLayout.third)
+        val start = computeMobileDockedLayoutMetrics(
+            hasBottomNavBarBelow = true,
+            bottomEdgeGap = 80.dp,
+            dockedBottomInset = 0.dp,
+            screenCorner = 44.dp,
+            physicalBottomCorner = 40.dp,
+            hasPhysicalScreenCorners = true,
+            collapse = 0f,
+        )
+        assertEquals(0.dp, start.bottomCorner, "底栏全显时底角为 0dp，与导航栏无缝衔接")
+        assertEquals(0.dp, start.effectiveBottomInset)
+        assertEquals(6.dp, start.progressBottomPadding)
     }
 
     @Test

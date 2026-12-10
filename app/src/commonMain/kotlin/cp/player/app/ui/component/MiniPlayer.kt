@@ -84,6 +84,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import coil3.compose.AsyncImage
@@ -152,6 +153,14 @@ internal enum class MiniPlayerPresentation {
     TabletFloating,
     DesktopFloating,
     DesktopDocked,
+
+    /**
+     * 手机悬浮态：底栏还在 / 底栏已收尽。
+     *
+     * ⚠️ 这两个值**刻意渲染成同一套版式**：形态差异（外边距、圆角、内边距、主按钮尺寸）
+     * 全部由 `bottomBarCollapse` 连续插值，而不是靠枚举切换两套常量。留着两个值只是为了
+     * 让「当前停靠在底栏上还是已经贴到屏幕底边」这件事在调用侧可读。
+     */
     MobileFloatingAboveNav,
     MobileFloatingCapsule,
     MobileDocked,
@@ -216,6 +225,9 @@ internal fun computeScreenCornerHorizontalInward(
  * - 停靠在底部导航栏上方时：顶部 `28.dp`（与主卡片 / 浮层同档并同心包裹封面），底部 `0.dp`  seamless 衔接导航栏；
  * - 底栏收起或无底栏子页面贴近屏幕底边时：底部同步为真实物理屏幕圆角 [physicalBottomCorner]，
  *   并结合当前距屏幕底边高度与 [screenCorner] 自动外推水平留白，避免进度条与控制区被大圆角屏裁切。
+ *
+ * [collapse] 把这两种形态连成一段：底栏沉多少（0 → 1），底部圆角、内底垫与进度留白就补多少。
+ * 旧实现按 [hasBottomNavBarBelow] 二选一，于是「底栏刚好消失」的那一帧整块变形。
  */
 internal fun computeMobileDockedLayoutMetrics(
     hasBottomNavBarBelow: Boolean,
@@ -224,12 +236,15 @@ internal fun computeMobileDockedLayoutMetrics(
     screenCorner: Dp,
     physicalBottomCorner: Dp,
     hasPhysicalScreenCorners: Boolean,
-    minBottomFloor: Dp = if (!hasBottomNavBarBelow && hasPhysicalScreenCorners) 10.dp else 0.dp,
+    /** 底栏收起进度：0 = 底栏全显，1 = 底栏收尽 / 本页没有底栏。 */
+    collapse: Float = if (hasBottomNavBarBelow) 0f else 1f,
+    minBottomFloor: Dp = if (hasPhysicalScreenCorners) 10.dp * collapse.coerceIn(0f, 1f) else 0.dp,
 ): MobileDockedLayoutMetrics {
+    val t = collapse.coerceIn(0f, 1f)
     val safeGap = bottomEdgeGap.coerceAtLeast(0.dp)
     val safeInset = dockedBottomInset.coerceAtLeast(0.dp)
     val effectiveBottomInset = maxOf(safeInset, minBottomFloor.coerceAtLeast(0.dp))
-    val progressBottomPadding = if (hasBottomNavBarBelow) 6.dp else 8.dp
+    val progressBottomPadding = lerp(6.dp, 8.dp, t)
     val effectiveCorner = if (hasPhysicalScreenCorners) {
         maxOf(screenCorner, physicalBottomCorner).coerceAtLeast(0.dp)
     } else {
@@ -245,7 +260,9 @@ internal fun computeMobileDockedLayoutMetrics(
     val rowHorizontalPadding = maxOf(16.dp, rowInward + 12.dp)
 
     val topCorner = 28.dp
-    val bottomCorner = if (hasBottomNavBarBelow) 0.dp else physicalBottomCorner.coerceAtLeast(0.dp)
+    // 底栏从「还在」沉到「没有了」的过程中，卡片底角从 0dp 一路长到屏幕物理圆角 ——
+    // 与 [effectiveBottomInset] 同一个进度，所以「沉下去」和「长出底角」是同一次运动。
+    val bottomCorner = lerp(0.dp, physicalBottomCorner.coerceAtLeast(0.dp), t)
     return MobileDockedLayoutMetrics(
         topCorner = topCorner,
         bottomCorner = bottomCorner,
@@ -275,6 +292,18 @@ fun SharedTransitionScope.MiniPlayer(
     dockedBottomInset: Dp = 0.dp,
     dockedBottomGap: Dp = 0.dp,
     hasBottomNavBarBelow: Boolean = isDockedToBottomBar,
+    /**
+     * 底部导航栏的**收起进度**：`0` = 底栏全显，`1` = 底栏已收尽 / 本页根本没有底栏。
+     *
+     * 由宿主一路传下来（`MainScreen` 发布 `DesktopShell.miniPlayerBottomBarCollapseFraction`
+     * → `App` 的 `GlobalMiniPlayerBarOverlay` → 这里），与底栏自身的下沉量**是同一个数**。
+     * 小播放器的圆角、外边距、内容让位因此全部由它连续驱动：底栏一边沉、卡片一边收，
+     * 而不是各自在阈值处硬切（旧实现按 `底栏可见高度 > 36dp` / `> 2dp` 两个阈值整块跳变，
+     * 端上表现为「滑到一半卡片突然变矮一截」）。
+     *
+     * 负值表示调用方没接这条线：此时退化为按 [hasBottomNavBarBelow] 取 `0` / `1`。
+     */
+    bottomBarCollapse: Float = -1f,
     shellChromeColor: Color = cpChromeSurface(),
     mobileDockedSurfaceColor: Color = if (LocalIsDarkTheme.current) {
         MaterialTheme.colorScheme.surfaceContainer
@@ -304,11 +333,19 @@ fun SharedTransitionScope.MiniPlayer(
     val isEdgeDocked = isDesktopDocked || isMobileDocked
     val isMobileFloating = presentation == MiniPlayerPresentation.MobileFloatingCapsule ||
         presentation == MiniPlayerPresentation.MobileFloatingAboveNav
-    val isMobileCapsule = presentation == MiniPlayerPresentation.MobileFloatingCapsule
+    // 底栏收起进度：0 = 贴在底栏上，1 = 底栏收尽（贴着屏幕底边）。手机端**所有**形态参数
+    // 都由这一个连续量插值出来 —— 这是「跟着底栏一起变」而不是「到阈值才变」的关键。
+    val collapse = when {
+        bottomBarCollapse >= 0f -> bottomBarCollapse.coerceIn(0f, 1f)
+        hasBottomNavBarBelow -> 0f
+        else -> 1f
+    }
+    // 手机悬浮态的收敛量：8dp 边距 / 28+20dp 圆角 / 12dp 内边距 → 12dp / 32+32dp / 16dp。
+    val floatingMorph = if (isMobileFloating) collapse else 0f
     val coverCorner by animateDpAsState(
         targetValue = when {
             state.isPlaying -> 24.dp
-            isMobileCapsule -> 18.dp
+            isMobileFloating -> lerp(12.dp, 18.dp, floatingMorph)
             isTabletFloating -> 11.dp
             else -> 12.dp
         },
@@ -328,15 +365,15 @@ fun SharedTransitionScope.MiniPlayer(
         wheelSeekTarget = null
     }
 
-    // 外边距：贴边模式（桌面融合 / 手机贴边底片）为 0dp；底栏停靠悬浮态 8dp；手机悬浮胶囊态 12dp；
+    // 外边距：贴边模式（桌面融合 / 手机贴边底片）为 0dp；手机悬浮态 8dp → 底栏收尽后 12dp；
     // 平板右下角悬浮小窗态 16dp。
     val targetHorizontalMargin = when (presentation) {
         MiniPlayerPresentation.DesktopDocked,
         MiniPlayerPresentation.MobileDocked -> 0.dp
         MiniPlayerPresentation.TabletFloating -> 16.dp
-        MiniPlayerPresentation.DesktopFloating,
-        MiniPlayerPresentation.MobileFloatingAboveNav -> 8.dp
-        MiniPlayerPresentation.MobileFloatingCapsule -> 12.dp
+        MiniPlayerPresentation.DesktopFloating -> 8.dp
+        MiniPlayerPresentation.MobileFloatingAboveNav,
+        MiniPlayerPresentation.MobileFloatingCapsule -> lerp(8.dp, 12.dp, floatingMorph)
     }
     val targetVerticalMargin = if (isEdgeDocked) 0.dp else 4.dp
     val animatedStartMargin by animateDpAsState(
@@ -358,11 +395,6 @@ fun SharedTransitionScope.MiniPlayer(
     val screenCorner = rememberScreenCornerRadius()
     val physicalBottomCorner = rememberPhysicalBottomScreenCornerRadius()
     val hasPhysicalScreenCorners = isAndroidPlatform() || physicalBottomCorner > 0.dp
-    val animatedMobileBottomFloor by animateDpAsState(
-        targetValue = if (isMobileDocked && !hasBottomNavBarBelow && hasPhysicalScreenCorners) 10.dp else 0.dp,
-        animationSpec = CpMotion.spatial(),
-        label = "miniPlayerMobileBottomFloor",
-    )
     val mobileDockedMetrics = computeMobileDockedLayoutMetrics(
         hasBottomNavBarBelow = hasBottomNavBarBelow,
         bottomEdgeGap = dockedBottomGap,
@@ -370,17 +402,20 @@ fun SharedTransitionScope.MiniPlayer(
         screenCorner = screenCorner,
         physicalBottomCorner = physicalBottomCorner,
         hasPhysicalScreenCorners = hasPhysicalScreenCorners,
-        minBottomFloor = animatedMobileBottomFloor.coerceAtLeast(0.dp),
+        // 底栏沉多少、卡片就补多少：底部圆角、内底垫、进度留白都随这一个量长出来，
+        // 而不是等底栏彻底消失后一次性切换（旧实现会在最后一帧整块变形）。
+        collapse = collapse,
     )
 
-    // 内边距：贴边与悬浮胶囊态取 16dp 宽裕键线（贴屏幕底边时随物理圆角外推）；悬浮停靠态 12dp；平板小窗 14dp
+    // 内边距：贴边与悬浮态取 16dp 宽裕键线（贴屏幕底边时随物理圆角外推）；
+    // 手机悬浮态随底栏收起从 12dp 长到 16dp；平板小窗 14dp
     val targetInnerHorizontalPadding = when (presentation) {
-        MiniPlayerPresentation.DesktopFloating,
-        MiniPlayerPresentation.MobileFloatingAboveNav -> 12.dp
         MiniPlayerPresentation.TabletFloating -> 14.dp
-        MiniPlayerPresentation.DesktopDocked,
-        MiniPlayerPresentation.MobileFloatingCapsule -> 16.dp
+        MiniPlayerPresentation.DesktopDocked -> 16.dp
         MiniPlayerPresentation.MobileDocked -> mobileDockedMetrics.rowHorizontalPadding
+        MiniPlayerPresentation.DesktopFloating -> 12.dp
+        MiniPlayerPresentation.MobileFloatingAboveNav,
+        MiniPlayerPresentation.MobileFloatingCapsule -> lerp(12.dp, 16.dp, floatingMorph)
     }
     val animatedInnerHorizontalPadding by animateDpAsState(
         targetValue = targetInnerHorizontalPadding,
@@ -388,14 +423,15 @@ fun SharedTransitionScope.MiniPlayer(
         label = "miniPlayerInnerHorizontalPadding",
     )
 
-    // 底部进度条水平留白：贴边模式随屏幕圆角避让（至少 16dp）；悬浮停靠态 12dp；平板 16dp；手机悬浮胶囊 20dp 避开大圆角
+    // 底部进度条水平留白：贴边模式随屏幕圆角避让（至少 16dp）；平板 16dp；
+    // 手机悬浮态随底栏收起从 12dp 外推到 20dp（贴底后要让开大圆角）
     val targetProgressHorizontalPadding = when (presentation) {
         MiniPlayerPresentation.TabletFloating,
         MiniPlayerPresentation.DesktopDocked -> 16.dp
         MiniPlayerPresentation.MobileDocked -> mobileDockedMetrics.progressHorizontalPadding
-        MiniPlayerPresentation.MobileFloatingCapsule -> 20.dp
-        MiniPlayerPresentation.DesktopFloating,
-        MiniPlayerPresentation.MobileFloatingAboveNav -> 12.dp
+        MiniPlayerPresentation.DesktopFloating -> 12.dp
+        MiniPlayerPresentation.MobileFloatingAboveNav,
+        MiniPlayerPresentation.MobileFloatingCapsule -> lerp(12.dp, 20.dp, floatingMorph)
     }
     val animatedProgressHorizontalPadding by animateDpAsState(
         targetValue = targetProgressHorizontalPadding,
@@ -408,8 +444,9 @@ fun SharedTransitionScope.MiniPlayer(
         label = "miniPlayerProgressBottomPadding",
     )
 
-    // 手机端在底栏收缩隐藏或无底栏页面时，过渡到与屏幕同心的精致悬浮胶囊圆角：
-    // 圆角严格取「屏幕物理圆角 - 外边距」，保证卡片边框与手机屏幕边框处处等距；
+    // 手机悬浮态：底栏还在时是 28/20dp 的「贴在导航栏上方的卡片」，底栏收尽后一路长到
+    // 32/32dp —— 与屏幕同心，边框与屏幕边框处处等距。中间过程由 [floatingMorph] 连续插值，
+    // 所以「底栏沉下去」与「卡片变圆、让开屏幕圆角」是同一次运动。
     // 贴边融合态下：桌面端四角 0dp 与标题栏/侧栏融为一体；手机端顶部 28dp 圆弧（与封面 12dp+16dp 同心），
     // 底部在导航栏上方时为 0dp 无缝衔接，沉到屏幕底边时同步物理屏幕圆角。
     val floatingCorner = remember(screenCorner, targetHorizontalMargin) {
@@ -419,17 +456,17 @@ fun SharedTransitionScope.MiniPlayer(
         MiniPlayerPresentation.DesktopDocked -> 0.dp
         MiniPlayerPresentation.MobileDocked -> mobileDockedMetrics.topCorner
         MiniPlayerPresentation.DesktopFloating -> 28.dp
-        MiniPlayerPresentation.MobileFloatingAboveNav -> 28.dp
-        MiniPlayerPresentation.MobileFloatingCapsule -> 32.dp
         MiniPlayerPresentation.TabletFloating -> 22.dp
+        MiniPlayerPresentation.MobileFloatingAboveNav,
+        MiniPlayerPresentation.MobileFloatingCapsule -> lerp(28.dp, 32.dp, floatingMorph)
     }
     val targetBottomCorner = when (presentation) {
         MiniPlayerPresentation.DesktopDocked -> 0.dp
         MiniPlayerPresentation.MobileDocked -> mobileDockedMetrics.bottomCorner
         MiniPlayerPresentation.DesktopFloating -> 28.dp
-        MiniPlayerPresentation.MobileFloatingAboveNav -> 20.dp
-        MiniPlayerPresentation.MobileFloatingCapsule -> 32.dp
         MiniPlayerPresentation.TabletFloating -> 22.dp
+        MiniPlayerPresentation.MobileFloatingAboveNav,
+        MiniPlayerPresentation.MobileFloatingCapsule -> lerp(20.dp, 32.dp, floatingMorph)
     }
     val animatedBottomCorner by animateDpAsState(
         targetValue = targetBottomCorner,
@@ -593,9 +630,14 @@ fun SharedTransitionScope.MiniPlayer(
                                 strokeWidth = strokePx,
                             )
                         }
-                        if (hasBottomNavBarBelow && size.height > strokePx && size.width > 0f) {
+                        // 底部接缝（卡片与底栏之间那条细线）随底栏下沉**渐隐** —— 底栏收干净后
+                        // 它没有存在的理由，但按布尔量硬切会在最后一帧闪一条线。
+                        val seamAlpha = 1f - collapse
+                        if (seamAlpha > 0.01f && size.height > strokePx && size.width > 0f) {
                             drawLine(
-                                color = mobileBottomSeamColor,
+                                color = mobileBottomSeamColor.copy(
+                                    alpha = mobileBottomSeamColor.alpha * seamAlpha,
+                                ),
                                 start = Offset(0f, size.height - half),
                                 end = Offset(size.width, size.height - half),
                                 strokeWidth = strokePx,
@@ -821,10 +863,12 @@ fun SharedTransitionScope.MiniPlayer(
                         onMore = { moreSheets.showMoreMenu = true },
                     )
                 } else {
+                    // 手机悬浮态：底栏收起时横内边距 12 → 16dp（让开圆角）、竖内边距 10 → 7dp（收成一颗轻 pill）。
+                    // 旧实现是 `isMobileCapsule` 整块换一套 padding，滑到阈值处卡片高度会突然掉 6dp。
                     val rowModifier = when {
-                        isMobileCapsule -> Modifier.fillMaxWidth().padding(
-                            horizontal = 8.dp,
-                            vertical = 7.dp,
+                        isMobileFloating -> Modifier.fillMaxWidth().padding(
+                            horizontal = animatedInnerHorizontalPadding.coerceAtLeast(0.dp),
+                            vertical = lerp(10.dp, 7.dp, floatingMorph),
                         )
                         isTabletFloating -> Modifier.fillMaxWidth().padding(
                             start = animatedInnerHorizontalPadding.coerceAtLeast(0.dp),
@@ -898,6 +942,17 @@ fun SharedTransitionScope.MiniPlayer(
                         }
                         val actionBtnSize = if (isTabletFloating) 34.dp else 40.dp
                         val actionIconSize = if (isTabletFloating) 20.dp else 24.dp
+                        // 主按钮跟着形态一起长：贴底后手指落点更宽松，中间过程连续插值，不会跳尺寸。
+                        val playBtnSize by animateDpAsState(
+                            targetValue = when {
+                                isMobileFloating -> lerp(42.dp, 46.dp, floatingMorph)
+                                isMobileDocked -> 42.dp
+                                isTabletFloating -> 38.dp
+                                else -> 42.dp
+                            },
+                            animationSpec = CpMotion.spatial(),
+                            label = "miniPlayerPlayButtonSize",
+                        )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(if (isMobileDocked) 6.dp else 4.dp),
@@ -915,24 +970,19 @@ fun SharedTransitionScope.MiniPlayer(
                             CpPlayPauseButton(
                                 isPlaying = state.isPlaying,
                                 onClick = onTogglePlay,
-                                size = when {
-                                    isMobileCapsule -> 46.dp
-                                    isMobileDocked -> 42.dp
-                                    isTabletFloating -> 38.dp
-                                    else -> 42.dp
-                                },
+                                size = playBtnSize,
                                 isLoading = state.isBuffering,
                             )
-                            if (!isMobileCapsule) {
-                                MiniBarIconButton(
-                                    icon = Icons.Rounded.SkipNext,
-                                    contentDescription = s.player.nextTrack,
-                                    onClick = onSkipNext,
-                                    size = actionBtnSize,
-                                    iconSize = actionIconSize,
-                                    tint = if (useTonalFloatingPill) tonalPillInk else MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
+                            // 下一首**始终在**：旧胶囊态会把它整块撤掉，收到底栏那一刻按钮凭空消失，
+                            // 是那次「变换」里最显眼的一处硬切。形态变了、动作不该变。
+                            MiniBarIconButton(
+                                icon = Icons.Rounded.SkipNext,
+                                contentDescription = s.player.nextTrack,
+                                onClick = onSkipNext,
+                                size = actionBtnSize,
+                                iconSize = actionIconSize,
+                                tint = if (useTonalFloatingPill) tonalPillInk else MaterialTheme.colorScheme.onSurface,
+                            )
                         }
                     }
                 }
@@ -952,7 +1002,9 @@ fun SharedTransitionScope.MiniPlayer(
                     if (isDesktopDocked) {
                         Spacer(Modifier.height(2.dp))
                     }
-                } else if (!isMobileCapsule) {
+                } else {
+                    // 进度条**始终在**（旧胶囊态会整块撤掉它）：它是这颗卡片上最该被读到的一行，
+                    // 底栏收起时连同它一起消失，等于「同一块界面在中途换了内容」。
                     CpLinearProgress(
                         progress = progress,
                         modifier = Modifier

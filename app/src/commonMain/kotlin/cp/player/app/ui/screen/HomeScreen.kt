@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -147,8 +148,8 @@ import cp.player.app.ui.model.HomeUiState
 import cp.player.app.ui.model.NewSongRegion
 import cp.player.app.ui.model.PlaylistDetailScreenModel
 import cp.player.app.ui.model.PlaylistSource
+import cp.player.app.ui.theme.CpExpTitle
 import cp.player.app.ui.theme.CpMotion
-import cp.player.app.ui.theme.CpText as CpTextStyles
 import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.BackendResult
@@ -460,6 +461,7 @@ private fun HomeScreenContent(model: HomeScreenModel) {
             songName = track.name,
             artistName = track.artist,
             coverUrl = track.coverUrl,
+            trackInfo = track,
             isFavorite = favId in likedIds,
             isDownloaded = AppModel.isDownloaded(track.id),
             onDismiss = { selectedTrack = null },
@@ -1631,6 +1633,9 @@ private fun HomeSectionCard(
         containerColor = cp.player.app.ui.theme.cpCardSurface(),
         contentPadding = PaddingValues(bottom = 18.dp),
         fillHeight = false,
+        // 激活预留的浮起层级：分组卡在非玻璃下补淡描边 + 轻阴影（浅 4dp / 深 1dp），
+        // 与开放媒体墙拉开 L1/L0 层级；玻璃模式不加阴影，走模糊 + 玻璃描边（BentoCard 内部分支）。
+        elevated = true,
     ) {
         SectionTitleRow(
             title = title,
@@ -1659,8 +1664,7 @@ private fun SectionTitleRow(
         Column(Modifier.weight(1f)) {
             CpText(
                 title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+                style = CpExpTitle.section(title),
                 color = MaterialTheme.colorScheme.onSurface,
             )
             if (!subtitle.isNullOrBlank()) {
@@ -1822,10 +1826,11 @@ private fun HomeGreetingHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        val greeting = homeTimeGreeting()
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             CpText(
-                text = homeTimeGreeting(),
-                style = CpTextStyles.displayHero,
+                text = greeting,
+                style = CpExpTitle.hero(greeting),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
             )
@@ -2007,19 +2012,32 @@ private fun RankingRow(
     contained: Boolean = false,
 ) {
     val home = cpStrings().home
-    val containerColor = if (contained) cpNestedSurface() else cp.player.app.ui.theme.cpCardSurface()
+    val rankingInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val rankingHovered by rankingInteraction.collectIsHoveredAsState()
+    val standaloneCardColor = cpCardSurface()
+    val nestedSurfaceColor = cpNestedSurface()
+    val targetContainerColor = when {
+        !contained -> standaloneCardColor
+        rankingHovered -> nestedSurfaceColor
+        else -> Color.Transparent
+    }
+    val containerColor by animateColorAsState(
+        targetValue = targetContainerColor,
+        animationSpec = CpMotion.effects(),
+        label = "rankingRowContainer",
+    )
 
     val handleRankingClick = {
         CoverFlight.openPlaylist(ranking.resourceId, ranking.coverUrl)
         onClick()
     }
 
-    val rankingInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Surface(
         onClick = handleRankingClick,
         modifier = Modifier.fillMaxWidth().cpPressScale(rankingInteraction, pressedScale = 0.98f),
         shape = MaterialTheme.shapes.large,
         color = containerColor,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         interactionSource = rankingInteraction,
     ) {
         Row(
@@ -2034,8 +2052,11 @@ private fun RankingRow(
                         .size(28.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isTop3) MaterialTheme.colorScheme.primaryContainer
-                            else cpNestedSurface(),
+                            when {
+                                isTop3 -> MaterialTheme.colorScheme.primaryContainer
+                                contained -> Color.Transparent
+                                else -> cpNestedSurface()
+                            },
                         ),
                     contentAlignment = Alignment.Center,
                 ) {

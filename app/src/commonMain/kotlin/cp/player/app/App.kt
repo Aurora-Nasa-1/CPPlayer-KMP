@@ -498,8 +498,24 @@ fun App(
                     } else {
                         Modifier
                     }
-                    val androidWheelFallbackModifier = if (cp.player.app.platform.isAndroidPlatform()) {
-                        val scrollFactorPx = with(LocalDensity.current) { 64.dp.toPx() }
+                    // 页面级滚轮兜底（**所有平台**，不再只有 Android）。
+                    //
+                    // Compose 的滚轮只在 `Main` pass 由**可滚动容器自己**消费：鼠标落在
+                    // 页面的固定 header（问候抬头 / 每日推荐 / 下载页的页签行）、顶栏空白、
+                    // 卡片之间的留白上时，hit path 上没有任何 scrollable ⇒ 事件无人消费，
+                    // 页面一格都滚不动。而页面一旦滚下去，那片区域被列表接管，滚轮又「好了」，
+                    // 用户看到的就是「页面在顶部时鼠标滚轮向下滚没反应」。
+                    //
+                    // 这里在根节点（`Final` pass，晚于所有消费者）兜底：只有 `isConsumed`
+                    // 全为 false 才把滚动量交给 `PageScrollRegistry` 派发给当前页面的滚动容器。
+                    // 列表自己能滚时早已消费，横向卡片行的 `desktopHorizontalWheelScroll`
+                    // 也已在同一 pass 更早（子先父后）判断过，不会互相抢。
+                    //
+                    // ⚠️ 每格像素按平台取：桌面端 `scrollDelta.y` 单位是「行」
+                    // （AWT `preciseWheelRotation`，一格 = 1.0），乘 64dp 会一格滚掉大半屏。
+                    val pageWheelFallbackModifier = run {
+                        val stepDp = if (cp.player.app.platform.isAndroidPlatform()) 64.dp else 48.dp
+                        val scrollFactorPx = with(LocalDensity.current) { stepDp.toPx() }
                         Modifier.pointerInput(scrollFactorPx) {
                             awaitPointerEventScope {
                                 while (true) {
@@ -524,10 +540,8 @@ fun App(
                                 }
                             }
                         }
-                    } else {
-                        Modifier
                     }
-                    Box(Modifier.fillMaxSize().then(mouseNavModifier).then(androidWheelFallbackModifier)) {
+                    Box(Modifier.fillMaxSize().then(mouseNavModifier).then(pageWheelFallbackModifier)) {
                         Column(Modifier.fillMaxSize()) {
                             // 标题栏的**占位**（不是标题栏本身）：它和下面的内容同处一个 Column，
                             // 所以非沉浸态的内容位置与改造前完全一致；沉浸态收成 0，
@@ -978,33 +992,53 @@ private fun SharedTransitionScope.GlobalMiniPlayerBarOverlay(
         label = "miniPlayerSidebarInset",
     )
     val bottomBarVisiblePx = cp.player.app.ui.util.DesktopShell.miniPlayerBottomBarVisiblePx
+    // 底栏的**收起进度**：与底栏自身下沉量同源（`MainScreen` 的 `bottomBarHide.fraction`）。
+    // 小播放器的形态变换全吃这一个数 —— 底栏沉多少、卡片就收多少。
+    val bottomBarCollapseRaw = cp.player.app.ui.util.DesktopShell.miniPlayerBottomBarCollapseFraction
     val navigationBarInsets = WindowInsets.navigationBars.asPaddingValues()
     val navigationBarInset = navigationBarInsets.calculateBottomPadding().coerceAtLeast(0.dp)
     val navigationBarEndInset = navigationBarInsets.calculateEndPadding(LocalLayoutDirection.current).coerceAtLeast(0.dp)
-    val isBottomBarShowing = mainScreenVisible && !isTablet && (if (bottomBarVisiblePx >= 0f) with(density) { bottomBarVisiblePx.toDp() } > 36.dp else true)
-    val floatingTargetBottomGap = when {
-        isTablet -> maxOf(12.dp, navigationBarInset + 12.dp)
-        mainScreenVisible && expanded -> 12.dp
-        mainScreenVisible -> {
-            val barDp = if (bottomBarVisiblePx >= 0f) {
-                with(density) { bottomBarVisiblePx.toDp() }
-            } else {
-                80.dp
-            }
-            maxOf(barDp + 12.dp, navigationBarInset + 8.dp)
-        }
-        else -> navigationBarInset + 8.dp
-    }.coerceAtLeast(0.dp)
-    val animatedFloatingBottomGap by animateDpAsState(
-        targetValue = floatingTargetBottomGap,
-        animationSpec = cp.player.app.ui.theme.CpMotion.spatial(),
-        label = "miniPlayerBottomGap",
-    )
+    val barVisibleDp = if (bottomBarVisiblePx >= 0f) {
+        with(density) { bottomBarVisiblePx.toDp() }
+    } else {
+        80.dp
+    }
+    // 「底栏正躺在屏上」= 主屏 + 非平板 + 宿主已经量到过高度（负值 = 未初始化）。
+    // 只有这种场景下小播放器才该**跟手**；其余场景（子页面 / 平板 / 桌面宽屏）没有可跟随的对象。
+    val bottomBarOnScreen = mainScreenVisible && !isTablet && bottomBarCollapseRaw >= 0f
+    val bottomBarCollapse = when {
+        isTablet -> 1f
+        !mainScreenVisible -> 1f
+        bottomBarCollapseRaw >= 0f -> bottomBarCollapseRaw.coerceIn(0f, 1f)
+        else -> 0f
+    }
+    // 底栏是否「在屏上」的动画量（子页面 push/pop 时 1↔0）：底栏退场只是图形层下沉，
+    // 布局高度不变，所以小播放器的间隙必须自己乘这个量，否则返回主屏时会「先跳到全高、再等底栏浮上来」。
     val navBarPresence by animateFloatAsState(
         targetValue = if (mainScreenVisible) 1f else 0f,
         animationSpec = cp.player.app.ui.theme.CpMotion.spatial(),
         label = "miniPlayerNavBarPresence",
     )
+    val isBottomBarShowing = mainScreenVisible && !isTablet && (if (bottomBarVisiblePx >= 0f) barVisibleDp > 36.dp else true)
+    val floatingTargetBottomGap = when {
+        isTablet -> maxOf(12.dp, navigationBarInset + 12.dp)
+        mainScreenVisible && expanded -> 12.dp
+        mainScreenVisible -> maxOf(
+            barVisibleDp * navBarPresence.coerceIn(0f, 1f) + 12.dp,
+            navigationBarInset + 8.dp,
+        )
+        else -> navigationBarInset + 8.dp
+    }
+    val animatedFloatingBottomGap by animateDpAsState(
+        targetValue = floatingTargetBottomGap,
+        animationSpec = cp.player.app.ui.theme.CpMotion.spatial(),
+        label = "miniPlayerBottomGap",
+    )
+    // ⚠️ 底栏在屏上时**直接用原始值**，不再过 `animateDpAsState`。
+    // 底栏本身是逐帧跟手下沉的（`BottomBarHideState` 每帧回写），这里再套一层 spring，
+    // 两者就有了相位差 —— 端上表现为「导航栏已经沉下去了，小播放器还在半路」。
+    // 没有底栏可跟随时（子页面 / 平板 / 宽屏）才交给动画，避免那几处切换变成瞬移。
+    val floatingBottomGap = if (bottomBarOnScreen) floatingTargetBottomGap else animatedFloatingBottomGap
     val floatingProgress by animateFloatAsState(
         targetValue = if (effectiveFloating) 1f else 0f,
         animationSpec = cp.player.app.ui.theme.CpMotion.spatial(),
@@ -1025,7 +1059,7 @@ private fun SharedTransitionScope.GlobalMiniPlayerBarOverlay(
     val rawDockedInnerInset = if (isMobileDocked) mobileDockedInnerInset else 0.dp
     val safeBottomGap = lerp(
         rawDockedBottomGap,
-        animatedFloatingBottomGap.coerceAtLeast(0.dp),
+        floatingBottomGap.coerceAtLeast(0.dp),
         clampedFloatingProgress,
     ).coerceAtLeast(0.dp)
     val safeDockedInnerBottomInset = lerp(
@@ -1042,6 +1076,7 @@ private fun SharedTransitionScope.GlobalMiniPlayerBarOverlay(
         dockedBottomInset = safeDockedInnerBottomInset,
         dockedBottomGap = safeBottomGap,
         hasBottomNavBarBelow = hasBottomNavBarBelow,
+        bottomBarCollapse = bottomBarCollapse,
         playerTransition = playerTransition,
         desktopPlayerMotion = desktopPlayerMotion,
         onClick = onClick,
@@ -1069,6 +1104,7 @@ private fun SharedTransitionScope.GlobalMiniPlayerBar(
     dockedBottomInset: Dp,
     dockedBottomGap: Dp,
     hasBottomNavBarBelow: Boolean,
+    bottomBarCollapse: Float,
     playerTransition: Transition<Boolean>,
     desktopPlayerMotion: Boolean,
     onClick: () -> Unit,
@@ -1108,6 +1144,7 @@ private fun SharedTransitionScope.GlobalMiniPlayerBar(
                     dockedBottomInset = dockedBottomInset,
                     dockedBottomGap = dockedBottomGap,
                     hasBottomNavBarBelow = hasBottomNavBarBelow,
+                    bottomBarCollapse = bottomBarCollapse,
                     shellChromeColor = shellChromeColor,
                     mobileDockedSurfaceColor = mobileDockedSurfaceColor,
                     shellOutlineVariant = shellOutlineVariant,

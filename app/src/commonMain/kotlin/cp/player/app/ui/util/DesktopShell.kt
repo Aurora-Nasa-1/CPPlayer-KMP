@@ -188,6 +188,16 @@ object DesktopShell {
     /** 主壳层底部导航栏当前可见高度（px），供根层 MiniPlayer 跟随底栏移动。负值表示未初始化/使用兜底。 */
     var miniPlayerBottomBarVisiblePx by mutableStateOf(-1f)
 
+    /**
+     * 主壳层底部导航栏的**收起进度**（0 = 全显，1 = 收尽）。负值表示未初始化。
+     *
+     * 与 [miniPlayerBottomBarVisiblePx] 由同一处发布（`MainScreen` 的 `bottomBarHide`），
+     * 是底栏下沉的**同一个数**。根层 MiniPlayer 拿它连续驱动圆角 / 外边距 / 内容让位 ——
+     * 这样「底栏沉下去」与「小播放器变形成贴底卡片」是同一段运动，而不是两条各自
+     * 带阈值和动画的独立曲线（旧实现两处各自 animate，手势期间肉眼可见地不同步）。
+     */
+    var miniPlayerBottomBarCollapseFraction by mutableStateOf(-1f)
+
     /** 桌面消息面板打开会话时隐藏根层 MiniPlayer，避免遮住固定输入栏。 */
     var miniPlayerBlockedByChat by mutableStateOf(false)
 

@@ -260,7 +260,22 @@ private fun UserProfileContent(
                 actionLabel = s.library.retry,
                 onAction = { model.reload(uid, displayName, strings = s) },
             )
-            else -> Box(pageModifier.fillMaxSize()) {
+            else -> Box(
+                pageModifier.fillMaxSize().then(
+                    if (!cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive.current) {
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                0f to MaterialTheme.colorScheme.primary.copy(
+                                    alpha = if (cp.player.app.ui.theme.LocalIsDarkTheme.current) 0.12f else 0.06f,
+                                ),
+                                0.42f to Color.Transparent,
+                            ),
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
+            ) {
                 LazyScrollColumn(
                     state = smartScroll.listState,
                     modifier = Modifier.fillMaxSize(),
@@ -689,6 +704,7 @@ private fun UserProfileContent(
             songName = track.name,
             artistName = track.artist,
             coverUrl = track.coverUrl,
+            trackInfo = track,
             isFavorite = AppModel.isTrackLiked(track.id, likedIds),
             isDownloaded = AppModel.isDownloaded(track.id),
             onDismiss = { songOptionsTarget = null },
