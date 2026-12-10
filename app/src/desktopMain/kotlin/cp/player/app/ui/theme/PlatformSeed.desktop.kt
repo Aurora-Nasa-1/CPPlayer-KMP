@@ -4,7 +4,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toComposeImageBitmap
-import cp.player.core.util.stable.DesktopStableValue
+import cp.player.core.util.DesktopStableValue
 import java.io.File
 import java.util.concurrent.TimeUnit
 import org.jetbrains.skia.Image

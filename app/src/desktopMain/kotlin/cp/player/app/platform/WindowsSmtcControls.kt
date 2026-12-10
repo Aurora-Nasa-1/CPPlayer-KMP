@@ -4,6 +4,7 @@ import cp.player.core.music.TrackSummary
 import cp.player.core.playback.PlaybackController
 import cp.player.core.playback.PlaybackUiState
 import cp.player.core.util.VirtualThreadDispatcher
+import cp.player.core.util.sha256Hex
 import java.io.File
 import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
@@ -19,7 +20,6 @@ import java.net.HttpURLConnection
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import kotlin.math.abs
@@ -565,7 +565,7 @@ internal class WindowsSmtcControls private constructor(
             return runCatching { File(java.net.URI(url)) }.getOrNull()
         }
         if (!url.startsWith("http")) return null
-        val cached = File(dir, "${sha256(url)}.img")
+        val cached = File(dir, "${sha256Hex(url)}.img")
         if (cached.isFile) return cached
         requestRemoteCover(trackId, url, cached)
         return null
@@ -627,11 +627,6 @@ internal class WindowsSmtcControls private constructor(
     }
 
     private fun partialOf(target: File) = File(target.parentFile, "${target.name}.part")
-
-    private fun sha256(value: String): String =
-        MessageDigest.getInstance("SHA-256")
-            .digest(value.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
 
     companion object {
         /**

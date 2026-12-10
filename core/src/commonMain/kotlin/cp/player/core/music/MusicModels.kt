@@ -105,6 +105,8 @@ data class TrackSummary(
     val artists: List<ArtistSummary> = emptyList(),
     val mvId: Long? = null,
     val originalMediaId: String? = null,
+    /** Provider-local album ID, enabling "open album" from the now-playing view. */
+    val albumResourceId: String? = null,
 ) : cp.player.core.util.JavaSerializable
 
 /**

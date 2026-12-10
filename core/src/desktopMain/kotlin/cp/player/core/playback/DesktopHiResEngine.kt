@@ -385,6 +385,7 @@ object DesktopHiResEngine {
         return try {
             nativePause()
         } catch (e: Throwable) {
+            logger.log(Level.WARNING, "nativePause failed", e)
             false
         }
     }
@@ -394,6 +395,7 @@ object DesktopHiResEngine {
         return try {
             nativeResume()
         } catch (e: Throwable) {
+            logger.log(Level.WARNING, "nativeResume failed", e)
             false
         }
     }
@@ -403,6 +405,7 @@ object DesktopHiResEngine {
         return try {
             nativeStop()
         } catch (e: Throwable) {
+            logger.log(Level.WARNING, "nativeStop failed", e)
             false
         }
     }
@@ -412,6 +415,7 @@ object DesktopHiResEngine {
         return try {
             nativeSeek(positionSecs)
         } catch (e: Throwable) {
+            logger.log(Level.WARNING, "nativeSeek failed for $positionSecs", e)
             false
         }
     }
@@ -421,6 +425,7 @@ object DesktopHiResEngine {
         return try {
             nativeSetVolume(volume.coerceIn(0f, 1f))
         } catch (e: Throwable) {
+            logger.log(Level.WARNING, "nativeSetVolume failed for $volume", e)
             false
         }
     }
@@ -430,6 +435,7 @@ object DesktopHiResEngine {
         return try {
             nativeSetEqualizer(enabled, freqs, gains, qs)
         } catch (e: Throwable) {
+            logger.log(Level.WARNING, "nativeSetEqualizer failed", e)
             false
         }
     }
@@ -450,6 +456,7 @@ object DesktopHiResEngine {
         return try {
             nativeSetFx(enabled, balance, tempo, damp, filterHz, delayMs, size, mix, feedback, width)
         } catch (e: Throwable) {
+            logger.log(Level.WARNING, "nativeSetFx failed", e)
             false
         }
     }
@@ -866,7 +873,8 @@ object DesktopHiResEngine {
         if (!isInitialized) return true
         return try {
             nativeIsCrossfadePipelineActive()
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            logger.log(Level.WARNING, "nativeIsCrossfadePipelineActive failed", t)
             true
         }
     }
@@ -897,6 +905,7 @@ object DesktopHiResEngine {
         return try {
             nativeGetPlaybackSpeed().takeIf { it.isFinite() && it > 0f } ?: 1f
         } catch (t: Throwable) {
+            logger.log(Level.WARNING, "nativeGetPlaybackSpeed failed", t)
             1f
         }
     }

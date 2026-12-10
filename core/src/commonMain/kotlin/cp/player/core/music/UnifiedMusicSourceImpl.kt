@@ -927,6 +927,7 @@ internal fun Track.toDomain(providerId: String): TrackSummary = TrackSummary(
     name = title,
     artist = artists.mapNotNull { it.name.takeIf(String::isNotBlank) }.joinToString(" / "),
     album = album, coverUrl = coverUrl, durationMs = durationMs,
+    albumResourceId = albumId,
     artists = artists.filter { it.name.isNotBlank() }.map {
         ArtistSummary(id = it.id?.toLongOrNull() ?: 0, name = it.name, avatarUrl = null, resourceId = it.id.orEmpty())
     },

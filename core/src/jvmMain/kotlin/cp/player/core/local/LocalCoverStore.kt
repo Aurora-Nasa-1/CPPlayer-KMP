@@ -1,10 +1,10 @@
 package cp.player.core.local
 
+import cp.player.core.util.sha256Hex
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
 
 /**
  * 本地曲封面仓库（jvmMain：桌面端扫描链路使用）。
@@ -43,7 +43,7 @@ internal class LocalCoverStore(private val cacheDir: File) {
         val source = File(path)
         if (!source.isFile) return null
 
-        val key = sha256(path)
+        val key = sha256Hex(path)
         cacheDir.listFiles { f -> f.name.startsWith("$key.") && !f.name.endsWith(".part") }
             ?.firstOrNull()?.let { return toFileUriString(it) }
 
@@ -82,7 +82,7 @@ internal class LocalCoverStore(private val cacheDir: File) {
     /** 写入显式获取到的封面字节到缓存（如网络下载的歌曲封面缓存）。 */
     fun storeCoverBytes(path: String, bytes: ByteArray, ext: String = "jpg"): String? {
         if (bytes.isEmpty() || bytes.size > MAX_COVER_BYTES) return null
-        val key = sha256(path)
+        val key = sha256Hex(path)
         return runCatching {
             val target = File(cacheDir, "$key.$ext")
             val tmp = File(cacheDir, "$key.$ext.part")
@@ -359,11 +359,6 @@ internal class LocalCoverStore(private val cacheDir: File) {
     private fun syncsafe(data: ByteArray, at: Int): Int =
         (data[at].toInt() and 0x7F shl 21) or (data[at + 1].toInt() and 0x7F shl 14) or
             (data[at + 2].toInt() and 0x7F shl 7) or (data[at + 3].toInt() and 0x7F)
-
-    private fun sha256(value: String): String =
-        MessageDigest.getInstance("SHA-256")
-            .digest(value.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
 
     private companion object {
         const val MAX_ID3_BYTES = 8L * 1024 * 1024

@@ -1,4 +1,4 @@
-package cp.player.core.util.stable
+package cp.player.core.util
 
 import java.lang.invoke.MethodHandle
 import java.lang.invoke.MethodHandles
@@ -84,14 +84,6 @@ interface DesktopStableValue<T> {
         fun <T> supplier(factory: () -> T): () -> T {
             val holder = of<T>()
             return { holder.orElseSet(factory) }
-        }
-
-        /**
-         * 创建一个按索引惰性初始化的定长稳定列表（对齐 JEP 502 `StableValue.list` 规范）。
-         */
-        fun <E> list(size: Int, elementFactory: (Int) -> E): List<E> {
-            require(size >= 0) { "size must not be negative: $size" }
-            return DesktopStableList(size, elementFactory)
         }
     }
 }
@@ -297,25 +289,5 @@ internal class FallbackStableValue<T>(
 
     override fun toString(): String {
         return if (isSet()) "DesktopStableValue[set=${orElseThrow()}]" else "DesktopStableValue[unset]"
-    }
-}
-
-/**
- * 定长延迟惰性稳定列表（每个元素按需通过 [DesktopStableValue] 计算，计算后严格不可变）。
- */
-class DesktopStableList<E>(
-    override val size: Int,
-    private val elementFactory: (Int) -> E
-) : AbstractList<E>() {
-
-    private val elements = Array<DesktopStableValue<E>>(size) {
-        DesktopStableValue.of()
-    }
-
-    override fun get(index: Int): E {
-        if (index !in 0 until size) {
-            throw IndexOutOfBoundsException("Index $index out of bounds for size $size")
-        }
-        return elements[index].orElseSet { elementFactory(index) }
     }
 }

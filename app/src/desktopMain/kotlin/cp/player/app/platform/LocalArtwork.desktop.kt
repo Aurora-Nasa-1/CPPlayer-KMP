@@ -1,10 +1,10 @@
 package cp.player.app.platform
 
+import cp.player.core.util.sha256Hex
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
 
 /**
  * 从本地音频文件提取**内嵌封面**（桌面端）。
@@ -40,7 +40,7 @@ internal object LocalArtwork {
         val source = File(path)
         if (!source.isFile) return null
 
-        val key = sha256(path)
+        val key = sha256Hex(path)
         cacheDir.listFiles { f -> f.name.startsWith("$key.") }?.firstOrNull()?.let { return it }
 
         val found = runCatching { extractFrom(source) }.getOrNull() ?: return null
@@ -297,8 +297,4 @@ internal object LocalArtwork {
             (data[offset + 2].toInt() and 0xFF shl 8) or
             (data[offset + 3].toInt() and 0xFF)
 
-    private fun sha256(value: String): String =
-        MessageDigest.getInstance("SHA-256")
-            .digest(value.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
 }

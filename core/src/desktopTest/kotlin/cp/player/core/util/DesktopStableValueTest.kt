@@ -1,4 +1,4 @@
-package cp.player.core.util.stable
+package cp.player.core.util
 
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -7,7 +7,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class DesktopStableValueTest {
@@ -97,18 +96,5 @@ class DesktopStableValueTest {
         val val2 = supplier()
         assertEquals("result-1", val2)
         assertEquals(1, count, "Supplier must cache value and not invoke lambda again")
-    }
-
-    @Test
-    fun testStableList() {
-        val list = DesktopStableValue.list(5) { it * 10 }
-        assertEquals(5, list.size)
-        assertEquals(0, list[0])
-        assertEquals(20, list[2])
-        assertEquals(40, list[4])
-
-        assertFailsWith<IndexOutOfBoundsException> {
-            list[5]
-        }
     }
 }
