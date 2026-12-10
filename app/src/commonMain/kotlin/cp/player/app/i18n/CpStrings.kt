@@ -511,12 +511,21 @@ interface AppearanceStrings {
 
     val playerStyle: String
     val playerStyleNote: String
-    val playerStyleThreePane: String
     val playerStyleStandard: String
     val playerStyleExpressive: String
-    val playerStyleThreePaneNote: String
     val playerStyleStandardNote: String
     val playerStyleExpressiveNote: String
+    val playerThreePaneLayout: String
+    val playerThreePaneLayoutNote: String
+    val playerThreePaneLayoutDisabledNote: String
+    val playerCoverAndSeekSection: String
+    val playerWavySeekBar: String
+    val playerWavySeekBarNote: String
+    val playerArtworkShapeMode: String
+    val playerArtworkShapeModeNote: String
+    val playerArtworkShapePerSong: String
+    val playerArtworkShapeFixed: String
+    val playerArtworkShapeCycle: String
     val mobilePreferences: String
     val mobilePreferencesNote: String
     val playerSettingsTitle: String
@@ -1492,8 +1501,8 @@ interface PlayerStrings {
     val transferDeviceMenu: String
     val sleepTimerMenu: String
     val copyTrackInfo: String
-    val switchToStandardPlayer: String
-    val switchToThreePanePlayer: String
+    val togglePosterMode: String
+    val qualityAndInfo: String
     val collapsePlayer: String
 
     // —— 播放页页签与顶栏控件 ——

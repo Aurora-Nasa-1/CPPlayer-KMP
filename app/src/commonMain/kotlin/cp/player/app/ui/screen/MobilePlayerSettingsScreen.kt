@@ -5,6 +5,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Swipe
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -42,11 +43,10 @@ import cp.player.app.ui.util.DesktopShell
 import kotlin.math.roundToInt
 
 /**
- * 播放器设置：两种手机播放器共用同一份偏好。
+ * 播放器设置：简约（仿 AM）与表现力（M3E）共用同一份偏好。
  *
- * 歌词设置（翻译 / 注音 / 分词 / 逐字 / 来源）原先散在「播放与音质」，
- * 但它只影响播放页的呈现，跟着播放器样式走更符合用户心智；这里集中后
- * 三段式与标准播放器都能拿到同一组开关。
+ * 歌词设置（翻译 / 注音 / 分词 / 逐字 / 来源）与 M3E 表现力开关（三段横滑 / 波浪进度条 /
+ * 封面裁剪）集中于此。
  */
 class MobilePlayerSettingsScreen(private val targetSettingId: String? = null) : RoutePage {
     @Composable
@@ -67,20 +67,18 @@ class MobilePlayerSettingsScreen(private val targetSettingId: String? = null) : 
                 val isAndroid = isAndroidPlatform()
                 val showMobileStyles = isAndroid || DesktopShell.isMobileMode
                 if (showMobileStyles) {
+                    val isExpressive = config.style == MobilePlayerStyle.Expressive
                     val styleTitle = when (config.style) {
-                        MobilePlayerStyle.ThreePane -> s.appearance.playerStyleThreePane
                         MobilePlayerStyle.Minimal -> s.appearance.playerStyleStandard
                         MobilePlayerStyle.Expressive -> s.appearance.playerStyleExpressive
                     }
                     val styleNote = when (config.style) {
-                        MobilePlayerStyle.ThreePane -> s.appearance.playerStyleThreePaneNote
                         MobilePlayerStyle.Minimal -> s.appearance.playerStyleStandardNote
                         MobilePlayerStyle.Expressive -> s.appearance.playerStyleExpressiveNote
                     }
                     val styleIndex = when (config.style) {
-                        MobilePlayerStyle.ThreePane -> 0
-                        MobilePlayerStyle.Minimal -> 1
-                        MobilePlayerStyle.Expressive -> 2
+                        MobilePlayerStyle.Minimal -> 0
+                        MobilePlayerStyle.Expressive -> 1
                     }
                     SettingsHeroCard(
                         title = styleTitle,
@@ -92,7 +90,7 @@ class MobilePlayerSettingsScreen(private val targetSettingId: String? = null) : 
                     CpPlayerStylePreviewPair(
                         classicLabel = s.appearance.playerStyleStandard,
                         boldLabel = s.appearance.playerStyleExpressive,
-                        isBoldSelected = config.style == MobilePlayerStyle.Expressive,
+                        isBoldSelected = isExpressive,
                         onSelectClassic = {
                             haptics.perform(CpHaptic.Tick)
                             AppModel.setMobilePlayerStyle(MobilePlayerStyle.Minimal)
@@ -109,7 +107,6 @@ class MobilePlayerSettingsScreen(private val targetSettingId: String? = null) : 
                             title = s.appearance.playerStyle,
                             subtitle = styleNote,
                             options = listOf(
-                                s.appearance.playerStyleThreePane,
                                 s.appearance.playerStyleStandard,
                                 s.appearance.playerStyleExpressive,
                             ),
@@ -118,8 +115,7 @@ class MobilePlayerSettingsScreen(private val targetSettingId: String? = null) : 
                                 haptics.perform(CpHaptic.Tick)
                                 AppModel.setMobilePlayerStyle(
                                     when (index) {
-                                        0 -> MobilePlayerStyle.ThreePane
-                                        1 -> MobilePlayerStyle.Minimal
+                                        0 -> MobilePlayerStyle.Minimal
                                         else -> MobilePlayerStyle.Expressive
                                     },
                                 )
@@ -135,32 +131,61 @@ class MobilePlayerSettingsScreen(private val targetSettingId: String? = null) : 
                 }
 
                 SettingsSection(
-                    title = if (s.appearance.playerStyle == "播放器样式") "封面形态与波形进度" else "Cover Shape & Seek Bar",
+                    title = s.appearance.playerCoverAndSeekSection,
                     animateSize = true,
                 ) {
-                    val isZh = s.appearance.playerStyle == "播放器样式"
+                    val isExpressive = config.style == MobilePlayerStyle.Expressive
+                    val sectionTotal = if (showMobileStyles) 3 else 2
+                    var rowIndex = 0
+                    if (showMobileStyles) {
+                        SettingsSwitchItem(
+                            title = s.appearance.playerThreePaneLayout,
+                            subtitle = if (isExpressive) {
+                                s.appearance.playerThreePaneLayoutNote
+                            } else {
+                                s.appearance.playerThreePaneLayoutDisabledNote
+                            },
+                            icon = Icons.Filled.Swipe,
+                            checked = config.threePaneEnabled,
+                            enabled = isExpressive,
+                            onCheckedChange = { checked ->
+                                haptics.perform(CpHaptic.Tick)
+                                AppModel.updateMobilePlayerCustomConfig { it.copy(threePaneEnabled = checked) }
+                            },
+                            index = rowIndex++,
+                            total = sectionTotal,
+                            modifier = Modifier.settingsSearchTarget(
+                                "mobile_player_three_pane",
+                                targetSettingId,
+                            ),
+                        )
+                    }
                     SettingsSwitchItem(
-                        title = if (isZh) "波浪动态进度条" else "Wavy Progress Seek Bar",
-                        subtitle = if (isZh) "在播放页中展示随播放状态律动的 M3E 波浪进度条" else "Animate expressive wavy seek bar during playback",
+                        title = s.appearance.playerWavySeekBar,
+                        subtitle = s.appearance.playerWavySeekBarNote,
                         icon = Icons.Filled.GraphicEq,
                         checked = config.useWavySeekBar,
                         onCheckedChange = { checked ->
                             haptics.perform(CpHaptic.Tick)
                             AppModel.updateMobilePlayerCustomConfig { it.copy(useWavySeekBar = checked) }
                         },
-                        index = 0,
-                        total = 2,
+                        index = rowIndex++,
+                        total = sectionTotal,
+                        modifier = Modifier.settingsSearchTarget(
+                            "mobile_player_wavy_seekbar",
+                            targetSettingId,
+                        ),
                     )
                     SettingsOptionBlockItem(
-                        title = if (isZh) "专辑封面几何裁剪" else "Artwork Shape Mode",
-                        subtitle = if (isZh) "选择按歌曲切换、固定几何形状或连续轮换" else "Per-song, fixed geometry, or cycling polygons",
-                        index = 1,
-                        total = 2,
+                        title = s.appearance.playerArtworkShapeMode,
+                        subtitle = s.appearance.playerArtworkShapeModeNote,
+                        index = rowIndex,
+                        total = sectionTotal,
                     ) {
                         val modeLabels = listOf(
-                            if (isZh) "每首切换" else "Per song",
-                            if (isZh) "固定形状" else "Fixed",
-                            if (isZh) "连续轮换" else "Cycle",
+                            s.appearance.playerArtworkShapePerSong,
+                            s.appearance.playerArtworkShapeFixed,
+                            s.appearance.playerArtworkShapeCycle,
                         )
                         CpConnectedChoice(
                             selectedIndex = config.coverShapeMode.ordinal,

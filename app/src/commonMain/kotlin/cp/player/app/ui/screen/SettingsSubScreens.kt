@@ -496,9 +496,8 @@ class AppearanceSettingsScreen(
                 if (isAndroid || cp.player.app.ui.util.DesktopShell.isMobileMode) {
                     val mobilePlayerConfig by AppModel.mobilePlayerCustomConfigFlow.collectAsState()
                     val styleIndex = when (mobilePlayerConfig.style) {
-                        cp.player.app.ui.model.MobilePlayerStyle.ThreePane -> 0
-                        cp.player.app.ui.model.MobilePlayerStyle.Minimal -> 1
-                        cp.player.app.ui.model.MobilePlayerStyle.Expressive -> 2
+                        cp.player.app.ui.model.MobilePlayerStyle.Minimal -> 0
+                        cp.player.app.ui.model.MobilePlayerStyle.Expressive -> 1
                     }
                     SettingsSection(s.appearance.sectionMobile) {
                         SettingsSegmentedItem(
@@ -506,7 +505,6 @@ class AppearanceSettingsScreen(
                             modifier = Modifier.settingsSearchTarget("appearance_modern_mobile_player", targetSettingId),
                             subtitle = s.appearance.playerStyleNote,
                             options = listOf(
-                                s.appearance.playerStyleThreePane,
                                 s.appearance.playerStyleStandard,
                                 s.appearance.playerStyleExpressive,
                             ),
@@ -514,8 +512,7 @@ class AppearanceSettingsScreen(
                             onSelect = { index ->
                                 AppModel.setMobilePlayerStyle(
                                     when (index) {
-                                        0 -> cp.player.app.ui.model.MobilePlayerStyle.ThreePane
-                                        1 -> cp.player.app.ui.model.MobilePlayerStyle.Minimal
+                                        0 -> cp.player.app.ui.model.MobilePlayerStyle.Minimal
                                         else -> cp.player.app.ui.model.MobilePlayerStyle.Expressive
                                     },
                                 )

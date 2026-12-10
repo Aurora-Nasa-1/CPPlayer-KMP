@@ -1746,9 +1746,8 @@ object AppModel {
         _showRubyLyrics.value = enabled
     }
 
-    // ============ 手机端播放界面样式（标准 / 三段式）与布局微调（持久化） ============
+    // ============ 手机端播放界面样式（简约 / M3E 表现力）与布局微调（持久化） ============
 
-    private const val KEY_MODERN_MOBILE_PLAYER = "modern_mobile_player"
     private const val KEY_MOBILE_PLAYER_COVER_SCALE = "mobile_player_cover_scale"
     private const val KEY_MOBILE_PLAYER_COVER_CORNER = "mobile_player_cover_corner"
     private const val KEY_MOBILE_PLAYER_COVER_ELEVATION = "mobile_player_cover_elevation"
@@ -1764,18 +1763,17 @@ object AppModel {
     private const val KEY_MOBILE_PLAYER_IMMERSIVE_TIMEOUT = "mobile_player_immersive_timeout"
     private const val KEY_MOBILE_PLAYER_POSTER_MODE = "mobile_player_poster_mode"
     private const val KEY_MOBILE_PLAYER_STYLE = "mobile_player_style"
+    private const val KEY_MOBILE_PLAYER_THREE_PANE = "mobile_player_three_pane"
     private const val KEY_MOBILE_PLAYER_COVER_SHAPE_MODE = "mobile_player_cover_shape_mode"
     private const val KEY_MOBILE_PLAYER_COVER_SHAPE_INDEX = "mobile_player_cover_shape_index"
 
     private fun loadMobilePlayerCustomConfig(): cp.player.app.ui.model.MobilePlayerCustomConfig {
-        val legacyEnabled = settings.getString(KEY_MODERN_MOBILE_PLAYER)?.toBooleanStrictOrNull() ?: true
         val resolvedStyle = cp.player.app.ui.model.MobilePlayerStyle.fromStorageKey(
             key = settings.getString(KEY_MOBILE_PLAYER_STYLE),
-            fallbackEnabled = legacyEnabled,
         )
         return cp.player.app.ui.model.MobilePlayerCustomConfig(
-            enabled = resolvedStyle != cp.player.app.ui.model.MobilePlayerStyle.ThreePane,
             style = resolvedStyle,
+            threePaneEnabled = settings.getString(KEY_MOBILE_PLAYER_THREE_PANE)?.toBooleanStrictOrNull() ?: false,
             coverScale = settings.getString(KEY_MOBILE_PLAYER_COVER_SCALE)?.toFloatOrNull() ?: 0.72f,
             coverCornerDp = settings.getString(KEY_MOBILE_PLAYER_COVER_CORNER)?.toIntOrNull() ?: 24,
             coverElevationDp = settings.getString(KEY_MOBILE_PLAYER_COVER_ELEVATION)?.toIntOrNull() ?: 16,
@@ -1801,14 +1799,10 @@ object AppModel {
     val mobilePlayerCustomConfigFlow: StateFlow<cp.player.app.ui.model.MobilePlayerCustomConfig> =
         _mobilePlayerCustomConfig.asStateFlow()
 
-    val modernMobilePlayerEnabledFlow: StateFlow<Boolean> =
-        _mobilePlayerCustomConfig.map { it.enabled }.stateIn(modelScope, SharingStarted.Eagerly, _mobilePlayerCustomConfig.value.enabled)
-
     fun mobilePlayerCustomConfig(): cp.player.app.ui.model.MobilePlayerCustomConfig = _mobilePlayerCustomConfig.value
 
     fun updateMobilePlayerCustomConfig(transform: (cp.player.app.ui.model.MobilePlayerCustomConfig) -> cp.player.app.ui.model.MobilePlayerCustomConfig) {
         val updated = transform(_mobilePlayerCustomConfig.value)
-        settings.putString(KEY_MODERN_MOBILE_PLAYER, updated.enabled.toString())
         settings.putString(KEY_MOBILE_PLAYER_COVER_SCALE, updated.coverScale.toString())
         settings.putString(KEY_MOBILE_PLAYER_COVER_CORNER, updated.coverCornerDp.toString())
         settings.putString(KEY_MOBILE_PLAYER_COVER_ELEVATION, updated.coverElevationDp.toString())
@@ -1824,6 +1818,7 @@ object AppModel {
         settings.putString(KEY_MOBILE_PLAYER_IMMERSIVE_TIMEOUT, updated.lyricsImmersiveTimeoutSeconds.toString())
         settings.putString(KEY_MOBILE_PLAYER_POSTER_MODE, updated.posterMode.toString())
         settings.putString(KEY_MOBILE_PLAYER_STYLE, updated.style.storageKey)
+        settings.putString(KEY_MOBILE_PLAYER_THREE_PANE, updated.threePaneEnabled.toString())
         settings.putString(KEY_MOBILE_PLAYER_COVER_SHAPE_MODE, updated.coverShapeMode.storageKey)
         settings.putString(KEY_MOBILE_PLAYER_COVER_SHAPE_INDEX, updated.coverFixedShapeIndex.toString())
         _mobilePlayerCustomConfig.value = updated
@@ -1831,22 +1826,7 @@ object AppModel {
 
     fun setMobilePlayerStyle(style: cp.player.app.ui.model.MobilePlayerStyle) {
         updateMobilePlayerCustomConfig {
-            it.copy(
-                enabled = style != cp.player.app.ui.model.MobilePlayerStyle.ThreePane,
-                style = style,
-            )
-        }
-    }
-
-    fun setModernMobilePlayerEnabled(enabled: Boolean) {
-        updateMobilePlayerCustomConfig {
-            val nextStyle = when {
-                !enabled -> cp.player.app.ui.model.MobilePlayerStyle.ThreePane
-                it.style == cp.player.app.ui.model.MobilePlayerStyle.ThreePane ->
-                    cp.player.app.ui.model.MobilePlayerStyle.Minimal
-                else -> it.style
-            }
-            it.copy(enabled = enabled, style = nextStyle)
+            it.copy(style = style)
         }
     }
 
