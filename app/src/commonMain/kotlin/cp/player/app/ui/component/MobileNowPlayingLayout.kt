@@ -638,6 +638,7 @@ internal fun PlayerTimeline(
                     enabled = seekable,
                     onSeek = onSeek,
                     trackKey = state.currentTrack?.id,
+                    onScrubPreview = remember(scrub) { { ms: Long? -> scrub.value = ms } },
                     modifier = Modifier.fillMaxWidth().testTag("player-seek"),
                 )
             }

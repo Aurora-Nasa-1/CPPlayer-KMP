@@ -29,6 +29,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,6 +56,9 @@ import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.model.CommentScreenModel
 import cp.player.app.ui.model.MobilePlayerStyle
 import cp.player.app.ui.navigation.LocalAppNavigator
+import cp.player.app.ui.util.next
+import cp.player.app.ui.util.resolveMergedPlayMode
+import cp.player.app.ui.util.toPlaybackModes
 import cp.player.app.ui.util.LocalKeyboardSurfaceActive
 import cp.player.app.ui.util.QueueToggleRegistry
 import cp.player.app.ui.theme.CpMotion
@@ -96,13 +100,17 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
     onPlayAt: (Int) -> Unit,
     onRemoveQueue: (Int) -> Unit,
     onMoveQueue: (Int, Int) -> Unit,
+    onCyclePlayMode: (() -> Unit)? = null,
 ) {
     val navigator = LocalAppNavigator.current
     val config by AppModel.mobilePlayerCustomConfigFlow.collectAsState()
     val haptics = LocalCpHaptics.current
     val scope = rememberCoroutineScope()
     val supportsComments = rememberActiveProviderSupports(ProviderCapability.COMMENTS)
+    val isExpressive = config.style == MobilePlayerStyle.Expressive
+    val threePaneActive = isExpressive && config.threePaneEnabled
     var lyricsExpanded by rememberSaveable { mutableStateOf(false) }
+    var threePanePage by rememberSaveable { mutableIntStateOf(1) }
     var showQueue by remember { mutableStateOf(false) }
     val keyboardSurfaceActive = LocalKeyboardSurfaceActive.current
     val queueEntry = remember {
@@ -123,13 +131,18 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
 
     val anySheetOpen = showQueue || showComments || more.showMoreMenu || more.showSimilarSongs ||
         more.showAddToPlaylist || more.showSleepTimer || more.showSongInfo || more.showDevicePicker || more.showLyricOffset
-    val isImmersive = isAndroidPlatform() && lyricsExpanded && config.lyricsImmersiveEnabled && isImmersiveActive && !anySheetOpen
+    val isLyricsVisible = if (threePaneActive) threePanePage == 0 else lyricsExpanded
+    val isImmersive = isAndroidPlatform() && isLyricsVisible && config.lyricsImmersiveEnabled && isImmersiveActive && !anySheetOpen
 
     BackHandler(enabled = isImmersive) {
         isImmersiveActive = false
     }
 
-    BackHandler(enabled = !isImmersive && lyricsExpanded && !showQueue && !showComments) {
+    BackHandler(enabled = !isImmersive && threePaneActive && threePanePage != 1 && !showQueue && !showComments) {
+        threePanePage = 1
+    }
+
+    BackHandler(enabled = !isImmersive && !threePaneActive && lyricsExpanded && !showQueue && !showComments) {
         lyricsExpanded = false
     }
 
@@ -210,7 +223,6 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
         )
     } else Modifier
 
-    val isExpressive = config.style == MobilePlayerStyle.Expressive
     val colorScheme = MaterialTheme.colorScheme
     val fallbackColors = remember(
         isExpressive,
@@ -251,6 +263,34 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
             contentPadding = PaddingValues(vertical = 32.dp),
         )
     }
+    val commentsSlot: (@Composable (Modifier) -> Unit)? = if (supportsComments && currentTrack != null) {
+        { commentsModifier ->
+            val model = remember(currentTrack.id) { CommentScreenModel(currentTrack.id, "music") }
+            CommentPane(
+                model = model,
+                modifier = commentsModifier,
+                sortChipContainerColor = cpNestedSurface(),
+            )
+        }
+    } else null
+    val queueSlot: (@Composable (Modifier) -> Unit)? = if (!supportsComments) {
+        { queueModifier ->
+            QueueContent(
+                queue = state.queue,
+                currentIndex = state.currentIndex,
+                onPlayAt = onPlayAt,
+                onRemove = onRemoveQueue,
+                onMove = onMoveQueue,
+                onClear = onClearQueue,
+                onClose = null,
+                shuffleEnabled = state.shuffleEnabled,
+                repeatMode = state.repeatMode,
+                onShuffle = onShuffle,
+                onRepeat = onRepeat,
+                modifier = queueModifier,
+            )
+        }
+    } else null
 
     Box(
         Modifier.fillMaxSize()
@@ -276,6 +316,13 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
                 initialPositionMs = initialPositionMs,
                 config = config,
                 lyricsExpanded = lyricsExpanded,
+                threePanePage = threePanePage,
+                onThreePanePageChange = { page ->
+                    threePanePage = page
+                    if (page != 0 && isImmersiveActive) {
+                        isImmersiveActive = false
+                    }
+                },
                 supportsComments = supportsComments,
                 onBack = onBack,
                 onToggleLyrics = toggleLyrics,
@@ -297,6 +344,7 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
                 },
                 onShuffle = onShuffle,
                 onRepeat = onRepeat,
+                onCyclePlayMode = onCyclePlayMode,
                 modifier = Modifier.fillMaxSize(),
                 contentModifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
                 dismissGesture = dismissGesture,
@@ -308,6 +356,8 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
                 onImmersiveChange = { active -> isImmersiveActive = active },
                 isTransitionRunning = animatedVisibilityScope.transition.isRunning,
                 lyricsContent = lyricsSlot,
+                commentsContent = commentsSlot,
+                queueContent = queueSlot,
             )
         } else {
             MobileNowPlayingLayout(

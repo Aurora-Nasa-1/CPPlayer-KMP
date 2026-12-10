@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -585,7 +586,10 @@ internal fun rememberPlayerImmersiveIdleModifier(
 }
 
 /**
- * 构造播放页底部 [CpPlayerModeBar] 的模式分段列表（随机 / 循环 / 红心 / 可选更多）。
+ * 构造播放页底部 [CpPlayerModeBar] 的模式分段列表（随机 / 循环 / 红心 / 可选队列 / 可选更多）。
+ *
+ * `onQueue` 只在「版式里没有别处能打开播放队列」的场景传（如平板 M3E 竖屏：顶栏没有动作簇、
+ * 右栏也不存在），否则会与顶栏的队列钮重复。
  */
 @Composable
 internal fun rememberPlayerModeBarSegments(
@@ -593,6 +597,7 @@ internal fun rememberPlayerModeBarSegments(
     onShuffle: (() -> Unit)?,
     onRepeat: (() -> Unit)?,
     onLike: () -> Unit,
+    onQueue: (() -> Unit)? = null,
     onMore: (() -> Unit)? = null,
 ): List<CpModeBarSegment> {
     val s = cpStrings().player
@@ -629,6 +634,16 @@ internal fun rememberPlayerModeBarSegments(
                 onClick = onLike,
             ),
         )
+        if (onQueue != null) {
+            add(
+                CpModeBarSegment(
+                    active = false,
+                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                    contentDescription = s.queue,
+                    onClick = onQueue,
+                ),
+            )
+        }
         if (onMore != null) {
             add(
                 CpModeBarSegment(

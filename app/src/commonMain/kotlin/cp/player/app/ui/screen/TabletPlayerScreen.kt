@@ -1262,6 +1262,9 @@ private fun TabletPortraitContent(
                         onShuffle = onShuffle,
                         onRepeat = onRepeat,
                         onLike = onLike,
+                        // 竖屏 M3E 既没有顶栏动作簇、也没有右栏，队列只能挂在这里；
+                        // 否则平板上「播放列表」无处可进（经典版式由下方 dock 行提供）。
+                        onQueue = onOpenQueue,
                         onMore = { moreSheets.showMoreMenu = true },
                     )
                     CpPlayerModeBar(
