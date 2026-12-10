@@ -47,7 +47,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import cp.player.app.ui.component.CpHoverReveal
 import cp.player.app.ui.component.CpHoverRevealPlacement
-import cp.player.app.ui.theme.LocalIsDarkTheme
+import androidx.compose.animation.core.animateDpAsState
+import cp.player.app.ui.component.LocalLiquidGlassEnabled
+import cp.player.app.ui.component.bentoOutline
+import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import androidx.compose.material3.Surface
@@ -218,6 +221,7 @@ internal fun DesktopLibraryLayout(
                                         // 手机端 2×3 网格里强调一格会像"选中态"，六格统一底色；
                                         // 桌面单行仍保留「最近播放」作为唯一表达焦点。
                                         prominent = !compact && icon == Icons.Filled.History,
+                                        joined = compact,
                                         // 手机端按 M3E list 拼接：外圈 20dp，相邻内角 4dp。
                                         shape = if (compact) {
                                             legacySegmentGridShape(
@@ -378,19 +382,38 @@ private fun DesktopLibraryShortcut(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     prominent: Boolean = false,
+    joined: Boolean = false,
     shape: Shape = MaterialTheme.shapes.large,
 ) {
-    val isDark = LocalIsDarkTheme.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val glass = LocalLiquidGlassEnabled.current
     val containerColor = if (prominent) {
-        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.10f)
+        MaterialTheme.colorScheme.primaryContainer
     } else {
         cp.player.app.ui.theme.cpCardSurface()
     }
+    val contentColor = if (prominent) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    // joined（手机 2×3 连接网格）保持拼接外形，不加独立描边/悬浮阴影；桌面独立瓦片补淡描边。
+    val border = if (!joined && !prominent) bentoOutline() else null
+    val elevation by animateDpAsState(
+        targetValue = if (!joined && !glass && hovered) 5.dp else 0.dp,
+        animationSpec = CpMotion.spatialFast(),
+        label = "shortcutHoverElevation",
+    )
     Surface(
         onClick = onClick,
-        modifier = modifier.cpPressScale(),
+        modifier = modifier.cpPressScale(interactionSource),
+        interactionSource = interactionSource,
         shape = shape,
         color = containerColor,
+        contentColor = contentColor,
+        border = border,
+        shadowElevation = elevation,
     ) {
         Column(
             Modifier.height(CpSpacing.musicShortcutHeight).padding(8.dp),
@@ -401,7 +424,7 @@ private fun DesktopLibraryShortcut(
                 icon,
                 contentDescription = null,
                 modifier = Modifier.size(26.dp),
-                tint = MaterialTheme.colorScheme.primary,
+                tint = if (prominent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
             )
             CpText(
                 label,
@@ -409,7 +432,7 @@ private fun DesktopLibraryShortcut(
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 textAlign = TextAlign.Center,
-                color = if (prominent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color = contentColor,
             )
         }
     }

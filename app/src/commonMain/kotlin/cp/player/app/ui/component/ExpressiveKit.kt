@@ -272,9 +272,14 @@ fun CpWavyProgress(
     )
     LinearWavyProgressIndicator(
         progress = { shown },
-        modifier = modifier.height(16.dp),
+        modifier = modifier.height(CpWaveBarHeight),
         color = color,
         trackColor = trackColor,
+        // ⚠️ 必须显式给振幅：库的默认 `indicatorAmplitude` 在 10%~95% 区间返回 **1.0**，
+        // 而 1.0 的含义是「波峰吃掉整个指示器高度」—— 这条容器高 16dp，于是波形上下
+        // 各荡 8dp，比 3dp 的线条本身还夸张，看起来像一条乱抖的锯齿；给 0.6 则上下各
+        // ~4.8dp，起伏一眼可辨又不会顶出轨道。与 [CpWaveSeekBar] 共用同一档峰值。
+        amplitude = CpWaveAmplitude,
         // 性能 A/B 探针：-Dcp.wave.probe=off 强制静止，量化流动波形对整个窗口
         // 逐帧重组/帧率的影响。默认保持原行为，验证完移除。
         waveSpeed = if (waveFlowing && cp.player.core.util.platformProperty("cp.wave.probe") != "off") {
@@ -283,6 +288,31 @@ fun CpWavyProgress(
             CpWaveStaticSpeed
         },
     )
+}
+
+/**
+ * 波浪进度条的容器高度（[CpWavyProgress] 与 [CpWaveSeekBar] 共用）。
+ *
+ * 库的波形是**按容器高度**算振幅的（amp = 1.0 ⇒ 波峰 = 容器高），所以这个高度不只是
+ * 留白，它直接决定波形有多浪。两处的容器都钉在 16dp，同一档 [CpWavePeakAmplitude]
+ * 才能画出同一朵浪 —— 之前一处 16dp、一处 10dp，同样的比例却是两种观感。
+ */
+internal val CpWaveBarHeight = 16.dp
+
+/**
+ * 波浪峰值振幅（0f..1f，相对容器高度）。
+ *
+ * 16dp 容器上 0.6 ⇒ 上下各 ~4.8dp：3dp 笔画不至于被顶出轨道，起伏也一眼看得出是波浪。
+ * 这条标尺是实测出来的 —— 0.35 太扁（±2.8dp，跟 3dp 笔画几乎糊成一条直线，看不出在
+ * 呼吸），库默认 1.0 又太野（±8dp 顶到容器边缘，像一条乱抖的锯齿），0.6 是中间那一档。
+ *
+ * 头尾归零：进度 ≤2% 或 ≥98% 时只剩一个圆头，此时保留波浪会让圆头变成一颗抖动的点。
+ * 抽成顶层 lambda（非捕获 ⇒ 单实例），避免每次重组新建函数对象把波形节点标脏。
+ */
+internal val CpWavePeakAmplitude = 0.6f
+
+internal val CpWaveAmplitude: (Float) -> Float = { progress ->
+    if (progress <= 0.02f || progress >= 0.98f) 0f else CpWavePeakAmplitude
 }
 
 /**
@@ -2143,10 +2173,10 @@ fun CpExpressiveConnectedIconCluster(
 }
 
 /**
- * M3E 雕塑感三键主走带：左右宽胶囊切歌键（`primary`）+ 中央对比态播放/暂停键（`tertiaryFixedDim`）。
+ * M3E 雕塑感三键主走带：左右切歌键（`primary`）+ 加宽中央对比态播放/暂停键（`tertiaryFixedDim`）。
  *
- * 按下任意按键时触发 140ms 按压锁存：自身 `weight` 扩至 `1.12f` 抢占空间，两侧邻键同步让位至 `0.90f`，
- * 同时圆角从完整胶囊（50%）收紧至方圆（26%），复刻 Sona 雕塑级挤压物理反馈。
+ * 按下任意按键时触发 140ms 按压锁存：自身 `weight` 扩占空间，两侧邻键同步让位（总权重恒定 `3.20f`），
+ * 同时圆角从完整胶囊（50%）收紧至方圆（26%），保留 M3E 雕塑级挤压物理反馈。
  */
 @Composable
 fun CpExpressiveTransportCluster(
@@ -2182,32 +2212,33 @@ fun CpExpressiveTransportCluster(
     val prevLatched = rememberPressLatch(prevPressed)
     val playLatched = rememberPressLatch(playPressed)
     val nextLatched = rememberPressLatch(nextPressed)
-    val anyPressed = prevLatched || playLatched || nextLatched
 
     val weightSpec = CpMotion.spatialFast<Float>()
     val prevWeight by animateFloatAsState(
         targetValue = when {
-            prevLatched -> 1.12f
-            anyPressed -> 0.90f
-            else -> 1f
+            prevLatched -> 1.04f
+            playLatched -> 0.83f
+            nextLatched -> 0.86f
+            else -> 0.90f
         },
         animationSpec = weightSpec,
         label = "cpExpressivePrevWeight",
     )
     val playWeight by animateFloatAsState(
         targetValue = when {
-            playLatched -> 1.12f
-            anyPressed -> 0.90f
-            else -> 1f
+            playLatched -> 1.54f
+            prevLatched || nextLatched -> 1.30f
+            else -> 1.40f
         },
         animationSpec = weightSpec,
         label = "cpExpressivePlayWeight",
     )
     val nextWeight by animateFloatAsState(
         targetValue = when {
-            nextLatched -> 1.12f
-            anyPressed -> 0.90f
-            else -> 1f
+            nextLatched -> 1.04f
+            playLatched -> 0.83f
+            prevLatched -> 0.86f
+            else -> 0.90f
         },
         animationSpec = weightSpec,
         label = "cpExpressiveNextWeight",

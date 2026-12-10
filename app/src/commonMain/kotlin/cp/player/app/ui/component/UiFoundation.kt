@@ -334,7 +334,7 @@ fun SectionHeader(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            CpText(title, style = CpTextStyles.titleLargeBold)
+            CpText(title, style = cp.player.app.ui.theme.CpExpTitle.section(title))
             if (!supportingText.isNullOrBlank()) {
                 CpText(
                     supportingText,

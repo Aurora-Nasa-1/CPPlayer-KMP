@@ -72,6 +72,7 @@ import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpCookie12Shape
 import cp.player.app.ui.component.CpExpressiveArtwork
 import cp.player.app.ui.component.CpMorphShape
+import cp.player.app.ui.component.CpSmoothCornerShape
 import cp.player.app.ui.component.CpPlayPauseButton
 import cp.player.app.ui.component.CpShapeBadge
 import cp.player.app.ui.component.CpPlayingEqualizer
@@ -295,7 +296,7 @@ internal fun DailySelectionFocus(
                     .padding(top = cardTop)
                     .fillMaxWidth()
                     .cpPressScale(interactionSource, pressedScale = 0.985f),
-                shape = RoundedCornerShape(24.dp),
+                shape = CpSmoothCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 interactionSource = interactionSource,
@@ -402,7 +403,7 @@ internal fun DailySelectionFocus(
                 modifier = Modifier
                     .fillMaxSize()
                     .cpPressScale(interactionSource, pressedScale = 0.985f),
-                shape = RoundedCornerShape(24.dp),
+                shape = CpSmoothCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 interactionSource = interactionSource,
@@ -816,7 +817,7 @@ internal fun LandingNowPlaying(
     Surface(
         onClick = actions.onOpenPlayer,
         modifier = modifier.cpPressScale(interactionSource, pressedScale = 0.985f),
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = CpSmoothCornerShape(28.dp),
         color = cpCardSurface(),
         interactionSource = interactionSource,
     ) {
@@ -1001,9 +1002,26 @@ internal fun LandingTrackRow(
     artworkSize: Dp = 52.dp,
 ) {
     val current = currentTrackId == track.id
-    // 只表达「正在播放」；hover 反馈交给 Surface 自带的 M3 ripple，
-    // 不再另加容器色（两层叠加 + 弹簧动画会闪两种颜色）。
-    val container = if (current) MaterialTheme.colorScheme.secondaryContainer else cpCardSurface()
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val cardSurface = cpCardSurface()
+    // 开放最近播放列表：行默认不铺常驻卡片，避免一屏等宽卡；hover 才浮出卡片层，
+    // 当前播放固定用 secondaryContainer 表达选中。
+    val targetContainer = when {
+        current -> MaterialTheme.colorScheme.secondaryContainer
+        hovered -> cardSurface
+        else -> Color.Transparent
+    }
+    val container by animateColorAsState(
+        targetValue = targetContainer,
+        animationSpec = CpMotion.effects(),
+        label = "landingTrackContainer",
+    )
+    val rowContentColor = if (current) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
     CpContextMenu(
         items = listOf(
             CpContextMenuItem("播放", Icons.Rounded.PlayArrow, onClick = onPlay),
@@ -1012,10 +1030,12 @@ internal fun LandingTrackRow(
         modifier = modifier,
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth().cpPressScale(),
+            modifier = Modifier.fillMaxWidth().cpPressScale(interactionSource, pressedScale = 0.98f),
             onClick = onPlay,
             color = container,
+            contentColor = rowContentColor,
             shape = MaterialTheme.shapes.large,
+            interactionSource = interactionSource,
         ) {
             Row(
                 Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
@@ -1117,7 +1137,7 @@ internal fun HomeGenreExploreCards(
                     val interaction = remember { MutableInteractionSource() }
                     Surface(
                         onClick = { onSelectGenre(query) },
-                        shape = RoundedCornerShape(24.dp),
+                        shape = CpSmoothCornerShape(24.dp),
                         color = bg,
                         contentColor = fg,
                         interactionSource = interaction,

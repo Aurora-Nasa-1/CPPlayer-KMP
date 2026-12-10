@@ -135,7 +135,13 @@ import cp.player.app.ui.theme.CpMotion
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sign
+import kotlin.math.sin
 
 /**
  * Material 3 Expressive 官方 7 种核心有机多边形序列（与 `LoadingIndicatorDefaults` 同源），
@@ -193,6 +199,84 @@ class CpMorphShape(
         result = 31 * result + progress.hashCode()
         return result
     }
+}
+
+/**
+ * 连续圆角（squircle）形状：直边保持笔直，四角用超椭圆（n≈[smoothness]）采样曲线，
+ * 曲率从直边的 0 平滑过渡，没有普通 `RoundedCornerShape` 在「直边 ↔ 圆弧」交接处的曲率
+ * 突变，观感更柔和、有机（PixelPlayerOSS 在关键大卡上使用的同类连续圆角手法）。
+ *
+ * 纯 Compose [Path] 实现，commonMain / 桌面 / Android 通用 —— 不依赖 Android-only 的
+ * racra `AbsoluteSmoothCornerShape`（那条路在桌面 JVM 源集拿不到 `android.graphics`）。
+ *
+ * 半径语义与 `RoundedCornerShape` 一致（[cornerRadius] 即圆角半径）；[smoothness] 越大越
+ * 接近「方中带圆」的连续角（4 左右接近 iOS / PixelPlayer 的 squircle 手感），2 退化为接近
+ * 普通圆弧。静态形状、无自带动画；需要按压形变时配合 `graphicsLayer` 或动画换半径即可。
+ */
+class CpSmoothCornerShape(
+    private val cornerRadius: Dp,
+    private val smoothness: Float = 4f,
+) : Shape {
+
+    private data class Corner(val cx: Double, val cy: Double, val a0: Double, val a1: Double)
+
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val w = size.width
+        val h = size.height
+        val r = with(density) { cornerRadius.toPx() }.coerceIn(0f, minOf(w, h) / 2f)
+        val path = Path()
+        if (r <= 0.5f) {
+            path.addRect(Rect(0f, 0f, w, h))
+            return Outline.Generic(path)
+        }
+
+        val n = smoothness.coerceAtLeast(2f).toDouble()
+        val rd = r.toDouble()
+        val steps = 26
+
+        // 超椭圆角点：以 (cx, cy) 为该角圆弧中心、半径 rd，取角度 theta 处的外四分之一弧点。
+        // n=2 是普通圆；n>2 时曲线更贴直边、在角部更方满，即连续圆角（squircle）。
+        fun cornerPoint(cx: Double, cy: Double, theta: Double): Offset {
+            val c = cos(theta)
+            val s = sin(theta)
+            val e = 2.0 / n
+            val x = cx + rd * sign(c) * abs(c).pow(e)
+            val y = cy + rd * sign(s) * abs(s).pow(e)
+            return Offset(x.toFloat(), y.toFloat())
+        }
+
+        // 顺时针绕四角：TL(π→3π/2) → TR(3π/2→2π) → BR(0→π/2) → BL(π/2→π)。
+        // 每段弧的 i=0 采样点正是上一条直边的终点，lineTo 过去即自动连上直边，无需手动画线；
+        // 末角结束后 close() 补上左边。角度端点的浮点误差在亚像素级，不影响填充。
+        val corners = listOf(
+            Corner(rd, rd, PI, 3.0 * PI / 2.0),
+            Corner(w - rd, rd, 3.0 * PI / 2.0, 2.0 * PI),
+            Corner(w - rd, h - rd, 0.0, PI / 2.0),
+            Corner(rd, h - rd, PI / 2.0, PI),
+        )
+
+        corners.forEachIndexed { index, corner ->
+            for (i in 0..steps) {
+                val t = i / steps.toDouble()
+                val theta = corner.a0 + (corner.a1 - corner.a0) * t
+                val p = cornerPoint(corner.cx, corner.cy, theta)
+                if (index == 0 && i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+            }
+        }
+        path.close()
+        return Outline.Generic(path)
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is CpSmoothCornerShape &&
+            other.cornerRadius == cornerRadius &&
+            other.smoothness == smoothness
+
+    override fun hashCode(): Int = 31 * cornerRadius.hashCode() + smoothness.hashCode()
 }
 
 /** 按稳定键值映射到 7 种有机多边形之一（同一首歌始终对应同一轮廓）。 */
@@ -927,10 +1011,19 @@ fun CpTrackMorphArtwork(
 }
 
 /**
- * Sona 风格轻量波浪进度条：3dp 纤细波浪轨道 + 4×18dp 圆角竖条拇指 + 播放状态自适应振幅（0.38f ↔ 0f）。
+ * Sona 风格轻量波浪进度条：3dp 纤细波浪轨道 + 无拇指（整条即拖动区）+ 播放状态自适应振幅
+ * （[CpWavePeakAmplitude] ↔ 0f）。
  *
- * 相比 [CpSeekBar]（带悬停胶囊抓手与时间气泡），这条更贴合移动端 Sona 紧凑播放页与歌词底部条，
- * 保留底层 `Slider` 完整手势与无障碍语义。
+ * 相比 [CpSeekBar]（带悬停胶囊抓手与时间气泡），这条更贴合移动端紧凑播放页，
+ * 保留底层 `Slider` 完整手势、秒级触感反馈与无障碍语义。
+ *
+ * ⚠️ 拇指刻意不画：这个选项开启时，用户要的就是一条干净的波浪 —— 4×18dp 的竖条拇指会
+ * 正压在波峰上，把起伏截成一段直线。拖动依然整条可用（Slider 的 track 手势覆盖全宽）。
+ *
+ * ⚠️ 振幅是**相对容器高度**的比例（库的 `amplitude` 语义：1f = 波峰吃掉整个高度），
+ * 所以这里不再让库自己按 10dp 定高，而是显式钉到 [CpWaveBarHeight]（16dp）——
+ * 与 [CpWavyProgress] 同一容器 + 同一峰值 ⇒ 两处是同一朵浪（±4.8dp）。0.35 那一档实测
+ * 太扁（±2.8dp，跟 3dp 笔画糊成直线），库默认 1f 又会把波峰顶出轨道、盖住拇指。
  */
 @Composable
 fun CpWaveSeekBar(
@@ -943,11 +1036,15 @@ fun CpWaveSeekBar(
     trackKey: Any? = null,
     color: Color = MaterialTheme.colorScheme.primary,
     trackColor: Color = color.copy(alpha = 0.22f),
+    waveAmplitude: Float = CpWavePeakAmplitude,
+    onScrubPreview: ((Long?) -> Unit)? = null,
     contentDescription: String = "",
 ) {
     var seeking by remember(trackKey) { mutableStateOf(false) }
     var preview by remember(trackKey) { mutableFloatStateOf(0f) }
+    var lastTickSecond by remember(trackKey) { mutableStateOf(-1L) }
     val held = rememberHeldSeekTarget(positionMs, durationMs, trackKey)
+    val haptics = cp.player.app.ui.feedback.LocalCpHaptics.current
     val effectivePos = when {
         held.targetMs >= 0L -> held.targetMs
         else -> positionMs
@@ -956,7 +1053,7 @@ fun CpWaveSeekBar(
     val state = rememberSliderState()
     state.value = if (seeking) preview else fraction
     val amplitude by animateFloatAsState(
-        targetValue = if (isPlaying && enabled && !seeking) 0.38f else 0f,
+        targetValue = if (isPlaying && enabled && !seeking) waveAmplitude.coerceIn(0f, 1f) else 0f,
         animationSpec = CpMotion.effects(),
         label = "cp-wave-seek-amp",
     )
@@ -967,18 +1064,30 @@ fun CpWaveSeekBar(
         onValueChange = {
             seeking = true
             preview = it
+            if (durationMs > 0L) {
+                val previewMs = (it * durationMs).toLong().coerceIn(0L, durationMs)
+                onScrubPreview?.invoke(previewMs)
+                val sec = previewMs / 1000L
+                if (sec != lastTickSecond) {
+                    lastTickSecond = sec
+                    haptics.perform(cp.player.app.ui.feedback.CpHaptic.Tick)
+                }
+            }
         },
         onValueChangeFinished = {
             if (seeking && durationMs > 0L) {
                 val target = (preview * durationMs).toLong().coerceIn(0L, durationMs)
+                haptics.perform(cp.player.app.ui.feedback.CpHaptic.Confirm)
                 held.hold(target)
                 onSeek(target)
             }
             seeking = false
+            lastTickSecond = -1L
+            onScrubPreview?.invoke(null)
         },
         enabled = seekEnabled,
         modifier = modifier
-            .height(48.dp)
+            .height(36.dp)
             .then(
                 if (contentDescription.isNotBlank()) {
                     Modifier.semantics { this.contentDescription = contentDescription }
@@ -986,17 +1095,14 @@ fun CpWaveSeekBar(
                     Modifier
                 },
             ),
-        thumb = {
-            Box(
-                Modifier
-                    .size(4.dp, 18.dp)
-                    .background(if (seekEnabled) color else color.copy(alpha = 0.45f), RoundedCornerShape(2.dp)),
-            )
-        },
+        // 不画拇指：波浪条本身就是拖动区（Slider 的 track 手势覆盖整条），那根 4×18dp 的
+        // 竖条会正好压在波峰上、把「在呼吸」的起伏截断成一截直线。留空 lambda 仍保留
+        // Slider 的拇指槽位语义（无障碍 range 信息由进度语义提供），只是不再绘制。
+        thumb = {},
         track = { slider ->
             LinearWavyProgressIndicator(
                 progress = { slider.value },
-                modifier = Modifier.fillMaxWidth().clearAndSetSemantics { },
+                modifier = Modifier.fillMaxWidth().height(CpWaveBarHeight).clearAndSetSemantics { },
                 color = if (seekEnabled) color else color.copy(alpha = 0.45f),
                 trackColor = trackColor,
                 stroke = Stroke(strokeWidth, cap = StrokeCap.Round),
@@ -1005,7 +1111,7 @@ fun CpWaveSeekBar(
                 stopSize = 0.dp,
                 amplitude = { amplitude },
                 wavelength = 32.dp,
-                waveSpeed = if (isPlaying && seekEnabled && !seeking) 10.dp else 0.dp,
+                waveSpeed = if (isPlaying && seekEnabled && !seeking) 8.dp else 0.dp,
             )
         },
     )

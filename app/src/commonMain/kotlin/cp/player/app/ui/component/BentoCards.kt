@@ -105,6 +105,12 @@ fun BentoCard(
     border: BorderStroke? = if (containerColor == cpCardSurface()) bentoOptionalOutline() else null,
     contentPadding: PaddingValues = PaddingValues(18.dp),
     fillHeight: Boolean = true,
+    /**
+     * 强调浮起层级：非液态玻璃下给卡片一层柔和阴影（浅色更明显、深色靠明度+淡描边），
+     * 并在默认无描边时补一条 [bentoOutline]，让分组卡明确「浮」在页面背景之上，
+     * 打破整屏等距平铺的抽屉格子感。默认 false 保持既有调用（我的页玻璃/纯黑等）外观不变。
+     */
+    elevated: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val (interactionSource, pressModifier) = rememberPressedScale()
@@ -113,6 +119,17 @@ fun BentoCard(
         rememberLiquidGlassBorder(LiquidGlassPreset.Card)
     } else {
         border
+    }
+    // 深度只加在普通（非玻璃）表面：玻璃模式有自己的模糊/描边层次，阴影反而会糊成一团。
+    val depthElevation = if (elevated && !liquidGlass) {
+        if (LocalIsDarkTheme.current) 1.dp else 4.dp
+    } else {
+        0.dp
+    }
+    val elevatedBorder = if (elevated && !liquidGlass && resolvedBorder == null) {
+        bentoOutline()
+    } else {
+        resolvedBorder
     }
     val resolvedColor = if (liquidGlass) Color.Transparent else containerColor
     val glassModifier = if (liquidGlass) {
@@ -140,7 +157,8 @@ fun BentoCard(
             shape = MaterialTheme.shapes.extraLarge,
             color = resolvedColor,
             contentColor = contentColor,
-            border = resolvedBorder,
+            border = elevatedBorder,
+            shadowElevation = depthElevation,
             interactionSource = interactionSource,
         ) { body() }
     } else {
@@ -149,7 +167,8 @@ fun BentoCard(
             shape = MaterialTheme.shapes.extraLarge,
             color = resolvedColor,
             contentColor = contentColor,
-            border = resolvedBorder,
+            border = elevatedBorder,
+            shadowElevation = depthElevation,
         ) { body() }
     }
 }
