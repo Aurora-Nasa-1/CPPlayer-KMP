@@ -1,12 +1,12 @@
 package cp.player.core.local
 
 import cp.player.core.util.currentTimeMillis
+import cp.player.core.util.defaultJson
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 
 /**
  * 自定义本地歌单。
@@ -32,8 +32,6 @@ data class LocalPlaylist(
  * 本地歌单存储管理（commonMain，持久化为 JSON 文件）。
  */
 class LocalPlaylistsStore(private val file: String) {
-
-    private val json = Json { ignoreUnknownKeys = true }
 
     private val _playlists = MutableStateFlow<List<LocalPlaylist>>(load())
     val playlists: StateFlow<List<LocalPlaylist>> = _playlists.asStateFlow()
@@ -142,11 +140,11 @@ class LocalPlaylistsStore(private val file: String) {
 
     private fun load(): List<LocalPlaylist> {
         val text = localMediaReadText(file) ?: return emptyList()
-        return runCatching { json.decodeFromString<List<LocalPlaylist>>(text) }.getOrDefault(emptyList())
+        return runCatching { defaultJson.decodeFromString<List<LocalPlaylist>>(text) }.getOrDefault(emptyList())
     }
 
     private fun persist(value: List<LocalPlaylist>) {
-        runCatching { json.encodeToString(value) }.getOrNull()?.let { localMediaWriteText(file, it) }
+        runCatching { defaultJson.encodeToString(value) }.getOrNull()?.let { localMediaWriteText(file, it) }
     }
 }
 

@@ -2,6 +2,7 @@ package cp.player.core.api
 
 import cp.player.core.lyrics.LyricsMatchScorer
 import cp.player.core.util.createHttpClient
+import cp.player.core.util.defaultJson
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
@@ -11,7 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 /**
  * 歌词来源模式（对应旧版 CPPlayer 的三档设置，默认 AMLL 优先）。
@@ -108,7 +108,6 @@ class AmllTtmlClient(
     private val apiBase: String = baseUrl.trimEnd('/') + "/v1"
 
     private val client: HttpClient by lazy { createHttpClient() }
-    private val json = Json { ignoreUnknownKeys = true }
 
     /** 内存 LRU：key → TTML 原文 */
     private val memo = cp.player.core.util.LruMap<String, String>(MAX_MEMO_SIZE)
@@ -229,7 +228,7 @@ class AmllTtmlClient(
     private suspend fun lookup(params: List<Pair<String, String>>): Lookup {
         val (code, body) = httpGet("$apiBase/lyrics/get", params)
         if (body == null) return Lookup(null, absent = code == 404 || code == 204)
-        val dto = runCatching { json.decodeFromString<AmllGetResponseDto>(body) }.getOrNull()
+        val dto = runCatching { defaultJson.decodeFromString<AmllGetResponseDto>(body) }.getOrNull()
         val item = dto?.takeIf { it.status == 200 }?.data
         // 200 但没有数据 / status 非 200：上游明确表示「查无此词」。
         return Lookup(item, absent = item == null)
@@ -239,7 +238,7 @@ class AmllTtmlClient(
     internal suspend fun search(params: List<Pair<String, String>>): List<AmllSongItemDto>? {
         val (_, body) = httpGet("$apiBase/lyrics/search", params + ("pageSize" to "10"))
         if (body == null) return null
-        return runCatching { json.decodeFromString<AmllSearchResponseDto>(body) }
+        return runCatching { defaultJson.decodeFromString<AmllSearchResponseDto>(body) }
             .getOrNull()
             ?.takeIf { it.status == 200 }
             ?.data

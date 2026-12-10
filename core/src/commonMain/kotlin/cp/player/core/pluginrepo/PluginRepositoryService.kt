@@ -15,8 +15,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import cp.player.core.util.defaultJson
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -129,7 +129,6 @@ class PluginRepositoryService(
     private val currentAppVersion: String? = null,
     private val installPackage: suspend (RepositoryPlugin, String) -> PluginInstallOutcome,
 ) {
-    private val json = Json { ignoreUnknownKeys = true }
     private val catalogs = mutableMapOf<String, ParsedCatalog>()
     private val refreshMutex = Mutex()
     private val installMutex = Mutex()
@@ -137,7 +136,7 @@ class PluginRepositoryService(
     private var installJob: Job? = null
     private var installed = emptyList<InstalledRepositoryPlugin>()
     private inline fun <reified T> read(key: String): T? =
-        settings.getString(key)?.let { runCatching { json.decodeFromString<T>(it) }.getOrNull() }
+        settings.getString(key)?.let { runCatching { defaultJson.decodeFromString<T>(it) }.getOrNull() }
 
     private fun loadInitialSources(): List<PluginRepositorySource> {
         val saved = read<List<PluginRepositorySource>>("sources") ?: return defaultSources
@@ -151,7 +150,7 @@ class PluginRepositoryService(
             }
         }
         if (migrated) {
-            settings.putString("sources", json.encodeToString(updated))
+            settings.putString("sources", defaultJson.encodeToString(updated))
         }
         return updated
     }
@@ -185,7 +184,7 @@ class PluginRepositoryService(
     fun forgetInstall(key: String) {
         if (managed.none { it.key == key }) return
         managed = managed.filterNot { it.key == key }
-        settings.putString("installed", json.encodeToString(managed))
+        settings.putString("installed", defaultJson.encodeToString(managed))
         rebuildEntries()
     }
 
@@ -212,7 +211,7 @@ class PluginRepositoryService(
     }
 
     private fun saveSources(sources: List<PluginRepositorySource>) {
-        settings.putString("sources", json.encodeToString(sources))
+        settings.putString("sources", defaultJson.encodeToString(sources))
         _state.update { it.copy(sources = sources) }
     }
 
@@ -240,7 +239,7 @@ class PluginRepositoryService(
         }
         if (completed != managed) {
             managed = completed
-            settings.putString("installed", json.encodeToString(managed))
+            settings.putString("installed", defaultJson.encodeToString(managed))
         }
         rebuildEntries()
     }
@@ -402,7 +401,7 @@ class PluginRepositoryService(
                     entry.plugin.key, entry.source.url, entry.plugin.version, entry.plugin.versionCode, artifact.sha256,
                     pendingRestart = outcome.restartRequired,
                 )
-                settings.putString("installed", json.encodeToString(managed))
+                settings.putString("installed", defaultJson.encodeToString(managed))
                 syncInstalled()
                 _state.update { it.copy(task = it.task?.copy(
                     phase = if (outcome.restartRequired) PluginInstallPhase.RESTART_REQUIRED else PluginInstallPhase.COMPLETE,
@@ -458,8 +457,6 @@ class PluginRepositoryService(
         const val CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
         const val MAX_PACKAGE_BYTES = 256L * 1024L * 1024L
         const val MAX_CATALOG_BYTES = 16 * 1024 * 1024
-        private val catalogJson = Json { ignoreUnknownKeys = true }
-        private val v2Json = Json { ignoreUnknownKeys = true }
         private val idPattern = Regex("^[a-z0-9][a-z0-9._-]{0,127}$")
         private val reservedNames = setOf("con", "prn", "aux", "nul") +
             (1..9).flatMap { listOf("com$it", "lpt$it") }
@@ -473,7 +470,7 @@ class PluginRepositoryService(
         /** Detect v1 / v2 from the document instead of trusting the source URL. */
         fun parseCatalogDocument(text: String): ParsedCatalog {
             require(text.encodeToByteArray().size <= MAX_CATALOG_BYTES) { "Catalog is too large" }
-            val root = catalogJson.parseToJsonElement(text).jsonObject
+            val root = defaultJson.parseToJsonElement(text).jsonObject
             // v1 has no repository object. Treating a missing schemaVersion as v2 when the
             // object is present keeps hand-written / generated catalogs from being misread
             // as v1 and failing on the missing `name` field.
@@ -490,7 +487,7 @@ class PluginRepositoryService(
             val warnings = mutableListOf<String>()
             val repositoryElement = root["repository"]
                 ?: throw IllegalArgumentException("v2 catalog is missing repository")
-            val repository = v2Json.decodeFromJsonElement<RepositoryDescriptorV2>(repositoryElement)
+            val repository = defaultJson.decodeFromJsonElement<RepositoryDescriptorV2>(repositoryElement)
             require(idPattern.matches(repository.id) && ".." !in repository.id) {
                 "Unsafe repository ID: ${repository.id}"
             }
@@ -501,7 +498,7 @@ class PluginRepositoryService(
             require(pluginElements.size <= 2000) { "Too many catalog entries" }
             val seen = mutableSetOf<String>()
             val plugins = pluginElements.mapNotNull { element ->
-                val plugin = runCatching { v2Json.decodeFromJsonElement<RepositoryPluginV2>(element) }
+                val plugin = runCatching { defaultJson.decodeFromJsonElement<RepositoryPluginV2>(element) }
                     .getOrElse {
                         warnings += "Skipped plugin entry: ${it.message}"
                         return@mapNotNull null
@@ -657,7 +654,7 @@ class PluginRepositoryService(
 
         fun parseCatalog(text: String): PluginCatalog {
             require(text.encodeToByteArray().size <= MAX_CATALOG_BYTES) { "Catalog is too large" }
-            val catalog = catalogJson.decodeFromString<PluginCatalog>(text)
+            val catalog = defaultJson.decodeFromString<PluginCatalog>(text)
             require(catalog.schemaVersion == 1) { "Unsupported repository schema ${catalog.schemaVersion}" }
             require(catalog.name.isNotBlank() && catalog.name.length <= 120) { "Invalid repository name" }
             require(catalog.plugins.size <= 1000) { "Too many catalog entries" }

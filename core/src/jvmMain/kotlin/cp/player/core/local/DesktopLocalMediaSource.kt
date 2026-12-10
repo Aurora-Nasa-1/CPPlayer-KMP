@@ -24,7 +24,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
+import cp.player.core.util.defaultJson
 
 /**
  * Desktop（JVM 通用文件系统）本地媒体源。
@@ -60,8 +60,6 @@ class DesktopLocalMediaSource(dataDir: String? = null) : LocalMediaSource {
             )
         }
     }
-
-    private val json = Json { ignoreUnknownKeys = true }
 
     private val dataDirFile: File = File(
         dataDir ?: DesktopDataDir.directory("local-media").path,
@@ -281,10 +279,10 @@ class DesktopLocalMediaSource(dataDir: String? = null) : LocalMediaSource {
 
     private fun loadImportedFolders(): List<String> = runCatching {
         val text = localMediaReadText(foldersFile.absolutePath) ?: return emptyList()
-        json.decodeFromString<List<String>>(text)
+        defaultJson.decodeFromString<List<String>>(text)
     }.getOrDefault(emptyList())
 
     private fun saveImportedFolders(folders: List<String>) {
-        localMediaWriteText(foldersFile.absolutePath, json.encodeToString(folders))
+        localMediaWriteText(foldersFile.absolutePath, defaultJson.encodeToString(folders))
     }
 }

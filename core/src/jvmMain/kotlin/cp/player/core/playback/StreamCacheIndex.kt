@@ -1,9 +1,9 @@
 package cp.player.core.playback
 
+import cp.player.core.util.defaultJson
 import java.io.File
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 
 /**
  * 索引里的一条记录：**只有从文件系统恢复不出来的字段**。
@@ -61,8 +61,6 @@ internal data class StreamCacheIndexFile(
  * 服务启动时预热（见 app-android 的 PlaybackMediaSessionService）。
  */
 internal class StreamCacheIndex(private val file: File) {
-
-    private val json = Json { ignoreUnknownKeys = true }
 
     private var loaded = false
     private var lastLoadedModified: Long = 0L
@@ -149,7 +147,7 @@ internal class StreamCacheIndex(private val file: File) {
         loaded = true
         lastLoadedModified = currentMod
         if (source == null) return
-        val parsed = runCatching { json.decodeFromString<StreamCacheIndexFile>(source.readText()) }
+        val parsed = runCatching { defaultJson.decodeFromString<StreamCacheIndexFile>(source.readText()) }
             .getOrNull() ?: return
         capacity = parsed.capacityBytes
         records.clear()
@@ -161,7 +159,7 @@ internal class StreamCacheIndex(private val file: File) {
             val parent = file.parentFile ?: return
             if (!parent.exists()) parent.mkdirs()
             val tmp = File(parent, file.name + TMP_SUFFIX)
-            tmp.writeText(json.encodeToString(StreamCacheIndexFile(capacity, records.toMap())))
+            tmp.writeText(defaultJson.encodeToString(StreamCacheIndexFile(capacity, records.toMap())))
             if (!tmp.renameTo(file)) {
                 // Windows 上目标已存在时 renameTo 会失败 → 先删再改，避免索引永远停更。
                 file.delete()

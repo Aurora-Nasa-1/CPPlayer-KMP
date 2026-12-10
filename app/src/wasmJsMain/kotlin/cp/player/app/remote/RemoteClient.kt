@@ -20,8 +20,8 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import cp.player.core.util.defaultJson
 import kotlinx.serialization.KSerializer
-import kotlinx.serialization.json.Json
 
 /** 服务端返回的结构化错误；[code] 取自 `ApiErrorCodes`，可分支。 */
 class RemoteException(val code: String, message: String) : Exception(message)
@@ -46,7 +46,6 @@ class RemoteClient(
             socketTimeoutMillis = 8_000
         }
     }
-    private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun meta(): MetaDto = get("/api/v1/meta", MetaDto.serializer())
 
@@ -57,7 +56,7 @@ class RemoteClient(
         decode(http.post(url("/api/v1/playback/$name")) { auth() }, PlaybackDto.serializer())
 
     suspend fun search(keywords: String, limit: Int = 30): SearchResponseDto {
-        val body = json.encodeToString(SearchRequestDto.serializer(), SearchRequestDto(keywords, limit = limit))
+        val body = defaultJson.encodeToString(SearchRequestDto.serializer(), SearchRequestDto(keywords, limit = limit))
         return decode(
             http.post(url("/api/v1/search")) {
                 auth()
@@ -73,7 +72,7 @@ class RemoteClient(
      * [mode] 取 [QueueMode] 的 `replace` / `append` / `next`。
      */
     suspend fun queue(mediaIds: List<String>, startIndex: Int = 0, mode: String = QueueMode.REPLACE): PlaybackDto {
-        val body = json.encodeToString(
+        val body = defaultJson.encodeToString(
             QueueRequestDto.serializer(),
             QueueRequestDto(mediaIds, startIndex = startIndex, mode = mode),
         )
@@ -95,13 +94,13 @@ class RemoteClient(
     private suspend fun <T> decode(response: HttpResponse, serializer: KSerializer<T>): T {
         val text = response.bodyAsText()
         if (!response.status.isSuccess()) {
-            val error = runCatching { json.decodeFromString(ApiErrorDto.serializer(), text).error }.getOrNull()
+            val error = runCatching { defaultJson.decodeFromString(ApiErrorDto.serializer(), text).error }.getOrNull()
             throw RemoteException(
                 error?.code ?: "http_${response.status.value}",
                 error?.message ?: "HTTP ${response.status.value}",
             )
         }
-        return json.decodeFromString(serializer, text)
+        return defaultJson.decodeFromString(serializer, text)
     }
 
     private fun url(path: String) = baseUrl.trimEnd('/') + path

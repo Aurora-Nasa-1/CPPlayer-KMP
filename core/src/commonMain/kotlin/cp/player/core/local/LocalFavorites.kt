@@ -1,11 +1,11 @@
 package cp.player.core.local
 
 import cp.player.core.media.LocalMediaItem
+import cp.player.core.util.defaultJson
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 
 /**
  * 本地曲「喜欢」集合（commonMain，JSON 持久化到平台数据目录）。
@@ -20,8 +20,6 @@ import kotlinx.serialization.json.Json
  * 避免两份数据不一致（改了标签后收藏里还是旧的标题）。
  */
 class LocalFavorites(private val file: String) {
-
-    private val json = Json { ignoreUnknownKeys = true }
 
     private val _paths = MutableStateFlow(load())
     val paths: StateFlow<Set<String>> = _paths.asStateFlow()
@@ -61,10 +59,10 @@ class LocalFavorites(private val file: String) {
 
     private fun load(): Set<String> {
         val text = localMediaReadText(file) ?: return emptySet()
-        return runCatching { json.decodeFromString<Set<String>>(text) }.getOrDefault(emptySet())
+        return runCatching { defaultJson.decodeFromString<Set<String>>(text) }.getOrDefault(emptySet())
     }
 
     private fun persist(value: Set<String>) {
-        runCatching { json.encodeToString(value) }.getOrNull()?.let { localMediaWriteText(file, it) }
+        runCatching { defaultJson.encodeToString(value) }.getOrNull()?.let { localMediaWriteText(file, it) }
     }
 }

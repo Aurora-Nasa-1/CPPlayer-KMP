@@ -8,7 +8,7 @@
  */
 package cp.player.core.lyricsplugin
 
-import kotlinx.serialization.json.Json
+import cp.player.core.util.defaultJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -44,7 +44,6 @@ class JvmPluginHostApi(
     private val logSink: (level: String, tag: String, message: String) -> Unit = { _, _, _ -> },
 ) : PluginHostApi {
 
-    private val json = Json { ignoreUnknownKeys = true }
     // ⚠️ 原来是 LinkedHashMap + synchronized：虚拟线程在 object monitor 上等锁时会
     // 钉住（pin）载体平台线程，导致 carrier 线程池被耗尽。换成 ConcurrentHashMap：
     // get/put/remove/clear 均无锁，且保持 O(1) 均摊时间复杂度。提供磁盘 cacheRootDir 时，
@@ -61,7 +60,7 @@ class JvmPluginHostApi(
     }
 
     override fun call(name: String, payloadJson: String): String {
-        val payload = runCatching { json.parseToJsonElement(payloadJson) as? JsonObject }.getOrNull()
+        val payload = runCatching { defaultJson.parseToJsonElement(payloadJson) as? JsonObject }.getOrNull()
         val value: JsonElement = when (name) {
             "app.info" -> buildJsonObject {
                 put("name", appName)
@@ -243,7 +242,7 @@ class JvmPluginHostApi(
 
     private fun parseOrNull(text: String?): JsonElement {
         if (text.isNullOrBlank()) return JsonNull
-        return runCatching { json.parseToJsonElement(text) }.getOrDefault(JsonNull)
+        return runCatching { defaultJson.parseToJsonElement(text) }.getOrDefault(JsonNull)
     }
 
     // ============ 缓存 ============

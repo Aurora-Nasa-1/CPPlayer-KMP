@@ -2,9 +2,9 @@ package cp.player.core.local
 
 import cp.player.core.media.LocalMediaItem
 import cp.player.core.media.LocalMediaOrigin
+import cp.player.core.util.defaultJson
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 
 /**
  * 索引中每个 path 的轻量元信息（增量扫描比对用）。
@@ -56,8 +56,6 @@ data class ReconcileResult(
  */
 class LocalMediaIndex(private val indexFile: String) {
 
-    private val json = Json { ignoreUnknownKeys = true }
-
     /** 当前索引数据（load 后可用）。 */
     var data: LocalMediaIndexData = LocalMediaIndexData()
         private set
@@ -71,14 +69,14 @@ class LocalMediaIndex(private val indexFile: String) {
         data = if (text == null) {
             LocalMediaIndexData()
         } else {
-            runCatching { json.decodeFromString<LocalMediaIndexData>(text) }
+            runCatching { defaultJson.decodeFromString<LocalMediaIndexData>(text) }
                 .getOrElse { LocalMediaIndexData() }
         }
         return data
     }
 
     /** 持久化当前索引到磁盘。 */
-    fun save(): Boolean = localMediaWriteText(indexFile, json.encodeToString(data))
+    fun save(): Boolean = localMediaWriteText(indexFile, defaultJson.encodeToString(data))
 
     /** 直接以给定条目列表整体替换索引（meta 由条目字段重建）。 */
     fun updateItems(newItems: List<LocalMediaItem>) {

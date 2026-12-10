@@ -2,12 +2,12 @@ package cp.player.core.local
 
 import cp.player.core.media.LocalMediaItem
 import cp.player.core.media.MediaType
+import cp.player.core.util.defaultJson
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 
 /**
  * 本地扫描的过滤规则（**影响索引本身**，不是浏览期的显示开关）。
@@ -184,8 +184,6 @@ data class LocalScanSettings(
  */
 class LocalScanSettingsStore(private val file: String) {
 
-    private val json = Json { ignoreUnknownKeys = true }
-
     private val _settings = MutableStateFlow(load())
     val settings: StateFlow<LocalScanSettings> = _settings.asStateFlow()
 
@@ -203,11 +201,11 @@ class LocalScanSettingsStore(private val file: String) {
 
     private fun load(): LocalScanSettings {
         val text = localMediaReadText(file) ?: return LocalScanSettings()
-        return runCatching { json.decodeFromString<LocalScanSettings>(text) }
+        return runCatching { defaultJson.decodeFromString<LocalScanSettings>(text) }
             .getOrDefault(LocalScanSettings())
     }
 
     private fun persist(value: LocalScanSettings) {
-        runCatching { json.encodeToString(value) }.getOrNull()?.let { localMediaWriteText(file, it) }
+        runCatching { defaultJson.encodeToString(value) }.getOrNull()?.let { localMediaWriteText(file, it) }
     }
 }

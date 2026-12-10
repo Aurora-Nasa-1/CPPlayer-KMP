@@ -7,12 +7,12 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
+import cp.player.core.util.defaultJson
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 @Serializable
 data class LrclibSongDto(
@@ -50,7 +50,6 @@ class LrclibLyricsClient(
     private val apiBase: String = baseUrl.trimEnd('/') + "/v1"
 
     private val client: HttpClient by lazy { createHttpClient() }
-    private val json = Json { ignoreUnknownKeys = true }
 
     private val memo = cp.player.core.util.LruMap<String, String>(MAX_MEMO_SIZE)
 
@@ -129,13 +128,13 @@ class LrclibLyricsClient(
     private suspend fun requestGet(params: List<Pair<String, String>>): LrclibSongDto? {
         val (code, body) = httpGet("$apiBase/lrclib/get", params)
         if (body == null || code !in 200..299) return null
-        return runCatching { json.decodeFromString<LrclibSongDto>(body) }.getOrNull()
+        return runCatching { defaultJson.decodeFromString<LrclibSongDto>(body) }.getOrNull()
     }
 
     private suspend fun requestSearch(params: List<Pair<String, String>>): List<LrclibSongDto>? {
         val (code, body) = httpGet("$apiBase/lrclib/search", params)
         if (body == null || code !in 200..299) return null
-        return runCatching { json.decodeFromString<List<LrclibSongDto>>(body) }.getOrNull()
+        return runCatching { defaultJson.decodeFromString<List<LrclibSongDto>>(body) }.getOrNull()
     }
 
     /** GET + 429 退避一次；返回 `(状态码, 响应体)`，网络异常为 `(0, null)`。 */

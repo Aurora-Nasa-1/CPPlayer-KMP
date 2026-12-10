@@ -2,6 +2,7 @@ package cp.player.core.scrobble
 
 import cp.player.core.util.SettingsStorage
 import cp.player.core.util.currentTimeMillis
+import cp.player.core.util.defaultJson
 import cp.player.core.util.defaultSettingsStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +17,6 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 
 /**
  * 听歌打卡与外部同步中心（通用调度层）。
@@ -30,8 +30,6 @@ class ScrobbleHub(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     private val scrobblers: List<ExternalScrobbler> = listOf(lastFm)
-
-    private val json = Json { ignoreUnknownKeys = true }
 
     private val _state = MutableStateFlow(
         ScrobbleHubState(
@@ -304,12 +302,12 @@ class ScrobbleHub(
 
     private fun loadPendingQueue(): List<PendingScrobble> {
         val raw = storage.getString(KEY_PENDING_QUEUE) ?: return emptyList()
-        return runCatching { json.decodeFromString<List<PendingScrobble>>(raw) }.getOrDefault(emptyList())
+        return runCatching { defaultJson.decodeFromString<List<PendingScrobble>>(raw) }.getOrDefault(emptyList())
     }
 
     private fun savePendingQueue(queue: List<PendingScrobble>) {
         runCatching {
-            storage.putString(KEY_PENDING_QUEUE, json.encodeToString(queue))
+            storage.putString(KEY_PENDING_QUEUE, defaultJson.encodeToString(queue))
         }
     }
 

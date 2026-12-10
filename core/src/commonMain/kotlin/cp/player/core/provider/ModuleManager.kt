@@ -1,12 +1,13 @@
 package cp.player.core.provider
 
+import cp.player.core.pluginrepo.PluginVersion
 import cp.player.core.util.PlatformContext
 import cp.player.core.util.PlatformDispatchers
 import cp.player.core.util.PlatformSupport
+import cp.player.core.util.defaultJson
 import cp.player.core.util.executeBlockingOrDirect
 import cp.player.core.util.monotonicTimeNanos
 import cp.player.core.util.platformSynchronized
-import cp.player.core.pluginrepo.PluginVersion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -16,7 +17,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -34,7 +34,6 @@ class ModuleManager(
     private val context: PlatformContext,
 ) {
     private var currentAppVersion: String? = null
-    private val json = Json { ignoreUnknownKeys = true }
     private val providers = VersionedProviderRegistry<BackendProvider> { it.id }
     private val _providersFlow = MutableStateFlow<List<BackendProvider>>(emptyList())
     val providersFlow: StateFlow<List<BackendProvider>> = _providersFlow.asStateFlow()
@@ -275,7 +274,7 @@ class ModuleManager(
     }
 
     private fun readProvider(directory: String, expectedDirectoryId: String? = null): BackendProvider {
-        val manifest = json.decodeFromString<ModuleManifest>(
+        val manifest = defaultJson.decodeFromString<ModuleManifest>(
             PlatformSupport.readTextFile("$directory/manifest.json") ?: error("Missing manifest.json"),
         )
         require(manifest.isLoadable) { manifest.loadabilityError.orEmpty() }
@@ -315,7 +314,7 @@ class ModuleManager(
             val directoryId = lastPathSegment(directory)
             if (!validId(directoryId) || directoryId.startsWith(".repository-")) return@mapNotNull null
             val text = PlatformSupport.readTextFile("$directory/manifest.json") ?: return@mapNotNull null
-            val manifest = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return@mapNotNull null
+            val manifest = runCatching { defaultJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return@mapNotNull null
             val id = runCatching { manifest["id"]?.jsonPrimitive?.contentOrNull }.getOrNull() ?: return@mapNotNull null
             if (id != directoryId) return@mapNotNull null
             val contract = runCatching { manifest["contract"]?.jsonPrimitive?.contentOrNull }.getOrNull()
@@ -338,7 +337,7 @@ class ModuleManager(
         val marker = PendingLegacyProviderCleanup(ids = ids.sorted(), targetVersionName = targetVersionName)
         return PlatformSupport.writeTextFile(
             "$modulesDir/.pending-legacy-provider-cleanup.json",
-            json.encodeToString(marker),
+            defaultJson.encodeToString(marker),
         )
     }
 
@@ -346,7 +345,7 @@ class ModuleManager(
         val markerPath = "$modulesDir/.pending-legacy-provider-cleanup.json"
         if (!PlatformSupport.exists(markerPath)) return
         val pending = runCatching {
-            json.decodeFromString<PendingLegacyProviderCleanup>(
+            defaultJson.decodeFromString<PendingLegacyProviderCleanup>(
                 PlatformSupport.readTextFile(markerPath) ?: error("Cannot read pending legacy provider cleanup"),
             )
         }.getOrElse {
@@ -418,7 +417,7 @@ class ModuleManager(
         val metadata = "$directory/$id.json"
         if (!PlatformSupport.copyFile(zipPath, partial)) return false
         if (!PlatformSupport.moveFile(partial, "$directory/$id.zip")) return false
-        if (!PlatformSupport.writeTextFile("$metadata.part", json.encodeToString(PendingRepositoryUpdate(id, hash)))) return false
+        if (!PlatformSupport.writeTextFile("$metadata.part", defaultJson.encodeToString(PendingRepositoryUpdate(id, hash)))) return false
         return PlatformSupport.moveFile("$metadata.part", metadata)
     }
 
@@ -435,7 +434,7 @@ class ModuleManager(
         val directory = "$modulesDir/.repository-pending"
         for (metadataPath in PlatformSupport.listChildFiles(directory).filter { it.endsWith(".json") }) {
             try {
-                val pending = json.decodeFromString<PendingRepositoryUpdate>(
+                val pending = defaultJson.decodeFromString<PendingRepositoryUpdate>(
                     PlatformSupport.readTextFile(metadataPath) ?: error("Cannot read pending update"),
                 )
                 require(validId(pending.id) && lastPathSegment(metadataPath) == "${pending.id}.json")
