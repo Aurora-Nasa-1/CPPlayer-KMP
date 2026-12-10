@@ -1136,6 +1136,7 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                 songName = track.name,
                 artistName = track.artist,
                 coverUrl = track.coverUrl,
+                trackInfo = track,
                 isFavorite = AppModel.isTrackLiked(track.id, likedIds),
                 isDownloaded = AppModel.isDownloaded(track.id),
                 onDismiss = { selectedTrack = null },

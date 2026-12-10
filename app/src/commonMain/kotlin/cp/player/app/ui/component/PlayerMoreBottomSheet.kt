@@ -728,6 +728,142 @@ internal fun SheetBottomPillSwitcher(
     }
 }
 
+/**
+ * 「信息」页的一行（时长 / 专辑 / 音乐人 / 音频 / 歌词 / 来源 …）。
+ *
+ * [SongInfoDialog] 与歌曲「更多」弹层的「信息」页走同一份 [buildSongInfoRows] + [SheetInfoRowList]，
+ * 两处的字段顺序与行式样因此不会各自漂移。
+ */
+internal data class SheetInfoRow(
+    val label: String,
+    val value: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val onClick: (() -> Unit)? = null,
+)
+
+/**
+ * 「来源」行文案：`提供方 · 资源 id`。
+ *
+ * 离屏渲染 / 后端未启动时 [AppModel.activeProviderFlow] 会回退到空值，此时按「本地文件 / CPPlayer」兜底。
+ */
+@Composable
+internal fun rememberSongSourceLine(trackId: String): String {
+    val isZh = cpStrings().player.songInfo == "歌曲信息"
+    val activeProvider by AppModel.activeProviderFlow.collectAsState()
+    return remember(activeProvider, trackId, isZh) {
+        val providerName = activeProvider?.name?.takeIf { it.isNotBlank() }
+            ?: if (CPMediaId.isLocal(trackId)) (if (isZh) "本地文件" else "Local") else "CPPlayer"
+        val rawId = runCatching { CPMediaId.parse(trackId).resourceId }.getOrDefault(trackId)
+        "$providerName · $rawId"
+    }
+}
+
+/**
+ * 「信息」页的标准行集合：时长 → 专辑 → 音乐人 → [音频 → 歌词] → 来源 → [tail]。
+ *
+ * 缺数据的行直接不出现（本地文件没有专辑、还没播过的曲目拿不到音频格式），[sourceLine] 为 null
+ * 时整行跳过；[audioSummary] / [lyricsSummary] 传 null 表示**这一处没有这份数据**，
+ * 与「有数据但为空」区分开 —— 免得歌曲「更多」弹层跟着显示「标准音频流」这种假信息。
+ */
+internal fun buildSongInfoRows(
+    isZh: Boolean,
+    track: TrackSummary? = null,
+    artistName: String = track?.artist.orEmpty(),
+    sourceLine: String? = null,
+    audioSummary: String? = null,
+    lyricsSummary: String? = null,
+    onArtistClick: (() -> Unit)? = null,
+    /** 歌手为空时的兜底文案（歌曲信息面板用它显示「未知歌手」，弹层的抬头已写过歌手就可不传）。 */
+    artistFallback: String? = null,
+    tail: List<SheetInfoRow> = emptyList(),
+): List<SheetInfoRow> = buildList {
+    if (track != null && track.durationMs > 0L) {
+        add(
+            SheetInfoRow(
+                label = if (isZh) "时长" else "Duration",
+                value = formatTimeMs(track.durationMs),
+                icon = Icons.Rounded.Schedule,
+            ),
+        )
+    }
+    track?.album?.takeIf { it.isNotBlank() }?.let { album ->
+        add(SheetInfoRow(label = if (isZh) "专辑" else "Album", value = album, icon = Icons.Rounded.Album))
+    }
+    val artistValue = artistName.ifBlank { artistFallback.orEmpty() }
+    if (artistValue.isNotBlank()) {
+        add(
+            SheetInfoRow(
+                label = if (isZh) "音乐人" else "Artist",
+                value = artistValue,
+                icon = Icons.Rounded.Person,
+                onClick = onArtistClick,
+            ),
+        )
+    }
+    if (!audioSummary.isNullOrBlank()) {
+        add(SheetInfoRow(label = if (isZh) "音频信息" else "Audio", value = audioSummary, icon = Icons.Rounded.Info))
+    }
+    if (!lyricsSummary.isNullOrBlank()) {
+        add(SheetInfoRow(label = if (isZh) "歌词" else "Lyrics", value = lyricsSummary, icon = Icons.Rounded.Lyrics))
+    }
+    if (!sourceLine.isNullOrBlank()) {
+        add(SheetInfoRow(label = if (isZh) "来源" else "Source", value = sourceLine, icon = Icons.Rounded.Cloud))
+    }
+    addAll(tail)
+}
+
+/** 渲染 [SheetInfoRow] 分段列表；[SheetInfoRow.onClick] 非空的行右侧出箭头。 */
+@Composable
+internal fun SheetInfoRowList(rows: List<SheetInfoRow>, modifier: Modifier = Modifier) {
+    if (rows.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
+        rows.forEachIndexed { idx, row ->
+            LegacyListItem(
+                index = idx,
+                total = rows.size,
+                onClick = row.onClick,
+                containerColor = cpSheetInnerSurface(),
+                leadingContent = {
+                    Icon(
+                        imageVector = row.icon,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                headlineContent = {
+                    CpText(
+                        text = row.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                    )
+                },
+                supportingContent = {
+                    CpText(
+                        text = row.value,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 2,
+                    )
+                },
+                trailingContent = if (row.onClick != null) {
+                    {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                } else null,
+            )
+        }
+    }
+}
+
 private data class PlayerMoreQuickAction(
     val label: String,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -1012,15 +1148,7 @@ fun SongInfoDialog(
 
     val sheetBody: @Composable () -> Unit = {
         val colors = MaterialTheme.colorScheme
-        val activeProvider by AppModel.activeProviderFlow.collectAsState()
-        val rawResourceId = remember(track.id) {
-            runCatching { CPMediaId.parse(track.id).resourceId }.getOrDefault(track.id)
-        }
-        val sourceLine = remember(activeProvider, rawResourceId, track.id) {
-            val providerName = activeProvider?.name?.takeIf { it.isNotBlank() }
-                ?: if (CPMediaId.isLocal(track.id)) (if (isZh) "本地文件" else "Local") else "CPPlayer"
-            "$providerName · $rawResourceId"
-        }
+        val sourceLine = rememberSongSourceLine(track.id)
         val audioSummary = remember(formatInfo, sourceQualityLabel, isZh) {
             buildList {
                 sourceQualityLabel?.takeIf { it.isNotBlank() }?.let { add(it) }
@@ -1169,106 +1297,17 @@ fun SongInfoDialog(
                             }
                         }
                     } else {
-                        data class InfoRowData(
-                            val label: String,
-                            val value: String,
-                            val icon: androidx.compose.ui.graphics.vector.ImageVector,
-                            val onClick: (() -> Unit)? = null,
+                        SheetInfoRowList(
+                            buildSongInfoRows(
+                                isZh = isZh,
+                                track = track,
+                                sourceLine = sourceLine,
+                                audioSummary = audioSummary,
+                                lyricsSummary = lyricsSummary,
+                                onArtistClick = onArtistClick,
+                                artistFallback = s.home.unknownArtist,
+                            ),
                         )
-                        val rows = buildList {
-                            add(
-                                InfoRowData(
-                                    label = if (isZh) "时长" else "Duration",
-                                    value = formatTimeMs(track.durationMs),
-                                    icon = Icons.Rounded.Schedule,
-                                ),
-                            )
-                            track.album?.takeIf { it.isNotBlank() }?.let { album ->
-                                add(
-                                    InfoRowData(
-                                        label = if (isZh) "专辑" else "Album",
-                                        value = album,
-                                        icon = Icons.Rounded.Album,
-                                    ),
-                                )
-                            }
-                            add(
-                                InfoRowData(
-                                    label = if (isZh) "音乐人" else "Artist",
-                                    value = track.artist.ifBlank { s.home.unknownArtist },
-                                    icon = Icons.Rounded.Person,
-                                    onClick = onArtistClick,
-                                ),
-                            )
-                            add(
-                                InfoRowData(
-                                    label = if (isZh) "音频信息" else "Audio",
-                                    value = audioSummary,
-                                    icon = Icons.Rounded.Info,
-                                ),
-                            )
-                            if (!lyricsSummary.isNullOrBlank()) {
-                                add(
-                                    InfoRowData(
-                                        label = if (isZh) "歌词" else "Lyrics",
-                                        value = lyricsSummary,
-                                        icon = Icons.Rounded.Lyrics,
-                                    ),
-                                )
-                            }
-                            add(
-                                InfoRowData(
-                                    label = if (isZh) "来源" else "Source",
-                                    value = sourceLine,
-                                    icon = Icons.Rounded.Cloud,
-                                ),
-                            )
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
-                            rows.forEachIndexed { idx, row ->
-                                LegacyListItem(
-                                    index = idx,
-                                    total = rows.size,
-                                    onClick = row.onClick,
-                                    containerColor = cpSheetInnerSurface(),
-                                    leadingContent = {
-                                        Icon(
-                                            imageVector = row.icon,
-                                            contentDescription = null,
-                                            tint = colors.onSurfaceVariant,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    },
-                                    headlineContent = {
-                                        CpText(
-                                            text = row.label,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = colors.onSurface,
-                                            maxLines = 1,
-                                        )
-                                    },
-                                    supportingContent = {
-                                        CpText(
-                                            text = row.value,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = colors.onSurfaceVariant,
-                                            maxLines = 2,
-                                        )
-                                    },
-                                    trailingContent = if (row.onClick != null) {
-                                        {
-                                            Icon(
-                                                imageVector = Icons.Rounded.ChevronRight,
-                                                contentDescription = null,
-                                                tint = colors.onSurfaceVariant,
-                                                modifier = Modifier.size(20.dp),
-                                            )
-                                        }
-                                    } else null,
-                                )
-                            }
-                        }
                     }
                 }
             }

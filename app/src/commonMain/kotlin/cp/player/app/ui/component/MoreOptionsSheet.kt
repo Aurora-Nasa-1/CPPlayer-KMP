@@ -1,6 +1,10 @@
 package cp.player.app.ui.component
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -49,12 +53,15 @@ import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.anim.ParabolicFlight
+import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpSheetInnerSurface
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.music.AlbumSummary
@@ -89,19 +97,26 @@ private val SheetRowMinHeight = 52.dp
 /**
  * 歌曲「更多」弹层 —— 手机端**唯一**一份。
  *
- * ## 版式（M3 Expressive）
+ * ## 版式（M3 Expressive，双页 + 底部胶囊切换坞）
  *
  * ```
- * 封面 + 歌名 / 歌手
- * [ 播放（主胶囊） ] [收藏] [分享]     ← 72dp 等高，主命令独占一半以上
- * ┌ 下一首播放 ┐
- * │ 添加到队列 │
- * │ 下载       │  ← 同一组 segmented list，行高 58dp、缝宽 2dp
- * │ 添加到歌单 │
- * │ 歌曲信息   │
- * └────────────┘
- * [ 移除 / 删除 ]                      ← 独立错误色组
+ * 封面 + 歌名 / 歌手                              ← 抬头固定，不随内容滚走
+ * ┌──────────── 第 1 页「更多」 ────────────┐
+ * │ [ 播放（主胶囊） ] [下一首] [收藏]      │  ← 72dp 等高连通快捷栏
+ * │ ┌ 添加到队列 ┐                          │
+ * │ │ 添加到歌单 │                          │  ← 同一组 segmented list，行高 58dp、缝宽 2dp
+ * │ │ 下载       │                          │
+ * │ │ MV / 本地歌单 / 文件位置 │             │
+ * │ └────────────┘                          │
+ * │ [ 不感兴趣 / 移除 / 删除 ]              │  ← 独立错误色组
+ * └─────────────────────────────────────────┘
+ * [ 更多 | 信息 ]                               ← 底部固定双胶囊切换坞
  * ```
+ *
+ * 第 2 页「信息」是**歌曲信息**（时长 / 专辑 / 音乐人 / 来源），与播放器的「歌曲信息」面板
+ * 共用 `buildSongInfoRows` / `SheetInfoRowList`，末行再跳完整面板（音质 / 歌词）。
+ * 它原先只是动作列表里的一行 —— 挪成独立一页后，动作组不再被这一行撑出「半截信息」的观感，
+ * 与播放器「更多」的双页结构也对齐了。
  *
  * 动作顺序与 [songContextMenuItems] 的桌面右键菜单逐项对齐；组内行是**同一张**
  * M3E 列表（`legacySegmentShape`），不再用每行一张独立胶囊 —— 那会让 8 个动作
@@ -138,6 +153,8 @@ fun SongOptionsSheet(
     onDelete: (() -> Unit)? = null,
     deleteLabel: String? = null,
     onDislike: (() -> Unit)? = null,
+    /** 「信息」页可用的曲目数据（时长 / 专辑 / 来源）；只给了歌名歌手的页面留空即可。 */
+    trackInfo: TrackSummary? = null,
 ) {
     LegacyModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -167,6 +184,7 @@ fun SongOptionsSheet(
             onDelete = onDelete,
             deleteLabel = deleteLabel,
             onDislike = onDislike,
+            trackInfo = trackInfo,
         )
     }
 }
@@ -210,6 +228,7 @@ fun SongOptionsSheet(
             onDelete = actions.onDelete,
             deleteLabel = actions.deleteLabel,
             onDislike = actions.onDislike,
+            trackInfo = track,
         )
     }
 }
@@ -239,235 +258,311 @@ internal fun SongOptionsSheetContent(
     deleteLabel: String? = null,
     onDislike: (() -> Unit)? = null,
     favoriteLabel: String? = null,
+    /** 「信息」页可用的曲目数据（时长 / 专辑 / 来源）；只给了歌名歌手的页面留空即可。 */
+    trackInfo: TrackSummary? = null,
 ) {
     val s = cpStrings()
+    val isZh = s.player.songInfo == "歌曲信息"
     val feedback = rememberSheetFeedback(onDismiss)
     // 弹层内部的队列/下一首动作以菜单行自身为起点抛抛物线；歌名不同就不会串到别的曲子。
     val actionSourceKey = remember(songName, artistName) {
         "source/song-sheet:$songName|$artistName"
     }
+    var activeTab by remember(songName, artistName) { mutableStateOf(0) } // 0 = 操作, 1 = 信息
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Column(
             Modifier.widthIn(max = 640.dp).fillMaxWidth()
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = SheetHorizontalPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-                // 顶部精致抬头：52dp 圆形封面 + 歌名/歌手 + 右侧分享圆钮（与播放器更多弹层同源）
-                SheetHeader(
-                    title = songName,
-                    subtitle = artistName,
-                    coverUrl = coverUrl,
-                    circleCover = true,
-                    trailingAction = if (onShare != null) {
-                        {
-                            Surface(
-                                onClick = { feedback.run(s.player.share, { onShare() }, true) },
-                                shape = CircleShape,
-                                color = cpSheetInnerSurface(),
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(40.dp).cpPressScale(pressedScale = 0.90f),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Share,
-                                        contentDescription = s.player.share,
-                                        modifier = Modifier.size(18.dp),
+            // 顶部精致抬头：52dp 圆形封面 + 歌名/歌手 + 右侧分享圆钮（与播放器更多弹层同源）
+            SheetHeader(
+                title = songName,
+                subtitle = artistName,
+                coverUrl = coverUrl,
+                circleCover = true,
+                trailingAction = if (onShare != null) {
+                    {
+                        Surface(
+                            onClick = { feedback.run(s.player.share, { onShare() }, true) },
+                            shape = CircleShape,
+                            color = cpSheetInnerSurface(),
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(40.dp).cpPressScale(pressedScale = 0.90f),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Share,
+                                    contentDescription = s.player.share,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                } else null,
+            )
+
+            // 可滚动主体：操作 ↔ 信息，底部固定切换坞不随内容滚走（与播放器「更多」同构）
+            val effectsFast = CpMotion.effectsFast<Float>()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                AnimatedContent(
+                    targetState = activeTab,
+                    transitionSpec = { fadeIn(effectsFast) togetherWith fadeOut(effectsFast) },
+                    label = "songOptionsTabContent",
+                ) { tab ->
+                    if (tab == 1) {
+                        SongSheetInfoPage(
+                            trackInfo = trackInfo,
+                            artistName = artistName,
+                            onShowInfo = onShowInfo,
+                            onOpenFullInfo = {
+                                onShowInfo?.let { feedback.run(s.player.songInfo, it, true) }
+                            },
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+
+                            // M3E 等宽连通快捷操作栏：播放（主色调高亮）+ 下一首 + 收藏（外角 20dp 与下方列表对齐）
+                            val primaryQuickItems = buildList {
+                                if (onPlay != null) {
+                                    add(
+                                        SheetConnectedAction(
+                                            label = s.player.play,
+                                            icon = Icons.Filled.PlayArrow,
+                                            primary = true,
+                                            onClick = { feedback.run(s.library.play, { onPlay() }, true) },
+                                        ),
+                                    )
+                                }
+                                if (onPlayNext != null) {
+                                    add(
+                                        SheetConnectedAction(
+                                            label = if (isZh) "下一首" else "Next",
+                                            icon = Icons.Filled.SkipNext,
+                                            flightKind = ParabolicFlight.Kind.PLAY_NEXT,
+                                            coverUrl = coverUrl,
+                                            onClick = { feedback.run(s.library.playNext, { onPlayNext() }, true) },
+                                        ),
+                                    )
+                                }
+                                if (onToggleFavorite != null) {
+                                    val favLabel = favoriteLabel
+                                        ?: if (isFavorite) (if (isZh) "已收藏" else "Liked") else s.contextMenu.favorite
+                                    add(
+                                        SheetConnectedAction(
+                                            label = favLabel,
+                                            icon = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                            highlighted = isFavorite,
+                                            onClick = {
+                                                feedback.run(
+                                                    if (isFavorite) s.library.unfavorited else s.library.favorited,
+                                                    { onToggleFavorite() },
+                                                    true,
+                                                )
+                                            },
+                                        ),
                                     )
                                 }
                             }
+                            if (primaryQuickItems.isNotEmpty()) {
+                                SheetConnectedActionBar(primaryQuickItems)
+                            }
+
+                            // 「歌曲信息」不再是本页的一行：它单独成第二页「信息」（见 SongSheetInfoPage）
+                            val actionRows = buildList {
+                                if (onAddToQueue != null) {
+                                    add(
+                                        SheetAction(
+                                            label = s.contextMenu.addToQueue,
+                                            icon = Icons.AutoMirrored.Filled.QueueMusic,
+                                            sourceKey = actionSourceKey,
+                                            flightKind = ParabolicFlight.Kind.ADD_TO_QUEUE,
+                                            coverUrl = coverUrl,
+                                            onClick = { feedback.run(s.library.queuedToPlay, { onAddToQueue() }, true) },
+                                        )
+                                    )
+                                }
+                                if (onAddToPlaylist != null) {
+                                    add(
+                                        SheetAction(
+                                            label = s.contextMenu.playlist,
+                                            icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                            showChevron = true,
+                                            onClick = { feedback.run(s.player.addToPlaylist, { onAddToPlaylist() }, true) },
+                                        )
+                                    )
+                                }
+                                if (onDownload != null) {
+                                    add(
+                                        SheetAction(
+                                            label = if (isDownloaded) s.player.downloaded else s.player.download,
+                                            icon = if (isDownloaded) Icons.Filled.DownloadDone else Icons.Filled.Download,
+                                            enabled = !isDownloaded,
+                                            selected = isDownloaded,
+                                            onClick = {
+                                                feedback.run(
+                                                    if (isDownloaded) s.player.downloaded else s.player.download,
+                                                    { if (!isDownloaded) onDownload() },
+                                                    true,
+                                                )
+                                            },
+                                        )
+                                    )
+                                }
+                                if (onPlayMv != null) {
+                                    add(
+                                        SheetAction(
+                                            label = s.contextMenu.playMv,
+                                            icon = Icons.Filled.SmartDisplay,
+                                            showChevron = true,
+                                            onClick = { feedback.run(s.contextMenu.playMv, { onPlayMv() }, true) },
+                                        )
+                                    )
+                                }
+                                if (onAddToLocalPlaylist != null) {
+                                    add(
+                                        SheetAction(
+                                            label = s.contextMenu.addToLocalPlaylist,
+                                            icon = Icons.Filled.AddCircleOutline,
+                                            showChevron = true,
+                                            onClick = {
+                                                feedback.run(
+                                                    s.contextMenu.addToLocalPlaylist,
+                                                    { onAddToLocalPlaylist() },
+                                                    true,
+                                                )
+                                            },
+                                        )
+                                    )
+                                }
+                                if (onOpenInFileManager != null) {
+                                    add(
+                                        SheetAction(
+                                            label = s.contextMenu.openInFileManager,
+                                            icon = Icons.Filled.FolderOpen,
+                                            showChevron = true,
+                                            onClick = {
+                                                feedback.run(
+                                                    s.contextMenu.openInFileManager,
+                                                    { onOpenInFileManager() },
+                                                    true,
+                                                )
+                                            },
+                                        )
+                                    )
+                                }
+                            }
+                            if (actionRows.isNotEmpty()) {
+                                SheetActionGroup(actionRows)
+                            }
+
+                            val dangerRows = buildList {
+                                if (onDislike != null) {
+                                    add(
+                                        SheetAction(
+                                            label = s.player.dislike,
+                                            icon = Icons.Filled.ThumbDown,
+                                            onClick = { feedback.run(s.player.dislike, { onDislike() }, true) },
+                                        )
+                                    )
+                                }
+                                val removeAction = onRemoveFromPlaylist ?: onRemoveFromLibrary
+                                if (removeAction != null) {
+                                    val removeLabel = if (onRemoveFromPlaylist != null) {
+                                        s.library.removeFromPlaylist
+                                    } else {
+                                        s.contextMenu.removeFromLibrary
+                                    }
+                                    add(
+                                        SheetAction(
+                                            label = removeLabel,
+                                            icon = if (onRemoveFromPlaylist != null) Icons.Filled.Delete else Icons.Filled.Close,
+                                            danger = true,
+                                            onClick = { feedback.run(removeLabel, { removeAction() }, true) },
+                                        )
+                                    )
+                                }
+                                if (onDelete != null) {
+                                    val deleteText = deleteLabel ?: s.contextMenu.deleteLocalFile
+                                    add(
+                                        SheetAction(
+                                            label = deleteText,
+                                            icon = Icons.Filled.Delete,
+                                            danger = true,
+                                            onClick = { feedback.run(deleteText, { onDelete() }, true) },
+                                        )
+                                    )
+                                }
+                            }
+                            if (dangerRows.isNotEmpty()) {
+                                SheetActionGroup(dangerRows)
+                            }
                         }
-                    } else null,
-                )
-
-                // M3E 等宽连通快捷操作栏：播放（主色调高亮）+ 下一首 + 收藏（外角 20dp 与下方列表对齐）
-                val isZh = s.player.songInfo == "歌曲信息"
-                val primaryQuickItems = buildList {
-                    if (onPlay != null) {
-                        add(
-                            SheetConnectedAction(
-                                label = s.player.play,
-                                icon = Icons.Filled.PlayArrow,
-                                primary = true,
-                                onClick = { feedback.run(s.library.play, { onPlay() }, true) },
-                            ),
-                        )
                     }
-                    if (onPlayNext != null) {
-                        add(
-                            SheetConnectedAction(
-                                label = if (isZh) "下一首" else "Next",
-                                icon = Icons.Filled.SkipNext,
-                                flightKind = ParabolicFlight.Kind.PLAY_NEXT,
-                                coverUrl = coverUrl,
-                                onClick = { feedback.run(s.library.playNext, { onPlayNext() }, true) },
-                            ),
-                        )
-                    }
-                    if (onToggleFavorite != null) {
-                        val favLabel = favoriteLabel
-                            ?: if (isFavorite) (if (isZh) "已收藏" else "Liked") else s.contextMenu.favorite
-                        add(
-                            SheetConnectedAction(
-                                label = favLabel,
-                                icon = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                                highlighted = isFavorite,
-                                onClick = {
-                                    feedback.run(
-                                        if (isFavorite) s.library.unfavorited else s.library.favorited,
-                                        { onToggleFavorite() },
-                                        true,
-                                    )
-                                },
-                            ),
-                        )
-                    }
-                }
-                if (primaryQuickItems.isNotEmpty()) {
-                    SheetConnectedActionBar(primaryQuickItems)
-                }
-
-                val actionRows = buildList {
-                    if (onAddToQueue != null) {
-                        add(
-                            SheetAction(
-                                label = s.contextMenu.addToQueue,
-                                icon = Icons.AutoMirrored.Filled.QueueMusic,
-                                sourceKey = actionSourceKey,
-                                flightKind = ParabolicFlight.Kind.ADD_TO_QUEUE,
-                                coverUrl = coverUrl,
-                                onClick = { feedback.run(s.library.queuedToPlay, { onAddToQueue() }, true) },
-                            )
-                        )
-                    }
-                    if (onAddToPlaylist != null) {
-                        add(
-                            SheetAction(
-                                label = s.contextMenu.playlist,
-                                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-                                showChevron = true,
-                                onClick = { feedback.run(s.player.addToPlaylist, { onAddToPlaylist() }, true) },
-                            )
-                        )
-                    }
-                    if (onDownload != null) {
-                        add(
-                            SheetAction(
-                                label = if (isDownloaded) s.player.downloaded else s.player.download,
-                                icon = if (isDownloaded) Icons.Filled.DownloadDone else Icons.Filled.Download,
-                                enabled = !isDownloaded,
-                                selected = isDownloaded,
-                                onClick = {
-                                    feedback.run(
-                                        if (isDownloaded) s.player.downloaded else s.player.download,
-                                        { if (!isDownloaded) onDownload() },
-                                        true,
-                                    )
-                                },
-                            )
-                        )
-                    }
-                    if (onPlayMv != null) {
-                        add(
-                            SheetAction(
-                                label = s.contextMenu.playMv,
-                                icon = Icons.Filled.SmartDisplay,
-                                showChevron = true,
-                                onClick = { feedback.run(s.contextMenu.playMv, { onPlayMv() }, true) },
-                            )
-                        )
-                    }
-                    if (onAddToLocalPlaylist != null) {
-                        add(
-                            SheetAction(
-                                label = s.contextMenu.addToLocalPlaylist,
-                                icon = Icons.Filled.AddCircleOutline,
-                                showChevron = true,
-                                onClick = {
-                                    feedback.run(
-                                        s.contextMenu.addToLocalPlaylist,
-                                        { onAddToLocalPlaylist() },
-                                        true,
-                                    )
-                                },
-                            )
-                        )
-                    }
-                    if (onOpenInFileManager != null) {
-                        add(
-                            SheetAction(
-                                label = s.contextMenu.openInFileManager,
-                                icon = Icons.Filled.FolderOpen,
-                                showChevron = true,
-                                onClick = {
-                                    feedback.run(
-                                        s.contextMenu.openInFileManager,
-                                        { onOpenInFileManager() },
-                                        true,
-                                    )
-                                },
-                            )
-                        )
-                    }
-                    if (onShowInfo != null) {
-                        add(
-                            SheetAction(
-                                label = s.player.songInfo,
-                                icon = Icons.Filled.Info,
-                                showChevron = true,
-                                onClick = { feedback.run(s.player.songInfo, { onShowInfo() }, true) },
-                            )
-                        )
-                    }
-                }
-                if (actionRows.isNotEmpty()) {
-                    SheetActionGroup(actionRows)
-                }
-
-                val dangerRows = buildList {
-                    if (onDislike != null) {
-                        add(
-                            SheetAction(
-                                label = s.player.dislike,
-                                icon = Icons.Filled.ThumbDown,
-                                onClick = { feedback.run(s.player.dislike, { onDislike() }, true) },
-                            )
-                        )
-                    }
-                    val removeAction = onRemoveFromPlaylist ?: onRemoveFromLibrary
-                    if (removeAction != null) {
-                        val removeLabel = if (onRemoveFromPlaylist != null) {
-                            s.library.removeFromPlaylist
-                        } else {
-                            s.contextMenu.removeFromLibrary
-                        }
-                        add(
-                            SheetAction(
-                                label = removeLabel,
-                                icon = if (onRemoveFromPlaylist != null) Icons.Filled.Delete else Icons.Filled.Close,
-                                danger = true,
-                                onClick = { feedback.run(removeLabel, { removeAction() }, true) },
-                            )
-                        )
-                    }
-                    if (onDelete != null) {
-                        val deleteText = deleteLabel ?: s.contextMenu.deleteLocalFile
-                        add(
-                            SheetAction(
-                                label = deleteText,
-                                icon = Icons.Filled.Delete,
-                                danger = true,
-                                onClick = { feedback.run(deleteText, { onDelete() }, true) },
-                            )
-                        )
-                    }
-                }
-                if (dangerRows.isNotEmpty()) {
-                    SheetActionGroup(dangerRows)
                 }
             }
+
+            // 底部固定 M3E 悬浮双胶囊切换坞（更多 | 信息）—— 信息页不再挤在动作列表里
+            SheetBottomPillSwitcher(
+                selectedIndex = activeTab,
+                tabs = listOf(
+                    (if (isZh) "更多" else "More") to Icons.Rounded.MoreHoriz,
+                    (if (isZh) "信息" else "Info") to Icons.Filled.Info,
+                ),
+                onSelect = { activeTab = it },
+            )
         }
     }
+}
+
+/**
+ * 歌曲「更多」弹层的第二页「信息」。
+ *
+ * 与播放器的「歌曲信息」面板共用 [buildSongInfoRows] / [SheetInfoRowList]，行式样与字段顺序一致；
+ * 这里只放**这个弹层拿得到**的数据：
+ *
+ * - 时长 / 专辑 / 来源 依赖调用方传入的 [trackInfo]（`SongMenuActions` 那条链路本就带着 [TrackSummary]），
+ *   没传就老实不显示，不编造；
+ * - 末行「歌曲信息」开完整面板（音质 / 歌词细节）—— 那部分数据只有播放侧才有，留在原来的对话框里。
+ */
+@Composable
+private fun SongSheetInfoPage(
+    trackInfo: TrackSummary?,
+    artistName: String,
+    onShowInfo: (() -> Unit)?,
+    onOpenFullInfo: () -> Unit,
+) {
+    val s = cpStrings()
+    val isZh = s.player.songInfo == "歌曲信息"
+    val sourceLine = trackInfo?.let { rememberSongSourceLine(it.id) }
+    val tail = if (onShowInfo != null) {
+        listOf(
+            SheetInfoRow(
+                label = s.player.songInfo,
+                value = if (isZh) "音质与歌词详情" else "Quality & lyrics",
+                icon = Icons.Filled.Info,
+                onClick = onOpenFullInfo,
+            ),
+        )
+    } else {
+        emptyList()
+    }
+    SheetInfoRowList(
+        buildSongInfoRows(
+            isZh = isZh,
+            track = trackInfo,
+            artistName = artistName,
+            sourceLine = sourceLine,
+            tail = tail,
+        ),
+    )
+}
+
 /**
  * 歌单「更多」弹层 —— 手机 / 触屏形态。
  *

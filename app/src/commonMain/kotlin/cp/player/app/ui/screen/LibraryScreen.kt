@@ -644,6 +644,7 @@ private fun LocalLibrarySection(
         SongOptionsSheet(
             songName = song.title,
             artistName = song.artist ?: s.downloads.unknownArtist,
+            trackInfo = trackSummary,
             isFavorite = isFav,
             isDownloaded = true,
             onDismiss = { optionsTargetSong = null },

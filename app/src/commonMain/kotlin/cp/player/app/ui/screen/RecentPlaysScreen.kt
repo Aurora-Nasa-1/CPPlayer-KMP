@@ -513,6 +513,7 @@ fun RecentPlaysOptionsHost(
         songName = track.name,
         artistName = track.artist,
         coverUrl = track.coverUrl,
+        trackInfo = track,
         isFavorite = isFav,
         isDownloaded = cloudId != null && (isLocal || AppModel.isDownloaded(cloudId)),
         onDismiss = onDismiss,

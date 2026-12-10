@@ -533,6 +533,7 @@ fun QueueContent(
         SongOptionsSheet(
             songName = item.title,
             artistName = item.artist,
+            trackInfo = track,
             isFavorite = !isLocal && cp.player.app.AppModel.isTrackLiked(item.mediaId, likedIds),
             isDownloaded = isLocal || cp.player.app.AppModel.isDownloaded(item.mediaId),
             onDismiss = { optionsTarget = null },
