@@ -555,6 +555,8 @@ tasks.withType<JavaCompile>().configureEach {
                 implementation(libs.composenativetray)
                 implementation(libs.nucleus.notification.windows)
                 implementation(libs.nucleus.notification.linux)
+                implementation(libs.nucleus.widget.runtime)
+                implementation(libs.nucleus.widget.windows)
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.ktor.client.okhttp)
                 implementation(libs.sentry.core)

@@ -60,6 +60,7 @@ import cp.player.app.ui.component.DesktopMiniPlayer
 import cp.player.app.ui.util.DesktopShell
 import cp.player.app.ui.util.popToMainShell
 import cp.player.app.version.AppVersion
+import cp.player.app.widget.installNowPlayingWidget
 import cp.player.core.MusicBackend
 import cp.player.core.music.TrackSummary
 import cp.player.core.playback.DesktopHiResEngine
@@ -235,6 +236,7 @@ fun runDesktopApp(args: Array<String> = emptyArray(), isMobilePreview: Boolean =
     // 单实例转发、deep link 与 Windows AUMID 都靠原始命令行，空数组会静默丢掉它们。
     nucleusApplication(args) {
         ensureBackendInitialized()
+        installNowPlayingWidget()
         // 放在其它初始化之后立字据：这样音频原生库加载失败之类的无关崩溃
         // 不会被算到渲染后端头上，导致下次启动无端回退用户的设置。
         DesktopRenderTuning.beginStartupProbe()
@@ -469,6 +471,9 @@ fun runDesktopApp(args: Array<String> = emptyArray(), isMobilePreview: Boolean =
                 WindowsSmtcControls.primaryWindowHandle = taoWindow.nativeHandle
                 DesktopSkiaLifecycle.attachWindow(taoWindow, nucleusWindow)
             }
+
+            // 桌面悬浮歌词独立置顶副窗：开关与持久化由宿主自管，入口在托盘菜单。
+            cp.player.app.ui.component.DesktopLyricsOverlayHost()
 
             if (isMiniMode) {
                 AppTheme {

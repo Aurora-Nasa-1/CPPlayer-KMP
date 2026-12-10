@@ -2,6 +2,7 @@ package cp.player.app.platform
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -180,6 +181,14 @@ internal fun AppTray(
                 // 进迷你模式后窗口尺寸变小，如果它当时是隐藏的必须先捞回来，
                 // 否则用户看到的是「勾了一下，什么都没发生」。
                 if (checked) onShowWindow()
+            },
+        )
+        CheckableItem(
+            label = CpStrings.of(language).settings.lyricPushFloatingTitle,
+            icon = Icons.Filled.Lyrics,
+            checked = cp.player.app.ui.component.DesktopLyricsOverlay.isVisible,
+            onCheckedChange = { checked ->
+                cp.player.app.ui.component.DesktopLyricsOverlay.setEnabled(checked)
             },
         )
         Divider()

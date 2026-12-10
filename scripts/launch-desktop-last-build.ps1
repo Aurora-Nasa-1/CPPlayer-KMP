@@ -36,6 +36,22 @@ function Show-ErrorAndExit([string]$Message) {
     exit 1
 }
 
+# 同一个模块在 build/libs 里可能残留多个版本的 jar（例如 provider-sdk-kmp-desktop
+# 同时有 0.1.0 与 1.0.0）。全部塞进 classpath 时，旧版本可能抢在前面，
+# 表现为宿主调新 API 时 NoSuchMethodError。这里按「模块名前缀」分组只留最新一个。
+function Resolve-JarsNewestPerModule([System.IO.FileInfo[]]$Jars) {
+    if (-not $Jars -or $Jars.Count -eq 0) { return @() }
+    $kept = @()
+    foreach ($group in ($Jars | Group-Object { ($_.BaseName -replace '-\d+\.\d+\.\d+(-[A-Za-z0-9\.-]+)?$', '') })) {
+        $newest = $group.Group | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+        if ($group.Count -gt 1) {
+            Write-Warning "classpath 里 $($group.Name) 有 $($group.Count) 个版本，只用最新的 $($newest.Name)"
+        }
+        $kept += $newest
+    }
+    return $kept
+}
+
 function Get-LatestFileUtc([string]$DirPath) {
     if (-not (Test-Path -LiteralPath $DirPath -PathType Container)) {
         return [datetime]::MinValue
@@ -174,7 +190,7 @@ function New-AppSnapshot {
 
     # core / provider-sdk-kmp：若 classes 比 libs/*.jar 更新（如单跑了 :core:compileKotlinDesktop），优先用最新 classes+resources
     $coreJars = if (Test-Path -LiteralPath $coreLibs) {
-        @(Get-ChildItem -LiteralPath $coreLibs -Filter '*.jar' | Where-Object { $_.Name -notmatch '-(sources|javadoc)\.jar$' })
+        Resolve-JarsNewestPerModule @(Get-ChildItem -LiteralPath $coreLibs -Filter '*.jar' | Where-Object { $_.Name -notmatch '-(sources|javadoc)\.jar$' })
     } else { @() }
     $coreJarTime = if ($coreJars.Count -gt 0) { ($coreJars | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1).LastWriteTimeUtc } else { [datetime]::MinValue }
     $coreClassesTime = Get-LatestFileUtc $coreClasses
@@ -197,7 +213,7 @@ function New-AppSnapshot {
     }
 
     $sdkJars = if (Test-Path -LiteralPath $sdkLibs) {
-        @(Get-ChildItem -LiteralPath $sdkLibs -Filter '*.jar' | Where-Object { $_.Name -notmatch '-(sources|javadoc)\.jar$' })
+        Resolve-JarsNewestPerModule @(Get-ChildItem -LiteralPath $sdkLibs -Filter '*.jar' | Where-Object { $_.Name -notmatch '-(sources|javadoc)\.jar$' })
     } else { @() }
     $sdkJarTime = if ($sdkJars.Count -gt 0) { ($sdkJars | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1).LastWriteTimeUtc } else { [datetime]::MinValue }
     $sdkClassesTime = Get-LatestFileUtc $sdkClasses

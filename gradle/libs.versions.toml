@@ -193,6 +193,8 @@ nucleus-window-runtime = { module = "dev.nucleusframework:nucleus.window-runtime
 nucleus-graalvm-runtime = { module = "dev.nucleusframework:nucleus.graalvm-runtime", version.ref = "nucleus" }
 nucleus-notification-windows = { module = "dev.nucleusframework:nucleus.notification-windows", version.ref = "nucleus" }
 nucleus-notification-linux = { module = "dev.nucleusframework:nucleus.notification-linux", version.ref = "nucleus" }
+nucleus-widget-runtime = { module = "dev.nucleusframework:nucleus.widget-runtime", version.ref = "nucleus" }
+nucleus-widget-windows = { module = "dev.nucleusframework:nucleus.widget-windows", version.ref = "nucleus" }
 composenativetray = { module = "dev.nucleusframework:composenativetray", version.ref = "composenativetray" }
 
 [plugins]
