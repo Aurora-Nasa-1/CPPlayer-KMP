@@ -108,7 +108,6 @@ import cp.player.app.ui.util.SeekAvailability
 import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.app.ui.util.resolveMergedPlayMode
-import cp.player.core.lyrics.RubyText
 import cp.player.core.music.ArtistSummary
 import cp.player.core.music.TrackSummary
 import cp.player.core.playback.PlaybackUiState

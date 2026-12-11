@@ -1,11 +1,9 @@
 package cp.player.app.ui.screen
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -68,7 +66,6 @@ import cp.player.app.ui.component.isActive
 import cp.player.app.ui.component.toVisualState
 import cp.player.app.ui.component.visualStateFor
 import cp.player.app.ui.theme.cpCardSurface
-import cp.player.app.ui.theme.cpSheetSurface
 import cp.player.app.ui.component.CpToggleChip
 import cp.player.app.ui.component.CpViewSwitcher
 import cp.player.app.ui.component.CpViewSwitcherItem

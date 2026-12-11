@@ -3,7 +3,6 @@ package cp.player.core.download
 import cp.player.core.model.DownloadStatus
 import cp.player.core.model.DownloadTask
 import cp.player.core.util.PlatformSupport
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext

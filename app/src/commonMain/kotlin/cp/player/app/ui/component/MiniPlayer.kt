@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -87,7 +86,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import coil3.compose.AsyncImage
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.isAndroidPlatform
@@ -96,7 +94,6 @@ import cp.player.app.ui.anim.coverFlightTarget
 import cp.player.app.ui.feedback.CpHaptic
 import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.theme.CpMotion
-import cp.player.app.ui.theme.CpShapes
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.DesktopShell
 import cp.player.app.ui.util.LocalKeyboardSurfaceActive
@@ -105,7 +102,6 @@ import cp.player.app.ui.util.QueueToggleRegistry
 import cp.player.app.ui.util.SeekAvailability
 import cp.player.app.ui.util.next
 import cp.player.app.ui.util.rememberCoverImageRequest
-import cp.player.app.ui.util.resized
 import cp.player.core.music.TrackSummary
 import cp.player.core.playback.LyricsState
 import cp.player.core.playback.PlaybackUiState

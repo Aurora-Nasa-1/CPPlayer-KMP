@@ -60,7 +60,6 @@ import cp.player.app.ui.component.MessageNotifySheet
 import cp.player.app.ui.component.NotifyBellIndicator
 import cp.player.app.ui.component.rememberMessageNotifyGuide
 import cp.player.app.ui.util.formatChatListTime
-import cp.player.app.ui.util.formatChatTime
 import cp.player.core.BackendResult
 import cp.player.core.model.Contact
 import kotlinx.coroutines.CoroutineScope

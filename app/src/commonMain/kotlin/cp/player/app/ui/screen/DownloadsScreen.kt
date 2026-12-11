@@ -36,7 +36,6 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -85,7 +84,6 @@ import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpToggleChip
 import cp.player.app.ui.component.LazyScrollColumn
-import cp.player.app.ui.component.SmartScrollActionPill
 import cp.player.app.ui.component.SongMenuActions
 import cp.player.app.ui.component.StateSurface
 import cp.player.app.ui.component.rememberSmartLazyListState
@@ -96,7 +94,6 @@ import cp.player.app.ui.component.rememberConfirmState
 import cp.player.app.ui.component.settingsRowContainer
 import cp.player.app.ui.component.songContextMenuItems
 import cp.player.app.ui.model.DownloadsScreenModel
-import cp.player.app.ui.model.DownloadsUiState
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpShapes
 import cp.player.app.ui.util.LocalKeyboardSurfaceActive

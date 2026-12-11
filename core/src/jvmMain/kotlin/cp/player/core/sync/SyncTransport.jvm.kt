@@ -1,6 +1,5 @@
 package cp.player.core.sync
 
-import cp.player.core.util.currentTimeMillis
 import cp.player.core.util.isTcpPortBindable
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.cio.CIO

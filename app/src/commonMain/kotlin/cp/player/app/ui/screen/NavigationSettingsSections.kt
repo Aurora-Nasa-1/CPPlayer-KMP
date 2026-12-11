@@ -27,7 +27,6 @@ import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.SettingsDynamicSection
 import cp.player.app.ui.component.SettingsFieldGroup
-import cp.player.app.ui.component.SettingsNote
 import cp.player.app.ui.component.SettingsNoteGroup
 import cp.player.app.ui.component.SettingsSection
 import cp.player.app.ui.component.SettingsSwitchItem

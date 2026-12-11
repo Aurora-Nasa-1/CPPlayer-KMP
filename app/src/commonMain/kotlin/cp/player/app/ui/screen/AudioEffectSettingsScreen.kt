@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import cp.player.app.ui.component.CpToggleChip
 import cp.player.app.ui.theme.cpNestedSurface
@@ -32,8 +31,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -72,7 +69,6 @@ import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.core.playback.AudioEffectConfig
 import cp.player.core.playback.AudioEffectPreset
 import cp.player.core.playback.EqBand
-import cp.player.core.playback.EqualizerConfig
 import cp.player.core.playback.LevelingConfig
 import cp.player.core.playback.MixerConfig
 import kotlin.math.PI

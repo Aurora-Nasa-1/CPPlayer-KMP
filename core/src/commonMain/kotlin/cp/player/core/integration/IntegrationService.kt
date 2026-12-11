@@ -7,7 +7,6 @@ import cp.player.core.lyrics.TtmlSerializer
 import cp.player.core.music.ArtistSummary
 import cp.player.core.music.CPMediaId
 import cp.player.core.music.PlaylistSummary
-import cp.player.core.music.SearchResult
 import cp.player.core.music.TrackSummary
 import cp.player.core.music.UnifiedMusicSource
 import cp.player.core.playback.LyricsState

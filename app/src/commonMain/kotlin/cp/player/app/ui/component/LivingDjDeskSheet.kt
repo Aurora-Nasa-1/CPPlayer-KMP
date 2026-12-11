@@ -37,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import cp.player.app.AppModel
@@ -48,7 +47,6 @@ import cp.player.app.ui.a2ui.A2uiTrackRef
 import cp.player.app.ui.a2ui.eqPresetGains
 import cp.player.app.ui.a2ui.rememberA2uiActionHandler
 import cp.player.app.ui.a2ui.rememberA2uiRuntime
-import cp.player.app.ui.theme.CpMotion
 import cp.player.core.ai.AiConfigManager
 import cp.player.core.playback.EqBand
 import cp.player.core.playback.EqualizerConfig

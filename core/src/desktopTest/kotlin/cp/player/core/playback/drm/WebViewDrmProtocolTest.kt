@@ -8,7 +8,6 @@ import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
-import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.ktor.websocket.Frame
@@ -16,8 +15,6 @@ import io.ktor.websocket.readText
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals

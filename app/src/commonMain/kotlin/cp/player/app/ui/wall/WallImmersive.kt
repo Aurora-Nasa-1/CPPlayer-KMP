@@ -52,7 +52,6 @@ import coil3.compose.AsyncImage
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.rememberCoverImageRequest
-import cp.player.app.ui.util.resized
 import cp.player.core.playback.PlaybackUiState
 
 /** 沉浸层的底色。**必须不透明**，理由见 [WallImmersive] 的 KDoc。 */

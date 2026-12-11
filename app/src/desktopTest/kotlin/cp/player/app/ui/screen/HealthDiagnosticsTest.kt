@@ -8,7 +8,6 @@ import cp.player.app.diagnostics.DiagnosticStatus
 import cp.player.app.i18n.CpStrings
 import java.io.File
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 

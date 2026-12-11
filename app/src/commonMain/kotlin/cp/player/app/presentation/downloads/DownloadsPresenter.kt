@@ -16,7 +16,6 @@ import cp.player.core.media.MediaType
 import cp.player.core.model.DownloadStatus
 import cp.player.core.model.DownloadTask
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
@@ -77,10 +76,8 @@ import cp.player.app.ui.component.CpSectionHeaderSkeleton
 import cp.player.app.ui.component.CpSkeletonCaption
 import cp.player.app.ui.component.CpSongRowSkeleton
 import cp.player.app.ui.component.CpSpacing
-import cp.player.app.ui.component.PageHeader
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.component.LazyScrollColumn
-import cp.player.app.ui.component.LazyScrollRow
 import cp.player.app.ui.component.SectionHeader
 import cp.player.app.ui.component.SmartScrollActionPill
 import cp.player.app.ui.component.SongItem

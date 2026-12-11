@@ -17,7 +17,6 @@ import cp.player.app.platform.desktopPlatform
 import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.platform.openUrl
 import cp.player.app.ui.component.CpRouteScaffold
-import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.SettingsBadge
 import cp.player.app.ui.component.SettingsClickItem
 import cp.player.app.ui.component.SettingsDropdownItem

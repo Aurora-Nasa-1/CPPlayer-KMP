@@ -4,7 +4,6 @@ import androidx.compose.ui.text.font.FontFamily
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeSyllable
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ScriptFontLyricsRoutingTest {

@@ -10,7 +10,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import cp.player.app.i18n.cpStrings
-import cp.player.app.ui.theme.cpSheetSurface
 
 /**
  * 一次二次确认请求。

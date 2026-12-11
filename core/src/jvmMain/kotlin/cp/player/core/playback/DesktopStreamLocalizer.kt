@@ -11,7 +11,6 @@ import cp.player.core.util.VirtualThreadDispatcher
 import cp.player.core.util.defaultSettingsStorage
 import java.io.File
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext

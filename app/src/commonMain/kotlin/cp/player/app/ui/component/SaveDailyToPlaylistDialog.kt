@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.util.UiEvents
-import cp.player.app.ui.theme.cpSheetSurface
 import cp.player.core.BackendResult
 import cp.player.core.music.TrackSummary
 import cp.player.core.util.currentTimeMillis

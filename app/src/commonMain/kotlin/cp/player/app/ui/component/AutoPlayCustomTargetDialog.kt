@@ -31,7 +31,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.theme.cpSheetInnerSurface
-import cp.player.app.ui.theme.cpSheetSurface
 import cp.player.core.playback.AutoPlayCustomType
 import cp.player.core.playback.PlaybackUiState
 

@@ -1,6 +1,5 @@
 package cp.player.core.playback
 
-import cp.player.core.music.TrackSummary
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 

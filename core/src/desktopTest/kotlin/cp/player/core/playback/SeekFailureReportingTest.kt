@@ -1,7 +1,6 @@
 package cp.player.core.playback
 
 import cp.player.core.BackendResult
-import cp.player.core.music.SongUrl
 import cp.player.core.music.TrackSummary
 import cp.player.core.music.UnifiedMusicSource
 import kotlinx.coroutines.CoroutineScope

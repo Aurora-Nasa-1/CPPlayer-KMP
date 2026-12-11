@@ -15,7 +15,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.AppLanguage
 import cp.player.app.i18n.ProvideCpStrings
 import cp.player.app.ui.component.CpAdaptiveListDetailScaffold

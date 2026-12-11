@@ -1,6 +1,5 @@
 package cp.player.core.lyrics
 
-import cp.player.core.util.MusicSearchSanitizer
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min

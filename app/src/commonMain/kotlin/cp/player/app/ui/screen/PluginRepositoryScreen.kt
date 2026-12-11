@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
@@ -34,7 +33,6 @@ import cp.player.app.ui.component.CpAlertDialog
 import cp.player.app.ui.component.CpViewSwitcher
 import cp.player.app.ui.component.CpViewSwitcherItem
 import cp.player.app.ui.component.CpWavyProgressIndeterminate
-import cp.player.app.ui.component.PluginDownloadVisualState
 import cp.player.app.ui.component.PluginIconWithDownloadProgress
 import cp.player.app.ui.component.isActive
 import cp.player.app.ui.component.toVisualState
@@ -60,7 +58,6 @@ import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.repository.PluginRepository
 import cp.player.app.ui.component.CpConfirmHost
 import cp.player.app.ui.component.CpRouteScaffold
-import cp.player.app.ui.theme.cpSheetSurface
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.SettingsButtonItem

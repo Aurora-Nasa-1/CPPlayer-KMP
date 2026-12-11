@@ -1,6 +1,5 @@
 package cp.player.core.util
 
-import cp.player.core.provider.BackendProvider
 
 /** 跨平台毫秒时间戳（避免 kotlinx-datetime 运行时缺失问题）。 */
 expect fun currentTimeMillis(): Long

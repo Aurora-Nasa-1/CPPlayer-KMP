@@ -15,7 +15,6 @@ import cp.player.core.music.TrackSummary
 import java.io.File
 import cp.player.app.readPng
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 

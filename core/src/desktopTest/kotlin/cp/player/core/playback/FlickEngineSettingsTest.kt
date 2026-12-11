@@ -4,8 +4,6 @@ import cp.player.core.util.SettingsStorage
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 /**
  * Flick 引擎硬件选项的持久化契约。

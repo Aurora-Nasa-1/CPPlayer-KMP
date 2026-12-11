@@ -3,7 +3,6 @@ package cp.player.app.ui.screen
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -103,12 +102,10 @@ import cp.player.app.presentation.dynamic.DynamicFilter
 import cp.player.app.ui.model.DynamicScreenModel
 import cp.player.app.ui.model.DynamicUiState
 import cp.player.app.ui.navigation.LocalAppNavigator
-import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpShapes
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.theme.cpSheetInnerSurface
-import cp.player.app.ui.theme.cpSheetSurface
 import cp.player.app.ui.util.formatChatTime
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.music.AlbumSummary
