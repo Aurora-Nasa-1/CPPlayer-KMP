@@ -2,6 +2,7 @@ package cp.player.app.monitoring
 
 import cp.player.core.flags.RemoteConfigManager
 import cp.player.core.util.DesktopDataDir
+import cp.player.core.util.NativeLibraryLocator
 import cp.player.core.util.SemVer
 import io.sentry.Sentry
 import io.sentry.SentryEvent
@@ -101,68 +102,14 @@ object DesktopMonitoring {
             else -> listOf("libsentry.so", "sentry.so")
         }
 
-        val searchCandidates = linkedSetOf<File>()
-
-        // (a) 当前正在运行的可执行程序（CPPlayer.exe）所在目录探测
-        try {
-            ProcessHandle.current().info().command().ifPresent { exePath ->
-                val exeFile = File(exePath)
-                val appRoot = exeFile.parentFile
-                if (appRoot != null && appRoot.exists()) {
-                    for (name in candidateNames) {
-                        searchCandidates += File(appRoot, name)
-                        searchCandidates += File(appRoot, "runtime/bin/$name")
-                        searchCandidates += File(appRoot, "app/$name")
-                        searchCandidates += File(appRoot, "lib/$name")
-                        searchCandidates += File(appRoot, "lib/app/$name")
-                        searchCandidates += File(appRoot, "lib/runtime/lib/$name")
-                    }
-                }
-            }
-        } catch (_: Throwable) {
-        }
-
-        // (b) 当前代码包（JAR）位置推导安装根目录
-        try {
-            val codeSourceLoc = DesktopMonitoring::class.java.protectionDomain?.codeSource?.location
-            if (codeSourceLoc != null) {
-                val jarFile = File(codeSourceLoc.toURI())
-                val jarDir = jarFile.parentFile
-                if (jarDir != null && jarDir.exists()) {
-                    for (name in candidateNames) {
-                        searchCandidates += File(jarDir, name)
-                    }
-                    val appRoot = jarDir.parentFile
-                    if (appRoot != null && appRoot.exists()) {
-                        for (name in candidateNames) {
-                            searchCandidates += File(appRoot, name)
-                            searchCandidates += File(appRoot, "runtime/bin/$name")
-                            searchCandidates += File(appRoot, "lib/$name")
-                        }
-                    }
-                }
-            }
-        } catch (_: Throwable) {
-        }
-
-        // (c) Compose 应用资源目录环境变量
-        System.getProperty("compose.application.resources.dir")?.let { resDir ->
+        val searchCandidates = NativeLibraryLocator.candidates(
+            owner = DesktopMonitoring::class.java,
+            names = candidateNames,
+        ) { out ->
             for (name in candidateNames) {
-                searchCandidates += File(resDir, name)
-                searchCandidates += File(resDir, "../$name")
+                out += DesktopDataDir.file("native/$name")
+                out += DesktopDataDir.file(name)
             }
-        }
-
-        // (d) 常规工作区与持久化目录
-        val userDir = File(System.getProperty("user.dir"))
-        for (name in candidateNames) {
-            searchCandidates += DesktopDataDir.file("native/$name")
-            searchCandidates += DesktopDataDir.file(name)
-            searchCandidates += File(userDir, name)
-            searchCandidates += File(userDir, "native/$name")
-            searchCandidates += File(userDir, "../native/$name")
-            searchCandidates += File(userDir, "app/native/$name")
-            searchCandidates += File(userDir, "../app/native/$name")
         }
 
         return searchCandidates.firstOrNull { it.isFile && it.exists() }

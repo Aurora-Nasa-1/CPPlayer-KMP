@@ -1,9 +1,9 @@
 package cp.player.core.playback
 
+import cp.player.core.util.NativeLibraryLocator
 import cp.player.core.util.VirtualThreadDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -159,107 +159,19 @@ object DesktopHiResEngine {
             else -> "lib$LIB_NAME.so"
         }
 
-        val searchCandidates = linkedSetOf<File>()
-
-        // (a) 当前正在运行的可执行程序（CPPlayer.exe）所在目录探测 (Win32 API + Java 9+ ProcessHandle)
-        try {
-            if (os.contains("win")) {
-                java.lang.foreign.Arena.ofConfined().use { arena ->
-                    val kernel32 = java.lang.foreign.SymbolLookup.libraryLookup("kernel32", arena)
-                    val getModuleFileName = java.lang.foreign.Linker.nativeLinker().downcallHandle(
-                        kernel32.find("GetModuleFileNameW").orElseThrow(),
-                        java.lang.foreign.FunctionDescriptor.of(
-                            java.lang.foreign.ValueLayout.JAVA_INT,
-                            java.lang.foreign.ValueLayout.ADDRESS,
-                            java.lang.foreign.ValueLayout.ADDRESS,
-                            java.lang.foreign.ValueLayout.JAVA_INT,
-                        ),
-                    )
-                    val pathBuf = arena.allocate(1024L)
-                    val len = getModuleFileName.invokeWithArguments(java.lang.foreign.MemorySegment.NULL, pathBuf, 512) as Int
-                    if (len > 0) {
-                        val exePath = pathBuf.getString(0, java.nio.charset.StandardCharsets.UTF_16LE)
-                        val appRoot = File(exePath).parentFile
-                        if (appRoot != null && appRoot.exists()) {
-                            searchCandidates += File(appRoot, libFileName)
-                            searchCandidates += File(appRoot, "native/$libFileName")
-                            searchCandidates += File(appRoot, "runtime/bin/$libFileName")
-                            searchCandidates += File(appRoot, "app/$libFileName")
-                        }
-                    }
-                }
-            }
-        } catch (_: Throwable) {
+        val searchCandidates = NativeLibraryLocator.candidates(
+            owner = DesktopHiResEngine::class.java,
+            names = listOf(libFileName),
+            includeMacBundle = true,
+        ) { out ->
+            val userDir = File(System.getProperty("user.dir"))
+            // 工作区里的引擎构建目录（dev 模式）
+            out += File(userDir, "native/flick-player-engine/target/release/$libFileName")
+            out += File(userDir, "../native/flick-player-engine/target/release/$libFileName")
+            // 持久化目录放最后 —— 它可能残留旧版本 DLL（曾因排在 app/native 之前
+            // 而遮蔽新 DLL，旧 DLL 缺 nativeGetProgress 等导出 ⇒ UnsatisfiedLinkError）。
+            out += File(System.getProperty("user.home"), ".cpplayer/native/$libFileName")
         }
-
-        try {
-            ProcessHandle.current().info().command().ifPresent { exePath ->
-                val exeFile = File(exePath)
-                val appRoot = exeFile.parentFile
-                if (appRoot != null && appRoot.exists()) {
-                    searchCandidates += File(appRoot, libFileName)
-                    searchCandidates += File(appRoot, "native/$libFileName")
-                    searchCandidates += File(appRoot, "runtime/bin/$libFileName")
-                    searchCandidates += File(appRoot, "app/$libFileName")
-                    // Linux/deb 布局：可执行文件在 <root>/bin/CPPlayer，库由 jpackage 的
-                    // `--app-content` 放进 <root>/lib/app（与 jar 同目录）或 <root>/lib。
-                    // 这两个路径不依赖 codeSource 是否可解析，装成 deb / AUR 包时最可靠。
-                    searchCandidates += File(appRoot, "lib/app/$libFileName")
-                    // Nucleus 3.0 的 deb 走 electron-builder，appResources 落在 lib/app/resources/
-                    // 而不是 lib/app/（v1.12.4 实测）。缺这条候选，包里有库也加载不到 ⇒ 静音。
-                    searchCandidates += File(appRoot, "lib/app/resources/$libFileName")
-                    searchCandidates += File(appRoot, "lib/$libFileName")
-                    searchCandidates += File(appRoot, "lib/runtime/lib/$libFileName")
-                    // macOS `.app` bundle：可执行文件在 Contents/MacOS/CPPlayer，
-                    // jpackage / Nucleus 资源通常位于 Contents/app/、Contents/app/resources/、
-                    // Contents/Resources/ 或 Contents/Frameworks/。
-                    searchCandidates += File(appRoot, "../app/$libFileName")
-                    searchCandidates += File(appRoot, "../app/resources/$libFileName")
-                    searchCandidates += File(appRoot, "../Resources/$libFileName")
-                    searchCandidates += File(appRoot, "../Resources/app/$libFileName")
-                    searchCandidates += File(appRoot, "../Frameworks/$libFileName")
-                }
-            }
-        } catch (_: Throwable) {
-        }
-
-        // (b) 当前代码包（JAR）位置逆向推导安装根目录
-        try {
-            val codeSourceLoc = DesktopHiResEngine::class.java.protectionDomain?.codeSource?.location
-            if (codeSourceLoc != null) {
-                val jarFile = File(codeSourceLoc.toURI())
-                val jarDir = jarFile.parentFile // 通常为 <install>/app
-                if (jarDir != null && jarDir.exists()) {
-                    searchCandidates += File(jarDir, libFileName)
-                    val appRoot = jarDir.parentFile // 通常为 <install>
-                    if (appRoot != null && appRoot.exists()) {
-                        searchCandidates += File(appRoot, libFileName)
-                        searchCandidates += File(appRoot, "runtime/bin/$libFileName")
-                    }
-                }
-            }
-        } catch (_: Throwable) {
-        }
-
-        // (c) Compose 应用资源目录环境变量
-        System.getProperty("compose.application.resources.dir")?.let { resDir ->
-            searchCandidates += File(resDir, libFileName)
-            searchCandidates += File(resDir, "../$libFileName")
-        }
-
-        // (d) 常规工作区目录（dev 模式下 app/native 是权威来源）
-        val userDir = File(System.getProperty("user.dir"))
-        searchCandidates += File(userDir, libFileName)
-        searchCandidates += File(userDir, "native/$libFileName")
-        searchCandidates += File(userDir, "../native/$libFileName")
-        searchCandidates += File(userDir, "app/native/$libFileName")
-        searchCandidates += File(userDir, "../app/native/$libFileName")
-        searchCandidates += File(userDir, "native/flick-player-engine/target/release/$libFileName")
-        searchCandidates += File(userDir, "../native/flick-player-engine/target/release/$libFileName")
-
-        // (e) 持久化目录放最后 —— 它可能残留旧版本 DLL（曾因排在 app/native 之前
-        //     而遮蔽新 DLL，旧 DLL 缺 nativeGetProgress 等导出 ⇒ UnsatisfiedLinkError）。
-        searchCandidates += File(System.getProperty("user.home"), ".cpplayer/native/$libFileName")
 
         for (candidate in searchCandidates) {
             if (candidate.exists()) {
