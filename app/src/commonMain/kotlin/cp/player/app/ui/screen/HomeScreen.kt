@@ -2,29 +2,21 @@ package cp.player.app.ui.screen
 
 import cp.player.app.ui.component.CpText
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,29 +27,17 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -72,7 +52,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,7 +59,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -101,22 +79,16 @@ import cp.player.app.recent.recentMediaId
 import cp.player.app.recent.recentPlaybackPlan
 import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.anim.coverFlightSource
-import cp.player.app.ui.component.CpLinearProgress
-import cp.player.app.ui.component.CpPlayingEqualizer
 import cp.player.app.ui.navigation.LocalAppNavigator
-import cp.player.app.ui.component.CpWavyProgress
 import cp.player.app.ui.component.cpBounceClickable
 import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.BentoCard
-import cp.player.app.ui.component.CpBackButton
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpIconSize
 import cp.player.app.ui.component.CpLoadingIndicator
 import cp.player.app.ui.component.CpRefreshablePage
-import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSpacing
-import cp.player.app.ui.component.TopBarAction
 import cp.player.app.ui.wall.PosterWallIcon
 import cp.player.app.ui.component.CpToggleChip
 import cp.player.app.ui.component.LazyScrollColumn
@@ -126,17 +98,15 @@ import cp.player.app.ui.component.LocalWindowAdaptiveInfo
 import cp.player.app.ui.component.cpScrollViewport
 import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.ui.component.PlaylistCoverCard
-import cp.player.app.ui.component.PageHeader
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.component.ProvideCpTextFullDisplay
 import cp.player.app.ui.component.desktopScrollbarGutter
-import cp.player.app.ui.component.ProviderFeatureGate
 import cp.player.app.ui.component.ScrollColumn
+import cp.player.app.ui.component.desktopCarouselWheelScroll
 import cp.player.app.ui.component.SectionHeader
 import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.component.rememberSmartScrollState
-import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.SongItem
 import cp.player.app.ui.component.SongOptionsSheet
 import cp.player.app.ui.component.rememberTrackMenuActions
@@ -146,15 +116,11 @@ import cp.player.app.ui.component.StateSurface
 import cp.player.app.ui.model.HomeScreenModel
 import cp.player.app.ui.model.HomeUiState
 import cp.player.app.ui.model.NewSongRegion
-import cp.player.app.ui.model.PlaylistDetailScreenModel
 import cp.player.app.ui.model.PlaylistSource
 import cp.player.app.ui.theme.CpExpTitle
 import cp.player.app.ui.theme.CpMotion
-import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.rememberCoverImageRequest
-import cp.player.core.BackendResult
 import cp.player.core.music.AlbumSummary
-import cp.player.core.provider.ProviderCapability
 import cp.player.core.music.ArtistSummary
 import cp.player.core.music.BannerItem
 import cp.player.core.music.PlaylistSummary
@@ -864,11 +830,10 @@ internal fun DesktopHomeLayout(
         // 宽屏下直接拿它去除会多算出 1–2 列，卡片被压窄。
         val contentWidth = widthValue.coerceAtMost(CpSpacing.pageMaxWidth.value) -
             horizontalPadding.value * 2f - desktopScrollbarGutter.value
-        val playlistColumns = CpSpacing.gridColumns(contentWidth.dp)
-
-        val recommendedItems = state.visiblePlaylists.take(playlistColumns * PLAYLIST_ROWS)
+        // 新版式不再按「列数切块」排布：舞台 / 轨道 / 轮播 / 榜单板各自决定占位，
+        // 这里只留一个宽度档位，给舞台决定紧凑形态。
+        val compact = contentWidth < 820f
         val recentItems = recentTracks.take(DESKTOP_RECENT_COUNT)
-        val artistItems = state.hotArtists.take(playlistColumns)
 
         ScrollColumn(
             modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
@@ -887,37 +852,20 @@ internal fun DesktopHomeLayout(
                 modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(CpSpacing.section),
             ) {
-                HomeGreetingHeader(
+                DesktopHomeMasthead(
                     subtitle = home.subtitle,
                     posterWallLabel = home.posterWall,
                     onOpenAlbumWall = actions.onOpenAlbumWall,
                     onOpenSearch = actions.onOpenSearch,
                 )
 
-                val bannerShownInHero = state.dailySongs.isNotEmpty() &&
-                    !(contentWidth >= 900f && currentTrackId != null) &&
-                    contentWidth >= 820f &&
-                    state.banners.isNotEmpty()
-
                 if (state.dailySongs.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(CpSpacing.wideMusicCardHeight),
-                        horizontalArrangement = Arrangement.spacedBy(CpSpacing.pageHorizontal),
-                    ) {
-                        DailySelectionFocus(state.dailySongs, actions, Modifier.weight(1.45f).fillMaxHeight())
-                        // At a narrow desktop content width the shell already has a player.
-                        // Never squeeze artwork and song titles into a 190dp side panel.
-                        if (contentWidth >= 900f && currentTrackId != null) {
-                            LandingNowPlaying(nowPlayingState, actions, Modifier.weight(1f).fillMaxHeight())
-                        } else if (bannerShownInHero) {
-                            BannerCarousel(
-                                banners = state.banners,
-                                onClick = actions.onBannerClick,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                height = CpSpacing.wideMusicCardHeight,
-                            )
-                        }
-                    }
+                    DesktopDailyHero(
+                        songs = state.dailySongs,
+                        nowPlaying = nowPlayingState,
+                        actions = actions,
+                        compact = compact,
+                    )
                 } else if (state.banners.isNotEmpty()) {
                     BannerCarousel(
                         banners = state.banners,
@@ -926,40 +874,38 @@ internal fun DesktopHomeLayout(
                         height = CpSpacing.desktopFocusHeight,
                     )
                 }
-                LandingRadioActions(actions, dailyAvailable = state.dailySongs.isNotEmpty())
-                DesktopRecentSelection(recentItems, currentTrackId, isPlaying, actions, contentWidth.dp)
+
+                DesktopQuickBento(actions, dailyAvailable = state.dailySongs.isNotEmpty())
+
+                DesktopRecentRail(
+                    tracks = recentItems,
+                    currentTrackId = currentTrackId,
+                    isPlaying = isPlaying,
+                    onPlay = actions.onRecentTrackClick,
+                    onOptions = actions.onTrackOptions,
+                    onOpenAll = actions.onOpenRecentPlays,
+                )
 
                 if (state.visiblePlaylists.isNotEmpty() || state.playlistSourceLoading) {
-                    HomeSectionCard(
-                        title = home.discoveryTitle,
+                    DesktopPlaylistStage(
+                        playlists = state.visiblePlaylists,
+                        loading = state.playlistSourceLoading,
+                        onOpen = actions.onOpenPlaylist,
+                        onPlay = actions.onPlayPlaylist,
                         subtitle = playlistSourceHint(state.playlistSource, home),
-                        contained = false,
-                        modifier = Modifier.onGloballyPositioned { coords ->
-                            sectionOffsets["discovery"] = coords.positionInParent().y.toInt()
-                        },
                         trailing = {
                             PlaylistSourceChips(
                                 selected = state.playlistSource,
                                 onChange = actions.onPlaylistSourceChange,
                             )
                         },
-                    ) {
-                        if (state.playlistSourceLoading && recommendedItems.isEmpty()) {
-                            Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                                CpLoadingIndicator(Modifier.size(32.dp))
-                            }
-                        } else {
-                            PlaylistGrid(
-                                playlists = recommendedItems,
-                                columns = playlistColumns,
-                                onOpen = actions.onOpenPlaylist,
-                                onPlay = actions.onPlayPlaylist,
-                            )
-                        }
-                    }
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            sectionOffsets["discovery"] = coords.positionInParent().y.toInt()
+                        },
+                    )
                 }
 
-                if (state.dailySongs.isNotEmpty() && state.banners.isNotEmpty() && !bannerShownInHero) {
+                if (state.banners.isNotEmpty() && state.dailySongs.isNotEmpty()) {
                     BannerCarousel(
                         banners = state.banners,
                         onClick = actions.onBannerClick,
@@ -968,67 +914,44 @@ internal fun DesktopHomeLayout(
                     )
                 }
 
-                // ── 排行榜（Bento 分组卡收拢，与上方开放式歌单栅格拉开视觉层级）──
+                // ── 排行榜板 + 新碟轨道：一横一纵两种版式族，不再是两块同构栅格 ──
                 if (state.rankings.isNotEmpty()) {
-                    HomeSectionCard(
-                        title = home.rankingTitle,
+                    DesktopChartBoard(
+                        rankings = state.rankings,
+                        onOpenRanking = actions.onOpenRanking,
                         subtitle = home.rankingSubtitle,
-                        contained = true,
                         modifier = Modifier.onGloballyPositioned { coords ->
                             sectionOffsets["ranking"] = coords.positionInParent().y.toInt()
                         },
-                    ) {
-                        val rankingColumns = if (playlistColumns >= 5) 3 else 2
-                        RankingGrid(
-                            rankings = state.rankings.take(rankingColumns * 2),
-                            columns = rankingColumns,
-                            onOpenRanking = actions.onOpenRanking,
-                            contained = true,
-                        )
-                    }
+                    )
                 }
 
                 if (state.newAlbums.isNotEmpty()) {
-                    HomeSectionCard(
-                        title = home.newAlbumsTitle,
+                    DesktopNewAlbumRail(
+                        albums = state.newAlbums,
+                        onOpen = actions.onOpenAlbum,
                         subtitle = home.newAlbumsSubtitle,
                         modifier = Modifier.onGloballyPositioned { coords ->
                             sectionOffsets["new_albums"] = coords.positionInParent().y.toInt()
                         },
-                    ) {
-                        CoverTileGrid(
-                            columns = playlistColumns,
-                            rows = 1,
-                            items = state.newAlbums.take(playlistColumns),
-                            cover = { it.coverUrl },
-                            title = { it.name },
-                            subtitle = { it.artistName ?: home.unknownArtist },
-                            onClick = actions.onOpenAlbum,
-                            corner = 28.dp,
-                            showSearchHint = true,
-                            flightKeyOf = { album -> CoverFlight.playlistKey(album.resourceId) },
-                        )
-                    }
+                    )
                 }
 
-                if (artistItems.isNotEmpty()) {
-                    HomeSectionCard(
-                        title = home.hotArtistsTitle,
+                if (state.hotArtists.isNotEmpty()) {
+                    DesktopArtistRail(
+                        artists = state.hotArtists,
+                        onOpen = actions.onOpenArtist,
                         subtitle = home.hotArtistsSubtitle,
-                        contained = false,
                         modifier = Modifier.onGloballyPositioned { coords ->
                             sectionOffsets["hot_artists"] = coords.positionInParent().y.toInt()
                         },
-                    ) {
-                        ArtistGrid(
-                            artists = artistItems,
-                            columns = playlistColumns,
-                            onOpen = actions.onOpenArtist,
-                        )
-                    }
+                    )
                 }
 
                 if (state.newSongs.isNotEmpty() || state.newSongsLoading) {
+                    // ⚠️ 必须是**开放式**区块（contained = false）：`SongItem` 自己已经是一张
+                    // 带底色的行卡，再套一层 Bento 容器就是「卡里套卡」，行与行之间那层容器色
+                    // 会被读成背景错位。排行榜板 / 轨道 / 轮播全都直接落在页面底色上，这里同理。
                     HomeSectionCard(
                         title = home.newSongsTitle,
                         subtitle = home.newSongsSubtitle,
@@ -1049,8 +972,8 @@ internal fun DesktopHomeLayout(
                             }
                         } else {
                             NewSongGrid(
-                                songs = state.newSongs.take(8),
-                                columns = 2,
+                                songs = state.newSongs.take(if (compact) 8 else 9),
+                                columns = if (compact) 2 else 3,
                                 onPlay = actions.onNewSongPlay,
                                 onOptions = actions.onTrackOptions,
                             )
@@ -1461,7 +1384,29 @@ internal fun BannerCarousel(
     Box(modifier.height(height), contentAlignment = Alignment.BottomCenter) {
         HorizontalPager(
             state = pagerState,
-            modifier = Modifier.fillMaxSize(),
+            // 横幅嵌在首页纵向列表里（桌面/平板走 ScrollColumn、手机走 LazyScrollColumn），
+            // 与歌手专辑轮播是同一个坑：原生只吃水平滚轮分量，纯垂直滚轮被外层页面消费，
+            // 于是横幅此前在桌面端只能靠自动轮播或触摸板横扫，鼠标滚轮悬停时滚不动。
+            // 注意这里不用 desktopPagerMouseControl（Initial 抢先接管）：那是整页切换语义，
+            // 会让鼠标停在横幅上时整页上下滚不动；横幅只是页面里的一段横向内容，
+            // 应与 LazyScrollRow 一致用 Final 兜底——页面滚到头才把剩余滚轮转成翻页。
+            modifier = Modifier.fillMaxSize()
+                .desktopCarouselWheelScroll(
+                    onScrollLeft = {
+                        val target = (pagerState.currentPage - 1).coerceAtLeast(0)
+                        if (target != pagerState.currentPage) {
+                            scope.launch { pagerState.animateScrollToPage(target) }
+                        }
+                    },
+                    onScrollRight = {
+                        val target = (pagerState.currentPage + 1).coerceAtMost(banners.lastIndex)
+                        if (target != pagerState.currentPage) {
+                            scope.launch { pagerState.animateScrollToPage(target) }
+                        }
+                    },
+                    canScrollForward = { pagerState.currentPage < banners.lastIndex },
+                    canScrollBackward = { pagerState.currentPage > 0 },
+                ),
         ) { page ->
             val banner = banners[page]
             // 同 DailyMixCard：白字只在图**真的画出来**之后才用。否则浅色主题下
@@ -2013,14 +1958,11 @@ private fun RankingRow(
 ) {
     val home = cpStrings().home
     val rankingInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val rankingHovered by rankingInteraction.collectIsHoveredAsState()
     val standaloneCardColor = cpCardSurface()
-    val nestedSurfaceColor = cpNestedSurface()
-    val targetContainerColor = when {
-        !contained -> standaloneCardColor
-        rankingHovered -> nestedSurfaceColor
-        else -> Color.Transparent
-    }
+    // 静止底色只表达层级：独立榜单行自带卡片轮廓；Bento 大卡内的行透明成组。
+    // 悬停不手动换容器色 —— 统一交给可点击 Surface 的 stateLayer/ripple + cpPressScale，
+    // 否则卡内用 cpNestedSurface 会变成「压暗凹陷」，和卡外「提亮浮卡」是相反的两套 hover。
+    val targetContainerColor = if (!contained) standaloneCardColor else Color.Transparent
     val containerColor by animateColorAsState(
         targetValue = targetContainerColor,
         animationSpec = CpMotion.effects(),

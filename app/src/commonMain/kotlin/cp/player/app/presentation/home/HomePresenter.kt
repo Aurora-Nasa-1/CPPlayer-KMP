@@ -14,7 +14,6 @@ import cp.player.core.music.isRemote
 import cp.player.core.music.RankingSummary
 import cp.player.core.music.TrackSummary
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -209,6 +208,9 @@ class HomePresenter(
     @Volatile
     private var refreshGen = 0
 
+    /** 上一次见过的资料 uid（见 init 里的资料订阅）；只在主线程读写。 */
+    private var lastProfileUid: String? = AppModel.userProfileFlow.value?.resourceId
+
     init {
         if (!loadDiscovery) {
             val cachedUser = runCatching { AppModel.musicRepository.peekCurrentUserPlaylists() }.getOrNull()
@@ -233,8 +235,9 @@ class HomePresenter(
         scope.launch {
             AppModel.sourceGeneration.drop(1).collect {
                 newSongsByRegion.clear()
-                // 不让前一个音源的公开/个性化区块在新请求期间混在新 Provider 页面里。
-                _state.value = HomeUiState(loading = loadDiscovery)
+                // 不让前一个音源的公开/个性化区块在新请求期间混在新 Provider 页面里；
+                // 用户歌单先按新音源的缓存秒开（无缓存则为空），随后强制重拉替换。
+                _state.value = seededState()
                 refresh(force = true)
             }
         }
@@ -248,7 +251,7 @@ class HomePresenter(
             AppModel.accountGeneration.drop(1).collect {
                 newSongsByRegion.clear()
                 // 日推、歌单和个性化内容都可能与账号绑定，切号后不展示前一个账户快照。
-                _state.value = HomeUiState(loading = loadDiscovery)
+                _state.value = seededState()
                 refresh(force = true)
             }
         }
@@ -258,6 +261,34 @@ class HomePresenter(
                 refresh(force = true)
             }
         }
+        // 切源时资料是异步拉回来的：同步置入的缓存资料为空时，sourceGeneration 那轮
+        // 刷新可能先以「未登录」收尾成空列表；随后资料到位但 uid 未变（或资料接口
+        // 不支持、保持为空又被后来单独登录补上）时 accountGeneration 不发信号，
+        // 侧栏就一直空着。这里以「资料 uid 变化且歌单仍为空」补一轮强制刷新
+        // （会取消在途轮次，不叠请求）。
+        scope.launch {
+            AppModel.userProfileFlow.drop(1).collect { profile ->
+                val uid = profile?.resourceId
+                if (!uid.isNullOrBlank() && uid != lastProfileUid) {
+                    lastProfileUid = uid
+                    if (_state.value.userPlaylists.isEmpty()) refresh(force = true)
+                }
+            }
+        }
+    }
+
+    /**
+     * 切源 / 切号瞬间的占位状态：先用仓库 SWR 缓存里**新身份**的歌单秒开，
+     * 再由 [refresh] 拉新数据替换。缓存按 provider/account/session 分键，
+     * 拿到的只会是新音源、当前账号的列表，不会把旧身份的歌单混进来。
+     */
+    private fun seededState(loading: Boolean = loadDiscovery): HomeUiState {
+        val base = HomeUiState(loading = loading)
+        val cached = runCatching { AppModel.musicRepository.peekCurrentUserPlaylists() }.getOrNull() ?: return base
+        return base.copy(
+            userPlaylists = cached.value,
+            likedPlaylist = pickLikedPlaylist(cached.value),
+        )
     }
 
     /** 播放私人 FM：按批次连续拉取，补足一组可听队列；本地模式下自动回退为随机播放本地曲库。 */
@@ -566,8 +597,10 @@ class HomePresenter(
             })
         }
         applyLoadResult(gen, sourceGen, accountGen, userResult) { state, result ->
-            val user = result.dataOrEmpty()
-            state.copy(userPlaylists = user, likedPlaylist = pickLikedPlaylist(user))
+            // 拉取失败时保留上一份可用列表：切源瞬间身份未就绪等瞬时错误不该把侧栏清空
+            // 后再无恢复触发（错误仍经 error 回写状态，页面失败提示不受影响）。
+            val user = (result as? BackendResult.Success<List<PlaylistSummary>>)?.data
+            if (user == null) state else state.copy(userPlaylists = user, likedPlaylist = pickLikedPlaylist(user))
         }
         return _state.value.copy(error = userResult.errorOrNull())
     }
@@ -699,8 +732,8 @@ class HomePresenter(
                     })
                 }
                 applyLoadResult(gen, sourceGen, accountGen, result) { state, loaded ->
-                    val items = loaded.dataOrEmpty()
-                    state.copy(userPlaylists = items, likedPlaylist = pickLikedPlaylist(items))
+                    val items = (loaded as? BackendResult.Success<List<PlaylistSummary>>)?.data
+                    if (items == null) state else state.copy(userPlaylists = items, likedPlaylist = pickLikedPlaylist(items))
                 }
                 result
             }

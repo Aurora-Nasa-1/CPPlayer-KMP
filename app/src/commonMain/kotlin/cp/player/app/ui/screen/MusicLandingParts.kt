@@ -91,7 +91,6 @@ import cp.player.app.ui.theme.CpText as CpTextStyles
 import cp.player.app.ui.theme.CpTypography
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.cpCardSurface
-import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.music.TrackSummary
@@ -1003,14 +1002,14 @@ internal fun LandingTrackRow(
 ) {
     val current = currentTrackId == track.id
     val interactionSource = remember { MutableInteractionSource() }
-    val hovered by interactionSource.collectIsHoveredAsState()
-    val cardSurface = cpCardSurface()
-    // 开放最近播放列表：行默认不铺常驻卡片，避免一屏等宽卡；hover 才浮出卡片层，
-    // 当前播放固定用 secondaryContainer 表达选中。
-    val targetContainer = when {
-        current -> MaterialTheme.colorScheme.secondaryContainer
-        hovered -> cardSurface
-        else -> Color.Transparent
+    // 开放最近播放网格：行默认不铺常驻卡片，避免一屏等宽色带；当前播放用
+    // secondaryContainer 表达选中。悬停不手动换容器色 —— 统一由可点击 Surface 的
+    // stateLayer/ripple + cpPressScale 承担，和歌曲行、排行榜行是同一套 hover 反馈，
+    // 不再自造「提亮浮卡」，否则会与卡内排行榜的悬停变成相反的两套样式。
+    val targetContainer = if (current) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        Color.Transparent
     }
     val container by animateColorAsState(
         targetValue = targetContainer,
