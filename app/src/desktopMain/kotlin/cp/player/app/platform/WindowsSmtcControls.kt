@@ -812,7 +812,6 @@ internal class WindowsSmtcControls private constructor(
 
         private const val STATUS_CLOSED = 0
         private const val STATUS_CHANGING = 1
-        private const val STATUS_STOPPED = 2
         private const val STATUS_PLAYING = 3
         private const val STATUS_PAUSED = 4
 

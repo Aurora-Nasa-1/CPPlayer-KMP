@@ -12,7 +12,6 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
@@ -145,17 +144,6 @@ internal fun rememberMessageNotifyGuide(eligible: Boolean): Pair<Boolean, () -> 
     }
     return visible to dismiss
 }
-
-/**
- * 联系人行的通知开关状态：给行内小铃铛与右键菜单共用一份判据。
- *
- * ⚠️ 必须**订阅 `AppModel` 的可变来源**才会在切换后重组 —— 这里用 `contacts` 里
- * 那一行的 `userId` 做 key 触发一次读取即可（订阅表本身不是 Flow）。
- * 实际的重组由调用方在切换后更新自己的 `state`（见 `MessagesModel.setNotifySubscribed`）。
- */
-@Composable
-internal fun rememberNotifySubscribed(userId: Long, revision: Int): Boolean =
-    remember(userId, revision) { AppModel.isMessageNotifySubscribed(userId) }
 
 /** 供列表行复用的一行小铃铛（已开启推送时显示）。 */
 @Composable

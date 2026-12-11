@@ -30,9 +30,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,14 +40,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MyLocation
@@ -121,7 +117,6 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -1115,64 +1110,6 @@ fun CpWaveSeekBar(
             )
         },
     )
-}
-
-/**
- * Sona 风格二级页面紧凑顶栏：48dp 色调返回钮 + 单行粗体标题/副标题 + 右侧自定义动作区。
- *
- * 在桌面窗口 chrome 接管返回键时（[LocalWindowChromeActive]），自动隐去重复的返回钮。
- */
-@Composable
-fun CpPageHeader(
-    title: String,
-    onBack: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    backContentDescription: String = "返回",
-    includeStatusBarPadding: Boolean = false,
-    titleContent: (@Composable () -> Unit)? = null,
-    actions: @Composable RowScope.() -> Unit = {},
-) {
-    val showBack = onBack != null && !LocalWindowChromeActive.current
-    Row(
-        modifier
-            .fillMaxWidth()
-            .then(if (includeStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (showBack) {
-            FilledTonalIconButton(
-                onClick = onBack!!,
-                shapes = IconButtonDefaults.shapes(),
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = backContentDescription)
-            }
-        }
-        Column(Modifier.weight(1f)) {
-            if (titleContent != null) {
-                titleContent()
-            } else {
-                CpText(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
-                subtitle?.let {
-                    CpText(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-        actions()
-    }
 }
 
 /**

@@ -1,24 +1,17 @@
 package cp.player.app.ui.component
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpSheetInnerSurface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,7 +22,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
@@ -106,75 +98,6 @@ fun QualityMenuChip(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
-            }
-        }
-    }
-}
-
-/**
- * 「更多」弹层里的音质卡片：标题 + 一行说明 + 档位胶囊。
- */
-@Composable
-fun QualitySectionCard(
-    level: String,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val s = cpStrings()
-    val gen by AppModel.sourceGeneration.collectAsState()
-    val options = remember(gen) { AppModel.currentQualityOptions() }
-
-    Surface(
-        color = cpSheetInnerSurface(),
-        shape = MaterialTheme.shapes.largeIncreased,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.GraphicEq,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Column(Modifier.weight(1f)) {
-                    CpText(
-                        text = s.player.quality,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    CpText(
-                        text = s.player.qualityGlobalNote,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                options.forEach { candidate ->
-                    val isChecked = candidate.targetQuality == level
-                    val optionLabel = candidate.customLabel ?: s.quality.labelOf(candidate.targetQuality)
-                    CpToggleChip(
-                        checked = isChecked,
-                        onCheckedChange = { checked ->
-                            if (checked && !isChecked) onSelect(candidate.targetQuality)
-                        },
-                        label = optionLabel,
-                        containerColor = cpCardSurface(),
-                    )
-                }
             }
         }
     }

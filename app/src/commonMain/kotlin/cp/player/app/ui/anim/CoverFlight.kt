@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import cp.player.app.ui.theme.cpNestedSurface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -169,9 +168,6 @@ object CoverFlight {
     internal fun removeTarget(key: String, token: Any) = remove(targets, key, token)
 
     internal fun peekTarget(key: String): Spot? = freshest(targets, key)
-
-    /** 供 [ParabolicFlight] 复用已注册的列表封面 / 菜单项起点坐标。 */
-    internal fun peekSource(key: String): Spot? = freshest(sources, key)
 
     /** 仅当仍是当前飞行时才收尾（防止旧飞行的迟到回调清掉新飞行）。 */
     internal fun finish(id: Long) {

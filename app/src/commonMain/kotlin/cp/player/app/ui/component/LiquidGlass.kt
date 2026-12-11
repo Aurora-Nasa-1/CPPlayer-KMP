@@ -3,7 +3,6 @@ package cp.player.app.ui.component
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -333,5 +332,3 @@ internal fun Modifier.cpLiquidGlass(
         }
 }
 
-/** 常用圆角胶囊/卡片形状快捷值 */
-internal val LiquidPillShape: Shape = RoundedCornerShape(999.dp)

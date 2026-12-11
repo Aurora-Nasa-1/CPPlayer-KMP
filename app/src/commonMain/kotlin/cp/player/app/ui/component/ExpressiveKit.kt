@@ -30,11 +30,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.ui.text.font.FontWeight
 import cp.player.app.i18n.cpStrings
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -63,7 +61,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
-import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingToolbarDefaults
@@ -85,7 +82,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
-import androidx.compose.material3.VerticalFloatingToolbar
 import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
@@ -105,7 +101,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Outline
@@ -355,24 +350,6 @@ fun CpLoadingIndicator(
     color: Color = MaterialTheme.colorScheme.primary,
 ) {
     LoadingIndicator(modifier = modifier, color = color)
-}
-
-/**
- * 具有容器底色的变形加载指示器（ContainedLoadingIndicator）。
- *
- * 在高对比表面或浮层中使用，容器形状自动适配 Expressive 几何风格。
- */
-@Composable
-fun CpContainedLoadingIndicator(
-    modifier: Modifier = Modifier,
-    containerColor: Color = cpCardSurface(),
-    indicatorColor: Color = MaterialTheme.colorScheme.primary,
-) {
-    ContainedLoadingIndicator(
-        modifier = modifier,
-        containerColor = containerColor,
-        indicatorColor = indicatorColor,
-    )
 }
 
 /**
@@ -931,43 +908,6 @@ val CpCookie12Shape: Shape = staticMorphShape(Cookie12StaticMorph)
 
 /** 静态 M3E 星芒波浪形状（`MaterialShapes.Sunny`），适合播放中大字海报的强调封面。 */
 val CpSunnyShape: Shape = staticMorphShape(SunnyStaticMorph)
-
-/**
- * 表现力海报封面容器：暂停时为柔和十二瓣饼干（`Cookie12Sided`），播放时弹性舒展为星芒（`Sunny`）。
- *
- * 仅在播放状态翻转时驱动一次 `CpMotion.spatial()` 形变，静止零开销。
- */
-@Composable
-fun CpPosterArtwork(
-    isPlaying: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    val morph = remember { Morph(MaterialShapes.Cookie12Sided, MaterialShapes.Sunny) }
-    val fraction by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0f,
-        animationSpec = CpMotion.spatial(),
-        label = "cpPosterArtworkMorph",
-    )
-    val shape = remember(morph, fraction) {
-        object : Shape {
-            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-                val path = morph.toPath(fraction, Path())
-                val bounds = path.getBounds()
-                if (bounds.width > 0f && bounds.height > 0f) {
-                    path.transform(
-                        Matrix().apply {
-                            scale(size.width / bounds.width, size.height / bounds.height)
-                            translate(-bounds.left, -bounds.top)
-                        },
-                    )
-                }
-                return Outline.Generic(path)
-            }
-        }
-    }
-    Box(modifier.clip(shape), content = content)
-}
 
 /**
  * M3E 标准开关拇指内容：开启态在拇指内显示勾选图标，关闭态为空。
@@ -1617,75 +1557,6 @@ fun CpSplitButton(
             trailingButton = {
                 SplitButtonDefaults.TrailingButton(
                     onClick = onTrailingClick,
-                    enabled = enabled,
-                    modifier = trailingModifier,
-                    colors = colors,
-                    shapes = trailingShapes,
-                    contentPadding = trailingPadding,
-                ) {
-                    trailingContent()
-                }
-            },
-            modifier = if (isFixedHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(containerHeight),
-            spacing = spacing,
-        )
-    }
-}
-
-/**
- * Tonal 色彩变体的 Expressive 拆分按钮。
- */
-@Composable
-fun CpTonalSplitButton(
-    onLeadingClick: () -> Unit,
-    leadingContent: @Composable RowScope.() -> Unit,
-    onTrailingClick: () -> Unit,
-    trailingContent: @Composable RowScope.() -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    trailingWidth: Dp? = null,
-    colors: ButtonColors = ButtonDefaults.filledTonalButtonColors(),
-) {
-    val spacing = SplitButtonDefaults.Spacing
-    BoxWithConstraints(modifier = modifier) {
-        val totalWidth = maxWidth
-        val isFullWidth = totalWidth > 0.dp && totalWidth != Dp.Infinity
-        val isFixedHeight = maxHeight > 0.dp && maxHeight != Dp.Infinity
-        val containerHeight = if (isFixedHeight) maxHeight else SplitButtonDefaults.MediumContainerHeight
-        val actualTrailingWidth = trailingWidth ?: if (totalWidth >= 300.dp) 76.dp else 64.dp
-        val leadingModifier = if (isFullWidth) {
-            Modifier.width((totalWidth - actualTrailingWidth - spacing).coerceAtLeast(0.dp))
-        } else {
-            Modifier
-        }.then(if (isFixedHeight) Modifier.fillMaxHeight() else Modifier.height(containerHeight))
-        val trailingModifier = (if (isFullWidth) {
-            Modifier.width(actualTrailingWidth)
-        } else {
-            Modifier
-        }).then(if (isFixedHeight) Modifier.fillMaxHeight() else Modifier.height(containerHeight))
-
-        val leadingShapes = SplitButtonDefaults.leadingButtonShapesFor(containerHeight)
-        val trailingShapes = SplitButtonDefaults.trailingButtonShapesFor(containerHeight)
-        val leadingPadding = SplitButtonDefaults.leadingButtonContentPaddingFor(containerHeight)
-        val trailingPadding = SplitButtonDefaults.trailingButtonContentPaddingFor(containerHeight)
-
-        SplitButtonLayout(
-            leadingButton = {
-                SplitButtonDefaults.TonalLeadingButton(
-                    onClick = onLeadingClick,
-                    enabled = enabled,
-                    modifier = leadingModifier,
-                    colors = colors,
-                    shapes = leadingShapes,
-                    contentPadding = leadingPadding,
-                ) {
-                    leadingContent()
-                }
-            },
-            trailingButton = {
-                SplitButtonDefaults.TonalTrailingButton(
-                    checked = false,
-                    onCheckedChange = { onTrailingClick() },
                     enabled = enabled,
                     modifier = trailingModifier,
                     colors = colors,
@@ -2381,58 +2252,3 @@ data class CpDockPillAction(
     val selected: Boolean = false,
 )
 
-/**
- * M3E 悬浮胶囊工具坞：深色半透明胶囊托盘内嵌可切换圆角高亮芯片，收拢次级功能、减轻视觉噪音。
- */
-@Composable
-fun CpExpressivePillDock(
-    actions: List<CpDockPillAction>,
-    modifier: Modifier = Modifier,
-    chipWidth: Dp = 50.dp,
-    trayColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
-    activeChipColor: Color = MaterialTheme.colorScheme.secondaryContainer,
-    activeContentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
-    inactiveContentColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.84f),
-) {
-    if (actions.isEmpty()) return
-    Surface(
-        modifier = modifier,
-        shape = CircleShape,
-        color = trayColor,
-    ) {
-        Row(
-            modifier = Modifier.padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            actions.forEachIndexed { idx, item ->
-                val interaction = remember { MutableInteractionSource() }
-                val bg by animateColorAsState(
-                    targetValue = if (item.selected) activeChipColor else Color.Transparent,
-                    animationSpec = CpMotion.effectsFast(),
-                    label = "cpDockChipBg$idx",
-                )
-                val ink by animateColorAsState(
-                    targetValue = if (item.selected) activeContentColor else inactiveContentColor,
-                    animationSpec = CpMotion.effectsFast(),
-                    label = "cpDockChipInk$idx",
-                )
-                Surface(
-                    onClick = item.onClick,
-                    modifier = Modifier
-                        .height(40.dp)
-                        .width(chipWidth)
-                        .cpPressScale(interaction, pressedScale = 0.92f),
-                    shape = CircleShape,
-                    color = bg,
-                    contentColor = ink,
-                    interactionSource = interaction,
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(item.icon, contentDescription = item.contentDescription, modifier = Modifier.size(20.dp))
-                    }
-                }
-            }
-        }
-    }
-}

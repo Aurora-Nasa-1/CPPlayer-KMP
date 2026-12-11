@@ -122,14 +122,6 @@ object CpSurfaceTokens {
 @Composable
 fun cpPageSurface(): Color = CpSurfaceTokens.grouped()
 
-/** 画布底色别名：[CpSurfaceTokens.canvas]。 */
-@Composable
-fun cpCanvasSurface(): Color = CpSurfaceTokens.canvas()
-
-/** 分组底色别名：[CpSurfaceTokens.grouped]。 */
-@Composable
-fun cpGroupedSurface(): Color = CpSurfaceTokens.grouped()
-
 /** 卡片 / 列表行 / 分组块的底色 */
 @Composable
 fun cpCardSurface(): Color = CpSurfaceTokens.groupedCard()

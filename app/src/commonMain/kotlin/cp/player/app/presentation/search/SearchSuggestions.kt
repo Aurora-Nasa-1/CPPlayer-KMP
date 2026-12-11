@@ -7,9 +7,6 @@ import kotlinx.coroutines.delay
 /** 搜索建议的防抖时长。标题栏与搜索页共用同一档，否则两处手感会不一致。 */
 internal const val SEARCH_SUGGEST_DEBOUNCE_MS = 250L
 
-/** 最多展示多少条建议。 */
-internal const val MAX_SEARCH_SUGGESTIONS = 8
-
 /**
  * 取一次搜索建议（含防抖），失败返回 `null`。
  *

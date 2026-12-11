@@ -48,8 +48,6 @@ data class FixedThemeColorPreset(
     val label: (CpStrings) -> String,
 )
 
-const val DefaultFixedColorPresetId: String = "indigo"
-
 val FixedThemeColorPresets: List<FixedThemeColorPreset> = listOf(
     FixedThemeColorPreset("indigo", DefaultSeedColor) { it.appearance.fixedColorIndigo },
     FixedThemeColorPreset("sky", Color(0xFF2B6CB0)) { it.appearance.fixedColorSky },

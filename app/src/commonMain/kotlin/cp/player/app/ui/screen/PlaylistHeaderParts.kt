@@ -28,14 +28,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import cp.player.app.i18n.cpStrings
-import cp.player.app.ui.component.BentoCard
 import cp.player.app.ui.component.CpAutoSizeText
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpText
@@ -170,12 +168,6 @@ internal fun PlaylistHeaderInfo(
             )
         }
     }
-}
-
-/** 信息卡副标题：`作者 · 曲目数（含时长）`。虚拟歌单（每日推荐 / 心动模式）也有作者，不必特判。 */
-private fun headerMetaLine(creatorName: String?, trackCountLabel: String): String {
-    val creator = creatorName?.trim().orEmpty()
-    return if (creator.isEmpty()) trackCountLabel else "$creator · $trackCountLabel"
 }
 
 /**
@@ -356,29 +348,6 @@ internal fun PlaylistInfoRail(
                 onExitSelection = onExitSelection,
             )
         }
-    }
-}
-
-/**
- * 双栏右栏的顶栏标题：只有一行文字 + 曲目数。
- *
- * 右栏的封面与元数据都在左栏，这里再放一遍封面就会在同一个视口里出现两次。
- */
-@Composable
-internal fun PlaylistPaneTitle(trackCount: Int, durationStr: String) {
-    Column(verticalArrangement = Arrangement.Center) {
-        CpText(
-            text = "曲目",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-        )
-        CpText(
-            text = cpStrings().library.trackCountLabel(trackCount, durationStr),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
     }
 }
 

@@ -38,9 +38,6 @@ object SmartKaraokeLrcSynthesizer {
     /** 末字延长音的上限（再长就不像拖音，像卡住了）。 */
     private const val MAX_TAIL_MS = 1_200L
 
-    /** 行内标点（逗号/顿号/分号/破折号）的微气口。 */
-    private const val CAESURA_MS = 110L
-
     /**
      * 把整首行级歌词升级为逐字歌词。
      *
