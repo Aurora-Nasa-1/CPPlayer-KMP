@@ -85,6 +85,7 @@ import cp.player.app.ui.component.CpSkeletonCaption
 import cp.player.app.ui.component.CpSongRowSkeleton
 import cp.player.app.ui.component.ScrollColumn
 import cp.player.app.ui.component.LazyScrollRow
+import cp.player.app.ui.component.desktopCarouselWheelScroll
 import cp.player.app.ui.component.PlaylistItem
 import cp.player.app.ui.component.SectionHeader
 import cp.player.app.ui.component.SmartScrollActionPill
@@ -339,7 +340,26 @@ private fun UserProfileContent(
                                 preferredItemWidth = 172.dp,
                                 itemSpacing = 12.dp,
                                 contentPadding = PaddingValues(horizontal = CpSpacing.pageHorizontal),
-                                modifier = Modifier.fillMaxWidth().height(222.dp),
+                                // 桌面滚轮兜底：轮播原生只吃水平滚轮分量，纯垂直滚轮会被外层
+                                // 纵向列表消费，于是悬停在专辑上滚轮只会上下滚页面、轮播不动。
+                                // 这里在 Final 阶段接管页面已经滚到顶/底的剩余滚轮（见 desktopCarouselWheelScroll）。
+                                modifier = Modifier.fillMaxWidth().height(222.dp)
+                                    .desktopCarouselWheelScroll(
+                                        onScrollLeft = {
+                                            val target = (carouselState.currentItem - 1).coerceAtLeast(0)
+                                            if (target != carouselState.currentItem) {
+                                                scope.launch { carouselState.animateScrollToItem(target) }
+                                            }
+                                        },
+                                        onScrollRight = {
+                                            val target = (carouselState.currentItem + 1).coerceAtMost(bundle.albums.lastIndex)
+                                            if (target != carouselState.currentItem) {
+                                                scope.launch { carouselState.animateScrollToItem(target) }
+                                            }
+                                        },
+                                        canScrollForward = { carouselState.currentItem < bundle.albums.lastIndex },
+                                        canScrollBackward = { carouselState.currentItem > 0 },
+                                    ),
                             ) { idx ->
                                 val album = bundle.albums[idx]
                                 Column(

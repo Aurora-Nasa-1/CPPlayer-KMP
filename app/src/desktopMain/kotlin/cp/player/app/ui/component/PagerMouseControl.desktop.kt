@@ -55,3 +55,44 @@ actual fun Modifier.desktopPagerMouseControl(
         }
     }
 }
+
+/**
+ * Desktop 端实现：`Final` 阶段兜底，语义与 [desktopHorizontalWheelScroll] 一致。
+ *
+ * 轮播原生只消费水平滚轮分量，纯垂直滚轮在 `Main` 阶段会被外层纵向
+ * `LazyColumn` / `verticalScroll` 容器吃掉，于是鼠标停在专辑轮播上滚轮时
+ * 页面上下跳、轮播纹丝不动。只有 `Final` 晚于所有 `Initial` / `Main`
+ * 消费者，才能准确判断这次滚轮是否已被页面消费：
+ *
+ * - 页面还能朝该方向滚 ⇒ 外层在 `Main` 已消费 ⇒ 这里放行，滚轮归页面；
+ * - 页面滚到顶 / 底 ⇒ 没人消费 ⇒ 这里才接管，转成横向翻页，并消费事件
+ *   免得再冒泡（`Final` 之后本就没有消费者，消费只是把语义写明）。
+ *
+ * 与 [desktopPagerMouseControl] 的另一处区别：翻到尽头**不**消费。
+ * 横向行与轮播都是「页面中的一段横向内容」，到头后把滚轮还回去是预期行为；
+ * 整页 Pager 在边界扣住滚轮则是刻意的切换语义，两者不要混。
+ *
+ * `delta.y` 方向约定同 [desktopPagerMouseControl]：向下滚（y > 0）看后面的内容。
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+actual fun Modifier.desktopCarouselWheelScroll(
+    onScrollLeft: () -> Unit,
+    onScrollRight: () -> Unit,
+    canScrollForward: () -> Boolean,
+    canScrollBackward: () -> Boolean,
+): Modifier = this.onPointerEvent(PointerEventType.Scroll, PointerEventPass.Final) { event ->
+    // 外层纵向滚动容器已消费 ⇒ 滚轮归页面，横向轮播不抢。
+    if (event.changes.any { it.isConsumed }) return@onPointerEvent
+    val change = event.changes.firstOrNull() ?: return@onPointerEvent
+    val delta = change.scrollDelta
+    // 水平滚轮（含 Shift+滚轮在多数驱动上的形态）交给轮播原生处理。
+    if (delta.x != 0f || delta.y == 0f) return@onPointerEvent
+    if (delta.y > 0f) {
+        if (!canScrollForward()) return@onPointerEvent
+        onScrollRight()
+    } else {
+        if (!canScrollBackward()) return@onPointerEvent
+        onScrollLeft()
+    }
+    event.changes.forEach { it.consume() }
+}
