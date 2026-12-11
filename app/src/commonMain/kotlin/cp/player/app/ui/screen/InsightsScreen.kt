@@ -58,7 +58,6 @@ import cp.player.app.ui.component.CpConnectedChoice
 import cp.player.app.ui.component.CpConfirmHost
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSpacing
-import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.cpScrollViewport
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.component.LazyScrollColumn
@@ -581,19 +580,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewTab(
     item { Spacer(Modifier.height(12.dp)) }
 
     item {
-        MetricGrid(
-            listOf(
-                // 指标卡在窄屏两列、宽屏三列 ⇒ 这里仍用**极短**格式。
-                // 用 `formatDurationShort`（「2 小时 41 分」）在窄屏两列下也会被裁掉分钟，
-                // 看起来像统计漏了。
-                formatDurationCompact(summary.todayMs, strings) to strings.insights.metricToday,
-                formatDurationCompact(summary.weekMs, strings) to strings.insights.metricWeek,
-                formatDurationCompact(summary.totalMs, strings) to strings.insights.metricTotal,
-                strings.insights.daysLabel(summary.currentStreak) to strings.insights.metricStreak,
-                strings.insights.daysLabel(summary.longestStreak) to strings.insights.metricLongestStreak,
-                strings.insights.tracksLabel(summary.uniqueTrackCount) to strings.insights.metricUniqueTracks,
-            ),
-        )
+        // —— 大数字 Hero：总时长一句大号数字收口，下方一行等分小指标 ——
+        // 与 SonicRingCard / 日图 / 日历保持原样，这是概览页的门面层大改。
+        InsightsHeroMetrics(summary, strings)
     }
 
     item { Spacer(Modifier.height(20.dp)) }
@@ -701,8 +690,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewTab(
         item { Spacer(Modifier.height(8.dp)) }
         item {
             InsightCard(spacing = 8.dp) {
-                summary.topArtists.forEach { artist ->
-                    RankRow(artist, summary.topArtists.first().playedMs, strings)
+                summary.topArtists.forEachIndexed { index, artist ->
+                    RankRowExpressive(index + 1, artist, summary.topArtists.first().playedMs, strings)
                 }
             }
         }
@@ -785,7 +774,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.habitsTab(
             listOf(
                 percent(summary.completedCount, summary.playCount) to strings.insights.metricCompletionRate,
                 percent(summary.skippedCount, summary.playCount) to strings.insights.metricSkipRate,
-                "${summary.newTrackCount} ${strings.insights.tracksLabel(summary.newTrackCount)}" to strings.insights.metricNewTracks,
+                strings.insights.tracksLabel(summary.newTrackCount) to strings.insights.metricNewTracks,
             ),
         )
     }
@@ -845,7 +834,7 @@ private fun percent(part: Int, total: Int): String =
  * 避免「有的块是裸内容、有的块是卡片」造成的节奏断裂。
  */
 @Composable
-private fun InsightCard(
+internal fun InsightCard(
     modifier: Modifier = Modifier,
     spacing: Dp = 12.dp,
     content: @Composable ColumnScope.() -> Unit,
@@ -864,7 +853,100 @@ private fun InsightCard(
 }
 
 /**
- * 指标卡网格。
+ * 概览页大数字 Hero：总时长一句 `displayMedium` Black 收口，
+ * 下方今日 / 本周 / 连续 / 最长 / 独立歌曲一行等分。
+ *
+ * 这是概览页的门面层布局替换（原六卡 `MetricGrid` 只在此处不用，
+ * 函数本身保留 —— 习惯页仍在用）。六项数据一项不少，只是改成
+ * 「一句大的 + 一行小的」层级，总时长用 `formatDurationShort` 拼完整
+ * 「N 小时 N 分」而不是窄卡的极短格式 —— Hero 有整行宽度，不存在被裁的问题。
+ */
+@Composable
+internal fun InsightsHeroMetrics(
+    summary: cp.player.core.insights.InsightsSummary,
+    strings: CpStrings,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                CpText(
+                    strings.insights.metricTotal,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                    maxLines = 1,
+                )
+                CpAutoSizeText(
+                    formatDurationShort(summary.totalMs, strings),
+                    style = MaterialTheme.typography.displayMedium,
+                    fontWeight = FontWeight.Black,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 1,
+                    minFontSize = 24.sp,
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                HeroMetricCell(
+                    value = formatDurationCompact(summary.todayMs, strings),
+                    label = strings.insights.metricToday,
+                    modifier = Modifier.weight(1f),
+                )
+                HeroMetricCell(
+                    value = formatDurationCompact(summary.weekMs, strings),
+                    label = strings.insights.metricWeek,
+                    modifier = Modifier.weight(1f),
+                )
+                HeroMetricCell(
+                    value = strings.insights.daysLabel(summary.currentStreak),
+                    label = strings.insights.metricStreak,
+                    modifier = Modifier.weight(1f),
+                )
+                HeroMetricCell(
+                    value = strings.insights.daysLabel(summary.longestStreak),
+                    label = strings.insights.metricLongestStreak,
+                    modifier = Modifier.weight(1f),
+                )
+                HeroMetricCell(
+                    value = strings.insights.tracksLabel(summary.uniqueTrackCount),
+                    label = strings.insights.metricUniqueTracks,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroMetricCell(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        CpAutoSizeText(
+            value,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            maxLines = 1,
+            minFontSize = 13.sp,
+        )
+        CpText(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+            maxLines = 2,
+        )
+    }
+}
+
+/**
+ * 指标卡网格（习惯页继续使用；概览页已改 [InsightsHeroMetrics] 大数字 Hero）。
  *
  * 三列在手机上每张只有约 100dp，`headlineSmall` 的数字会被截成「2 小…」。
  * 这里按可用宽度降到两列，让六张卡排成 3×2；宽屏仍保持 3×2 的紧凑节奏。
@@ -935,7 +1017,70 @@ private fun MetricCard(
     }
 }
 
-/** 排行行：横条长度按最大值归一。 */
+/**
+ * 概览页排行行：左侧大号名次数字 + 名称/横条。
+ *
+ * 名次用 `headlineMedium` Black，前三名为 `primary`、其余 `onSurfaceVariant`；
+ * 横条归一逻辑与普通 [RankRow] 一致（按最大值比例），只是名次列有了存在感。
+ * 习惯页的歌曲榜仍用普通 [RankRow]，两处刻意不强行统一 —— 概览讲门面，习惯讲数据。
+ */
+@Composable
+internal fun RankRowExpressive(rank: Int, item: RankItem, maxMs: Long, strings: CpStrings) {
+    val fraction = if (maxMs <= 0L) 0f else (item.playedMs.toFloat() / maxMs).coerceIn(0f, 1f)
+    val rankColor = if (rank <= 3) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        CpText(
+            text = rank.toString(),
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Black,
+            color = rankColor,
+            maxLines = 1,
+            modifier = Modifier.widthIn(min = 36.dp),
+        )
+        Column(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                CpText(
+                    item.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                CpText(
+                    formatDurationShort(item.playedMs, strings),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(CircleShape)
+                    .background(cpNestedSurface()),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(fraction)
+                        .height(8.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+            }
+        }
+    }
+}
+
+/** 排行行：横条长度按最大值归一（习惯页歌曲榜继续使用）。 */
 @Composable
 private fun RankRow(item: RankItem, maxMs: Long, strings: CpStrings) {
     val fraction = if (maxMs <= 0L) 0f else (item.playedMs.toFloat() / maxMs).coerceIn(0f, 1f)
@@ -1015,7 +1160,7 @@ private fun BarChart(values: List<Long>, labels: List<String>) {
  * Sona M3E 每日聆听胶囊柱状图：支持 7 天 / 30 天切换与点击柱条查看当日详情。
  */
 @Composable
-private fun CpListeningDayChart(
+internal fun CpListeningDayChart(
     daily: List<cp.player.core.insights.DailyAgg>,
     strings: CpStrings,
 ) {
