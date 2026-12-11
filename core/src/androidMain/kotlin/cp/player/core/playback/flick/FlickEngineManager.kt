@@ -513,9 +513,11 @@ internal class DynamicAndroidPlatformPlayer(
         activePlayer.setNativeCrossfade(enabled, durationMs)
     }
 
-    override fun queueNext(mediaId: String, source: String, headers: Map<String, String>) {
+    override suspend fun queueNext(source: String, headers: Map<String, String>): Boolean =
+        activePlayer.queueNext(source, headers)
+
+    override suspend fun queueNext(mediaId: String, source: String, headers: Map<String, String>): Boolean =
         activePlayer.queueNext(mediaId, source, headers)
-    }
 
     override fun reloadEngine() {
         checkAndSwitchEngine(force = true)

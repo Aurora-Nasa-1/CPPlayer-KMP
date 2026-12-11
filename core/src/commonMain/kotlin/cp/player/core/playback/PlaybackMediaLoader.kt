@@ -369,6 +369,10 @@ internal class PlaybackMediaLoader(
 
     fun triggerPreloadNext() {
         if (!preloadNextEnabled) return
+        if (getState().repeatMode == RepeatMode.ONE) {
+            cancelPreload()
+            return
+        }
         val currentGen = loadGeneration
         preloadJob?.cancel()
         preloadJob = null
@@ -414,10 +418,14 @@ internal class PlaybackMediaLoader(
 
             val downloadedNext = downloadedFileResolver(nextMediaId)
             if (downloadedNext != null) {
-                if (platform.supportsGaplessQueue) {
-                    platform.queueNext(nextMediaId, downloadedNext, emptyMap())
+                if (!platform.supportsGaplessQueue) {
+                    preloadedKey = requestKey
+                    return@launch
                 }
-                preloadedKey = requestKey
+                val queued = platform.queueNext(nextMediaId, downloadedNext, emptyMap())
+                if (queued) {
+                    preloadedKey = requestKey
+                }
                 return@launch
             }
 
@@ -473,8 +481,10 @@ internal class PlaybackMediaLoader(
 
             if (platform.supportsGaplessQueue) {
                 val cached = downloadedNext ?: streamLocalizer.cachedPath(cacheKey)
-                platform.queueNext(nextMediaId, cached ?: songUrl.url, headers)
-                preloadedKey = requestKey
+                val queued = platform.queueNext(nextMediaId, cached ?: songUrl.url, headers)
+                if (queued) {
+                    preloadedKey = requestKey
+                }
                 return@launch
             }
 

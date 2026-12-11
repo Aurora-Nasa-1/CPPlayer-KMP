@@ -409,13 +409,11 @@ internal class DynamicDesktopPlatformPlayer(
         if (drmActive) webViewDrmPlayer?.setPlaybackSpeed(speed) else activePlayer.setPlaybackSpeed(speed)
     }
 
-    override fun queueNext(source: String, headers: Map<String, String>) {
+    override suspend fun queueNext(source: String, headers: Map<String, String>): Boolean =
         activePlayer.queueNext(source, headers)
-    }
 
-    override fun queueNext(mediaId: String, source: String, headers: Map<String, String>) {
+    override suspend fun queueNext(mediaId: String, source: String, headers: Map<String, String>): Boolean =
         activePlayer.queueNext(mediaId, source, headers)
-    }
 
     override fun setNativeCrossfade(enabled: Boolean, durationMs: Long) {
         lastCrossfade = enabled to durationMs

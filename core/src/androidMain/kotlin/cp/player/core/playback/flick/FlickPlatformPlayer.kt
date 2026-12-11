@@ -107,17 +107,14 @@ internal class FlickPlatformPlayer(
     override val supportsNativeCrossfade: Boolean get() = true
 
     /**
-     * 引擎的交叉淡化只在「本曲剩余 ≤ 淡化时长」时起手，而剩余时长来自引擎自报的总长：
-     * `SourceInfo.total_samples` 由容器的 `n_frames` 推出，网络流/无 Xing 头的 MP3
-     * 经常拿不到 ⇒ `remaining_secs()` 恒为 0 ⇒ 一次都不会触发；
-     * 另外没有下一首排进引擎、或当前处于 USB 直通 / 引擎直通 / DoP 管线时也不会触发。
+     * 引擎的交叉淡化需要下一首已入队，且当前不是 USB / 引擎直通或 DoP 管线。
      *
-     * 全部满足才让宿主让位，否则退回宿主音量斜坡。
-     * 详见 `PlatformPlayer.nativeCrossfadeReady` 与 `PlaybackFadeController.useNativeCrossfade`。
+     * 旧引擎在网络流拿不到 `n_frames` 时会因总长为 0 而无法起手；新引擎已在解码器 EOF 后
+     * 用 ring buffer 剩余量兜底。Kotlin 侧没有逐帧剩余事件，不能再用“引擎已报总长 > 0”作为
+     * 让位前提，否则会出现 Rust 已能晚触发、宿主却同时跑音量斜坡的双重控制。
      */
     override val nativeCrossfadeReady: Boolean
-        get() = engineKnownDurationMs > 0L &&
-            hasQueuedNext &&
+        get() = hasQueuedNext &&
             !usbDirectActive &&
             RustEngine.isCrossfadePipelineActive()
 
@@ -144,7 +141,7 @@ internal class FlickPlatformPlayer(
             RustEngine.queueNext(source)
         }
 
-    private fun enqueueNext(mediaId: String?, source: String, headers: Map<String, String>) {
+    private suspend fun enqueueNext(mediaId: String?, source: String, headers: Map<String, String>): Boolean {
         val epoch = queueEpoch.incrementAndGet()
         hasQueuedNext = false
         lastQueuedNext = mediaId?.let { QueuedNextRequest(it, source, headers) }
@@ -152,24 +149,25 @@ internal class FlickPlatformPlayer(
             queuedMediaIds.entries.removeIf { it.value != currentMediaId }
             queuedMediaIds[source] = mediaId
         }
-        scope.launch(RustEngine.engineDispatcher) {
-            if (queueEpoch.get() != epoch) return@launch
+        return withContext(RustEngine.engineDispatcher) {
+            if (queueEpoch.get() != epoch) return@withContext false
             val ok = enqueueOnEngineLocked(source, headers)
-            if (!ok) {
-                Log.w(TAG, "Unable to queue next source for native transition")
-            } else if (queueEpoch.get() == epoch) {
+            if (queueEpoch.get() != epoch) return@withContext false
+            if (ok) {
                 hasQueuedNext = true
+            } else {
+                Log.w(TAG, "Unable to queue next source for native transition")
+                if (mediaId != null) queuedMediaIds.remove(source)
             }
+            ok
         }
     }
 
-    override fun queueNext(source: String, headers: Map<String, String>) {
+    override suspend fun queueNext(source: String, headers: Map<String, String>): Boolean =
         enqueueNext(null, source, headers)
-    }
 
-    override fun queueNext(mediaId: String, source: String, headers: Map<String, String>) {
+    override suspend fun queueNext(mediaId: String, source: String, headers: Map<String, String>): Boolean =
         enqueueNext(mediaId, source, headers)
-    }
 
     override fun setPlaybackSpeed(speed: Float) {
         lastPlaybackSpeed = speed
@@ -367,7 +365,7 @@ internal class FlickPlatformPlayer(
         if (durMs > 0 && _durationMs.value != durMs) {
             _durationMs.value = durMs
         }
-        // 引擎自报的总长是原生交叉淡化能否起手的唯一依据（见 nativeCrossfadeReady）。
+        // 仅记录引擎自报总长；未知时长不再作为原生淡化让位的必要条件（见 nativeCrossfadeReady）。
         if (durMs > 0) engineKnownDurationMs = durMs
 
         lastReportedEnginePositionMs = actualPosMs

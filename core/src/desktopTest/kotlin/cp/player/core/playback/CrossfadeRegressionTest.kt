@@ -65,8 +65,9 @@ class CrossfadeRegressionTest {
             nativeCrossfadeCalls += enabled to durationMs
         }
 
-        override fun queueNext(mediaId: String, source: String, headers: Map<String, String>) {
+        override suspend fun queueNext(mediaId: String, source: String, headers: Map<String, String>): Boolean {
             queuedNextCalls += Triple(mediaId, source, headers)
+            return true
         }
 
         override suspend fun load(

@@ -29,8 +29,9 @@ class PlaybackControllerPreloadTest {
         var gapless = false
         override val supportsGaplessQueue: Boolean get() = gapless
 
-        override fun queueNext(mediaId: String, source: String, headers: Map<String, String>) {
+        override suspend fun queueNext(mediaId: String, source: String, headers: Map<String, String>): Boolean {
             queued += Triple(mediaId, source, headers)
+            return true
         }
 
         override suspend fun load(

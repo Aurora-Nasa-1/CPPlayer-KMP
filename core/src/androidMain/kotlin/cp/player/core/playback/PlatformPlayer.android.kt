@@ -3,6 +3,7 @@ package cp.player.core.playback
 import android.media.audiofx.DynamicsProcessing
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -16,7 +17,6 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -31,9 +31,6 @@ import cp.player.core.util.androidContext
 import cp.player.core.util.defaultSettingsStorage
 import java.io.File
 import java.util.UUID
-import kotlin.math.max
-import kotlin.math.pow
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,6 +44,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 
 private val WIDEVINE_UUID: UUID = UUID.fromString("edef8ba9-79d6-4ace-a3c8-27dcd51d21ed")
 private const val MAX_DRM_LICENSE_BYTES = 8 * 1024 * 1024
@@ -203,6 +201,19 @@ internal class Media3PlatformPlayer(context: android.content.Context) : Platform
 
     override val supportsDrm: Boolean = true
 
+    override val supportsGaplessQueue: Boolean get() = true
+
+    private val _nativeTrackTransitions = MutableStateFlow<NativeTrackTransition?>(null)
+    override val nativeTrackTransitions: StateFlow<NativeTrackTransition?> =
+        _nativeTrackTransitions.asStateFlow()
+
+    private var nativeTransitionSequence = 0L
+
+    @Volatile
+    private var currentMediaId: String? = null
+
+    private val queuedMediaIds = mutableMapOf<String, String>()
+
     /** 当前装载的 DRM 描述；license 回调只读取它，不缓存 challenge / license。 */
     @Volatile
     private var activeDrm: DrmPlaybackInfo? = null
@@ -351,6 +362,21 @@ internal class Media3PlatformPlayer(context: android.content.Context) : Platform
             updateFormatInfo()
         }
 
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
+            val nextMediaId = mediaItem?.mediaId ?: return
+            if (!queuedMediaIds.containsValue(nextMediaId)) return
+
+            val previousMediaId = currentMediaId
+            currentMediaId = nextMediaId
+            queuedMediaIds.entries.removeIf { it.value != nextMediaId }
+            _nativeTrackTransitions.value = NativeTrackTransition(
+                nextMediaId,
+                previousMediaId,
+                ++nativeTransitionSequence,
+            )
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             // ⚠️ ExoPlayer 播完时，同一事件批内先回调 onPlaybackStateChanged(STATE_ENDED)
             // （写入 Ended），紧接着回调 onIsPlayingChanged(false)。这里若无条件覆写，
@@ -433,6 +459,8 @@ internal class Media3PlatformPlayer(context: android.content.Context) : Platform
     override suspend fun load(url: String, startPositionMs: Long, headers: Map<String, String>, metadata: PlaybackMetadata?) = kotlinx.coroutines.withContext(Dispatchers.Main) {
         // 换曲：清掉上一首遗留的待定 seek，避免污染新曲目的位置。
         pendingSeek.cancel()
+        currentMediaId = metadata?.id
+        queuedMediaIds.clear()
         _format.value = null
         val uri = Uri.parse(url)
         val scheme = uri.scheme?.lowercase()
@@ -519,6 +547,8 @@ internal class Media3PlatformPlayer(context: android.content.Context) : Platform
         }
         activeDrm = drm
         pendingSeek.cancel()
+        currentMediaId = metadata?.id
+        queuedMediaIds.clear()
         _format.value = null
 
         // DRM streams bypass the disk cache: ciphertext must not be persisted,
@@ -595,6 +625,59 @@ internal class Media3PlatformPlayer(context: android.content.Context) : Platform
         proxy.start()
         drmPlaylistProxy = proxy
         return proxy
+    }
+
+    override suspend fun queueNext(
+        mediaId: String,
+        source: String,
+        headers: Map<String, String>,
+    ): Boolean = withContext(Dispatchers.Main) {
+        try {
+            val isRemote = source.startsWith("http://", ignoreCase = true) ||
+                source.startsWith("https://", ignoreCase = true)
+
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setDefaultRequestProperties(headers)
+                .setConnectTimeoutMs(15_000)
+                .setReadTimeoutMs(30_000)
+                .setAllowCrossProtocolRedirects(true)
+
+            val upstream: DataSource.Factory = DefaultDataSource.Factory(appContext, httpFactory)
+            val dataSource: DataSource.Factory = if (isRemote) {
+                CacheDataSource.Factory()
+                    .setCache(SharedMedia3Player.getCache(appContext))
+                    .setUpstreamDataSourceFactory(upstream)
+                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            } else {
+                upstream
+            }
+
+            val mediaItem = MediaItem.Builder()
+                .setUri(Uri.parse(source))
+                .setMediaId(mediaId)
+                .setMediaMetadata(MediaMetadata.Builder().build())
+                .build()
+            val mediaSource = DefaultMediaSourceFactory(dataSource).createMediaSource(mediaItem)
+
+            var currentIndex = player.currentMediaItemIndex.coerceAtLeast(0)
+            while (currentIndex > 0) {
+                player.removeMediaItem(0)
+                currentIndex--
+            }
+            while (player.mediaItemCount > 1) {
+                player.removeMediaItem(1)
+            }
+
+            player.addMediaSource(mediaSource)
+            player.prepare()
+
+            queuedMediaIds.entries.removeIf { it.value != currentMediaId }
+            queuedMediaIds[source] = mediaId
+            true
+        } catch (error: Throwable) {
+            Log.w("Media3PlatformPlayer", "Unable to queue next media item", error)
+            false
+        }
     }
 
     override fun play() { runOnMainThread { player.play() } }

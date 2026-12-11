@@ -48,8 +48,9 @@ class PlaybackControllerNavigationTest {
         val queuedMediaIds = mutableListOf<String>()
         private var nativePlaying = false
 
-        override fun queueNext(mediaId: String, source: String, headers: Map<String, String>) {
+        override suspend fun queueNext(mediaId: String, source: String, headers: Map<String, String>): Boolean {
             queuedMediaIds += mediaId
+            return true
         }
 
         fun emitNativeTransition(mediaId: String) {

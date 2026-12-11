@@ -6,8 +6,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * 一次 seek 最终没能生效。
@@ -90,13 +88,16 @@ interface PlatformMediaPlayer {
     /**
      * 把下一首排进引擎队列。[source] 可以是本地文件路径或 http(s) URL，
      * [headers] 只在 URL 场景有意义（Cookie / Referer 等）。
+     *
+     * 返回 true 表示引擎已接受并完成下一首探测/排队；false 表示不支持或排队失败。
+     * 调用方不能在 false 时把它当成“已排入原生队列”，但仍可保留已解析的 URL，
+     * 由播完后的 Ended -> playCurrent() 兜底重新装载。
      */
-    fun queueNext(source: String, headers: Map<String, String> = emptyMap()) {}
+    suspend fun queueNext(source: String, headers: Map<String, String> = emptyMap()): Boolean = false
 
     /** 带队列标识的预取；原生换源事件用它避免仅按易失效的 URL 猜曲目。 */
-    fun queueNext(mediaId: String, source: String, headers: Map<String, String>) {
+    suspend fun queueNext(mediaId: String, source: String, headers: Map<String, String>): Boolean =
         queueNext(source, headers)
-    }
 
     /** 引擎已完成双源切换；宿主只提交对应队列项，不得再次 load。 */
     val nativeTrackTransitions: StateFlow<NativeTrackTransition?> get() = NoNativeTrackTransitions
@@ -111,12 +112,12 @@ interface PlatformMediaPlayer {
     /**
      * 原生交叉淡化**此刻**是否真的会触发（静态能力位之外的运行时前提）。
      *
-     * 引擎侧实现靠「本曲剩余时长 ≤ 淡化时长」起手，而剩余时长 = 总长 − 已播：
-     * - 引擎拿不到总长（容器的 `n_frames` 缺失，网络流很常见）⇒ 剩余恒为 0 ⇒ **永不触发**；
-     * - 没把下一首排进引擎 ⇒ 没有第二路源可混 ⇒ **永不触发**。
+     * 引擎侧实现靠「本曲剩余时长 ≤ 淡化时长」起手；旧引擎在拿不到总长（容器的 `n_frames`
+     * 缺失，网络流很常见）时会得到剩余 0 而永不触发。新引擎在解码器 EOF 后会用 ring buffer
+     * 剩余时长兜底，但该兜底只在确实有下一首源、输出管线也允许双源混合时才有意义。
      *
-     * 这两种情况下宿主若仍按 [supportsNativeCrossfade] 让位，结果就是「开关开着但什么都没发生」。
-     * 所以宿主用本属性决定「让位给引擎」还是「自己跑音量斜坡」。
+     * 因此宿主用本属性决定「让位给引擎」还是「自己跑音量斜坡」；静态能力位只说明引擎有这套功能，
+     * 不代表当前曲目、队列和输出模式下一定能触发。
      *
      * 默认跟随 [supportsNativeCrossfade]：不支持原生淡化的平台本就没有这层区分。
      */

@@ -124,12 +124,12 @@ class DesktopHiResPlatformPlayer(
             DesktopHiResEngine.queueNext(source)
         }
 
-    private fun enqueueNext(mediaId: String?, source: String, headers: Map<String, String>) {
+    private suspend fun enqueueNext(mediaId: String?, source: String, headers: Map<String, String>): Boolean {
         if (!DesktopHiResEngine.supportsExtendedFeatures) {
             queueEpoch.incrementAndGet()
             lastQueuedNext = null
             hasQueuedNext = false
-            return
+            return false
         }
         val epoch = queueEpoch.incrementAndGet()
         hasQueuedNext = false
@@ -138,39 +138,38 @@ class DesktopHiResPlatformPlayer(
             queuedMediaIds.entries.removeIf { it.value != currentMediaId }
             queuedMediaIds[source] = mediaId
         }
-        scope.launch(DesktopHiResEngine.engineDispatcher) {
-            if (queueEpoch.get() != epoch) return@launch
+        return withContext(DesktopHiResEngine.engineDispatcher) {
+            if (queueEpoch.get() != epoch) return@withContext false
             val ok = enqueueOnEngineLocked(source, headers)
-            if (!ok) {
-                logger.fine("queueNext rejected: $source")
-            } else if (queueEpoch.get() == epoch) {
+            if (queueEpoch.get() != epoch) return@withContext false
+            if (ok) {
                 hasQueuedNext = true
+            } else {
+                logger.fine("queueNext rejected: $source")
+                if (mediaId != null) queuedMediaIds.remove(source)
             }
+            ok
         }
     }
 
-    override fun queueNext(source: String, headers: Map<String, String>) {
+    override suspend fun queueNext(source: String, headers: Map<String, String>): Boolean =
         enqueueNext(null, source, headers)
-    }
 
-    override fun queueNext(mediaId: String, source: String, headers: Map<String, String>) {
+    override suspend fun queueNext(mediaId: String, source: String, headers: Map<String, String>): Boolean =
         enqueueNext(mediaId, source, headers)
-    }
 
     override val supportsNativeCrossfade: Boolean
         get() = DesktopHiResEngine.supportsExtendedFeatures
 
     /**
-     * 引擎的真交叉淡化靠「本曲剩余 ≤ 淡化时长」起手，剩余时长来自引擎自报的总长
-     * （`SourceInfo.total_samples`，由容器的 `n_frames` 推出）。网络流经常拿不到总长
-     * ⇒ 剩余恒为 0 ⇒ 一次都不会触发；同理没排下一首时也没有第二路源可混；
-     * 另外直通 / DoP 管线也不经过混音交叉淡化。
+     * 引擎的真交叉淡化需要下一首已入队，且当前不是直通 / DoP 管线。
      *
-     * 全部满足才让宿主让位，否则退回宿主的音量斜坡 —— 与 Android 侧同一套判据。
+     * 旧引擎在网络流拿不到 `n_frames` 时会因总长为 0 而无法起手；新引擎已在解码器 EOF 后
+     * 用 ring buffer 剩余量兜底。Kotlin 侧没有逐帧剩余事件，不能再用“引擎已报总长 > 0”作为
+     * 让位前提，否则会出现 Rust 已能晚触发、宿主却同时跑音量斜坡的双重控制。
      */
     override val nativeCrossfadeReady: Boolean
         get() = DesktopHiResEngine.supportsExtendedFeatures &&
-            engineKnownDurationMs > 0L &&
             hasQueuedNext &&
             DesktopHiResEngine.isCrossfadePipelineActive()
 
@@ -309,7 +308,7 @@ class DesktopHiResPlatformPlayer(
         if (durMs > 0 && _durationMs.value != durMs) {
             _durationMs.value = durMs
         }
-        // 引擎自报的总长，是原生交叉淡化能否起手的唯一依据（见 nativeCrossfadeReady）。
+        // 仅记录引擎自报总长；未知时长不再作为原生淡化让位的必要条件（见 nativeCrossfadeReady）。
         if (durMs > 0) engineKnownDurationMs = durMs
 
         lastReportedEnginePositionMs = actualPosMs
