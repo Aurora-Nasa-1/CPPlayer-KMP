@@ -335,4 +335,33 @@ class SettingsRegistryTest {
             )
         }
     }
+
+    /**
+     * 瓷砖交错按「过滤后可见序号」奇偶定形状（见 `SettingsTileGrid`）：
+     * [settingsEntries] 先按 desktopOnly / androidOnly / debugOnly 过滤完，
+     * 分组与分块只对可见列表算 `row * columns + col`，故各平台、
+     * 正式渠道（stable，非 DEBUG）下隐藏项不会带偏其余条目的奇偶位。
+     * 这里钉住该口径的前提：stable 与 debug 两轨的可见列表，
+     * 差集恰好是三个 debugOnly 入口，且 stable 顺序是 debug 顺序的子序列。
+     */
+    @Test
+    fun `tile stagger visible order is stable minus debugOnly entries`() {
+        withReleaseChannel("stable") {
+            val stable = settingsEntries().map { it.id }
+            withReleaseChannel("debug") {
+                val debug = settingsEntries().map { it.id }
+                val stableSet = stable.toSet()
+                assertEquals(
+                    listOf("feature_flags", "onboarding", "render_tuning"),
+                    debug.filter { it !in stableSet }.sorted(),
+                    "debug 与 stable 的差集应恰好是三个 debugOnly 入口",
+                )
+                assertEquals(
+                    stable,
+                    debug.filter { it in stableSet },
+                    "stable 可见顺序必须是 debug 顺序的子序列（过滤不重排）",
+                )
+            }
+        }
+    }
 }
