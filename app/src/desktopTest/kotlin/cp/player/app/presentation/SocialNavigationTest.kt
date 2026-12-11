@@ -1,6 +1,8 @@
 package cp.player.app.presentation
 
 import cp.player.core.BackendState
+import cp.player.core.provider.BackendProvider
+import cp.player.core.provider.ProviderType
 import cp.player.sdk.ExtendedCapability
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -8,6 +10,16 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SocialNavigationTest {
+    private fun fakeProvider(id: String): BackendProvider = object : BackendProvider {
+        override val id: String = id
+        override val name: String = id
+        override val version: String = "1"
+        override val type: ProviderType = ProviderType.SCRIPT
+        override val updateUrl: String? = null
+        override val targetAppPackage: String? = null
+        override val contract: String = "kmp-sdk-v1"
+    }
+
     @Test
     fun `partial capabilities do not open unrelated screens`() {
         val operations = listOf(
@@ -22,6 +34,29 @@ class SocialNavigationTest {
             SocialAvailability.Available,
             SocialFeature.Inbox.fromOperations(listOf(ExtendedCapability.GETRECENTCONTACTS)),
         )
+    }
+
+    @Test
+    fun `stale session capabilities never answer for the current provider`() {
+        val provider = fakeProvider("netease")
+        val stale = SocialCapabilities(
+            provider = provider,
+            sourceGeneration = 1,
+            accountGeneration = 0,
+            sessionRevision = 7L,
+            operations = listOf(ExtendedCapability.GETEVENTS),
+        )
+        fun availability(sessionRevision: Long) = SocialFeature.Feed.availability(
+            provider = provider,
+            state = BackendState.Ready(provider),
+            capabilities = stale,
+            sourceGeneration = 1,
+            accountGeneration = 0,
+            sessionRevision = sessionRevision,
+        )
+        assertEquals(SocialAvailability.Available, availability(sessionRevision = 7L))
+        // 会话代际前进（凭据/设置变更退休、或频繁切源）后，旧判定只能是 Loading，不能冒充当前音源能力。
+        assertEquals(SocialAvailability.Loading, availability(sessionRevision = 8L))
     }
 
     @Test

@@ -848,6 +848,9 @@ class MusicBackend private constructor(
     /** 当前活跃 Provider（便捷快照；变更请使用 [stateFlow] 或 [activeProviderFlow]）。 */
     fun activeProvider(): BackendProvider? = providerManager.currentProvider ?: state.activeProvider
 
+    /** SDK 会话代际流（转发 [ProviderSdkSessions.changes]）：每次会话失效前进，能力判定据此识别迟到结果。 */
+    val sdkSessionChanges: kotlinx.coroutines.flow.StateFlow<Long> = providerManager.sdkSessions.changes
+
     /** Exact capabilities of the current SDK session, without manifest UI aliases. */
     suspend fun activeSdkCapabilities(): List<String>? = providerManager.sdkSessions.current()?.capabilities()?.supported
 

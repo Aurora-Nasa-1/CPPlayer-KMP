@@ -28,7 +28,8 @@ internal fun socialFeatureAvailability(provider: BackendProvider?, feature: Soci
     val capabilities by AppModel.socialCapabilities.collectAsState()
     val sourceGeneration by AppModel.sourceGeneration.collectAsState()
     val accountGeneration by AppModel.accountGeneration.collectAsState()
-    return feature.availability(provider, backendState, capabilities, sourceGeneration, accountGeneration)
+    val sessionRevision by AppModel.sdkSessionChanges.collectAsState()
+    return feature.availability(provider, backendState, capabilities, sourceGeneration, accountGeneration, sessionRevision)
 }
 
 @Composable

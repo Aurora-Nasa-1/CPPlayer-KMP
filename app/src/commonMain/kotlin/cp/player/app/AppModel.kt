@@ -109,23 +109,48 @@ object AppModel {
     val activeProviderFlow: StateFlow<BackendProvider?>
         get() = runCatching { backend.activeProviderFlow }.getOrDefault(fallbackActiveProviderFlow)
 
+    private val fallbackSdkSessionChanges = MutableStateFlow(0L)
+
+    /**
+     * SDK 会话代际流：每次会话失效（切换音源 / 凭据变化 / 设置变更退休）+1。
+     * 社会化能力判定以它作为会话快照的一部分，频繁切换时旧会话的延迟结果不会被当成当前音源的能力。
+     */
+    val sdkSessionChanges: StateFlow<Long>
+        get() = runCatching { backend.sdkSessionChanges }.getOrDefault(fallbackSdkSessionChanges)
+
     private val _socialCapabilities = MutableStateFlow(SocialCapabilities())
     internal val socialCapabilities: StateFlow<SocialCapabilities> by lazy {
         modelScope.launch {
-            combine(activeProviderFlow, sourceGeneration, accountGeneration) { provider, source, account ->
-                SocialCapabilities(provider, source, account)
+            combine(
+                activeProviderFlow, sourceGeneration, accountGeneration, sdkSessionChanges,
+            ) { provider, source, account, sessionRevision ->
+                SocialCapabilities(
+                    provider = provider,
+                    sourceGeneration = source,
+                    accountGeneration = account,
+                    sessionRevision = sessionRevision,
+                )
             }.collectLatest { session ->
                 _socialCapabilities.value = session
                 if (session.provider == null) return@collectLatest
                 val operations = try {
                     backend.activeSdkCapabilities()
                 } catch (cancel: kotlinx.coroutines.CancellationException) {
-                    throw cancel
+                    // collectLatest 取消本轮时原样抛出；会话创建中途失效抛出的取消不属于本协程取消，
+                    // 本协程仍活跃时按查询失败处理（会话代际前进会触发重查），不能静默死掉只剩 Loading。
+                    currentCoroutineContext().ensureActive()
+                    null
                 } catch (error: Exception) {
                     println("SDK capability lookup failed: ${session.provider.id}@${session.provider.version}: ${error::class.simpleName}")
                     null
                 }
                 currentCoroutineContext().ensureActive()
+                // 频繁切换时迟到的旧结果不能盖到新会话上：回写前核对四元快照仍与当前一致。
+                if (activeProviderFlow.value !== session.provider ||
+                    sourceGeneration.value != session.sourceGeneration ||
+                    accountGeneration.value != session.accountGeneration ||
+                    sdkSessionChanges.value != session.sessionRevision
+                ) return@collectLatest
                 _socialCapabilities.value = session.copy(operations = operations, failed = operations == null)
                 refreshUnreadMessages()
             }
@@ -136,7 +161,7 @@ object AppModel {
     internal fun socialAvailability(feature: SocialFeature): SocialAvailability =
         feature.availability(
             activeProviderFlow.value, backendState.value, socialCapabilities.value,
-            sourceGeneration.value, accountGeneration.value,
+            sourceGeneration.value, accountGeneration.value, sdkSessionChanges.value,
         )
 
     /**

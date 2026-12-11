@@ -12,6 +12,7 @@ internal data class SocialCapabilities(
     val provider: BackendProvider? = null,
     val sourceGeneration: Int = 0,
     val accountGeneration: Int = 0,
+    val sessionRevision: Long = 0L,
     val operations: List<String>? = null,
     val failed: Boolean = false,
 )
@@ -31,12 +32,14 @@ internal enum class SocialFeature(vararg val operations: String) {
         capabilities: SocialCapabilities = SocialCapabilities(),
         sourceGeneration: Int = 0,
         accountGeneration: Int = 0,
+        sessionRevision: Long = 0L,
     ): SocialAvailability = when {
         state is BackendState.Error && provider?.isReady() != true -> SocialAvailability.ProviderError
         state == BackendState.NoProvider -> SocialAvailability.NoProvider
         provider?.isReady() != true || provider !== capabilities.provider ||
             sourceGeneration != capabilities.sourceGeneration ||
-            accountGeneration != capabilities.accountGeneration -> SocialAvailability.Loading
+            accountGeneration != capabilities.accountGeneration ||
+            sessionRevision != capabilities.sessionRevision -> SocialAvailability.Loading
         capabilities.failed -> SocialAvailability.ProviderError
         else -> capabilities.operations?.let(::fromOperations) ?: SocialAvailability.Loading
     }
