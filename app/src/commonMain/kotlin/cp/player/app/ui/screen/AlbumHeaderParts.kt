@@ -7,13 +7,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -35,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -51,6 +50,7 @@ import cp.player.app.ui.component.AlbumCoverThumb
 import cp.player.app.ui.component.CpAnchoredMenu
 import cp.player.app.ui.component.CpAutoSizeText
 import cp.player.app.ui.component.CpContextMenuItem
+import cp.player.app.ui.component.CpCookie9Shape
 import cp.player.app.ui.component.CpExpandableText
 import cp.player.app.ui.component.CpSplitButton
 import cp.player.app.ui.component.CpText
@@ -64,22 +64,22 @@ import cp.player.app.ui.util.formatTimeMs
 import cp.player.core.music.AlbumDetail
 
 /**
- * 专辑详情**头部**：封面 + 名称 + 歌手 / 发行信息药丸 + 说明 + M3E 拆分主播放组 + 次级动作流。
+ * 专辑详情**头部**（Sona 错位 Hero 语言）：`primaryContainer` 大圆角 Hero 面板里，
+ * 九边 Cookie 封面从面板右上角错位探出、压住卡角，左下大标题与发行信息沉在面板内，
+ * 说明与主次动作落在面板之外的页面底色上 —— 详情页的「门面」先建立视觉锚点，
+ * 再把可操作区还给页面节奏，不再是居中排排站的旧版头。
  *
  * 拆到这个文件里（而不是留在 `AlbumDetailScreen.kt`）的唯一理由是**可出图**：
  * 整页要 `AppModel` + 网络才能起来，而这一块是纯数据驱动的 —— 收藏开关的选中态
  * 与文案宽度只能靠离屏渲染核对。
  *
- * 按 M3 Expressive 的「hero 详情头」组织（与 `PlaylistDetailScreen` 宽屏左栏同一套语言）：
- * 1. **纵向居中 Hero 结构**：在桌面双栏（`CpAdaptiveListDetailScaffold` 左侧约 360~410dp 窄栏）
- *    与移动单栏下均保持封面居中、标题居中、元数据药丸流式换行，避免宽屏左侧栏内「左图右文」
- *    把右侧文字与按钮组挤压到 ~100dp 导致「更多」溢出菜单与「收藏专辑」重叠；
- * 2. **标题用主色 + Bold** —— 一页的门面要一眼认出来；
- * 3. 封面圆角走 `shapes.extraLarge`（28dp），大图配大圆角与氛围光晕；
- * 4. **主次动作分离**：`CpSplitButton` 承载「全部播放 + 随机播放」主操作组；
- *    次级操作（「收藏专辑」+「添加到队列」+「搜索」+「下载全部」+「多选」+「更多」）
- *    统一使用 36dp [SecondaryActionChip]（对齐歌单页次级动作轨），经 [AdaptiveSecondaryActionsFlow]
- *    居中流式排布，高度一致且在折行余 1~2 项时自动将「更多」压成纯图标圆钮。
+ * Hero 在桌面双栏（`CpAdaptiveListDetailScaffold` 左侧约 360~410dp 窄栏）与移动单栏下都成立：
+ * 面板全宽、封面只占右上角约 44% 宽，标题与元数据在左侧文字列里流式排布，
+ * 说明与主次动作在面板下方全宽展开 —— 不再用「居中封面」把窄栏的横向空间浪费在留白上。
+ * 主次动作的组织与旧版一致：`CpSplitButton` 承载「全部播放 + 随机播放」主操作组；
+ * 次级操作（「收藏专辑」+「添加到队列」+「搜索」+「下载全部」+「多选」+「更多」）
+ * 统一使用 36dp [SecondaryActionChip]（对齐歌单页次级动作轨），经 [AdaptiveSecondaryActionsFlow]
+ * 居中流式排布，高度一致且在折行余 1~2 项时自动将「更多」压成纯图标圆钮。
  *
  * ⚠️ 曲目为空时播放 / 队列 / 搜索 / 下载 / 多选动作**全部禁用**。拿不到曲目时头部仍会画出来（错误态也保留
  * 封面与名称），可点的按钮会让用户以为「点了没反应」—— 实际上队列里什么都没有。
@@ -133,16 +133,9 @@ internal fun AlbumHeader(
         )
     }
 
-    val coverModifier = if (wide) {
-        Modifier.size(208.dp)
-    } else {
-        // ⚠️ `widthIn` 必须在 `fillMaxWidth` **之前**：顺序反了约束已被钉死，
-        // `widthIn` 会变成空操作（见 AGENTS.md 的宽高约束约定）。
-        Modifier
-            .widthIn(max = 280.dp)
-            .fillMaxWidth(0.62f)
-            .aspectRatio(1f)
-    }
+    // Hero 封面边长：双栏左栏（约 360~410dp）与移动单栏都只占面板右上角一块，
+    // 不再吃满整行 —— 标题区靠左侧文字列建立门面，封面只做错位点缀（Sona DailyHero 同款）。
+    val heroCoverSize = if (wide) 160.dp else 180.dp
 
     val yearLabel = detail.publishTimeMs?.let { ms ->
         epochMillisToYear(ms)?.let { year -> s.album.releasedYear(year) }
@@ -151,29 +144,77 @@ internal fun AlbumHeader(
         yearLabel?.takeIf { it.isNotBlank() },
         detail.company?.takeIf { it.isNotBlank() },
     ).joinToString(" · ")
+    val trackMeta = if (hasTracks) s.album.albumMeta(trackCount, formatTimeMs(totalDurationMs)) else null
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(glowModifier) {
-            AlbumCoverThumb(
-                coverUrl = detail.coverUrl,
-                corner = AlbumCoverCorner,
-                modifier = coverModifier,
-            )
+        // —— Hero 面板：封面行（歌手眉题 + Cookie 封面）压在标题上方 ——
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Box(glowModifier) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f).padding(top = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            detail.artistName?.takeIf { it.isNotBlank() }?.let { artist ->
+                                CpText(
+                                    text = artist,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 2,
+                                )
+                            }
+                            releaseLabel.takeIf { it.isNotBlank() }?.let { release ->
+                                CpText(
+                                    text = release,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                                    maxLines = 2,
+                                )
+                            }
+                        }
+                        AlbumCoverThumb(
+                            coverUrl = detail.coverUrl,
+                            corner = AlbumCoverCorner,
+                            modifier = Modifier
+                                .size(heroCoverSize)
+                                .clip(CpCookie9Shape),
+                        )
+                    }
+                    AlbumTitle(
+                        name = detail.name,
+                        style = if (wide) {
+                            MaterialTheme.typography.headlineSmall
+                        } else {
+                            MaterialTheme.typography.headlineMedium
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    // 歌手 / 发行已由眉题承担，这里只留曲目信息药丸，避免同排重复。
+                    AlbumMetaPills(
+                        artistName = null,
+                        releaseLabel = "",
+                        trackMeta = trackMeta,
+                    )
+                }
+            }
         }
-        Spacer(Modifier.height(16.dp))
-        AlbumTitle(
-            name = detail.name,
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        )
-        AlbumMetaPills(
-            artistName = detail.artistName,
-            releaseLabel = releaseLabel,
-            trackMeta = if (hasTracks) s.album.albumMeta(trackCount, formatTimeMs(totalDurationMs)) else null,
-        )
         AlbumDescriptionBlock(detail.description, maxLines = 6)
         Spacer(Modifier.height(16.dp))
         CpSplitButton(
@@ -364,34 +405,11 @@ private fun AlbumMetaPill(
 }
 
 /**
- * 专辑收藏开关。
- *
- * 与其余次级动作共用 36dp [SecondaryActionChip]，避免 `ToggleButton` 默认 48dp 最小触控框导致对齐偏低。
- *
- * @param pending 收藏请求在途时置灰 —— 连点会叠出多个 `album/sub` 请求，
- *   而它们的目标状态是按**点击那一刻的本地状态**算出来的，叠起来就是反复收藏 / 取消。
- */
-@Composable
-internal fun AlbumFavoriteChip(
-    isFavorite: Boolean,
-    pending: Boolean,
-    onClick: () -> Unit,
-) {
-    val s = cpStrings()
-    SecondaryActionChip(
-        label = if (isFavorite) s.album.favoriteAlbumActive else s.album.favoriteAlbum,
-        icon = if (isFavorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkAdd,
-        enabled = !pending,
-        containerColor = if (isFavorite) MaterialTheme.colorScheme.primaryContainer else cpCardSurface(),
-        contentColor = if (isFavorite) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-        onClick = onClick,
-    )
-}
-
-/**
- * 专辑名。**主色 + Bold** —— 详情页的门面。
+ * 专辑名。Hero 面板（`primaryContainer`）内用 `onPrimaryContainer` + Bold 左对齐，
  *
  * 超过三行时先在 16sp 以内向下缩字，仍放不下才退回省略号。
+ *
+ * ⚠️ 不要改回居中主色：面板色与页面底色不是同一个色系，居中主色在面板上会糊成一片。
  */
 @Composable
 private fun AlbumTitle(
@@ -404,25 +422,26 @@ private fun AlbumTitle(
         modifier = modifier,
         style = style,
         fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary,
-        textAlign = TextAlign.Center,
+        color = MaterialTheme.colorScheme.onPrimaryContainer,
+        textAlign = TextAlign.Start,
         maxLines = 3,
         minFontSize = 16.sp,
     )
 }
 
-/** 专辑说明。**不套卡片**：说明本身是长文，再包一层容器只会多一道边框和一层内边距。 */
+/** 专辑说明。**不套卡片**：说明本身是长文，再包一层容器只会多一道边框和一层内边距。
+ * 面板外全宽左对齐，与 Hero 面板拉开「门面 / 正文」的层次。 */
 @Composable
 private fun AlbumDescriptionBlock(text: String?, maxLines: Int) {
     val desc = text?.takeIf { it.isNotBlank() } ?: return
     Spacer(Modifier.height(12.dp))
     // 专辑说明是上游写的介绍（可能几百字），6 行之外必须能展开读全 ——
-    // 原来第 7 行起直接消失，没有任何入口。
+    // 原来第 7 行起直接消失，没有任何入口。左右各 4dp 让正文与 Hero 面板边缘错开一档。
     CpExpandableText(
         text = desc,
         collapsedMaxLines = maxLines,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
     )
 }
 
