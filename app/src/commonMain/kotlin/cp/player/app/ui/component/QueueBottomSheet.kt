@@ -4,7 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,7 +20,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -34,7 +31,6 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.LocationSearching
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -402,8 +398,14 @@ fun QueueContent(
                         onOptions = { optionsTarget = originalIndex to item },
                         onMove = onMoveAndScroll,
                         // 桌面端右键菜单：动作与行内 More 菜单一致并补一个分享入口。
+                        // 分组：播放 / 分享在上、危险的「移出队列」单独成尾组（与歌曲菜单同口径）。
                         contextMenu = buildList {
                             add(CpContextMenuItem(s.player.play, Icons.Rounded.PlayArrow, onClick = { onPlayAt(originalIndex) }))
+                            add(CpContextMenuItem(s.player.share, Icons.Rounded.Share, onClick = {
+                                val rid = runCatching { CPMediaId.parse(item.mediaId).resourceId }.getOrDefault(item.mediaId)
+                                shareText("「${item.title}」 https://music.163.com/#/song?id=$rid")
+                            }))
+                            add(CpContextMenuSeparator)
                             add(
                                 CpContextMenuItem(
                                     s.player.removeFromQueue,
@@ -412,10 +414,6 @@ fun QueueContent(
                                     danger = true,
                                 ),
                             )
-                            add(CpContextMenuItem(s.player.share, Icons.Rounded.Share, onClick = {
-                                val rid = runCatching { CPMediaId.parse(item.mediaId).resourceId }.getOrDefault(item.mediaId)
-                                shareText("「${item.title}」 https://music.163.com/#/song?id=$rid")
-                            }))
                         },
                         // 拖拽重排 / 移除时的位移与淡出。队列是全应用唯一能真正改变
                         // 顺序的列表，没有这层动画的话每次重排都是一次「集体瞬移」。

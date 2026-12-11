@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -56,6 +58,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -73,6 +76,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -85,7 +89,9 @@ import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.anim.ParabolicFlight
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.LocalIsDarkTheme
+import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpElevatedSurface
+import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.theme.cpSheetInnerSurface
 import kotlin.math.roundToInt
 
@@ -307,6 +313,20 @@ private fun splitContextMenuGroups(items: List<CpContextMenuItem>): List<List<Cp
 }
 
 /**
+ * 桌面菜单单行最小高度：**按总项数自适应**。
+ *
+ * 小菜单（≤4 项）取 44dp（比 SongItem 基本行 48dp 紧一档，桌面鼠标目标足够大）；
+ * 项数多时再逐级收紧（40 / 36 / 32dp），保证十余项的菜单仍能在一屏 480dp 内完整呈现。
+ * 移动端底部弹层恒为 48dp（触屏语义），不在这套分档里。
+ */
+internal fun contextMenuRowMinHeight(itemCount: Int): Dp = when {
+    itemCount <= 4 -> 44.dp
+    itemCount <= 8 -> 40.dp
+    itemCount <= 12 -> 36.dp
+    else -> 32.dp
+}
+
+/**
  * 桌面端右键 / 锚定菜单面板。
  *
  * 采用统一的高架背景面板承载所有菜单分组与分割线，并为桌面鼠标提供即时悬停高亮、
@@ -353,21 +373,49 @@ internal fun CpContextMenuPanel(
     val basePanelColor = cpElevatedSurface()
     // 独立 Popup 无法直接采样主窗口壁纸模糊层；开启流体玻璃时保留轻微透底但抬高不透明度，保证菜单文字可读。
     val panelColor = if (liquidGlass) basePanelColor.copy(alpha = 0.90f) else basePanelColor
-    val panelShape = MaterialTheme.shapes.large
-    val itemShape = MaterialTheme.shapes.medium
+    // 圆角同心链：外 = 内 + 间距，逐级递减（面板 → 组 → 行）：
+    //   面板 28dp（shapes.extraLarge）
+    //     − 列内边距 3dp  → 分组卡外圈 25dp
+    //       − 分组内边距 2dp（组卡底色内侧仅留行间缝）→ 首行行底外圈 23dp
+    //         之后组内行距 2dp（缝里露出组底色，不露面板底，行仍独立分明）
+    // 第一项「播放」在最顶端时，三层圆弧同心、间距恒定（面板边到行底共 5dp）——
+    // 旧版缺分组卡这一层、行底直接贴面板（16dp 面板 vs 24dp 行外圈），
+    // 顶部圆角必然鼓出/对不齐；且当时顶部行底距面板边只有列内边距一档，
+    // 与其余三边不一致，视觉上就是「顶部边距不对」。
+    // 改任一间距须同步推导下一级，不得单独改某一级圆角。
+    val menuPanelPadding = 3.dp
+    val panelShape = MaterialTheme.shapes.extraLarge
+    val groupOuterRadius = 25.dp
+    val groupShape = RoundedCornerShape(groupOuterRadius)
+    val groupInnerPadding = 2.dp
+    val rowOuterRadius = 23.dp
     val panelBorder = if (liquidGlass) {
         rememberLiquidGlassBorder(LiquidGlassPreset.Floating)
     } else {
         BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (isDark) 0.36f else 0.45f))
     }
+    // 行高按项数分档（见 contextMenuRowMinHeight）：小菜单 44dp，长菜单逐级收紧；
+    // 分组间距同步收紧（见下方 divider 的 vertical）。
+    val rowMinHeight = remember(flatItems.size) { contextMenuRowMinHeight(flatItems.size) }
+    val groupDividerVerticalPadding = if (rowMinHeight >= 44.dp) 4.dp else 3.dp
+    // 分组卡底：cpNestedSurface（内陷槽）整组一张，组间露出面板底；
+    // 行底单独铺 cpCardSurface——**绝不能跟组底取同一个令牌**：浅色下
+    // nested 与 surfaceContainerLow 同值，上一版行底/组底同色，行直接融进组卡。
+    // 现配对在深浅两模都是三档分明、且行与组恒差一档：
+    //   浅色：面板 Lowest(白) ／ 组卡 Low(灰) ／ 行底 Lowest(白)——行在灰组卡里靠白边分明；
+    //   深色：面板 Highest ／ 组卡 Container(最暗) ／ 行底 High——单调三档，组卡围得住、行也跳得出。
+    // 行与行之间的 2dp 缝露出组卡底（不是面板底）——分组围起来了，行仍各自独立。
+    val groupBaseColor = cpNestedSurface()
+    val rowBaseColor = cpCardSurface()
 
     val scrollState = rememberScrollState()
     val panelInteraction = remember { MutableInteractionSource() }
     val panelHovered by panelInteraction.collectIsHoveredAsState()
     var viewportHeightPx by remember { mutableIntStateOf(0) }
 
-    // 外层留出透明内边距，防止面板阴影被 Popup 窗口边缘裁断
-    Box(modifier = Modifier.padding(6.dp)) {
+    // 外层留出透明内边距，防止面板阴影被 Popup 窗口边缘裁断（破坏同心计算时优先收这里：
+    // 它在边框之外，不影响边框与内层的同心关系）。
+    Box(modifier = Modifier.padding(4.dp)) {
         Surface(
             shape = panelShape,
             color = panelColor,
@@ -432,32 +480,51 @@ internal fun CpContextMenuPanel(
             Box {
                 Column(
                     modifier = Modifier
-                        .widthIn(min = 200.dp, max = 280.dp)
+                        .widthIn(min = 200.dp, max = 264.dp)
                         .width(IntrinsicSize.Max)
-                        .heightIn(max = 440.dp)
+                        .heightIn(max = 480.dp)
                         .onSizeChanged { viewportHeightPx = it.height }
                         .verticalScroll(scrollState)
-                        .padding(4.dp),
+                        // 内层间距 3dp（注意：面板边框圆角与此联动，见 panelShape 处注释——
+                        // 面板 28dp = 分组卡外圈 25dp + 本内边距 3dp = 行底外圈 23dp + 3dp + 2dp，同心）。
+                        .padding(menuPanelPadding),
                     verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
                 ) {
                     indexedGroups.forEachIndexed { groupIndex, group ->
                         if (groupIndex > 0) {
                             HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = groupDividerVerticalPadding),
                                 thickness = 1.dp,
                                 color = colors.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.38f),
                             )
                         }
-                        group.forEach { (flatIndex, item) ->
-                            CpContextMenuRow(
-                                item = item,
-                                shape = itemShape,
-                                hasAnyIcon = hasAnyIcon,
-                                isKeyboardFocused = keyboardFocusedIndex == flatIndex,
-                                bringIntoViewRequester = bringIntoViewRequesters[flatIndex],
-                                onHoverEntered = { keyboardFocusedIndex = -1 },
-                                onDismiss = onDismiss,
-                            )
+                        // 分组背景跟着分组走：整组一张 cpNestedSurface 卡片围起来
+                        // （外圈 25dp 与面板同心），组内行各自再铺一层 rowBaseColor
+                        // 并留 2dp 缝露出组底——行间有缝、行还是独立色块，不会融成一块；
+                        // 单行组同样走这条卡，顶部「播放」的圆角链不断。
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(groupShape)
+                                .background(groupBaseColor)
+                                .padding(groupInnerPadding),
+                            verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                        ) {
+                            group.forEachIndexed { segmentIndex, (flatIndex, item) ->
+                                CpContextMenuRow(
+                                    item = item,
+                                    segmentIndex = segmentIndex,
+                                    segmentTotal = group.size,
+                                    minHeight = rowMinHeight,
+                                    baseColor = rowBaseColor,
+                                    outerRadius = rowOuterRadius,
+                                    hasAnyIcon = hasAnyIcon,
+                                    isKeyboardFocused = keyboardFocusedIndex == flatIndex,
+                                    bringIntoViewRequester = bringIntoViewRequesters[flatIndex],
+                                    onHoverEntered = { keyboardFocusedIndex = -1 },
+                                    onDismiss = onDismiss,
+                                )
+                            }
                         }
                     }
                 }
@@ -478,10 +545,41 @@ internal fun CpContextMenuPanel(
     }
 }
 
+/**
+ * 桌面菜单单行：套用 SongItem 基本 ITEMLIST 的分段行样式。
+ *
+ * 与 `LegacyListItem` / [SheetActionRow] 同源：组内行静止时朝外两角取外圈半径、
+ * 组内相邻角收成 4dp 细圆角，悬停或按下时四角一起 morph 到外圈半径 ——
+ * 「抓住了这一行」除了状态层之外还有明确的形状信号。
+ * 横边距 12dp、图标 19dp、图标后 11dp 间隔（比 SongItem 行紧一档，桌面菜单整体更紧凑）。
+ *
+ * 配色两层（组卡围组、行底各自一块，深浅两模行底与组底恒差一档，见面板处注释）：
+ * - 静止：行自带 [baseColor]（`cpCardSurface`）独立成块，行与行之间的 2dp 缝
+ *   露出**组卡底**（本行所在分组的那张 `cpNestedSurface` 卡）分行——组被围起来，
+ *   但行不融化、行边界还在；
+ * - 悬停 / 键盘聚焦：整行切 `primaryContainer`（主色容器，带色相）；
+ * - 按下：在悬停色上再叠一层 `onPrimaryContainer` 状态层加深；
+ * - 选中：`primaryContainer` 常驻填充 + `onPrimaryContainer` 文字（与悬停同色系，
+ *   但靠勾选图标和半粗字重区分，不再用另一套容器色）；
+ * - 危险项按下 / 悬停仍走 `errorContainer` 色系，不动。
+ *
+ * 圆角：[outerRadius] 是行底外圈（面板圆角 − 列内边距 − 组内边距的同心值，
+ * 见面板处注释），与行底色块的边对齐；分段首/末行的朝外两角取此值、
+ * 组内行取 4dp，行间 2dp 缝露出组卡底，静止时每行仍是独立一块。
+ *
+ * ⚠️ 圆角与颜色**同源同步**：共用下面一个 [morph] 进度驱动。早期版本圆角走默认
+ * `spatial()`、颜色走 `effectsFast()`，时长不一致 ⇒ 悬停时先变色、圆角慢半拍，看起来
+ * 像两个独立动画在各跑各的。这里统一到 `effectsFast` 这一档：形状变化本身由
+ * [rememberSegmentShape] 的四角插值完成，改的只是驱动它的进度来源。
+ */
 @Composable
 private fun CpContextMenuRow(
     item: CpContextMenuItem,
-    shape: androidx.compose.ui.graphics.Shape,
+    segmentIndex: Int,
+    segmentTotal: Int,
+    minHeight: Dp,
+    baseColor: Color,
+    outerRadius: Dp,
     hasAnyIcon: Boolean,
     isKeyboardFocused: Boolean,
     bringIntoViewRequester: BringIntoViewRequester,
@@ -502,41 +600,56 @@ private fun CpContextMenuRow(
     val contentColor = when {
         !item.enabled -> colors.onSurface.copy(alpha = 0.38f)
         item.danger -> colors.error
-        item.isSelected -> colors.onSecondaryContainer
+        item.isSelected -> colors.onPrimaryContainer
+        highlighted || pressed -> colors.onPrimaryContainer
         else -> colors.onSurface
     }
     val iconTint = when {
         !item.enabled -> colors.onSurface.copy(alpha = 0.38f)
         item.danger -> colors.error
-        item.isSelected -> colors.onSecondaryContainer
-        highlighted || pressed -> colors.onSurface
+        item.isSelected -> colors.onPrimaryContainer
+        highlighted || pressed -> colors.onPrimaryContainer
         else -> colors.onSurfaceVariant
     }
-    val targetRowBg = when {
-        !item.enabled -> Color.Transparent
-        item.danger && pressed -> colors.error.copy(alpha = if (isDark) 0.24f else 0.17f)
-        item.danger && highlighted -> colors.error.copy(alpha = if (isDark) 0.16f else 0.11f)
-        item.isSelected && (pressed || highlighted) -> colors.onSecondaryContainer
-            .copy(alpha = if (pressed) 0.12f else 0.07f)
-            .compositeOver(colors.secondaryContainer)
-        item.isSelected -> colors.secondaryContainer
-        pressed -> colors.onSurface.copy(alpha = if (isDark) 0.16f else 0.12f)
-        highlighted -> colors.onSurface.copy(alpha = if (isDark) 0.10f else 0.07f)
-        else -> Color.Transparent
-    }
-    val rowBg by animateColorAsState(
-        targetValue = targetRowBg,
+    // 分段变形 + 变色**共用一个进度**（见 KDoc）：悬停 / 键盘聚焦 / 按下 / 选中都算
+    // 「抓住这一行」，圆角与颜色必须同拍起止；禁用行不变形也不变色（不想给「能点」的假象）。
+    val morph by animateFloatAsState(
+        targetValue = if (item.enabled && (pressed || highlighted || item.isSelected)) 1f else 0f,
         animationSpec = CpMotion.effectsFast(),
-        label = "contextMenuRowBg",
+        label = "contextMenuRowMorph",
     )
+    // ⚠️ 这里**不用** rememberSegmentShape：它内部有自己的 spatial() 进度，
+    // 与下面变色的 morph 不是同一个动画，必然错拍。直接以 morph 插值四角，
+    // 圆角与颜色由同一条进度驱动、同拍起止（见 segmentShapeAt 的 KDoc）。
+    val segmentShape = segmentShapeAt(segmentIndex, segmentTotal, morph, outerRadius = outerRadius)
+    // 颜色不走独立的 animateColorAsState（那会和圆角的 morph 各跑各的、错拍）：
+    // 直接按 morph 在「静止底 ↔ 悬停色」之间 lerp，按下再在此之上叠状态层。
+    // 选中项静止即满进度（morph 目标 1），自动得到悬停色填充，不必再单列分支。
+    val hoverColor = when {
+        item.danger -> colors.errorContainer.copy(alpha = if (isDark) 0.95f else 0.85f)
+        else -> colors.primaryContainer
+    }
+    // 静止铺 baseColor（行自带底）；hover 按 morph 从 baseColor 渐变到 hoverColor。
+    val rowBg = lerp(baseColor, hoverColor, morph).let { resting ->
+        when {
+            !item.enabled -> baseColor.copy(alpha = 0.55f)
+            pressed && item.danger -> colors.onErrorContainer
+                .copy(alpha = if (isDark) 0.20f else 0.14f)
+                .compositeOver(resting)
+            pressed -> colors.onPrimaryContainer
+                .copy(alpha = if (isDark) 0.16f else 0.12f)
+                .compositeOver(resting)
+            else -> resting
+        }
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 36.dp)
+            .heightIn(min = minHeight)
             .bringIntoViewRequester(bringIntoViewRequester)
             .then(if (item.enabled) Modifier.cpPressScale(interaction, pressedScale = 0.985f) else Modifier)
-            .clip(shape)
+            .clip(segmentShape)
             .background(rowBg)
             .hoverable(interaction, enabled = item.enabled)
             .pointerHoverIcon(if (item.enabled) PointerIcon.Hand else PointerIcon.Default)
@@ -548,8 +661,10 @@ private fun CpContextMenuRow(
                 if (item.dismissOnClick) onDismiss()
                 item.onClick()
             }
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            // 横边距 / 纵边距比 SongItem 行（16/10dp）紧一档：12dp 横、8dp 纵；
+            // 行高下限由 minHeight 分档控制（小菜单 44dp）。
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (item.icon != null) {
@@ -557,14 +672,14 @@ private fun CpContextMenuRow(
                 item.icon,
                 contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(17.dp),
+                modifier = Modifier.size(19.dp),
             )
         } else if (hasAnyIcon) {
-            Spacer(Modifier.size(17.dp))
+            Spacer(Modifier.size(19.dp))
         }
         CpText(
             item.label,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.titleSmall,
             color = contentColor,
             fontWeight = if (item.isSelected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
@@ -576,8 +691,8 @@ private fun CpContextMenuRow(
             Icon(
                 Icons.Rounded.Check,
                 contentDescription = null,
-                tint = colors.onSecondaryContainer,
-                modifier = Modifier.size(16.dp),
+                tint = colors.onPrimaryContainer,
+                modifier = Modifier.size(19.dp),
             )
         }
     }

@@ -344,6 +344,9 @@ internal fun DesktopSidebar(
                     onClick = { shareText(playlistShareText(playlist.resourceId, playlist.name)) },
                 ),
             )
+            // 危险区（删除 / 取消收藏）与分享分开：分享是无副作用动作，
+            // 删除带确认框，分组间多留一道呼吸，避免手滑点错。
+            add(CpContextMenuSeparator)
             add(
                 CpContextMenuItem(
                     if (owner) s.library.deletePlaylist else s.library.unfavoritePlaylist,
@@ -590,7 +593,9 @@ internal fun DesktopSidebar(
                                     )
                                 }
 
-                                if (shownPlaylists.isNotEmpty()) {
+                                // 资料尚未恢复（切源瞬间）时列表为空，先把分区标题留住，
+                                // 避免整块凭空消失再跳回来；列表本身无数据时不绘制任何行。
+                                if (shownPlaylists.isNotEmpty() || (profile == null && likedPlaylist == null)) {
                                     item { SidebarSectionDivider() }
                                     item {
                                         SidebarPlaylistsHeader(
@@ -606,7 +611,7 @@ internal fun DesktopSidebar(
                                                 .clipToBounds(),
                                         )
                                     }
-                                    items(shownPlaylists.size) { index ->
+                                    items(shownPlaylists.size, key = { shownPlaylists[it].resourceId }) { index ->
                                         val playlist = shownPlaylists[index]
                                         val isPlayingSource = playingSourceId != null &&
                                             playingSourceId == playlist.resourceId

@@ -628,8 +628,12 @@ internal fun ProviderRow(
                 ),
             )
         }
+        // 分组：更新 / 配置在上，导出 / 本地更新居中，删除单独成尾组（危险区）。
+        // 检查更新恒存在，前一组必然非空，直接隔一道即可。
+        add(CpContextMenuSeparator)
         add(CpContextMenuItem(p.exportModule, Icons.Filled.FileUpload, onClick = { exportZip() }))
         add(CpContextMenuItem(p.updateModuleLocal, Icons.Filled.Sync, onClick = onUpdate))
+        add(CpContextMenuSeparator)
         add(
             CpContextMenuItem(
                 label = p.deleteModule,

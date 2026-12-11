@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -182,5 +183,21 @@ class CpContextMenuPositionTest {
         assertEquals(640, pos.x)
         assertTrue(pos.y >= margin)
         assertTrue(pos.y + menuSize.height <= windowSize.height - margin)
+    }
+
+    /**
+     * 行高按项数分档：小菜单（≤4 项）44dp，长菜单逐级收紧到 32dp。
+     * 这条钉住分档边界，改刻度时必须同步改这里与 KDoc。
+     */
+    @Test
+    fun `桌面菜单行高按项数分档 小菜单44dp`() {
+        assertEquals(44.dp, contextMenuRowMinHeight(1))
+        assertEquals(44.dp, contextMenuRowMinHeight(4))
+        assertEquals(40.dp, contextMenuRowMinHeight(5))
+        assertEquals(40.dp, contextMenuRowMinHeight(8))
+        assertEquals(36.dp, contextMenuRowMinHeight(9))
+        assertEquals(36.dp, contextMenuRowMinHeight(12))
+        assertEquals(32.dp, contextMenuRowMinHeight(13))
+        assertEquals(32.dp, contextMenuRowMinHeight(20))
     }
 }

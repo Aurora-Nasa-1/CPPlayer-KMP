@@ -233,11 +233,19 @@ fun rememberTrackMenuActions(
  * **标了 `@Composable`**：菜单标签要随语言切换，而调用点全在组合上下文里
  * （右键菜单、更多弹层）。标 @Composable 就能直接读 `cpStrings()`，
  * 12 个调用点一个都不用改签名。
+ *
+ * ## 分组（与 [SongOptionsSheet] 的三段结构对齐）
+ *
+ * 菜单项之间插入 [CpContextMenuSeparator] 分隔，面板按分组渲染
+ * （`CpContextMenu` 的 `splitContextMenuGroups`）：播放类 → 收藏 / 入队 / 下载 /
+ * 加入歌单 → 分享 / 打开文件夹 / 信息 → 不喜欢 / 移除 / 删除（危险区）。
+ * 分隔线只在「前后两组都非空」时才插入，避免菜单首尾出现空分组。
  */
 @Composable
 fun songContextMenuItems(actions: SongMenuActions): List<CpContextMenuItem> {
     val s = cpStrings()
     return buildList {
+        // —— 播放组：立刻能听到的动作放最上面 ——
         actions.onPlay?.let {
             add(CpContextMenuItem(s.library.play, Icons.Filled.PlayArrow, it))
         }
@@ -246,6 +254,13 @@ fun songContextMenuItems(actions: SongMenuActions): List<CpContextMenuItem> {
         }
         actions.onRemoveFromQueue?.let {
             add(CpContextMenuItem(s.player.removeFromQueue, Icons.Filled.Close, it, danger = true))
+        }
+        // —— 收藏 / 入队 / 下载 / 加入歌单组 ——
+        if (size > 0 && (actions.onToggleFavorite != null || actions.onAddToQueue != null ||
+                actions.onPlayNext != null || actions.onDownload != null ||
+                actions.onAddToPlaylist != null || actions.onAddToLocalPlaylist != null)
+        ) {
+            add(CpContextMenuSeparator)
         }
         if (actions.onToggleFavorite != null) {
             val label = actions.favoriteLabel ?: if (actions.isFavorite) s.library.unfavoritePlaylist else s.library.favoritePlaylist
@@ -279,6 +294,10 @@ fun songContextMenuItems(actions: SongMenuActions): List<CpContextMenuItem> {
         actions.onAddToLocalPlaylist?.let {
             add(CpContextMenuItem(s.contextMenu.addToLocalPlaylist, Icons.AutoMirrored.Filled.PlaylistAdd, it))
         }
+        // —— 分享 / 定位 / 信息组 ——
+        if (size > 0 && (actions.onShare != null || actions.onOpenInFileManager != null || actions.onShowInfo != null)) {
+            add(CpContextMenuSeparator)
+        }
         actions.onShare?.let {
             add(CpContextMenuItem(s.player.share, Icons.Filled.Share, it))
         }
@@ -287,6 +306,12 @@ fun songContextMenuItems(actions: SongMenuActions): List<CpContextMenuItem> {
         }
         actions.onShowInfo?.let {
             add(CpContextMenuItem(s.player.songInfo, Icons.Filled.Info, it))
+        }
+        // —— 尾组：不喜欢 / 移除 / 删除（与"立刻能听到"相反的收尾动作） ——
+        if (size > 0 && (actions.onDislike != null || actions.onRemoveFromPlaylist != null ||
+                actions.onRemoveFromLibrary != null || actions.onDelete != null)
+        ) {
+            add(CpContextMenuSeparator)
         }
         actions.onDislike?.let {
             add(CpContextMenuItem(s.player.dislike, Icons.Filled.ThumbDown, it))

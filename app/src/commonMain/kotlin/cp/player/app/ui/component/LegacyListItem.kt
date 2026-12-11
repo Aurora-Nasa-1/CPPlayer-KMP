@@ -227,6 +227,9 @@ fun legacySegmentGridShape(
  * 出现四个角各走各的节奏。
  *
  * ⚠️ 不可点的行不要传 `pressed = true`：那会做出"能点"的假象。
+ *
+ * 调用方若要让圆角与颜色**同拍同步**（同一进度同时驱动），不要用本函数的默认
+ * `spatial()` 进度，改用 [segmentShapeAt] 并传入自己的 morph（见 `CpContextMenu`）。
  */
 @Composable
 fun rememberSegmentShape(
@@ -241,13 +244,27 @@ fun rememberSegmentShape(
         animationSpec = CpMotion.spatial(),
         label = "segmentShapeMorph",
     )
-    val c = segmentCorners(index, total)
-    val targetRadius = SegmentOuterRadius
+    return segmentShapeAt(index, total, morph)
+}
+
+/**
+ * 按给定进度（0f..1f）插值出的分段圆角。
+ *
+ * 供需要「颜色与圆角共用同一动画进度」的调用点使用（如 `CpContextMenu` 的桌面行）：
+ * 调用方自己 `animateFloatAsState` 一次，同时喂颜色 lerp 与这里，两个动画从源头同拍，
+ * 不再依赖两条独立 spec 的时长恰好接近。
+ *
+ * @param outerRadius 分组外圈的目标圆角，默认本文件分段行全局值 24dp。
+ * 桌面菜单等嵌在面板里的调用点须传更小的外圈（见 `CpContextMenu`）：面板圆角是固定槽位，
+ * 内层必须按同心公式 反推（`内 = 面板圆角 − 内边距`），不能直接套全局 24dp。
+ */
+fun segmentShapeAt(index: Int, total: Int, morph: Float, outerRadius: Dp = SegmentOuterRadius): Shape {
+    val c = segmentCorners(index, total, outerRadius)
     return RoundedCornerShape(
-        topStart = lerp(c[0], targetRadius, morph),
-        topEnd = lerp(c[1], targetRadius, morph),
-        bottomEnd = lerp(c[2], targetRadius, morph),
-        bottomStart = lerp(c[3], targetRadius, morph),
+        topStart = lerp(c[0], outerRadius, morph),
+        topEnd = lerp(c[1], outerRadius, morph),
+        bottomEnd = lerp(c[2], outerRadius, morph),
+        bottomStart = lerp(c[3], outerRadius, morph),
     )
 }
 
@@ -256,10 +273,13 @@ fun rememberSegmentShape(
  *
  * 分段规则：首行圆上两角、末行圆下两角、中间行四角都收细 —— 这样整组拼起来
  * 才是一张连续的卡片，而不是几个独立圆角块。
+ *
+ * @param outerRadius 分组外圈圆角，默认全局值；嵌套在面板/卡片里的菜单行须按同心
+ * 公式传入更小值（见 [segmentShapeAt]），全局调用点不要传。
  */
-private fun segmentCorners(index: Int, total: Int): List<Dp> = when {
-    total <= 1 -> listOf(SegmentOuterRadius, SegmentOuterRadius, SegmentOuterRadius, SegmentOuterRadius)
-    index <= 0 -> listOf(SegmentOuterRadius, SegmentOuterRadius, SegmentInnerRadius, SegmentInnerRadius)
-    index >= total - 1 -> listOf(SegmentInnerRadius, SegmentInnerRadius, SegmentOuterRadius, SegmentOuterRadius)
+internal fun segmentCorners(index: Int, total: Int, outerRadius: Dp = SegmentOuterRadius): List<Dp> = when {
+    total <= 1 -> listOf(outerRadius, outerRadius, outerRadius, outerRadius)
+    index <= 0 -> listOf(outerRadius, outerRadius, SegmentInnerRadius, SegmentInnerRadius)
+    index >= total - 1 -> listOf(SegmentInnerRadius, SegmentInnerRadius, outerRadius, outerRadius)
     else -> listOf(SegmentInnerRadius, SegmentInnerRadius, SegmentInnerRadius, SegmentInnerRadius)
 }

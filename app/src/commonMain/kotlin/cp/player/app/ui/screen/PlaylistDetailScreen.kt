@@ -8,6 +8,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -42,7 +42,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -127,8 +126,6 @@ import cp.player.app.ui.util.formatPublishDate
 import cp.player.app.ui.component.AddToPlaylistSheet
 import cp.player.app.ui.component.AddSongsOptionsSheet
 import cp.player.app.ui.component.AppScaffold
-import cp.player.app.ui.component.CpActionButtonGroup
-import cp.player.app.ui.component.CpActionGroupItem
 import cp.player.app.ui.component.CpAnchoredMenu
 import cp.player.app.ui.component.CpAutoSizeText
 import cp.player.app.ui.component.CpBackButton
@@ -174,18 +171,15 @@ import cp.player.app.ui.util.rememberCoverImageRequest
 import coil3.compose.LocalPlatformContext
 import cp.player.core.BackendResult
 import cp.player.core.music.CPMediaId
-import cp.player.core.music.PlaylistTracksPage
 import cp.player.core.music.SongDetailInfo
 import cp.player.core.music.PlaylistSummary
 import cp.player.core.music.TrackSummary
 import cp.player.core.music.isCloudDrive
 import cp.player.core.music.isRemote
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import cp.player.core.util.localDateTimeOf
 
 private val LocalInPlaylistSearchFocusNonce = compositionLocalOf { 0 }
 
@@ -1335,7 +1329,9 @@ private fun WideLayout(
                 }
                 CpContextMenu(items = railMenu, modifier = Modifier.fillMaxSize()) {
                     ScrollColumn(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 12.dp),
                         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         autoHideScrollbar = true,
@@ -1472,6 +1468,13 @@ private fun WideLayout(
                             items = playlistMenu,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.largeIncreased)
+                                    .background(cpNestedSurface())
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                            ) {
                             M3ESecondaryActionsRail(
                                 isOwner = isOwner,
                                 onAdd = onAddTracks,
@@ -1497,6 +1500,7 @@ private fun WideLayout(
                                 onSaveDailyToPlaylist = onSaveDailyToPlaylist,
                                 useFlowLayout = true,
                             )
+                            }
                         }
                     }
                 }
@@ -1881,6 +1885,8 @@ private fun TrackList(
                         ),
                     )
                     if (canDeleteTracks) {
+                        // 危险区单独成组：下载之后先隔一道，手滑不会直接点到删除。
+                        add(CpContextMenuSeparator)
                         add(
                             CpContextMenuItem(
                                 "${if (summary.isCloudDrive) s.account.cloudDelete else s.library.removeFromPlaylist} ($selectedCount)",
