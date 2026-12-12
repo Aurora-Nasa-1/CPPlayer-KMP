@@ -81,9 +81,10 @@ class UserProfilePresenter(
                     error = result.message,
                     bundle = previousBundle ?: fallbackName?.let {
                         ProfileBundle(
-                            uid = uid.toLongOrNull() ?: 0L, resourceId = uid, isArtist = false, nickname = it,
+                            uid = uid.toLongOrNull() ?: 0L, resourceId = uid,
+                            roles = setOf(cp.player.core.music.ProfileRole.USER), nickname = it,
                             avatarUrl = null, signature = null,
-                            primaryCount = 0, follows = 0, followeds = 0,
+                            follows = 0, followeds = 0,
                         )
                     },
                 )

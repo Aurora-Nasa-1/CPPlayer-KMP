@@ -4,6 +4,7 @@ import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpExpandableText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -27,14 +29,11 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
-import androidx.compose.material3.carousel.rememberCarouselState
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -72,7 +71,6 @@ import cp.player.app.ui.component.ArtistAvatar
 import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpRouteScaffold
-import cp.player.app.ui.component.cpCarouselCaption
 import cp.player.app.ui.component.SongDetailInfoDialog
 import cp.player.app.ui.component.SongOptionsSheet
 import cp.player.app.ui.navigation.LocalAppNavigator
@@ -85,7 +83,6 @@ import cp.player.app.ui.component.CpSkeletonCaption
 import cp.player.app.ui.component.CpSongRowSkeleton
 import cp.player.app.ui.component.ScrollColumn
 import cp.player.app.ui.component.LazyScrollRow
-import cp.player.app.ui.component.desktopCarouselWheelScroll
 import cp.player.app.ui.component.PlaylistItem
 import cp.player.app.ui.component.SectionHeader
 import cp.player.app.ui.component.SmartScrollActionPill
@@ -98,14 +95,24 @@ import cp.player.app.ui.component.playlistShareText
 import cp.player.app.platform.shareText
 import cp.player.app.ui.util.UiEvents
 import cp.player.core.music.ProfileBundle
+import cp.player.core.music.ProfileRole
 import cp.player.core.music.TrackSummary
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.sp
+import cp.player.app.ui.component.CpAutoSizeText
+import cp.player.app.ui.theme.CoverFluidPaletteCache
+import cp.player.app.ui.theme.CpExpTitle
+import cp.player.app.ui.theme.LocalIsDarkTheme
+import cp.player.app.ui.theme.cpCardSurface
 
 /**
- * 用户 / 歌手主页（统一页面）。
+ * 用户 / 音乐人主页（统一页面）。
  *
- * 用户与歌手个人主页页面：展示资料、热门单曲、专辑与创建的歌单。
+ * 身份可叠加：展示资料、热门单曲、专辑与创建的歌单 —— 有数据的分区就显示，
+ * 不按「用户还是歌手」二选一。
  */
 class UserProfileScreen(
     private val uid: Long,
@@ -122,8 +129,11 @@ class UserProfileScreen(
             // 成员里才有接收者；顶层的 @Composable 里调用会报 `Unresolved reference`。
             model = pageModel { UserProfileModel() },
             onBack = { navigator.pop() },
+            // 私信目标在数据回来前还不知道真实 userId（入口可能是艺人 id）：
+            // 这里只先登记入口 id，内容层拿到 bundle 后会换成解析出的真实 userId，
+            // 见 UserProfileContent 里的 resolvedChatTarget。
             onOpenChat = if (uid > 0L && resourceId == uid.toString()) {
-                { name -> navigator.push(AppRoute.Chat(uid, name)) }
+                { name, targetId -> navigator.push(AppRoute.Chat(targetId, name)) }
             } else null,
         )
     }
@@ -154,7 +164,7 @@ private fun UserProfileContent(
     displayName: String?,
     model: UserProfileModel,
     onBack: () -> Unit,
-    onOpenChat: ((String) -> Unit)?,
+    onOpenChat: ((String, Long) -> Unit)?,
 ) {
     val state by model.state.collectAsState()
     val navigator = LocalAppNavigator.current
@@ -204,7 +214,16 @@ private fun UserProfileContent(
     val bundle = state.bundle
     val songs = bundle?.songs.orEmpty()
     val mediaIds = remember(songs, provider) { songs.map { AppModel.toMediaId(it.id, provider) } }
-    val isMe = me?.resourceId == uid
+    // 自我判定不能只比打开的 id：从艺人页解析到的账号 id 若就是「我」，
+    // 同样是自己；反之打开自己的 userId 也要能认出。任一侧 id 撞上 me 即本人。
+    val isMe = bundle?.let { resolved ->
+        me?.resourceId == uid ||
+            me?.resourceId == resolved.resolvedUserResourceId ||
+            me?.resourceId == resolved.resolvedArtistResourceId
+    } ?: (me?.resourceId == uid)
+    // 私信按钮的真实目标 id：优先解析出的 userId，解析不出就用入口 id。
+    // 入口 id 非数字（canonical 形态）时 onOpenChat 本就为 null，这里给 0L 兜底不导航。
+    val resolvedChatTarget = bundle?.resolvedUserResourceId?.toLongOrNull() ?: uid.toLongOrNull() ?: 0L
     // 热门歌曲最多 50 首，默认全展开会把下面的「专辑」推到很远的滚动位置。
     var songsExpanded by androidx.compose.runtime.saveable.rememberSaveable(uid) { mutableStateOf(false) }
     val visibleSongs = if (songsExpanded) songs else songs.take(SONG_PREVIEW)
@@ -212,16 +231,16 @@ private fun UserProfileContent(
         if (bundle == null) emptyList()
         else buildList {
             add("hero")
-            if (bundle.isArtist && bundle.albums.isNotEmpty()) {
+            if (bundle.albums.isNotEmpty()) {
                 add("albums-header")
                 add("albums-row")
             }
-            if (bundle.isArtist && songs.isNotEmpty()) {
+            if (songs.isNotEmpty()) {
                 add("songs-header")
                 visibleSongs.forEach { add("song-${it.id}") }
                 if (songs.size > SONG_PREVIEW) add("songs-toggle")
             }
-            if (!bundle.isArtist && bundle.playlists.isNotEmpty()) {
+            if (bundle.playlists.isNotEmpty()) {
                 add("playlists-header")
                 bundle.playlists.forEach { add("pl-${it.resourceId}") }
             }
@@ -233,6 +252,10 @@ private fun UserProfileContent(
         isContentReady = !state.loading && bundle != null,
     )
     val useImmersiveArtistShell = bundle?.isArtist == true && !LocalWindowChromeActive.current
+    // 专辑行统一走 LazyScrollRow：HorizontalMultiBrowseCarousel 在桌面只靠
+    // desktopCarouselWheelScroll 的 Final 兜底接管滚轮，页面还能上下滚时轮播
+    // 永远抢不到事件，看起来就是「无法横向滚动」；窄屏还会把固定宽卡片压进单屏。
+    // LazyScrollRow 有原生横向拖拽、滚轮接力和底部滚动条，桌面/手机共用同一条路。
 
     val pageContent: @Composable (Modifier) -> Unit = { pageModifier ->
         when {
@@ -296,14 +319,20 @@ private fun UserProfileContent(
                             ProfileHero(
                                 bundle = bundle,
                                 isMe = isMe,
-                                onOpenChat = onOpenChat,
+                                onOpenChat = onOpenChat?.let { chat ->
+                                    // 把解析出的真实 userId 一并传下去：入口是艺人 id 时
+                                    // 用路由 id 发私信必然发错人。
+                                    { name ->
+                                        if (resolvedChatTarget > 0L) chat(name, resolvedChatTarget)
+                                    }
+                                },
                             )
                         }
                     }
                 }
 
-                // 歌手主页优先展示专辑横向轮播，紧承人物英雄图
-                if (bundle.isArtist && bundle.albums.isNotEmpty()) {
+                // 有专辑数据就展示专辑横向轮播，紧承人物英雄图
+                if (bundle.albums.isNotEmpty()) {
                     item {
                         SectionHeader(
                             title = s.account.albumsSection,
@@ -330,113 +359,23 @@ private fun UserProfileContent(
                                 }
                             }
                         }
-                        if (bundle.albums.size >= 3) {
-                            @OptIn(ExperimentalMaterial3Api::class)
-                            val carouselState = rememberCarouselState { bundle.albums.size }
-                            val tileShape = RoundedCornerShape(24.dp)
-                            @OptIn(ExperimentalMaterial3Api::class)
-                            HorizontalMultiBrowseCarousel(
-                                state = carouselState,
-                                preferredItemWidth = 172.dp,
-                                itemSpacing = 12.dp,
-                                contentPadding = PaddingValues(horizontal = CpSpacing.pageHorizontal),
-                                // 桌面滚轮兜底：轮播原生只吃水平滚轮分量，纯垂直滚轮会被外层
-                                // 纵向列表消费，于是悬停在专辑上滚轮只会上下滚页面、轮播不动。
-                                // 这里在 Final 阶段接管页面已经滚到顶/底的剩余滚轮（见 desktopCarouselWheelScroll）。
-                                modifier = Modifier.fillMaxWidth().height(222.dp)
-                                    .desktopCarouselWheelScroll(
-                                        onScrollLeft = {
-                                            val target = (carouselState.currentItem - 1).coerceAtLeast(0)
-                                            if (target != carouselState.currentItem) {
-                                                scope.launch { carouselState.animateScrollToItem(target) }
-                                            }
-                                        },
-                                        onScrollRight = {
-                                            val target = (carouselState.currentItem + 1).coerceAtMost(bundle.albums.lastIndex)
-                                            if (target != carouselState.currentItem) {
-                                                scope.launch { carouselState.animateScrollToItem(target) }
-                                            }
-                                        },
-                                        canScrollForward = { carouselState.currentItem < bundle.albums.lastIndex },
-                                        canScrollBackward = { carouselState.currentItem > 0 },
-                                    ),
-                            ) { idx ->
-                                val album = bundle.albums[idx]
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clickable {
-                                            navigator.push(AppRoute.AlbumDetail(album.id, album))
-                                        },
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(172.dp)
-                                            .maskClip(tileShape)
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                                    ) {
-                                        CpCoverPlaceholder(
-                                            modifier = Modifier.fillMaxSize(),
-                                            corner = 0.dp,
-                                            animated = false,
-                                        )
-                                        if (!album.coverUrl.isNullOrBlank()) {
-                                            AsyncImage(
-                                                model = rememberCoverImageRequest(album.coverUrl, targetPx = 512),
-                                                contentDescription = album.name,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                        }
-                                        FilledTonalIconButton(
-                                            onClick = { playAlbum(album) },
-                                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
-                                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                            ),
-                                            modifier = Modifier
-                                                .align(Alignment.BottomEnd)
-                                                .padding(8.dp)
-                                                .size(34.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PlayArrow,
-                                                contentDescription = s.library.playAll,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                    }
-                                    CpText(
-                                        text = album.name,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        modifier = Modifier.cpCarouselCaption(carouselItemDrawInfo),
-                                    )
-                                }
-                            }
-                        } else {
-                            LazyScrollRow(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                contentPadding = PaddingValues(horizontal = CpSpacing.pageHorizontal),
-                            ) {
-                                items(bundle.albums.size, key = { "album-${bundle.albums[it].resourceId}" }) { index ->
-                                    val album = bundle.albums[index]
-                                    AlbumCoverCard(
-                                        album = album,
-                                        onClick = { navigator.push(AppRoute.AlbumDetail(album.id, album)) },
-                                        onPlayClick = { playAlbum(album) },
-                                    )
-                                }
+                        LazyScrollRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(horizontal = CpSpacing.pageHorizontal),
+                        ) {
+                            items(bundle.albums.size, key = { "album-${bundle.albums[it].resourceId}" }) { index ->
+                                val album = bundle.albums[index]
+                                AlbumCoverCard(
+                                    album = album,
+                                    onClick = { navigator.push(AppRoute.AlbumDetail(album.id, album)) },
+                                    onPlayClick = { playAlbum(album) },
+                                )
                             }
                         }
                     }
                 }
 
-                if (bundle.isArtist && songs.isNotEmpty()) {
+                if (songs.isNotEmpty()) {
                     item {
                         SectionHeader(
                             title = s.account.topSongs,
@@ -539,7 +478,7 @@ private fun UserProfileContent(
                     }
                 }
 
-                if (!bundle.isArtist && bundle.playlists.isNotEmpty()) {
+                if (bundle.playlists.isNotEmpty()) {
                     item {
                         SectionHeader(
                             title = s.account.playlistsSection,
@@ -607,7 +546,7 @@ private fun UserProfileContent(
                     }
                 }
 
-                if (bundle.isArtist && bundle.albums.isEmpty() && songs.isEmpty()) {
+                if (bundle.isArtist && bundle.albums.isEmpty() && songs.isEmpty() && bundle.playlists.isEmpty()) {
                     item {
                         ContentState(
                             title = s.account.artistEmptyTitle,
@@ -615,7 +554,7 @@ private fun UserProfileContent(
                         )
                     }
                 }
-                if (!bundle.isArtist && bundle.playlists.isEmpty()) {
+                if (bundle.isUser && bundle.playlists.isEmpty() && bundle.albums.isEmpty() && songs.isEmpty()) {
                     item {
                         ContentState(
                             title = s.account.noPublicPlaylists,
@@ -774,9 +713,17 @@ private fun UserProfileContent(
 }
 
 /**
- * M3E 歌手沉浸式英雄区：通栏大图渐隐融入页面底色，左下角锚定大字歌手名与精炼统计胶囊。
+ * M3E 音乐人沉浸式英雄区（移动端）：通栏大图渐隐融入页面底色，左下角锚定大字艺名与精炼统计胶囊。
+ *
+ * 桌面端（`fullBleed = false`）走方形头像布局：头像是方图，塞进通栏横幅只能靠
+ * `ContentScale.Crop` 把左右裁掉一大半（宽度常是高度的数倍），人脸基本被切完。
+ * 故桌面端改为左边方图、右边艺名与统计胶囊，通栏只留底色，不再吃头像图本身。
  * 无头像时回落色调渐变容器 + onSurface 文本，避免图上白字失效。
+ *
+ * 双重身份（同时是用户）时在统计旁显示「用户 · 音乐人」标签，
+ * 且身份计数都出现：艺人侧专辑数、用户侧歌单数与关注数。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ArtistEditorialHero(
     bundle: ProfileBundle,
@@ -786,7 +733,15 @@ private fun ArtistEditorialHero(
     val colors = MaterialTheme.colorScheme
     val pageBg = cpPageSurface()
     val hasCover = !bundle.avatarUrl.isNullOrBlank()
-    val heroHeight = if (fullBleed) 324.dp else 256.dp
+    val heroHeight = 324.dp
+    val heroShape = MaterialTheme.shapes.extraLarge
+    val fallbackBrush = remember(colors.primaryContainer, colors.tertiaryContainer, pageBg) {
+        Brush.verticalGradient(
+            0.0f to colors.primaryContainer,
+            0.55f to colors.tertiaryContainer.copy(alpha = 0.65f),
+            1.0f to pageBg,
+        )
+    }
     val scrimBrush = remember(pageBg) {
         Brush.verticalGradient(
             0.0f to Color.Transparent,
@@ -795,83 +750,210 @@ private fun ArtistEditorialHero(
             1.0f to pageBg,
         )
     }
-    val fallbackBrush = remember(colors.primaryContainer, colors.tertiaryContainer, pageBg) {
-        Brush.verticalGradient(
-            0.0f to colors.primaryContainer,
-            0.55f to colors.tertiaryContainer.copy(alpha = 0.65f),
-            1.0f to pageBg,
-        )
+    val avatarSize = 196.dp
+    val heroStats: @Composable () -> Unit = {
+        // 桌面面板是 primaryContainer 渐变底，胶囊用卡片面色（cpCardSurface）+ 内容色文字；
+        // 移动端压在头像大图上，仍走半透明 surfaceContainerHigh，二者不能混用（见参数说明）。
+        val pillColor = if (fullBleed) colors.surfaceContainerHigh.copy(alpha = 0.78f) else cpCardSurface()
+        val pillTextColor = if (fullBleed) colors.onSurfaceVariant else colors.onPrimaryContainer.copy(alpha = 0.82f)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (bundle.isArtist) {
+                Surface(
+                    shape = CircleShape,
+                    color = pillColor,
+                ) {
+                    CpText(
+                        text = "${bundle.albumCount} ${s.account.statAlbums}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = pillTextColor,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            if (bundle.isUser) {
+                Surface(
+                    shape = CircleShape,
+                    color = pillColor,
+                ) {
+                    CpText(
+                        text = "${bundle.playlistCount} ${s.account.statPlaylists}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = pillTextColor,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = pillColor,
+                ) {
+                    CpText(
+                        text = "${bundle.follows} ${s.account.statFollowing}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = pillTextColor,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            if (bundle.followeds > 0) {
+                Surface(
+                    shape = CircleShape,
+                    color = pillColor,
+                ) {
+                    CpText(
+                        text = "${bundle.followeds} ${s.account.statFollowers}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = pillTextColor,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            ProfileRoleLabel(
+                bundle,
+                s.account.roleUserAndArtist,
+                s.account.roleUser,
+                s.account.roleArtist,
+                containerColorOverride = pillColor,
+                textColorOverride = pillTextColor,
+            )
+        }
     }
 
     Column(Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (fullBleed) {
-                        Modifier.height(heroHeight)
-                    } else {
-                        Modifier
-                            .padding(horizontal = CpSpacing.pageHorizontal, vertical = 4.dp)
-                            .height(heroHeight)
-                            .clip(MaterialTheme.shapes.extraLarge)
-                    },
-                )
-                .background(fallbackBrush),
-        ) {
-            if (hasCover) {
-                AsyncImage(
-                    model = rememberCoverImageRequest(bundle.avatarUrl, targetPx = 1024),
-                    contentDescription = bundle.nickname,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(Modifier.fillMaxSize().background(scrimBrush))
-            }
-            Column(
+        if (fullBleed) {
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(horizontal = CpSpacing.pageHorizontal, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .height(heroHeight)
+                    .background(fallbackBrush),
             ) {
-                CpText(
-                    text = bundle.nickname.ifBlank { s.account.unknownUser },
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = colors.onSurface,
-                    maxLines = 2,
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                if (hasCover) {
+                    AsyncImage(
+                        model = rememberCoverImageRequest(bundle.avatarUrl, targetPx = 1024),
+                        contentDescription = bundle.nickname,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(Modifier.fillMaxSize().background(scrimBrush))
+                }
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = CpSpacing.pageHorizontal, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (bundle.primaryCount > 0) {
-                        Surface(
-                            shape = CircleShape,
-                            color = colors.surfaceContainerHigh.copy(alpha = 0.78f),
-                        ) {
-                            CpText(
-                                text = "${bundle.primaryCount} ${s.account.statAlbums}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    CpText(
+                        text = bundle.nickname.ifBlank { s.account.unknownUser },
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = colors.onSurface,
+                        maxLines = 2,
+                    )
+                    heroStats()
+                }
+            }
+        } else {
+            // 桌面（fullBleed = false）：方形头像 + 右侧身份区。
+            // 早先头像 Box 直接贴面板左缘、占满整高，读起来像一张被拉伸的海报边条；
+            // 现在头像缩进面板 20dp、28dp 圆角 + 头像取色辉光 + 顶部一道高光边，
+            // 与专辑 / 歌单详情页的封面处理（PlaylistHeaderParts / AlbumHeaderParts）同款语言。
+            val isDark = LocalIsDarkTheme.current
+            val ambientTint = remember(bundle.avatarUrl, isDark, colors.primary) {
+                bundle.avatarUrl?.takeIf { it.isNotBlank() }?.let {
+                    CoverFluidPaletteCache.get(it, isDark)?.firstOrNull()
+                } ?: colors.primary
+            }
+            val highlightBorder = remember(isDark) {
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (isDark) 0.18f else 0.50f),
+                        Color.White.copy(alpha = if (isDark) 0.03f else 0.12f),
+                    ),
+                )
+            }
+            val onContainer = colors.onPrimaryContainer
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = CpSpacing.pageHorizontal, vertical = 4.dp)
+                    .clip(heroShape)
+                    .background(fallbackBrush),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(start = 20.dp, top = 20.dp, bottom = 20.dp)
+                        .drawBehind {
+                            val center = Offset(size.width / 2f, size.height * 0.52f)
+                            val radius = size.maxDimension * 0.92f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0f to ambientTint.copy(alpha = if (isDark) 0.22f else 0.12f),
+                                    0.6f to ambientTint.copy(alpha = if (isDark) 0.07f else 0.04f),
+                                    1f to Color.Transparent,
+                                    center = center,
+                                    radius = radius,
+                                ),
+                                radius = radius,
+                                center = center,
                             )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .size(avatarSize)
+                            .border(1.dp, highlightBorder, heroShape),
+                        shape = heroShape,
+                        color = colors.surfaceContainerHigh,
+                        shadowElevation = 6.dp,
+                    ) {
+                        Box(Modifier.fillMaxSize()) {
+                            CpCoverPlaceholder(
+                                modifier = Modifier.fillMaxSize(),
+                                corner = 28.dp,
+                                animated = false,
+                            )
+                            if (hasCover) {
+                                AsyncImage(
+                                    model = rememberCoverImageRequest(bundle.avatarUrl, targetPx = 1024),
+                                    contentDescription = bundle.nickname,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
                     }
-                    if (bundle.followeds > 0) {
-                        Surface(
-                            shape = CircleShape,
-                            color = colors.surfaceContainerHigh.copy(alpha = 0.78f),
-                        ) {
-                            CpText(
-                                text = "${bundle.followeds} ${s.account.statFollowers}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 24.dp, end = 20.dp, top = 20.dp, bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    // 艺名：桌面用 CpExpTitle.hero（36/38sp 的编辑式大标题）+ 自动缩字兜底，
+                    // 长名字在窄栏里自动缩到 16sp 而不是被省略号切掉；颜色取面板内容色，
+                    // 不用 onSurface —— 面板是 primaryContainer 渐变（见 AlbumTitle 同款注释）。
+                    val artistName = bundle.nickname.ifBlank { s.account.unknownUser }
+                    CpAutoSizeText(
+                        text = artistName,
+                        style = CpExpTitle.hero(artistName),
+                        color = onContainer,
+                        maxLines = 2,
+                        minFontSize = 16.sp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(onContainer.copy(alpha = 0.14f))
+                    )
+                    heroStats()
                 }
             }
         }
@@ -908,6 +990,7 @@ private fun ProfileHero(
             textAlign = TextAlign.Center,
             maxLines = 2,
         )
+        ProfileRoleLabel(bundle, s.account.roleUserAndArtist, s.account.roleUser, s.account.roleArtist, centered = true)
         bundle.signature?.takeIf { it.isNotBlank() }?.let { signature ->
             Spacer(Modifier.height(8.dp))
             // 签名是用户自己写的一句话（可能是多行），4 行之外应当能展开；
@@ -926,17 +1009,19 @@ private fun ProfileHero(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
+            // 统计按身份叠加：音乐人侧（专辑）与用户侧（歌单 / 关注）可同时出现。
             if (bundle.isArtist) {
-                ProfileStat(bundle.primaryCount, s.account.statAlbums)
-                ProfileStat(bundle.followeds, s.account.statFollowers)
-            } else {
-                ProfileStat(bundle.primaryCount, s.account.statPlaylists)
-                ProfileStat(bundle.follows, s.account.statFollowing)
-                ProfileStat(bundle.followeds, s.account.statFollowers)
+                ProfileStat(bundle.albumCount, s.account.statAlbums)
             }
+            if (bundle.isUser) {
+                ProfileStat(bundle.playlistCount, s.account.statPlaylists)
+                ProfileStat(bundle.follows, s.account.statFollowing)
+            }
+            ProfileStat(bundle.followeds, s.account.statFollowers)
         }
         // 自己的主页发不了私信给自己 —— 这个按钮必须消失，而不是点了报错。
-        if (!isMe && !bundle.isArtist && onOpenChat != null) {
+        // 私信跟随用户身份：有账号资料就能私信（哪怕同时也是音乐人），纯艺人目录没有会话入口。
+        if (!isMe && bundle.isUser && onOpenChat != null) {
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = { onOpenChat(bundle.nickname) }) {
                 Icon(Icons.Filled.Email, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -944,6 +1029,42 @@ private fun ProfileHero(
                 CpText(s.account.sendMessage)
             }
         }
+    }
+}
+
+/**
+ * 身份标签：双重身份显示「用户 · 音乐人」，单一身份显示对应词，无身份（兜底）不显示。
+ * 英雄区里跟在统计胶囊同一行，普通资料头里居中于昵称下方。
+ */
+@Composable
+private fun ProfileRoleLabel(
+    bundle: ProfileBundle,
+    bothLabel: String,
+    userLabel: String,
+    artistLabel: String,
+    centered: Boolean = false,
+    containerColorOverride: Color? = null,
+    textColorOverride: Color? = null,
+) {
+    val label = when {
+        bundle.isUser && bundle.isArtist -> bothLabel
+        bundle.isUser -> userLabel
+        bundle.isArtist -> artistLabel
+        else -> return
+    }
+    val colors = MaterialTheme.colorScheme
+    if (centered) Spacer(Modifier.height(8.dp))
+    Surface(
+        shape = CircleShape,
+        color = containerColorOverride
+            ?: colors.surfaceContainerHigh.copy(alpha = if (centered) 1f else 0.78f),
+    ) {
+        CpText(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = textColorOverride ?: colors.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
     }
 }
 

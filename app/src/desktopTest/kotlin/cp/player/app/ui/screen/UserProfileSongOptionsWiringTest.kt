@@ -81,4 +81,43 @@ class UserProfileSongOptionsWiringTest {
         assertTrue("AddToPlaylistSheet(trackId = track.id" in source, "「歌单」二级弹层的目标没有落点")
         assertTrue("SongDetailInfoDialog(track = track" in source, "「歌曲信息」二级弹层的目标没有落点")
     }
+
+    /**
+     * 回归：桌面端音乐人头图的方形头像不能再被「通栏横幅 + ContentScale.Crop」裁左右。
+     *
+     * 头像是方图，原先桌面分支把 `AsyncImage(fillMaxSize, Crop)` 铺满整行宽的
+     * 256dp 高横幅，左右各切掉一大半 —— 人脸基本被切完（用户原话：占满左右会被
+     * 严重裁剪）。现在桌面分支必须走固定边长的方形头像框（`size(avatarSize)` +
+     * `extraLarge` 圆角），且横幅那份 `fillMaxWidth().height(...)` 大图只保留在
+     * 移动端沉浸式分支（`fullBleed`）。
+     */
+    @Test
+    fun `桌面端音乐人头像用方形框不再通栏裁剪`() {
+        // 取英雄区函数体（到下一个顶层函数为止），只在这一段里钉桌面分支的接线。
+        val heroStart = source.indexOf("private fun ArtistEditorialHero(")
+        assertTrue(heroStart >= 0, "找不到 ArtistEditorialHero")
+        val heroEnd = source.indexOf("private fun ProfileHero(", heroStart)
+        assertTrue(heroEnd > heroStart, "ArtistEditorialHero 之后找不到 ProfileHero（函数边界坏了）")
+        val hero = source.substring(heroStart, heroEnd)
+        assertTrue(
+            ".size(avatarSize)" in hero && "avatarSize = 196.dp" in hero,
+            "桌面端头像必须改回固定边长的方形框（size(avatarSize)，196dp）；当前英雄区：\n$hero",
+        )
+        assertTrue(
+            ".padding(start = 20.dp, top = 20.dp, bottom = 20.dp)" in hero,
+            "桌面端头像必须缩进面板左侧（四周留白），不能再贴边占满整高；当前英雄区：\n$hero",
+        )
+        assertTrue(
+            "corner = 28.dp" in hero,
+            "桌面端头像占位块圆角必须与面板同档（28dp = shapes.extraLarge）；当前英雄区：\n$hero",
+        )
+        assertTrue(
+            "CpExpTitle.hero(artistName)" in hero && "CpAutoSizeText(" in hero,
+            "桌面端艺名必须走 CpExpTitle.hero + CpAutoSizeText 自动缩字（长名字不能被省略号切掉）；当前英雄区：\n$hero",
+        )
+        assertTrue(
+            "if (fullBleed)" in hero,
+            "通栏大图横幅必须只剩移动端沉浸式分支（fullBleed）；当前英雄区：\n$hero",
+        )
+    }
 }
