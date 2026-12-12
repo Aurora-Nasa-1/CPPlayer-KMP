@@ -2,6 +2,7 @@ package cp.player.core.playback
 
 import cp.player.core.util.SettingsStorage
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlin.concurrent.Volatile
 
 /**
@@ -47,6 +48,17 @@ internal class PlaybackFadeController(
     private val useNativeCrossfade: Boolean
         get() = platform.supportsNativeCrossfade && platform.nativeCrossfadeReady
 
+    /**
+     * 引擎是否已经**真正起手**双源交叉淡化（收到 crossfading 事件）。
+     *
+     * 与 [useNativeCrossfade] 的「武装前提」不同：ready 只代表已排下一首、管线允许，
+     * 但未知总长 / 解码器 EOF 前引擎可能一直不触发；在那之前宿主保留自己的时长兜底斜坡，
+     * 只有本标志为 true 才完全让位，避免两套音量曲线叠加，也避免引擎不触发时完全没有淡出。
+     * 每次换曲 / 重新准备 / 关闭淡化都会复位，下一首重新走「兜底 → 事件交接」。
+     */
+    @Volatile
+    private var nativeCrossfadeActive = false
+
     private val fadeRunner: FadeRunner = FadeRunner(
         scope = scope,
         apply = { v -> platform.setVolume(v.coerceIn(0f, 1f)) },
@@ -55,6 +67,9 @@ internal class PlaybackFadeController(
     init {
         if (fadeConfig.enabled) {
             platform.setNativeCrossfade(true, fadeConfig.durationMsClamped.toLong())
+        }
+        scope.launch {
+            platform.nativeCrossfadeStartedEvents.collect { onNativeCrossfadeStarted() }
         }
     }
 
@@ -76,6 +91,7 @@ internal class PlaybackFadeController(
         platform.setNativeCrossfade(config.enabled, config.durationMsClamped.toLong())
         if (!config.enabled) {
             fadeRunner.cancel()
+            nativeCrossfadeActive = false
             platform.setVolume(userVolume)
             return
         }
@@ -89,11 +105,28 @@ internal class PlaybackFadeController(
     fun onTrackPreparing() {
         fadeRunner.cancel()
         fadeOutStartedFor = null
+        nativeCrossfadeActive = false
+    }
+
+    /**
+     * 引擎确认双源淡化真正开始（StateChanged(crossfading)）。
+     *
+     * 此刻引擎用两个解码源各自的增益曲线做混合，宿主必须立刻停掉自己的全局音量斜坡并把
+     * 平台音量恢复到用户值，否则会与引擎曲线叠加成「淡出两次」。ready 但事件未到之前不调用本方法，
+     * 宿主斜坡仍可作为引擎不触发时的兜底。
+     */
+    fun onNativeCrossfadeStarted() {
+        if (!useNativeCrossfade) return
+        nativeCrossfadeActive = true
+        fadeRunner.cancel()
+        fadeOutStartedFor = null
+        platform.setVolume(userVolume)
     }
 
     fun onNativeTrackStarted() {
         fadeRunner.cancel()
         fadeOutStartedFor = null
+        nativeCrossfadeActive = false
         platform.setVolume(userVolume)
     }
 
@@ -114,7 +147,9 @@ internal class PlaybackFadeController(
     }
 
     fun maybeStartFadeOut(pos: Long, durationMs: Long?, currentMediaId: String?, engineReady: Boolean) {
-        if (useNativeCrossfade) return
+        // ready 仅武装前提；只有引擎真正起手淡化（active）后才完全让位。
+        // active=false 时即便已排下一首，宿主仍按元数据时长跑兜底斜坡，防止引擎因未知总长不触发而空窗。
+        if (useNativeCrossfade && nativeCrossfadeActive) return
         val cfg = fadeConfig
         if (!cfg.enabled || !cfg.fadeOut) return
         if (!engineReady) return

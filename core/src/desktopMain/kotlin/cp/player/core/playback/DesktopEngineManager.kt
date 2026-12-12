@@ -131,6 +131,8 @@ internal class DynamicDesktopPlatformPlayer(
     override val supportsGaplessQueue: Boolean get() = !drmActive && activePlayer.supportsGaplessQueue
     private val _nativeTrackTransitions = MutableStateFlow<NativeTrackTransition?>(null)
     override val nativeTrackTransitions: StateFlow<NativeTrackTransition?> = _nativeTrackTransitions.asStateFlow()
+    private val _nativeCrossfadeStartedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    override val nativeCrossfadeStartedEvents: SharedFlow<Unit> = _nativeCrossfadeStartedEvents.asSharedFlow()
     override val supportsNativeCrossfade: Boolean get() = !drmActive && activePlayer.supportsNativeCrossfade
     override val nativeCrossfadeReady: Boolean get() = !drmActive && activePlayer.nativeCrossfadeReady
     override val supportsSeekableRemoteStreams: Boolean get() = !drmActive && activePlayer.supportsSeekableRemoteStreams
@@ -267,6 +269,7 @@ internal class DynamicDesktopPlatformPlayer(
             launch { player.formatInfo.collect { if (!drmActive) _formatInfo.value = it } }
             launch { player.seekFailures.collect { if (!drmActive) _seekFailures.tryEmit(it) } }
             launch { player.nativeTrackTransitions.collect { if (!drmActive) _nativeTrackTransitions.value = it } }
+            launch { player.nativeCrossfadeStartedEvents.collect { if (!drmActive) _nativeCrossfadeStartedEvents.tryEmit(Unit) } }
         }
         player.setVolume(lastVolume)
         lastEffectConfig?.let { player.applyAudioEffect(it) }

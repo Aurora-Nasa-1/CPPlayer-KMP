@@ -72,6 +72,9 @@ class DesktopHiResPlatformPlayer(
 
     private val _nativeTrackTransitions = MutableStateFlow<NativeTrackTransition?>(null)
     override val nativeTrackTransitions: StateFlow<NativeTrackTransition?> = _nativeTrackTransitions.asStateFlow()
+    private val _nativeCrossfadeStartedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    override val nativeCrossfadeStartedEvents: SharedFlow<Unit> =
+        _nativeCrossfadeStartedEvents.asSharedFlow()
     private var nativeTransitionSequence = 0L
     @Volatile private var currentMediaId: String? = null
     private val queuedMediaIds = ConcurrentHashMap<String, String>()
@@ -282,6 +285,12 @@ class DesktopHiResPlatformPlayer(
     }
 
     private fun handleStateChanged(engineState: String) {
+        // crossfading 是引擎双源淡化真正起手的瞬时信号，不是新的播放状态：转发给淡化控制器后直接返回，
+        // 避免落入 else -> _state.value 把同一状态写回 StateFlow，也跳过下面的 Ended/Paused 守卫。
+        if (engineState.equals("crossfading", ignoreCase = true)) {
+            _nativeCrossfadeStartedEvents.tryEmit(Unit)
+            return
+        }
         val newState = when (engineState.lowercase()) {
             "playing" -> PlatformPlaybackState.Playing
             "paused" -> PlatformPlaybackState.Paused

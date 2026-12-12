@@ -103,6 +103,17 @@ interface PlatformMediaPlayer {
     val nativeTrackTransitions: StateFlow<NativeTrackTransition?> get() = NoNativeTrackTransitions
 
     /**
+     * 引擎已真正开始双源交叉淡化（Rust `crossfader.start()` / `StateChanged(crossfading)`）的瞬时事件。
+     *
+     * [nativeCrossfadeReady] 只表示「已排下一首 + 输出管线允许」这一武装前提，不代表引擎此刻已经起手；
+     * 只有本事件到达才说明引擎接管了音量曲线，宿主据此取消自己的兜底斜坡。
+     *
+     * 默认空流：Media3 / 测试替身等不支持真双源淡化的平台不发射，宿主继续走通用音量斜坡。
+     * 这是**事件**而非状态：重新订阅不应回放旧值，故用 SharedFlow 而非 StateFlow。
+     */
+    val nativeCrossfadeStartedEvents: SharedFlow<Unit> get() = NoNativeCrossfadeStartedEvents
+
+    /**
      * 是否支持**引擎侧真交叉淡化**（两个解码源重叠）。
      *
      * ⚠️ 与 [PlaybackFadeController] 的音量斜坡互斥，见 [setNativeCrossfade]。
@@ -173,6 +184,8 @@ interface PlatformMediaPlayer {
 }
 
 private val NoNativeTrackTransitions: StateFlow<NativeTrackTransition?> = MutableStateFlow(null)
+
+private val NoNativeCrossfadeStartedEvents: SharedFlow<Unit> = MutableSharedFlow()
 
 interface PlatformPlayer : PlatformMediaPlayer {
     val formatInfo: StateFlow<AudioFormatInfo?>

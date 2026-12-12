@@ -208,6 +208,8 @@ internal class DynamicAndroidPlatformPlayer(
     override val supportsGaplessQueue: Boolean get() = activePlayer.supportsGaplessQueue
     private val _nativeTrackTransitions = MutableStateFlow<NativeTrackTransition?>(null)
     override val nativeTrackTransitions: StateFlow<NativeTrackTransition?> = _nativeTrackTransitions.asStateFlow()
+    private val _nativeCrossfadeStartedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    override val nativeCrossfadeStartedEvents: SharedFlow<Unit> = _nativeCrossfadeStartedEvents.asSharedFlow()
     override val supportsSeekableRemoteStreams: Boolean get() = activePlayer.supportsSeekableRemoteStreams
     /** 即使当前是 Flick，也能在 [loadDrm] 时强制切到 Media3，因此对上游声称可用。 */
     override val supportsDrm: Boolean get() = true
@@ -378,6 +380,7 @@ internal class DynamicAndroidPlatformPlayer(
             launch { player.formatInfo.collect { _formatInfo.value = it } }
             launch { player.seekFailures.collect { _seekFailures.tryEmit(it) } }
             launch { player.nativeTrackTransitions.collect { _nativeTrackTransitions.value = it } }
+            launch { player.nativeCrossfadeStartedEvents.collect { _nativeCrossfadeStartedEvents.tryEmit(Unit) } }
         }
         player.setVolume(lastVolume)
         lastEffectConfig?.let { player.applyAudioEffect(it) }
