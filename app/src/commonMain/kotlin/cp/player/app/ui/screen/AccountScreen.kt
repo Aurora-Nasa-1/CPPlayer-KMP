@@ -12,15 +12,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -108,6 +101,9 @@ import cp.player.app.ui.component.CpLoadingIndicator
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpToggleChip
+import cp.player.app.ui.component.CpAvatar
+import cp.player.app.ui.component.CpViewSwitcher
+import cp.player.app.ui.component.CpViewSwitcherItem
 import cp.player.app.ui.component.SettingsClickItem
 import cp.player.app.ui.component.SettingsNote
 import cp.player.app.ui.component.SettingsNoteEmphasis
@@ -291,22 +287,24 @@ class AccountScreen : RoutePage {
 
                     Spacer(Modifier.height(12.dp))
 
-                    // 底部辅助入口：游客登录与说明
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
+                    // 底部辅助入口：游客登录。做成整行描边按钮而不是纯文字链接 ——
+                    // 「先不登录」是一个**决定**，得有一个像按钮的落点，用户才敢点。
+                    OutlinedButton(
+                        onClick = { model.loginAnonymous() },
+                        enabled = !isLoading,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
                     ) {
-                        TextButton(
-                            onClick = { model.loginAnonymous() },
-                            enabled = !isLoading,
-                        ) {
-                            CpText(
-                                s.account.guestLogin,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Icon(
+                            Icons.Filled.Person,
+                            contentDescription = null,
+                            modifier = Modifier.size(CpIconSize.inline),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        CpText(
+                            text = s.account.guestLogin,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                        )
                     }
                 } else {
                     // ================= 已登录态：明确为账号与个人中心 =================
@@ -357,7 +355,13 @@ class AccountScreen : RoutePage {
                                 total = accounts.size + if (!showForm) 1 else 0,
                                 selected = isActive,
                                 mergeSemantics = false,
-                                leadingContent = { AccountAvatar(url = account.avatarUrl, size = 36.dp) },
+                                leadingContent = {
+                                    CpAvatar(
+                                        url = account.avatarUrl,
+                                        size = 40.dp,
+                                        shapeKey = account.uid,
+                                    )
+                                },
                                 onClick = {
                                     if (!isActive) model.switchAccount(account)
                                 },
@@ -561,7 +565,8 @@ class AccountScreen : RoutePage {
  * 未登录时的紧凑标题。
  *
  * 刻意不再放大卡片和 72dp 图标：登录页的主角是登录动作本身。大卡片只留给
- * 登录后的 [AccountHeroCard]，未登录时用标题 + 权益说明 + 轻量音源入口即可。
+ * 登录后的 [AccountHeroCard]，未登录时用「音源徽标 + 标题 + 权益说明 + 两个轻量入口」
+ * 即可 —— 徽标让用户先确认「正在登录哪个音源」，这一步比什么都重要。
  */
 @Composable
 internal fun LoginCompactHeader(
@@ -571,6 +576,32 @@ internal fun LoginCompactHeader(
 ) {
     val s = cpStrings()
     Column(modifier = Modifier.fillMaxWidth()) {
+        if (!providerName.isNullOrBlank()) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Extension,
+                        contentDescription = null,
+                        modifier = Modifier.size(CpIconSize.inline),
+                    )
+                    CpText(
+                        text = providerName,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
         CpText(
             text = providerName?.let { s.account.loginAs(it) } ?: s.account.loginAccount,
             style = MaterialTheme.typography.headlineSmall,
@@ -585,40 +616,51 @@ internal fun LoginCompactHeader(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = Int.MAX_VALUE,
         )
-        Spacer(Modifier.height(2.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(
+        Spacer(Modifier.height(10.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LoginHeaderPill(
+                icon = Icons.Filled.SwapHoriz,
+                label = s.account.switchProvider,
                 onClick = onSwitchProvider,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-            ) {
-                Icon(
-                    Icons.Filled.SwapHoriz,
-                    contentDescription = null,
-                    modifier = Modifier.size(CpIconSize.inline),
-                )
-                Spacer(Modifier.width(4.dp))
-                CpText(
-                    text = s.account.switchProvider,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
+            )
             if (onOpenSettings != null) {
-                TextButton(
+                LoginHeaderPill(
+                    icon = Icons.Filled.Tune,
+                    label = s.account.providerSettings,
                     onClick = onOpenSettings,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.Tune,
-                        contentDescription = null,
-                        modifier = Modifier.size(CpIconSize.inline),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    CpText(
-                        text = s.account.providerSettings,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
+                )
             }
+        }
+    }
+}
+
+/** 未登录标题下的轻量入口胶囊（换音源 / 音源设置）。 */
+@Composable
+private fun LoginHeaderPill(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = cpNestedSurface(),
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(CpIconSize.inline))
+            CpText(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -667,7 +709,7 @@ internal fun AccountLoginPane(
         Spacer(Modifier.height(12.dp))
 
         Surface(
-            shape = MaterialTheme.shapes.large,
+            shape = MaterialTheme.shapes.extraLarge,
             color = cpCardSurface(),
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -730,15 +772,9 @@ internal fun AccountLoginPane(
 }
 
 /**
- * M3E 登录通道胶囊分段单选控件。
- *
- * 手机界面或窄屏下，4 个标签（扫码、手机号、邮箱、Cookie）若强行 weight(1f) 均分
- * 会导致单项宽度不足（仅 ~55-60dp），使图标与文字严重挤压甚至截断。
- * 此处采用响应式布局：
- * - 宽屏（>= 96dp * channels.size）时均分铺满，保证对称平整；
- * - 窄屏（手机端）时自动切换为流畅横向滚动的胶囊条，单项具有舒适的呼吸空间，并支持自动平滑滚动对焦到当前选中项。
+ * M3E login channel selector: official connected ToggleButton group via CpViewSwitcher.
+ * Compact mode stacks icon over label so 4 channels fit narrow widths without a nested scroller.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LoginChannelSelector(
     channels: List<LoginChannel>,
@@ -747,122 +783,26 @@ private fun LoginChannelSelector(
     wrap: Boolean = false,
 ) {
     val s = cpStrings()
-    if (wrap) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            channels.forEach { channel ->
-                LoginChannelTabItem(
-                    channel = channel,
-                    isSelected = channel == selected,
-                    label = channel.labelOf(s),
-                    onClick = { onSelect(channel) },
-                )
-            }
-        }
-        return
+    val items = channels.map { channel ->
+        CpViewSwitcherItem(
+            label = channel.labelOf(s),
+            icon = when (channel) {
+                LoginChannel.QR -> Icons.Filled.QrCode2
+                LoginChannel.PHONE -> Icons.Filled.Phone
+                LoginChannel.EMAIL -> Icons.Filled.Email
+                LoginChannel.COOKIE -> Icons.Filled.Key
+            },
+        )
     }
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val minRequiredWidth = 96.dp * channels.size
-        val canFitAll = maxWidth >= minRequiredWidth
-
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = cpNestedSurface(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(MaterialTheme.shapes.large),
-        ) {
-            if (canFitAll) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    channels.forEach { channel ->
-                        LoginChannelTabItem(
-                            channel = channel,
-                            isSelected = channel == selected,
-                            label = channel.labelOf(s),
-                            modifier = Modifier.weight(1f),
-                            onClick = { onSelect(channel) },
-                        )
-                    }
-                }
-            } else {
-                val listState = rememberLazyListState()
-                val selectedIndex = channels.indexOf(selected)
-                LaunchedEffect(selected) {
-                    if (selectedIndex in channels.indices) {
-                        listState.animateScrollToItem(selectedIndex)
-                    }
-                }
-                LazyRow(
-                    state = listState,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    items(channels, key = { it.name }) { channel ->
-                        LoginChannelTabItem(
-                            channel = channel,
-                            isSelected = channel == selected,
-                            label = channel.labelOf(s),
-                            onClick = { onSelect(channel) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LoginChannelTabItem(
-    channel: LoginChannel,
-    isSelected: Boolean,
-    label: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val icon = when (channel) {
-        LoginChannel.QR -> Icons.Filled.QrCode2
-        LoginChannel.PHONE -> Icons.Filled.Phone
-        LoginChannel.EMAIL -> Icons.Filled.Email
-        LoginChannel.COOKIE -> Icons.Filled.Key
-    }
-
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        modifier = modifier
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier.padding(vertical = 10.dp, horizontal = 12.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            CpText(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
-    }
+    val selectedIndex = channels.indexOf(selected).coerceAtLeast(0)
+    CpViewSwitcher(
+        items = items,
+        selectedIndex = selectedIndex,
+        onSelect = { index -> channels.getOrNull(index)?.let(onSelect) },
+        modifier = Modifier.fillMaxWidth(),
+        compact = wrap || channels.size > 3,
+        containerColor = cpCardSurface(),
+    )
 }
 
 /**
@@ -927,7 +867,6 @@ private fun QrLoginPanel(
             OutlinedButton(
                 onClick = onRefresh,
                 enabled = !isLoading,
-                shape = MaterialTheme.shapes.medium,
             ) {
                 Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(CpIconSize.inline))
                 Spacer(Modifier.width(6.dp))
@@ -937,7 +876,6 @@ private fun QrLoginPanel(
                 OutlinedButton(
                     onClick = onSaveQr,
                     enabled = !isLoading && !isSavingQr,
-                    shape = MaterialTheme.shapes.medium,
                 ) {
                     Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(CpIconSize.inline))
                     Spacer(Modifier.width(6.dp))
@@ -950,8 +888,7 @@ private fun QrLoginPanel(
             Spacer(Modifier.height(10.dp))
             Button(
                 onClick = onOpenTargetApp,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth().height(44.dp),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
             ) {
                 Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(CpIconSize.inline))
                 Spacer(Modifier.width(8.dp))
@@ -992,7 +929,7 @@ private fun EmailLoginPanel(
             leadingIcon = { Icon(Icons.Filled.Email, null) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            shape = MaterialTheme.shapes.medium,
+            shape = MaterialTheme.shapes.largeIncreased,
         )
         OutlinedTextField(
             value = password,
@@ -1003,7 +940,7 @@ private fun EmailLoginPanel(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             visualTransformation = PasswordVisualTransformation(),
             singleLine = true,
-            shape = MaterialTheme.shapes.medium,
+            shape = MaterialTheme.shapes.largeIncreased,
         )
         CpText(
             text = s.passwordNote,
@@ -1014,8 +951,7 @@ private fun EmailLoginPanel(
         Button(
             onClick = onSubmit,
                 enabled = !isLoading && email.isNotBlank() && password.isNotBlank(),
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier = Modifier.fillMaxWidth().height(56.dp),
         ) {
             if (isLoading) {
                 CpLoadingIndicator(Modifier.size(20.dp))
@@ -1080,7 +1016,7 @@ private fun PhoneLoginPanel(
                     modifier = Modifier.width(110.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
+                    shape = MaterialTheme.shapes.largeIncreased,
                 )
             }
             OutlinedTextField(
@@ -1091,7 +1027,7 @@ private fun PhoneLoginPanel(
                 modifier = Modifier.weight(1f),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 singleLine = true,
-                shape = MaterialTheme.shapes.medium,
+                shape = MaterialTheme.shapes.largeIncreased,
             )
         }
         if (captchaImageUrl != null) {
@@ -1106,12 +1042,12 @@ private fun PhoneLoginPanel(
                     label = { CpText(s.imageCaptchaLabel) },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
+                    shape = MaterialTheme.shapes.largeIncreased,
                 )
                 Surface(
-                    shape = MaterialTheme.shapes.small,
+                    shape = MaterialTheme.shapes.largeIncreased,
                     color = cpNestedSurface(),
-                    modifier = Modifier.width(110.dp).height(54.dp).clip(MaterialTheme.shapes.small),
+                    modifier = Modifier.width(110.dp).height(54.dp).clip(MaterialTheme.shapes.largeIncreased),
                 ) {
                     AsyncImage(
                         model = captchaImageUrl,
@@ -1144,13 +1080,12 @@ private fun PhoneLoginPanel(
                 ),
                 visualTransformation = if (useSmsCode) VisualTransformation.None else PasswordVisualTransformation(),
                 singleLine = true,
-                shape = MaterialTheme.shapes.medium,
+                shape = MaterialTheme.shapes.largeIncreased,
             )
             if (useSmsCode) {
                 Button(
                     onClick = onSendCaptcha,
                     enabled = phone.isNotBlank() && !isLoading,
-                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.height(54.dp),
                 ) {
                     CpText(s.sendCaptcha)
@@ -1161,8 +1096,7 @@ private fun PhoneLoginPanel(
         Button(
             onClick = { onSubmit(useSmsCode) },
             enabled = !isLoading && phone.isNotBlank() && captcha.isNotBlank(),
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier = Modifier.fillMaxWidth().height(56.dp),
         ) {
             if (isLoading) {
                 CpLoadingIndicator(Modifier.size(20.dp))
@@ -1199,8 +1133,7 @@ private fun CookieLoginPanel(
         Button(
             onClick = onSubmit,
             enabled = !isLoading && normalized != null,
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier = Modifier.fillMaxWidth().height(56.dp),
         ) {
             if (isLoading) {
                 CpLoadingIndicator(Modifier.size(20.dp))
@@ -1234,7 +1167,7 @@ internal fun CookieLoginForm(
             minLines = 3,
             maxLines = 6,
             singleLine = false,
-            shape = MaterialTheme.shapes.medium,
+            shape = MaterialTheme.shapes.extraLarge,
             isError = raw.isNotBlank() && normalized == null,
             // 提示里有「没解析出任何 name=value」这类完整诊断 + 已识别的字段清单，
             // 单行会把原因裁掉，用户只能看到结果看不到为什么。
@@ -1264,7 +1197,7 @@ internal fun SecurityVerificationCard(
 ) {
     val s = cpStrings().account
     Surface(
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.errorContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -1315,8 +1248,7 @@ internal fun SecurityVerificationCard(
             ) {
                 Button(
                     onClick = onOpenWebview,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.weight(1f).height(42.dp),
+                    modifier = Modifier.weight(1f).height(48.dp),
                 ) {
                     Icon(Icons.Filled.Language, null, Modifier.size(CpIconSize.inline))
                     Spacer(Modifier.width(6.dp))
@@ -1324,8 +1256,7 @@ internal fun SecurityVerificationCard(
                 }
                 OutlinedButton(
                     onClick = onCopyUrl,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.height(42.dp),
+                    modifier = Modifier.height(48.dp),
                 ) {
                     Icon(Icons.Filled.ContentCopy, null, Modifier.size(CpIconSize.inline))
                     Spacer(Modifier.width(4.dp))
@@ -1363,19 +1294,13 @@ private fun AccountHeroCard(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(contentAlignment = Alignment.BottomEnd) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier
-                        .size(84.dp)
-                        .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), CircleShape),
-                ) {
-                    AccountAvatar(
-                        url = avatarUrl,
-                        size = 80.dp,
-                        fallbackTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
+                CpAvatar(
+                    url = avatarUrl,
+                    size = 88.dp,
+                    shapeKey = uid,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
@@ -1454,7 +1379,7 @@ private fun AccountHeroCard(
                 Spacer(Modifier.height(10.dp))
 
                 Surface(
-                    shape = MaterialTheme.shapes.large,
+                    shape = MaterialTheme.shapes.extraLarge,
                     color = cpNestedSurface(),
                     border = bentoOutline(),
                     modifier = Modifier.fillMaxWidth(),
@@ -1540,7 +1465,6 @@ private fun AccountHeroCard(
                 FilledTonalButton(
                     onClick = onOpenProfile,
                     modifier = Modifier.weight(1f).height(44.dp),
-                    shape = MaterialTheme.shapes.medium,
                 ) {
                     Icon(Icons.Filled.Person, contentDescription = null, modifier = Modifier.size(CpIconSize.inline))
                     Spacer(Modifier.width(6.dp))
@@ -1549,46 +1473,11 @@ private fun AccountHeroCard(
                 FilledTonalButton(
                     onClick = onOpenMessages,
                     modifier = Modifier.weight(1f).height(44.dp),
-                    shape = MaterialTheme.shapes.medium,
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Message, contentDescription = null, modifier = Modifier.size(CpIconSize.inline))
                     Spacer(Modifier.width(6.dp))
                     CpText(s.account.messages, style = MaterialTheme.typography.labelLarge)
                 }
-            }
-        }
-    }
-}
-
-/**
- * 头像：有 URL 走图片，否则回退到 Person 图标。
- */
-@Composable
-private fun AccountAvatar(
-    url: String?,
-    size: androidx.compose.ui.unit.Dp,
-    fallbackTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-) {
-    Surface(
-        shape = CircleShape,
-        color = cpNestedSurface(),
-        modifier = Modifier.size(size).clip(CircleShape),
-    ) {
-        if (!url.isNullOrBlank()) {
-            AsyncImage(
-                model = url,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(
-                    Icons.Filled.Person,
-                    contentDescription = null,
-                    tint = fallbackTint,
-                    modifier = Modifier.size(size * 0.55f),
-                )
             }
         }
     }

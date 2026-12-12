@@ -1,23 +1,18 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package cp.player.app.ui.screen
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudQueue
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
@@ -28,19 +23,35 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.cpStrings
+import cp.player.app.ui.component.CpShapeBadge
 import cp.player.app.ui.component.CpText
-import cp.player.app.ui.component.SettingsNote
+import cp.player.app.ui.screen.onboarding.OnboardingActionButton
+import cp.player.app.ui.screen.onboarding.OnboardingCard
+import cp.player.app.ui.screen.onboarding.OnboardingChips
+import cp.player.app.ui.screen.onboarding.OnboardingColumn
+import cp.player.app.ui.screen.onboarding.OnboardingHeader
+import cp.player.app.ui.screen.onboarding.OnboardingNotice
+import cp.player.app.ui.screen.onboarding.OnboardingScrollColumn
 import cp.player.app.ui.theme.cpCardSurface
 
 /**
- * 引导第 3 步：登录。
+ * 引导第 4 步：登录。
  *
  * 这里只负责「引导上下文」：步骤标题、权益说明、无音源空态、登录成功态，以及
  * 游客继续入口。真正的通道切换与登录表单由 [loginPane] 注入，账号页与引导页共用
  * 同一份实现，避免两套登录逻辑漂移。
  *
- * 刻意不自动翻页：扫码成功的瞬间用户通常还在看手机，自动跳走会让「登录成功了
- * 没有」变成一个需要回头确认的问题。成功态停在原地，由用户点「继续」。
+ * 版式要点：
+ *
+ * - **权益先说清楚**：登录能换到什么（歌单 / 红心 / 多账号）用三枚小胶囊摆在标题下，
+ *   而不是塞进一段长说明 —— 用户扫一眼就知道值不值得登；
+ * - **不自动翻页**：扫码成功的瞬间用户通常还在看手机，自动跳走会让「登录成功了
+ *   没有」变成一个需要回头确认的问题。成功态停在原地，由用户点「继续」；
+ * - **游客出口始终可见**：没有音源时是主按钮旁的次级入口，有音源时是登录面板下方
+ *   的整行按钮，任何时候都不会「不登录就走不了」。
+ *
+ * @param stepIndex 当前步骤索引（0 基），默认 3（第 4 步）。
+ * @param stepCount 总步骤数，默认 5。
  */
 @Composable
 internal fun OnboardingLoginPage(
@@ -57,43 +68,30 @@ internal fun OnboardingLoginPage(
     onOpenVerifyUrl: () -> Unit,
     onDismissVerify: () -> Unit,
     onCopyVerifyUrl: () -> Unit,
+    stepIndex: Int = 3,
+    stepCount: Int = 5,
     loginPane: @Composable () -> Unit,
 ) {
     val s = cpStrings()
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Column(
-            modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            CpText(
-                text = s.onboarding.loginStepLabel,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
+    OnboardingScrollColumn(modifier) {
+        OnboardingColumn {
+            OnboardingHeader(
+                eyebrow = s.onboarding.stepProgress(stepIndex + 1, stepCount),
+                title = providerName?.let { s.onboarding.accountAs(it) } ?: s.onboarding.accountTitle,
+                description = s.onboarding.accountBody,
             )
-            Spacer(Modifier.height(6.dp))
-            CpText(
-                text = providerName?.let { s.account.loginAs(it) } ?: s.onboarding.loginTitle,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-            )
-            Spacer(Modifier.height(8.dp))
-            CpText(
-                text = s.onboarding.loginBenefits,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = Int.MAX_VALUE,
-            )
+
+            if (hasProvider && !isLogged) {
+                Spacer(Modifier.height(12.dp))
+                OnboardingChips(
+                    labels = listOf(
+                        s.onboarding.accountBenefitSync,
+                        s.onboarding.accountBenefitLibrary,
+                        s.onboarding.accountBenefitMulti,
+                    ),
+                )
+            }
+
             Spacer(Modifier.height(16.dp))
 
             when {
@@ -108,7 +106,8 @@ internal fun OnboardingLoginPage(
                 )
                 else -> {
                     message?.let {
-                        SettingsNote(it, color = MaterialTheme.colorScheme.primary)
+                        OnboardingNotice(text = it)
+                        Spacer(Modifier.height(10.dp))
                     }
                     verifyUrl?.let { url ->
                         SecurityVerificationCard(
@@ -117,30 +116,29 @@ internal fun OnboardingLoginPage(
                             onDismiss = onDismissVerify,
                             onCopyUrl = onCopyVerifyUrl,
                         )
+                        Spacer(Modifier.height(10.dp))
                     }
                     if (qrRestored) {
-                        SettingsNote(
-                            text = cpStrings().account.qrRestored,
-                            emphasis = cp.player.app.ui.component.SettingsNoteEmphasis.WARNING,
-                        )
+                        OnboardingNotice(text = s.account.qrRestored, isError = true)
+                        Spacer(Modifier.height(10.dp))
                     }
 
                     loginPane()
 
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = onContinue) {
-                        CpText(
-                            text = s.onboarding.loginLater,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(12.dp))
+                    OnboardingActionButton(
+                        label = s.onboarding.loginLater,
+                        onClick = onContinue,
+                        icon = Icons.Filled.Person,
+                        tonal = true,
+                    )
+                    Spacer(Modifier.height(6.dp))
                     CpText(
                         text = s.onboarding.loginLaterNote,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
+                        maxLines = Int.MAX_VALUE,
                     )
                 }
             }
@@ -154,47 +152,47 @@ private fun NoProviderLoginCard(
     onContinue: () -> Unit,
 ) {
     val s = cpStrings()
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = cpCardSurface(),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    OnboardingCard {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(
-                imageVector = Icons.Filled.CloudQueue,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(32.dp),
+            CpShapeBadge(
+                icon = Icons.Filled.CloudQueue,
+                polygon = MaterialShapes.Clover4Leaf,
+                size = 72.dp,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             )
+            Spacer(Modifier.height(12.dp))
             CpText(
                 text = s.onboarding.noProviderTitle,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
+                maxLines = 2,
             )
+            Spacer(Modifier.height(6.dp))
             CpText(
                 text = s.onboarding.noProviderBody,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 maxLines = Int.MAX_VALUE,
             )
-            Button(
+            Spacer(Modifier.height(14.dp))
+            OnboardingActionButton(
+                label = s.onboarding.goConfigureProvider,
                 onClick = onGoToProvider,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth().height(44.dp),
-            ) {
-                CpText(s.onboarding.goConfigureProvider)
-            }
+                icon = Icons.Filled.CloudQueue,
+            )
+            Spacer(Modifier.height(4.dp))
             TextButton(onClick = onContinue) {
                 CpText(
                     text = s.onboarding.guestContinue,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
                 )
             }
         }
@@ -209,7 +207,7 @@ private fun LoginSuccessCard(
 ) {
     val s = cpStrings()
     Surface(
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.extraLarge,
         color = cpCardSurface(),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -218,39 +216,33 @@ private fun LoginSuccessCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(64.dp),
-            ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(32.dp),
-                    )
-                }
-            }
+            CpShapeBadge(
+                icon = Icons.Filled.Check,
+                polygon = MaterialShapes.Cookie9Sided,
+                size = 72.dp,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            )
             CpText(
                 text = nickname?.takeIf { it.isNotBlank() } ?: s.onboarding.loggedIn,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
+                maxLines = 2,
             )
             CpText(
                 text = s.onboarding.loginSuccess(providerName ?: s.account.currentProvider),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
+                maxLines = 2,
             )
-            Button(
+            Spacer(Modifier.height(2.dp))
+            OnboardingActionButton(
+                label = s.onboarding.continueLabel,
                 onClick = onContinue,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) {
-                CpText(s.onboarding.continueLabel)
-            }
+                icon = Icons.Filled.Check,
+            )
         }
     }
 }

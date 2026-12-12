@@ -127,7 +127,7 @@ class OnboardingLoginPreviewTest {
                 isImporting = false,
                 importMessage = null,
                 loadedProviders = emptyList(),
-                initialPage = 2,
+                initialPage = 3,
                 providerSummary = "网易云音乐",
                 accountSummary = "游客模式",
                 accountPage = { modifier, _, _ ->
@@ -155,6 +155,39 @@ class OnboardingLoginPreviewTest {
     }
 
     @Test
+    fun `welcome step renders hero and feature rows`() {
+        val bytes = render(width = 390, height = 900) {
+            OnboardingContent(
+                replay = false,
+                hasProvider = false,
+                isImporting = false,
+                importMessage = null,
+                loadedProviders = emptyList(),
+                initialPage = 0,
+            )
+        }
+        write("onboarding-welcome.png", bytes)
+        assertTrue(bytes.size > 12_000, "欢迎页预览不应为空，实际 ${bytes.size} bytes")
+    }
+
+    @Test
+    fun `appearance step renders theme option cards`() {
+        val bytes = render(width = 390, height = 900) {
+            OnboardingContent(
+                replay = false,
+                hasProvider = true,
+                isImporting = false,
+                importMessage = null,
+                loadedProviders = emptyList(),
+                initialPage = 2,
+                selectedThemeMode = cp.player.app.ui.theme.ThemeMode.DARK,
+            )
+        }
+        write("onboarding-appearance.png", bytes)
+        assertTrue(bytes.size > 10_000, "外观步骤预览不应为空，实际 ${bytes.size} bytes")
+    }
+
+    @Test
     fun `done step renders provider and account summary`() {
         val bytes = render(width = 390, height = 800) {
             OnboardingContent(
@@ -163,9 +196,10 @@ class OnboardingLoginPreviewTest {
                 isImporting = false,
                 importMessage = null,
                 loadedProviders = emptyList(),
-                initialPage = 3,
+                initialPage = 4,
                 providerSummary = "网易云音乐",
                 accountSummary = "小明",
+                appearanceSummary = "跟随系统",
             )
         }
         write("onboarding-done-summary.png", bytes)
