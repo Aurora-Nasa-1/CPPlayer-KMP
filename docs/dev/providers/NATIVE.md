@@ -257,6 +257,8 @@ Windows 上如果 `link.exe` 不在 PATH，先用 MSVC 的 `vcvars64.bat` 初始
 
 `entryPoint` 依旧指向库文件，`supportedAbis` 依旧是 ABI 白名单。C ABI 能力靠符号探测判断，不新增字段。
 
+`sdkOrigins` 对原生包**不生效**：宿主不向原生包派发 HTTP（tag `6..9`，见 §3.3），所以它既不拦截请求，也不构成安全边界。原生包自己选 HTTP 客户端、自己做限流与体积控制，边界靠商店审核。脚手架会照常生成这个字段，留着无害，别指望它。
+
 新发布的原生包写 `type: "native"`；`jni` 保留为历史别名，仅用于已经发布的旧包。
 1.8.7 及更早的宿主只认 `http` / `jni` / `binary`，且完全忽略 `contract`。若新包继续写
 `jni`，旧宿主会把 SDK 包当成旧 JNI Provider，以旧 JSON 协议调用 `nativeCallApi`，

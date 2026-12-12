@@ -41,6 +41,16 @@ globalThis.provider = {
 | 跨桥二进制 | `Int8Array` 或 `Uint8Array`，不用普通数组、路径或 base64 |
 | 无参操作 | `Bytes` 请求到达时是 `{ value: {} }`；不要判断 `request.value.byteLength` |
 
+### 1.1 两份能力列表
+
+`provider.capabilities` 是运行期开关；`manifest.json` 的 `capabilities` 是**安装页标签**，它不启用任何请求，但会门控 UI 入口——标签漏写时，即使运行期能力存在，宿主也会把「消息」「动态」「歌词搜索」等入口显示成不支持。详见 [MANIFEST 第 3 节](MANIFEST.md#3-能力与音质)。
+
+| 情况 | 结果 |
+|---|---|
+| 只在 `provider.capabilities` 声明 | 请求可用，但对应 UI 入口可能不显示 |
+| 只在 manifest 标签声明 | 请求被拒（运行期没有该方法） |
+| 两边都写 | 正常 |
+
 ## 2. 上下文
 
 每个方法收到只读 `context`：`providerId`、`accountId`、`settings`、`credential`。
@@ -62,6 +72,68 @@ const catalog = JSON.parse(context.text(response.body));
 | `http(req)` | 返回 `{status, headers, body}`；`body` 是字节数组，不是浏览器 Response |
 | `utf8(text)` / `text(bytes)` | UTF-8 转换，解码严格校验 |
 | `read(key)` / `write(key, bytesOrNull)` | 当前会话临时存储，隔离且有界 |
+| `log(level, message)` | 写一行宿主日志（`debug` / `info` / `warn` / `error`，≤4096 字符） |
+| `hostState` | 实时宿主提示；每次访问重新读取，不要在实例上缓存 |
+| `reportProblem(issue)` | 非致命诊断，进诊断页；不改变本次结果 |
+
+### 2.1 调试与日志
+
+引擎里**没有** `console` 之外的调试设施，也没有断点和文件系统。宿主注入 `console`，`console.log/info/warn/error/debug` 与 `context.log` 等价，都写进宿主日志流：
+
+| 端 | 日志落到哪里 |
+|---|---|
+| 桌面 | 标准输出；用 `pwsh -File scripts/launch-desktop-last-build.ps1 -Console` 启动才能看到 |
+| Android | logcat（`System.out`），`adb logcat | grep provider:` |
+
+```javascript
+console.log("search", request.keyword, { limit: request.limit });
+context.log("warn", "lossless unavailable, serving 128k");
+```
+
+| 规则 | 说明 |
+|---|---|
+| 参数 | 字符串原样，对象走 `JSON.stringify`，单参最长 512 字符，整行 ≤4096 |
+| 凭证 | 日志不会脱敏，不要把 `context.credential` 写进去 |
+| 抛错 | 未捕获错误的 `message` 会带上 `stack`（总长 ≤4096），所以报错能看到脚本行号 |
+| 生产 | 日志不进诊断页；要留证据用 `reportProblem` |
+
+不装 App 就能跑：`node provider-sdk-kmp/js/dev.mjs <音源目录>` 用 Node 跑同一份脚本，mock 出 `context`，并把下面这张限额表原样执行（详见 [QUICKSTART 2.2](QUICKSTART.md#22-本地跑一遍不装-app)）。
+
+### 2.2 宿主强制限额
+
+这些值不是建议，超了就是失败；报错文本与下面的条目一一对应。
+
+| 限制 | 值 | 越界表现 |
+|---|---|---|
+| 单次结果结构 | 20000 个节点、深度 16、单对象 500 键 | `InvalidResponse: Result structure limit` |
+| 单次结果字符串总量 | 4 MiB（按 UTF-8 三倍估算） | `InvalidResponse: Result string limit` |
+| HTTP 响应体 | 4 MiB | `Runtime: HTTP body limit` |
+| HTTP 请求超时 | 10 秒（连接 5 秒） | 上游超时错误 |
+| 宿主请求截止 | 15 秒 | `Timeout` |
+| 单会话并发 | 8 个 SDK 调用 | 排队 |
+| 执行预算 | 每次调用 250 ms JS 执行时间 | `Timeout: JS execution budget exceeded` |
+| 存储 | 单键 ≤1 MiB、总计 ≤1 MiB、键 ≤256 字符 | 抛错 |
+| 入口脚本 | ≤1 MiB，UTF-8 严格校验 | 安装/打包拒绝 |
+
+两条实践推论：
+
+- **大目录要分页取**。一次 `JSON.parse` 一个几万条的列表，很容易同时撞上 250 ms 预算和 20000 节点上限；按 `limit`/`offset` 取、或只映射列表页需要的字段。
+- **JS 的批量是串行的**。`getMany` 的默认实现会并发调 `get`，但 JS 侧每次调用都过同一个引擎与互斥锁，实际顺序执行；50 个 ID × 每请求 300 ms 就接近 15 秒截止。真批量接口优先声明 `tracks.getMany`。
+
+### 2.3 宿主透明缓存
+
+对经 `context.http` 发出的可缓存 `GET`，宿主会自动做条件请求与合并，作者不需要写缓存代码，但要理解它的表现：
+
+| 行为 | 细节 |
+|---|---|
+| 内存缓存 | 每账号会话最多 24 条，键包含 URL 与 `Authorization` / `Cookie` 摘要 |
+| 磁盘缓存 | 桌面端最多 256 条 / 32 MB；带凭证头的响应不落盘 |
+| 条件请求 | 持有 `ETag` / `Last-Modified` 时自动带 `If-None-Match` / `If-Modified-Since` |
+| 合并 | 同一键的并发请求只发一次 |
+| 离线 | 离线模式直接返回缓存条目 |
+| 有效期 | 取 `Cache-Control: max-age`，上限 1 小时；没有该头时不按时间命中，但带 `ETag` / `Last-Modified` 仍会存下来做条件请求 |
+
+"改了上游但界面没变"先怀疑这层缓存：请求头加 `Cache-Control: no-cache` 可绕过，或换一个 URL 参数。细节见 [OPTIONAL_CACHE_AND_IMAGES](OPTIONAL_CACHE_AND_IMAGES.md)。
 
 ### 密码学与 Base64URL {#crypto}
 

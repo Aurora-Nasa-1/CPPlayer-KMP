@@ -69,6 +69,29 @@ test("generates a Rust provider with only the selected capabilities", () => {
   }
 });
 
+test("generates a JVM adapter whose build can resolve the SDK", () => {
+  const output = tempDir();
+  try {
+    const result = run([
+      "--kind", "jvm",
+      "--with", "search",
+      "--id", "test-jvm",
+      "--name", "Test Jvm",
+      "--out", output,
+    ]);
+    assert.equal(result.status, 0, result.stderr);
+    const build = readFileSync(join(output, "build.gradle.kts"), "utf8");
+    assert.match(build, /repositories \{/);
+    assert.match(build, /provider-sdk-kmp-desktop/);
+    assert.match(build, /providerSdkVersion/);
+    const manifest = JSON.parse(readFileSync(join(output, "manifest.json"), "utf8"));
+    assert.equal(manifest.entryPoint, "test-jvm.jar");
+    assert.equal(manifest.nativeFactoryClass, "test_jvm.TestJvmProviderFactory");
+  } finally {
+    rmSync(output, { recursive: true, force: true });
+  }
+});
+
 test("rejects unknown operations and unsafe IDs", () => {
   const unknown = run(["--kind", "js", "--with", "does-not-exist", "--out", join(tempDir(), "x")]);
   assert.notEqual(unknown.status, 0);

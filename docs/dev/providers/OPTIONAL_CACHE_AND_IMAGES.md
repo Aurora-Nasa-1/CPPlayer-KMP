@@ -13,6 +13,8 @@
 
 如果你希望针对特殊图床或省流模式进一步压榨流量，只需按需选用下方**三个极轻量入口**中的任意一个。
 
+> 排查提示：「上游改了、界面没变」先怀疑第 2 条。可缓存 `GET` 会按 `max-age` 命中缓存（上限 1 小时），带 `Authorization` / `Cookie` 的请求按凭证分桶。要立刻拿新数据，请求头加 `Cache-Control: no-cache` 或换 URL 参数。限额与命中规则见 [JS 2.3](JS.md#23-宿主透明缓存)。
+
 ---
 
 ## 2. 可选方式一：在 `manifest.json` 声明 `imageResize`（零代码）
@@ -73,10 +75,10 @@ override fun resolveCoverUrl(rawUrl: String, targetPx: Int): String? {
       // 可选：拉取额外的非关键富媒体信息
   }
   ```
-- **JS 插件**：调用 `globalThis.__sdkHostState()`（若可用）或读取 `context.hostState`
+- **JS 插件**：读取 `context.hostState`（每次访问都重新取，不要缓存到变量）
   ```js
-  const hostState = typeof __sdkHostState === "function" ? __sdkHostState() : null;
-  if (!hostState || (!hostState.inBackgroundTray && !hostState.dataSaver)) {
+  const hostState = context.hostState;
+  if (!hostState.inBackgroundTray && !hostState.dataSaver) {
       // 正常执行可选补充查询
   }
   ```

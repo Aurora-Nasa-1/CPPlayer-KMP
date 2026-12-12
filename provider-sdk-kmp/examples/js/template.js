@@ -6,7 +6,8 @@
  * dispatched, so a three-method provider is complete.
  */
 globalThis.provider = {
-    // The runtime switch. manifest.capabilities is display metadata only.
+    // The runtime switch. manifest.capabilities only gates UI entries; it never
+    // enables a request, so keep both lists in sync.
     capabilities: ["tracks.search", "tracks.get", "tracks.resolve"],
 
     async search(request, context) {

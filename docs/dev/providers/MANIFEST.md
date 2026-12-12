@@ -38,7 +38,7 @@ ZIP 根目录必须包含 UTF-8 的 `manifest.json`。
 | `entryPoint` | 包内相对路径；不能是绝对路径，不能含反斜杠、冒号、空段、`.` 或 `..` 段 |
 | `nativeFactoryClass` | 可选自定义 JAR 适配器类；直接安装 DLL / SO / dylib 时不需要 |
 | `supportedAbis` | 原生包可选 ABI 列表；声明时必须包含当前平台 ABI |
-| `sdkOrigins` | runtime HTTP origin 白名单；省略等于禁止 HTTP，不是任意域名 |
+| `sdkOrigins` | runtime HTTP origin 白名单；省略等于禁止 HTTP，不是任意域名。只对 JS 与 JAR 适配器生效，原生包不受它约束（[NATIVE 第 5 节](NATIVE.md#5-manifest-的-type)） |
 | `capabilities` | 安装展示标签，按下节规则映射；不能替代运行期方法能力 |
 | `settingsSchema` | 声明式设置；会话拿到已保存值与默认值组成的只读快照 |
 | `defaultCountryCode` | 音源固定区号；声明后宿主隐藏区号输入并强制用于手机登录/发码；1..4 位数字，例如网易云 `"86"` |

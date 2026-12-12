@@ -11,7 +11,8 @@
     ".": { "types": "./index.d.mts", "import": "./index.mjs" }
   },
   "scripts": {
-    "test": "node --test test.mjs ../../provider-contract/documentation.test.mjs",
+    "test": "node --test test.mjs dev.test.mjs ../../provider-contract/documentation.test.mjs",
+    "dev": "node dev.mjs",
     "check:types": "tsc --noEmit --strict --target ES2022 --module NodeNext --moduleResolution NodeNext contract.test.mts"
   },
   "devDependencies": {

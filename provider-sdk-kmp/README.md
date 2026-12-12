@@ -72,6 +72,8 @@ globalThis.provider = {
 | 项 | 说明 |
 |---|---|
 | 可运行示例 | [`examples/js/index.js`](examples/js/index.js) 含真实 HTTP 调用 |
+| 本地跑 | `node provider-sdk-kmp/js/dev.mjs <音源目录>`：mock 出 `context`，在 Node 里跑 search / get / resolve，复刻结果结构与 HTTP 限额，不装 App |
+| 调试 | 宿主注入 `console`，与 `context.log` 同源；日志进桌面标准输出 / logcat |
 | Context 能力 | HTTP、SHA-256、UTF-8 转换、会话存储。通过 `context.crypto` 获取安全随机字节、计算 HMAC-SHA256 和兼容旧协议所需的 MD5。见 [密码学与 Base64URL](../docs/dev/providers/JS.md#crypto) |
 | 字节 | 以 typed array 跨 QuickJS（Kotlin `ByteArray` 表现为 `Int8Array`） |
 | 结果传递 | 业务结果为对象 / 数组，不 stringify / parse；解析自家上游 JSON 属正常代码 |

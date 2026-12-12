@@ -53,7 +53,16 @@
 
 ## 3. Kotlin
 
-仓库内依赖 `project(":provider-sdk-kmp")`。版本 `1.0.0` 起按 GA 口径发布：发布仓库由 `-PproviderSdkRepositoryUrl` 指定，未指定时仍写文件式预览仓库；目标为 Android / JVM，Kotlin 二进制包不能当插件 ZIP 安装。
+仓库内依赖 `project(":provider-sdk-kmp")`。版本 `1.0.0` 起按 GA 口径发布：发布仓库由 `-PproviderSdkRepositoryUrl` 指定，未指定时仍写文件式预览仓库；目标为 Android / JVM。
+
+Kotlin 有两条交付路径，别混：
+
+| 路径 | 做法 | 能否装进已发布客户端 |
+|---|---|---|
+| 内置 | 依赖 `project(":provider-sdk-kmp")`，宿主装配处注册 `SdkBackendProvider` 工厂 | 只有自己编客户端才生效 |
+| JAR 适配器 | `new-provider.mjs --kind jvm` 生成 `NativeProviderFactory`，`entryPoint` 指向 JAR 并声明 `nativeFactoryClass` | 能，走 [MANIFEST 第 5 节](MANIFEST.md#5-原生-sdk-包) |
+
+不能当插件安装的是 **SDK 自身的二进制包**（`provider-sdk-kmp` 是编译期依赖，不是插件载体）。可安装的 Kotlin 载体是上表的 JAR 适配器，它按 tag 派发、`JniProviderSession` 桥接，受 GA 清单 M1–M7 约束。
 
 ```kotlin
 class MyProvider(private val context: ProviderContext) : MusicProvider {
@@ -121,7 +130,9 @@ class MyProvider(private val context: ProviderContext) : MusicProvider {
 | `InvalidResponse` | 上游返回无法解析或不合约束 |
 | `Runtime` | 其他实现内错误 |
 
-取消必须原样传播，不能吞成空数据。错误文本不得包含凭证、私有 URL 或请求体。
+宿主侧守卫（origin 不在白名单、响应体超 4 MiB、请求头非法）抛的是普通参数错误，落到调用方看到的是 `Runtime`，不是 `Network`。按类别写重试策略时别把它当网络故障。
+
+取消必须原样传播，不能吞成空数据。错误文本不得包含凭证、私有 URL 或请求体。未捕获的 JS 错误会带上脚本 `stack`（总长 ≤4096），排查时先看最后一行。
 
 ## 6. DRM 播放（可选）
 
@@ -177,6 +188,8 @@ Provider 协议与清单归一化行为完全一致。
 | 文件 / 数据库 / UI | 无权限 |
 | JNI | 只承载业务 DTO，不得恢复旧 JSON endpoint 映射 |
 
+> 上面这张表只对 **JS（L1）与 JAR 适配器（L2）** 成立。原生包（L3）拿不到宿主 HTTP：tag `6..9` 不派发给它，`sdkOrigins` 不生效，4 MiB 与 15 秒截止也不由宿主施加。原生作者自己选 HTTP 客户端、自己限流，边界靠商店审核（[NATIVE 3.3](NATIVE.md#33-操作码)、[GA 清单 P0-2](GA_FREEZE_CHECKLIST.md#p0-2--native-包没有宿主-runtime白名单不生效)）。
+
 | 限制 | 值 |
 |---|---|
 | 宿主请求截止 | 15 秒 |
@@ -219,6 +232,7 @@ node provider-contract/pack.mjs <音源目录> -o dist/<产物.zip>
 | `generate.mjs --check` | 字段参考、操作参考、Kotlin / TS 注释、分发代码与 schema 一致 |
 | `node --test` | JS 契约测试与文档一致性 |
 | `check:types` | 生成类型可被 `tsc` 接受 |
+| `node provider-sdk-kmp/js/dev.mjs <音源目录>` | 不装 App，在 Node 里跑 capabilities / search / get / resolve，复刻结果结构与 HTTP 限额 |
 | `verify-provider-chain.ps1` | 独立构建目录，XML 的失败 / 错误 / 跳过全为 0 |
 | `pack.mjs` | 打包前复核 manifest、入口 UTF-8、体积上限与原生动态库格式 |
 | `:core:providerConformance` | 走真实 `ModuleManager` 与 `ProviderHost` 链路冒烟核心能力与异常路径 |

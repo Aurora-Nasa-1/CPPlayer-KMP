@@ -14,6 +14,8 @@
 | 3. 导入 | `artifacts/provider-sdk/kmp-catalog-0.1.0.zip` |
 | 4. 验证 | 搜索 `all`，播放 |
 
+`pack.ps1` **自己生成 manifest**（`sdkOrigins` 与 `settingsSchema.origin` 都指向 `http://127.0.0.1:48482`），同目录的 `manifest.json` 只是字段示例，不是这个示例包实际使用的清单。手工抄它会把 origin 写成示例域名，第一个请求就会被白名单拒绝。
+
 服务只监听 `127.0.0.1:48482`。Android 真机手动验证需先 `adb reverse tcp:48482 tcp:48482`，否则设备的 localhost 不指向电脑。
 
 ## 2. 只替换业务
@@ -55,15 +57,43 @@ Kotlin 实现同一组方法，见 [GUIDE 第 3 节](GUIDE.md#3-kotlin)。
 node scripts/new-provider.mjs --kind js --with search,get,resolve --id my-provider --name "My Provider"
 # 或
 node scripts/new-provider.mjs --kind rust --with search,get,resolve --id my-provider --name "My Provider"
+# 或（JAR 适配器，见 MANIFEST 第 5 节）
+node scripts/new-provider.mjs --kind jvm --with search,get,resolve --id my-provider --name "My Provider"
 ```
 
 | 参数 | 说明 |
 |---|---|
-| `--kind js\|rust` | JS 单文件，或 Rust 原生 crate |
+| `--kind js\|rust\|jvm` | JS 单文件、Rust 原生 crate，或 JVM JAR 适配器 |
 | `--with` | 操作名（`search,get,resolve`）或能力名（`tracks.search`）；`all` 生成全部业务操作 |
 | `--out` | 输出目录，默认 `providers/<id>` |
 
-只生成选中的方法。要关闭能力，删掉方法并从 `capabilities` 删除对应字符串即可；`manifest.json` 的 `capabilities` 只影响展示。Rust 项目还会生成 `Cargo.toml`、`src/lib.rs`、`.gitignore` 与构建说明。
+只生成选中的方法。要关闭能力，删掉方法并从 `capabilities` 删除对应字符串即可；`manifest.json` 的 `capabilities` 不启用任何请求，但会门控安装页与「消息」「动态」等 UI 入口（[JS 1.1](JS.md#11-两份能力列表)）。Rust 项目还会生成 `Cargo.toml`、`src/lib.rs`、`.gitignore` 与构建说明；JVM 项目生成 `build.gradle.kts` 与 `NativeProviderFactory`。
+
+> Rust crate 与 Kotlin SDK 目前**没有公开坐标**：Rust 的 `Cargo.toml` 指向本仓库路径，JVM 的 `build.gradle.kts` 指向本仓库的文件式预览仓库。要脱离本仓库开发，先把 SDK 发布到你自己的仓库再改这两处。
+
+### 2.2 本地跑一遍（不装 App）
+
+改完一个方法就想看结果，不必打包导入。`dev.mjs` 在 Node 里用 mock `context` 跑同一份脚本：
+
+```powershell
+node provider-sdk-kmp/js/dev.mjs providers/my-provider
+node provider-sdk-kmp/js/dev.mjs providers/my-provider --search all --limit 10
+node provider-sdk-kmp/js/dev.mjs providers/my-provider --id 001 --quality lossless
+node provider-sdk-kmp/js/dev.mjs providers/my-provider --setting origin=http://127.0.0.1:48482
+node provider-sdk-kmp/js/dev.mjs providers/my-provider --json   # 给 CI / AI 用
+```
+
+| 它检查什么 | 与宿主一致的地方 |
+|---|---|
+| manifest 与入口 | `contract`、`entryPoint` |
+| 能力与方法 | 声明了能力却没有对应方法 → FAIL |
+| search / get / resolve | 返回结构、ID 回显、`durationMs` 毫秒、URL 是 http(s) |
+| 结果结构上限 | 20000 节点 / 深度 16 / 500 键 / 4 MiB 字符串 |
+| HTTP | origin 白名单、4 MiB 响应体、10 秒超时、禁止手工 `Host` 头 |
+| 日志 | `console.*` 与 `context.log` 打到 stderr，带 `log:info` 前缀 |
+
+它不替代真机验证：账号、DRM、真实播放与 UI 门控仍要在 App 里跑。退出码 0 表示没有 FAIL，`SKIP` 表示该能力未声明或还没实现。
+
 
 打包统一用零依赖脚本：
 
@@ -100,7 +130,7 @@ my-provider.zip
 | 入口脚本大小 | ≤ 1 MiB |
 | `sdkOrigins` | 必须覆盖实际请求 origin；省略等于禁止 HTTP |
 | TypeScript | 先打包成单文件；不把 Node 或 `node_modules` 放进包 |
-| 能力声明 | manifest 标签只作展示，运行期以 `capabilities` 方法为准 |
+| 能力声明 | 运行期以 `provider.capabilities` 为准；manifest 标签只门控 UI 入口，不启用请求 |
 | 打包 | 用 `provider-contract/pack.mjs`，不要手工压缩整个工作目录 |
 
 其余字段见 [MANIFEST](MANIFEST.md)。

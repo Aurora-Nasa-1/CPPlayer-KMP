@@ -1,18 +1,18 @@
 {
-  "id": "my-provider",
-  "name": "My Provider",
-  "version": "1.0.0",
+  "id": "kmp-catalog",
+  "name": "KMP SDK local catalog",
+  "version": "0.1.0",
   "type": "js",
   "contract": "kmp-sdk-v1",
   "entryPoint": "index.js",
   "capabilities": ["search", "playback"],
-  "sdkOrigins": ["https://music.example.com"],
+  "sdkOrigins": ["http://127.0.0.1:48482"],
   "settingsSchema": [
     {
       "key": "origin",
-      "label": "API origin",
+      "label": "Catalog origin",
       "type": "string",
-      "default": "https://music.example.com"
+      "default": "http://127.0.0.1:48482"
     }
   ]
 }

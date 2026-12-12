@@ -28,6 +28,7 @@ CPPlayer 自身不含在线曲库。内容全部由 Provider 提供：它实现�
 |---|---|
 | 第一次写 Provider | [QUICKSTART](QUICKSTART.md) → [GUIDE](GUIDE.md) → [MANIFEST](MANIFEST.md) |
 | 写 JS / TS | [QUICKSTART](QUICKSTART.md) → [JS](JS.md) → [WORKFLOWS](WORKFLOWS.md) |
+| 不装 App 先跑通 | [QUICKSTART 2.2 本地跑一遍](QUICKSTART.md#22-本地跑一遍不装-app) |
 | 写原生库 | [QUICKSTART](QUICKSTART.md) → [NATIVE](NATIVE.md) → [MANIFEST](MANIFEST.md) |
 | 生成模板 / 打包 / 一致性检查 | [QUICKSTART 2.1](QUICKSTART.md#21-从模板生成) → [provider-contract/README](../../../provider-contract/README.md) |
 | 查签名与字段 | [SDK_OPERATIONS](SDK_OPERATIONS.md)、[SDK_TYPES](SDK_TYPES.md) |

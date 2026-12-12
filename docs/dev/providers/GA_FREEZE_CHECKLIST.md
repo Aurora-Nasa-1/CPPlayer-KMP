@@ -40,7 +40,7 @@
 |---|---|---|
 | J1 | `globalThis.provider` 的成员名与函数签名 | 冻结 |
 | J2 | 每个操作的 JSON 形状（`values()` / `fromValues()` 路径，按字段名解析） | 冻结；**这是唯一对加字段天然宽容的面** |
-| J3 | `context` 成员：`http` / `utf8` / `text` / `read` / `write` / `sha256` / `crypto.{randomBytes,hmacSha256,md5,aesCbcEncrypt,aesCbcDecrypt,rsaSign,rsaVerify}` | 冻结，且是**硬天花板**（P0-3 已补 AES/RSA） |
+| J3 | `context` 成员：`http` / `utf8` / `text` / `read` / `write` / `sha256` / `log` / `hostState` / `reportProblem` / `crypto.{randomBytes,hmacSha256,md5,aesCbcEncrypt,aesCbcDecrypt,rsaSign,rsaVerify}` | 冻结，且是**硬天花板**（P0-3 已补 AES/RSA，P0-8 已补 `log`） |
 | J4 | 错误对象字段：`category` + 可选 `reason` / `userMessage` / `upstreamCode` / `retryable` / `retryAfterMs` / `recoveryAction` | 冻结；裸 `throw Object.assign(Error(), {category})` 会静默丢掉后六个字段 |
 | J5 | QuickJS 预算：单会话单线程、32 MiB 内存、512 KiB 栈、250 ms 执行预算 | 冻结 |
 
@@ -98,7 +98,7 @@
 | P0-5 | 无契约修订号 | **已关闭** | `manifest.contractRevision` + `PROVIDER_SDK_CONTRACT_REVISION` + `pack.mjs` 镜像校验 |
 | P0-6 | 无可承接的发布坐标 | **已配置** | `-PproviderSdkRepositoryUrl` 走真实仓库；npm 包解除 `private` |
 | P0-7 | 变更操作无幂等 | **延后（非过期项）** | 需要生成器把 key 串到每个 mutation 调用点；可后加，不影响已装包 |
-| P0-8 | 观测只有 WARNING 通道 | **延后（非过期项）** | `log`/`traceId` 是纯追加 API，可后加 |
+| P0-8 | 观测只有 WARNING 通道 | **部分关闭** | `context.log` + `console` 已落地（JS 走宿主日志流，桌面 stdout / logcat）；`traceId` 延后 |
 
 延后的两条都是**纯追加**改动，GA 之后仍可安全落地；真正会「过期作废」的只有 P0-1 的字段表与 P0-5 的修订号语义，两者已关闭。
 
@@ -169,7 +169,8 @@
 ### P0-8 · 可观测性只有一条 WARNING 通道
 
 - **问题**：`ProviderRuntime` 只有 `reportProblem`（WARNING 诊断），没有 `log(level, …)`，也没有把宿主 trace id 透给 Provider 的路径。
-- **决定**：加 `runtime.log(level, message)` 与 `context.traceId`（或 `HostRuntimeState` 扩展位），二者都按可选能力处理。
+- **已做**：`context.log(level, message)` 与注入的 `console` 共用一条通道，写宿主日志流（桌面 stdout、Android logcat），不进诊断页、不缓存；未捕获 JS 错误的 `message` 追加 `stack`（≤4096），否则作者只能拿到一句匿名报错。
+- **仍延后**：`context.traceId` 与按 trace 串联诊断页。
 - **判据**：诊断页能按 trace id 串起一次宿主请求与 Provider 自报日志。
 
 ## 6. 验收门（GA 前每次候选构建都要全绿）
