@@ -1,7 +1,6 @@
 package cp.player.app.ui.screen
 
 import cp.player.app.ui.component.CpText
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,14 +31,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -71,7 +62,6 @@ import cp.player.app.ui.navigation.RoutePage
 import coil3.compose.AsyncImage
 import cp.player.app.AppModel
 import cp.player.app.presentation.navigation.AppRoute
-import cp.player.app.i18n.HomeStrings
 import cp.player.app.i18n.cpStrings
 import cp.player.app.recent.RecentPlaybackPlan
 import cp.player.app.recent.isRecentTrackPlayable
@@ -85,18 +75,14 @@ import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.BentoCard
 import cp.player.app.ui.component.CpCoverPlaceholder
-import cp.player.app.ui.component.CpIconSize
 import cp.player.app.ui.component.CpLoadingIndicator
 import cp.player.app.ui.component.CpRefreshablePage
 import cp.player.app.ui.component.CpSpacing
-import cp.player.app.ui.wall.PosterWallIcon
 import cp.player.app.ui.component.CpToggleChip
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LazyScrollRow
-import cp.player.app.ui.component.LocalIsExpanded
+import cp.player.app.ui.component.CpBreakpoints
 import cp.player.app.ui.component.LocalWindowAdaptiveInfo
-import cp.player.app.ui.component.cpScrollViewport
-import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.ui.component.PlaylistCoverCard
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
@@ -314,6 +300,14 @@ private fun HomeScreenContent(model: HomeScreenModel) {
             playTracks(dailySongs, index)
             navigator.push(AppRoute.HomeGeneratedPlaylist(dailyPlaylist, dailySongs))
         },
+        // 首页紧凑列表：只播、不跳转 —— 首屏点一行不该把整页换成歌单详情。
+        onPlayDailyAt = { index -> playTracks(dailySongs, index) },
+        // 「随机」= 从日推里随机挑一首直接播；队列仍是整组日推，随机只是起点不同。
+        onShuffleDaily = {
+            if (dailySongs.isNotEmpty()) {
+                playTracks(dailySongs, (0 until dailySongs.size).random())
+            }
+        },
         onPlayPersonalFm = { navigator.push(AppRoute.PersonalFm) },
         onOpenIntelligence = {
             if (AppModel.activeProvider() == null) {
@@ -366,18 +360,14 @@ private fun HomeScreenContent(model: HomeScreenModel) {
         onOpenLocalLibrary = { navigator.push(AppRoute.LocalLibrary()) },
     )
 
-    val isTabletLayout = (isAndroidPlatform() || cp.player.app.ui.util.DesktopShell.isMobileMode) &&
-        LocalWindowAdaptiveInfo.current
-            ?.windowSizeClass
-            ?.isWidthAtLeastBreakpoint(
-                androidx.window.core.layout.WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND,
-            ) == true
+    // 宽屏（Medium ≥600dp）统一走桌面首页：平板与桌面共用同一套版式，
+    // 桌面内部按可用宽度分 compact / 常规两档（见 DesktopHomeLayout）。
+    // 手机（Compact <600dp）与桌面手机预览走 MobileHomeLayout。
+    val useWideHome = CpBreakpoints.isAtLeastMedium(LocalWindowAdaptiveInfo.current)
 
     if (loading) {
         // 首页骨架屏：结构与真实布局对齐（轮播、日推、歌单、榜单），避免全屏加载卡突兀闪现
-        if (isTabletLayout) {
-            TabletHomeSkeleton()
-        } else if (LocalIsExpanded.current) {
+        if (useWideHome) {
             DesktopHomeSkeleton()
         } else {
             MobileHomeSkeleton()
@@ -393,16 +383,7 @@ private fun HomeScreenContent(model: HomeScreenModel) {
         isRefreshing = refreshing,
         onRefresh = { model.refresh(force = true) },
     ) {
-        if (isTabletLayout) {
-            TabletHomeLayout(
-                state = state,
-                recentTracks = recentTracks,
-                currentTrackId = currentTrackId,
-                isPlaying = isPlaying,
-                nowPlayingState = nowPlayingState,
-                actions = actions,
-            )
-        } else if (LocalIsExpanded.current) {
+        if (useWideHome) {
             DesktopHomeLayout(
                 state = state,
                 recentTracks = recentTracks,
@@ -502,6 +483,10 @@ internal class HomeActions(
     val onOpenArtist: (ArtistSummary) -> Unit,
     val onOpenDaily: () -> Unit,
     val onPlayDailyTrack: (TrackSummary) -> Unit,
+    /** 按索引播放日推（不跳转歌单页）：首页紧凑列表点行即播。 */
+    val onPlayDailyAt: (Int) -> Unit = {},
+    /** 首屏右下角「随机」：从日推里随机挑一首直接播放。 */
+    val onShuffleDaily: () -> Unit = {},
     val onPlayPersonalFm: () -> Unit,
     val onOpenIntelligence: () -> Unit,
     val onRecentTrackClick: (TrackSummary, Int) -> Unit,
@@ -539,11 +524,6 @@ internal data class NowPlayingSnapshot(
 // ============================================================ 桌面
 
 /**
- * 桌面首页「发现歌单」行数。两行是「一屏看得完」和「有内容感」的平衡点。
- */
-private const val PLAYLIST_ROWS = 2
-
-/**
  * 桌面首页「继续收听」横条展示条数。
  *
  * ⚠️ 改版说明（2026-10-02）：这个值**曾经**与左侧「每日推荐」的 5 行曲目卡绑定
@@ -553,250 +533,6 @@ private const val PLAYLIST_ROWS = 2
  * 完整列表走「更多」进 `RecentPlaysScreen`。
  */
 private const val DESKTOP_RECENT_COUNT = 12
-
-/** 桌面首页「每日推荐」占整行后的列数。4 列 × 3 行 = 12 首。 */
-private const val DESKTOP_DAILY_COLUMNS = 4
-
-/** 与 [DESKTOP_DAILY_COLUMNS] 配套的展示条数：4 列 × 3 行。 */
-private const val DESKTOP_DAILY_COUNT = 12
-
-@Composable
-internal fun TabletHomeLayout(
-    state: HomeUiState,
-    recentTracks: List<TrackSummary>,
-    currentTrackId: String?,
-    isPlaying: Boolean,
-    nowPlayingState: androidx.compose.runtime.State<NowPlayingSnapshot>,
-    actions: HomeActions,
-) {
-    val strings = cpStrings()
-    val home = strings.home
-    val sectionOffsets = remember { mutableMapOf<String, Int>() }
-    val smartScroll = rememberSmartScrollState(
-        routeKey = "tab:home",
-        isContentReady = state.hasAnyContent,
-        isFeedLikePage = true,
-        respondToActiveTabTap = true,
-        resolveSectionAtScroll = { scrollPx ->
-            sectionOffsets.entries
-                .filter { it.value <= scrollPx + 120 }
-                .maxByOrNull { it.value }
-                ?.key
-        },
-        resolveScrollForSection = { secId -> sectionOffsets[secId] },
-    )
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        val horizontalPadding = CpSpacing.pageHorizontal
-        val contentWidth = maxWidth.coerceAtMost(CpSpacing.pageMaxWidth) - horizontalPadding * 2
-        val playlistColumns = CpSpacing.gridColumns(contentWidth * 0.56f, min = 2, max = 3)
-        val sideColumns = 2
-
-        ScrollColumn(
-            modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
-            state = smartScroll.scrollState,
-            contentPadding = PaddingValues(
-                start = horizontalPadding,
-                end = horizontalPadding,
-                top = CpSpacing.pageTop,
-                bottom = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() + CpSpacing.formBottomInset,
-            ),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(
-                Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(CpSpacing.section),
-            ) {
-                HomeGreetingHeader(
-                    subtitle = home.subtitle,
-                    posterWallLabel = home.posterWall,
-                    onOpenAlbumWall = actions.onOpenAlbumWall,
-                    onOpenSearch = actions.onOpenSearch,
-                )
-
-                Row(
-                    Modifier.fillMaxWidth().height(CpSpacing.wideMusicCardHeight),
-                    horizontalArrangement = Arrangement.spacedBy(CpSpacing.musicGap),
-                ) {
-                    when {
-                        state.dailySongs.isNotEmpty() ->
-                            DailySelectionFocus(state.dailySongs, actions, Modifier.weight(1.2f).fillMaxHeight())
-                        state.banners.isNotEmpty() ->
-                            BannerCarousel(
-                                state.banners,
-                                actions.onBannerClick,
-                                Modifier.weight(1.2f).fillMaxHeight(),
-                                height = CpSpacing.wideMusicCardHeight,
-                            )
-                        else -> TabletWelcomeFocus(actions, Modifier.weight(1.2f).fillMaxHeight())
-                    }
-                    if (currentTrackId != null) {
-                        LandingNowPlaying(nowPlayingState, actions, Modifier.weight(1f).fillMaxHeight())
-                    } else {
-                        TabletWelcomeFocus(actions, Modifier.weight(1f).fillMaxHeight())
-                    }
-                }
-
-                LandingRadioActions(actions, dailyAvailable = state.dailySongs.isNotEmpty())
-
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(CpSpacing.section),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Column(Modifier.weight(1.2f), verticalArrangement = Arrangement.spacedBy(CpSpacing.section)) {
-                        if (recentTracks.isNotEmpty()) {
-                            DesktopRecentSelection(recentTracks, currentTrackId, isPlaying, actions, contentWidth * 0.56f)
-                        }
-                        if (state.visiblePlaylists.isNotEmpty() || state.playlistSourceLoading) {
-                            HomeSectionCard(
-                                title = home.discoveryTitle,
-                                subtitle = playlistSourceHint(state.playlistSource, home),
-                                trailing = {
-                                    PlaylistSourceChips(
-                                        selected = state.playlistSource,
-                                        onChange = actions.onPlaylistSourceChange,
-                                    )
-                                },
-                            ) {
-                                if (state.playlistSourceLoading && state.visiblePlaylists.isEmpty()) {
-                                    Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                                        CpLoadingIndicator(Modifier.size(32.dp))
-                                    }
-                                } else {
-                                    PlaylistGrid(
-                                        playlists = state.visiblePlaylists.take(playlistColumns * PLAYLIST_ROWS),
-                                        columns = playlistColumns,
-                                        onOpen = actions.onOpenPlaylist,
-                                        onPlay = actions.onPlayPlaylist,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Column(Modifier.weight(0.8f), verticalArrangement = Arrangement.spacedBy(CpSpacing.section)) {
-                        if (state.rankings.isNotEmpty()) {
-                            HomeSectionCard(title = home.rankingTitle, subtitle = home.rankingSubtitle) {
-                                RankingGrid(
-                                    rankings = state.rankings.take(sideColumns * 2),
-                                    columns = sideColumns,
-                                    onOpenRanking = actions.onOpenRanking,
-                                )
-                            }
-                        }
-                        if (state.newAlbums.isNotEmpty()) {
-                            HomeSectionCard(title = home.newAlbumsTitle, subtitle = home.newAlbumsSubtitle) {
-                                CoverTileGrid(
-                                    columns = sideColumns,
-                                    rows = 1,
-                                    items = state.newAlbums.take(sideColumns),
-                                    cover = { it.coverUrl },
-                                    title = { it.name },
-                                    subtitle = { it.artistName ?: home.unknownArtist },
-                                    onClick = actions.onOpenAlbum,
-                                    showSearchHint = true,
-                                    flightKeyOf = { CoverFlight.playlistKey(it.resourceId) },
-                                )
-                            }
-                        }
-                        if (state.hotArtists.isNotEmpty()) {
-                            HomeSectionCard(title = home.hotArtistsTitle, subtitle = home.hotArtistsSubtitle) {
-                                ArtistGrid(
-                                    artists = state.hotArtists.take(sideColumns),
-                                    columns = sideColumns,
-                                    onOpen = actions.onOpenArtist,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (state.banners.isNotEmpty() && state.dailySongs.isNotEmpty()) {
-                    BannerCarousel(
-                        state.banners,
-                        actions.onBannerClick,
-                        Modifier.fillMaxWidth(),
-                        height = MobileBannerHeight,
-                    )
-                }
-                if (state.newSongs.isNotEmpty() || state.newSongsLoading) {
-                    HomeSectionCard(
-                        title = home.newSongsTitle,
-                        subtitle = home.newSongsSubtitle,
-                        trailing = {
-                            NewSongRegionChips(
-                                selected = state.newSongRegion,
-                                onChange = actions.onNewSongRegionChange,
-                            )
-                        },
-                    ) {
-                        if (state.newSongsLoading && state.newSongs.isEmpty()) {
-                            Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                                CpLoadingIndicator(Modifier.size(32.dp))
-                            }
-                        } else {
-                            NewSongGrid(
-                                songs = state.newSongs.take(8),
-                                columns = 2,
-                                onPlay = actions.onNewSongPlay,
-                                onOptions = actions.onTrackOptions,
-                            )
-                        }
-                    }
-                }
-
-                state.error?.takeIf { AppModel.activeProvider() != null }?.let { error ->
-                    StateSurface {
-                        ContentState(
-                            title = home.loadIncompleteTitle,
-                            message = error.ifBlank { home.loadFailed },
-                            error = true,
-                            actionLabel = strings.library.retry,
-                            onAction = actions.onRefresh,
-                        )
-                    }
-                }
-                if (state.isEmptyHome) {
-                    StateSurface {
-                        ProvideCpTextFullDisplay(true) {
-                            if (AppModel.activeProvider() == null) {
-                                ContentState(
-                                    title = home.localModeTitle,
-                                    message = home.localModeNoteDesktop,
-                                    actionLabel = home.openLocalLibrary,
-                                    onAction = actions.onOpenIntelligence,
-                                )
-                            } else {
-                                ContentState(title = home.noPersonalizedTitle, message = home.noPersonalizedNote)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TabletWelcomeFocus(actions: HomeActions, modifier: Modifier = Modifier) {
-    val home = cpStrings().home
-    Surface(modifier, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer) {
-        Column(
-            Modifier.fillMaxSize().padding(CpSpacing.pageHorizontal),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CpText(home.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                CpText(home.subtitle, style = MaterialTheme.typography.bodyLarge)
-            }
-            FilledTonalButton(onClick = actions.onOpenIntelligence) {
-                Icon(Icons.Filled.FolderOpen, null)
-                Spacer(Modifier.width(8.dp))
-                CpText(home.localLibrary)
-            }
-        }
-    }
-}
 
 @Composable
 internal fun DesktopHomeLayout(
@@ -830,9 +566,9 @@ internal fun DesktopHomeLayout(
         // 宽屏下直接拿它去除会多算出 1–2 列，卡片被压窄。
         val contentWidth = widthValue.coerceAtMost(CpSpacing.pageMaxWidth.value) -
             horizontalPadding.value * 2f - desktopScrollbarGutter.value
-        // 新版式不再按「列数切块」排布：舞台 / 轨道 / 轮播 / 榜单板各自决定占位，
-        // 这里只留一个宽度档位，给舞台决定紧凑形态。
-        val compact = contentWidth < 820f
+        // 宽屏首页两档（平板 ≥600dp 与桌面共用）：<840dp 走 compact
+        //（舞台更矮、封面收窄、「接下来」只留一首、新歌两列），≥840dp 走常规档。
+        val compact = contentWidth < 840f
         val recentItems = recentTracks.take(DESKTOP_RECENT_COUNT)
 
         ScrollColumn(
@@ -875,7 +611,7 @@ internal fun DesktopHomeLayout(
                     )
                 }
 
-                DesktopQuickBento(actions, dailyAvailable = state.dailySongs.isNotEmpty())
+                DesktopQuickEntries(actions, dailyAvailable = state.dailySongs.isNotEmpty())
 
                 DesktopRecentRail(
                     tracks = recentItems,
@@ -892,7 +628,6 @@ internal fun DesktopHomeLayout(
                         loading = state.playlistSourceLoading,
                         onOpen = actions.onOpenPlaylist,
                         onPlay = actions.onPlayPlaylist,
-                        subtitle = playlistSourceHint(state.playlistSource, home),
                         trailing = {
                             PlaylistSourceChips(
                                 selected = state.playlistSource,
@@ -905,21 +640,11 @@ internal fun DesktopHomeLayout(
                     )
                 }
 
-                if (state.banners.isNotEmpty() && state.dailySongs.isNotEmpty()) {
-                    BannerCarousel(
-                        banners = state.banners,
-                        onClick = actions.onBannerClick,
-                        modifier = Modifier.fillMaxWidth(),
-                        height = 176.dp,
-                    )
-                }
-
                 // ── 排行榜板 + 新碟轨道：一横一纵两种版式族，不再是两块同构栅格 ──
                 if (state.rankings.isNotEmpty()) {
                     DesktopChartBoard(
                         rankings = state.rankings,
                         onOpenRanking = actions.onOpenRanking,
-                        subtitle = home.rankingSubtitle,
                         modifier = Modifier.onGloballyPositioned { coords ->
                             sectionOffsets["ranking"] = coords.positionInParent().y.toInt()
                         },
@@ -930,7 +655,6 @@ internal fun DesktopHomeLayout(
                     DesktopNewAlbumRail(
                         albums = state.newAlbums,
                         onOpen = actions.onOpenAlbum,
-                        subtitle = home.newAlbumsSubtitle,
                         modifier = Modifier.onGloballyPositioned { coords ->
                             sectionOffsets["new_albums"] = coords.positionInParent().y.toInt()
                         },
@@ -941,7 +665,6 @@ internal fun DesktopHomeLayout(
                     DesktopArtistRail(
                         artists = state.hotArtists,
                         onOpen = actions.onOpenArtist,
-                        subtitle = home.hotArtistsSubtitle,
                         modifier = Modifier.onGloballyPositioned { coords ->
                             sectionOffsets["hot_artists"] = coords.positionInParent().y.toInt()
                         },
@@ -1018,53 +741,7 @@ internal fun DesktopHomeLayout(
     }
 }
 
-@Composable
-internal fun DesktopRecentSelection(
-    tracks: List<TrackSummary>,
-    currentTrackId: String?,
-    isPlaying: Boolean,
-    actions: HomeActions,
-    contentWidth: Dp,
-) {
-    if (tracks.isEmpty()) return
-    val s = cpStrings()
-    val columns = CpSpacing.gridColumns(contentWidth, target = 280.dp, min = 2, max = 4)
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionTitleRow(
-            title = s.home.recentTitle,
-            subtitle = s.home.recentSubtitle,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-            trailing = {
-                TextButton(onClick = actions.onOpenRecentPlays) { CpText(s.library.seeAll) }
-            },
-        )
-        tracks.take(columns * 2).chunked(columns).forEachIndexed { rowIndex, row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEachIndexed { columnIndex, track ->
-                    LandingTrackRow(
-                        track = track,
-                        onPlay = { actions.onRecentTrackClick(track, rowIndex * columns + columnIndex) },
-                        onOptions = { actions.onTrackOptions(track) },
-                        currentTrackId = currentTrackId,
-                        isPlaying = isPlaying,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }
-}
-
-private fun playlistSourceHint(source: PlaylistSource, home: HomeStrings): String = when (source) {
-    PlaylistSource.Recommended -> home.playlistSourceRecommendedHint
-    PlaylistSource.Hot -> home.playlistSourceHotHint
-    PlaylistSource.Premium -> home.playlistSourcePremiumHint
-}
-
 // ============================================================ 移动
-
-private val MobileBannerHeight = 168.dp
 
 @Composable
 internal fun MobileHomeLayout(
@@ -1085,12 +762,13 @@ internal fun MobileHomeLayout(
         state.newSongs.isNotEmpty() || state.newSongsLoading,
     ) {
         buildList {
+            add("hero")
             if (state.dailySongs.isNotEmpty()) add("daily")
+            add("quick_explore")
             if (state.visiblePlaylists.isNotEmpty() || state.playlistSourceLoading) {
                 add("discovery")
                 add("discovery_row")
             }
-            add("quick_explore")
             if (recentTracks.isNotEmpty()) add("recent")
             if (state.banners.isNotEmpty()) add("banner")
             if (state.rankings.isNotEmpty()) {
@@ -1120,9 +798,9 @@ internal fun MobileHomeLayout(
         sectionIdOfIndex = { idx -> mobileSectionKeys.getOrNull(idx)?.removeSuffix("_row")?.removeSuffix("_list") },
     )
     LazyScrollColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .cpScrollViewport(horizontalInset = CpSpacing.pageHorizontal),
+        // 首页不再走 `cpScrollViewport` 的 28dp 顶部圆角：首屏是一张整屏编辑式封面，
+        // 圆角裁剪会在页头下沿切出一道「内容被装进卡片」的边界，与「标题直接写在页面上」相反。
+        modifier = Modifier.fillMaxSize(),
         state = smartScroll.listState,
         contentPadding = PaddingValues(
             top = CpSpacing.pageTop,
@@ -1132,14 +810,37 @@ internal fun MobileHomeLayout(
         ),
         verticalArrangement = Arrangement.spacedBy(CpSpacing.section),
     ) {
+        // ── 首屏：整屏编辑式「为你推荐」（无卡片、无全局圆角）──
+        // 高度交给 LazyItemScope 的 `fillParentMaxHeight`：一屏排满，滚动后自然露出下面的紧凑列表。
+        item {
+            MobileEditorialHero(
+                songs = state.dailySongs,
+                actions = actions,
+                modifier = Modifier.fillMaxWidth().fillParentMaxHeight(0.92f),
+            )
+        }
         if (state.dailySongs.isNotEmpty()) {
             item {
-                DailySelectionFocus(
-                    state.dailySongs, actions,
-                    Modifier.fillMaxWidth().heightIn(min = CpSpacing.mobileFocusHeight),
-                    compact = true,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeader(
+                        title = home.dailyTitle,
+                        compact = true,
+                        action = {
+                            TextButton(onClick = actions.onOpenDaily) { CpText(s.library.seeAll) }
+                        },
+                    )
+                    MobileDailyCompactList(
+                        songs = state.dailySongs,
+                        onPlayIndex = actions.onPlayDailyAt,
+                    )
+                }
             }
+        }
+        item {
+            MobileQuickEntries(
+                actions = actions,
+                dailyAvailable = state.dailySongs.isNotEmpty(),
+            )
         }
         if (state.visiblePlaylists.isNotEmpty() || state.playlistSourceLoading) {
             item {
@@ -1147,7 +848,7 @@ internal fun MobileHomeLayout(
                 Column {
                     SectionHeader(
                         title = home.discoveryTitle,
-                        supportingText = playlistSourceHint(state.playlistSource, home),
+                        compact = true,
                     )
                     Spacer(Modifier.height(10.dp))
                     PlaylistSourceChips(
@@ -1174,17 +875,6 @@ internal fun MobileHomeLayout(
                 }
             }
         }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.musicGap)) {
-                SectionHeader(
-                    title = if (home.dailyTitle == "每日推荐") "听点别的" else "More to Listen",
-                )
-                MobileExploreQuickList(
-                    actions = actions,
-                    dailyAvailable = state.dailySongs.isNotEmpty(),
-                )
-            }
-        }
         if (recentTracks.isNotEmpty()) {
             item {
                 val activeProvider by AppModel.activeProviderFlow.collectAsState()
@@ -1192,6 +882,7 @@ internal fun MobileHomeLayout(
                 val visibleRecent = recentTracks.take(3)
                 SectionHeader(
                     title = home.recentTitle,
+                    compact = true,
                     action = { TextButton(actions.onOpenRecentPlays) { CpText(s.library.seeAll) } },
                 )
                 Spacer(Modifier.height(CpSpacing.musicGap))
@@ -1219,12 +910,12 @@ internal fun MobileHomeLayout(
         }
         if (state.banners.isNotEmpty()) {
             item {
-                BannerCarousel(state.banners, actions.onBannerClick, Modifier.fillMaxWidth(), height = MobileBannerHeight)
+                BannerCarousel(state.banners, actions.onBannerClick, Modifier.fillMaxWidth())
             }
         }
 
         if (state.rankings.isNotEmpty()) {
-            item { SectionHeader(title = home.rankingTitle, supportingText = home.rankingSubtitle) }
+            item { SectionHeader(title = home.rankingTitle, compact = true) }
             item {
                 LazyScrollRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(state.rankings, key = { it.resourceId }) { ranking ->
@@ -1239,7 +930,7 @@ internal fun MobileHomeLayout(
         }
 
         if (state.newAlbums.isNotEmpty()) {
-            item { SectionHeader(title = home.newAlbumsTitle, supportingText = home.newAlbumsSubtitle) }
+            item { SectionHeader(title = home.newAlbumsTitle, compact = true) }
             item {
                 LazyScrollRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(state.newAlbums.take(12), key = { it.resourceId }) { album ->
@@ -1257,7 +948,7 @@ internal fun MobileHomeLayout(
         }
 
         if (state.hotArtists.isNotEmpty()) {
-            item { SectionHeader(title = home.hotArtistsTitle, supportingText = home.hotArtistsSubtitle) }
+            item { SectionHeader(title = home.hotArtistsTitle, compact = true) }
             item {
                 LazyScrollRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(state.hotArtists.take(12), key = { it.resourceId }) { artist ->
@@ -1274,7 +965,7 @@ internal fun MobileHomeLayout(
         if (state.newSongs.isNotEmpty() || state.newSongsLoading) {
             item {
                 Column {
-                    SectionHeader(title = home.newSongsTitle, supportingText = home.newSongsSubtitle)
+                    SectionHeader(title = home.newSongsTitle, compact = true)
                     Spacer(Modifier.height(10.dp))
                     NewSongRegionChips(
                         selected = state.newSongRegion,
@@ -1378,10 +1069,18 @@ internal fun BannerCarousel(
         }
     }
 
-    // ⚠️ `height` 必须真的挂在 Box 上。只把它当参数往下传、忘了用，Box 就会退化成
-    // 「按内容高度」—— `HorizontalPager(fillMaxSize)` 在里面量不到确定高度，
-    // 整条横幅会塌成一行标题那么高（移动端实测就是这样）。
-    Box(modifier.height(height), contentAlignment = Alignment.BottomCenter) {
+    // 高度不再写死：按网易云焦点图固有宽高比（约 2.35:1）由可用宽度反推，手机端得到
+    // 与图片一致的高度、不再上下硬裁；参数 height 仅作超宽屏（桌面无日推时的顶部焦点位）
+    // 的高度上限（默认 desktopFocusHeight），避免全宽焦点图在宽窗里被放成巨幅。
+    // 调用处不再各传 176 / 168 这类端特有写死高度，三端共用同一套比例 + 上限。
+    // ⚠️ 比例高度必须真的挂在 Box 上：HorizontalPager(fillMaxSize) 需要确定高度，
+    // 否则 Box 退化成「按内容高度」，整条横幅会塌成一行标题那么高（移动端实测）。
+    Box(
+        modifier
+            .heightIn(max = height)
+            .aspectRatio(2.35f),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
         HorizontalPager(
             state = pagerState,
             // 横幅嵌在首页纵向列表里（桌面/平板走 ScrollColumn、手机走 LazyScrollColumn），
@@ -1593,8 +1292,15 @@ private fun HomeSectionCard(
     }
 }
 
-/** 区块标题行。统一步调字号与内边距。 */
+/**
+ * 区块标题行（首页专用档位）。
+ *
+ * 与 `SectionHeader` 的默认档位相比：字号 17sp / Medium（不做横向拉伸），
+ * 并且**不再渲染副标题**。首页的大标题由首屏「为你推荐」承担，区块名只需定位；
+ * 平板与桌面的首页卡片共用这一档，避免「手机上轻、宽屏上又变回 24sp ExtraBold」。
+ */
 @Composable
+@Suppress("UNUSED_PARAMETER")
 private fun SectionTitleRow(
     title: String,
     subtitle: String?,
@@ -1609,17 +1315,9 @@ private fun SectionTitleRow(
         Column(Modifier.weight(1f)) {
             CpText(
                 title,
-                style = CpExpTitle.section(title),
+                style = CpExpTitle.sectionCompact(title),
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            if (!subtitle.isNullOrBlank()) {
-                Spacer(Modifier.height(2.dp))
-                CpText(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
         trailing?.invoke()
     }
@@ -1672,180 +1370,8 @@ private fun NewSongRegionChips(
     }
 }
 
-/**
- * 歌单栅格：按 [columns] 列切成若干 `Row`，每张卡 `weight(1f)`。
- *
- * 不用 `LazyHorizontalGrid` + 固定高度：那个高度只能写成 `rows * (cardWidth + 20)`
- * 这种猜出来的公式，窄屏会裁掉最后一行、宽屏底部留一条空白。等分 `Row` 后高度完全
- * 由内容决定，且每行**正好铺满**内容宽度。
- */
-@Composable
-private fun PlaylistGrid(
-    playlists: List<PlaylistSummary>,
-    columns: Int,
-    onOpen: (PlaylistSummary) -> Unit,
-    onPlay: ((PlaylistSummary) -> Unit)? = null,
-) {
-    if (playlists.isEmpty()) return
-    val safeColumns = columns.coerceAtLeast(1)
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        playlists.chunked(safeColumns).forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                rowItems.forEach { playlist ->
-                    PlaylistCoverCard(
-                        playlist = playlist,
-                        onClick = { onOpen(playlist) },
-                        modifier = Modifier.weight(1f),
-                        fillWidth = true,
-                        onPlayClick = onPlay?.let { play -> { play(playlist) } },
-                    )
-                }
-                // 末行不足一列时补等宽占位，否则剩下的卡片会被拉成两倍宽。
-                repeat(safeColumns - rowItems.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }
-}
 
-/**
- * 通用封面栅格。
- *
- * 排行榜 / 新碟上架共用同一套卡片，避免两处各写一份「封面 + 标题 + 副标题」的
- * 近似实现 —— 上一版首页里同一个「封面方块」就有三种画法。
- */
-@Composable
-private fun <T> CoverTileGrid(
-    columns: Int,
-    rows: Int,
-    items: List<T>,
-    cover: (T) -> String?,
-    title: (T) -> String,
-    subtitle: (T) -> String,
-    onClick: (T) -> Unit,
-    modifier: Modifier = Modifier,
-    corner: Dp = 20.dp,
-    showSearchHint: Boolean = false,
-    flightKeyOf: ((T) -> String?)? = null,
-) {
-    if (items.isEmpty()) return
-    val safeColumns = columns.coerceAtLeast(1)
-    val visible = items.take((safeColumns * rows).coerceAtLeast(1))
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        visible.chunked(safeColumns).forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                rowItems.forEach { item ->
-                    CoverTile(
-                        coverUrl = cover(item),
-                        title = title(item),
-                        subtitle = subtitle(item),
-                        onClick = { onClick(item) },
-                        modifier = Modifier.weight(1f),
-                        corner = corner,
-                        showSearchHint = showSearchHint,
-                        flightKey = flightKeyOf?.invoke(item),
-                    )
-                }
-                repeat(safeColumns - rowItems.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }
-}
 
-/** 桌面/平板端首页 Sona 式大字时段问候头 + 海报墙 / 搜索按钮。 */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun HomeGreetingHeader(
-    subtitle: String,
-    posterWallLabel: String,
-    onOpenAlbumWall: () -> Unit,
-    onOpenSearch: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        val greeting = homeTimeGreeting()
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            CpText(
-                text = greeting,
-                style = CpExpTitle.hero(greeting),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-            )
-            if (subtitle.isNotBlank()) {
-                CpText(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FilledTonalButton(
-                onClick = onOpenAlbumWall,
-                shapes = ButtonDefaults.shapes(),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                ),
-            ) {
-                Icon(PosterWallIcon, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                CpText(posterWallLabel)
-            }
-            FilledTonalIconButton(
-                onClick = onOpenSearch,
-                shapes = IconButtonDefaults.shapes(),
-                modifier = Modifier.size(44.dp),
-            ) {
-                Icon(Icons.Filled.Search, contentDescription = null)
-            }
-        }
-    }
-}
-
-/** 桌面端排行榜多列卡片网格。 */
-@Composable
-private fun RankingGrid(
-    rankings: List<RankingSummary>,
-    columns: Int,
-    onOpenRanking: (RankingSummary) -> Unit,
-    contained: Boolean = false,
-) {
-    val safeColumns = columns.coerceAtLeast(1)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        rankings.chunked(safeColumns).forEach { rowRankings ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                rowRankings.forEach { ranking ->
-                    val originalIdx = rankings.indexOf(ranking)
-                    Box(modifier = Modifier.weight(1f)) {
-                        RankingRow(
-                            ranking = ranking,
-                            index = originalIdx,
-                            contained = contained,
-                            onClick = { onOpenRanking(ranking) },
-                        )
-                    }
-                }
-                repeat(safeColumns - rowRankings.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }
-}
 
 /**
  * 封面方块卡：1:1 封面 + 底部压暗渐变 + 标题 / 副标题。
@@ -1948,119 +1474,6 @@ private fun CoverTile(
     }
 }
 
-/** 榜单列表行（同步标准歌曲列表项样式：统一深浅底色、52dp 封面、规范内边距与文字排版）。 */
-@Composable
-private fun RankingRow(
-    ranking: RankingSummary,
-    onClick: () -> Unit,
-    index: Int = -1,
-    contained: Boolean = false,
-) {
-    val home = cpStrings().home
-    val rankingInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val standaloneCardColor = cpCardSurface()
-    // 静止底色只表达层级：独立榜单行自带卡片轮廓；Bento 大卡内的行透明成组。
-    // 悬停不手动换容器色 —— 统一交给可点击 Surface 的 stateLayer/ripple + cpPressScale，
-    // 否则卡内用 cpNestedSurface 会变成「压暗凹陷」，和卡外「提亮浮卡」是相反的两套 hover。
-    val targetContainerColor = if (!contained) standaloneCardColor else Color.Transparent
-    val containerColor by animateColorAsState(
-        targetValue = targetContainerColor,
-        animationSpec = CpMotion.effects(),
-        label = "rankingRowContainer",
-    )
-
-    val handleRankingClick = {
-        CoverFlight.openPlaylist(ranking.resourceId, ranking.coverUrl)
-        onClick()
-    }
-
-    Surface(
-        onClick = handleRankingClick,
-        modifier = Modifier.fillMaxWidth().cpPressScale(rankingInteraction, pressedScale = 0.98f),
-        shape = MaterialTheme.shapes.large,
-        color = containerColor,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        interactionSource = rankingInteraction,
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (index >= 0) {
-                val isTop3 = index < 3
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(
-                            when {
-                                isTop3 -> MaterialTheme.colorScheme.primaryContainer
-                                contained -> Color.Transparent
-                                else -> cpNestedSurface()
-                            },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CpText(
-                        text = "${index + 1}",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (isTop3) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isTop3) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Box(
-                Modifier.size(52.dp)
-                    .coverFlightSource(CoverFlight.playlistKey(ranking.resourceId), 12.dp)
-            ) {
-                if (!ranking.coverUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = rememberCoverImageRequest(ranking.coverUrl, targetSizeDp = 52.dp),
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize().clip(MaterialTheme.shapes.medium),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    CpCoverPlaceholder(
-                        modifier = Modifier.fillMaxSize(),
-                        corner = 12.dp,
-                        animated = false,
-                    )
-                }
-            }
-            Column(Modifier.weight(1f)) {
-                CpText(
-                    ranking.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(2.dp))
-                CpText(
-                    rankingSubtitle(ranking, home),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-            Icon(
-                Icons.AutoMirrored.Filled.TrendingUp,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(CpIconSize.inline),
-            )
-        }
-    }
-}
-
-private fun rankingSubtitle(ranking: RankingSummary, home: HomeStrings): String {
-    val frequency = ranking.updateFrequency?.takeIf { it.isNotBlank() }
-    val count = if (ranking.trackCount > 0) home.trackCount(ranking.trackCount) else null
-    return listOfNotNull(frequency, count).joinToString(" · ").ifBlank { home.rankingFallback }
-}
 
 /** 榜单封面卡（移动端横向列表用）。 */
 @Composable
@@ -2083,25 +1496,6 @@ private fun RankingTile(
     )
 }
 
-@Composable
-private fun ArtistGrid(
-    artists: List<ArtistSummary>,
-    columns: Int,
-    onOpen: (ArtistSummary) -> Unit,
-) {
-    if (artists.isEmpty()) return
-    val safeColumns = columns.coerceAtLeast(1)
-    val visible = artists.take(safeColumns)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        visible.forEach { artist ->
-            ArtistTile(artist = artist, onClick = { onOpen(artist) }, modifier = Modifier.weight(1f))
-        }
-        repeat(safeColumns - visible.size) { Spacer(Modifier.weight(1f)) }
-    }
-}
 
 @Composable
 private fun ArtistTile(

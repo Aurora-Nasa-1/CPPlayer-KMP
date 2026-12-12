@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -143,6 +144,78 @@ private fun LibraryScreenContent(model: LibraryScreenModel) {
     val expanded = LocalIsExpanded.current
     var gridView by rememberSaveable { mutableStateOf(true) }
     val supportsCloud = rememberActiveProviderSupports(ProviderCapability.CLOUD_DRIVE)
+    // 私人 FM 与首页同门槛：在线且音源支持推荐才出现（与首页 `rememberHomeQuickEntries`
+    // 的 RECOMMEND 判据一致），本地模式下整条不出现。
+    val supportsRecommend = rememberActiveProviderSupports(ProviderCapability.RECOMMEND)
+    val isLocalMode = AppModel.activeProvider() == null
+    // 心动模式的封面：虚拟歌单没有自己的图，借在播曲目封面，退回第一首歌单的封面。
+    val intelligenceCover = AppModel.playback.state.value.currentTrack?.coverUrl
+        ?: state.playlists.firstOrNull()?.coverUrl
+    // 页头身份区：昵称 / 头像 / 三格账目。四个数字全部从**已经订阅**的状态里取，
+    // 不新增任何请求 —— 「我的」页对自己的描述必须和它下面列出来的内容同源，
+    // 否则页头会先于列表一帧报出一个不存在的数字。
+    val profile by AppModel.userProfileFlow.collectAsState()
+    val likedIds by AppModel.playback.likedIds.collectAsState()
+    val overview = LibraryOverview(
+        playlists = state.playlists.size,
+        liked = likedIds.size,
+        localSongs = downloadsState.localAudioItems.size,
+        downloads = downloadsState.completedTasks.size,
+    )
+    val profileUi = LibraryProfileUi(
+        greeting = homeTimeGreeting(),
+        name = profile?.nickname?.takeIf { it.isNotBlank() } ?: s.account.notLoggedIn,
+        subtitle = when {
+            profile == null -> s.account.loggedInHint
+            else -> profile?.accountType?.takeIf { it.isNotBlank() } ?: s.account.loggedIn
+        },
+        avatarUrl = profile?.avatarUrl,
+        onOpenAccount = { navigator.push(AppRoute.Account) },
+    )
+
+    // 心动模式上下文（与首页 onOpenIntelligence 同款回退链，但种子来源不同）：
+    // pid = 队列来源歌单 → 收藏夹 → 第一个用户歌单；种子 = 在播曲目 → 任一红心曲目 →
+    // 最近播放最后一首。这里没有日推队列，红心集就是自然的种子源，且都是本页已有状态。
+    fun openIntelligence() {
+        if (isLocalMode) {
+            navigator.push(AppRoute.LocalLibrary())
+            return
+        }
+        val queueSource = AppModel.playback.state.value.sourceId
+            ?.toLongOrNull()?.takeIf { it > 0 }
+        val likedPlaylist = state.playlists.firstOrNull {
+            cp.player.app.presentation.home.isLikedPlaylistName(it.name)
+        } ?: state.playlists.firstOrNull {
+            it.name.contains("喜欢", ignoreCase = true) || it.name.contains("Like", ignoreCase = true)
+        }
+        val pid = queueSource
+            ?: likedPlaylist?.id
+            ?: state.playlists.firstOrNull()?.id ?: 0L
+        val playingSeed = AppModel.playback.state.value.currentTrack?.id?.let { id ->
+            runCatching { cp.player.core.music.CPMediaId.parse(id).resourceId }.getOrDefault(id)
+        }
+        val seedId = playingSeed
+            ?: likedIds.shuffled().firstOrNull()
+            ?: AppModel.recentTracksFlow.value.lastOrNull()?.id?.let { id ->
+                runCatching { cp.player.core.music.CPMediaId.parse(id).resourceId }.getOrDefault(id)
+            }
+        navigator.push(
+            AppRoute.HomeGeneratedPlaylist(
+                PlaylistSummary(
+                    id = -104L,
+                    name = s.home.intelligenceTitle,
+                    coverUrl = intelligenceCover,
+                    trackCount = 0,
+                    creatorName = "CPPlayer",
+                ),
+                emptyList(),
+                // 不传 startIndex：打开心动模式只浏览，点了具体曲目才播。
+                kind = AppRoute.HomeGeneratedKind.IntelligenceFromDaily,
+                seedTrackId = seedId,
+                seedPlaylistId = pid,
+            ),
+        )
+    }
 
     LaunchedEffect(state.selectedPlaylistId, state.playlists) {
         val target = state.selectedPlaylistId ?: return@LaunchedEffect
@@ -191,8 +264,10 @@ private fun LibraryScreenContent(model: LibraryScreenModel) {
     ) {
         DesktopLibraryLayout(
             state = state,
+            profile = profileUi,
+            overview = overview,
             supportsCloud = supportsCloud,
-            isLocalMode = AppModel.activeProvider() == null,
+            isLocalMode = isLocalMode,
             // Mobile defaults to a dense list for faster scanning and one-handed actions.
             // The desktop preference remains independent and is remembered across visits.
             gridView = if (expanded) gridView else false,
@@ -207,6 +282,12 @@ private fun LibraryScreenContent(model: LibraryScreenModel) {
                 onInsights = { navigator.push(AppRoute.Insights()) },
                 onDownloads = { navigator.push(AppRoute.Downloads()) },
                 onLocal = { navigator.push(AppRoute.LocalLibrary()) },
+                onPersonalFm = if (supportsRecommend) {
+                    { navigator.push(AppRoute.PersonalFm) }
+                } else {
+                    null
+                },
+                onIntelligence = { openIntelligence() },
                 onCloud = { navigator.push(AppRoute.PlaylistDetail(PlaylistSummary.cloudDrive(s.library.cloudDrive))) },
                 onAlbumWall = { navigator.push(AppRoute.AlbumWall()) },
                 onRetry = model::refresh,
@@ -782,6 +863,14 @@ internal fun LocalCategoryGrid(
     }
 }
 
+/**
+ * 分类磁贴的一格。
+ *
+ * 整组是**一张连体卡片**（[legacySegmentGridShape]），所以分类之间不能靠留白分隔，
+ * 只能靠色相：六个格子按主色 / 次色 / 第三色轮转，底色取同族容器 22% 压到卡片面上 ——
+ * 够看出分层，又不会把下面的歌单栅格衬得发白。六块同色时这组读起来是一张灰表，
+ * 用户只能逐个读字才知道哪块是「专辑」。
+ */
 @Composable
 private fun LocalCategoryTile(
     item: LocalCategoryItem,
@@ -789,10 +878,17 @@ private fun LocalCategoryTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val accents = listOf(
+        scheme.primaryContainer to scheme.onPrimaryContainer,
+        scheme.secondaryContainer to scheme.onSecondaryContainer,
+        scheme.tertiaryContainer to scheme.onTertiaryContainer,
+    )
+    val (accent, onAccent) = accents[item.tab.mod(accents.size)]
     Surface(
         onClick = onClick,
         shape = shape,
-        color = cpCardSurface(),
+        color = accent.copy(alpha = 0.22f).compositeOver(cpCardSurface()),
         modifier = modifier.height(108.dp).cpPressScale(),
     ) {
         Column(
@@ -802,14 +898,14 @@ private fun LocalCategoryTile(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                    color = accent,
                     modifier = Modifier.size(36.dp),
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Icon(
                             item.icon,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            tint = onAccent,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -820,9 +916,9 @@ private fun LocalCategoryTile(
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = if (item.count > 0) {
-                        MaterialTheme.colorScheme.onSurface
+                        scheme.onSurface
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                        scheme.onSurfaceVariant.copy(alpha = 0.4f)
                     },
                 )
             }

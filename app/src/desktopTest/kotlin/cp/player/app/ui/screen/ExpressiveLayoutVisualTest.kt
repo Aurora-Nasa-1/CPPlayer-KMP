@@ -148,8 +148,8 @@ class ExpressiveLayoutVisualTest {
     }
 
     @Test
-    fun `settings tile wall renders at phone width`() {
-        // 组件级：SettingsGroupedList 的 selectedId=null 分支即单栏瓷砖墙，
+    fun `settings standard rows render at phone width`() {
+        // 组件级：SettingsGroupedList 单栏与宽屏共用同一套标准行，
         // 显式切到正式渠道（stable 且非桌面运行），确保截图里的就是非 DEBUG
         // 可见列表：take(9) 仅为截图取景，生产按同口径遍历完整过滤列表。
         val savedChannel = AppVersion.releaseChannel
@@ -163,7 +163,7 @@ class ExpressiveLayoutVisualTest {
             AppVersion.isDesktopRun = savedRun
         }
         assertTrue(entries.none { it.debugOnly }, "非 DEBUG 截图不应包含 debugOnly 入口")
-        val png = render("settings-tiles", 390, 1180) {
+        val png = render("settings-rows", 390, 1180) {
             Column(
                 Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -171,8 +171,8 @@ class ExpressiveLayoutVisualTest {
                 SettingsGroupedList(entries, selectedId = null, onSelect = {})
             }
         }
-        save("settings-tiles-dark", png)
-        val light = render("settings-tiles-light", 390, 1180, ThemeMode.LIGHT) {
+        save("settings-rows-dark", png)
+        val light = render("settings-rows-light", 390, 1180, ThemeMode.LIGHT) {
             Column(
                 Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -180,7 +180,7 @@ class ExpressiveLayoutVisualTest {
                 SettingsGroupedList(entries, selectedId = null, onSelect = {})
             }
         }
-        save("settings-tiles-light", light)
+        save("settings-rows-light", light)
     }
 
     private fun sampleSummary() = InsightsSummary(

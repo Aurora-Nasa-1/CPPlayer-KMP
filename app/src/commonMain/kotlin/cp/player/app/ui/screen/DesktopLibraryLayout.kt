@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
@@ -41,14 +43,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
-import cp.player.app.ui.component.CpHoverReveal
-import cp.player.app.ui.component.CpHoverRevealPlacement
-import androidx.compose.animation.core.animateDpAsState
-import cp.player.app.ui.component.LocalLiquidGlassEnabled
-import cp.player.app.ui.component.bentoOutline
-import cp.player.app.ui.theme.CpMotion
-import cp.player.app.ui.theme.cpCardSurface
-import cp.player.app.ui.theme.cpNestedSurface
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -58,9 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -70,6 +62,8 @@ import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.anim.coverFlightSource
 import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.CpCoverPlaceholder
+import cp.player.app.ui.component.CpHoverReveal
+import cp.player.app.ui.component.CpHoverRevealPlacement
 import cp.player.app.ui.component.CpSongRowSkeleton
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpSplitButton
@@ -79,7 +73,6 @@ import cp.player.app.ui.component.CpContextMenu
 import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpAnchoredMenu
 import cp.player.app.ui.component.cpPressScale
-import cp.player.app.ui.component.legacySegmentGridShape
 import cp.player.app.ui.component.ProvideCpTextFullDisplay
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LocalWindowChromeActive
@@ -91,6 +84,9 @@ import cp.player.app.ui.component.desktopScrollbarGutter
 import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.component.smartScrollHighlight
 import cp.player.app.ui.model.LibraryUiState
+import cp.player.app.ui.theme.CpExpTitle
+import cp.player.app.ui.theme.cpCardSurface
+import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.app.ui.wall.PosterWallIcon
 import cp.player.core.music.PlaylistSummary
@@ -104,6 +100,10 @@ internal class DesktopLibraryActions(
     val onInsights: () -> Unit,
     val onDownloads: () -> Unit,
     val onLocal: () -> Unit,
+    /** 私人 FM：跳全屏私人 FM 页；本地模式下入口不出现，字段可空占位。 */
+    val onPersonalFm: (() -> Unit)? = null,
+    /** 心动模式：按当前上下文开生成歌单页；本地模式下入口不出现，字段可空占位。 */
+    val onIntelligence: (() -> Unit)? = null,
     val onCloud: () -> Unit,
     val onAlbumWall: () -> Unit,
     val onRetry: () -> Unit,
@@ -114,12 +114,25 @@ internal class DesktopLibraryActions(
 )
 
 /**
- * One collection, not a dashboard followed by two copies of the same playlists.
- * The local/offline overview is a slot so this layout never owns backend state.
+ * 「我的」页的版式骨架（桌面与窄屏共用同一份，靠 [compact] 换档）。
+ *
+ * 自上而下四段，每段一种**版式族**，不再是一串同构的「标题 + 等分格子」：
+ * 1. **身份卡** —— [LibraryProfileHero]，头像 / 昵称 / 歌单·收藏·下载三格账目；
+ * 2. **快捷入口** —— [LibraryQuickEntries]，两张彩色提级大卡 + 若干中性小行；
+ * 3. **曲库工具栏** —— 分组标题 + 歌单/本地连接式切换 + 视图开关；
+ * 4. **曲库内容** —— 歌单栅格 / 列表，或本地媒体库插槽 [localContent]。
+ *
+ * 桌面把「新建 / 导入 / 搜索」放进第 2 段的标题行尾部（动作贴着它作用的集合），
+ * 窄屏仍放在第 3 段分段控件右侧 —— 窄屏那行本来就是满的，多一行按钮等于把
+ * 首屏内容再往下推一屏。
+ *
+ * 本地/离线概览是插槽，这个布局不持有后端状态。
  */
 @Composable
 internal fun DesktopLibraryLayout(
     state: LibraryUiState,
+    profile: LibraryProfileUi,
+    overview: LibraryOverview,
     supportsCloud: Boolean,
     isLocalMode: Boolean,
     actions: DesktopLibraryActions,
@@ -144,7 +157,10 @@ internal fun DesktopLibraryLayout(
                 else if (gridView) state.playlists.chunked(columns).map { it.first().resourceId }
                 else state.playlists.map { it.resourceId }
             }
-            val headerCount = (if (!compact) 1 else 0) + 2 + (if (state.error != null) 1 else 0)
+            // 页头现在固定三段（身份卡 / 快捷入口 / 曲库工具栏），两端一致；
+            // 旧版桌面多一段「标题 + 新建导入」，窄屏没有 —— 于是两端的
+            // headerCount 差 1，smart scroll 的「回到顶部」落点也跟着差一格。
+            val headerCount = 3 + (if (state.error != null) 1 else 0)
             val smartScroll = rememberSmartLazyListState(
                 routeKey = "tab:library",
                 subKey = subKey,
@@ -152,6 +168,7 @@ internal fun DesktopLibraryLayout(
                 headerCount = headerCount,
                 isContentReady = state.selectedTab != 0 || !state.loading || state.playlists.isNotEmpty(),
                 respondToActiveTabTap = true,
+                hintOnlyRestore = true,
             )
             val listState = smartScroll.listState
             LazyScrollColumn(
@@ -167,70 +184,151 @@ internal fun DesktopLibraryLayout(
                     if (playlistList) playlistGap else CpSpacing.section,
                 ),
             ) {
-                // 「共 N 个歌单 · 收藏 M 首」页头统计行已移除：手机端三个动作按钮
-                // 下移到「歌单 / 本地媒体库」分段右侧；桌面端在这里独占一行放
-                // 「新建 / 导入」分体按钮组 + 搜索按钮。
-                if (!compact) {
-                    item(key = "heading") {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            CpSplitButton(
-                                onLeadingClick = actions.onCreatePlaylist,
-                                leadingContent = {
-                                    Icon(Icons.Filled.Add, null, Modifier.size(20.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    CpText(s.library.newPlaylist)
-                                },
-                                onTrailingClick = actions.onImport,
-                                trailingContent = { Icon(Icons.Filled.FileUpload, s.library.importPlaylist) },
-                                modifier = Modifier.width(236.dp).height(CpSpacing.touchTarget),
-                            )
-                            DesktopLibraryActionButton(s.library.searchLibrary, Icons.Filled.Search, actions.onSearch)
-                        }
-                    }
+                // ① 身份卡：头像 / 昵称 / 三格账目。整页唯一「属于用户」的一块，
+                // 放在最顶上，让「我的」先回答「我是谁、我攒了多少」再谈内容。
+                // 列表模式下 LazyColumn 的行距只有 4dp（歌单要贴紧），页头三段靠
+                // [sectionTail] 把行距补回区块级 28dp，否则身份卡会黏在快捷入口上。
+                item(key = "profile") {
+                    LibraryProfileHero(
+                        profile = profile,
+                        overview = overview,
+                        compact = compact,
+                        modifier = Modifier.padding(bottom = sectionTail),
+                    )
                 }
-                item(key = "shortcuts") {
-                    val shortcuts = buildList {
-                        add(Triple(s.library.recentPlays, Icons.Filled.History, actions.onRecentPlays))
-                        add(Triple(s.downloads.tabLocalLibrary, Icons.Filled.FolderOpen, actions.onLocal))
-                        add(Triple(s.library.tabDownloads, Icons.Filled.Download, actions.onDownloads))
-                        if (supportsCloud) add(Triple(s.library.cloudDrive, Icons.Filled.CloudQueue, actions.onCloud))
-                        add(Triple(s.wall.screenTitle, PosterWallIcon, actions.onAlbumWall))
-                        add(Triple(s.library.insights, Icons.Filled.Insights, actions.onInsights))
+                // ② 快捷入口：两张彩色提级大卡 + 若干中性小行。
+                // 桌面把「新建 / 导入 / 搜索」挂在分组标题行尾部 —— 动作贴着它作用的
+                // 集合，不再单独占一行把首屏内容往下推。
+                item(key = "quick") {
+                    val quickEntries = buildList {
+                        add(
+                            LibraryQuickEntry(
+                                title = s.library.recentPlays,
+                                subtitle = s.library.recentPlaysNote,
+                                icon = Icons.Filled.History,
+                                onClick = actions.onRecentPlays,
+                                featured = true,
+                            ),
+                        )
+                        add(
+                            LibraryQuickEntry(
+                                title = s.downloads.tabLocalLibrary,
+                                subtitle = s.downloads.localSongCount(overview.localSongs),
+                                icon = Icons.Filled.FolderOpen,
+                                onClick = actions.onLocal,
+                                featured = true,
+                            ),
+                        )
+                        // 私人 FM / 心动模式紧跟最近播放、本地媒体库（同一行提级卡的
+                        // 后两张），与首页快捷入口同序同图标：在线且音源支持推荐时才出现，
+                        // 本地模式整条不出现。文案复用首页那套（`s.home.*`），不新造字符串。
+                        if (!isLocalMode && actions.onPersonalFm != null) {
+                            add(
+                                LibraryQuickEntry(
+                                    title = s.home.personalFm,
+                                    subtitle = s.home.personalFmNote,
+                                    icon = Icons.Rounded.Radio,
+                                    onClick = actions.onPersonalFm,
+                                    featured = true,
+                                ),
+                            )
+                        }
+                        if (!isLocalMode && actions.onIntelligence != null) {
+                            add(
+                                LibraryQuickEntry(
+                                    title = s.home.intelligenceTitle,
+                                    subtitle = s.home.intelligenceNote,
+                                    icon = Icons.Rounded.Favorite,
+                                    onClick = actions.onIntelligence,
+                                    featured = true,
+                                ),
+                            )
+                        }
+                        add(
+                            LibraryQuickEntry(
+                                title = s.library.tabDownloads,
+                                subtitle = s.downloads.downloadedCount(overview.downloads),
+                                icon = Icons.Filled.Download,
+                                onClick = actions.onDownloads,
+                            ),
+                        )
+                        if (supportsCloud) {
+                            add(
+                                LibraryQuickEntry(
+                                    title = s.library.cloudDrive,
+                                    subtitle = s.library.cloudDriveNote,
+                                    icon = Icons.Filled.CloudQueue,
+                                    onClick = actions.onCloud,
+                                ),
+                            )
+                        }
+                        add(
+                            LibraryQuickEntry(
+                                title = s.wall.screenTitle,
+                                subtitle = null,
+                                icon = PosterWallIcon,
+                                onClick = actions.onAlbumWall,
+                            ),
+                        )
+                        add(
+                            LibraryQuickEntry(
+                                title = s.library.insights,
+                                subtitle = null,
+                                icon = Icons.Filled.Insights,
+                                onClick = actions.onInsights,
+                            ),
+                        )
                     }
                     Column(
                         Modifier.padding(bottom = sectionTail),
-                        verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        val rows = shortcuts.chunked(if (compact) 3 else shortcuts.size)
-                        rows.forEachIndexed { rowIndex, row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
-                                row.forEachIndexed { columnIndex, (label, icon, onClick) ->
-                                    DesktopLibraryShortcut(
-                                        label, icon, onClick, Modifier.weight(1f),
-                                        // 手机端 2×3 网格里强调一格会像"选中态"，六格统一底色；
-                                        // 桌面单行仍保留「最近播放」作为唯一表达焦点。
-                                        prominent = !compact && icon == Icons.Filled.History,
-                                        joined = compact,
-                                        // 手机端按 M3E list 拼接：外圈 20dp，相邻内角 4dp。
-                                        shape = if (compact) {
-                                            legacySegmentGridShape(
-                                                row = rowIndex,
-                                                rowCount = rows.size,
-                                                column = columnIndex,
-                                                rowSize = row.size,
-                                            )
-                                        } else {
-                                            MaterialTheme.shapes.large
+                        // 分组标题行自己排，不复用 `SectionHeader`：那一档是 24sp ExtraBold，
+                        // 与正上方的身份卡主标题同重，两行粗体叠在一起层级就平了；
+                        // 窄屏再降一档，桌面才用展示字排印。
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CpText(
+                                s.library.quickAccess,
+                                style = if (compact) {
+                                    MaterialTheme.typography.titleMedium
+                                } else {
+                                    CpExpTitle.section(s.library.quickAccess)
+                                },
+                                fontWeight = if (compact) FontWeight.SemiBold else null,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            if (!compact) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    CpSplitButton(
+                                        onLeadingClick = actions.onCreatePlaylist,
+                                        leadingContent = {
+                                            Icon(Icons.Filled.Add, null, Modifier.size(20.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            CpText(s.library.newPlaylist)
                                         },
+                                        onTrailingClick = actions.onImport,
+                                        trailingContent = {
+                                            Icon(Icons.Filled.FileUpload, s.library.importPlaylist)
+                                        },
+                                        modifier = Modifier.width(236.dp).height(CpSpacing.touchTarget),
+                                    )
+                                    DesktopLibraryActionButton(
+                                        s.library.searchLibrary,
+                                        Icons.Filled.Search,
+                                        actions.onSearch,
                                     )
                                 }
-                                if (compact) repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
+                        LibraryQuickEntries(entries = quickEntries, compact = compact)
                     }
                 }
                 item(key = "collection-toolbar") {
@@ -238,21 +336,34 @@ internal fun DesktopLibraryLayout(
                         modifier = Modifier.padding(bottom = sectionTail),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Column {
-                            CpText(
-                                s.library.libraryTitle,
-                                style = MaterialTheme.typography.titleLarge,
-                                // 手机端标题降一档字重：这一行与下方分段控件同处一屏，
-                                // 过粗会压过分段；桌面保持 Bold 维持页头分量。
-                                fontWeight = if (compact) FontWeight.SemiBold else FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            if (state.selectedTab != 0) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
                                 CpText(
-                                    s.library.libraryOffline,
+                                    s.library.libraryTitle,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    // 手机端标题降一档字重：这一行与下方分段控件同处一屏，
+                                    // 过粗会压过分段；桌面保持 Bold 维持页头分量。
+                                    fontWeight = if (compact) FontWeight.SemiBold else FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                // 副标题从「有没有离线」扩展成「有多少」：这是这一段的
+                                // 唯一量词，用户扫一眼就知道下面这一屏值得滚多久。
+                                CpText(
+                                    if (state.selectedTab != 0) {
+                                        s.library.libraryOffline
+                                    } else {
+                                        s.library.libraryPlaylistsCount(state.playlists.size)
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            }
+                            if (!compact && state.selectedTab == 0) {
+                                DesktopLibraryViewToggle(gridView, onGridViewChange)
                             }
                         }
                         Row(
@@ -267,12 +378,11 @@ internal fun DesktopLibraryLayout(
                             )
                             Spacer(Modifier.weight(1f))
                             if (compact) {
-                                // 手机端：三个动作按钮回到分段右侧，沿用之前的行内位置。
+                                // 窄屏：三个动作按钮贴着分段右侧。桌面已把它们上移到
+                                // 快捷入口标题行，这里不再重复画。
                                 DesktopLibraryActionButton(s.library.searchLibrary, Icons.Filled.Search, actions.onSearch)
                                 DesktopLibraryActionButton(s.library.importPlaylist, Icons.Filled.FileUpload, actions.onImport)
                                 DesktopLibraryActionButton(s.library.newPlaylist, Icons.Filled.Add, actions.onCreatePlaylist)
-                            } else if (state.selectedTab == 0) {
-                                DesktopLibraryViewToggle(gridView, onGridViewChange)
                             }
                         }
                     }
@@ -363,69 +473,7 @@ internal fun DesktopLibraryLayout(
                 pill = smartScroll.activePill,
                 onAction = smartScroll::triggerPill,
                 onDismiss = smartScroll::dismissPill,
-            )
-        }
-    }
-}
-
-@Composable
-private fun DesktopLibraryShortcut(
-    label: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    prominent: Boolean = false,
-    joined: Boolean = false,
-    shape: Shape = MaterialTheme.shapes.large,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val hovered by interactionSource.collectIsHoveredAsState()
-    val glass = LocalLiquidGlassEnabled.current
-    val containerColor = if (prominent) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        cp.player.app.ui.theme.cpCardSurface()
-    }
-    val contentColor = if (prominent) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    // joined（手机 2×3 连接网格）保持拼接外形，不加独立描边/悬浮阴影；桌面独立瓦片补淡描边。
-    val border = if (!joined && !prominent) bentoOutline() else null
-    val elevation by animateDpAsState(
-        targetValue = if (!joined && !glass && hovered) 5.dp else 0.dp,
-        animationSpec = CpMotion.spatialFast(),
-        label = "shortcutHoverElevation",
-    )
-    Surface(
-        onClick = onClick,
-        modifier = modifier.cpPressScale(interactionSource),
-        interactionSource = interactionSource,
-        shape = shape,
-        color = containerColor,
-        contentColor = contentColor,
-        border = border,
-        shadowElevation = elevation,
-    ) {
-        Column(
-            Modifier.height(CpSpacing.musicShortcutHeight).padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                modifier = Modifier.size(26.dp),
-                tint = if (prominent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
-            )
-            CpText(
-                label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                textAlign = TextAlign.Center,
-                color = contentColor,
+                compactCircle = true,
             )
         }
     }

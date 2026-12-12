@@ -1,6 +1,5 @@
 package cp.player.app.ui.screen
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,17 +23,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -49,7 +42,6 @@ import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -63,7 +55,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextGeometricTransform
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -74,7 +65,6 @@ import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpPlayPauseButton
 import cp.player.app.ui.component.CpPlayingEqualizer
 import cp.player.app.ui.component.CpSmoothCornerShape
-import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpSplitButton
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpWavyProgress
@@ -82,11 +72,9 @@ import cp.player.app.ui.component.LazyScrollRow
 import cp.player.app.ui.component.PlaylistCoverCard
 import cp.player.app.ui.component.SectionHeader
 import cp.player.app.ui.component.cpBounceClickable
-import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.desktopCarouselWheelScroll
 import cp.player.app.ui.component.rememberActiveProviderSupports
 import cp.player.app.ui.theme.CpExpTitle
-import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpTypography
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpIsCjkScript
@@ -215,9 +203,13 @@ internal fun DesktopDailyHero(
     val lead = songs.firstOrNull()
     val totalMs = songs.sumOf { it.durationMs }
     val heroHeight = if (compact) 336.dp else 400.dp
+    // 封面按舞台宽度比例取宽而不是写死：桌面正方形满高贴边（宽=高），
+    // 平板窄档封面约占舞台 40%（600dp 窗口约 240dp），避免挤压左翼大字报。
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val coverWidth = if (compact) (maxWidth * 0.40f).coerceIn(200.dp, 260.dp) else heroHeight
 
     Box(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .height(heroHeight)
             .clip(CpSmoothCornerShape(if (compact) 32.dp else 40.dp))
@@ -335,9 +327,10 @@ internal fun DesktopDailyHero(
                 snapshot = nowPlaying.value,
                 onTogglePlayPause = actions.onTogglePlayPause,
                 onOpenPlayer = actions.onOpenPlayer,
-                modifier = Modifier.width(heroHeight).fillMaxHeight(),
+                modifier = Modifier.width(coverWidth).fillMaxHeight(),
             )
         }
+    }
     }
 }
 
@@ -483,143 +476,22 @@ private fun HeroCoverPanel(
     }
 }
 
-// ============================================================ 快捷入口 bento
+// ============================================================ 快捷入口（提级双卡）
 
 /**
- * 快捷入口的**非对称 bento**：主入口（私人 FM / 本地随机）占 1.7 份宽并带一行副标题，
- * 另两个占 1 份。旧版是三条等宽胶囊，视觉重量完全相同，读不出主次。
+ * 桌面端快捷入口：本地曲库 / 私人 FM / 心动模式 / 最近播放四条并排一行、等宽等高。
+ * 本地模式下私人 FM 与心动模式整条不出现，只剩两条仍并排在同一行，不留空位。
  *
- * ⚠️ 主入口右侧**不放任何装饰条**：上一版在那里挂了一条静态波浪，读起来像进度条/加载条，
- * 用户第一反应是「这是啥」。宽度差异 + 副标题已经足够表达主次，不需要伪控件。
+ * 实现收在 [DesktopHomeQuickEntries]（`MusicLandingParts.kt`），这里只是桌面入口点；
+ * 手机端仍是上排彩卡 + 下排次级行的两排版式，不共用这一列。
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun DesktopQuickBento(
+internal fun DesktopQuickEntries(
     actions: HomeActions,
     dailyAvailable: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val local = AppModel.activeProvider() == null
-    val recommend = rememberActiveProviderSupports(ProviderCapability.RECOMMEND)
-    val scheme = MaterialTheme.colorScheme
-    val primaryTile = local || recommend
-
-    Row(
-        modifier = modifier.fillMaxWidth().height(112.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        if (primaryTile) {
-            // 主入口独占整列高：它是「开始听」的主动作，值得一块完整的大格。
-            QuickTile(
-                label = if (local) "本地随机" else "私人 FM",
-                note = if (local) "从本机曲库随机播放" else "根据喜好持续推荐",
-                icon = if (local) Icons.Filled.Shuffle else Icons.Filled.Radio,
-                container = scheme.secondaryContainer,
-                content = scheme.onSecondaryContainer,
-                onClick = actions.onPlayPersonalFm,
-                modifier = Modifier.weight(1.55f).fillMaxHeight(),
-            )
-        }
-        // 右侧两格上下叠：bento 的「大格 + 两个小格」在这里同时给出横向与纵向的非对称，
-        // 而不是三块同高同宽的长条。
-        Column(
-            modifier = Modifier.weight(1f).fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            QuickTile(
-                label = if (local) "本地曲库" else "心动模式",
-                note = null,
-                icon = if (local) Icons.Filled.FolderOpen else Icons.Filled.Favorite,
-                container = scheme.tertiaryContainer,
-                content = scheme.onTertiaryContainer,
-                enabled = local || dailyAvailable,
-                onClick = actions.onOpenIntelligence,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            )
-            QuickTile(
-                label = "最近播放",
-                note = null,
-                icon = Icons.Filled.History,
-                container = scheme.surfaceContainerHigh,
-                content = scheme.onSurface,
-                onClick = actions.onOpenRecentPlays,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            )
-        }
-    }
-}
-
-/**
- * 快捷入口的一格。**按可用高度自适应**：整列高（≥72dp）时用大图标 + 副标题，
- * 叠在右侧的半格（约 50dp）时收成紧凑单行 —— 同一个组件两种密度，
- * 不在外面再写一份「小号版本」。
- */
-@Composable
-private fun QuickTile(
-    label: String,
-    note: String?,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    container: Color,
-    content: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    val alpha = if (enabled) 1f else 0.38f
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier,
-        shape = CpSmoothCornerShape(28.dp),
-        color = container,
-        contentColor = content,
-    ) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val tight = maxHeight < 72.dp
-            Row(
-                Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = if (tight) 16.dp else 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (tight) 10.dp else 14.dp),
-            ) {
-                Box(
-                    Modifier
-                        .size(if (tight) 30.dp else 46.dp)
-                        .clip(CircleShape)
-                        .background(content.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        icon, null,
-                        Modifier.size(if (tight) 17.dp else 22.dp),
-                        tint = content.copy(alpha = alpha),
-                    )
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    CpText(
-                        text = label,
-                        style = if (tight) {
-                            MaterialTheme.typography.titleSmall
-                        } else {
-                            MaterialTheme.typography.titleMedium
-                        },
-                        fontWeight = FontWeight.Bold,
-                        color = content.copy(alpha = alpha),
-                        maxLines = 1,
-                    )
-                    if (note != null && !tight) {
-                        CpText(
-                            text = note,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = content.copy(alpha = 0.66f * alpha),
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
-    }
+    DesktopHomeQuickEntries(actions = actions, dailyAvailable = dailyAvailable, modifier = modifier)
 }
 
 // ============================================================ 最近播放轨道
@@ -640,27 +512,31 @@ internal fun DesktopRecentRail(
 ) {
     if (tracks.isEmpty()) return
     val s = cpStrings()
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader(
-            title = s.home.recentTitle,
-            supportingText = s.home.recentSubtitle,
-            action = {
-                TextButton(onClick = onOpenAll) { CpText(s.library.seeAll) }
-            },
-        )
-        LazyScrollRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(end = 4.dp),
-        ) {
-            itemsIndexed(tracks, key = { index, track -> "${track.id}-$index" }) { index, track ->
-                RecentRailCard(
-                    track = track,
-                    isCurrent = track.id == currentTrackId,
-                    isPlaying = isPlaying,
-                    onClick = { onPlay(track, index) },
-                    onOptions = { onOptions(track) },
-                    modifier = Modifier.width(320.dp),
-                )
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        // 平板（600dp）一张 320dp 卡占大半屏；卡宽取可用宽度的 72% 并夹在 260..320dp，桌面仍是 320dp。
+        val cardWidth = (maxWidth * 0.72f).coerceIn(260.dp, 320.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SectionHeader(
+                title = s.home.recentTitle,
+                compact = true,
+                action = {
+                    TextButton(onClick = onOpenAll) { CpText(s.library.seeAll) }
+                },
+            )
+            LazyScrollRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(end = 4.dp),
+            ) {
+                itemsIndexed(tracks, key = { index, track -> "${track.id}-$index" }) { index, track ->
+                    RecentRailCard(
+                        track = track,
+                        isCurrent = track.id == currentTrackId,
+                        isPlaying = isPlaying,
+                        onClick = { onPlay(track, index) },
+                        onOptions = { onOptions(track) },
+                        modifier = Modifier.width(cardWidth),
+                    )
+                }
             }
         }
     }
@@ -751,7 +627,6 @@ internal fun DesktopPlaylistStage(
     loading: Boolean,
     onOpen: (PlaylistSummary) -> Unit,
     onPlay: (PlaylistSummary) -> Unit,
-    subtitle: String?,
     trailing: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -760,7 +635,7 @@ internal fun DesktopPlaylistStage(
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SectionHeader(
             title = s.home.discoveryTitle,
-            supportingText = subtitle,
+            compact = true,
             action = if (trailing != null) {
                 { trailing() }
             } else {
@@ -784,39 +659,43 @@ internal fun DesktopPlaylistStage(
         }
         if (playlists.isEmpty()) return@Column
         val carouselState = rememberCarouselState { playlists.size }
-        HorizontalMultiBrowseCarousel(
-            state = carouselState,
-            preferredItemWidth = 196.dp,
-            itemSpacing = 16.dp,
-            contentPadding = PaddingValues(0.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(288.dp)
-                .desktopCarouselWheelScroll(
-                    onScrollLeft = {
-                        val target = (carouselState.currentItem - 1).coerceAtLeast(0)
-                        if (target != carouselState.currentItem) {
-                            scope.launch { carouselState.animateScrollToItem(target) }
-                        }
-                    },
-                    onScrollRight = {
-                        val target = (carouselState.currentItem + 1).coerceAtMost(playlists.lastIndex)
-                        if (target != carouselState.currentItem) {
-                            scope.launch { carouselState.animateScrollToItem(target) }
-                        }
-                    },
-                    canScrollForward = { carouselState.currentItem < playlists.lastIndex },
-                    canScrollBackward = { carouselState.currentItem > 0 },
-                ),
-        ) { index ->
-            val playlist = playlists[index]
-            PlaylistCoverCard(
-                playlist = playlist,
-                onClick = { onOpen(playlist) },
-                modifier = Modifier.fillMaxSize(),
-                fillWidth = true,
-                onPlayClick = { onPlay(playlist) },
-            )
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // 卡宽随可用宽度走（600dp 约 168dp、宽屏 196dp），高度跟着卡宽走，不写死 288dp。
+            val itemWidth = (maxWidth / 3.4f).coerceIn(160.dp, 196.dp)
+            HorizontalMultiBrowseCarousel(
+                state = carouselState,
+                preferredItemWidth = itemWidth,
+                itemSpacing = 16.dp,
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(itemWidth + 92.dp)
+                    .desktopCarouselWheelScroll(
+                        onScrollLeft = {
+                            val target = (carouselState.currentItem - 1).coerceAtLeast(0)
+                            if (target != carouselState.currentItem) {
+                                scope.launch { carouselState.animateScrollToItem(target) }
+                            }
+                        },
+                        onScrollRight = {
+                            val target = (carouselState.currentItem + 1).coerceAtMost(playlists.lastIndex)
+                            if (target != carouselState.currentItem) {
+                                scope.launch { carouselState.animateScrollToItem(target) }
+                            }
+                        },
+                        canScrollForward = { carouselState.currentItem < playlists.lastIndex },
+                        canScrollBackward = { carouselState.currentItem > 0 },
+                    ),
+            ) { index ->
+                val playlist = playlists[index]
+                PlaylistCoverCard(
+                    playlist = playlist,
+                    onClick = { onOpen(playlist) },
+                    modifier = Modifier.fillMaxSize(),
+                    fillWidth = true,
+                    onPlayClick = { onPlay(playlist) },
+                )
+            }
         }
     }
 }
@@ -832,30 +711,36 @@ internal fun DesktopPlaylistStage(
 internal fun DesktopChartBoard(
     rankings: List<RankingSummary>,
     onOpenRanking: (RankingSummary) -> Unit,
-    subtitle: String?,
     modifier: Modifier = Modifier,
 ) {
     if (rankings.isEmpty()) return
     val s = cpStrings()
-    val items = rankings.take(4)
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader(title = s.home.rankingTitle, supportingText = subtitle)
-        Row(
-            Modifier.fillMaxWidth().height(112.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            items.forEachIndexed { index, ranking ->
-                ChartBoardTile(
-                    ranking = ranking,
-                    index = index,
-                    featured = index == 0,
-                    onClick = { onOpenRanking(ranking) },
-                    modifier = Modifier
-                        .weight(if (index == 0) 1.35f else 1f)
-                        .fillMaxHeight(),
-                )
+    // 按实际宽度分列：桌面一行四列，600dp 平板一行两列（每列至少约 280dp 才放得下名次+封面+榜名）。
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val columns = if (maxWidth < 840.dp) 2 else 4
+        val items = rankings.take(columns * 2)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SectionHeader(title = s.home.rankingTitle, compact = true)
+            items.chunked(columns).forEach { rowItems ->
+                Row(
+                    Modifier.fillMaxWidth().height(112.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    rowItems.forEach { ranking ->
+                        val index = rankings.indexOf(ranking)
+                        ChartBoardTile(
+                            ranking = ranking,
+                            index = index,
+                            featured = index == 0,
+                            onClick = { onOpenRanking(ranking) },
+                            modifier = Modifier
+                                .weight(if (index == 0) 1.25f else 1f)
+                                .fillMaxHeight(),
+                        )
+                    }
+                    repeat(columns - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
-            repeat(4 - items.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
@@ -948,13 +833,12 @@ private fun ChartBoardTile(
 internal fun DesktopNewAlbumRail(
     albums: List<AlbumSummary>,
     onOpen: (AlbumSummary) -> Unit,
-    subtitle: String?,
     modifier: Modifier = Modifier,
 ) {
     if (albums.isEmpty()) return
     val s = cpStrings()
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader(title = s.home.newAlbumsTitle, supportingText = subtitle)
+        SectionHeader(title = s.home.newAlbumsTitle, compact = true)
         LazyScrollRow(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(end = 4.dp),
@@ -1005,13 +889,12 @@ internal fun DesktopNewAlbumRail(
 internal fun DesktopArtistRail(
     artists: List<ArtistSummary>,
     onOpen: (ArtistSummary) -> Unit,
-    subtitle: String?,
     modifier: Modifier = Modifier,
 ) {
     if (artists.isEmpty()) return
     val s = cpStrings()
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader(title = s.home.hotArtistsTitle, supportingText = subtitle)
+        SectionHeader(title = s.home.hotArtistsTitle, compact = true)
         LazyScrollRow(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = PaddingValues(end = 4.dp),
