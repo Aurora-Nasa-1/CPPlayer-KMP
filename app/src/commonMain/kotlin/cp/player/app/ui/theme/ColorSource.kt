@@ -3,6 +3,8 @@ package cp.player.app.ui.theme
 import androidx.compose.ui.graphics.Color
 import cp.player.app.i18n.CpStrings
 
+import com.materialkolor.PaletteStyle
+
 /**
  * 种子色来源。
  *
@@ -49,7 +51,8 @@ data class FixedThemeColorPreset(
 )
 
 val FixedThemeColorPresets: List<FixedThemeColorPreset> = listOf(
-    FixedThemeColorPreset("indigo", DefaultSeedColor) { it.appearance.fixedColorIndigo },
+    FixedThemeColorPreset("pixelPurple", DefaultSeedColor) { it.appearance.fixedColorPixelPurple },
+    FixedThemeColorPreset("indigo", Color(0xFF4F55A5)) { it.appearance.fixedColorIndigo },
     FixedThemeColorPreset("sky", Color(0xFF2B6CB0)) { it.appearance.fixedColorSky },
     FixedThemeColorPreset("teal", Color(0xFF0F766E)) { it.appearance.fixedColorTeal },
     FixedThemeColorPreset("emerald", Color(0xFF2F855A)) { it.appearance.fixedColorEmerald },
@@ -87,5 +90,47 @@ fun ColorSource.description(strings: CpStrings, platformAvailable: Boolean): Str
     }
     ColorSource.COVER -> strings.appearance.colorSourceCoverNote
     ColorSource.FIXED -> strings.appearance.colorSourceFixedNote
+}
+
+/**
+ * 调色风格：种子色展开成完整方案时的色板算法，参考 PixelPlayerOSS 的
+ * `AlbumArtPaletteStyle`（Tonal Spot / Vibrant / Expressive / Fruit Salad）。
+ *
+ * ⚠️ 默认仍是 [TONAL_SPOT]。本仓库以前踩过「Expressive 把色相偏移与容器对比整体拉高、
+ * 取色和系统对不上」的坑（见 `Color.kt` 头注），所以风格是**用户可选**而非默认切换：
+ * 不选的人和以前完全一致，喜欢 PixelPlayerOSS 那种鲜明观感的人自己打开。
+ *
+ * ⚠️Android 平台 Monet（跟随系统 / 跟随封面无封面回退）不走这条生成管线，
+ * 本设置只影响 materialkolor 生成的方案（固定配色 / 跟随封面 / 桌面端系统强调色）。
+ */
+enum class CpPaletteStyle {
+    /** 标准 tonal spot：柔和克制，与 Android 系统 Monet / Material Theme Builder 同档。 */
+    TONAL_SPOT,
+
+    /** 鲜明：拉高彩度，接近 PixelPlayerOSS 的 Vibrant 档。 */
+    VIBRANT,
+
+    /** 表现力：色相偏移与容器对比最激进，接近 PixelPlayerOSS 的 Expressive 档。 */
+    EXPRESSIVE,
+
+    /** 果缤纷：多色相并行，接近 PixelPlayerOSS 的 Fruit Salad 档。 */
+    FRUIT_SALAD,
+}
+
+/** [CpPaletteStyle] 在 materialkolor 生成管线里的对应档位。 */
+val CpPaletteStyle.materialPaletteStyle: PaletteStyle
+    get() = when (this) {
+        CpPaletteStyle.TONAL_SPOT -> PaletteStyle.TonalSpot
+        CpPaletteStyle.VIBRANT -> PaletteStyle.Vibrant
+        CpPaletteStyle.EXPRESSIVE -> PaletteStyle.Expressive
+        CpPaletteStyle.FRUIT_SALAD -> PaletteStyle.FruitSalad
+    }
+
+/** 设置页用的短标签，与 [ColorSource.displayName] 同例。 */
+fun CpPaletteStyle.displayName(strings: CpStrings): String = when (this) {
+    CpPaletteStyle.TONAL_SPOT -> strings.appearance.paletteStyleTonalSpot
+    CpPaletteStyle.VIBRANT -> strings.appearance.paletteStyleVibrant
+    CpPaletteStyle.EXPRESSIVE -> strings.appearance.paletteStyleExpressive
+    CpPaletteStyle.FRUIT_SALAD -> strings.appearance.paletteStyleFruitSalad
 }
 

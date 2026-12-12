@@ -3,18 +3,14 @@ package cp.player.app.ui.screen
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
@@ -28,7 +24,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.clickable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -36,7 +31,6 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cp.player.app.ui.navigation.RoutePage
@@ -63,7 +57,6 @@ import cp.player.app.ui.component.rememberSmartScrollState
 import cp.player.app.ui.component.settingsRowContainer
 import cp.player.app.ui.component.settingsRowHighlightContent
 import cp.player.app.ui.theme.cpNestedSurface
-import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.rememberCpListDetailPaneScaffoldNavigator
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
@@ -457,11 +450,12 @@ private fun SettingsSubItemRow(
 /**
  * 按 [SettingsGroup] 分组的入口列表。
  *
- * 两种形态由 [selectedId] 区分（不新增字段，签名与调用点都不动）：
- * - `selectedId != null`：宽屏左栏（约 360dp）—— 保持分段行 + 选中高亮，瓷砖在窄栏会挤压；
- * - `selectedId == null`：单栏首页 —— 大图标瓷砖网格（见 [SettingsTileGrid]），
- *   这是设置首页的「门面」，从竖排行换成瓷砖墙是本次大改的主体，
- *   点击语义（`onSelect`）、强调色（accent fixed 色）与组标题都不变。
+ * 单栏首页与宽屏左栏共用同一种标准行（[SettingsRow]）：圆形小图标、
+ * 标题、最多一行的描述、chevron。`selectedId` 只决定宽屏左栏的选中高亮，
+ * 单栏传 `null` 即无选中态，两端不再有两套一级页实现。
+ *
+ * 保留分区标题：一级页的入口按组分段（每组至多四个），标题让用户一眼
+ * 分清当前在哪一块；组内是连续分段卡片，不平铺成一长串。
  */
 @Composable
 internal fun SettingsGroupedList(
@@ -469,229 +463,23 @@ internal fun SettingsGroupedList(
     selectedId: String?,
     onSelect: (SettingsEntry) -> Unit,
 ) {
+    val strings = cpStrings()
     SettingsGroup.entries.forEach { group ->
         val groupEntries = entries.filter { it.group == group }
         if (groupEntries.isEmpty()) return@forEach
-        // 组标题在这里才求值：Registry 里存的是取值函数而不是现成的字符串
-        // （那里既读不到 CompositionLocal，也不该依赖组合作用域）。
-        SettingsSection(cpStrings().let(group.titleOf)) {
-            if (selectedId == null) {
-                SettingsTileGrid(groupEntries, onSelect)
-            } else {
-                groupEntries.forEachIndexed { index, entry ->
-                    SettingsRow(
-                        entry = entry,
-                        index = index,
-                        total = groupEntries.size,
-                        isSelected = entry.id == selectedId,
-                        onClick = { onSelect(entry) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * 单栏设置首页的瓷砖网格：≥560dp 三列、以下两列，大图标徽章 + 标题 + 副标题。
- *
- * 降艳 + 对齐版（第二轮返工，针对「太艳丽、同行参差留空」）：
- * 1. **卡面去色**：整卡从 `secondaryContainer` 彩底改回 `cpCardSurface()` 中性卡面，
- *    彩色饱和度只保留在左上角 44dp 徽章上，且徽章用 tonal 容器色
- *    （`primaryContainer / secondaryContainer / tertiaryContainer`）而非 fixed 高艳色 ——
- *    深色下不再荧光发白，浅色下也不再整墙泛紫；
- * 2. **同行等高**：每行 `Row(IntrinsicSize.Min)` + 瓷砖 `fillMaxHeight`（见 [SettingsTile] 里
- *    对行高的 `heightIn` 兜底），标题区用 `weight(1f)` 占位、副标题钉在卡片底部 ——
- *    短文案的瓷砖不再矮一截露出一道空隙，同一行底部严格对齐；
- * 3. **交错按可见序号奇偶**：徽章形状由条目在**本组过滤后列表**里的序号决定
- *    （偶数序号圆形、奇数序号圆角方块），形成稳定交错，不按行号算。
- *    入口在 [settingsEntries] 已按平台（desktopOnly/androidOnly）与构建渠道
- *    （debugOnly）过滤完才进到这里，故非 DEBUG / Android / 桌面手机版预览下，
- *    可见条目的奇偶位都不受隐藏项影响；组间从 0 重新计数、组内连续交错。
- *    组内最后一行若只剩一张瓷砖，让它占满整行横排，不留半宽空洞
- *    （整行偏移会让滚动列边缘毛刺、点击热区错位，故不做）。
- * 瓷砖仍**竖排**（图标在上、文字在下），点击走普通 `clickable`；
- * ⚠️ 组内 `SettingsSection` 已经是滚动列里的普通 `Column`，这里按行分 Row 即可，
- * 不要套懒网格（嵌套懒网格会量高失败）。
- */
-@Composable
-internal fun SettingsTileGrid(
-    groupEntries: List<SettingsEntry>,
-    onSelect: (SettingsEntry) -> Unit,
-) {
-    val strings = cpStrings()
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns = if (maxWidth >= 560.dp) 3 else 2
-        val rows = groupEntries.chunked(columns)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            rows.forEachIndexed { rowIndex, rowEntries ->
-                // 末行单卡占满整行：避免半宽瓷砖 + 半宽空洞的「缺角」感（交错节奏的一部分）。
-                val loneLastTile = rowIndex == rows.lastIndex &&
-                    rowEntries.size == 1 && columns == 2
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    rowEntries.forEachIndexed { colIndex, entry ->
-                        // 按组内可见序号（过滤后、chunk 前）定奇偶，与列宽无关：
-                        // 2 列时序号奇偶 = 行奇偶与列奇偶的异或，3 列时同理自动成立。
-                        val visibleIndex = rowIndex * columns + colIndex
-                        SettingsTile(
-                            entry = entry,
-                            strings = strings,
-                            evenIndex = visibleIndex % 2 == 0,
-                            onSelect = onSelect,
-                            modifier = if (loneLastTile) {
-                                // 占满整行时徽章与文字改横排，避免超宽卡内部大面积留白。
-                                Modifier.weight(1f)
-                            } else {
-                                Modifier.weight(1f)
-                            },
-                            horizontal = loneLastTile,
-                        )
-                    }
-                    if (!loneLastTile) {
-                        repeat(columns - rowEntries.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * 单块瓷砖：中性卡面 + tonal 徽章 + 标题占位 + 副标题钉底。
- *
- * 同行等高靠外层 `Row(IntrinsicSize.Min)`，这里只需让内容柱填满高度：
- * 标题块 `weight(1f)` 吃掉短文案下多出来的高度，副标题因此始终落在同一条底线上 ——
- * 这是「矮卡露空」修复的关键，不要改回 `Arrangement.spacedBy` 顶对齐。
- * 交错按 [evenIndex] 换徽章形状（偶数序号圆、奇数序号方角），不位移整行。
- */
-@Composable
-private fun SettingsTile(
-    entry: SettingsEntry,
-    strings: cp.player.app.i18n.CpStrings,
-    evenIndex: Boolean,
-    onSelect: (SettingsEntry) -> Unit,
-    modifier: Modifier = Modifier,
-    horizontal: Boolean = false,
-) {
-    val scheme = MaterialTheme.colorScheme
-    // 降艳：徽章只用 tonal 容器一档，图标跟随同系 on*Container，不再用 fixed 高艳对色。
-    val badgeContainer = when (entry.accent) {
-        SettingsAccent.PRIMARY -> scheme.primaryContainer
-        SettingsAccent.SECONDARY -> scheme.secondaryContainer
-        SettingsAccent.TERTIARY -> scheme.tertiaryContainer
-    }
-    val badgeContent = when (entry.accent) {
-        SettingsAccent.PRIMARY -> scheme.onPrimaryContainer
-        SettingsAccent.SECONDARY -> scheme.onSecondaryContainer
-        SettingsAccent.TERTIARY -> scheme.onTertiaryContainer
-    }
-    // 交错节奏：按可见序号奇偶错落徽章形状，卡面统一中性色避免整墙变色。
-    val badgeShape = if (evenIndex) {
-        CircleShape
-    } else {
-        MaterialTheme.shapes.medium
-    }
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
-        color = cpCardSurface(),
-        modifier = modifier.heightIn(min = 148.dp),
-    ) {
-        if (horizontal) {
-            // 末行单卡占满整行：徽章在左、文字在右横排，避免超宽卡竖排大面积留白。
-            Row(
-                Modifier
-                    .clickableTile(entry, onSelect)
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Surface(
-                    shape = badgeShape,
-                    color = badgeContainer,
-                    modifier = Modifier.size(52.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = entry.icon,
-                            contentDescription = null,
-                            tint = badgeContent,
-                            modifier = Modifier.size(28.dp),
-                        )
-                    }
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    CpText(
-                        text = entry.titleOf(strings),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                    )
-                    CpText(
-                        text = entry.subtitleOf(strings),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 3,
-                    )
-                }
-            }
-            return@Surface
-        }
-        Column(
-            Modifier
-                .clickableTile(entry, onSelect)
-                .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-        ) {
-            Surface(
-                shape = badgeShape,
-                color = badgeContainer,
-                    modifier = Modifier.size(if (evenIndex) 44.dp else 40.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = entry.icon,
-                        contentDescription = null,
-                        tint = badgeContent,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            // 标题区占高：短标题时 weight 吃掉余高，副标题钉底 —— 同行底部严格对齐。
-            Column(
-                Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                CpText(
-                    text = entry.titleOf(strings),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
+        SettingsSection(strings.let(group.titleOf)) {
+            groupEntries.forEachIndexed { index, entry ->
+                SettingsRow(
+                    entry = entry,
+                    index = index,
+                    total = groupEntries.size,
+                    isSelected = entry.id == selectedId,
+                    onClick = { onSelect(entry) },
                 )
             }
-            CpText(
-                text = entry.subtitleOf(strings),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-            )
         }
     }
 }
-
-// 瓷砖点击面：与行组件同一个 `clickable` 语义，仅形状不同（tile 本身已裁圆角）。
-private fun Modifier.clickableTile(
-    entry: SettingsEntry,
-    onSelect: (SettingsEntry) -> Unit,
-): Modifier = this.clickable { onSelect(entry) }
 
 /**
  * 设置首页的分类行：`SettingsClickItem` + `MonetIcon` 的组合。
@@ -717,6 +505,8 @@ private fun SettingsRow(
         total = total,
         onClick = onClick,
         selected = isSelected,
+        // 一级首页描述最多一行：统一行高，截断可接受；子屏说明不走这里。
+        subtitleMaxLines = 1,
         showChevron = true,
         leadingContent = {
             // 选中态与 SettingsSubItemRow 一致：图标块透明化，图标跟随高亮内容色。

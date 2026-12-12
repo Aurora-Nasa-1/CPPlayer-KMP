@@ -28,6 +28,7 @@ import cp.player.app.ui.component.SettingsSwitchItem
 import cp.player.app.ui.component.SettingsToggleOption
 import cp.player.app.ui.component.settingsRowHighlightContent
 import cp.player.app.ui.theme.ColorSource
+import cp.player.app.ui.theme.CpPaletteStyle
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.ThemeMode
 import cp.player.app.ui.theme.description
@@ -52,6 +53,7 @@ class DarkThemeSettingsScreen : RoutePage {
         val themeMode by AppModel.themeModeFlow.collectAsState()
         val pureBlack by AppModel.pureBlackFlow.collectAsState()
         val colorSource by AppModel.colorSourceFlow.collectAsState()
+        val paletteStyle by AppModel.paletteStyleFlow.collectAsState()
         val fixedColorPresetId by AppModel.fixedColorPresetIdFlow.collectAsState()
         val playerCoverScope by AppModel.playerCoverScopeFlow.collectAsState()
         val isDark = LocalIsDarkTheme.current
@@ -113,7 +115,8 @@ class DarkThemeSettingsScreen : RoutePage {
 
                 // 4. 色彩系统与取色来源
                 val showFixedPreset = colorSource == ColorSource.FIXED
-                val colorSectionTotal = if (showFixedPreset) 3 else 2
+                // 调色风格行与取色来源恒定跟随（平台 Monet 时置灰 —— 那条路径带不了风格参数）
+                val colorSectionTotal = if (showFixedPreset) 4 else 3
                 var colorRowIndex = 0
                 SettingsSection(s.appearance.colorSource) {
                     SettingsSegmentedItem(
@@ -125,6 +128,19 @@ class DarkThemeSettingsScreen : RoutePage {
                         onSelect = { index ->
                             availableSources.getOrNull(index)?.let(AppModel::setColorSource)
                         },
+                        index = colorRowIndex++,
+                        total = colorSectionTotal,
+                    )
+                    SettingsSegmentedItem(
+                        title = s.appearance.paletteStyle,
+                        subtitle = paletteStyle.displayName(s),
+                        icon = Icons.Filled.Palette,
+                        options = CpPaletteStyle.entries.map { it.displayName(s) },
+                        selectedIndex = CpPaletteStyle.entries.indexOf(paletteStyle).coerceAtLeast(0),
+                        onSelect = { index ->
+                            CpPaletteStyle.entries.getOrNull(index)?.let(AppModel::setPaletteStyle)
+                        },
+                        enabled = colorSource != ColorSource.PLATFORM,
                         index = colorRowIndex++,
                         total = colorSectionTotal,
                     )
@@ -166,7 +182,10 @@ class DarkThemeSettingsScreen : RoutePage {
                         total = colorSectionTotal,
                     )
                 }
-                SettingsNote(colorSource.description(s, platformAvailable))
+                SettingsNote(
+                    colorSource.description(s, platformAvailable) +
+                        "\n" + s.appearance.paletteStyleNote,
+                )
 
             }
         }

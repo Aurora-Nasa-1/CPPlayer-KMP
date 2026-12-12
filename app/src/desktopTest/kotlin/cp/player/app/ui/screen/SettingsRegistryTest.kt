@@ -103,16 +103,40 @@ class SettingsRegistryTest {
         withReleaseChannel("debug") {
             val byGroup = settingsEntries().groupBy { it.group }
             assertEquals(
-                listOf("appearance", "playback", "storage", "shortcuts") +
-                    if (cp.player.app.ui.a2ui.A2UI_ENTRY_ENABLED) listOf("ai_settings") else emptyList(),
-                byGroup[SettingsGroup.GENERAL]?.map { it.id },
-                "「通用」组的内容或顺序变了",
+                listOf(
+                    "appearance", "playback", "storage", "shortcuts",
+                ),
+                byGroup[SettingsGroup.ESSENTIAL]?.map { it.id },
+                "「常用」组的内容或顺序变了",
             )
             assertEquals(
-                listOf("account", "plugins"),
-                byGroup[SettingsGroup.ACCOUNT_AND_PROVIDER]?.map { it.id },
-                "「账号与音源」组的内容或顺序变了",
+                // AI 入口受 A2UI_ENTRY_ENABLED 控制；关时本组只剩三项。
+                // 顺序即渲染顺序：注册表按分组 ordinal 稳定排序，`scrobble` 的
+                // 定义留在连接区文件段落里，但渲染时归到本组末尾。
+                listOf("account", "plugins") +
+                    if (cp.player.app.ui.a2ui.A2UI_ENTRY_ENABLED) listOf("ai_settings") else emptyList<String>() +
+                    listOf("scrobble"),
+                byGroup[SettingsGroup.ACCOUNT_PROVIDER]?.map { it.id },
+                "「账号与同步」组的内容或顺序变了",
             )
+            assertEquals(
+                // ⚠️ `standby`（局域网设备）与 `msg_notify`（私信通知）是同一件事的两面
+                // （桌面端只有常驻托盘才收得到通知），所以紧挨着。
+                // `external_access` 是唯一的对外服务入口（2026-10-10 合并自
+                // `stream_output` + `integration`，两者共用同一份 LocalServerConfig）。
+                listOf("external_access") +
+                    if (cp.player.app.platform.isAndroidPlatform()) listOf("lyric_push") else emptyList<String>() +
+                    listOf("standby", "msg_notify"),
+                byGroup[SettingsGroup.CONNECTIVITY]?.map { it.id },
+                "「连接与集成」组的内容或顺序变了",
+            )
+            // 一级页每组最多四个入口（按原始定义计）：标准行平铺时单组过长会挤压可读性。
+            byGroup.forEach { (group, groupEntries) ->
+                assertTrue(
+                    groupEntries.size <= 4,
+                    "分组 $group 有 ${groupEntries.size} 个可见入口，超过一级页上限 4",
+                )
+            }
             assertEquals(
                 // ⚠️ `standby`（局域网设备）是后来加的入口，这一行当时没跟着更新，
                 // 于是快照测试一直挂在红灯上 —— 本次迁移顺手补回来。
@@ -122,14 +146,14 @@ class SettingsRegistryTest {
                 // ⚠️ 2026-10-10：`stream_output` + `integration` 合成 `external_access`
                 // ——两者共用同一份 LocalServerConfig，分成两个入口时「允许第三方读数据」
                 // 依赖的总开关在另一页。合并后这一组只剩一个对外入口。
-                listOf("external_access", "standby", "msg_notify", "scrobble"),
-                byGroup[SettingsGroup.CONNECTIVITY]?.map { it.id },
-                "「连接与集成」组的内容或顺序变了",
+                listOf("diagnostics", "render_tuning", "onboarding", "feature_flags"),
+                byGroup[SettingsGroup.DEVELOPER]?.map { it.id },
+                "「开发者」组的内容或顺序变了",
             )
             assertEquals(
-                listOf("about", "diagnostics", "render_tuning", "onboarding", "feature_flags"),
-                byGroup[SettingsGroup.OTHER]?.map { it.id },
-                "「其他」组的内容或顺序变了",
+                listOf("about"),
+                byGroup[SettingsGroup.ABOUT]?.map { it.id },
+                "「关于」组的内容或顺序变了",
             )
         }
     }
@@ -337,15 +361,12 @@ class SettingsRegistryTest {
     }
 
     /**
-     * 瓷砖交错按「过滤后可见序号」奇偶定形状（见 `SettingsTileGrid`）：
-     * [settingsEntries] 先按 desktopOnly / androidOnly / debugOnly 过滤完，
-     * 分组与分块只对可见列表算 `row * columns + col`，故各平台、
-     * 正式渠道（stable，非 DEBUG）下隐藏项不会带偏其余条目的奇偶位。
-     * 这里钉住该口径的前提：stable 与 debug 两轨的可见列表，
+     * 标准行顺序即注册表（按分组）顺序，过滤只删不重排。
+     * 这里钉住前提：stable 与 debug 两轨的可见列表，
      * 差集恰好是三个 debugOnly 入口，且 stable 顺序是 debug 顺序的子序列。
      */
     @Test
-    fun `tile stagger visible order is stable minus debugOnly entries`() {
+    fun `row order follows registry order and stable is debug minus debugOnly`() {
         withReleaseChannel("stable") {
             val stable = settingsEntries().map { it.id }
             withReleaseChannel("debug") {

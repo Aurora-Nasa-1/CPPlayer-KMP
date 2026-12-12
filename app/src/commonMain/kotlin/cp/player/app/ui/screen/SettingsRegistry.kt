@@ -41,17 +41,20 @@ import cp.player.app.version.AppVersion
  * 多语言改动须知见 `docs/dev/I18N.md`。
  */
 enum class SettingsGroup(val titleOf: (CpStrings) -> String) {
-    /** 跟内容本身无关的偏好：长什么样、怎么播、存哪。 */
-    GENERAL({ it.settings.groupGeneral }),
+    /** 日常会动的设置：外观、播放、存储、快捷键。一级页只放高频项，每组最多四个入口。 */
+    ESSENTIAL({ it.settings.groupGeneral }),
 
-    /** 我是谁、我从哪个音源拿内容。 */
-    ACCOUNT_AND_PROVIDER({ it.settings.groupAccountProvider }),
+    /** 账号、插件、AI 与听歌记录同步。AI 入口受总开关控制，关时本组只剩三项。 */
+    ACCOUNT_PROVIDER({ it.settings.groupAccountProvider }),
 
-    /** 和本机之外的软件打交道。 */
+    /** 与外界打交道：对外服务、歌词投放、后台常驻与消息通知。 */
     CONNECTIVITY({ it.settings.groupConnectivity }),
 
     /** 低频 + 开发者向。放最末；其中排查/开发专用的入口只在 debug 构建展示（`debugOnly`）。 */
-    OTHER({ it.settings.groupOther }),
+    DEVELOPER({ it.settings.groupDeveloper }),
+
+    /** 版本、更新与项目信息。单独垫底，不和「其他」混在一起。 */
+    ABOUT({ it.settings.groupAbout }),
 }
 
 /**
@@ -164,7 +167,8 @@ sealed interface SettingsSearchResult {
 /**
  * 全部设置入口，按 [SettingsGroup] 的出现顺序排列。
  *
- * 顺序即渲染顺序：`GENERAL` → `ACCOUNT_AND_PROVIDER` → `CONNECTIVITY` → `OTHER`。
+ * 顺序即渲染顺序：`ESSENTIAL` → `ACCOUNT_PROVIDER` → `CONNECTIVITY`
+ * → `DEVELOPER` → `ABOUT`，每组原始定义最多四个入口。
  */
 fun settingsEntries(
     hasHardwareKeyboard: Boolean = isHardwareKeyboardConnected(),
@@ -172,8 +176,9 @@ fun settingsEntries(
     addAll(generalEntries())
     addAll(accountEntries())
     addAll(connectivityEntries())
-    addAll(otherEntries())
-}.filter { entry ->
+    addAll(developerEntries())
+    addAll(aboutEntries())
+}.sortedBy { it.group.ordinal }.filter { entry ->
     (!entry.desktopOnly || !isAndroidPlatform()) &&
         (!entry.androidOnly || isAndroidPlatform()) &&
         (!entry.debugOnly || AppVersion.isDesktopRunOrDebug) &&
@@ -183,7 +188,7 @@ fun settingsEntries(
 private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
     SettingsEntry(
         id = "appearance",
-        group = SettingsGroup.GENERAL,
+        group = SettingsGroup.ESSENTIAL,
         titleOf = { it.settings.itemAppearance.title },
         subtitleOf = { it.settings.itemAppearance.subtitle + " · " + it.appearance.themeMode },
         icon = Icons.Filled.Palette,
@@ -235,6 +240,16 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                 titleOf = { it.appearance.fixedColorPreset },
                 subtitleOf = { it.appearance.fixedColorPresetNote },
                 keywords = listOf("固定配色", "主题色", "预设", "色板", "fixed color", "accent", "preset"),
+                sectionOf = { it.appearance.sectionLook },
+            ),
+            SettingsSubItem(
+                id = "appearance_palette_style",
+                titleOf = { it.appearance.paletteStyle },
+                subtitleOf = { it.appearance.paletteStyleNote },
+                keywords = listOf(
+                    "调色风格", "配色风格", "鲜明", "表现力", "果缤纷", "palette style",
+                    "vibrant", "expressive", "tonal spot", "fruit salad",
+                ),
                 sectionOf = { it.appearance.sectionLook },
             ),
             SettingsSubItem(
@@ -367,6 +382,30 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                 titleOf = { it.appearance.autoHideBottomBar },
                 subtitleOf = { it.appearance.autoHideBottomBarNote },
                 keywords = listOf("底栏", "播放条", "隐藏底栏", "自动隐藏", "收起底栏", "全屏", "沉浸", "bottom bar"),
+                sectionOf = { it.appearance.sectionMotion },
+                mobileOnly = true,
+            ),
+            SettingsSubItem(
+                id = "appearance_bottom_bar_style",
+                titleOf = { it.appearance.bottomBarStyle },
+                subtitleOf = { it.appearance.bottomBarStyleNote },
+                keywords = listOf("底栏", "导航栏", "底部导航", "悬浮", "胶囊", "全宽", "贴边", "样式", "bottom bar", "navigation bar", "floating", "full width"),
+                sectionOf = { it.appearance.sectionMotion },
+                mobileOnly = true,
+            ),
+            SettingsSubItem(
+                id = "appearance_bottom_bar_compact",
+                titleOf = { it.appearance.bottomBarCompact },
+                subtitleOf = { it.appearance.bottomBarCompactNote },
+                keywords = listOf("底栏", "导航栏", "紧凑", "仅图标", "高度", "compact", "bottom bar", "navigation bar"),
+                sectionOf = { it.appearance.sectionMotion },
+                mobileOnly = true,
+            ),
+            SettingsSubItem(
+                id = "appearance_bottom_bar_corner",
+                titleOf = { it.appearance.bottomBarCorner },
+                subtitleOf = { it.appearance.bottomBarCornerNote },
+                keywords = listOf("底栏", "导航栏", "圆角", "半径", "corner", "radius", "bottom bar", "navigation bar"),
                 sectionOf = { it.appearance.sectionMotion },
                 mobileOnly = true,
             ),
@@ -621,7 +660,7 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
     ),
     SettingsEntry(
         id = "playback",
-        group = SettingsGroup.GENERAL,
+        group = SettingsGroup.ESSENTIAL,
         titleOf = { it.settings.itemPlayback.title },
         subtitleOf = { it.settings.itemPlayback.subtitle },
         icon = Icons.Filled.PlayArrow,
@@ -780,7 +819,7 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
     ),
     SettingsEntry(
         id = "storage",
-        group = SettingsGroup.GENERAL,
+        group = SettingsGroup.ESSENTIAL,
         titleOf = { it.settings.itemStorage.title },
         subtitleOf = { it.settings.itemStorage.subtitle },
         icon = Icons.Filled.Storage,
@@ -840,7 +879,7 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
     ),
     SettingsEntry(
         id = "shortcuts",
-        group = SettingsGroup.GENERAL,
+        group = SettingsGroup.ESSENTIAL,
         titleOf = { it.settings.itemShortcuts.title },
         subtitleOf = { it.settings.itemShortcuts.subtitle },
         icon = Icons.Filled.Keyboard,
@@ -877,7 +916,7 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
     // 恢复时把 `A2UI_ENTRY_ENABLED` 改回 true 即可，不要在这里单独删/加。
     if (cp.player.app.ui.a2ui.A2UI_ENTRY_ENABLED) SettingsEntry(
         id = "ai_settings",
-        group = SettingsGroup.GENERAL,
+        group = SettingsGroup.ACCOUNT_PROVIDER,
         titleOf = { it.ai.settingsTitle },
         subtitleOf = { it.ai.settingsSubtitle },
         icon = Icons.Filled.AutoAwesome,
@@ -916,7 +955,7 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
 private fun accountEntries(): List<SettingsEntry> = listOf(
     SettingsEntry(
         id = "account",
-        group = SettingsGroup.ACCOUNT_AND_PROVIDER,
+        group = SettingsGroup.ACCOUNT_PROVIDER,
         titleOf = { it.settings.itemAccount.title },
         subtitleOf = { it.settings.itemAccount.subtitle },
         icon = Icons.Filled.Person,
@@ -935,11 +974,11 @@ private fun accountEntries(): List<SettingsEntry> = listOf(
     ),
     SettingsEntry(
         id = "plugins",
-        group = SettingsGroup.ACCOUNT_AND_PROVIDER,
+        group = SettingsGroup.ACCOUNT_PROVIDER,
         titleOf = { it.pluginRepository.title },
         subtitleOf = { it.pluginRepository.subtitle },
         icon = Icons.Filled.Extension,
-        accent = SettingsAccent.PRIMARY,
+        accent = SettingsAccent.SECONDARY,
         keywords = listOf(
             "插件", "音源", "歌词", "仓库", "安装", "更新", "导入", "模块", "切换", "启用", "排序", "优先级",
             "音源配置", "歌词来源", "歌词插件", "provider", "lyrics", "plugin", "repository", "catalog",
@@ -1108,7 +1147,7 @@ private fun connectivityEntries(): List<SettingsEntry> = listOf(
         titleOf = { it.settings.itemStandby.title },
         subtitleOf = { it.settings.itemStandby.subtitle },
         icon = Icons.Filled.Wifi,
-        accent = SettingsAccent.TERTIARY,
+        accent = SettingsAccent.PRIMARY,
         keywords = listOf(
             "设备", "同步", "保活", "后台", "常驻", "熄屏", "锁屏", "掉线", "搜不到",
             "设备发现", "局域网", "听歌记录", "wifi", "组播", "standby", "sync", "keepalive",
@@ -1193,7 +1232,7 @@ private fun connectivityEntries(): List<SettingsEntry> = listOf(
     ),
     SettingsEntry(
         id = "scrobble",
-        group = SettingsGroup.CONNECTIVITY,
+        group = SettingsGroup.ACCOUNT_PROVIDER,
         titleOf = { it.scrobble.entryTitle },
         subtitleOf = { it.scrobble.entrySubtitle },
         icon = Icons.Filled.CloudSync,
@@ -1221,36 +1260,10 @@ private fun connectivityEntries(): List<SettingsEntry> = listOf(
     ),
 )
 
-private fun otherEntries(): List<SettingsEntry> = listOf(
-    SettingsEntry(
-        id = "about",
-        group = SettingsGroup.OTHER,
-        titleOf = { it.settings.itemAbout.title },
-        subtitleOf = { it.settings.itemAbout.subtitle },
-        icon = Icons.Filled.Info,
-        accent = SettingsAccent.SECONDARY,
-        keywords = listOf("版本", "更新", "项目", "主页", "赞助", "支持", "about", "version", "update"),
-        subItems = listOf(
-            SettingsSubItem(
-                id = "about_version_update",
-                titleOf = { it.about.checkUpdate },
-                subtitleOf = { it.settings.itemAbout.subtitle },
-                keywords = listOf("版本", "更新", "检查更新", "升级", "最新版", "version", "update"),
-                sectionOf = { it.about.screenTitle },
-            ),
-            SettingsSubItem(
-                id = "about_github_sponsor",
-                titleOf = { it.about.githubProject },
-                subtitleOf = { it.about.sponsorDeveloperSubtitle },
-                keywords = listOf("开源", "主页", "github", "赞助", "鸣谢", "支持", "sponsor"),
-                sectionOf = { it.about.projectSection },
-            ),
-        ),
-        screen = { _ -> AboutScreen() },
-    ),
+private fun developerEntries(): List<SettingsEntry> = listOf(
     SettingsEntry(
         id = "diagnostics",
-        group = SettingsGroup.OTHER,
+        group = SettingsGroup.DEVELOPER,
         titleOf = { it.settings.itemDiagnostics.title },
         subtitleOf = { it.settings.itemDiagnostics.subtitle },
         icon = Icons.Filled.BugReport,
@@ -1276,7 +1289,7 @@ private fun otherEntries(): List<SettingsEntry> = listOf(
     ),
     SettingsEntry(
         id = "render_tuning",
-        group = SettingsGroup.OTHER,
+        group = SettingsGroup.DEVELOPER,
         titleOf = { it.settings.itemRenderTuning.title },
         subtitleOf = { it.settings.itemRenderTuning.subtitle },
         icon = Icons.Filled.Memory,
@@ -1319,7 +1332,7 @@ private fun otherEntries(): List<SettingsEntry> = listOf(
     ),
     SettingsEntry(
         id = "onboarding",
-        group = SettingsGroup.OTHER,
+        group = SettingsGroup.DEVELOPER,
         titleOf = { it.settings.itemOnboarding.title },
         subtitleOf = { it.settings.itemOnboarding.subtitle },
         icon = Icons.Filled.WavingHand,
@@ -1341,7 +1354,7 @@ private fun otherEntries(): List<SettingsEntry> = listOf(
     ),
     SettingsEntry(
         id = "feature_flags",
-        group = SettingsGroup.OTHER,
+        group = SettingsGroup.DEVELOPER,
         titleOf = { it.settings.itemFeatureFlags.title },
         subtitleOf = { it.settings.itemFeatureFlags.subtitle },
         icon = Icons.Filled.Flag,
@@ -1350,5 +1363,34 @@ private fun otherEntries(): List<SettingsEntry> = listOf(
         // 统一 Feature Flag 调试页：仅 debug 渠道或本地运行展示，避免正式版用户误触实验开关。
         debugOnly = true,
         screen = { _ -> FeatureFlagsSettingsScreen() },
+    ),
+)
+
+private fun aboutEntries(): List<SettingsEntry> = listOf(
+    SettingsEntry(
+        id = "about",
+        group = SettingsGroup.ABOUT,
+        titleOf = { it.settings.itemAbout.title },
+        subtitleOf = { it.settings.itemAbout.subtitle },
+        icon = Icons.Filled.Info,
+        accent = SettingsAccent.SECONDARY,
+        keywords = listOf("版本", "更新", "项目", "主页", "赞助", "支持", "about", "version", "update"),
+        subItems = listOf(
+            SettingsSubItem(
+                id = "about_version_update",
+                titleOf = { it.about.checkUpdate },
+                subtitleOf = { it.settings.itemAbout.subtitle },
+                keywords = listOf("版本", "更新", "检查更新", "升级", "最新版", "version", "update"),
+                sectionOf = { it.about.screenTitle },
+            ),
+            SettingsSubItem(
+                id = "about_github_sponsor",
+                titleOf = { it.about.githubProject },
+                subtitleOf = { it.about.sponsorDeveloperSubtitle },
+                keywords = listOf("开源", "主页", "github", "赞助", "鸣谢", "支持", "sponsor"),
+                sectionOf = { it.about.projectSection },
+            ),
+        ),
+        screen = { _ -> AboutScreen() },
     ),
 )

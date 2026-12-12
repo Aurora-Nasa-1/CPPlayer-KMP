@@ -28,17 +28,23 @@ import kotlin.math.PI
 // 现在两条路走同一个函数：`dynamicColorScheme(seed, SPEC_2025, TonalSpot)`。
 // 差异只剩「种子色是哪个」，不再有「色板是不是漏填」这一类问题。
 //
-// ⚠️ **`style` 不要改成 `Expressive`。** 那一档会把色相偏移与容器对比整体拉高，
-// 表现就是「取色很怪、和系统对不上」—— 已经踩过一次。M3E 的表达性来自形状与动效
-// （见 `Motion.kt` / `Shape.kt`），不是配色饱和度。
+// ⚠️ **默认 `style` 不要改成 `Expressive`。** 那一档会把色相偏移与容器对比整体拉高，
+// 表现就是「取色很怪、和系统对不上」—— 已经踩过一次。M3E 的表达性主要来自形状与动效
+// （见 `Motion.kt` / `Shape.kt`），不是配色饱和度。所以现在的策略是：默认仍为
+// `TonalSpot`，另把四档风格（TonalSpot / Vibrant / Expressive / FruitSalad，参考
+// PixelPlayerOSS 的 `AlbumArtPaletteStyle`）开放为用户可选设置（见 `CpPaletteStyle`），
+// 默认不选的人与以前完全一致；Expressive 只出现在用户主动选择时。
 
 /**
  * 内置固定种子色，同时是 [ColorSource.FIXED] 的种子与所有回退路径的兜底种子。
  *
- * 蓝紫。调色风格固定 `SPEC_2025` + `TonalSpot`，与 Android 系统 Monet /
- * Material Theme Builder 同一档 —— 这是「取色和其他 MD3 应用一致」的基准。
+ * 鲜亮紫 `#AB47BC`，取自 PixelPlayerOSS 的签名主色 `PixelPlayerPurplePrimary`：
+ * 比旧默认蓝紫 `#4F55A5` 更鲜明，正是那份参考实现「一眼紫」的来源。
+ * 调色规格固定 `SPEC_2025`；风格默认 `TonalSpot`（用户可选，见 [CpPaletteStyle]），
+ * 与 Android 系统 Monet / Material Theme Builder 同一档 —— 这是
+ * 「取色和其他 MD3 应用一致」的基准。
  */
-val PrimaryLight = Color(0xFF4F55A5)
+val PrimaryLight = Color(0xFFAB47BC)
 
 /**
  * 从种子展开整套 M3 方案。

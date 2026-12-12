@@ -96,7 +96,7 @@ import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpText
-import cp.player.app.ui.navigation.LocalDisplayedRoutePage
+import cp.player.app.ui.navigation.LocalDisplayedRouteKey
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.delay
 
@@ -602,13 +602,13 @@ private fun RowTitle(text: String, color: Color, fontWeight: FontWeight = FontWe
  * 让行高随内容增长比静默省略更可靠。
  */
 @Composable
-private fun RowSubtitle(text: String, color: Color) {
+private fun RowSubtitle(text: String, color: Color, maxLines: Int = Int.MAX_VALUE) {
     CpText(
         text = text,
         style = MaterialTheme.typography.bodyMedium,
         color = color,
         fontWeight = FontWeight.Normal,
-        maxLines = Int.MAX_VALUE,
+        maxLines = maxLines,
     )
 }
 
@@ -711,6 +711,8 @@ fun Modifier.settingsSearchTarget(
  *   仅当 [trailingContent] 里放了**独立可操作**的控件（行尾的「删除」「移除」图标按钮）时
  *   传 `false` —— 合并会把子节点的点击动作并进父节点，读屏用户就再也点不到那个按钮了。
  *   这一条是本仓库 2026-10-01 统一版式时补上的：音源管理与账号页的行尾都有删除按钮。
+ * @param subtitleMaxLines 副标题最多行数。默认不限行（子屏说明需完整显示）；
+ *   设置一级首页传 1 —— 首页只是导航说明，截断可接受，统一行高比换行更重要。
  */
 @Composable
 fun SettingsClickItem(
@@ -727,6 +729,7 @@ fun SettingsClickItem(
     selected: Boolean = false,
     mergeSemantics: Boolean = true,
     containerColor: Color = Color.Unspecified,
+    subtitleMaxLines: Int = Int.MAX_VALUE,
     supportingContent: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
@@ -775,7 +778,7 @@ fun SettingsClickItem(
         headlineContent = { RowTitle(title, titleColor, titleFontWeight) },
         supportingContent = if (subtitle != null || supportingContent != null) {
             {
-                subtitle?.let { RowSubtitle(it, subtitleColor) }
+                subtitle?.let { RowSubtitle(it, subtitleColor, subtitleMaxLines) }
                 supportingContent?.invoke()
             }
         } else null,
@@ -816,6 +819,10 @@ fun SettingsSwitchItem(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     containerColor: Color = Color.Unspecified,
+    /** 开关选中态轨道色；`Unspecified` 沿用默认配色。 */
+    checkedTrackColor: Color = Color.Unspecified,
+    /** 开关选中态拇指色；`Unspecified` 沿用默认配色（拇指上的对勾/叉图标仍走拇指内容色）。 */
+    checkedThumbColor: Color = Color.Unspecified,
     leadingTrailingContent: (@Composable () -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -858,6 +865,12 @@ fun SettingsSwitchItem(
                     checked = checked,
                     onCheckedChange = null,
                     enabled = enabled,
+                    colors = SwitchDefaults.colors(
+                        checkedTrackColor = checkedTrackColor.takeIf { it != Color.Unspecified }
+                            ?: SwitchDefaults.colors().checkedTrackColor,
+                        checkedThumbColor = checkedThumbColor.takeIf { it != Color.Unspecified }
+                            ?: SwitchDefaults.colors().checkedThumbColor,
+                    ),
                     thumbContent = {
                         Icon(
                             imageVector = if (checked) Icons.Filled.Check else Icons.Filled.Close,
@@ -1569,10 +1582,10 @@ fun SettingsPage(
     isContentReady: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val displayedPage = LocalDisplayedRoutePage.current
+    val displayedRouteKey = LocalDisplayedRouteKey.current
     val resolvedRouteKey = scrollRouteKey
         ?: LocalSettingsScrollKey.current
-        ?: displayedPage?.let { "settings-page:${it::class.simpleName ?: "unknown"}" }
+        ?: displayedRouteKey?.let { "settings-page:$it" }
     val suppressRestore = LocalSettingsSuppressScrollRestore.current
     val scrollState = if (resolvedRouteKey != null && !suppressRestore) {
         rememberSmartScrollState(
@@ -1631,10 +1644,10 @@ fun SettingsLazyPage(
     header: (@Composable ColumnScope.() -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
-    val displayedPage = LocalDisplayedRoutePage.current
+    val displayedRouteKey = LocalDisplayedRouteKey.current
     val resolvedRouteKey = scrollRouteKey
         ?: LocalSettingsScrollKey.current
-        ?: displayedPage?.let { "settings-page:${it::class.simpleName ?: "unknown"}" }
+        ?: displayedRouteKey?.let { "settings-page:$it" }
     val suppressRestore = LocalSettingsSuppressScrollRestore.current
     val listState = if (resolvedRouteKey != null && !suppressRestore) {
         rememberSmartLazyListState(

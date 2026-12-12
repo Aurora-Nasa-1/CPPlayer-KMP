@@ -17,7 +17,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.material3.Typography
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.ktx.animateColorScheme
 import com.materialkolor.rememberDynamicColorScheme
@@ -64,13 +63,16 @@ internal const val ColorTransitionMillis = 600
  *
  * @param themeMode 跟随系统 / 浅色 / 深色
  * @param colorSource 种子色来源（系统 / 封面 / 固定）
+ * @param paletteStyle 调色风格（见 [CpPaletteStyle]）；仅影响 materialkolor 生成的方案，
+ * 平台 Monet 与静态回退不受影响。默认 [CpPaletteStyle.TONAL_SPOT]。
  * @param pureBlack 深色时把 surface 系列压成纯黑
  * @param coverSeed [ColorSource.COVER] 的当前封面种子色；null 表示当前没有曲目封面
  * @param wallpaperSeed [ColorSource.COVER] 且没有曲目封面时的**系统壁纸**回退种子色；
  *   Android 恒为 null（那边由 Monet 直接给整套方案）
  *
- * 种子 → 方案的调色风格**固定**为 `SPEC_2025` + `TonalSpot`，不开放设置项 ——
- * 理由见第 2 段的注释。
+ * 种子 → 方案的调色规格固定为 `SPEC_2025`；风格默认 `TonalSpot`，用户可选
+ * （见 [CpPaletteStyle]，参考 PixelPlayerOSS 的四档调色风格后开放）。平台 Monet
+ * 路径带不了风格参数，这一点在设置页文案里也写明了。
  */
 private val defaultFontFaceEnabledMap: Map<AppFontFace, Boolean> =
     AppFontFace.entries.associateWith { true }
@@ -91,6 +93,7 @@ fun CpTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     colorSource: ColorSource = ColorSource.FIXED,
     fixedSeedColor: Color = DefaultSeedColor,
+    paletteStyle: CpPaletteStyle = CpPaletteStyle.TONAL_SPOT,
     pureBlack: Boolean = false,
     coverSeed: Color? = null,
     wallpaperSeed: Color? = null,
@@ -144,7 +147,7 @@ fun CpTheme(
             isDark = dark,
             isAmoled = pureBlack,
             specVersion = ColorSpec.SpecVersion.SPEC_2025,
-            style = PaletteStyle.TonalSpot,
+            style = paletteStyle.materialPaletteStyle,
         )
     } else {
         null

@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MusicNote
@@ -115,6 +116,10 @@ class AppearanceSettingsScreen(
         val playerCoverScope by AppModel.playerCoverScopeFlow.collectAsState()
         val pureBlack by AppModel.pureBlackFlow.collectAsState()
         val bottomBarAutoHide by AppModel.bottomBarAutoHideFlow.collectAsState()
+        val bottomBarStyle by AppModel.bottomBarStyleFlow.collectAsState()
+        val bottomBarCompact by AppModel.bottomBarCompactFlow.collectAsState()
+        var bottomBarCornerDraft by remember { mutableFloatStateOf(32f) }
+        val bottomBarCornerRadius by AppModel.bottomBarCornerRadiusFlow.collectAsState()
         val miniPlayerFloating by AppModel.miniPlayerFloatingFlow.collectAsState()
         val predictiveBackEnabled by AppModel.predictiveBackEnabledFlow.collectAsState()
         val smartScrollFeatureEnabled by cp.player.core.flags.FeatureFlags.observe(
@@ -365,6 +370,55 @@ class AppearanceSettingsScreen(
                                 subtitle = s.appearance.autoHideBottomBarNote,
                                 checked = bottomBarAutoHide,
                                 onCheckedChange = AppModel::setBottomBarAutoHide,
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsSegmentedItem(
+                                title = s.appearance.bottomBarStyle,
+                                modifier = Modifier.settingsSearchTarget("appearance_bottom_bar_style", targetSettingId),
+                                subtitle = s.appearance.bottomBarStyleNote,
+                                options = listOf(
+                                    s.appearance.bottomBarStyleDefault,
+                                    s.appearance.bottomBarStyleFullWidth,
+                                ),
+                                selectedIndex = cp.player.app.ui.theme.BottomBarStyle.entries.indexOf(bottomBarStyle),
+                                onSelect = { indexSelected ->
+                                    cp.player.app.ui.theme.BottomBarStyle.entries.getOrNull(indexSelected)?.let(AppModel::setBottomBarStyle)
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.appearance.bottomBarCompact,
+                                modifier = Modifier.settingsSearchTarget("appearance_bottom_bar_compact", targetSettingId),
+                                subtitle = s.appearance.bottomBarCompactNote,
+                                checked = bottomBarCompact,
+                                onCheckedChange = AppModel::setBottomBarCompact,
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            LaunchedEffect(bottomBarCornerRadius) {
+                                bottomBarCornerDraft = bottomBarCornerRadius.toFloat()
+                            }
+                            SettingsSliderItem(
+                                title = s.appearance.bottomBarCorner,
+                                modifier = Modifier.settingsSearchTarget("appearance_bottom_bar_corner", targetSettingId),
+                                subtitle = s.appearance.bottomBarCornerNote,
+                                value = bottomBarCornerDraft,
+                                onValueChange = { bottomBarCornerDraft = it },
+                                onValueChangeFinished = {
+                                    AppModel.setBottomBarCornerRadius(bottomBarCornerDraft.roundToInt())
+                                },
+                                valueRange = cp.player.app.ui.theme.MIN_BOTTOM_BAR_CORNER_RADIUS.toFloat()..cp.player.app.ui.theme.MAX_BOTTOM_BAR_CORNER_RADIUS.toFloat(),
+                                steps = (cp.player.app.ui.theme.MAX_BOTTOM_BAR_CORNER_RADIUS - cp.player.app.ui.theme.MIN_BOTTOM_BAR_CORNER_RADIUS - 1).coerceAtLeast(0),
+                                valueLabel = s.appearance.bottomBarCornerValue(bottomBarCornerDraft.roundToInt()),
+                                enabled = bottomBarStyle != cp.player.app.ui.theme.BottomBarStyle.FULL_WIDTH,
                                 index = index,
                                 total = total,
                             )
