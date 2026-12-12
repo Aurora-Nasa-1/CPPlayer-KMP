@@ -167,11 +167,19 @@ internal fun resolveMiniPlayerPresentation(
     isTablet: Boolean,
     isFloatingPreference: Boolean,
     isDockedToBottomBar: Boolean,
+    /**
+     * 手机底栏样式：只有全宽贴边底栏才允许走 [MiniPlayerPresentation.MobileDocked] 的
+     * 无缝贴边形态。悬浮胶囊底栏（左右留白、四角圆角、底部悬空）下，即使迷你播放器
+     * 偏好为贴边，也降级为悬浮在底栏上方的卡片 —— 全宽方形卡片压在圆角胶囊顶上
+     * 两侧会悬空、与本体底色也融不到一起。默认 `DEFAULT` 保证既有调用 / 测试不变。
+     */
+    bottomBarStyle: cp.player.app.ui.theme.BottomBarStyle = cp.player.app.ui.theme.BottomBarStyle.DEFAULT,
 ): MiniPlayerPresentation = when {
     isTablet && !isDesktopChrome -> MiniPlayerPresentation.TabletFloating
     isDesktopChrome && isFloatingPreference -> MiniPlayerPresentation.DesktopFloating
     isDesktopChrome -> MiniPlayerPresentation.DesktopDocked
-    !isFloatingPreference -> MiniPlayerPresentation.MobileDocked
+    !isFloatingPreference && bottomBarStyle == cp.player.app.ui.theme.BottomBarStyle.FULL_WIDTH ->
+        MiniPlayerPresentation.MobileDocked
     isDockedToBottomBar -> MiniPlayerPresentation.MobileFloatingAboveNav
     else -> MiniPlayerPresentation.MobileFloatingCapsule
 }
@@ -187,11 +195,9 @@ internal fun computeMobileDockedBottomGeometry(
 }
 
 /**
- * 手机端贴边融合底栏（[MiniPlayerPresentation.MobileDocked]）的圆角与边距度量。
+ * 手机端贴边融合底栏（[MiniPlayerPresentation.MobileDocked]）的安全区与边距度量。
  */
 internal data class MobileDockedLayoutMetrics(
-    val topCorner: Dp,
-    val bottomCorner: Dp,
     val effectiveBottomInset: Dp,
     val rowHorizontalPadding: Dp,
     val progressHorizontalPadding: Dp,
@@ -216,14 +222,11 @@ internal fun computeScreenCornerHorizontalInward(
 }
 
 /**
- * 根据底部是否有导航栏、物理屏幕圆角及系统手势栏高度，计算手机贴边迷你控制栏的圆角与安全留白。
+ * 根据底部导航栏可见高度、物理屏幕圆角与系统手势栏高度，计算手机贴边迷你控制栏的安全留白。
  *
- * - 停靠在底部导航栏上方时：顶部 `28.dp`（与主卡片 / 浮层同档并同心包裹封面），底部 `0.dp`  seamless 衔接导航栏；
- * - 底栏收起或无底栏子页面贴近屏幕底边时：底部同步为真实物理屏幕圆角 [physicalBottomCorner]，
- *   并结合当前距屏幕底边高度与 [screenCorner] 自动外推水平留白，避免进度条与控制区被大圆角屏裁切。
- *
- * [collapse] 把这两种形态连成一段：底栏沉多少（0 → 1），底部圆角、内底垫与进度留白就补多少。
- * 旧实现按 [hasBottomNavBarBelow] 二选一，于是「底栏刚好消失」的那一帧整块变形。
+ * 贴边形态本身保持直角，和全宽导航栏拼成同色底座；物理屏幕圆角只用于外推进度条与控制区，
+ * 避免内容被屏幕圆角裁切。[collapse] 把底栏下沉过程连成一段：底栏沉多少（0 → 1），
+ * 内底垫与进度留白就补多少，避免在底栏消失的一帧整块跳变。
  */
 internal fun computeMobileDockedLayoutMetrics(
     hasBottomNavBarBelow: Boolean,
@@ -255,13 +258,7 @@ internal fun computeMobileDockedLayoutMetrics(
     val rowInward = computeScreenCornerHorizontalInward(rowDistanceFromBottom, effectiveCorner)
     val rowHorizontalPadding = maxOf(16.dp, rowInward + 12.dp)
 
-    val topCorner = 28.dp
-    // 底栏从「还在」沉到「没有了」的过程中，卡片底角从 0dp 一路长到屏幕物理圆角 ——
-    // 与 [effectiveBottomInset] 同一个进度，所以「沉下去」和「长出底角」是同一次运动。
-    val bottomCorner = lerp(0.dp, physicalBottomCorner.coerceAtLeast(0.dp), t)
     return MobileDockedLayoutMetrics(
-        topCorner = topCorner,
-        bottomCorner = bottomCorner,
         effectiveBottomInset = effectiveBottomInset,
         rowHorizontalPadding = rowHorizontalPadding,
         progressHorizontalPadding = progressHorizontalPadding,
@@ -300,6 +297,12 @@ fun SharedTransitionScope.MiniPlayer(
      * 负值表示调用方没接这条线：此时退化为按 [hasBottomNavBarBelow] 取 `0` / `1`。
      */
     bottomBarCollapse: Float = -1f,
+    /**
+     * 手机底栏样式（贯穿形态决策）：见 [resolveMiniPlayerPresentation]。
+     * 宿主按设置流喂入；合成根默认 `DEFAULT` 兜底，与真实偏好不一致时最多只是
+     * 形态晚一帧跟上，不会错位计算落点（落点全在宿主算）。
+     */
+    bottomBarStyle: cp.player.app.ui.theme.BottomBarStyle = cp.player.app.ui.theme.BottomBarStyle.DEFAULT,
     shellChromeColor: Color = cpChromeSurface(),
     mobileDockedSurfaceColor: Color = if (LocalIsDarkTheme.current) {
         MaterialTheme.colorScheme.surfaceContainer
@@ -322,6 +325,7 @@ fun SharedTransitionScope.MiniPlayer(
         isTablet = isTablet,
         isFloatingPreference = isFloating,
         isDockedToBottomBar = isDockedToBottomBar,
+        bottomBarStyle = bottomBarStyle,
     )
     val isTabletFloating = presentation == MiniPlayerPresentation.TabletFloating
     val isDesktopDocked = presentation == MiniPlayerPresentation.DesktopDocked
@@ -398,8 +402,7 @@ fun SharedTransitionScope.MiniPlayer(
         screenCorner = screenCorner,
         physicalBottomCorner = physicalBottomCorner,
         hasPhysicalScreenCorners = hasPhysicalScreenCorners,
-        // 底栏沉多少、卡片就补多少：底部圆角、内底垫、进度留白都随这一个量长出来，
-        // 而不是等底栏彻底消失后一次性切换（旧实现会在最后一帧整块变形）。
+        // 底栏沉多少，内底垫与进度留白就跟多少；贴边卡片本身保持直角。
         collapse = collapse,
     )
 
@@ -443,22 +446,22 @@ fun SharedTransitionScope.MiniPlayer(
     // 手机悬浮态：底栏还在时是 28/20dp 的「贴在导航栏上方的卡片」，底栏收尽后一路长到
     // 32/32dp —— 与屏幕同心，边框与屏幕边框处处等距。中间过程由 [floatingMorph] 连续插值，
     // 所以「底栏沉下去」与「卡片变圆、让开屏幕圆角」是同一次运动。
-    // 贴边融合态下：桌面端四角 0dp 与标题栏/侧栏融为一体；手机端顶部 28dp 圆弧（与封面 12dp+16dp 同心），
-    // 底部在导航栏上方时为 0dp 无缝衔接，沉到屏幕底边时同步物理屏幕圆角。
+    // 贴边融合态下桌面端保持直角；手机端底部与全宽导航栏直角拼接，
+    // 顶部保留 sheet 圆角并配合内边距，让迷你条从导航底座上抬起来。
     val floatingCorner = remember(screenCorner, targetHorizontalMargin) {
         (screenCorner - targetHorizontalMargin).coerceAtLeast(0.dp)
     }
     val targetTopCorner = when (presentation) {
         MiniPlayerPresentation.DesktopDocked -> 0.dp
-        MiniPlayerPresentation.MobileDocked -> mobileDockedMetrics.topCorner
+        MiniPlayerPresentation.MobileDocked -> 28.dp
         MiniPlayerPresentation.DesktopFloating -> 28.dp
         MiniPlayerPresentation.TabletFloating -> 22.dp
         MiniPlayerPresentation.MobileFloatingAboveNav,
         MiniPlayerPresentation.MobileFloatingCapsule -> lerp(28.dp, 32.dp, floatingMorph)
     }
     val targetBottomCorner = when (presentation) {
-        MiniPlayerPresentation.DesktopDocked -> 0.dp
-        MiniPlayerPresentation.MobileDocked -> mobileDockedMetrics.bottomCorner
+        MiniPlayerPresentation.DesktopDocked,
+        MiniPlayerPresentation.MobileDocked -> 0.dp
         MiniPlayerPresentation.DesktopFloating -> 28.dp
         MiniPlayerPresentation.TabletFloating -> 22.dp
         MiniPlayerPresentation.MobileFloatingAboveNav,
@@ -521,13 +524,6 @@ fun SharedTransitionScope.MiniPlayer(
             ),
         )
     }
-    val mobileArchBorderColor = shellOutlineVariant.copy(
-        alpha = when {
-            pureBlack -> 0.30f
-            isDark -> 0.22f
-            else -> 0.26f
-        },
-    )
     val mobileBottomSeamColor = shellOutlineVariant.copy(
         alpha = when {
             pureBlack -> 0.22f
@@ -589,55 +585,55 @@ fun SharedTransitionScope.MiniPlayer(
                         drawContent()
                         val strokePx = 0.75.dp.toPx()
                         val half = strokePx / 2f
-                        val r = animatedTopCorner.coerceAtLeast(0.dp).toPx()
-                            .coerceAtMost(minOf(size.height, size.width / 2f))
-                        if (size.width > 2f * r && r > half) {
-                            val archPath = Path().apply {
-                                moveTo(half, r)
-                                arcTo(
-                                    rect = Rect(half, half, 2f * r - half, 2f * r - half),
-                                    startAngleDegrees = 180f,
-                                    sweepAngleDegrees = 90f,
-                                    forceMoveTo = false,
-                                )
-                                lineTo(size.width - r, half)
-                                arcTo(
-                                    rect = Rect(
-                                        size.width - 2f * r + half,
-                                        half,
-                                        size.width - half,
-                                        2f * r - half,
-                                    ),
-                                    startAngleDegrees = 270f,
-                                    sweepAngleDegrees = 90f,
-                                    forceMoveTo = false,
+                        // 头顶 arch 高光已删：它与玻璃 sheen 叠在同一条顶边上，
+                        // 在新底栏下表现为卡片上方一层偏白过渡（用户截图反馈）。
+                        // 贴边底座不再画底部接缝/阴影线（用户反馈多余）；保留 drawContent，
+                        // 但把透明度固定为 0，避免底栏与迷你条之间出现额外描边。
+                        val seamAlpha = 0f
+                        if (seamAlpha > 0.01f && size.height > strokePx && size.width > 0f) {
+                            val seamColor = mobileBottomSeamColor.copy(
+                                alpha = mobileBottomSeamColor.alpha * seamAlpha,
+                            )
+                            val seamRadiusPx = animatedBottomCorner.coerceAtLeast(0.dp).toPx()
+                                .coerceAtMost(minOf(size.height, size.width / 2f))
+                            val bottomY = size.height - half
+                            if (seamRadiusPx > half && size.width > 2f * seamRadiusPx) {
+                                // 底部圆弧接缝：左右圆弧 + 中间直线，与底角同一套几何。
+                                val seamPath = Path().apply {
+                                    moveTo(half, bottomY - seamRadiusPx)
+                                    arcTo(
+                                        rect = Rect(
+                                            half,
+                                            bottomY - 2f * seamRadiusPx,
+                                            2f * seamRadiusPx - half,
+                                            bottomY,
+                                        ),
+                                        startAngleDegrees = 180f,
+                                        sweepAngleDegrees = 90f,
+                                        forceMoveTo = false,
+                                    )
+                                    lineTo(size.width - seamRadiusPx, bottomY)
+                                    arcTo(
+                                        rect = Rect(
+                                            size.width - 2f * seamRadiusPx + half,
+                                            bottomY - 2f * seamRadiusPx,
+                                            size.width - half,
+                                            bottomY,
+                                        ),
+                                        startAngleDegrees = 270f,
+                                        sweepAngleDegrees = 90f,
+                                        forceMoveTo = false,
+                                    )
+                                }
+                                drawPath(path = seamPath, color = seamColor, style = Stroke(width = strokePx))
+                            } else {
+                                drawLine(
+                                    color = seamColor,
+                                    start = Offset(0f, bottomY),
+                                    end = Offset(size.width, bottomY),
+                                    strokeWidth = strokePx,
                                 )
                             }
-                            drawPath(
-                                path = archPath,
-                                color = mobileArchBorderColor,
-                                style = Stroke(width = strokePx),
-                            )
-                        } else if (size.width > 0f && size.height > strokePx) {
-                            drawLine(
-                                color = mobileArchBorderColor,
-                                start = Offset(0f, half),
-                                end = Offset(size.width, half),
-                                strokeWidth = strokePx,
-                            )
-                        }
-                        // 底部接缝（卡片与底栏之间那条细线）随底栏下沉**渐隐** —— 底栏收干净后
-                        // 它没有存在的理由，但按布尔量硬切会在最后一帧闪一条线。
-                        val seamAlpha = 1f - collapse
-                        if (seamAlpha > 0.01f && size.height > strokePx && size.width > 0f) {
-                            drawLine(
-                                color = mobileBottomSeamColor.copy(
-                                    alpha = mobileBottomSeamColor.alpha * seamAlpha,
-                                ),
-                                start = Offset(0f, size.height - half),
-                                end = Offset(size.width, size.height - half),
-                                strokeWidth = strokePx,
-                            )
                         }
                     }
                 } else {
@@ -751,6 +747,9 @@ fun SharedTransitionScope.MiniPlayer(
                 preset = if (isEdgeDocked) LiquidGlassPreset.Chrome else LiquidGlassPreset.Floating,
                 shape = currentShape,
                 includeScene = true,
+                // 手机端关掉 sheen：白色斜向高光扫在卡片顶边时，与底栏本体
+                // 叠出偏白过渡带；桌面/平板保留（原有渲染不变）。
+                sheenEnabled = desktop || isTabletFloating,
             ),
         color = miniBarSurfaceColor,
         tonalElevation = 0.dp,
@@ -792,19 +791,6 @@ fun SharedTransitionScope.MiniPlayer(
                             .padding(start = topRuleInset.coerceAtLeast(0.dp))
                             .background(desktopDividerColor),
                     )
-                } else if (isMobileDocked) {
-                    // 手机贴边底片顶部 M3E 拖拽提示胶囊：暗示可点击或上滑展开播放页。
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            Modifier
-                                .size(width = 32.dp, height = 4.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)),
-                        )
-                    }
                 }
                 // 「一起听」条：只在已经在房间里时绘制（见 ListenTogetherStrip 的 KDoc）。
                 // 放在小播放器**内部**而不是宿主上：两个宿主共用本组件，一处改动即覆盖
@@ -875,7 +861,7 @@ fun SharedTransitionScope.MiniPlayer(
                         isMobileDocked -> Modifier.fillMaxWidth().padding(
                             start = animatedInnerHorizontalPadding.coerceAtLeast(0.dp),
                             end = animatedInnerHorizontalPadding.coerceAtLeast(0.dp),
-                            top = 2.dp,
+                            top = 10.dp,
                             bottom = 6.dp,
                         )
                         else -> Modifier.fillMaxWidth().padding(

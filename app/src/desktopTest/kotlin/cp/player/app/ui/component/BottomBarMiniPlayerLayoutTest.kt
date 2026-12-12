@@ -126,12 +126,13 @@ class BottomBarMiniPlayerLayoutTest {
     /**
      * 底栏下沉**中途**的形态必须是两端之间的插值。
      *
-     * 旧实现按 `hasBottomNavBarBelow` 二选一：底栏彻底消失那一帧，底部圆角从 0 直接跳到
-     * 物理圆角、内底垫从 0 跳到 10dp、进度留白从 6 跳到 8 —— 肉眼看就是「卡片突然变形」。
-     * 现在这三项都吃同一个 `collapse`（= 底栏收起进度），滑到一半就该是一半。
+     * 旧实现按 `hasBottomNavBarBelow` 二选一：底栏彻底消失那一帧，内底垫从 0 跳到
+     * 10dp、进度留白从 6 跳到 8 —— 肉眼看就是「卡片突然变形」。
+     * 现在这两项都吃同一个 `collapse`（= 底栏收起进度），滑到一半就该是一半；
+     * 贴边卡片本身保持直角，不再插值圆角。
      */
     @Test
-    fun `贴边底片在底栏下沉中途按比例长出底角与内底垫`() {
+    fun `贴边底片在底栏下沉中途同步内底垫与进度留白`() {
         val mid = computeMobileDockedLayoutMetrics(
             hasBottomNavBarBelow = true,
             bottomEdgeGap = 40.dp,
@@ -141,7 +142,6 @@ class BottomBarMiniPlayerLayoutTest {
             hasPhysicalScreenCorners = true,
             collapse = 0.5f,
         )
-        assertEquals(20.dp, mid.bottomCorner, "底角应取物理圆角的一半，而不是等底栏消失才出现")
         assertEquals(5.dp, mid.effectiveBottomInset, "内底垫应同步长出一半（10dp × 0.5）")
         assertEquals(7.dp, mid.progressBottomPadding, "进度留白应 6dp → 8dp 同步插值")
 
@@ -154,7 +154,6 @@ class BottomBarMiniPlayerLayoutTest {
             hasPhysicalScreenCorners = true,
             collapse = 0f,
         )
-        assertEquals(0.dp, start.bottomCorner, "底栏全显时底角为 0dp，与导航栏无缝衔接")
         assertEquals(0.dp, start.effectiveBottomInset)
         assertEquals(6.dp, start.progressBottomPadding)
     }
@@ -295,6 +294,7 @@ class BottomBarMiniPlayerLayoutTest {
                 isTablet = false,
                 isFloatingPreference = false,
                 isDockedToBottomBar = true,
+                bottomBarStyle = cp.player.app.ui.theme.BottomBarStyle.FULL_WIDTH,
             ),
         )
         assertEquals(
@@ -304,6 +304,7 @@ class BottomBarMiniPlayerLayoutTest {
                 isTablet = false,
                 isFloatingPreference = false,
                 isDockedToBottomBar = false,
+                bottomBarStyle = cp.player.app.ui.theme.BottomBarStyle.FULL_WIDTH,
             ),
         )
     }
@@ -360,6 +361,18 @@ class BottomBarMiniPlayerLayoutTest {
         )
         assertEquals(0.dp, gapSub)
         assertEquals(navInset, insetSub)
+
+        // 6. 全宽贴边底栏（90dp 本体）在屏：底片间距恰为「本体 + inset」，
+        //    即底片底边正落在底栏顶边 —— 不多不少，零覆盖、零缝隙；
+        //    落点之外任何图形层下沉（盖压）都会把底片压进底栏，这里不存在该量。
+        val fullWidthBar = 90.dp + navInset
+        val (gapFullWidth, insetFullWidth) = computeMobileDockedBottomGeometry(
+            barVisibleDp = fullWidthBar,
+            navBarPresence = 1f,
+            navigationBarInset = navInset,
+        )
+        assertEquals(fullWidthBar, gapFullWidth, "全宽底栏全显时迷你条底边应正贴底栏顶边，不得下沉盖住导航栏")
+        assertEquals(0.dp, insetFullWidth)
     }
 
     @Test
@@ -370,14 +383,14 @@ class BottomBarMiniPlayerLayoutTest {
     }
 
     @Test
-    fun `手机贴边底栏圆角与屏幕物理圆角避让几何正确`() {
+    fun `手机贴边底片内容避让屏幕物理圆角与手势栏`() {
         // 1. 圆角内缩曲线计算：底边处内缩等于半径，超过半径处内缩为 0
         assertEquals(0.dp, computeScreenCornerHorizontalInward(distanceFromBottom = 10.dp, cornerRadius = 0.dp))
         assertEquals(40.dp, computeScreenCornerHorizontalInward(distanceFromBottom = 0.dp, cornerRadius = 40.dp))
         assertEquals(0.dp, computeScreenCornerHorizontalInward(distanceFromBottom = 40.dp, cornerRadius = 40.dp))
         assertEquals(0.dp, computeScreenCornerHorizontalInward(distanceFromBottom = 56.dp, cornerRadius = 40.dp))
 
-        // 2. 停靠在底部导航栏上方：顶部 28dp 与封面同心，底部 0dp 无缝衔接，水平保持 16dp
+        // 2. 停靠在底部导航栏上方：贴边卡片保持直角，内容水平留白 16dp
         val aboveNav = computeMobileDockedLayoutMetrics(
             hasBottomNavBarBelow = true,
             bottomEdgeGap = 104.dp,
@@ -386,14 +399,12 @@ class BottomBarMiniPlayerLayoutTest {
             physicalBottomCorner = 44.dp,
             hasPhysicalScreenCorners = true,
         )
-        assertEquals(28.dp, aboveNav.topCorner)
-        assertEquals(0.dp, aboveNav.bottomCorner)
         assertEquals(0.dp, aboveNav.effectiveBottomInset)
         assertEquals(16.dp, aboveNav.rowHorizontalPadding)
         assertEquals(16.dp, aboveNav.progressHorizontalPadding)
         assertEquals(6.dp, aboveNav.progressBottomPadding)
 
-        // 3. 贴屏幕底边且存在物理圆角（48dp）、手势栏被隐藏（0dp）：底垫保底 10dp，底部同步 48dp 圆角，进度条自动外推避开圆角
+        // 3. 贴屏幕底边且存在物理圆角（48dp）、手势栏被隐藏（0dp）：底垫保底 10dp，进度条与内容行自动外推避开圆角
         val atBottomHiddenBar = computeMobileDockedLayoutMetrics(
             hasBottomNavBarBelow = false,
             bottomEdgeGap = 0.dp,
@@ -402,8 +413,6 @@ class BottomBarMiniPlayerLayoutTest {
             physicalBottomCorner = 48.dp,
             hasPhysicalScreenCorners = true,
         )
-        assertEquals(28.dp, atBottomHiddenBar.topCorner)
-        assertEquals(48.dp, atBottomHiddenBar.bottomCorner)
         assertEquals(10.dp, atBottomHiddenBar.effectiveBottomInset)
         assertEquals(8.dp, atBottomHiddenBar.progressBottomPadding)
         assertTrue(
@@ -415,7 +424,7 @@ class BottomBarMiniPlayerLayoutTest {
             "大圆角无手势栏时内容行应避开屏幕圆角，实际 ${atBottomHiddenBar.rowHorizontalPadding}",
         )
 
-        // 4. 桌面手机预览或分屏无物理底角时：不裁切底角，不强加手势垫高
+        // 4. 桌面手机预览或分屏无物理底角时：不强加手势垫高
         val desktopPreview = computeMobileDockedLayoutMetrics(
             hasBottomNavBarBelow = false,
             bottomEdgeGap = 0.dp,
@@ -424,8 +433,6 @@ class BottomBarMiniPlayerLayoutTest {
             physicalBottomCorner = 0.dp,
             hasPhysicalScreenCorners = false,
         )
-        assertEquals(28.dp, desktopPreview.topCorner)
-        assertEquals(0.dp, desktopPreview.bottomCorner)
         assertEquals(0.dp, desktopPreview.effectiveBottomInset)
         assertEquals(16.dp, desktopPreview.rowHorizontalPadding)
         assertEquals(16.dp, desktopPreview.progressHorizontalPadding)

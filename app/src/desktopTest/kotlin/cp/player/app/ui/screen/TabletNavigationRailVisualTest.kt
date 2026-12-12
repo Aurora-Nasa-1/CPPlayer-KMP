@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.AppLanguage
 import cp.player.app.i18n.ProvideCpStrings
+import cp.player.app.ui.navigation.MainDestination
 import cp.player.app.ui.theme.CpTheme
 import cp.player.app.ui.theme.ThemeMode
 import java.io.File
@@ -40,17 +41,23 @@ class TabletNavigationRailVisualTest {
                         Box(Modifier.onSizeChanged { railWidthPx = it.width }) {
                             AppNavigationRail(
                                 tabs = listOf(
-                                    TabItem("home", MainScreen(), { it.tabHome }, Icons.Filled.Home, Icons.Outlined.Home),
+                                    TabItem(
+                                        "home",
+                                        MainDestination.Home,
+                                        { it.tabHome },
+                                        Icons.Filled.Home,
+                                        Icons.Outlined.Home,
+                                    ),
                                     TabItem(
                                         "search",
-                                        MainScreen(),
+                                        MainDestination.Search,
                                         { it.tabSearch },
                                         Icons.Filled.Search,
                                         Icons.Outlined.Search,
                                     ),
                                     TabItem(
                                         "library",
-                                        MainScreen(),
+                                        MainDestination.Library,
                                         { it.tabLibrary },
                                         Icons.Filled.LibraryMusic,
                                         Icons.Outlined.LibraryMusic,

@@ -1,0 +1,33 @@
+package cp.player.app.ui.theme
+
+/**
+ * 手机端底部导航栏的呈现样式（参考 PixelPlayerOSS 的 `NavBarStyle`）。
+ *
+ * 只作用于窄屏底栏；平板 rail 与桌面宽屏侧栏不受影响。
+ */
+enum class BottomBarStyle(internal val preference: String) {
+    /** 悬浮胶囊：左右留白、底部悬空、四角统一圆角（可调 [sanitizeBottomBarCornerRadius]）。 */
+    DEFAULT("default"),
+
+    /** 全宽贴边：铺满宽度、贴着屏幕底边，直角无圆角。 */
+    FULL_WIDTH("full_width");
+
+    companion object {
+        internal fun fromPreference(value: String?): BottomBarStyle =
+            entries.firstOrNull { it.preference == value } ?: DEFAULT
+    }
+}
+
+internal const val MIN_BOTTOM_BAR_CORNER_RADIUS = 0
+internal const val MAX_BOTTOM_BAR_CORNER_RADIUS = 60
+
+/** 底栏本体高（dp）：常规 90 / 紧凑 64（PixelPlayerOSS 同值）。槽位与迷你播放器共用这一组数值。 */
+internal const val BOTTOM_BAR_HEIGHT_DP = 90
+internal const val BOTTOM_BAR_COMPACT_HEIGHT_DP = 64
+
+/** 系统导航栏 inset 上限（dp）：超过按上限算，防异常大 inset 把胶囊顶出屏。 */
+internal const val MAX_BOTTOM_BAR_SYSTEM_INSET_DP = 96
+
+/** 底栏圆角合法范围 0–60dp（与 PixelPlayerOSS 同值）。 */
+internal fun sanitizeBottomBarCornerRadius(radiusDp: Int): Int =
+    radiusDp.coerceIn(MIN_BOTTOM_BAR_CORNER_RADIUS, MAX_BOTTOM_BAR_CORNER_RADIUS)

@@ -62,10 +62,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import cp.player.app.ui.navigation.AppNavKey
+import cp.player.app.ui.navigation.CpNavDisplay
+import cp.player.app.ui.navigation.CpNavStack
 import cp.player.app.ui.navigation.PageMotion
-import cp.player.app.ui.navigation.PageStack
-import cp.player.app.ui.navigation.RouteDisplay
-import cp.player.app.ui.navigation.rememberPageStack
+import cp.player.app.ui.navigation.ProvideAppNavigator
+import cp.player.app.ui.navigation.createAppEntryProvider
+import cp.player.app.ui.navigation.rememberCpNavStack
 import cp.player.app.ui.anim.CoverFlightHost
 import cp.player.app.ui.anim.ParabolicFlightHost
 import cp.player.app.presentation.navigation.AppRoute
@@ -76,12 +79,9 @@ import cp.player.app.ui.component.ProvideIsExpanded
 import cp.player.app.ui.component.cpCustomInterfaceBackground
 import cp.player.app.ui.component.rememberCustomBackgroundFor
 import cp.player.app.ui.component.CustomBackgroundTarget
-import cp.player.app.ui.screen.BackendErrorScreen
-import cp.player.app.ui.screen.ChatScreen
 import cp.player.app.ui.screen.MainScreen
 import cp.player.app.ui.screen.OnboardingScreen
 import cp.player.app.ui.screen.PlayerScreen
-import cp.player.app.ui.screen.StartupScreen
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.PlatformMediaControlsEffect
@@ -112,7 +112,7 @@ import kotlinx.coroutines.flow.map
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun App(
-    titleBar: (@Composable (PageStack) -> Unit)? = null,
+    titleBar: (@Composable (CpNavStack<AppNavKey>) -> Unit)? = null,
 ) {
     PlaybackMediaControlsBridge()
     NextTrackCoverPrefetchEffect()
@@ -233,14 +233,15 @@ fun App(
             }
             val start = remember(startDestination, s) {
                 when (startDestination) {
-                    AppStartDestination.Loading -> StartupScreen(s.common.initializingBackend)
-                    AppStartDestination.Onboarding -> OnboardingScreen()
-                    AppStartDestination.Main -> MainScreen()
-                    is AppStartDestination.Error -> BackendErrorScreen(startDestination.message)
+                    AppStartDestination.Loading -> AppNavKey.Startup(s.common.initializingBackend)
+                    AppStartDestination.Onboarding -> AppNavKey.Route(AppRoute.Onboarding())
+                    AppStartDestination.Main -> AppNavKey.Route(AppRoute.Main)
+                    is AppStartDestination.Error -> AppNavKey.BackendError(startDestination.message)
                 }
             }
             AppModel.ensureAnchorStoreConfigured()
-            val navigator = rememberPageStack(start, "window-routes")
+            val navigator = rememberCpNavStack<AppNavKey>(start, "window-routes", AppNavKey::contentKey)
+            val rootEntryProvider = remember { createAppEntryProvider() }
             val playerOverlay = cp.player.app.ui.navigation.rememberPlayerOverlayController()
             val returnSignals = remember { cp.player.app.ui.navigation.NavigationReturnSignalState() }
             val playerOverlayVisible = playerOverlay.isVisibleOnScreen
@@ -254,16 +255,21 @@ fun App(
             val independentPlayerPage = remember { PlayerScreen() }
             run {
                 val appNavigator = remember(navigator, playerOverlay) {
-                    cp.player.app.ui.navigation.StackAppNavigator(navigator, navigator, playerOverlay)
+                    cp.player.app.ui.navigation.CpNavAppNavigator(navigator, navigator, playerOverlay)
                 }
                 // Backend startup changes the root, independently of pages above it.
                 LaunchedEffect(startDestination) {
                     if (startDestination !is AppStartDestination.Main) {
                         playerOverlay.closeImmediately()
                     }
-                    val current = navigator.firstItem
-                    if (current::class != start::class ||
-                        (startDestination is AppStartDestination.Error && current !== start)
+                    val current = navigator.first
+                    val sameRootKind = when {
+                        current is AppNavKey.Route && start is AppNavKey.Route ->
+                            current.route::class == start.route::class
+                        else -> current::class == start::class
+                    }
+                    if (!sameRootKind ||
+                        (startDestination is AppStartDestination.Error && current != start)
                     ) {
                         navigator.replaceAll(start)
                     }
@@ -449,7 +455,7 @@ fun App(
                         cp.player.app.ui.component.LocalIsExpanded.current &&
                         (cp.player.app.ui.component.isPlayerStageActive ||
                             playerOverlay.isExpanded ||
-                            navigator.lastItem is PlayerScreen)
+                            (navigator.lastOrNull as? AppNavKey.Route)?.route is AppRoute.Player)
                     val topInset by animateDpAsState(
                         targetValue = if (immersive) 0.dp else CpTitleBarHeight,
                         animationSpec = tween(
@@ -591,13 +597,13 @@ fun App(
                                     GlobalMiniPlayerHost(
                                         show = shouldShowGlobalMiniPlayer(
                                             startDestination = startDestination,
-                                            lastItem = navigator.lastItem,
+                                            lastItem = navigator.lastOrNull,
                                             miniPlayerBlockedByChat =
                                                 cp.player.app.ui.util.DesktopShell.miniPlayerBlockedByChat,
                                             miniPlayerHiddenByOverlay =
                                                 cp.player.app.ui.util.DesktopShell.isMiniPlayerHiddenByOverlay,
                                         ),
-                                        mainScreenVisible = navigator.lastItem is MainScreen,
+                                        mainScreenVisible = (navigator.lastOrNull as? AppNavKey.Route)?.route is AppRoute.Main,
                                         playerTransition = playerTransition,
                                         desktopPlayerMotion = desktopPlayerMotion,
                                         onClick = { playerOverlay.open() },
@@ -640,8 +646,11 @@ fun App(
                                             CompositionLocalProvider(
                                                 cp.player.app.ui.util.LocalKeyboardSurfaceActive provides !playerOverlay.isVisibleOnScreen,
                                             ) {
-                                                RouteDisplay(
+                                                CpNavDisplay(
                                                     stack = navigator,
+                                                    entryProvider = rootEntryProvider,
+                                                    contentKeyOf = AppNavKey::contentKey,
+                                                    routeKeyNameOf = AppNavKey::routeKeyName,
                                                     backEnabled = !playerOverlay.isExpanded,
                                                     predictiveBackEnabled = predictiveBackEnabled,
                                                     transition = { _, to, isPop ->
@@ -659,13 +668,6 @@ fun App(
                                                     },
                                                     predictiveTransition = { _, _, swipeEdge ->
                                                         cp.player.app.ui.navigation.cpPredictivePopTransition(swipeEdge)
-                                                    },
-                                                    content = { screen ->
-                                                        CompositionLocalProvider(
-                                                            cp.player.app.ui.anim.LocalNavAnimatedVisibilityScope provides this,
-                                                        ) {
-                                                            screen.Content()
-                                                        }
                                                     },
                                                 )
                                             }
@@ -795,14 +797,17 @@ internal fun shouldShowGlobalMiniPlayer(
     miniPlayerBlockedByChat: Boolean,
     playerExpanded: Boolean = false,
     miniPlayerHiddenByOverlay: Boolean = false,
-): Boolean = startDestination is AppStartDestination.Main &&
-    !playerExpanded &&
-    lastItem !is PlayerScreen &&
-    lastItem !is ChatScreen &&
-    lastItem !is cp.player.app.ui.screen.VideoPlayerScreen &&
-    lastItem !is OnboardingScreen &&
-    !miniPlayerBlockedByChat &&
-    !miniPlayerHiddenByOverlay
+): Boolean {
+    val route = (lastItem as? AppNavKey.Route)?.route
+    return startDestination is AppStartDestination.Main &&
+        !playerExpanded &&
+        route !is AppRoute.Player &&
+        route !is AppRoute.Chat &&
+        route !is AppRoute.VideoPlayer &&
+        route !is AppRoute.Onboarding &&
+        !miniPlayerBlockedByChat &&
+        !miniPlayerHiddenByOverlay
+}
 
 /**
  * 全局 MiniPlayer 宿主（根 Navigator 上的路由页通用底栏；MainScreen 自己有一份）。
@@ -832,7 +837,16 @@ private fun GlobalMiniPlayerHost(
     val isTablet = cp.player.app.ui.component.isTabletLayout()
     val desktopChrome = cp.player.app.ui.component.LocalWindowChromeActive.current
     val miniPlayerFloating by AppModel.miniPlayerFloatingFlow.collectAsState()
-    val effectiveFloating = isTablet || miniPlayerFloating
+    // 贴边迷你播放器只对全宽贴边底栏成立；悬浮胶囊底栏下它必须转成悬浮卡片（见
+    // `resolveMiniPlayerPresentation` 的 `bottomBarStyle` 参数）—— 这里先把「形态偏好」
+    // 与「实际形态」分开：`effectiveFloating` 是实际形态（已适配），偏好值另行保留给
+    // Overlay 的落点公式使用，两者不能混成一个布尔。
+    val bottomBarStyleHost by AppModel.bottomBarStyleFlow.collectAsState()
+    val isFullWidthBarHost = bottomBarStyleHost == cp.player.app.ui.theme.BottomBarStyle.FULL_WIDTH
+    // 仅手机窄屏（无桌面 chrome、非平板）才按底栏样式降级：桌面宽屏走侧栏、
+    // 底栏样式对它无意义，不能把桌面贴边底栏误转成悬浮卡片。
+    val effectiveFloating = isTablet || miniPlayerFloating ||
+        (!desktopChrome && !isTablet && !isFullWidthBarHost)
     val isDesktopDocked = desktopChrome && !isTablet && !effectiveFloating
     val isMobileDocked = !desktopChrome && !isTablet && !effectiveFloating
     val dockedDesktopVisible = isDesktopDocked && show && hasTrack && barHeightPx > 0
@@ -993,10 +1007,20 @@ private fun SharedTransitionScope.GlobalMiniPlayerBarOverlay(
     val navigationBarInsets = WindowInsets.navigationBars.asPaddingValues()
     val navigationBarInset = navigationBarInsets.calculateBottomPadding().coerceAtLeast(0.dp)
     val navigationBarEndInset = navigationBarInsets.calculateEndPadding(LocalLayoutDirection.current).coerceAtLeast(0.dp)
+    // 底栏样式 / 紧凑状态必须在兜底高度之前读到 —— 兜底要跟新底栏本体同高，
+    // 不能再用旧的 80dp（未初始化那几帧会按旧高算落点，偏一截）。
+    val bottomBarStyle by AppModel.bottomBarStyleFlow.collectAsState()
+    val bottomBarCompact by AppModel.bottomBarCompactFlow.collectAsState()
+    val isFullWidthBar = bottomBarStyle == cp.player.app.ui.theme.BottomBarStyle.FULL_WIDTH
+    val fallbackBodyDp = if (bottomBarCompact) {
+        cp.player.app.ui.theme.BOTTOM_BAR_COMPACT_HEIGHT_DP.dp
+    } else {
+        cp.player.app.ui.theme.BOTTOM_BAR_HEIGHT_DP.dp
+    }
     val barVisibleDp = if (bottomBarVisiblePx >= 0f) {
         with(density) { bottomBarVisiblePx.toDp() }
     } else {
-        80.dp
+        fallbackBodyDp
     }
     // 「底栏正躺在屏上」= 主屏 + 非平板 + 宿主已经量到过高度（负值 = 未初始化）。
     // 只有这种场景下小播放器才该**跟手**；其余场景（子页面 / 平板 / 桌面宽屏）没有可跟随的对象。
@@ -1015,11 +1039,25 @@ private fun SharedTransitionScope.GlobalMiniPlayerBarOverlay(
         label = "miniPlayerNavBarPresence",
     )
     val isBottomBarShowing = mainScreenVisible && !isTablet && (if (bottomBarVisiblePx >= 0f) barVisibleDp > 36.dp else true)
+    // 新底栏槽位**只量本体高**（间隙只画在本体内边距里）。迷你播放器落点公式：
+    //   悬浮卡底边距屏底 = 本体可见高 + 视觉间隙 + 12dp（与本体顶边留白）
+    //   全宽底栏视觉间隙为 0，上式自然退化为「本体可见高 + 12dp」。
+    // 视觉间隙与底栏本体 `visualBottomGap` 同值推导（系统 inset + 8dp；桌面 inset=0 时 8dp），
+    // 不另存状态、也不再把间隙算进槽位 —— 那正是之前白色空带的来源。
+    val floatingBarExtraGap = if (isFullWidthBar) {
+        0.dp
+    } else {
+        val inset = navigationBarInset.coerceIn(0.dp, cp.player.app.ui.theme.MAX_BOTTOM_BAR_SYSTEM_INSET_DP.dp)
+        inset + 8.dp
+    }
+    // 悬浮底栏下贴边偏好已在宿主 (`effectiveFloating`) 与 `MiniPlayer`
+    // (`resolveMiniPlayerPresentation`) 两层转成悬浮卡片，落点走下面这条悬浮公式；
+    // 全宽底栏下贴边偏好仍走 `MobileDocked` 无缝几何（`dockedBarDpWithInset` 以下）。
     val floatingTargetBottomGap = when {
         isTablet -> maxOf(12.dp, navigationBarInset + 12.dp)
         mainScreenVisible && expanded -> 12.dp
         mainScreenVisible -> maxOf(
-            barVisibleDp * navBarPresence.coerceIn(0f, 1f) + 12.dp,
+            (barVisibleDp + floatingBarExtraGap) * navBarPresence.coerceIn(0f, 1f) + 12.dp,
             navigationBarInset + 8.dp,
         )
         else -> navigationBarInset + 8.dp
@@ -1043,10 +1081,18 @@ private fun SharedTransitionScope.GlobalMiniPlayerBarOverlay(
     val dockedBarDp = if (bottomBarVisiblePx >= 0f) {
         with(density) { bottomBarVisiblePx.toDp() }
     } else {
-        80.dp + navigationBarInset
+        fallbackBodyDp + navigationBarInset
+    }
+    // 贴边融合形态（MobileDocked，仅 FULL_WIDTH 底栏）：卡片底边与导航本体底边重合。
+    // 本体下缘距屏底 = inset（全宽样式视觉间隙为 0），故不再叠 `floatingBarExtraGap`；
+    // `computeMobileDockedBottomGeometry` 的减法按「本体可见高 + inset」口径成立。
+    val dockedBarDpWithInset = if (isFullWidthBar) {
+        (dockedBarDp + navigationBarInset).coerceAtLeast(0.dp)
+    } else {
+        dockedBarDp
     }
     val (mobileDockedGap, mobileDockedInnerInset) = cp.player.app.ui.component.computeMobileDockedBottomGeometry(
-        barVisibleDp = dockedBarDp,
+        barVisibleDp = dockedBarDpWithInset,
         navBarPresence = navBarPresence,
         navigationBarInset = navigationBarInset,
     )
@@ -1072,6 +1118,7 @@ private fun SharedTransitionScope.GlobalMiniPlayerBarOverlay(
         dockedBottomGap = safeBottomGap,
         hasBottomNavBarBelow = hasBottomNavBarBelow,
         bottomBarCollapse = bottomBarCollapse,
+        bottomBarStyle = bottomBarStyle,
         playerTransition = playerTransition,
         desktopPlayerMotion = desktopPlayerMotion,
         onClick = onClick,
@@ -1100,6 +1147,7 @@ private fun SharedTransitionScope.GlobalMiniPlayerBar(
     dockedBottomGap: Dp,
     hasBottomNavBarBelow: Boolean,
     bottomBarCollapse: Float,
+    bottomBarStyle: cp.player.app.ui.theme.BottomBarStyle = cp.player.app.ui.theme.BottomBarStyle.DEFAULT,
     playerTransition: Transition<Boolean>,
     desktopPlayerMotion: Boolean,
     onClick: () -> Unit,
@@ -1140,6 +1188,7 @@ private fun SharedTransitionScope.GlobalMiniPlayerBar(
                     dockedBottomGap = dockedBottomGap,
                     hasBottomNavBarBelow = hasBottomNavBarBelow,
                     bottomBarCollapse = bottomBarCollapse,
+                    bottomBarStyle = bottomBarStyle,
                     shellChromeColor = shellChromeColor,
                     mobileDockedSurfaceColor = mobileDockedSurfaceColor,
                     shellOutlineVariant = shellOutlineVariant,
@@ -1190,6 +1239,7 @@ internal fun AppTheme(content: @Composable () -> Unit) {
         cp.player.app.ui.theme.resolveFixedSeedColor(fixedColorPresetId)
     }
     val pureBlack by AppModel.pureBlackFlow.collectAsState()
+    val paletteStyle by AppModel.paletteStyleFlow.collectAsState()
     val coverSeed by AppModel.coverSeedFlow.collectAsState()
     val wallpaperSeed by AppModel.wallpaperSeedFlow.collectAsState()
     val customBgInterfaceSeed by AppModel.customBackgroundInterfaceSeedFlow.collectAsState()
@@ -1203,6 +1253,7 @@ internal fun AppTheme(content: @Composable () -> Unit) {
         themeMode = themeMode,
         colorSource = colorSource,
         fixedSeedColor = fixedSeedColor,
+        paletteStyle = paletteStyle,
         pureBlack = pureBlack,
         coverSeed = coverSeed,
         wallpaperSeed = wallpaperSeed,
