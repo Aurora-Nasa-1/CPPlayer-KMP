@@ -1,22 +1,47 @@
 package cp.player.app.ui.screen
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import cp.player.app.ui.navigation.pageModel
-import cp.player.app.ui.navigation.RoutePage
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.component.CommentPane
+import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpRouteScaffold
-import cp.player.app.ui.navigation.LocalAppNavigator
+import cp.player.app.ui.component.CpSmoothCornerShape
+import cp.player.app.ui.component.CpText
 import cp.player.app.ui.model.CommentScreenModel
+import cp.player.app.ui.navigation.LocalAppNavigator
+import cp.player.app.ui.navigation.RoutePage
+import cp.player.app.ui.navigation.pageModel
+import cp.player.app.ui.theme.CpText as CpTextStyles
+import cp.player.app.ui.theme.cpCardSurface
+import cp.player.app.ui.util.DesktopRouteTitle
+import cp.player.app.ui.util.rememberCoverImageRequest
 
 /**
- * 评论页（窄屏整页形态）。
+ * 评论页（路由整页形态）。
  *
  * 列表 / 楼层 / 回复输入条全部在共享组件 [CommentPane] 里 —— 桌面评论弹层复用同一份，
- * 本类只负责「外壳」：标题、返回、路由标题发布。
+ * 本类负责路由外壳与页面顶部的曲目/主题刊头，让大屏与移动端的评论页都具备 M3E 表现力。
  */
 class CommentScreen(val id: String, val type: String = "music") : RoutePage {
     @Composable
@@ -26,27 +51,78 @@ class CommentScreen(val id: String, val type: String = "music") : RoutePage {
         val s = cpStrings()
         val playbackState by AppModel.playback.state.collectAsState()
         val currentTrack = playbackState.currentTrack
-        val titleText = if (type == "music" && currentTrack != null && currentTrack.id == id) {
-            "${currentTrack.name} - ${currentTrack.artist}"
+        val matchedTrack = currentTrack?.takeIf { type == "music" && it.id == id }
+        val titleText = if (matchedTrack != null) {
+            "${matchedTrack.name} - ${matchedTrack.artist}"
         } else {
             s.social.comment.title
         }
-        // 桌面自绘标题栏的标题（页内顶栏在桌面端整体让位，见 CpRouteScaffold 的 KDoc）。
-        cp.player.app.ui.util.DesktopRouteTitle(titleText)
+        DesktopRouteTitle(titleText)
 
-        // ⚠️ 必须走 `CpRouteScaffold`，不要退回 `AppScaffold`。
-        //
-        // 本页原先直接用 `AppScaffold`，是收敛返回键外观时**唯一漏掉**的一页：
-        // `AppScaffold` 的返回键判据里带了 `!LocalWindowChromeActive`，桌面端于是既不画
-        // 页内返回键、也不发布路由标题 —— 而它的 `onBackPressed` 又只有窄屏走得到。
-        // 结果是宽屏窗口下从播放页三页页签点进评论后，**整页没有任何返回入口**。
-        // `CpRouteScaffold` 把「桌面发布标题 / 窄屏自绘顶栏 / 双栏右栏只出正文」三选一
-        // 收在一处，本页只需要声明标题与返回动作。
         CpRouteScaffold(
             title = titleText,
             onBack = { navigator.pop() },
         ) { pageModifier ->
-            CommentPane(model = model, modifier = pageModifier)
+            Box(
+                modifier = pageModifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                CommentPane(
+                    model = model,
+                    modifier = Modifier.widthIn(max = 860.dp).fillMaxSize(),
+                    headerContent = matchedTrack?.let { track ->
+                        {
+                            val headerShape = remember { CpSmoothCornerShape(22.dp) }
+                            val coverShape = remember { CpSmoothCornerShape(14.dp) }
+                            Surface(
+                                shape = headerShape,
+                                color = cpCardSurface(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(48.dp).clip(coverShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CpCoverPlaceholder(Modifier.fillMaxSize(), corner = 14.dp)
+                                        if (!track.coverUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = rememberCoverImageRequest(track.coverUrl, targetSizeDp = 48.dp),
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        CpText(
+                                            text = track.name,
+                                            style = CpTextStyles.titleMediumEmphasized,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                        )
+                                        CpText(
+                                            text = track.artist,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                )
+            }
         }
     }
 }

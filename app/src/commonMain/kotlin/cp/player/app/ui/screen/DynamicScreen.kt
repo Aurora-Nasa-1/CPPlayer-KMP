@@ -1,10 +1,27 @@
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+)
+
 package cp.player.app.ui.screen
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,36 +39,46 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Comment
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DynamicFeed
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.FilledIconButton
+import androidx.compose.material.icons.automirrored.rounded.Comment
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DynamicFeed
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material3.Button
-import cp.player.app.ui.component.CpAlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,70 +88,97 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import cp.player.app.i18n.cpStrings
-import cp.player.app.ui.navigation.pageModel
-import cp.player.app.ui.navigation.RoutePage
-import cp.player.app.ui.navigation.LocalDisplayedRoutePage
 import coil3.compose.AsyncImage
 import cp.player.app.AppModel
+import cp.player.app.i18n.cpStrings
 import cp.player.app.model.DynamicOrigin
 import cp.player.app.model.DynamicPost
+import cp.player.app.presentation.SocialAvailability
+import cp.player.app.presentation.SocialFeature
+import cp.player.app.presentation.dynamic.DynamicFilter
 import cp.player.app.presentation.navigation.AppNavigator
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.component.ContentState
+import cp.player.app.ui.component.CpAlertDialog
 import cp.player.app.ui.component.CpConfirmHost
 import cp.player.app.ui.component.CpCoverPlaceholder
+import cp.player.app.ui.component.CpDialog
 import cp.player.app.ui.component.CpExpandableText
+import cp.player.app.ui.component.CpLinearProgress
 import cp.player.app.ui.component.CpLinearProgressIndeterminate
 import cp.player.app.ui.component.CpLoadingIndicator
+import cp.player.app.ui.component.CpRefreshablePage
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpShimmerBox
+import cp.player.app.ui.component.CpSmoothCornerShape
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
-import cp.player.app.ui.component.CpToggleChip
+import cp.player.app.ui.component.CpViewSwitcher
+import cp.player.app.ui.component.CpViewSwitcherItem
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LegacyModalBottomSheet
+import cp.player.app.ui.component.LiquidGlassPreset
+import cp.player.app.ui.component.LocalEmbeddedInPane
+import cp.player.app.ui.component.LocalLiquidGlassEnabled
+import cp.player.app.ui.component.LocalMiniPlayerTailSpace
+import cp.player.app.ui.component.LocalTopActionTrailingInset
+import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.SmartScrollActionPill
+import cp.player.app.ui.component.StateSurface
+import cp.player.app.ui.component.cpBounceClickable
+import cp.player.app.ui.component.cpLiquidGlass
+import cp.player.app.ui.component.cpPressScale
+import cp.player.app.ui.component.cpSwitchThumbContent
+import cp.player.app.ui.component.rememberConfirmState
+import cp.player.app.ui.component.rememberLiquidGlassBorder
 import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.component.smartScrollHighlight
-import cp.player.app.ui.component.LocalEmbeddedInPane
-import cp.player.app.ui.component.LocalMiniPlayerTailSpace
-import cp.player.app.ui.component.LocalWindowChromeActive
-import cp.player.app.ui.component.PageHeader
-import cp.player.app.ui.component.StateSurface
-import cp.player.app.ui.component.rememberConfirmState
-import cp.player.app.presentation.dynamic.DynamicFilter
+import cp.player.app.ui.feedback.CpHaptic
+import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.model.DynamicScreenModel
 import cp.player.app.ui.model.DynamicUiState
 import cp.player.app.ui.navigation.LocalAppNavigator
+import cp.player.app.ui.navigation.RoutePage
+import cp.player.app.ui.navigation.pageModel
+import cp.player.app.ui.navigation.socialFeatureAvailability
+import cp.player.app.ui.navigation.statusText
+import cp.player.app.ui.theme.CpExpTitle
+import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpShapes
+import cp.player.app.ui.theme.CpText as CpTextStyles
+import cp.player.app.ui.theme.CpTypography
+import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.cpCardSurface
+import cp.player.app.ui.theme.cpElevatedSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.theme.cpSheetInnerSurface
+import cp.player.app.ui.util.UiEvents
 import cp.player.app.ui.util.formatChatTime
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.music.AlbumSummary
-import cp.player.core.music.CPMediaId
 import cp.player.core.music.COMMENT_MAX_LENGTH
+import cp.player.core.music.CPMediaId
 import cp.player.core.music.Comment
 import cp.player.core.music.PlaylistSummary
 import cp.player.core.music.TrackSummary
 import cp.player.core.music.commentCodePointLength
-import cp.player.app.presentation.SocialAvailability
-import cp.player.app.presentation.SocialFeature
-import cp.player.app.ui.navigation.statusText
-import cp.player.app.ui.navigation.socialFeatureAvailability
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * 「动态」页。
+ * 「动态」页（M3 Expressive 刊物式社交信息流）。
  *
  * 三种进入方式共用同一个页面实现：
  * - 主 tab（设置里允许它替代搜索）；
@@ -134,6 +188,7 @@ import kotlinx.coroutines.launch
 class DynamicScreen(
     private val userId: String? = null,
     private val userName: String? = null,
+    private val embedded: Boolean = false,
 ) : RoutePage {
 
     @Composable
@@ -141,7 +196,7 @@ class DynamicScreen(
         val model = pageModel { DynamicScreenModel() }
         val state by model.state.collectAsState()
         val navigator = LocalAppNavigator.current
-        val isRoutePage = LocalDisplayedRoutePage.current === this
+        val isRoutePage = !embedded
         val provider by AppModel.activeProviderFlow.collectAsState()
         val providerId = provider?.id ?: AppModel.activeProviderId()
         val following = socialFeatureAvailability(provider, SocialFeature.Feed)
@@ -173,6 +228,7 @@ class DynamicScreen(
         val generation by AppModel.sourceGeneration.collectAsState()
         var composing by remember(provider, generation, selfId) { mutableStateOf(false) }
         var shareTrack by remember(provider, generation, selfId) { mutableStateOf<TrackSummary?>(null) }
+        var fabExpanded by remember { mutableStateOf(true) }
         val onCompose: (() -> Unit)? = if (selfId.isNotBlank() && (canPublish || canShare)) ({
             shareTrack = if (canShare) AppModel.playback.state.value.currentTrack else null
             composing = true
@@ -189,6 +245,7 @@ class DynamicScreen(
                 selfId = selfId,
                 hasFab = onCompose != null,
                 modifier = modifier,
+                onFabExpandedChanged = { fabExpanded = it },
                 onRefresh = model::refresh,
                 onLoadMore = model::loadMore,
                 onSelectFollowing = { model.setFilter(DynamicFilter.Following) },
@@ -229,6 +286,7 @@ class DynamicScreen(
                             LocalMiniPlayerTailSpace.current.coerceAtLeast(0.dp)
                         }
                         DynamicComposeFab(
+                            expanded = fabExpanded,
                             onClick = onCompose,
                             modifier = if (tail > 0.dp) Modifier.padding(bottom = tail) else Modifier,
                         )
@@ -241,6 +299,7 @@ class DynamicScreen(
                 if (onCompose != null) {
                     val tail = LocalMiniPlayerTailSpace.current.coerceAtLeast(0.dp)
                     DynamicComposeFab(
+                        expanded = fabExpanded,
                         onClick = onCompose,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -285,6 +344,8 @@ class DynamicScreen(
             DynamicComposer(
                 canPublishText = canPublish,
                 songTitle = track?.name?.takeIf { song != null },
+                songArtist = track?.artist?.takeIf { song != null },
+                songCoverUrl = track?.coverUrl?.takeIf { song != null },
                 onDismiss = { composing = false },
                 onPublish = { text, attach -> model.publish(text, song.takeIf { attach }) },
             )
@@ -307,6 +368,7 @@ internal fun DynamicContent(
     selfId: String,
     hasFab: Boolean = false,
     modifier: Modifier,
+    onFabExpandedChanged: (Boolean) -> Unit = {},
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onSelectFollowing: () -> Unit,
@@ -330,175 +392,259 @@ internal fun DynamicContent(
     val smartScroll = rememberSmartLazyListState(
         routeKey = "dynamic:$filterKey",
         itemKeys = postKeys,
-        headerCount = 2,
+        headerCount = 1,
         isContentReady = !state.showSkeleton && state.posts.isNotEmpty(),
         isFeedLikePage = state.filter == DynamicFilter.Following,
         respondToActiveTabTap = true,
     )
-    Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        AnimatedVisibility(visible = state.refreshing, enter = fadeIn(), exit = fadeOut()) {
-            CpLinearProgressIndeterminate(modifier = Modifier.fillMaxWidth())
+    val isAtTop by remember(smartScroll.listState) {
+        derivedStateOf {
+            smartScroll.listState.firstVisibleItemIndex == 0 &&
+                smartScroll.listState.firstVisibleItemScrollOffset < 48
         }
-        Box(Modifier.widthIn(max = 840.dp).fillMaxSize()) {
-            LazyScrollColumn(
-                state = smartScroll.listState,
-                modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = CpSpacing.pageHorizontal,
-                end = CpSpacing.pageHorizontal,
-                top = CpSpacing.pageTop,
-                bottom = if (hasFab) 88.dp else CpSpacing.formBottomInset,
-            ),
-            verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
-        ) {
-            item {
-                PageHeader(
-                    title = when {
-                        viewingOtherUser -> userFilter.nickname
-                        userFilter != null -> "我的动态"
-                        else -> "动态"
-                    },
-                    subtitle = when {
-                        viewingOtherUser -> "TA 的音乐分享与近况"
-                        userFilter != null -> "你发布和转发的分享"
-                        else -> "关注的人与自己的最新分享"
-                    },
-                    modifier = Modifier.padding(bottom = 8.dp),
-                    action = {
-                        if (supportsFeed && !state.unsupported && !requiresLogin) {
-                            FilledTonalButton(onClick = onRefresh) {
-                                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                CpText("刷新")
+    }
+    LaunchedEffect(isAtTop) {
+        onFabExpandedChanged(isAtTop)
+    }
+
+    val refreshEnabled = supportsFeed && !state.unsupported && !requiresLogin
+    val listBody: @Composable () -> Unit = {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            AnimatedVisibility(visible = state.refreshing, enter = fadeIn(), exit = fadeOut()) {
+                CpLinearProgressIndeterminate(modifier = Modifier.fillMaxWidth())
+            }
+            Box(Modifier.widthIn(max = 840.dp).fillMaxSize()) {
+                LazyScrollColumn(
+                    state = smartScroll.listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = CpSpacing.pageHorizontal,
+                        end = CpSpacing.pageHorizontal,
+                        top = CpSpacing.pageTop,
+                        bottom = if (hasFab) 96.dp else CpSpacing.formBottomInset,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item {
+                        DynamicTopControls(
+                            state = state,
+                            viewingOtherUser = viewingOtherUser,
+                            userNickname = userFilter?.nickname,
+                            supportsFollowing = supportsFollowing && !requiresLogin,
+                            supportsOwn = supportsUserFeed && selfId.isNotBlank(),
+                            showRefresh = refreshEnabled,
+                            onSelectFollowing = onSelectFollowing,
+                            onSelectOwn = onSelectOwn,
+                            onRefresh = onRefresh,
+                        )
+                    }
+
+                    when {
+                        availability == SocialAvailability.Loading -> item {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                repeat(3) { DynamicSkeletonCard() }
                             }
                         }
-                    },
+                        !supportsFeed -> item {
+                            StateSurface(Modifier.padding(top = 8.dp)) {
+                                ContentState(
+                                    title = availability.statusText("此动态列表"),
+                                    modifier = Modifier.padding(vertical = 12.dp),
+                                )
+                            }
+                        }
+                        requiresLogin -> item {
+                            StateSurface(Modifier.padding(top = 8.dp)) {
+                                ContentState(
+                                    title = "登录后查看动态",
+                                    message = "登录当前音源账号后，关注的朋友与你的分享会出现在这里。",
+                                )
+                            }
+                        }
+                        state.unsupported -> item {
+                            StateSurface(Modifier.padding(top = 8.dp)) {
+                                ContentState(
+                                    title = "当前音源没有开放动态",
+                                    message = "音源没有实现社交动态接口。重试不会改变结果，请切换音源或稍后再来。",
+                                    modifier = Modifier.padding(vertical = 12.dp),
+                                )
+                            }
+                        }
+                        state.showSkeleton -> item {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                repeat(3) { DynamicSkeletonCard() }
+                            }
+                        }
+                        state.error != null && state.posts.isEmpty() -> item {
+                            StateSurface(Modifier.padding(top = 8.dp)) {
+                                ContentState(
+                                    title = "没有加载到动态",
+                                    message = state.error,
+                                    error = true,
+                                    actionLabel = "重试",
+                                    onAction = onRefresh,
+                                )
+                            }
+                        }
+                        state.showEmpty -> item {
+                            StateSurface(Modifier.padding(top = 8.dp)) {
+                                ContentState(
+                                    title = when (state.filter) {
+                                        is DynamicFilter.User -> "还没有发过动态"
+                                        DynamicFilter.Following -> "关注流还是空的"
+                                    },
+                                    message = when (state.filter) {
+                                        is DynamicFilter.User -> "分享一首正在听的歌，记录此刻的旋律。"
+                                        DynamicFilter.Following -> "关注一些朋友后，他们的分享会出现在这里。"
+                                    },
+                                    modifier = Modifier.padding(vertical = 12.dp),
+                                )
+                            }
+                        }
+                        else -> {
+                            items(state.posts, key = { it.id }) { post ->
+                                DynamicPostCard(
+                                    post = post,
+                                    selfId = selfId,
+                                    pending = post.id in state.pendingIds,
+                                    onLike = { onLike(post.id) },
+                                    onComment = { onComment(post) },
+                                    onForward = { onForward(post) },
+                                    onDelete = { onDelete(post) },
+                                    onOpenResource = { onOpenResource(post) },
+                                    onOpenOrigin = onOpenOrigin,
+                                    onOpenUser = onOpenUser,
+                                    onPreviewImage = onPreviewImage,
+                                    modifier = Modifier
+                                        .animateItem()
+                                        .smartScrollHighlight(smartScroll.highlightedItemKey == post.id),
+                                )
+                            }
+                            item {
+                                DynamicFeedFooter(
+                                    state = state,
+                                    onLoadMore = onLoadMore,
+                                    onRetry = onRefresh,
+                                )
+                            }
+                        }
+                    }
+                }
+                SmartScrollActionPill(
+                    pill = smartScroll.activePill,
+                    onAction = smartScroll::triggerPill,
+                    onDismiss = smartScroll::dismissPill,
                 )
             }
-            item {
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CpToggleChip(
-                        checked = state.filter is DynamicFilter.Following,
-                        onCheckedChange = { if (it) onSelectFollowing() },
-                        label = "关注",
-                        icon = Icons.Filled.DynamicFeed,
-                        enabled = supportsFollowing && !requiresLogin,
-                    )
-                    CpToggleChip(
-                        checked = userFilter != null && !viewingOtherUser,
-                        onCheckedChange = { if (it) onSelectOwn() },
-                        label = "我的动态",
-                        icon = Icons.Filled.Person,
-                        enabled = supportsUserFeed && selfId.isNotBlank(),
-                    )
-                    Spacer(Modifier.weight(1f))
-                    if (state.posts.isNotEmpty()) {
-                        CpText(
-                            "已加载 ${state.posts.size} 条",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
+        }
+    }
 
-            when {
-                availability == SocialAvailability.Loading -> item {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        repeat(3) { DynamicSkeletonCard() }
+    if (refreshEnabled) {
+        CpRefreshablePage(
+            isRefreshing = state.refreshing,
+            onRefresh = onRefresh,
+            modifier = modifier.fillMaxSize(),
+        ) {
+            listBody()
+        }
+    } else {
+        Box(modifier.fillMaxSize()) {
+            listBody()
+        }
+    }
+}
+
+// ============================================================ M3E 顶部控制条
+
+@Composable
+private fun DynamicTopControls(
+    state: DynamicUiState,
+    viewingOtherUser: Boolean,
+    userNickname: String?,
+    supportsFollowing: Boolean,
+    supportsOwn: Boolean,
+    showRefresh: Boolean,
+    onSelectFollowing: () -> Unit,
+    onSelectOwn: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val countBadge = state.posts.size.takeIf { it > 0 }?.toString()
+    val isFollowing = state.filter is DynamicFilter.Following
+    val isOwn = state.filter is DynamicFilter.User && !viewingOtherUser
+
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CpViewSwitcher(
+                items = listOf(
+                    CpViewSwitcherItem(
+                        label = "关注",
+                        icon = Icons.Rounded.DynamicFeed,
+                        badge = if (isFollowing) countBadge else null,
+                        enabled = supportsFollowing,
+                    ),
+                    CpViewSwitcherItem(
+                        label = "我的动态",
+                        icon = Icons.Rounded.Person,
+                        badge = if (isOwn) countBadge else null,
+                        enabled = supportsOwn,
+                    ),
+                ),
+                selectedIndex = when {
+                    isFollowing -> 0
+                    isOwn -> 1
+                    else -> -1
+                },
+                onSelect = { index ->
+                    when (index) {
+                        0 -> if (!isFollowing) onSelectFollowing()
+                        1 -> if (!isOwn) onSelectOwn()
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
+            if (showRefresh) {
+                FilledTonalIconButton(
+                    onClick = onRefresh,
+                    enabled = !state.refreshing,
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.size(46.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ),
+                ) {
+                    if (state.refreshing) {
+                        CpLoadingIndicator(Modifier.size(20.dp))
+                    } else {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "刷新")
                     }
                 }
-                !supportsFeed -> item {
-                    StateSurface(Modifier.padding(top = 12.dp)) {
-                        ContentState(
-                            title = availability.statusText("此动态列表"),
-                            modifier = Modifier.padding(vertical = 12.dp),
-                        )
-                    }
-                }
-                requiresLogin -> item {
-                    StateSurface {
-                        ContentState(title = "登录后查看动态")
-                    }
-                }
-                state.unsupported -> item {
-                    StateSurface(Modifier.padding(top = 12.dp)) {
-                        ContentState(
-                            title = "当前音源没有开放动态",
-                            message = "音源没有实现社交动态接口。重试不会改变结果，请切换音源或稍后再来。",
-                            modifier = Modifier.padding(vertical = 12.dp),
-                        )
-                    }
-                }
-                state.showSkeleton -> item {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        repeat(3) { DynamicSkeletonCard() }
-                    }
-                }
-                state.error != null && state.posts.isEmpty() -> item {
-                    StateSurface {
-                        ContentState(
-                            title = "没有加载到动态",
-                            message = state.error,
-                            error = true,
-                            actionLabel = "重试",
-                            onAction = onRefresh,
-                        )
-                    }
-                }
-                state.showEmpty -> item {
-                    StateSurface(Modifier.padding(top = 12.dp)) {
-                        ContentState(
-                            title = when (state.filter) {
-                                is DynamicFilter.User -> "还没有发过动态"
-                                DynamicFilter.Following -> "关注流还是空的"
-                            },
-                            message = when (state.filter) {
-                                is DynamicFilter.User -> null
-                                DynamicFilter.Following -> "关注一些朋友后，他们的分享会出现在这里。"
-                            },
-                            modifier = Modifier.padding(vertical = 12.dp),
-                        )
-                    }
-                }
-                else -> {
-                    items(state.posts, key = { it.id }) { post ->
-                        DynamicPostCard(
-                            post = post,
-                            selfId = selfId,
-                            pending = post.id in state.pendingIds,
-                            onLike = { onLike(post.id) },
-                            onComment = { onComment(post) },
-                            onForward = { onForward(post) },
-                            onDelete = { onDelete(post) },
-                            onOpenResource = { onOpenResource(post) },
-                            onOpenOrigin = onOpenOrigin,
-                            onOpenUser = onOpenUser,
-                            onPreviewImage = onPreviewImage,
-                            modifier = Modifier
-                                .animateItem()
-                                .smartScrollHighlight(smartScroll.highlightedItemKey == post.id),
-                        )
-                    }
-                    item {
-                        DynamicFeedFooter(
-                            state = state,
-                            onLoadMore = onLoadMore,
-                            onRetry = onRefresh,
-                        )
-                    }
-                }
+                val inset = LocalTopActionTrailingInset.current
+                if (inset > 0.dp) Spacer(Modifier.width(inset))
             }
         }
-        SmartScrollActionPill(
-            pill = smartScroll.activePill,
-            onAction = smartScroll::triggerPill,
-            onDismiss = smartScroll::dismissPill,
-        )
+        if (viewingOtherUser) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ) {
+                CpText(
+                    text = buildString {
+                        append(userNickname?.takeIf { it.isNotBlank() } ?: "TA 的动态")
+                        if (countBadge != null) append(" · 已加载 $countBadge 条")
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                )
+            }
         }
     }
 }
@@ -521,57 +667,111 @@ private fun DynamicPostCard(
     modifier: Modifier = Modifier,
 ) {
     val isOwn = selfId.isNotBlank() && post.userId == selfId
+    val isDark = LocalIsDarkTheme.current
+    val liquidGlass = LocalLiquidGlassEnabled.current
+    val cardShape = remember { CpSmoothCornerShape(28.dp) }
+    val isQuoteHighlight = post.text.length in 1..64 &&
+        post.imageUrls.isEmpty() &&
+        !post.hasResource &&
+        post.forwardedFrom == null
+
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = cpCardSurface(),
+        modifier = modifier
+            .fillMaxWidth()
+            .cpLiquidGlass(preset = LiquidGlassPreset.Card, shape = cardShape),
+        shape = cardShape,
+        color = if (liquidGlass) Color.Transparent else cpCardSurface(),
+        border = if (liquidGlass) {
+            rememberLiquidGlassBorder(LiquidGlassPreset.Card)
+        } else if (isDark) {
+            BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f))
+        } else {
+            null
+        },
     ) {
-        Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 DynamicAvatar(
                     url = post.avatarUrl,
                     contentDescription = post.userName,
-                    size = 44.dp,
+                    size = 46.dp,
+                    accentRing = isOwn,
                     onClick = { onOpenUser(post.userId, post.userName) },
                 )
                 Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    CpText(
-                        post.userName.ifBlank { "未知用户" },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { onOpenUser(post.userId, post.userName) },
-                    )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        CpText(
+                            post.userName.ifBlank { "未知用户" },
+                            style = CpTextStyles.titleMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { onOpenUser(post.userId, post.userName) },
+                        )
+                        if (isOwn) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ) {
+                                CpText(
+                                    "我",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         CpText(
                             formatChatTime(post.publishedAtEpochMs),
-                            style = MaterialTheme.typography.labelSmall,
+                            style = CpTypography.timecode(MaterialTheme.typography.labelSmall),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         if (!post.location.isNullOrBlank()) {
-                            Icon(
-                                Icons.Filled.LocationOn,
-                                contentDescription = null,
-                                modifier = Modifier.size(13.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            CpText(
-                                post.location,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = cpNestedSurface(),
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.LocationOn,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                    CpText(
+                                        post.location,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
                 if (isOwn) {
-                    IconButton(onClick = onDelete, enabled = !pending) {
+                    IconButton(
+                        onClick = onDelete,
+                        enabled = !pending,
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
                         Icon(
-                            Icons.Filled.Delete,
+                            Icons.Rounded.DeleteOutline,
                             contentDescription = "删除动态",
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(20.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -579,26 +779,37 @@ private fun DynamicPostCard(
             }
 
             if (post.text.isNotBlank()) {
-                CpExpandableText(
-                    text = post.text,
-                    collapsedMaxLines = 6,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(top = 12.dp),
-                    expandLabel = "展开全文",
-                    collapseLabel = "收起",
-                )
+                if (isQuoteHighlight) {
+                    DynamicEditorialQuote(
+                        text = post.text,
+                        modifier = Modifier.padding(top = 14.dp),
+                    )
+                } else {
+                    CpExpandableText(
+                        text = post.text,
+                        collapsedMaxLines = 6,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(top = 14.dp),
+                        expandLabel = "展开全文",
+                        collapseLabel = "收起",
+                    )
+                }
             }
 
             if (post.imageUrls.isNotEmpty()) {
                 DynamicImageGrid(
                     urls = post.imageUrls,
                     onPreview = onPreviewImage,
-                    modifier = Modifier.padding(top = 12.dp),
+                    modifier = Modifier.padding(top = 14.dp),
                 )
             }
 
             if (post.hasResource) {
-                DynamicResourceCard(post, onClick = onOpenResource, modifier = Modifier.padding(top = 12.dp))
+                DynamicResourceCard(
+                    post = post,
+                    onClick = onOpenResource,
+                    modifier = Modifier.padding(top = 14.dp),
+                )
             }
 
             post.forwardedFrom?.let { origin ->
@@ -607,7 +818,7 @@ private fun DynamicPostCard(
                     onClick = { onOpenOrigin(origin) },
                     onOpenUser = onOpenUser,
                     onPreviewImage = onPreviewImage,
-                    modifier = Modifier.padding(top = 12.dp),
+                    modifier = Modifier.padding(top = 14.dp),
                 )
             }
 
@@ -617,7 +828,47 @@ private fun DynamicPostCard(
                 onLike = onLike,
                 onComment = onComment,
                 onForward = onForward,
-                modifier = Modifier.padding(top = 14.dp),
+                modifier = Modifier.padding(top = 16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DynamicEditorialQuote(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = CpSmoothCornerShape(20.dp),
+        color = cpNestedSurface(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Box(
+                Modifier
+                    .width(3.dp)
+                    .height(28.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.tertiary),
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                CpText(
+                    text = text,
+                    style = CpTextStyles.titleLargeEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = Int.MAX_VALUE,
+                )
+            }
+            Icon(
+                Icons.Rounded.FormatQuote,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f),
+                modifier = Modifier.size(20.dp),
             )
         }
     }
@@ -632,68 +883,137 @@ private fun DynamicActionRow(
     onForward: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptics = LocalCpHaptics.current
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FeedAction(
-            icon = if (post.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-            label = post.likedCount.compactCount(),
+        FeedActionPill(
+            icon = if (post.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+            count = post.likedCount,
             contentDescription = if (post.liked) "取消点赞" else "点赞",
             active = post.liked,
+            activeContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            activeContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
             enabled = !pending,
-            onClick = onLike,
+            bounceOnActivate = true,
+            onClick = {
+                haptics.perform(CpHaptic.Tick)
+                onLike()
+            },
         )
-        FeedAction(
-            icon = Icons.AutoMirrored.Filled.Comment,
-            label = post.commentCount.compactCount(),
+        FeedActionPill(
+            icon = Icons.AutoMirrored.Rounded.Comment,
+            count = post.commentCount,
             contentDescription = "评论",
+            active = false,
             onClick = onComment,
         )
-        FeedAction(
-            icon = Icons.Filled.Share,
-            label = post.forwardCount.compactCount(),
+        FeedActionPill(
+            icon = Icons.Rounded.Repeat,
+            count = post.forwardCount,
             contentDescription = "转发",
+            active = false,
             enabled = !pending,
             onClick = onForward,
         )
         Spacer(Modifier.weight(1f))
         if (pending) {
-            CpLoadingIndicator(Modifier.size(18.dp))
+            CpLoadingIndicator(Modifier.size(20.dp))
         }
     }
 }
 
 @Composable
-private fun FeedAction(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
+private fun FeedActionPill(
+    icon: ImageVector,
+    count: Int,
     contentDescription: String,
     onClick: () -> Unit,
     active: Boolean = false,
+    activeContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    activeContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
     enabled: Boolean = true,
+    bounceOnActivate: Boolean = false,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val corner by animateDpAsState(
+        targetValue = when {
+            pressed -> 10.dp
+            active -> 20.dp
+            else -> 14.dp
+        },
+        animationSpec = CpMotion.spatialFast(),
+        label = "feedActionCorner",
+    )
+    val bg by animateColorAsState(
+        targetValue = if (active) activeContainerColor else cpNestedSurface(),
+        animationSpec = CpMotion.effectsFast(),
+        label = "feedActionBg",
+    )
+    val ink by animateColorAsState(
+        targetValue = if (active) activeContentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = CpMotion.effectsFast(),
+        label = "feedActionInk",
+    )
+    val iconBounce = remember { Animatable(1f) }
+    val bounceFast = CpMotion.spatialFast<Float>()
+    val bounceSettle = CpMotion.spatial<Float>()
+    LaunchedEffect(active) {
+        if (active && bounceOnActivate) {
+            iconBounce.snapTo(0.82f)
+            iconBounce.animateTo(1.24f, bounceFast)
+            iconBounce.animateTo(1f, bounceSettle)
+        }
+    }
+
+    val label = count.compactCount()
+    val spatialFast = CpMotion.spatialFast<androidx.compose.ui.unit.IntOffset>()
+    val effectsFast = CpMotion.effectsFast<Float>()
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = CpShapes.full,
-        color = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        contentColor = if (active) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        modifier = Modifier.alpha(if (enabled) 1f else 0.5f),
+        interactionSource = interaction,
+        shape = RoundedCornerShape(corner.coerceAtLeast(4.dp)),
+        color = bg,
+        contentColor = ink,
+        modifier = Modifier
+            .cpPressScale(interaction, pressedScale = 0.94f)
+            .alpha(if (enabled) 1f else 0.5f),
     ) {
         Row(
-            Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(18.dp))
-            if (label.isNotBlank() && label != "0") {
-                CpText(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Icon(
+                icon,
+                contentDescription = contentDescription,
+                modifier = Modifier
+                    .size(18.dp)
+                    .graphicsLayer {
+                        scaleX = iconBounce.value
+                        scaleY = iconBounce.value
+                    },
+            )
+            if (label.isNotBlank()) {
+                AnimatedContent(
+                    targetState = label,
+                    transitionSpec = {
+                        (slideInVertically(spatialFast) { it / 2 } + fadeIn(effectsFast)) togetherWith
+                            (slideOutVertically(spatialFast) { -it / 2 } + fadeOut(effectsFast))
+                    },
+                    label = "feedActionCount",
+                ) { text ->
+                    CpText(
+                        text = text,
+                        style = CpTypography.timecode(MaterialTheme.typography.labelMedium),
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
@@ -712,23 +1032,67 @@ private fun DynamicImageGrid(
     modifier: Modifier = Modifier,
 ) {
     val shown = urls.take(6)
+    val overflow = (urls.size - shown.size).coerceAtLeast(0)
+    val columns = when (shown.size) {
+        1 -> 1
+        2, 4 -> 2
+        else -> 3
+    }
+    val itemHeight = when (shown.size) {
+        1 -> 224.dp
+        2 -> 168.dp
+        4 -> 144.dp
+        else -> 114.dp
+    }
+    val cornerRadius = when (shown.size) {
+        1 -> 20.dp
+        2, 4 -> 16.dp
+        else -> 14.dp
+    }
+
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        shown.chunked(3).forEach { row ->
+        val rows = shown.chunked(columns)
+        rows.forEachIndexed { rowIndex, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { url ->
-                    AsyncImage(
-                        model = rememberCoverImageRequest(url, targetPx = 1024, cropSquare = false),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
+                row.forEachIndexed { colIndex, url ->
+                    val isLastOverflow = overflow > 0 && rowIndex == rows.lastIndex && colIndex == row.lastIndex
+                    val shape = remember(cornerRadius) { CpSmoothCornerShape(cornerRadius) }
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(if (row.size == 1) 190.dp else 108.dp)
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(cpNestedSurface())
-                            .clickable { onPreview(url) },
-                    )
+                            .height(itemHeight)
+                            .cpBounceClickable(pressedScale = 0.98f, shape = shape) { onPreview(url) }
+                            .background(cpNestedSurface()),
+                    ) {
+                        AsyncImage(
+                            model = rememberCoverImageRequest(url, targetPx = 1024, cropSquare = false),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (isLastOverflow) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.44f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.56f),
+                                    contentColor = Color.White,
+                                ) {
+                                    CpText(
+                                        "+$overflow",
+                                        style = CpTypography.timecode(CpTextStyles.titleMediumEmphasized),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -740,58 +1104,101 @@ private fun DynamicResourceCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val container = MaterialTheme.colorScheme.secondaryContainer
+    val onContainer = MaterialTheme.colorScheme.onSecondaryContainer
+    val glow = MaterialTheme.colorScheme.tertiary
+    val cardShape = remember { CpSmoothCornerShape(20.dp) }
+    val thumbShape = remember { CpSmoothCornerShape(14.dp) }
+
     Surface(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = modifier
+            .fillMaxWidth()
+            .cpBounceClickable(pressedScale = 0.985f, shape = cardShape, onClick = onClick),
+        shape = cardShape,
+        color = container,
+        contentColor = onContainer,
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(10.dp),
+            Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    val center = Offset(size.width * 0.92f, size.height * 0.25f)
+                    val radius = size.maxDimension * 0.55f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            0f to glow.copy(alpha = 0.18f),
+                            1f to Color.Transparent,
+                            center = center,
+                            radius = radius,
+                        ),
+                        radius = radius,
+                        center = center,
+                    )
+                }
+                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
-                Modifier.size(56.dp).clip(MaterialTheme.shapes.small)
+                Modifier
+                    .size(58.dp)
+                    .clip(thumbShape)
                     .background(cpNestedSurface()),
                 contentAlignment = Alignment.Center,
             ) {
-                CpCoverPlaceholder(Modifier.fillMaxSize(), corner = 10.dp)
+                CpCoverPlaceholder(Modifier.fillMaxSize(), corner = 14.dp)
                 if (!post.resourceCoverUrl.isNullOrBlank()) {
                     AsyncImage(
-                        model = rememberCoverImageRequest(post.resourceCoverUrl, targetSizeDp = 56.dp),
+                        model = rememberCoverImageRequest(post.resourceCoverUrl, targetSizeDp = 58.dp),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
             }
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                resourceTypeLabel(post.resourceType)?.let { typeLabel ->
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    ) {
+                        CpText(
+                            typeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+                        )
+                    }
+                }
                 CpText(
                     post.resourceTitle?.takeIf { it.isNotBlank() } ?: "关联内容",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = CpTextStyles.titleSmallEmphasized,
+                    color = onContainer,
                     maxLines = 2,
                 )
-                val subtitle = listOfNotNull(
-                    post.resourceSubtitle?.takeIf { it.isNotBlank() },
-                    resourceTypeLabel(post.resourceType),
-                ).joinToString(" · ")
-                if (subtitle.isNotBlank()) {
+                post.resourceSubtitle?.takeIf { it.isNotBlank() }?.let { sub ->
                     CpText(
-                        subtitle,
+                        sub,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        color = onContainer.copy(alpha = 0.82f),
                         maxLines = 1,
                     )
                 }
             }
-            Icon(
-                imageVector = if (post.resourceType == "song") Icons.Filled.PlayArrow else Icons.Filled.MusicNote,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(22.dp),
-            )
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(38.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (post.resourceType == "song") Icons.Rounded.PlayArrow else Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -804,12 +1211,13 @@ private fun DynamicForwardCard(
     onPreviewImage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val shape = remember { CpSmoothCornerShape(20.dp) }
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
+        shape = shape,
         color = cpNestedSurface(),
     ) {
-        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 DynamicAvatar(
                     url = origin.avatarUrl,
@@ -819,15 +1227,17 @@ private fun DynamicForwardCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 CpText(
-                    origin.userName.ifBlank { "未知用户" },
-                    style = MaterialTheme.typography.labelLarge,
+                    "@${origin.userName.ifBlank { "未知用户" }}",
+                    style = CpTextStyles.labelLargeEmphasized,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.clickable { onOpenUser(origin.userId, origin.userName) },
+                    modifier = Modifier
+                        .clip(MaterialTheme.shapes.extraSmall)
+                        .clickable { onOpenUser(origin.userId, origin.userName) },
                 )
                 Spacer(Modifier.weight(1f))
                 CpText(
                     formatChatTime(origin.publishedAtEpochMs),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = CpTypography.timecode(MaterialTheme.typography.labelSmall),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -845,7 +1255,7 @@ private fun DynamicForwardCard(
                 DynamicImageGrid(
                     urls = origin.imageUrls,
                     onPreview = onPreviewImage,
-                    modifier = Modifier.padding(top = 8.dp).clickable(onClick = onClick),
+                    modifier = Modifier.padding(top = 10.dp).clickable(onClick = onClick),
                 )
             }
             if (!origin.resourceId.isNullOrBlank() && !origin.resourceType.isNullOrBlank()) {
@@ -862,7 +1272,7 @@ private fun DynamicForwardCard(
                     resourceCoverUrl = origin.resourceCoverUrl,
                     resourceSubtitle = origin.resourceSubtitle,
                 )
-                DynamicResourceCard(snapshot, onClick = onClick, modifier = Modifier.padding(top = 8.dp))
+                DynamicResourceCard(snapshot, onClick = onClick, modifier = Modifier.padding(top = 10.dp))
             }
         }
     }
@@ -872,12 +1282,21 @@ private fun DynamicForwardCard(
 private fun DynamicAvatar(
     url: String,
     contentDescription: String,
-    size: androidx.compose.ui.unit.Dp,
+    size: Dp,
+    accentRing: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val ringColor = if (accentRing) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    }
     Box(
-        Modifier.size(size).clip(CircleShape)
+        Modifier
+            .size(size)
+            .clip(CircleShape)
             .background(MaterialTheme.colorScheme.primaryContainer)
+            .border(width = if (accentRing) 1.5.dp else 0.8.dp, color = ringColor, shape = CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -890,7 +1309,7 @@ private fun DynamicAvatar(
             )
         } else {
             Icon(
-                Icons.Filled.Person,
+                Icons.Rounded.Person,
                 contentDescription = contentDescription,
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.fillMaxSize(0.55f),
@@ -907,25 +1326,29 @@ private fun DynamicSkeletonCard() {
     val highlight = MaterialTheme.colorScheme.surfaceBright
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = CpSmoothCornerShape(28.dp),
         color = cpCardSurface(),
     ) {
-        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CpShimmerBox(Modifier.size(44.dp), CircleShape, base, highlight)
+                CpShimmerBox(Modifier.size(46.dp), CircleShape, base, highlight)
                 Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CpShimmerBox(Modifier.fillMaxWidth(0.36f).height(13.dp), MaterialTheme.shapes.extraSmall, base, highlight)
-                    CpShimmerBox(Modifier.fillMaxWidth(0.22f).height(10.dp), MaterialTheme.shapes.extraSmall, base, highlight)
+                    CpShimmerBox(Modifier.fillMaxWidth(0.36f).height(14.dp), MaterialTheme.shapes.extraSmall, base, highlight)
+                    CpShimmerBox(Modifier.fillMaxWidth(0.24f).height(10.dp), CircleShape, base, highlight)
                 }
             }
             Spacer(Modifier.height(14.dp))
-            CpShimmerBox(Modifier.fillMaxWidth().height(13.dp), MaterialTheme.shapes.extraSmall, base, highlight)
+            CpShimmerBox(Modifier.fillMaxWidth().height(14.dp), MaterialTheme.shapes.extraSmall, base, highlight)
             Spacer(Modifier.height(8.dp))
-            CpShimmerBox(Modifier.fillMaxWidth(0.72f).height(13.dp), MaterialTheme.shapes.extraSmall, base, highlight)
+            CpShimmerBox(Modifier.fillMaxWidth(0.74f).height(14.dp), MaterialTheme.shapes.extraSmall, base, highlight)
             Spacer(Modifier.height(14.dp))
-            CpShimmerBox(Modifier.fillMaxWidth().height(148.dp), MaterialTheme.shapes.large, base, highlight)
-            Spacer(Modifier.height(14.dp))
-            CpShimmerBox(Modifier.fillMaxWidth(0.5f).height(26.dp), CpShapes.full, base, highlight)
+            CpShimmerBox(Modifier.fillMaxWidth().height(84.dp), CpSmoothCornerShape(20.dp), base, highlight)
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(3) {
+                    CpShimmerBox(Modifier.width(64.dp).height(34.dp), MaterialTheme.shapes.medium, base, highlight)
+                }
+            }
         }
     }
 }
@@ -937,12 +1360,12 @@ private fun DynamicFeedFooter(
     onRetry: () -> Unit,
 ) {
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 18.dp),
+        Modifier.fillMaxWidth().padding(vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         when {
-            state.loadingMore -> CpLoadingIndicator(Modifier.size(26.dp))
+            state.loadingMore -> CpLoadingIndicator(Modifier.size(28.dp))
             state.error != null -> {
                 CpText(
                     state.error,
@@ -950,19 +1373,29 @@ private fun DynamicFeedFooter(
                     color = MaterialTheme.colorScheme.error,
                     textAlign = TextAlign.Center,
                 )
-                TextButton(onClick = onRetry) { CpText("重试") }
+                FilledTonalButton(onClick = onRetry, shapes = ButtonDefaults.shapes()) {
+                    CpText("重试")
+                }
             }
-            state.hasMore -> TextButton(onClick = onLoadMore) { CpText("加载更多") }
-            state.posts.isNotEmpty() -> CpText(
-                "已经到底了",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            state.hasMore -> FilledTonalButton(onClick = onLoadMore, shapes = ButtonDefaults.shapes()) {
+                CpText("加载更多")
+            }
+            state.posts.isNotEmpty() -> Surface(
+                shape = CircleShape,
+                color = cpNestedSurface(),
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ) {
+                CpText(
+                    "已经到底了",
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
         }
     }
 }
 
-// ============================================================ 评论
+// ============================================================ 评论弹层
 
 @Composable
 private fun DynamicCommentSheet(
@@ -975,25 +1408,52 @@ private fun DynamicCommentSheet(
 ) {
     LegacyModalBottomSheet(onDismissRequest = onDismiss, skipPartiallyExpanded = true) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    CpText("动态评论", style = MaterialTheme.typography.titleLarge)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     CpText(
-                        "${target.userName.ifBlank { "未知用户" }} · ${target.commentCount} 条",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        "动态评论",
+                        style = CpExpTitle.section("动态评论"),
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CpText(
+                            target.userName.ifBlank { "未知用户" },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ) {
+                            CpText(
+                                "${target.commentCount} 条",
+                                style = CpTypography.timecode(MaterialTheme.typography.labelSmall),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
                 }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = "关闭")
+                FilledTonalIconButton(
+                    onClick = onDismiss,
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "关闭")
                 }
             }
 
             when {
                 state.commentsLoading && state.comments.isEmpty() -> Box(
-                    Modifier.fillMaxWidth().height(200.dp),
+                    Modifier.fillMaxWidth().height(220.dp),
                     contentAlignment = Alignment.Center,
-                ) { CpLoadingIndicator(Modifier.size(32.dp)) }
+                ) { CpLoadingIndicator(Modifier.size(34.dp)) }
 
                 state.commentsError != null && state.comments.isEmpty() -> ContentState(
                     title = "评论加载失败",
@@ -1012,17 +1472,19 @@ private fun DynamicCommentSheet(
                 else -> LazyScrollColumn(
                     Modifier.fillMaxWidth().heightIn(max = 420.dp),
                     contentPadding = PaddingValues(vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(state.comments, key = { it.id }) { comment ->
                         DynamicCommentRow(comment)
                     }
                     if (state.commentsHasMore) {
                         item {
-                            TextButton(
-                                onClick = { onLoad(false) },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) { CpText(if (state.commentsLoading) "加载中…" else "查看更多评论") }
+                            Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                                FilledTonalButton(
+                                    onClick = { onLoad(false) },
+                                    shapes = ButtonDefaults.shapes(),
+                                ) { CpText(if (state.commentsLoading) "加载中…" else "查看更多评论") }
+                            }
                         }
                     }
                 }
@@ -1039,38 +1501,82 @@ private fun DynamicCommentSheet(
 
             Spacer(Modifier.height(10.dp))
             val length = commentCodePointLength(state.commentDraft)
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            val canSend = state.commentDraft.isNotBlank() && !state.commentSending && length <= COMMENT_MAX_LENGTH
+            val isDark = LocalIsDarkTheme.current
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                shape = MaterialTheme.shapes.extraExtraLarge,
+                color = cpSheetInnerSurface(),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.18f else 0.30f),
+                ),
             ) {
-                OutlinedTextField(
-                    value = state.commentDraft,
-                    onValueChange = onDraftChange,
-                    modifier = Modifier.weight(1f),
-                    placeholder = { CpText("写评论…", style = MaterialTheme.typography.bodyMedium) },
-                    maxLines = 3,
-                    shape = MaterialTheme.shapes.extraLarge,
-                    supportingText = if (length > COMMENT_MAX_LENGTH - 30) {
-                        { CpText("$length/$COMMENT_MAX_LENGTH") }
-                    } else {
-                        null
-                    },
-                )
-                FilledIconButton(
-                    onClick = onSend,
-                    enabled = state.commentDraft.isNotBlank() &&
-                        !state.commentSending &&
-                        length <= COMMENT_MAX_LENGTH,
-                    modifier = Modifier.size(44.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                    ),
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (state.commentSending) {
-                        CpLoadingIndicator(Modifier.size(18.dp))
-                    } else {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送评论")
+                    TextField(
+                        value = state.commentDraft,
+                        onValueChange = onDraftChange,
+                        modifier = Modifier.weight(1f),
+                        placeholder = {
+                            CpText(
+                                "写评论…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                        maxLines = 3,
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            cursorColor = MaterialTheme.colorScheme.primary,
+                        ),
+                    )
+                    if (length > COMMENT_MAX_LENGTH - 30) {
+                        CpText(
+                            "$length/$COMMENT_MAX_LENGTH",
+                            style = CpTypography.timecode(MaterialTheme.typography.labelSmall),
+                            color = if (length > COMMENT_MAX_LENGTH) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                        )
+                    }
+                    val sendBg by animateColorAsState(
+                        targetValue = if (canSend) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        animationSpec = CpMotion.effects(),
+                        label = "dynamicCommentSendBg",
+                    )
+                    val sendTint by animateColorAsState(
+                        targetValue = if (canSend) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                        animationSpec = CpMotion.effects(),
+                        label = "dynamicCommentSendTint",
+                    )
+                    FilledIconButton(
+                        onClick = onSend,
+                        enabled = canSend,
+                        shapes = IconButtonDefaults.shapes(),
+                        modifier = Modifier.size(38.dp),
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = sendBg,
+                            contentColor = sendTint,
+                            disabledContainerColor = Color.Transparent,
+                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
+                        ),
+                    ) {
+                        if (state.commentSending) {
+                            CpLoadingIndicator(Modifier.size(18.dp))
+                        } else {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = "发送评论",
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -1080,89 +1586,123 @@ private fun DynamicCommentSheet(
 
 @Composable
 private fun DynamicCommentRow(comment: Comment) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        DynamicAvatar(
-            url = comment.avatar,
-            contentDescription = comment.user,
-            size = 32.dp,
-            onClick = {},
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CpText(
-                    comment.user.ifBlank { "匿名用户" },
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (comment.isHot) {
-                    Spacer(Modifier.width(6.dp))
-                    CpText(
-                        "热门",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.tertiary,
-                    )
-                }
-            }
-            CpText(
-                comment.content,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = Int.MAX_VALUE,
-                modifier = Modifier.padding(top = 2.dp),
+    Surface(
+        shape = CpSmoothCornerShape(18.dp),
+        color = cpSheetInnerSurface(),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            DynamicAvatar(
+                url = comment.avatar,
+                contentDescription = comment.user,
+                size = 34.dp,
+                onClick = {},
             )
-            Row(
-                Modifier.padding(top = 3.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                CpText(
-                    comment.time,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (comment.ipLocation.isNotBlank()) {
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     CpText(
-                        comment.ipLocation,
+                        comment.user.ifBlank { "匿名用户" },
+                        style = CpTextStyles.titleSmallEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (comment.isHot) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.LocalFireDepartment,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                CpText("热评", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+                CpText(
+                    comment.content,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = Int.MAX_VALUE,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Row(
+                    Modifier.padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CpText(
+                        comment.time,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-                if (comment.likedCount > 0) {
-                    CpText(
-                        "♥ ${comment.likedCount}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (comment.liked) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (comment.ipLocation.isNotBlank()) {
+                        CpText(
+                            comment.ipLocation,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (comment.likedCount > 0) {
+                        CpText(
+                            "♥ ${comment.likedCount}",
+                            style = CpTypography.timecode(MaterialTheme.typography.labelSmall),
+                            color = if (comment.liked) MaterialTheme.colorScheme.tertiary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-// ============================================================ 弹层
+// ============================================================ 弹层与 FAB
 
 @Composable
 private fun DynamicComposeFab(
+    expanded: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    FloatingActionButton(
+    ExtendedFloatingActionButton(
         onClick = onClick,
-        modifier = modifier,
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Add,
-            contentDescription = "发布动态",
-        )
-    }
+        expanded = expanded,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.Edit,
+                contentDescription = "发布动态",
+            )
+        },
+        text = { CpText("发动态", style = CpTextStyles.labelLargeEmphasized) },
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = modifier.cpPressScale(pressedScale = 0.94f),
+    )
 }
 
 @Composable
 private fun DynamicComposer(
     canPublishText: Boolean,
     songTitle: String?,
+    songArtist: String?,
+    songCoverUrl: String?,
     onDismiss: () -> Unit,
     onPublish: suspend (String, Boolean) -> String?,
 ) {
@@ -1173,61 +1713,183 @@ private fun DynamicComposer(
     var error by remember { mutableStateOf<String?>(null) }
     val length = commentCodePointLength(text)
     val hasAttachment = attach && songTitle != null
-    CpAlertDialog(
+    val canSubmit = !pending && length <= 140 && (hasAttachment || (canPublishText && text.isNotBlank()))
+
+    LegacyModalBottomSheet(
         onDismissRequest = { if (!pending) onDismiss() },
-        title = { CpText("发布动态") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it; error = null },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !pending,
-                    label = { CpText("说点什么") },
-                    minLines = 3,
-                    maxLines = 5,
-                    isError = length > 140,
-                    supportingText = { CpText("$length/140") },
-                    shape = MaterialTheme.shapes.large,
-                )
-                if (songTitle != null) {
-                    CpToggleChip(
-                        checked = hasAttachment,
-                        onCheckedChange = { attach = it },
-                        label = "附上当前歌曲",
-                        icon = Icons.Filled.MusicNote,
-                        enabled = !pending && canPublishText,
+        skipPartiallyExpanded = true,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    CpText(
+                        "发布动态",
+                        style = CpExpTitle.section("发布动态"),
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
-                    if (hasAttachment) CpText(songTitle, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
-                } else if (!canPublishText) {
-                    CpText("先播放一首当前音源的歌曲，即可分享到动态。")
+                    CpText(
+                        "分享此刻正在听的旋律或心情",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                error?.let { CpText(it, color = MaterialTheme.colorScheme.error) }
+                FilledTonalIconButton(
+                    onClick = { if (!pending) onDismiss() },
+                    enabled = !pending,
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = cpStrings().common.close)
+                }
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = !pending && length <= 140 && (hasAttachment || (canPublishText && text.isNotBlank())),
-                onClick = {
-                    pending = true
-                    error = null
-                    scope.launch {
-                        try {
-                            error = onPublish(text.trim(), hasAttachment)
-                            if (error == null) onDismiss()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            error = e.message ?: "发布失败，请先查看动态确认发布结果"
-                        } finally {
-                            pending = false
+
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it; error = null },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !pending,
+                placeholder = { CpText("说点什么…", style = MaterialTheme.typography.bodyLarge) },
+                minLines = 3,
+                maxLines = 6,
+                isError = length > 140,
+                shape = CpSmoothCornerShape(20.dp),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                CpLinearProgress(
+                    progress = (length / 140f).coerceIn(0f, 1f),
+                    color = if (length > 140) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                CpText(
+                    "$length/140",
+                    style = CpTypography.timecode(MaterialTheme.typography.labelMedium),
+                    color = if (length > 140) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (songTitle != null) {
+                Surface(
+                    shape = CpSmoothCornerShape(20.dp),
+                    color = if (hasAttachment) MaterialTheme.colorScheme.secondaryContainer else cpSheetInnerSurface(),
+                    contentColor = if (hasAttachment) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            Modifier.size(44.dp).clip(CpSmoothCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CpCoverPlaceholder(Modifier.fillMaxSize(), corner = 10.dp)
+                            if (!songCoverUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = rememberCoverImageRequest(songCoverUrl, targetSizeDp = 44.dp),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            CpText(
+                                "附上当前曲目",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (hasAttachment) MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            CpText(
+                                listOfNotNull(songTitle, songArtist?.takeIf { it.isNotBlank() }).joinToString(" · "),
+                                style = CpTextStyles.titleSmallEmphasized,
+                                maxLines = 1,
+                            )
+                        }
+                        Switch(
+                            checked = hasAttachment,
+                            onCheckedChange = { attach = it },
+                            enabled = !pending && canPublishText,
+                            thumbContent = cpSwitchThumbContent(hasAttachment),
+                        )
                     }
-                },
-            ) { CpText(if (pending) "发布中…" else "发布") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !pending) { CpText("取消") } },
-    )
+                }
+            } else if (!canPublishText) {
+                Surface(
+                    shape = CpSmoothCornerShape(16.dp),
+                    color = cpSheetInnerSurface(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    CpText(
+                        "先播放一首当前音源的歌曲，即可分享到动态。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+
+            error?.let {
+                CpText(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    enabled = !pending,
+                    shapes = ButtonDefaults.shapes(),
+                ) { CpText("取消") }
+                Button(
+                    enabled = canSubmit,
+                    shapes = ButtonDefaults.shapes(),
+                    onClick = {
+                        pending = true
+                        error = null
+                        scope.launch {
+                            try {
+                                error = onPublish(text.trim(), hasAttachment)
+                                if (error == null) onDismiss()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                error = e.message ?: "发布失败，请先查看动态确认发布结果"
+                            } finally {
+                                pending = false
+                            }
+                        }
+                    },
+                ) {
+                    if (pending) {
+                        CpLoadingIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    CpText(if (pending) "发布中…" else "发布")
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1240,18 +1902,18 @@ private fun ForwardDialog(
     var text by remember { mutableStateOf("") }
     CpAlertDialog(
         onDismissRequest = onDismiss,
-        title = { CpText("转发动态") },
+        title = { CpText("转发动态", style = CpExpTitle.section("转发动态")) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Surface(
-                    shape = MaterialTheme.shapes.medium,
+                    shape = CpSmoothCornerShape(16.dp),
                     color = cpSheetInnerSurface(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(Modifier.padding(10.dp)) {
+                    Column(Modifier.padding(12.dp)) {
                         CpText(
-                            target.userName.ifBlank { "未知用户" },
-                            style = MaterialTheme.typography.labelMedium,
+                            "@${target.userName.ifBlank { "未知用户" }}",
+                            style = CpTextStyles.labelLargeEmphasized,
                             color = MaterialTheme.colorScheme.primary,
                         )
                         CpText(
@@ -1268,25 +1930,32 @@ private fun ForwardDialog(
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { CpText("说点什么…") },
                     maxLines = 4,
-                    supportingText = { CpText("${text.length}/200") },
+                    shape = CpSmoothCornerShape(16.dp),
+                    supportingText = {
+                        CpText(
+                            "${text.length}/200",
+                            style = CpTypography.timecode(MaterialTheme.typography.labelSmall),
+                        )
+                    },
                 )
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = { onConfirm(text.trim()) },
                 enabled = !pending,
+                shapes = ButtonDefaults.shapes(),
             ) { CpText("转发") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { CpText("取消") }
+            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { CpText("取消") }
         },
     )
 }
 
 @Composable
 private fun ImagePreviewDialog(url: String, onDismiss: () -> Unit) {
-    cp.player.app.ui.component.CpDialog(
+    CpDialog(
         onDismissRequest = onDismiss,
         containerColor = Color.Black,
         modifier = Modifier
@@ -1304,11 +1973,12 @@ private fun ImagePreviewDialog(url: String, onDismiss: () -> Unit) {
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
-            androidx.compose.material3.FilledTonalIconButton(
+            FilledTonalIconButton(
                 onClick = onDismiss,
+                shapes = IconButtonDefaults.shapes(),
                 modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
             ) {
-                Icon(Icons.Filled.Close, contentDescription = cpStrings().common.close)
+                Icon(Icons.Rounded.Close, contentDescription = cpStrings().common.close)
             }
         }
     }
@@ -1407,6 +2077,6 @@ private fun openTypedResource(
                 title = title,
             )
         )
-        else -> cp.player.app.ui.util.UiEvents.notify("暂不支持打开${resourceTypeLabel(resourceType) ?: "该内容"}")
+        else -> UiEvents.notify("暂不支持打开${resourceTypeLabel(resourceType) ?: "该内容"}")
     }
 }

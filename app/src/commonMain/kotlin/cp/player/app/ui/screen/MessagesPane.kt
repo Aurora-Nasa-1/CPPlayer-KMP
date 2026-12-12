@@ -1,11 +1,29 @@
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+    androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi::class,
+)
+
 package cp.player.app.ui.screen
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import cp.player.app.ui.theme.cpCardSurface
+import androidx.compose.material3.Surface
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -15,7 +33,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
@@ -25,46 +45,28 @@ import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.CpAdaptiveListDetailScaffold
 import cp.player.app.ui.component.CpContactListSkeleton
+import cp.player.app.ui.component.CpShapeBadge
 import cp.player.app.ui.component.CpSkeletonCaption
+import cp.player.app.ui.component.CpSmoothCornerShape
 import cp.player.app.ui.component.CpSpacing
-import cp.player.app.ui.navigation.LocalAppNavigator
-import cp.player.app.ui.navigation.socialFeatureAvailability
-import cp.player.app.ui.navigation.statusText
+import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.MessageNotifyGuideSheet
 import cp.player.app.ui.component.rememberMessageNotifyGuide
 import cp.player.app.ui.component.rememberSmartLazyListState
+import cp.player.app.ui.navigation.LocalAppNavigator
+import cp.player.app.ui.navigation.socialFeatureAvailability
+import cp.player.app.ui.navigation.statusText
+import cp.player.app.ui.theme.CpExpTitle
+import cp.player.app.ui.theme.CpTypography
+import cp.player.app.ui.theme.cpCardSurface
 import cp.player.core.model.Contact
 import kotlinx.coroutines.launch
-import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
-import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
 
 /**
  * 桌面消息双栏：**左栏会话列表 + 右栏对话**。
- *
- * ## 为什么是一个独立的 composable 而不是 `MessagesScreen`
- *
- * 窗口边框上的「消息」入口在桌面走的是**右侧内嵌面板**（`MainScreen` 的
- * `DesktopPane.Messages`）—— 与「设置 / 下载管理 / 歌单详情」同一套。这一类面板的共同
- * 特征是**外壳不由自己画**：标题在窗口 chrome 上、返回由标题栏的返回键承担。所以它们
- * 都不经过 `CpRouteScaffold`。[MessagesScreen] 则是窄屏（安卓 / 手机宽度窗口）push 出去的
- * **整页**，自带顶栏和返回键 —— 两者外壳要求正好相反，硬塞进一个类里迟早要靠布尔分支打架。
- *
- * ## 自适应窗格
- *
- * 左右栏由 [CpAdaptiveListDetailScaffold] 和 Material 3 Adaptive 导航器管理。
- * 窗格布局随窗口尺寸类别变化，页面不再手工测量宽度或维护独立 breakpoint。
- *
- * ## 窄栏回落
- *
- * 紧凑窗口下回落成**单栏**：只出列表，点会话 push [ChatScreen] 整页。
- *
- * @param onChatOpenChanged 右栏是否已经打开了一个对话（= 屏幕底部多了一条固定输入栏）。
- *   宿主（`MainScreen`）据此让小播放器让位给输入栏 —— 桌面宽屏的对话在面板右栏里，
- *   `App.kt` 那个全局小播放器宿主看不到它。离开组合时会复位为 false。
  */
 @Composable
-@OptIn(ExperimentalMaterial3AdaptiveApi::class)
 fun MessagesPane(
     onChatOpenChanged: (Boolean) -> Unit = {},
 ) {
@@ -83,16 +85,11 @@ fun MessagesPane(
     val state = model.stateFor(sessionKey, observedState)
     val strings = cpStrings()
 
-    // 当前选中的会话。刻意**不自动选第一个**：进消息面板先看到一句「选择左侧会话」，
-    // 比替用户决定看谁的私信更合适（也和设置页宽屏一致）。
     var selected by remember { mutableStateOf<Contact?>(null) }
     val visibleSelected = if (availability == SocialAvailability.Available && loggedIn &&
         model.isCurrentSession(sessionKey)) selected else null
 
-    // 右栏一旦有对话就给宿主发「让位」信号（见 onChatOpenChanged 的 KDoc）。
     LaunchedEffect(visibleSelected) { onChatOpenChanged(visibleSelected != null) }
-    // 面板被收起 / 切到别的 tab / 窗口缩窄时这个组合位置会消失，信号必须跟着复位 ——
-    // 否则离开消息面板之后小播放器会一直不出现。
     DisposableEffect(Unit) { onDispose { onChatOpenChanged(false) } }
 
     LaunchedEffect(sessionKey, availability) {
@@ -105,7 +102,6 @@ fun MessagesPane(
         }
     }
 
-    // 首次进入消息页的一次性引导（与窄屏整页 [MessagesScreen] 共用同一份记忆）。
     val (guideVisible, dismissGuide) = rememberMessageNotifyGuide(
         eligible = loggedIn && state.contacts.isNotEmpty(),
     )
@@ -113,13 +109,11 @@ fun MessagesPane(
 
     val adaptiveNavigator = rememberListDetailPaneScaffoldNavigator<Unit>()
     val openContact: (Contact, Boolean) -> Unit = { contact, detailVisible ->
-            // 本地标已读 + 上报服务端。服务端失败静默：用户已经在看这个会话了，
-            // 为此弹一条报错只是噪音（与 [MessagesScreen] 同一取舍）。
-            model.markReadLocally(contact.userId)
-            scope.launch { AppModel.socialRepository.markRead(contact.userId) }
-            AppModel.refreshUnreadMessages()
-            if (detailVisible) selected = contact
-            else navigator.push(AppRoute.Chat(contact.userId, contact.nickname))
+        model.markReadLocally(contact.userId)
+        scope.launch { AppModel.socialRepository.markRead(contact.userId) }
+        AppModel.refreshUnreadMessages()
+        if (detailVisible) selected = contact
+        else navigator.push(AppRoute.Chat(contact.userId, contact.nickname))
     }
 
     CpAdaptiveListDetailScaffold(
@@ -139,15 +133,17 @@ fun MessagesPane(
         detailPane = {
             val contact = visibleSelected
             if (contact == null) {
-                ContentState(
+                MessagesDetailEmptyHero(
                     title = strings.social.messages.selectConversation,
                     message = strings.social.messages.selectConversationNote,
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp),
+                    unreadCount = state.contacts.sumOf { it.unreadCount },
+                    modifier = Modifier.fillMaxSize().padding(32.dp),
                 )
             } else {
                 ChatContent(
                     peerUid = contact.userId,
                     peerName = contact.nickname,
+                    peerAvatarUrl = contact.avatarUrl,
                     model = chatModel,
                     onBack = { selected = null },
                     embedded = true,
@@ -158,11 +154,67 @@ fun MessagesPane(
     )
 }
 
+@Composable
+private fun MessagesDetailEmptyHero(
+    title: String,
+    message: String,
+    unreadCount: Int,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Surface(
+            shape = CpSmoothCornerShape(32.dp),
+            color = cpCardSurface(),
+            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                CpShapeBadge(
+                    icon = Icons.Rounded.Forum,
+                    polygon = MaterialShapes.Cookie12Sided,
+                    size = 92.dp,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                Spacer(Modifier.height(18.dp))
+                CpText(
+                    text = title,
+                    style = CpExpTitle.section(title),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(8.dp))
+                CpText(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = Int.MAX_VALUE,
+                )
+                if (unreadCount > 0) {
+                    Spacer(Modifier.height(16.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    ) {
+                        CpText(
+                            text = "还有 $unreadCount 条未读私信等待查看",
+                            style = CpTypography.timecode(MaterialTheme.typography.labelMedium),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 /**
  * 会话列表（左栏 / 窄屏单栏共用）。
- *
- * 与 [MessagesScreen] 的四态一一对应（未登录 / 载入中 / 空 / 有数据），差别只在
- * 未登录时的空态文案 —— 双栏模式下这一栏是窄的，长篇说明会折行成一坨。
  */
 @Composable
 private fun ContactList(
@@ -175,10 +227,10 @@ private fun ContactList(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // 双栏左栏这一栏是窄的：未登录说明走 [accountBound] 那句短的，
-    // 整页那条 [loginRequiredNote] 在这里会折行成一坨。
     val s = cpStrings()
     val messages = s.social.messages
+    var filter by remember { mutableStateOf(InboxFilter.ALL) }
+
     when {
         availability != SocialAvailability.Available || state.unsupported -> ContentState(
             title = (if (availability == SocialAvailability.Available) SocialAvailability.Unsupported
@@ -193,15 +245,13 @@ private fun ContactList(
         )
         state.loading && state.contacts.isEmpty() -> LazyScrollColumn(
             modifier = modifier.fillMaxSize(),
-            // 左栏是窄栏：行高与 ContactRow 一致（52dp 头像 + 两行字），
-            // 内边距与上方已加载列表同源。
             contentPadding = PaddingValues(
                 start = CpSpacing.formHorizontal,
                 end = CpSpacing.formHorizontal,
                 top = CpSpacing.formVertical,
                 bottom = CpSpacing.formBottomInset,
             ),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
         ) {
             item { CpSkeletonCaption(messages.loadingNote) }
             item { CpContactListSkeleton(rows = 8) }
@@ -215,15 +265,22 @@ private fun ContactList(
             modifier = modifier.padding(top = 24.dp),
         )
         else -> {
+            val totalUnread = remember(state.contacts) { state.contacts.sumOf { it.unreadCount } }
+            val visibleContacts = remember(state.contacts, filter) {
+                when (filter) {
+                    InboxFilter.ALL -> state.contacts
+                    InboxFilter.UNREAD -> state.contacts.filter { it.unreadCount > 0 }
+                }
+            }
             val smartScroll = rememberSmartLazyListState(
-                routeKey = "messages:pane",
-                itemKeys = state.contacts.map { it.userId.toString() },
-                isContentReady = !state.loading && state.contacts.isNotEmpty(),
+                routeKey = "messages:pane:${filter.name}",
+                itemKeys = visibleContacts.map { it.userId.toString() },
+                headerCount = 1,
+                isContentReady = !state.loading && visibleContacts.isNotEmpty(),
             )
             LazyScrollColumn(
                 state = smartScroll.listState,
                 modifier = modifier.fillMaxSize(),
-                // 左栏是**列表**不是表单：内边距取栅格页那一档（与右栏的气泡列表同值）。
                 contentPadding = PaddingValues(
                     start = CpSpacing.formHorizontal,
                     end = CpSpacing.formHorizontal,
@@ -232,38 +289,59 @@ private fun ContactList(
                 ),
                 verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
             ) {
-                items(state.contacts.size, key = { state.contacts[it].userId }) { index ->
-                    val contact = state.contacts[index]
-                    val isSelected = contact.userId == selectedUserId
-                    ContactRowItem(
-                        contact = contact,
-                        notifyEnabled = contact.userId in state.subscribedUids,
-                        modifier = Modifier.animateItem(),
-                        onOpen = {
-                            smartScroll.markNavigateForward(contact.userId.toString())
-                            onOpenContact(contact)
-                        },
-                        onSetNotify = { enabled -> onSetNotify(contact.userId, enabled) },
-                    // 选中态必须**成组**换色：只换底色不换文字会在浅色主题下掉对比度
-                    // （与 `SettingsClickItem` 的 `selected` 分支同一套做法）。
-                    containerColor = if (isSelected) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        cpCardSurface()
-                    },
-                    contentColor = if (isSelected) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    secondaryContentColor = if (isSelected) {
-                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
+                item {
+                    MessagesFilterSwitcher(
+                        filter = filter,
+                        totalUnread = totalUnread,
+                        totalCount = state.contacts.size,
+                        onSelect = { filter = it },
+                        compact = true,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+                if (visibleContacts.isEmpty()) {
+                    item {
+                        ContentState(
+                            title = "没有未读消息",
+                            message = "所有对话都已阅读。",
+                            modifier = Modifier.padding(top = 16.dp),
+                        )
+                    }
+                } else {
+                    items(visibleContacts.size, key = { visibleContacts[it].userId }) { index ->
+                        val contact = visibleContacts[index]
+                        val isSelected = contact.userId == selectedUserId
+                        ContactRowItem(
+                            contact = contact,
+                            index = index,
+                            total = visibleContacts.size,
+                            selected = isSelected,
+                            notifyEnabled = contact.userId in state.subscribedUids,
+                            modifier = Modifier.animateItem(),
+                            onOpen = {
+                                smartScroll.markNavigateForward(contact.userId.toString())
+                                onOpenContact(contact)
+                            },
+                            onSetNotify = { enabled -> onSetNotify(contact.userId, enabled) },
+                            containerColor = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                cpCardSurface()
+                            },
+                            contentColor = if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            secondaryContentColor = if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
             }
-        }
         }
     }
 }
