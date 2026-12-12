@@ -232,6 +232,14 @@ export interface Context {
   text(bytes: Binary): string;
   /** Encode text as UTF-8 typed bytes. */
   utf8(text: string): Binary;
+  /** Live host lifecycle hint; re-read on every use, it changes while the app runs. */
+  readonly hostState?: {
+    readonly inBackgroundTray: boolean;
+    readonly dataSaver: boolean;
+    readonly preferredImagePx: number;
+  };
+  /** Append one line to the host log stream (desktop console / logcat). Never include credentials. */
+  log?(level: "debug" | "info" | "warn" | "error", message: string): void;
   /** Report a non-fatal diagnostic problem to the host monitor without failing the active call. */
   reportProblem?(issue: DiagnosticIssue): void;
 }

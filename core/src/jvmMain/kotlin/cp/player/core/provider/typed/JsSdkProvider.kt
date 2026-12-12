@@ -160,6 +160,16 @@ class JsSdkProvider(
             }
             js.function<String>("__sdkText") { args -> valueBytes(args.single()).decodeToString(throwOnInvalidSequence = true) }
             js.function<ByteArray>("__sdkUtf8") { args -> valueString(args.single()).encodeToByteArray() }
+            // Author-facing log line. Desktop writes to stdout, Android to logcat; no buffer is kept.
+            js.function<Boolean>("__sdkLog") { args ->
+                require(args.size == 2) { "Expected level and message" }
+                val level = valueString(args[0]).lowercase()
+                require(level in LOG_LEVELS) { "Log level must be one of ${LOG_LEVELS.joinToString()}" }
+                val message = valueString(args[1])
+                require(message.length <= 4096) { "Log message limit is 4096 characters" }
+                println("[provider:${context.providerId}] ${level.uppercase()} $message")
+                true
+            }
             js.asyncFunction<ByteArray?>("__sdkRead") { args -> context.runtime.read(valueString(args.single())) }
             js.asyncFunction<Unit>("__sdkWrite") { args ->
                 context.runtime.write(valueString(args[0]), args[1]?.let(::valueBytes))
@@ -241,13 +251,43 @@ class JsSdkProvider(
                         }
                     });
                 })();
-                globalThis.context = Object.freeze({
+                // console.* and context.log share one sink: the host log stream. No buffer is kept.
+                const __fmt = v => {
+                    if (typeof v === "string") return v.length > 512 ? v.slice(0, 512) + "..." : v;
+                    if (v === null || v === undefined) return String(v);
+                    if (typeof v === "number" || typeof v === "boolean") return String(v);
+                    try {
+                        const text = JSON.stringify(v);
+                        return text === undefined ? String(v) : (text.length > 512 ? text.slice(0, 512) + "..." : text);
+                    } catch (e) { return String(v); }
+                };
+                const __logLine = (level, args) => {
+                    let line = "";
+                    for (const value of args) {
+                        const part = __fmt(value);
+                        if (line.length + part.length + 1 > 4000) break;
+                        line = line ? line + " " + part : part;
+                    }
+                    __sdkLog(level, line);
+                };
+                globalThis.console = Object.freeze({
+                    log: (...args) => __logLine("info", args),
+                    info: (...args) => __logLine("info", args),
+                    warn: (...args) => __logLine("warn", args),
+                    error: (...args) => __logLine("error", args),
+                    debug: (...args) => __logLine("debug", args)
+                });
+                const __context = {
                     ...__sdkContext(),
                     http: __sdkHttp, sha256: __sdkSha256, text: __sdkText, utf8: __sdkUtf8,
                     crypto,
                     read: __sdkRead, write: __sdkWrite,
+                    log: __sdkLog,
                     reportProblem: __sdkReportProblem
-                });
+                };
+                // Live hint: re-read on every access instead of freezing the boot-time snapshot.
+                Object.defineProperty(__context, "hostState", { get: __sdkHostState, enumerable: true });
+                globalThis.context = Object.freeze(__context);
                 Object.freeze(context.settings);
             """.trimIndent())
             js.evaluate<Any?>(source)
@@ -444,6 +484,7 @@ class JsSdkProvider(
     }
 
     companion object {
+        private val LOG_LEVELS = setOf("debug", "info", "warn", "error")
         private const val BUSINESS = """
             try {
                 const request = __sdkRequest();
@@ -454,9 +495,16 @@ class JsSdkProvider(
                 const text = (v, max) => typeof v === "string" && v.length > 0 ? v.slice(0, max) : undefined;
                 const flag = v => typeof v === "boolean" ? v : undefined;
                 const ms = v => Number.isSafeInteger(v) && v >= 0 && v <= 86400000 ? v : undefined;
+                // Keep the stack: without it a provider bug is one anonymous sentence.
+                const withStack = (message) => {
+                    const stack = typeof e.stack === "string" ? e.stack.trim() : "";
+                    if (!stack) return message;
+                    const room = 4096 - message.length - 1;
+                    return room <= 0 ? message : message + "\n" + stack.slice(0, room);
+                };
                 ({ __sdkFailure: {
                     category: text(e.category, 128) || "Runtime",
-                    message: text(e.message, 4096) || text(String(e), 4096) || "Provider request failed",
+                    message: withStack(text(e.message, 2048) || text(String(e), 2048) || "Provider request failed"),
                     reason: text(e.reason, 128),
                     userMessage: text(e.userMessage, 512),
                     upstreamCode: text(e.upstreamCode, 64),
