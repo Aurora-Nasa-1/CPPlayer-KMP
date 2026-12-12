@@ -78,6 +78,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import cp.player.app.ui.navigation.MainDestination
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -248,9 +249,8 @@ private object SidebarMetrics {
 @Composable
 internal fun DesktopSidebar(
     tabs: List<TabItem>,
-    selectedIndex: Int,
-    selectedPane: DesktopPane,
-    /** 内容区内嵌 Navigator 的栈深度：壳层顶栏是否可见取决于它（见 showMessagesEntry）。 */
+    selectedDestination: MainDestination,
+    /** 内容区当前栈深度：壳层顶栏是否可见取决于它（见 showMessagesEntry）。 */
     contentNavSize: Int,
     /** 消息入口是否允许出现（音源支持且用户没隐藏）。 */
     showMessages: Boolean,
@@ -302,7 +302,7 @@ internal fun DesktopSidebar(
 
     val allPlaylists = homeState.sidebarPlaylists
     val shownPlaylists = allPlaylists.take(SIDEBAR_PLAYLIST_LIMIT)
-    val selectedPlaylistId = (selectedPane as? DesktopPane.Playlist)?.playlist?.resourceId
+    val selectedPlaylistId = (selectedDestination as? MainDestination.Playlist)?.playlist?.resourceId
     val likedPlaylist = homeState.likedPlaylist
     val isLikedPlayingSource = likedPlaylist != null && playingSourceId == likedPlaylist.resourceId
 
@@ -513,7 +513,7 @@ internal fun DesktopSidebar(
                             // 逐帧驱动，不再有「两套内容交叉淡化」—— 所以看不见东西消失或出现。
                                 items(tabs.size) { index ->
                                     val tab = tabs[index]
-                                    val selected = selectedIndex == index && selectedPane is DesktopPane.Tabs
+                                    val selected = selectedDestination.id == tab.destination.id
                                     SidebarNavItemRow(
                                         icon = tab.unselectedIcon,
                                         selectedIcon = tab.selectedIcon,
@@ -526,7 +526,8 @@ internal fun DesktopSidebar(
                                 item { SidebarSectionDivider() }
 
                                 item {
-                                    val isLocalFav = selectedPane is DesktopPane.LocalLibrary && selectedPane.initialTab == 3
+                                    val isLocalFav = selectedDestination is MainDestination.LocalLibrary &&
+                                        selectedDestination.initialTab == 3
                                     val isOnlineFav = selectedPlaylistId != null &&
                                         selectedPlaylistId == likedPlaylist?.resourceId
                                     SidebarNavItemRow(
@@ -542,8 +543,8 @@ internal fun DesktopSidebar(
                                     )
                                 }
                                 item {
-                                    val selected = selectedPane is DesktopPane.LocalLibrary &&
-                                        !(likedPlaylist == null && selectedPane.initialTab == 3)
+                                    val selected = selectedDestination is MainDestination.LocalLibrary &&
+                                        !(likedPlaylist == null && selectedDestination.initialTab == 3)
                                     SidebarNavItemRow(
                                         icon = Icons.Outlined.FolderOpen,
                                         selectedIcon = Icons.Filled.FolderOpen,
@@ -557,7 +558,7 @@ internal fun DesktopSidebar(
                                         icon = Icons.Outlined.History,
                                         selectedIcon = Icons.Filled.History,
                                         label = s.navigation.recentPlays,
-                                        selected = selectedPane is DesktopPane.RecentPlays,
+                                        selected = selectedDestination is MainDestination.RecentPlays,
                                         onClick = onOpenRecentPlays,
                                     )
                                 }
@@ -567,7 +568,7 @@ internal fun DesktopSidebar(
                                         selectedIcon = Icons.Filled.Download,
                                         label = s.navigation.downloads,
                                         badge = activeDownloadCount,
-                                        selected = selectedPane is DesktopPane.Downloads,
+                                        selected = selectedDestination is MainDestination.Downloads,
                                         onClick = onOpenDownloads,
                                     )
                                 }
@@ -577,7 +578,7 @@ internal fun DesktopSidebar(
                                             icon = Icons.AutoMirrored.Outlined.Message,
                                             selectedIcon = Icons.AutoMirrored.Filled.Message,
                                             label = s.navigation.messages,
-                                            selected = selectedPane is DesktopPane.Messages,
+                                            selected = selectedDestination is MainDestination.Messages,
                                             onClick = onOpenMessages,
                                         )
                                     }
@@ -636,7 +637,7 @@ internal fun DesktopSidebar(
                         icon = Icons.Outlined.Settings,
                         selectedIcon = Icons.Filled.Settings,
                         label = s.navigation.settings,
-                        selected = selectedPane is DesktopPane.Settings,
+                        selected = selectedDestination is MainDestination.Settings,
                         onClick = onOpenSettings,
                     )
                 }
