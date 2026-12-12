@@ -230,7 +230,8 @@ interface SettingsStrings {
     val groupGeneral: String
     val groupAccountProvider: String
     val groupConnectivity: String
-    val groupOther: String
+    val groupAbout: String
+    val groupDeveloper: String
     val itemLanguage: CpTextPair
     val itemAppearance: CpTextPair
     val itemPlayback: CpTextPair
@@ -390,8 +391,16 @@ interface AppearanceStrings {
     val colorSourceCoverNote: String
     val colorSourceFixedNote: String
 
+    val paletteStyle: String
+    val paletteStyleNote: String
+    val paletteStyleTonalSpot: String
+    val paletteStyleVibrant: String
+    val paletteStyleExpressive: String
+    val paletteStyleFruitSalad: String
+
     val fixedColorPreset: String
     val fixedColorPresetNote: String
+    val fixedColorPixelPurple: String
     val fixedColorIndigo: String
     val fixedColorSky: String
     val fixedColorTeal: String
@@ -419,6 +428,15 @@ interface AppearanceStrings {
     val pureBlackNote: String
     val autoHideBottomBar: String
     val autoHideBottomBarNote: String
+    val bottomBarStyle: String
+    val bottomBarStyleNote: String
+    val bottomBarStyleDefault: String
+    val bottomBarStyleFullWidth: String
+    val bottomBarCompact: String
+    val bottomBarCompactNote: String
+    val bottomBarCorner: String
+    val bottomBarCornerNote: String
+    fun bottomBarCornerValue(dp: Int): String
     val miniPlayerFloating: String
     val miniPlayerFloatingNote: String
     val predictiveBack: String
@@ -912,10 +930,66 @@ interface AudioEffectStrings {
     val advancedFrequencyTuningNote: String
     fun bandCenterFrequency(index: Int): String
 
+    // ---- 高级 PEQ 编辑（滤波器类型 / BW / Q / 增减段 / AutoEQ 导入） ----
+    val advancedPeqTitle: String
+    val advancedPeqNote: String
+    val peqTuningTitle: String
+    val peqTuningNote: String
+    fun bandsSummary(count: Int, widthSummary: String): String
+    val addBandAction: String
+    val deleteBandAction: String
+    val qLabel: String
+    val bwLabel: String
+    val bwShortLabel: String
+    val widthModeBw: String
+    val widthModeQ: String
+    val bwGlobalLabel: String
+    val bwAutoResetAction: String
+    val qAutoResetAction: String
+    fun qAutoValue(value: String): String
+    val filterGainNotApplicable: String
+    val importAutoEqAction: String
+    val importAutoEqTitle: String
+    val importAutoEqPasteHint: String
+    val importAutoEqApply: String
+    val importAutoEqCancel: String
+    val importAutoEqEmpty: String
+    val filterTypesUnsupportedNote: String
+    fun importAutoEqSuccess(count: Int): String
+    fun importAutoEqSkipped(skipped: Int): String
+    fun importAutoEqPreamp(preamp: String): String
+    fun importAutoEqOnlyUnsupported(skipped: Int): String
+    val typePeaking: String
+    val typeLowShelf: String
+    val typeHighShelf: String
+    val typeLowPass: String
+    val typeHighPass: String
+    val typeNotch: String
+
     // ---- PEQ ----
     val sectionEqualizer: String
     val equalizerEnabled: String
     val equalizerEnabledNote: String
+    /**
+     * 均衡器卡片头部的当前状态摘要（三视图页眉直接显示这一行）。
+     *
+     * 与 [equalizerEnabledSummary] 分开：后者只在旧开关行里用，新页眉需要把
+     * 「开没开 + 当前哪个预设」一句说完，故单独一条，不要再用 [equalizerEnabledSummary]
+     * 去拼（拼接会拼出「已启用 · 5 段参数均衡生效中 · 摇滚」这种病句）。
+     */
+    fun equalizerStatusSummary(presetName: String): String
+    fun equalizerStatusOff(presetName: String): String
+    val viewModeSliders: String
+    val viewModeGraph: String
+    val viewModeHybrid: String
+    val enableEqualizerAction: String
+    val disableEqualizerAction: String
+    val cycleViewModeAction: String
+    val frequencyResponseTitle: String
+    val frequencyResponseNote: String
+    val hybridBandLowTitle: String
+    val hybridBandHighTitle: String
+    val customPresetStarContentDescription: String
     val equalizerPreset: String
     val equalizerPresetNote: String
     val presetFlat: String
@@ -924,13 +998,49 @@ interface AudioEffectStrings {
     val presetVocal: String
     val presetBassBoost: String
     val presetTrebleBoost: String
+    val presetHipHop: String
+    val presetJazz: String
+    val presetClassical: String
+    val presetElectronic: String
     val presetCustom: String
+
+    // ---- 预设库管理（命名预设 / 钉选排序） ----
+    val managePresetsAction: String
+    val editPresetsTitle: String
+    val savePresetAction: String
+    val updatePresetAction: String
+    val savePresetAsNewAction: String
+    val savePresetTitle: String
+    val renamePresetTitle: String
+    val presetNameLabel: String
+    val presetNameEmptyError: String
+    val presetNameInvalidError: String
+    val presetNameDuplicateError: String
+    val savedPresetsTitle: String
+    val savedPresetsEmpty: String
+    val pinPresetAction: String
+    val unpinPresetAction: String
+    val deletePresetAction: String
+    val deletePresetConfirmMessage: String
+    val resetPresetsAction: String
+    val resetPresetsMessage: String
+    val reorderPresetsHint: String
+    val doneAction: String
+    val movePresetUpAction: String
+    val movePresetDownAction: String
+    val showPresetAction: String
+    val hidePresetAction: String
+    val renamePresetAction: String
+    val selectSavedPresetHint: String
 
     /** 第 [index] 段的标题（1-based，如「第 1 段」）。 */
     fun bandTitle(index: Int): String
 
     /** 第 [index] 段的副标题：当前频率与增益，如「60 Hz · +3.0 dB」。 */
     fun bandSubtitle(index: Int, hz: String, gainDb: String): String
+
+    /** 百分比读数，如「50%」。与 [gainLabel] 分开：强度类参数不是 dB，别拼成「50% dB」。 */
+    fun percentLabel(percent: Int): String
 
     /**
      * 某一段的**频率**标签，如「频率」。
@@ -959,6 +1069,10 @@ interface AudioEffectStrings {
     val balanceCenter: String
     val balanceLeft: String
     val balanceRight: String
+    val spatialEnabled: String
+    val spatialEnabledNote: String
+    val spatialStrength: String
+    val spatialStrengthNote: String
 
     // ---- 音量均衡 ----
     val sectionLeveling: String
@@ -968,6 +1082,7 @@ interface AudioEffectStrings {
     val levelingTargetNote: String
     val preventClipping: String
     val preventClippingNote: String
+    val preventClippingRequiresLeveling: String
 
     /** 页尾说明：讲清这一层与用户音量的关系（避免误认为两个滑杆重复）。 */
     val levelingNote: String
@@ -1652,6 +1767,14 @@ interface LibraryStrings {
     fun countLiked(n: String): Pair<String, String>
     fun countDownload(n: String): Pair<String, String>
     val libraryTitle: String
+
+    /**
+     * 「我的」页快捷入口分组的标题（最近播放 / 本地媒体库 / 下载 …）。
+     *
+     * 单独一条而不是复用「我的音乐」：分组标题负责**定位**，曲库标题负责**命名内容**，
+     * 两者读的是不同层级，混用会让页面上出现两个「我的音乐」。
+     */
+    val quickAccess: String
     fun libraryPlaylistsCount(n: Int): String
     val libraryOffline: String
     val newPlaylist: String
@@ -1944,6 +2067,12 @@ interface HomeStrings {
     fun dailySubtitle(count: Int): String
     val intelligenceTitle: String
 
+    /** 首页首屏主标题（整屏编辑式封面，替代原先的每日推荐卡片）。 */
+    val forYou: String
+
+    /** 首屏右下角「随机」按钮：从日推里随机挑一首直接播放。 */
+    val shuffle: String
+
     val discoveryTitle: String
     val rankingTitle: String
     val rankingSubtitle: String
@@ -1967,7 +2096,6 @@ interface HomeStrings {
     val playlistSourcePremium: String
     val playlistSourcePremiumHint: String
 
-    val quickEntry: String
     val quickRadio: String
     val localShuffle: String
     val localShuffleNote: String

@@ -19,11 +19,16 @@ interface NavigationStrings {
     val sectionMyMusic: String
     val sectionMyPlaylists: String
 
+    // —— 手机侧栏 hub：快捷方式分组与编辑入口 ——
+    val sectionShortcuts: String
+    val editShortcuts: String
+
     // —— 侧栏 / 全局入口 ——
     val likedMusic: String
     val localMusic: String
     val recentPlays: String
     val downloads: String
+    val insights: String
     val messages: String
     val settings: String
     val account: String
@@ -86,11 +91,14 @@ object NavigationStringsZh : NavigationStrings {
     override val sectionDiscover = "发现音乐"
     override val sectionMyMusic = "我的音乐"
     override val sectionMyPlaylists = "我的歌单"
+    override val sectionShortcuts = "快捷方式"
+    override val editShortcuts = "管理快捷方式"
 
     override val likedMusic = "我喜欢的音乐"
     override val localMusic = "本地音乐"
     override val recentPlays = "最近播放"
     override val downloads = "下载管理"
+    override val insights = "听歌统计"
     override val messages = "消息"
     override val settings = "设置"
     override val account = "账号"
@@ -151,11 +159,14 @@ object NavigationStringsEn : NavigationStrings {
     override val sectionDiscover = "Discover"
     override val sectionMyMusic = "My Music"
     override val sectionMyPlaylists = "My Playlists"
+    override val sectionShortcuts = "Shortcuts"
+    override val editShortcuts = "Manage shortcuts"
 
     override val likedMusic = "Liked Songs"
     override val localMusic = "Local Music"
     override val recentPlays = "Recently Played"
     override val downloads = "Downloads"
+    override val insights = "Listening insights"
     override val messages = "Messages"
     override val settings = "Settings"
     override val account = "Account"

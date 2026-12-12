@@ -291,6 +291,12 @@ interface AccountStrings {
     val artistEmptyTitle: String
     val artistEmptyNote: String
     val noPublicPlaylists: String
+    /** 双重身份标签：同时是平台用户与音乐人时显示在昵称旁。 */
+    val roleUserAndArtist: String
+    /** 单一用户身份标签：仅有账号资料、无音乐人目录时显示在昵称旁。 */
+    val roleUser: String
+    /** 单一音乐人身份标签：仅有音乐人目录时显示在昵称旁。 */
+    val roleArtist: String
     val unknownUser: String
     val statAlbums: String
     val statFollowers: String
@@ -494,6 +500,9 @@ object AccountStringsZh : AccountStrings {
     override val artistEmptyTitle = "这位歌手还没有可展示的内容"
     override val artistEmptyNote = "换个音源可能能看到更多"
     override val noPublicPlaylists = "TA 还没有公开的歌单"
+    override val roleUserAndArtist = "用户 · 音乐人"
+    override val roleUser = "用户"
+    override val roleArtist = "音乐人"
     override val unknownUser = "未知用户"
     override val statAlbums = "专辑"
     override val statFollowers = "粉丝"
@@ -686,6 +695,9 @@ object AccountStringsEn : AccountStrings {
     override val artistEmptyTitle = "This artist has nothing to show yet"
     override val artistEmptyNote = "Another provider may have more"
     override val noPublicPlaylists = "They have no public playlists yet"
+    override val roleUserAndArtist = "User · Musician"
+    override val roleUser = "User"
+    override val roleArtist = "Musician"
     override val unknownUser = "Unknown user"
     override val statAlbums = "Albums"
     override val statFollowers = "Followers"
