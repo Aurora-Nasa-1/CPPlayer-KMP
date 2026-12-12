@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.zIndex
 import cp.player.app.ui.navigation.RoutePage
-import cp.player.app.ui.navigation.LocalDisplayedRoutePage
 import cp.player.app.ui.navigation.pageModel
 import cp.player.app.AppModel
 import cp.player.app.presentation.navigation.AppRoute
@@ -69,7 +68,6 @@ import cp.player.app.ui.component.CpNativeSearchBar
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSearchField
 import cp.player.app.ui.component.CpSearchFieldHeight
-import cp.player.app.ui.component.cpScrollViewport
 import cp.player.app.ui.component.LocalIsExpanded
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.component.CpSectionHeaderSkeleton
@@ -137,7 +135,10 @@ private fun historyCardWidth(keyword: String): Dp = when (keyword.length) {
     else -> 228.dp
 }
 
-class SearchScreen(private val initialQuery: String = "") : RoutePage {
+class SearchScreen(
+    private val initialQuery: String = "",
+    private val embedded: Boolean = false,
+) : RoutePage {
     @OptIn(ExperimentalLayoutApi::class)
     @Composable
     override fun Content() {
@@ -189,7 +190,7 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
         //      这里再套一层路由外壳就是**双顶栏**，所以必须原样输出正文；
         //  (b) 被首页 push 出来的路由页 —— 需要自己的标题与返回键（否则宽屏平板无顶栏、
         //      无返回，桌面窗口标题也会停在「首页」）。
-        val isRoutePage = LocalDisplayedRoutePage.current === this
+        val isRoutePage = !embedded
 
         // 窄屏触控（Android 手机或桌面手机预览窄屏）：采用 M3E 原生可展开搜索栏，
         // 点击后全屏承接软键盘、实时建议与历史/热搜；桌面与平板宽屏保持原地直输与轻浮层，
@@ -510,6 +511,20 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
             }
         }
 
+        // 底栏 / Rail 搜索图标双击：参考 PixelPlayerOSS，把焦点拉回搜索框。
+        // 消费方是本页自己（双击时必然已在搜索 tab 上）；令牌自增即触发，不回写。
+        // 窄屏全屏搜索走 CpNativeSearchBar（无外部 FocusRequester 可抓），
+        // 那条路双击时先收起全屏层再由用户点栏展开，这里只处理原地输入框。
+        val searchDoubleTapNonce = cp.player.app.ui.util.DesktopShell.searchDoubleTapNonce
+        var handledSearchDoubleTapNonce by remember { mutableStateOf(searchDoubleTapNonce) }
+        LaunchedEffect(searchDoubleTapNonce) {
+            if (searchDoubleTapNonce == handledSearchDoubleTapNonce) return@LaunchedEffect
+            handledSearchDoubleTapNonce = searchDoubleTapNonce
+            if (!useNativeFullScreenSearch) {
+                runCatching { searchFocusRequester.requestFocus() }
+            }
+        }
+
         // 正文整体收进一个 lambda，便于按上面两种角色决定是否套 CpRouteScaffold。
         val routeBody: @Composable (Modifier) -> Unit = { contentModifier ->
         Column(
@@ -826,11 +841,12 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                     }
                     state.result == null -> {
                         // 可滚动容器展示最近搜索与热门搜索推荐
+                        // 不走 cpScrollViewport 的 28dp 顶部圆角：搜索框已在列表上方占位，
+                        // 圆角裁剪会切出「内容装进卡片」的边界，与首页同款莫名覆盖。
                         LazyScrollColumn(
                             Modifier
                                 .widthIn(max = CpSpacing.pageMaxWidth)
-                                .fillMaxSize()
-                                .cpScrollViewport(horizontalInset = CpSpacing.pageHorizontal),
+                                .fillMaxSize(),
                             state = historySmartScroll.listState,
                             contentPadding = PaddingValues(
                                 start = CpSpacing.pageHorizontal,
@@ -935,10 +951,10 @@ class SearchScreen(private val initialQuery: String = "") : RoutePage {
                             LazyScrollColumn(
                                 // ⚠️ `widthIn` 必须写在 `fillMaxSize` **之前**。宽屏上不收口的话，
                                 // 结果列表会比上面的搜索框 / 类型切换行宽出一圈（两侧常留白不同）。
+                                // 不走 cpScrollViewport 的 28dp 顶部圆角（同历史列表，见上方注释）。
                                 Modifier
                                     .widthIn(max = CpSpacing.pageMaxWidth)
-                                    .fillMaxSize()
-                                    .cpScrollViewport(horizontalInset = CpSpacing.pageHorizontal),
+                                    .fillMaxSize(),
                                 state = resultSmartScroll.listState,
                                 // 与上方的搜索框、类型切换行取同一个页面内边距。原先这里是 12dp ——
                                 // 结果列表比搜索框左右各缩进 8dp，同一屏里两套边距。

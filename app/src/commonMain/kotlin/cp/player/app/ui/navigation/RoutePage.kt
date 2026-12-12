@@ -10,7 +10,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 
-/** Presentation of a route, or of a page embedded in another route. */
+/** 页面或内嵌面板的轻量渲染契约。路由状态与栈管理统一由 Nav3 承担。 */
 interface RoutePage {
     val key: String get() = checkNotNull(this::class.qualifiedName)
 

@@ -120,6 +120,15 @@ object DesktopShell {
     var dynamicRequested by mutableStateOf(false)
 
     /**
+     * 搜索 tab 双击令牌：底栏 / Rail 的搜索图标双击时自增，`SearchScreen` 消费后专注搜索框。
+     *
+     * 参考 PixelPlayerOSS 的 `onSearchNavIconDoubleTapped` —— 单击再次点当前 tab 只回滚顶部，
+     * 双击才把焦点拉回搜索框。对已选中 tab 的双击立即触发；未选中时先切 tab、延迟 160ms 再触发，
+     * 等新页面组合完成、搜索框可聚焦。写入方只负责自增，`SearchScreen` 是唯一消费者。
+     */
+    var searchDoubleTapNonce by mutableStateOf(0L)
+
+    /**
      * 请求主壳层打开「账号」内容页。
      *
      * 与 [settingsRequested] / [messagesRequested] 同一条单向指令通道（入口在窗口标题栏上，
