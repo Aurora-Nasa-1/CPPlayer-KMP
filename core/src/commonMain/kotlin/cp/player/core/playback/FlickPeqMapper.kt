@@ -23,6 +23,10 @@ object FlickPeqMapper {
     const val MIN_BANDWIDTH_OCT = 0.3f
     const val MAX_BANDWIDTH_OCT = 4.0f
 
+    /** 用户手动调节 BW（倍频程）的可选区间：0.10 oct（极窄，Q≈14.42）~ 4.00 oct（极宽，Q≈0.27）。 */
+    const val USER_MIN_BANDWIDTH_OCT = 0.1f
+    const val USER_MAX_BANDWIDTH_OCT = 4.0f
+
     /** 合并同频点后允许的最大增益（dB）。两段 +12 dB 叠在同一频点不该直接爆掉。 */
     private const val MAX_MERGED_GAIN_DB = 24f
 
@@ -39,6 +43,8 @@ object FlickPeqMapper {
         val freqsHz: FloatArray,
         val gainsDb: FloatArray,
         val qs: FloatArray,
+        /** 每段的 [EqFilterType.engineCode]，与 [freqsHz] 等长；旧 V1 引擎忽略（恒为峰值码 0）。 */
+        val types: IntArray,
     ) {
         val active: Boolean get() = freqsHz.isNotEmpty()
 
@@ -52,6 +58,8 @@ object FlickPeqMapper {
                     append((gainsDb[i] * 100f).roundToInt())
                     append(':')
                     append((qs[i] * 100f).roundToInt())
+                    append(':')
+                    append(types.getOrElse(i) { EqFilterType.PEAKING.engineCode })
                     append(';')
                 }
             }
@@ -62,14 +70,20 @@ object FlickPeqMapper {
             if (other !is PeqPlan) return false
             return freqsHz.contentEquals(other.freqsHz) &&
                 gainsDb.contentEquals(other.gainsDb) &&
-                qs.contentEquals(other.qs)
+                qs.contentEquals(other.qs) &&
+                types.contentEquals(other.types)
         }
 
-        override fun hashCode(): Int =
-            (freqsHz.contentHashCode() * 31 + gainsDb.contentHashCode()) * 31 + qs.contentHashCode()
+        override fun hashCode(): Int {
+            var result = freqsHz.contentHashCode()
+            result = result * 31 + gainsDb.contentHashCode()
+            result = result * 31 + qs.contentHashCode()
+            result = result * 31 + types.contentHashCode()
+            return result
+        }
 
         companion object {
-            val EMPTY = PeqPlan(FloatArray(0), FloatArray(0), FloatArray(0))
+            val EMPTY = PeqPlan(FloatArray(0), FloatArray(0), FloatArray(0), IntArray(0))
         }
     }
 
@@ -105,11 +119,14 @@ object FlickPeqMapper {
             band.copy(
                 frequencyHz = band.frequencyHz.coerceIn(EqBand.EQ_FREQ_MIN_HZ, EqBand.EQ_FREQ_MAX_HZ),
                 gainDb = band.gainDb.coerceIn(EqBand.EQ_GAIN_MIN_DB, EqBand.EQ_GAIN_MAX_DB),
+                q = band.q?.coerceIn(EqBand.EQ_Q_MIN, EqBand.EQ_Q_MAX),
             )
         }.sortedBy { it.frequencyHz }
 
         // 2. 同频点合并：两段落在同一频率上必须相加，串联两个相同 biquad 等于增益翻倍，
         //    但用户看到的是「两段各 +6」，此处语义应当是「这一频点 +12」。
+        //    类型 / 显式 Q 保留先进入合并的那一段（同频不同类型是极罕见的手拖碰撞，
+        //    增益相加已是最不差的语义；Q / 类型串联没有唯一正确答案）。
         val merged = ArrayList<EqBand>(clamped.size)
         for (band in clamped) {
             val last = merged.lastOrNull()
@@ -122,24 +139,41 @@ object FlickPeqMapper {
             }
         }
 
-        // 3. Q 用合并后的完整布局算（布局是稳定的，与增益无关）。
-        val layout = merged.map { it.frequencyHz }
-        val qs = FloatArray(merged.size) { i -> qForBand(layout, i) }
+        // 引擎最多 30 段；超出截断（UI 已禁止添加，这里只兜底坏数据 / 旧文件）。
+        val capped = if (merged.size > EqualizerConfig.MAX_BAND_COUNT) {
+            merged.take(EqualizerConfig.MAX_BAND_COUNT)
+        } else {
+            merged
+        }
 
-        // 4. 剔除平直段。
-        val freqs = ArrayList<Float>(merged.size)
-        val gains = ArrayList<Float>(merged.size)
-        val keptQs = ArrayList<Float>(merged.size)
-        for (i in merged.indices) {
-            val gain = merged[i].gainDb
-            if (abs(gain) < MIN_AUDIBLE_GAIN_DB) continue
-            freqs += merged[i].frequencyHz
-            gains += gain
-            keptQs += qs[i]
+        // 3. 自动 Q 用合并后的完整布局算（布局是稳定的，与增益无关）；
+        //    用户显式指定 Q 的段用用户值覆盖自动推导。
+        val layout = capped.map { it.frequencyHz }
+        val autoQs = FloatArray(capped.size) { i -> qForBand(layout, i) }
+
+        // 4. 剔除「听感上等于旁路」的段。峰值 / 高架 / 低架是增益型滤波器，0 dB 即直通；
+        //    但低通 / 高通 / 陷波是拓扑滤波器，增益对它们无意义、0 dB 也在改变信号，绝不能丢。
+        val freqs = ArrayList<Float>(capped.size)
+        val gains = ArrayList<Float>(capped.size)
+        val keptQs = ArrayList<Float>(capped.size)
+        val keptTypes = ArrayList<Int>(capped.size)
+        for (i in capped.indices) {
+            val band = capped[i]
+            val bypassed = band.type.gainBased && abs(band.gainDb) < MIN_AUDIBLE_GAIN_DB
+            if (bypassed) continue
+            freqs += band.frequencyHz
+            gains += band.gainDb
+            keptQs += band.q ?: autoQs[i]
+            keptTypes += band.type.engineCode
         }
         if (freqs.isEmpty()) return PeqPlan.EMPTY
 
-        return PeqPlan(freqs.toFloatArray(), gains.toFloatArray(), keptQs.toFloatArray())
+        return PeqPlan(
+            freqs.toFloatArray(),
+            gains.toFloatArray(),
+            keptQs.toFloatArray(),
+            keptTypes.toIntArray(),
+        )
     }
 
     /**
@@ -178,6 +212,33 @@ object FlickPeqMapper {
         val q = sqrt(ratio) / (ratio - 1f)
         // 落到 0.01 分辨率：引擎按 f32 存，多留几位没有意义，反而让指纹抖动。
         return (q * 100f).roundToInt() / 100f
+    }
+
+    /**
+     * 用户 BW 选项（0.10 ~ 4.00 倍频程）→ Q（保留 0.001 精度以便 BW ↔ Q 往返一致）。
+     *
+     * 与 [qForBandwidth] 使用同一条 RBJ 恒等式 `Q = √(2^BW) / (2^BW − 1)`，
+     * 仅放宽下限到 [USER_MIN_BANDWIDTH_OCT] 以覆盖窄带修整，并夹紧到 [EqBand.EQ_Q_MIN]..[EqBand.EQ_Q_MAX]。
+     */
+    fun qFromBandwidth(octaves: Float): Float {
+        val bw = octaves.coerceIn(USER_MIN_BANDWIDTH_OCT, USER_MAX_BANDWIDTH_OCT)
+        val ratio = 2.0.pow(bw.toDouble())
+        val q = (sqrt(ratio) / (ratio - 1.0)).toFloat()
+            .coerceIn(EqBand.EQ_Q_MIN, EqBand.EQ_Q_MAX)
+        return (q * 1000f).roundToInt() / 1000f
+    }
+
+    /**
+     * Q → 带宽 BW（倍频程，保留 0.01 oct）。
+     *
+     * 由 `Q = √(2^BW) / (2^BW − 1)` 反解 `√(2^BW) = (1 + √(1 + 4Q²)) / (2Q)`，
+     * 得 `BW = 2 · log2((1 + √(1 + 4Q²)) / (2Q))`。
+     */
+    fun bandwidthForQ(q: Float): Float {
+        val safeQ = q.coerceIn(EqBand.EQ_Q_MIN, EqBand.EQ_Q_MAX).toDouble()
+        val r = (1.0 + sqrt(1.0 + 4.0 * safeQ * safeQ)) / (2.0 * safeQ)
+        val bw = (2.0 * log2(r)).toFloat()
+        return (bw * 100f).roundToInt() / 100f
     }
 
     // ============================ FX ============================

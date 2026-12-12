@@ -117,6 +117,15 @@ class FlickPeqMapperTest {
     }
 
     @Test
+    fun `user bw and q round-trip across the adjustable range`() {
+        for (bw in listOf(0.10f, 0.30f, 0.50f, 1.00f, 1.50f, 2.00f, 4.00f)) {
+            val q = FlickPeqMapper.qFromBandwidth(bw)
+            val roundTrip = FlickPeqMapper.bandwidthForQ(q)
+            assertEquals(bw, roundTrip, 0.02f, "BW=$bw -> Q=$q -> BW=$roundTrip")
+        }
+    }
+
+    @Test
     fun `signature is stable for identical parameters and changes with gain`() {
         val a = FlickPeqMapper.peqPlan(listOf(EqBand(gainDb = 6f, frequencyHz = 910f)))
         val b = FlickPeqMapper.peqPlan(listOf(EqBand(gainDb = 6f, frequencyHz = 910f)))

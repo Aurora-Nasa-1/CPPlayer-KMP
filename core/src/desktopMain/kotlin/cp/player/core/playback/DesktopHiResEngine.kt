@@ -352,6 +352,29 @@ object DesktopHiResEngine {
         }
     }
 
+    /**
+     * V3 下发：在频点 / 增益 / Q 之外多带每段滤波器类型码（高架 / 低架 / 低通 / 高通 / 陷波）。
+     *
+     * 仅 apiLevel ≥ 3 的 DLL 导出 [nativeSetEqualizerV3]；旧库没有该符号，调用会抛
+     * `UnsatisfiedLinkError`，这里与其它扩展方法一样吞掉并返回 false（能力位
+     * [supportsFilterTypes] 为 false 时宿主根本不会走这条路径）。
+     */
+    fun setEqualizerV3(
+        enabled: Boolean,
+        freqs: FloatArray,
+        gains: FloatArray,
+        qs: FloatArray,
+        types: IntArray,
+    ): Boolean {
+        if (!isInitialized) return false
+        return try {
+            nativeSetEqualizerV3(enabled, freqs, gains, qs, types)
+        } catch (e: Throwable) {
+            logger.log(Level.WARNING, "nativeSetEqualizerV3 failed", e)
+            false
+        }
+    }
+
     fun setFx(
         enabled: Boolean,
         balance: Float,
@@ -702,6 +725,13 @@ object DesktopHiResEngine {
     /** 是否具备本次新增的全部引擎能力（宿主据此决定走直连还是落盘）。 */
     val supportsExtendedFeatures: Boolean get() = apiLevel >= 2
 
+    /**
+     * 是否支持每段滤波器类型（高架 / 低架 / 低通 / 高通 / 陷波）与 V3 下发。
+     * apiLevel ≥ 3 的引擎才导出 `nativeSetEqualizerV3`；旧 DLL 为 false，UI 明示禁用这些类型。
+     * Q 与可变段数走旧 V1 `qs` / 变长数组，不受此位限制。
+     */
+    val supportsFilterTypes: Boolean get() = apiLevel >= 3
+
     // ======================== 扩展能力（FlickEngine 有实现、旧 DLL 未导出） ========================
 
     /**
@@ -868,6 +898,13 @@ object DesktopHiResEngine {
     private external fun nativeSeek(secs: Double): Boolean
     private external fun nativeSetVolume(vol: Float): Boolean
     private external fun nativeSetEqualizer(enabled: Boolean, freqs: FloatArray, gains: FloatArray, qs: FloatArray): Boolean
+    private external fun nativeSetEqualizerV3(
+        enabled: Boolean,
+        freqs: FloatArray,
+        gains: FloatArray,
+        qs: FloatArray,
+        types: IntArray,
+    ): Boolean
     private external fun nativeSetFx(
         enabled: Boolean, balance: Float, tempo: Float, damp: Float,
         filterHz: Float, delayMs: Float, size: Float, mix: Float,

@@ -61,25 +61,39 @@ data class AudioEffectConfig(
 /**
  * 参数均衡器（PEQ）。
  *
- * ### 为什么固定 5 段
+ * ### 默认 5 段，高级模式可变
  *
- * 段数固定是**刻意的**，理由有三：
- * 1. 用户看得懂的段数有限 —— 10 段以上只能靠图形均衡器拖，那已经不是「参数」均衡了；
- * 2. 固定段数让持久化编码可以是定长数组，键拼错立刻暴露（而非静默少一段）；
- * 3. `DynamicsProcessing` 的 EQ 段数在**构造时**就固定，运行时无法增删段 ——
- *    可变段数在 Android 上需要重建整条效果链（会有一声咔哒），与「边听边调」冲突。
+ * 出厂布局是 5 段（低频 / 中低频 / 中频 / 中高频 / 高频），对齐常见的 5 段均衡器，
+ * 也是内置预设与简单推子视图的基准。简单视图下段数保持 5，理由：
+ * 1. 大多数用户看得懂、拖得动的段数有限；
+ * 2. 定长 5 段让旧版持久化编码是定长数组，键拼错 / 少一段会在解析时整体回落；
+ * 3. Android 系统效果链 `DynamicsProcessing` 的 EQ 段数在**构造时**就固定为 5，
+ *    运行时增删段需要重建整条效果链（会有一声咔哒）。
  *
- * 5 段覆盖的语义（对齐常见的 5 段均衡器）：低频 / 中低频 / 中频 / 中高频 / 高频。
+ * 但桌面 / Android 原生 FlickEngine 链路（JNI `nativeSetEqualizer`）本身支持最多
+ * [MAX_BAND_COUNT] 段、每段自定义频点 / 增益 / Q，因此「高级参数编辑」与 AutoEQ 导入
+ * 允许段数在 1..[MAX_BAND_COUNT] 之间变化。持久化已演进为「默认定长 5 段、扩展段变长
+ * 且可选带 Q / 类型」的向后兼容编码（见 `AudioEffectSettings.decodeBands`）。
  *
- * ⚠️ **没有 Q 值**，理由见 [EqBand] 的 KDoc（Android 效果 API 不支持运行时改 Q）。
+ * ### Q 值
+ *
+ * FlickEngine 原生链路支持运行时 Q（JNI `qs` 数组）：默认由频点间距自动推导，
+ * 用户也可在高级模式里逐段覆盖（[EqBand.q]）。只有 Android `DynamicsProcessing`
+ * 系统效果链不支持运行时改 Q / 滤波器类型，该回退链会忽略这两个字段（见 [EqBand]）。
  */
 data class EqualizerConfig(
     val enabled: Boolean = false,
     val bands: List<EqBand> = DEFAULT_BANDS,
 ) {
     companion object {
-        /** 段数固定为 5。持久化编码、UI 枚举、平台层都以此为准。 */
+        /** 默认 / 简单视图 / 内置预设 / Android 系统效果链的固定段数。 */
         const val EQ_BAND_COUNT = 5
+
+        /**
+         * 高级模式与 AutoEQ 导入允许的最大段数，与 FlickEngine
+         * `equalizer.rs::MAX_BANDS`（30）一致。超出部分引擎也会截断，UI 直接禁止添加。
+         */
+        const val MAX_BAND_COUNT = 30
 
         /**
          * 默认 5 段的转折频率（Hz）。
@@ -98,30 +112,36 @@ data class EqualizerConfig(
 /**
  * PEQ 单段。
  *
- * ### ⚠️ 为什么**没有 Q 值**
+ * ### Q 值与滤波器类型的平台支持
  *
- * 真实的 PEQ 应该可调 Q（峰宽）。但本仓唯一能实现 PEQ 的平台是 Android，
- * 而 Android 的效果 API 里 **Q 值不可运行时调整**：
- * - `android.media.audiofx.DynamicsProcessing.EqBand` 只有
- *   `setGain(float)` 与继承自 `BandBase` 的 `setCutoffFrequency(float)`，
- *   **没有** `setQ` —— 逐方法 `javap` 核对过；
- * - 老的 `android.media.audiofx.Equalizer` 更差：连频点都是系统给的
- *   （`getCenterFreq(int)`），用户改不了。
+ * FlickEngine 原生链路（桌面 `DesktopHiResEngine` 与 Android `RustEngine`，
+ * 同一份 Rust 引擎）支持每段自定义频点、增益、Q，以及高架 / 低架 / 低通 / 高通 /
+ * 陷波等滤波器类型（V3 JNI，apiLevel ≥ 3）。Q 默认按相邻段频点间距自动推导，
+ * 用户可在高级模式用 [q] 覆盖；类型由 [type] 指定。
  *
- * 也就是说，做一个 Q 滑杆出来，它在任何平台上都**只能是个摆设**。
- * 按本仓「宁可没有，也不要有看着能用实则无效的控件」的一贯取舍
- * （见 `PlaybackSettingsScreen` KDoc 里删掉「立即播放」开关的理由），
- * Q 值留在[类 KDoc][EqualizerConfig] 里说明为什么没有，而不是做成滑杆。
+ * 唯一的例外是 Android 系统效果链 `DynamicsProcessing`（`AndroidAudioEffectChain`）：
+ * 它的 `EqBand` 只有 `setGain` / `setCutoffFrequency`，**没有** `setQ`，段数也在
+ * 构造时固定为 5。该回退链会忽略 [q] / [type]（只按峰值 + 频点 + 增益工作）；
+ * 真正的 FlickEngine 播放链路不受此限制。能力位 `AudioEffectCapabilities.supportsFilterTypes`
+ * 为 false 时，UI 会明示禁用高架 / 低架等类型，而不是给出看着能用、实际被引擎按峰值
+ * 处理的控件 —— 延续本仓「宁可没有，也不要无效控件」的取舍。
  *
- * 各段的**频点可调**（Android 的 `setCutoffFrequency` 支持），这是与
- * 「10 段图形均衡器」的关键区别，因此仍称 PEQ 而非 GEQ。
+ * 各段频点始终可调（FlickEngine 与 Android `setCutoffFrequency` 都支持），
+ * 这是与「10 段图形均衡器」的关键区别，因此仍称 PEQ 而非 GEQ。
  *
- * @param gainDb 增益（dB）。`0` = 不改变该频段。[EQ_GAIN_MIN_DB] ~ [EQ_GAIN_MAX_DB]。
+ * @param gainDb 增益（dB）。`0` = 不改变该频段（对低通 / 高通 / 陷波这类拓扑滤波器
+ *   增益无意义，它们即使增益为 0 也在改变信号，见 [EqFilterType.gainBased]）。
+ *   [EQ_GAIN_MIN_DB] ~ [EQ_GAIN_MAX_DB]。
  * @param frequencyHz 该段的转折 / 中心频率（Hz）。[EQ_FREQ_MIN_HZ] ~ [EQ_FREQ_MAX_HZ]。
+ * @param type 滤波器类型，默认峰值 [EqFilterType.PEAKING]（与旧版 5 段行为一致）。
+ * @param q 用户指定的 Q（峰宽）；`null` 表示由映射器按频点间距自动推导。
+ *   仅 FlickEngine 原生链路生效；Android `DynamicsProcessing` 回退链忽略。
  */
 data class EqBand(
     val gainDb: Float = 0f,
     val frequencyHz: Float = 1000f,
+    val type: EqFilterType = EqFilterType.PEAKING,
+    val q: Float? = null,
 ) {
     companion object {
         /** 增益范围（dB）。±12 是「够用且不容易听出失真」的常见上限。 */
@@ -131,6 +151,57 @@ data class EqBand(
         /** 频率范围（Hz）。下限低于 20Hz 无意义（人耳听不到且会吃掉功放余量）。 */
         const val EQ_FREQ_MIN_HZ = 20f
         const val EQ_FREQ_MAX_HZ = 20000f
+
+        /**
+         * 用户可手动指定的 Q 范围。0.1 极宽、18 极窄；覆盖 AutoEQ 常见值（多在 0.4~6）。
+         * 自动推导的 Q 也落在这个量级，滑杆用同一区间。
+         */
+        const val EQ_Q_MIN = 0.1f
+        const val EQ_Q_MAX = 18f
+    }
+}
+
+/**
+ * PEQ 单段的滤波器类型。
+ *
+ * [engineCode] 与 Rust `equalizer.rs` 的类型码一一对应，经 JNI
+ * `nativeSetEqualizerV3` 的 `types` 数组下发，**禁止复用或改值**（旧引擎按码识别）。
+ *
+ * @property token AutoEQ / Equalizer APO 文本里的类型缩写（大小写不敏感），用于导入与持久化。
+ * @property engineCode 下发给原生引擎的类型码。
+ * @property gainBased 该类型是否由增益（dB）决定曲线形状。`false` 表示拓扑滤波器
+ *   （低通 / 高通 / 陷波）：增益对它们无意义，0 dB 也不是旁路，不能被「0 dB 段剔除」规则丢掉。
+ */
+enum class EqFilterType(
+    val token: String,
+    val engineCode: Int,
+    val gainBased: Boolean,
+) {
+    PEAKING("PK", 0, true),
+    LOW_SHELF("LS", 1, true),
+    HIGH_SHELF("HS", 2, true),
+    LOW_PASS("LP", 3, false),
+    HIGH_PASS("HP", 4, false),
+    NOTCH("N", 5, false),
+    ;
+
+    companion object {
+        /** 按 AutoEQ / Equalizer APO 缩写解析类型；无法识别返回 null（调用方按坏行处理）。 */
+        fun fromToken(raw: String?): EqFilterType? {
+            val token = raw?.trim()?.uppercase()?.takeIf { it.isNotEmpty() } ?: return null
+            return when (token) {
+                "PK", "PEAK", "PEAKING", "PEQ" -> PEAKING
+                "LS", "LSC", "LOWSHELF", "LOW_SHELF" -> LOW_SHELF
+                "HS", "HSC", "HIGHSHELF", "HIGH_SHELF" -> HIGH_SHELF
+                "LP", "LPF", "LOWPASS", "LOW_PASS" -> LOW_PASS
+                "HP", "HPF", "HIGHPASS", "HIGH_PASS" -> HIGH_PASS
+                "N", "NO", "NOTCH", "NF" -> NOTCH
+                else -> null
+            }
+        }
+
+        /** 按引擎类型码反查（持久化主要用 token，这里供调试 / 测试与潜在的码表校验使用）。 */
+        fun fromEngineCode(code: Int): EqFilterType? = entries.firstOrNull { it.engineCode == code }
     }
 }
 
@@ -226,6 +297,15 @@ data class AudioEffectCapabilities(
     val supportsVirtualizer: Boolean = false,
     /** 是否支持实时响度均衡 / 防爆音。 */
     val supportsLeveling: Boolean = false,
+    /**
+     * 是否支持每段滤波器类型（高架 / 低架 / 低通 / 高通 / 陷波）与显式 Q 下发。
+     *
+     * 只有 FlickEngine apiLevel ≥ 3 的原生库导出了 `nativeSetEqualizerV3`（带 types 数组）。
+     * 旧 DLL / Android `DynamicsProcessing` 回退链为 false：UI 据此**明示禁用**这些类型，
+     * 而不是给出能点但引擎按峰值处理的无效控件。Q 与可变段数走旧的 V1 `qs` / 变长数组，
+     * 不受此位限制。
+     */
+    val supportsFilterTypes: Boolean = false,
 ) {
     /** 三块里任意一块可用即视为"支持音效"。 */
     val supportsAny: Boolean

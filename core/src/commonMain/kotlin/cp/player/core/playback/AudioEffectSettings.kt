@@ -19,12 +19,15 @@ import cp.player.core.util.SettingsStorage
  * 每个键存一个**人类可读的字符串**（不是 JSON 二进制）：
  * - 开关：`"true"` / `"false"`；
  * - 数值：`Float.toString()`（如 `"-6.0"`）；
- * - PEQ 各段：`"增益:频率"` 两段用英文冒号分隔、段与段之间用分号分隔，
- *   如 `"0.0:60.0;3.0:230.0;..."`。
+ * - PEQ 各段：段与段之间用分号 `;` 分隔；每段基础是 `"增益:频率"` 两字段，
+ *   如 `"0.0:60.0;3.0:230.0"`。高级段追加为 `"增益:频率:Q:类型"` 四字段，
+ *   Q 留空表示自动推导、类型 token 为 `PK/LS/HS/LP/HP/N`（见 [EqFilterType]），
+ *   如 `"3.0:105.0::LS;-2.5:910.0:1.41:PK"`；段数变长，1..30 段。
  *
  * 选字符串而不是 JSON：设置文件（`cp_player_prefs.properties`）本身是
- * properties 格式，用户排障时能直接读；且**定长 5 段**让「少了一段」这类
- * 编码错误在解析时就暴露（[decodeBands] 解析出非 5 段即整体回落到默认）。
+ * properties 格式，用户排障时能直接读。旧的定长 5 段两字段数据照常解析；
+ * 字段数 / 数值 / 类型 token 非法，或段数超出 1..30 时，[decodeBands] 整体
+ * 返回 null 并回落到默认曲线 —— 不让一段坏数据造成频率与段位错位。
  */
 object AudioEffectSettings {
 
@@ -34,7 +37,10 @@ object AudioEffectSettings {
     /** PEQ 开关。值：`"true"` / `"false"`。 */
     const val KEY_EQ_ENABLED = "audio_effect_eq_enabled"
 
-    /** PEQ 各段参数。值：`"g:f;g:f;..."`（定长 [EqualizerConfig.EQ_BAND_COUNT] 段）。 */
+    /**
+     * PEQ 各段参数。值：`"g:f;g:f;..."`，段数变长（1..[EqualizerConfig.MAX_BAND_COUNT]）；
+     * 高级段为 `"g:f:q:TYPE"` 四字段，默认峰值 + 自动 Q 仍只写两字段（见 [encodeBands]）。
+     */
     const val KEY_EQ_BANDS = "audio_effect_eq_bands"
 
     // ⚠️ 刻意**没有**「预设 id」这个键。
@@ -61,6 +67,21 @@ object AudioEffectSettings {
     /** 防爆音开关。值：`"true"` / `"false"`。 */
     const val KEY_PREVENT_CLIPPING = "audio_effect_prevent_clipping"
 
+    /** 用户命名预设库。值：`"名称|g:f;g:f;...;;名称|..."`，无预设时为空。 */
+    const val KEY_CUSTOM_PRESETS = "audio_effect_custom_presets_v1"
+
+    /** 钉选在预设栏显示的预设顺序。值：逗号分隔的预设 id 或用户预设名。 */
+    const val KEY_PINNED_PRESETS = "audio_effect_pinned_presets_v1"
+
+    /** 均衡器视图模式。值：`SLIDERS` / `GRAPH` / `HYBRID`，非法值回落到推子视图。 */
+    const val KEY_VIEW_MODE = "audio_effect_view_mode"
+
+    /** 高级 PEQ 编辑模式（滤波器类型 / Q / 增减段 / AutoEQ 导入）是否展开。用户持久化偏好。 */
+    const val KEY_ADVANCED_PEQ_MODE = "audio_effect_advanced_peq_mode"
+
+    /** PEQ 带宽显示与调整单位（`BW` 倍频程 / `Q` 品质因数）。纯 UI 偏好，不进引擎。 */
+    const val KEY_WIDTH_MODE = "audio_effect_width_mode"
+
     // -----------------------------------------------------------------------
     // 默认值
     // -----------------------------------------------------------------------
@@ -79,6 +100,9 @@ object AudioEffectSettings {
     const val DEFAULT_VIRTUALIZER = 0f
     const val DEFAULT_LEVELING_ENABLED = false
     const val DEFAULT_PREVENT_CLIPPING = true
+
+    /** 高级 PEQ 编辑模式默认收起：缺省是简单推子视图（见 [KEY_ADVANCED_PEQ_MODE]）。 */
+    const val DEFAULT_ADVANCED_PEQ_MODE = false
 
     // -----------------------------------------------------------------------
     // 读
@@ -141,45 +165,80 @@ object AudioEffectSettings {
     /**
      * 把各段编码成 `"g:f;g:f;..."`。
      *
-     * 输出**常量段数**（不足时补默认段、超出时截断）：
-     * 定长让 [decodeBands] 的校验有明确的目标，也让存储里的旧值永远是自洽的。
+     * 段数随输入（[EqualizerConfig.MAX_BAND_COUNT] 封顶），不再补齐 / 截断到 5：
+     * 高级模式与 AutoEQ 会产生非 5 段曲线。默认 5 段峰值 + 自动 Q 仍只输出两字段，
+     * 与旧版本字节一致；扩展段追加 `:q:类型`（见 [decodeBands]）。
      */
-    fun encodeBands(bands: List<EqBand>): String {
-        val normalized = List(EqualizerConfig.EQ_BAND_COUNT) { index ->
-            bands.getOrNull(index)
-                ?: EqBand(frequencyHz = EqualizerConfig.DEFAULT_FREQUENCIES_HZ[index])
+    fun encodeBands(bands: List<EqBand>): String =
+        normalizeBands(bands).joinToString(SEGMENT_SEPARATOR) { band ->
+            val base = "${band.gainDb}$FIELD_SEPARATOR${band.frequencyHz}"
+            val extended = band.type != EqFilterType.PEAKING || band.q != null
+            if (!extended) {
+                base
+            } else {
+                val qToken = band.q?.toString() ?: ""
+                "$base$FIELD_SEPARATOR$qToken$FIELD_SEPARATOR${band.type.token}"
+            }
         }
-        return normalized.joinToString(SEGMENT_SEPARATOR) { band ->
-            "${band.gainDb}$FIELD_SEPARATOR${band.frequencyHz}"
-        }
-    }
 
     /**
      * 解析 `"g:f;g:f;..."`；**任何一处不合法就整体返回 null**，
      * 由调用方回落到 [EqualizerConfig.DEFAULT_BANDS]。
      *
+     * 接受 1..[EqualizerConfig.MAX_BAND_COUNT] 段、每段 2 或 4 字段（可选 `:q:类型`）；
+     * 旧的定长 5 段两字段格式照常解析，空串 / 超上限 / 字段或数值非法仍整体拒绝。
+     *
      * 部分解析（前两段对了、第三段坏了就只取前两段）会让频率与段位错位 ——
      * 那比「整体回落」危险得多：用户看到的是一条看似合理、实际错位的均衡曲线。
      */
     fun decodeBands(raw: String): List<EqBand>? {
+        if (raw.isBlank()) return null
         val segments = raw.split(SEGMENT_SEPARATOR)
-        if (segments.size != EqualizerConfig.EQ_BAND_COUNT) return null
-        val bands = segments.map { segment ->
+        if (segments.size !in 1..EqualizerConfig.MAX_BAND_COUNT) return null
+        return segments.map { segment ->
             val fields = segment.split(FIELD_SEPARATOR)
-            if (fields.size != 2) return null
+            if (fields.size != 2 && fields.size != 4) return null
             val gain = fields[0].toFloatOrNull() ?: return null
             val freq = fields[1].toFloatOrNull() ?: return null
             if (!gain.isFinite() || !freq.isFinite()) return null
+
+            val q: Float?
+            val type: EqFilterType
+            if (fields.size == 2) {
+                q = null
+                type = EqFilterType.PEAKING
+            } else {
+                val qRaw = fields[2]
+                q = if (qRaw.isEmpty()) {
+                    null
+                } else {
+                    qRaw.toFloatOrNull()
+                        ?.takeIf { it.isFinite() }
+                        ?.coerceIn(EqBand.EQ_Q_MIN, EqBand.EQ_Q_MAX)
+                        ?: return null
+                }
+                val typeToken = fields[3]
+                type = if (typeToken.isEmpty()) {
+                    EqFilterType.PEAKING
+                } else {
+                    EqFilterType.fromToken(typeToken) ?: return null
+                }
+            }
+
             EqBand(
                 gainDb = gain.coerceIn(EqBand.EQ_GAIN_MIN_DB, EqBand.EQ_GAIN_MAX_DB),
                 frequencyHz = freq.coerceIn(EqBand.EQ_FREQ_MIN_HZ, EqBand.EQ_FREQ_MAX_HZ),
+                type = type,
+                q = q,
             )
         }
-        return bands
     }
 
     private const val SEGMENT_SEPARATOR = ";"
     private const val FIELD_SEPARATOR = ":"
+    private const val PRESET_SEPARATOR = ";;"
+    private const val PRESET_NAME_SEPARATOR = "|"
+    private const val PINNED_SEPARATOR = ","
 
     // -----------------------------------------------------------------------
     // 存储读取小工具（缺省值语义统一在这里，别在调用点各写一遍）
@@ -190,6 +249,143 @@ object AudioEffectSettings {
 
     private fun SettingsStorage.float(key: String, default: Float): Float =
         getString(key)?.toFloatOrNull()?.takeIf { it.isFinite() } ?: default
+
+    /**
+     * 预设名是否可安全保存：trim 后非空、长度有限，且不含编码分隔符与换行。
+     * 命名预设用 `|`/`;;` 分隔编码，名称里出现这些字符会拆坏整库，所以在入口拒绝而非保存后丢弃。
+     */
+    fun isValidPresetName(name: String): Boolean {
+        val trimmed = name.trim()
+        return trimmed.isNotEmpty() && trimmed.length <= 32 &&
+            !trimmed.contains(PRESET_NAME_SEPARATOR) &&
+            !trimmed.contains(PRESET_SEPARATOR) &&
+            !trimmed.contains('\n') && !trimmed.contains('\r')
+    }
+
+    /** 读用户命名预设库；坏条目逐条跳过，曲线坏掉的条目整体丢弃（同 [decodeBands] 的段数纪律）。 */
+    fun readCustomPresets(storage: SettingsStorage): List<UserEqualizerPreset> {
+        val raw = storage.getString(KEY_CUSTOM_PRESETS)?.takeIf { it.isNotBlank() } ?: return emptyList()
+        return raw.split(PRESET_SEPARATOR).mapNotNull { entry ->
+            val parts = entry.split(PRESET_NAME_SEPARATOR)
+            if (parts.size != 2) return@mapNotNull null
+            val name = parts[0].trim()
+            if (!isValidPresetName(name)) return@mapNotNull null
+            val bands = decodeBands(parts[1]) ?: return@mapNotNull null
+            UserEqualizerPreset(name = name, bands = bands)
+        }.distinctBy { it.name }
+    }
+
+    /** 保存命名预设库；名称或曲线非法的条目被过滤而非整库拒绝，调用方无需自己再校验一遍。 */
+    fun writeCustomPresets(storage: SettingsStorage, presets: List<UserEqualizerPreset>) {
+        val encoded = presets
+            .map { UserEqualizerPreset(name = it.name.trim(), bands = normalizeBands(it.bands)) }
+            .filter { isValidPresetName(it.name) }
+            .distinctBy { it.name }
+            .joinToString(PRESET_SEPARATOR) { preset ->
+                "${preset.name}$PRESET_NAME_SEPARATOR${encodeBands(preset.bands)}"
+            }
+        storage.putString(KEY_CUSTOM_PRESETS, encoded)
+    }
+
+    /** 钉选列表非法或为空时回落到全部内置预设（不含 CUSTOM，它是状态标记不是可点预设）。 */
+    fun readPinnedPresets(storage: SettingsStorage): List<String> {
+        val raw = storage.getString(KEY_PINNED_PRESETS)?.takeIf { it.isNotBlank() }
+            ?: return defaultPinnedPresets()
+        val parsed = raw.split(PINNED_SEPARATOR).map { it.trim() }.filter { it.isNotEmpty() }
+        return parsed.ifEmpty { defaultPinnedPresets() }
+    }
+
+    fun writePinnedPresets(storage: SettingsStorage, pinned: List<String>) {
+        storage.putString(KEY_PINNED_PRESETS, pinned.joinToString(PINNED_SEPARATOR))
+    }
+
+    fun defaultPinnedPresets(): List<String> =
+        AudioEffectPreset.entries.filter { it.isPreset }.map { it.id }
+
+    /** 视图模式只接受三值，旧文件或手改文件里的未知字符串回落到推子视图。 */
+    fun readViewMode(storage: SettingsStorage): EqualizerViewMode {
+        return when (storage.getString(KEY_VIEW_MODE)?.trim()?.uppercase()) {
+            EqualizerViewMode.GRAPH.name -> EqualizerViewMode.GRAPH
+            EqualizerViewMode.HYBRID.name -> EqualizerViewMode.HYBRID
+            else -> EqualizerViewMode.SLIDERS
+        }
+    }
+
+    fun writeViewMode(storage: SettingsStorage, mode: EqualizerViewMode) {
+        storage.putString(KEY_VIEW_MODE, mode.name)
+    }
+
+    /** 高级 PEQ 编辑模式是否展开；缺省关闭（简单推子视图）。 */
+    fun readAdvancedPeqMode(storage: SettingsStorage): Boolean =
+        storage.boolean(KEY_ADVANCED_PEQ_MODE, DEFAULT_ADVANCED_PEQ_MODE)
+
+    fun writeAdvancedPeqMode(storage: SettingsStorage, enabled: Boolean) {
+        storage.putString(KEY_ADVANCED_PEQ_MODE, enabled.toString())
+    }
+
+    /** PEQ 带宽单位偏好；缺省使用 BW（倍频程，更贴近人耳听感），非法值回落 BW。 */
+    fun readWidthMode(storage: SettingsStorage): EqualizerWidthMode {
+        return when (storage.getString(KEY_WIDTH_MODE)?.trim()?.uppercase()) {
+            EqualizerWidthMode.Q.name -> EqualizerWidthMode.Q
+            else -> EqualizerWidthMode.BW
+        }
+    }
+
+    fun writeWidthMode(storage: SettingsStorage, mode: EqualizerWidthMode) {
+        storage.putString(KEY_WIDTH_MODE, mode.name)
+    }
+
+    private fun normalizeBands(bands: List<EqBand>): List<EqBand> =
+        bands.take(EqualizerConfig.MAX_BAND_COUNT).mapIndexed { index, band ->
+            val fallbackFreq = EqualizerConfig.DEFAULT_FREQUENCIES_HZ.getOrElse(index) { 1000f }
+            EqBand(
+                gainDb = band.gainDb.takeIf { it.isFinite() }?.coerceIn(
+                    EqBand.EQ_GAIN_MIN_DB, EqBand.EQ_GAIN_MAX_DB,
+                ) ?: 0f,
+                frequencyHz = band.frequencyHz.takeIf { it.isFinite() }?.coerceIn(
+                    EqBand.EQ_FREQ_MIN_HZ, EqBand.EQ_FREQ_MAX_HZ,
+                ) ?: fallbackFreq,
+                type = band.type,
+                q = band.q?.takeIf { it.isFinite() }?.coerceIn(
+                    EqBand.EQ_Q_MIN, EqBand.EQ_Q_MAX,
+                ),
+            )
+        }
+}
+
+/**
+ * 用户命名的均衡器预设（曲线快照）。
+ *
+ * 频点与增益一并保存而不是只存增益：用户可能先微调过频点再另存为预设，
+ * 只存增益会让恢复时频点悄悄变回默认，「同一个预设名、两种声音」比没有这个功能更糟。
+ */
+data class UserEqualizerPreset(
+    val name: String,
+    val bands: List<EqBand>,
+) {
+    /** 命名预设恒为自定义，只为与内置预设共用一套 Tabs/列表渲染而留的标记维度。 */
+    val isCustom: Boolean get() = true
+}
+
+/** 均衡器视图模式（纯展示偏好，不进引擎；持久化键见 [AudioEffectSettings.KEY_VIEW_MODE]）。 */
+enum class EqualizerViewMode {
+    SLIDERS,
+    GRAPH,
+    HYBRID,
+    ;
+
+    /** 顶栏视图钮的循环顺序：推子 → 曲线 → 混合 → 推子。 */
+    fun next(): EqualizerViewMode = when (this) {
+        SLIDERS -> GRAPH
+        GRAPH -> HYBRID
+        HYBRID -> SLIDERS
+    }
+}
+
+/** PEQ 带宽调参单位（纯 UI 偏好，底层统一存 `q`；持久化键见 [AudioEffectSettings.KEY_WIDTH_MODE]）。 */
+enum class EqualizerWidthMode {
+    BW,
+    Q,
 }
 
 /**
@@ -253,6 +449,40 @@ enum class AudioEffectPreset(val id: String, val bands: List<EqBand>) {
     TREBLE_BOOST(
         id = "treble_boost",
         bands = listOf(0f, 0f, 0f, 3f, 6f).mapIndexed { index, gain ->
+            EqBand(gainDb = gain, frequencyHz = EqualizerConfig.DEFAULT_FREQUENCIES_HZ[index])
+        },
+    ),
+
+    // 以下四个预设按参考均衡器的频段性格压缩到本仓 5 段：低频抬升程度与两端收尾
+    // 沿用原版语义，中间段按 60/230/910/3600/14000 的语义重新取点，增益钳在 ±12 内。
+    /** 嘻哈：低频厚重、高频略亮（原版 HIP_HOP 的 10 段性格压缩到 5 段）。 */
+    HIP_HOP(
+        id = "hip_hop",
+        bands = listOf(6f, 4f, 0f, -1f, 2f).mapIndexed { index, gain ->
+            EqBand(gainDb = gain, frequencyHz = EqualizerConfig.DEFAULT_FREQUENCIES_HZ[index])
+        },
+    ),
+
+    /** 爵士：两端微抬、中频平顺（原版 JAZZ 的 10 段性格压缩到 5 段）。 */
+    JAZZ(
+        id = "jazz",
+        bands = listOf(3f, 2f, 0f, 1f, 3f).mapIndexed { index, gain ->
+            EqBand(gainDb = gain, frequencyHz = EqualizerConfig.DEFAULT_FREQUENCIES_HZ[index])
+        },
+    ),
+
+    /** 古典：低频略厚、高频留白（原版 CLASSICAL 的 10 段性格压缩到 5 段）。 */
+    CLASSICAL(
+        id = "classical",
+        bands = listOf(4f, 3f, 1f, -1f, 3f).mapIndexed { index, gain ->
+            EqBand(gainDb = gain, frequencyHz = EqualizerConfig.DEFAULT_FREQUENCIES_HZ[index])
+        },
+    ),
+
+    /** 电子：两端都推满、中段不削（原版 ELECTRONIC 的 10 段性格压缩到 5 段）。 */
+    ELECTRONIC(
+        id = "electronic",
+        bands = listOf(5f, 5f, 1f, 1f, 5f).mapIndexed { index, gain ->
             EqBand(gainDb = gain, frequencyHz = EqualizerConfig.DEFAULT_FREQUENCIES_HZ[index])
         },
     ),

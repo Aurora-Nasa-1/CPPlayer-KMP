@@ -147,24 +147,31 @@ class AudioEffectSettingsTest {
     // -----------------------------------------------------------------------
 
     @Test
-    fun `encoding always produces a fixed band count`() {
-        // 短了要补齐
+    fun `encoding preserves variable band count and caps at engine max`() {
+        // 高级模式 / AutoEQ 允许非 5 段：单段不再补齐到 5，段数原样保留。
         val short = AudioEffectSettings.encodeBands(listOf(EqBand(gainDb = 1f, frequencyHz = 100f)))
-        assertEquals(
-            EqualizerConfig.EQ_BAND_COUNT,
-            short.split(";").size,
-            "编码必须补齐到固定段数（段数可变会让解码端的校验失去目标）",
-        )
-        assertNotNull(AudioEffectSettings.decodeBands(short), "补齐后的编码必须可解码")
+        assertEquals(1, short.split(";").size, "单段曲线应编码为 1 段（可变段数）")
+        assertNotNull(AudioEffectSettings.decodeBands(short), "编码必须可解码")
 
-        // 长了要截断
-        val long = AudioEffectSettings.encodeBands(
+        // 超过默认 5 段也不再截断（AutoEQ 常见 8~12 段）。
+        val eight = AudioEffectSettings.encodeBands(
             List(EqualizerConfig.EQ_BAND_COUNT + 3) { EqBand(gainDb = 2f, frequencyHz = 500f) },
         )
         assertEquals(
-            EqualizerConfig.EQ_BAND_COUNT,
-            long.split(";").size,
-            "编码必须截断到固定段数",
+            EqualizerConfig.EQ_BAND_COUNT + 3,
+            eight.split(";").size,
+            "可变段数下 8 段应原样保留",
+        )
+        assertNotNull(AudioEffectSettings.decodeBands(eight), "8 段编码必须可解码")
+
+        // 只有超过引擎最大段数才截断到 MAX_BAND_COUNT。
+        val tooMany = AudioEffectSettings.encodeBands(
+            List(EqualizerConfig.MAX_BAND_COUNT + 5) { EqBand(gainDb = 2f, frequencyHz = 500f) },
+        )
+        assertEquals(
+            EqualizerConfig.MAX_BAND_COUNT,
+            tooMany.split(";").size,
+            "超过引擎上限必须截断到 MAX_BAND_COUNT",
         )
     }
 
@@ -180,13 +187,25 @@ class AudioEffectSettingsTest {
     }
 
     @Test
-    fun `a band count mismatch rejects the curve`() {
-        assertNull(AudioEffectSettings.decodeBands("0.0:60.0;3.0:230.0"), "段数不足时必须拒绝")
-        assertNull(
-            AudioEffectSettings.decodeBands("0.0:60.0;1.0:100.0;2.0:200.0;3.0:300.0;4.0:400.0;5.0:500.0"),
-            "段数过多时必须拒绝",
+    fun `variable band counts are accepted but empty and oversized reject`() {
+        // 可变段数：少于或多于 5 段、但在 1..MAX 内都合法（高级模式 / AutoEQ）。
+        val two = AudioEffectSettings.decodeBands("0.0:60.0;3.0:230.0")
+        assertNotNull(two, "2 段曲线应可解码（可变段数）")
+        assertEquals(2, two!!.size)
+
+        val six = AudioEffectSettings.decodeBands(
+            "0.0:60.0;1.0:100.0;2.0:200.0;3.0:300.0;4.0:400.0;5.0:500.0",
         )
+        assertNotNull(six, "6 段曲线应可解码（不再强制恰好 5 段）")
+        assertEquals(6, six!!.size)
+
         assertNull(AudioEffectSettings.decodeBands(""), "空串必须拒绝")
+        assertNull(
+            AudioEffectSettings.decodeBands(
+                List(EqualizerConfig.MAX_BAND_COUNT + 1) { "0.0:${100 + it}.0" }.joinToString(";"),
+            ),
+            "超过引擎最大段数必须整体拒绝",
+        )
     }
 
     @Test
@@ -275,5 +294,86 @@ class AudioEffectSettingsTest {
             "本值只看子开关，不看总开关 —— 否则总开关开着就永远为 true，"
                 + "设置页 commit 里的 copy(enabled = anyFeatureEnabled) 会退化成永真",
         )
+    }
+
+    @Test
+    fun `custom presets round-trip through storage`() {
+        val storage = FakeSettings()
+        val bands = listOf(
+            EqBand(gainDb = 3f, frequencyHz = 60f),
+            EqBand(gainDb = 1f, frequencyHz = 230f),
+            EqBand(gainDb = -2f, frequencyHz = 910f),
+            EqBand(gainDb = 2f, frequencyHz = 3600f),
+            EqBand(gainDb = 4f, frequencyHz = 14000f),
+        )
+        val presets = listOf(
+            UserEqualizerPreset(name = "夜晚", bands = bands),
+            UserEqualizerPreset(name = "通勤", bands = AudioEffectPreset.ROCK.bands),
+        )
+
+        AudioEffectSettings.writeCustomPresets(storage, presets)
+        val read = AudioEffectSettings.readCustomPresets(storage)
+
+        assertEquals(presets, read)
+    }
+
+    @Test
+    fun `invalid preset names are rejected before encoding`() {
+        assertTrue(!AudioEffectSettings.isValidPresetName("  "))
+        assertTrue(!AudioEffectSettings.isValidPresetName("坏|名"))
+        assertTrue(!AudioEffectSettings.isValidPresetName("坏;;名"))
+        assertTrue(AudioEffectSettings.isValidPresetName("夜晚"))
+    }
+
+    @Test
+    fun `corrupt custom preset entries are skipped individually`() {
+        val storage = FakeSettings()
+        storage.putString(
+            AudioEffectSettings.KEY_CUSTOM_PRESETS,
+            "好预设|0.0:60.0;0.0:230.0;0.0:910.0;0.0:3600.0;0.0:14000.0;;坏条目|1.0:oops",
+        )
+
+        val read = AudioEffectSettings.readCustomPresets(storage)
+
+        assertEquals(listOf("好预设"), read.map { it.name })
+    }
+
+    @Test
+    fun `pinned presets default to builtins and round-trip`() {
+        val storage = FakeSettings()
+        assertEquals(
+            AudioEffectSettings.defaultPinnedPresets(),
+            AudioEffectSettings.readPinnedPresets(storage),
+        )
+
+        AudioEffectSettings.writePinnedPresets(storage, listOf("rock", "我的预设", "flat"))
+        assertEquals(
+            listOf("rock", "我的预设", "flat"),
+            AudioEffectSettings.readPinnedPresets(storage),
+        )
+    }
+
+    @Test
+    fun `view mode falls back to sliders for unknown values`() {
+        val storage = FakeSettings()
+        assertEquals(EqualizerViewMode.SLIDERS, AudioEffectSettings.readViewMode(storage))
+
+        AudioEffectSettings.writeViewMode(storage, EqualizerViewMode.GRAPH)
+        assertEquals(EqualizerViewMode.GRAPH, AudioEffectSettings.readViewMode(storage))
+
+        storage.putString(AudioEffectSettings.KEY_VIEW_MODE, "weird")
+        assertEquals(EqualizerViewMode.SLIDERS, AudioEffectSettings.readViewMode(storage))
+    }
+
+    @Test
+    fun `width mode defaults to BW and round-trips`() {
+        val storage = FakeSettings()
+        assertEquals(EqualizerWidthMode.BW, AudioEffectSettings.readWidthMode(storage))
+
+        AudioEffectSettings.writeWidthMode(storage, EqualizerWidthMode.Q)
+        assertEquals(EqualizerWidthMode.Q, AudioEffectSettings.readWidthMode(storage))
+
+        storage.putString(AudioEffectSettings.KEY_WIDTH_MODE, "unknown")
+        assertEquals(EqualizerWidthMode.BW, AudioEffectSettings.readWidthMode(storage))
     }
 }

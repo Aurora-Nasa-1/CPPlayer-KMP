@@ -92,6 +92,7 @@ class DesktopHiResPlatformPlayer(
             supportsBalance = true,
             supportsVirtualizer = true,
             supportsLeveling = DesktopHiResEngine.supportsExtendedFeatures,
+            supportsFilterTypes = DesktopHiResEngine.supportsFilterTypes,
         )
 
     // ============ 引擎级通用能力 ============
@@ -674,15 +675,30 @@ class DesktopHiResPlatformPlayer(
         if (peqSignature != lastPeqSignature) {
             // ⚠️ 只有**引擎真的接受了**才记指纹：引擎尚未 init（或 AudioEngineHandle 未建）时
             // setEqualizer 返回 false，此时不锁死指纹并在 load() 时由 replayEngineStateLocked 补发。
-            val applied = if (peq.active) {
-                DesktopHiResEngine.setEqualizer(
+            val typesSupported = DesktopHiResEngine.supportsFilterTypes
+            val applied: Boolean = when {
+                peq.active && typesSupported -> DesktopHiResEngine.setEqualizerV3(
+                    enabled = true,
+                    freqs = peq.freqsHz,
+                    gains = peq.gainsDb,
+                    qs = peq.qs,
+                    types = peq.types,
+                )
+                peq.active -> DesktopHiResEngine.setEqualizer(
                     enabled = true,
                     freqs = peq.freqsHz,
                     gains = peq.gainsDb,
                     qs = peq.qs,
                 )
-            } else {
-                lastPeqSignature == null || DesktopHiResEngine.setEqualizer(
+                lastPeqSignature == null -> true
+                typesSupported -> DesktopHiResEngine.setEqualizerV3(
+                    enabled = false,
+                    freqs = FloatArray(0),
+                    gains = FloatArray(0),
+                    qs = FloatArray(0),
+                    types = IntArray(0),
+                )
+                else -> DesktopHiResEngine.setEqualizer(
                     enabled = false,
                     freqs = FloatArray(0),
                     gains = FloatArray(0),
