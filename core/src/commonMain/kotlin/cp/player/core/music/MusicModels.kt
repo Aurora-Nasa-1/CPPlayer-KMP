@@ -257,21 +257,43 @@ data class SongDetailInfo(
 )
 
 /**
- * 用户主页 / 歌手主页的**统一**数据包。
+ * 主页身份：一个人可以同时是平台用户与音乐人，两者不是互斥分类。
  *
- * 上游 `user/detail` 与 `artist/detail` 用的是同一段数字 id 空间，但指向不同实体，
- * 且**同一个 id 在两边都可能返回数据**。因此调用方只能「先试歌手、拿到 `data.artist`
- * 才认」，否则按普通用户处理 —— 这也是旧项目 `fetchOtherUserProfile` 的做法。
+ * - [USER]：有账号资料（昵称 / 关注 / 粉丝 / 公开歌单），可以发私信；
+ * - [ARTIST]：有艺人目录（专辑 / 热门歌曲）。
+ *
+ * 同一个人在上游可能两边都返回数据（如网易云音乐人账号），也可能只有一边 ——
+ * 调用方应双路探测后合并，而不是命中一边就短路。
+ */
+enum class ProfileRole {
+    USER,
+    ARTIST,
+}
+
+/**
+ * 用户主页 / 音乐人主页的**统一**数据包。
+ *
+ * 身份用 [roles] 集合表达而非单布尔：同时是用户与音乐人的账号
+ * （`roles = {USER, ARTIST}`）应同时展示艺人内容（专辑 / 热门歌曲）与用户内容（歌单）。
+ * 上游 `user/detail` 与 `artist/detail` 用同一段数值范围、指向不同实体：
+ * 同一个数值在两边可能各有数据，也可能互不对应；真实艺人 id 与账号 userId
+ * 还经常不是同一个数（消息入口带来的就是 userId，搜索/播放器带来的才是 artistId）。
+ * 仓库层先按打开的 id 双路探测，再做「同 id 校验 + 按名搜索」的跨 id 解析，
+ * 把各侧真实 id 写进 [userResourceId] / [artistResourceId]，内容统一按真实 id 拉，
+ * 不把「数值恰好撞上」当成同一个人。
  */
 data class ProfileBundle(
     val uid: Long,
-    val isArtist: Boolean,
+    /** 已确认存在的身份集合；可同时含 [ProfileRole.USER] 与 [ProfileRole.ARTIST]。 */
+    val roles: Set<ProfileRole> = emptySet(),
     val nickname: String,
     val avatarUrl: String?,
     val signature: String?,
-    /** 歌手：专辑数；用户：歌单数。 */
-    val primaryCount: Int,
-    /** 关注数（歌手恒为 0）。 */
+    /** 音乐人专辑数；无音乐人身份时为 0。 */
+    val albumCount: Int = 0,
+    /** 用户公开歌单数；无用户身份时为 0。 */
+    val playlistCount: Int = 0,
+    /** 关注数（无用户身份时为 0）。 */
     val follows: Int,
     /** 粉丝数。 */
     val followeds: Int,
@@ -279,4 +301,24 @@ data class ProfileBundle(
     val albums: List<AlbumSummary> = emptyList(),
     val songs: List<TrackSummary> = emptyList(),
     val resourceId: String = if (uid == 0L) "" else uid.toString(),
-) : cp.player.core.util.JavaSerializable
+    /**
+     * 跨 id 解析后确认的用户侧 id（账号 userId 的 canonical resourceId）。
+     * 路由被艺人 id 打开、但关联账号 id 不同时才非空且与 [resourceId] 不同；
+     * 纯用户打开或同 id 双身份时为 null，调用方回落 [resourceId]。
+     */
+    val userResourceId: String? = null,
+    /**
+     * 跨 id 解析后确认的艺人侧 id。同理，路由被 userId 打开（如消息页点对方头像）、
+     * 却解析出另一个 artistId 时才非空且与 [resourceId] 不同。
+     */
+    val artistResourceId: String? = null,
+) : cp.player.core.util.JavaSerializable {
+    val isArtist: Boolean get() = ProfileRole.ARTIST in roles
+    val isUser: Boolean get() = ProfileRole.USER in roles
+
+    /** 实际可收发私信/查歌单的 userId resourceId。 */
+    val resolvedUserResourceId: String get() = userResourceId?.takeIf { it.isNotBlank() } ?: resourceId
+
+    /** 实际可拉专辑/热门歌曲的 artistId resourceId。 */
+    val resolvedArtistResourceId: String get() = artistResourceId?.takeIf { it.isNotBlank() } ?: resourceId
+}

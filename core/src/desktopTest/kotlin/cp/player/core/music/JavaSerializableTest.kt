@@ -44,7 +44,10 @@ class JavaSerializableTest {
             AlbumSummary(1L, "专辑", null, "歌手", 1),
             AlbumDetail(1L, "专辑", null, "歌手", 1L, null, null, null, listOf(track)),
             ArtistProfile(1L, "歌手", null, null, emptyList(), 0, 0, 0),
-            ProfileBundle(1L, false, "昵称", null, null, 0, 0, 0),
+            ProfileBundle(
+                1L, setOf(ProfileRole.USER, ProfileRole.ARTIST), "昵称", null, null,
+                albumCount = 2, playlistCount = 3, follows = 4, followeds = 5,
+            ),
         )
     }
 
