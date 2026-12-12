@@ -347,37 +347,55 @@ fun CpContactListSkeleton(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
     ) {
         repeat(rows) { index ->
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = legacySegmentShape(index, rows),
+                color = cpCardSurface(),
             ) {
-                CpShimmerBox(modifier = Modifier.size(52.dp), shape = CircleShape)
-                Column(
-                    modifier = Modifier.weight(1f).padding(start = CpSpacing.formRowGap),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                    CpShimmerBox(
+                        modifier = Modifier.size(52.dp),
+                        shape = CircleShape,
+                        base = MaterialTheme.colorScheme.surfaceContainer,
+                        highlight = MaterialTheme.colorScheme.surfaceBright,
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f).padding(start = CpSpacing.formRowGap),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        // 昵称等长会看起来像表格 ⇒ 用比例宽度错开每一行。
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CpShimmerBox(
+                                modifier = Modifier.fillMaxWidth(0.34f + (index % 3) * 0.07f).height(14.dp),
+                                shape = MaterialTheme.shapes.extraSmall,
+                                base = MaterialTheme.colorScheme.surfaceContainer,
+                                highlight = MaterialTheme.colorScheme.surfaceBright,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            CpShimmerBox(
+                                modifier = Modifier.width(34.dp).height(10.dp),
+                                shape = CircleShape,
+                                base = MaterialTheme.colorScheme.surfaceContainer,
+                                highlight = MaterialTheme.colorScheme.surfaceBright,
+                            )
+                        }
                         CpShimmerBox(
-                            modifier = Modifier.fillMaxWidth(0.34f + (index % 3) * 0.07f).height(14.dp),
+                            modifier = Modifier.fillMaxWidth(0.58f + (index % 2) * 0.12f).height(11.dp),
                             shape = MaterialTheme.shapes.extraSmall,
-                        )
-                        Spacer(Modifier.weight(1f))
-                        CpShimmerBox(
-                            modifier = Modifier.width(34.dp).height(10.dp),
-                            shape = MaterialTheme.shapes.extraSmall,
+                            base = MaterialTheme.colorScheme.surfaceContainer,
+                            highlight = MaterialTheme.colorScheme.surfaceBright,
                         )
                     }
-                    CpShimmerBox(
-                        modifier = Modifier.fillMaxWidth(0.58f + (index % 2) * 0.12f).height(11.dp),
-                        shape = MaterialTheme.shapes.extraSmall,
-                    )
                 }
             }
         }
@@ -385,10 +403,7 @@ fun CpContactListSkeleton(
 }
 
 /**
- * 聊天气泡骨架：左右交替，对方一侧带 32dp 头像。
- *
- * 与 [MessageBubble] 的形状一致（20dp 圆角，朝向那一侧收成 4dp 直角），
- * 这样「气泡从哪边长出来」在加载时就已经说清楚了。
+ * 聊天气泡骨架：左右成簇交替，对方一侧末条带 32dp 头像。
  */
 @Composable
 fun CpChatBubblesSkeleton(
@@ -397,14 +412,15 @@ fun CpChatBubblesSkeleton(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         repeat(rows) { index ->
-            val isMe = index % 2 == 1
+            val isMe = index % 3 == 1 || index % 3 == 2
+            val isClusterEnd = index == rows - 1 || (index % 3 == 0) || (index % 3 == 2)
             val bubbleShape = if (isMe) {
-                RoundedCornerShape(20.dp, 20.dp, 4.dp, 20.dp)
+                RoundedCornerShape(22.dp, 6.dp, if (isClusterEnd) 4.dp else 6.dp, 22.dp)
             } else {
-                RoundedCornerShape(20.dp, 20.dp, 20.dp, 4.dp)
+                RoundedCornerShape(6.dp, 22.dp, 22.dp, if (isClusterEnd) 4.dp else 6.dp)
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -412,19 +428,21 @@ fun CpChatBubblesSkeleton(
                 verticalAlignment = Alignment.Bottom,
             ) {
                 if (!isMe) {
-                    CpShimmerBox(modifier = Modifier.size(32.dp), shape = CircleShape)
+                    if (isClusterEnd) {
+                        CpShimmerBox(modifier = Modifier.size(32.dp), shape = CircleShape)
+                    } else {
+                        Spacer(Modifier.size(32.dp))
+                    }
                     Spacer(Modifier.width(8.dp))
                 }
                 Column(
                     modifier = Modifier.fillMaxWidth(if (index % 3 == 0) 0.62f else 0.44f),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    // 高度也要有两档：全是 40dp 的等高条看起来像表格行，
-                    // 真实的对话气泡就是一行的、两行的混在一起。
                     CpShimmerBox(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(if (index % 3 == 0) 56.dp else 40.dp),
+                            .height(if (index % 3 == 0) 54.dp else 40.dp),
                         shape = bubbleShape,
                     )
                 }

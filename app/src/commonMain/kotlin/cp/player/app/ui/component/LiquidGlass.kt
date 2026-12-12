@@ -260,6 +260,7 @@ internal fun Modifier.cpLiquidGlass(
     tintColor: Color? = null,
     includeScene: Boolean = false,
     enabled: Boolean = true,
+    sheenEnabled: Boolean = true,
 ): Modifier = composed {
     if (!enabled || !LocalLiquidGlassEnabled.current) {
         return@composed this
@@ -322,13 +323,17 @@ internal fun Modifier.cpLiquidGlass(
                 }
             }
             drawRect(color = resolvedTint)
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(sheenStart, sheenEnd),
-                    start = Offset.Zero,
-                    end = Offset(size.width * 0.85f, size.height * 0.85f),
-                ),
-            )
+            // 高光是左上→右下的白色渐变；需要纯底色的容器（如新底栏）单点关掉，
+            // 否则本体顶边会浮一层偏白过渡。默认开，不影响其余玻璃组件。
+            if (sheenEnabled) {
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(sheenStart, sheenEnd),
+                        start = Offset.Zero,
+                        end = Offset(size.width * 0.85f, size.height * 0.85f),
+                    ),
+                )
+            }
         }
 }
 

@@ -46,6 +46,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MyLocation
@@ -127,6 +128,9 @@ import androidx.compose.ui.zIndex
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import cp.player.app.ui.theme.CpMotion
+import cp.player.app.ui.theme.cpNestedSurface
+import cp.player.app.ui.util.rememberCoverImageRequest
+import coil3.compose.AsyncImage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -304,6 +308,53 @@ fun CpShapeBadge(
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(size * 0.45f))
+        }
+    }
+}
+
+/**
+ * M3E organic avatar: a stable [MaterialShapes] preset clipped portrait.
+ *
+ * The same account keeps the same silhouette because the preset is chosen from a
+ * stable key; when no key is supplied it falls back to Cookie9Sided, matching
+ * the library profile hero. Small list avatars therefore stay readable while
+ * large account avatars get the expressive shape moment.
+ */
+@Composable
+fun CpAvatar(
+    url: String?,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    shapeKey: String? = null,
+    containerColor: Color = cpNestedSurface(),
+    contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    val polygon = if (shapeKey.isNullOrBlank()) {
+        MaterialShapes.Cookie9Sided
+    } else {
+        cpArtworkPolygonForKey(shapeKey)
+    }
+    val shape = remember(polygon) { CpMorphShape(polygon) }
+    Surface(
+        modifier = modifier.size(size),
+        shape = shape,
+        color = containerColor,
+        contentColor = contentColor,
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+                Icons.Filled.Person,
+                contentDescription = null,
+                modifier = Modifier.size(size * 0.45f),
+            )
+            if (!url.isNullOrBlank()) {
+                AsyncImage(
+                    model = rememberCoverImageRequest(url, targetPx = 256),
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }

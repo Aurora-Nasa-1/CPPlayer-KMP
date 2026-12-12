@@ -2036,7 +2036,22 @@ fun CpExpressiveConnectedIconCluster(
                 interactionSource = interaction,
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(action.icon, contentDescription = action.contentDescription, modifier = Modifier.size(20.dp))
+                    // 图标切换（如沉浸进/出、海报开/关）走交叉淡入+微缩放，避免瞬换闪一下。
+                    // 动效规格必须在组合期先取值：transitionSpec lambda 不是 @Composable 作用域。
+                    val iconEnterFade = CpMotion.effectsFast<Float>()
+                    val iconExitFade = CpMotion.effectsFast<Float>()
+                    val iconEnterScale = CpMotion.spatialFast<Float>()
+                    val iconExitScale = CpMotion.spatialFast<Float>()
+                    AnimatedContent(
+                        targetState = action.icon,
+                        transitionSpec = {
+                            (fadeIn(iconEnterFade) + androidx.compose.animation.scaleIn(iconEnterScale, initialScale = 0.82f)) togetherWith
+                                (fadeOut(iconExitFade) + androidx.compose.animation.scaleOut(iconExitScale, targetScale = 0.82f))
+                        },
+                        label = "cpConnectedIconMorph$index",
+                    ) { currentIcon ->
+                        Icon(currentIcon, contentDescription = action.contentDescription, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
         }

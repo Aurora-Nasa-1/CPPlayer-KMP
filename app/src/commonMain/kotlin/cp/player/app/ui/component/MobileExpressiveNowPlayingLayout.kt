@@ -2,20 +2,12 @@ package cp.player.app.ui.component
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -350,8 +342,8 @@ internal fun MobileExpressiveNowPlayingLayout(
                 // ── M3E 顶栏：收起圆钮 + 中央曲目抬头（三段式时换成三个点）+ 精简 2 键操作组 ──
                 AnimatedVisibility(
                     visible = !isImmersive,
-                    enter = fadeIn(CpMotion.effects()) + expandVertically(CpMotion.spatial()),
-                    exit = fadeOut(CpMotion.effects()) + shrinkVertically(CpMotion.spatial()),
+                    enter = CpMotion.immersiveBarEnter(fromTop = true),
+                    exit = CpMotion.immersiveBarExit(fromTop = true),
                 ) {
                     Row(
                         modifier = Modifier
@@ -539,8 +531,8 @@ internal fun MobileExpressiveNowPlayingLayout(
                                         }
                                         AnimatedVisibility(
                                             visible = !isImmersive,
-                                            enter = fadeIn(CpMotion.effects()) + expandVertically(CpMotion.spatial()),
-                                            exit = fadeOut(CpMotion.effects()) + shrinkVertically(CpMotion.spatial()),
+                                            enter = CpMotion.immersiveBarEnter(fromTop = false),
+                                            exit = CpMotion.immersiveBarExit(fromTop = false),
                                         ) {
                                             LyricsMinimalControlBar(
                                                 state = state,
@@ -560,17 +552,10 @@ internal fun MobileExpressiveNowPlayingLayout(
 
                                 1 -> {
                                     Column(Modifier.fillMaxSize()) {
-                                        val stageEnterFade = CpMotion.effects<Float>()
-                                        val stageEnterScale = CpMotion.spatial<Float>()
-                                        val stageExitFade = CpMotion.effectsFast<Float>()
-                                        val stageExitScale = CpMotion.spatialFast<Float>()
                                         AnimatedContent(
                                             targetState = config.posterMode,
                                             modifier = Modifier.weight(1f).fillMaxWidth(),
-                                            transitionSpec = {
-                                                (fadeIn(stageEnterFade) + scaleIn(stageEnterScale, initialScale = 0.96f)) togetherWith
-                                                    (fadeOut(stageExitFade) + scaleOut(stageExitScale, targetScale = 0.98f))
-                                            },
+                                            transitionSpec = { CpMotion.stageSwitch() },
                                             label = "three-pane-player-stage",
                                         ) { isPoster ->
                                             if (isPoster) {
@@ -678,34 +663,20 @@ internal fun MobileExpressiveNowPlayingLayout(
                         config.posterMode -> 1
                         else -> 0
                     }
-                    val enterSlideSpec = CpMotion.spatial<IntOffset>()
-                    val exitSlideSpec = CpMotion.spatialFast<IntOffset>()
-                    val enterFadeSpec = CpMotion.effects<Float>()
-                    val exitFadeSpec = CpMotion.effectsFast<Float>()
-                    val enterScaleSpec = CpMotion.spatial<Float>()
-                    val exitScaleSpec = CpMotion.spatialFast<Float>()
 
                     AnimatedContent(
                         targetState = stageKey,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         transitionSpec = {
+                            // 歌词进/出走 Shared Axis Y，经典↔海报走 Fade Through 微缩放；
+                            // 时长钉在 CpMotion 有界 tween 上，避免空间弹簧收尾拖尾。
                             val toLyrics = targetState == 2
                             val fromLyrics = initialState == 2
-                            val enter = if (toLyrics || fromLyrics) {
-                                fadeIn(enterFadeSpec) +
-                                    slideInVertically(enterSlideSpec) { h -> if (toLyrics) h / 5 else -h / 5 } +
-                                    scaleIn(enterScaleSpec, initialScale = 0.97f)
+                            if (toLyrics || fromLyrics) {
+                                CpMotion.lyricsFocus(expanding = toLyrics)
                             } else {
-                                fadeIn(enterFadeSpec) + scaleIn(enterScaleSpec, initialScale = 0.96f)
+                                CpMotion.stageSwitch()
                             }
-                            val exit = if (toLyrics || fromLyrics) {
-                                fadeOut(exitFadeSpec) +
-                                    slideOutVertically(exitSlideSpec) { h -> if (toLyrics) -h / 6 else h / 6 } +
-                                    scaleOut(exitScaleSpec, targetScale = 1.015f)
-                            } else {
-                                fadeOut(exitFadeSpec) + scaleOut(exitScaleSpec, targetScale = 0.98f)
-                            }
-                            (enter togetherWith exit using SizeTransform(clip = false))
                         },
                         label = "mobile-expressive-stage",
                     ) { mode ->
@@ -760,10 +731,17 @@ internal fun MobileExpressiveNowPlayingLayout(
                     // ── 底部控制区：歌词模式自动收成极简进度条+圆钮，主界面呈现雕塑感三键与精简模式坞 ──
                     AnimatedVisibility(
                         visible = !isImmersive,
-                        enter = fadeIn(CpMotion.effects()) + expandVertically(CpMotion.spatial()),
-                        exit = fadeOut(CpMotion.effects()) + shrinkVertically(CpMotion.spatial()),
+                        enter = CpMotion.immersiveBarEnter(fromTop = false),
+                        exit = CpMotion.immersiveBarExit(fromTop = false),
                     ) {
-                        if (lyricsExpanded) {
+                        // 底栏随歌词展开/收起交叉过渡（完整走带 ↔ 极简条），高度变化被淡出/淡入掩盖。
+                        AnimatedContent(
+                            targetState = lyricsExpanded,
+                            modifier = Modifier.fillMaxWidth(),
+                            transitionSpec = { CpMotion.transportSwitch(toLyrics = targetState) },
+                            label = "mobile-expressive-transport",
+                        ) { lyricsActive ->
+                        if (lyricsActive) {
                             LyricsMinimalControlBar(
                                 state = state,
                                 positionFlow = positionFlow,
@@ -793,6 +771,7 @@ internal fun MobileExpressiveNowPlayingLayout(
                                 onMore = onMore,
                                 onLyricsClick = onToggleLyrics,
                             )
+                        }
                         }
                     }
                 }

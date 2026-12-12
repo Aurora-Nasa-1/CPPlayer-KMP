@@ -1,7 +1,9 @@
 package cp.player.app.ui.component
 
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -145,6 +147,7 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
 
     val dismissHandler = LocalPlayerDismissHandler.current
     val allowSharedBounds = LocalPlayerAllowSharedBounds.current
+    val playerGestureTransformActive = !allowSharedBounds
     val currentBack by rememberUpdatedState(onBack)
     val dragOffset = remember { Animatable(0f) }
     val dragThreshold = with(LocalDensity.current) { 100.dp.toPx() }
@@ -301,12 +304,21 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
                 enabled = fluidBackground,
                 fallback = backgroundBrush,
                 pauseShaderAnimation = shouldPauseFluidBackgroundDuringNavigation(
-                    animatedVisibilityScope.transition.isRunning,
+                    animatedVisibilityScope.transition.isRunning || playerGestureTransformActive,
                 ),
                 coverUrl = state.currentTrack?.coverUrl,
             ),
     ) {
-        if (isExpressive) {
+        // 风格切换（Minimal ↔ Expressive）：Fade Through + 微缩放。两套版式控件密度不同，
+        // 硬切会闪白底；旧版式快速淡出、新版式错峰淡入落位。封面/标题共享元素仍走
+        // PlayerSharedBoundsTransform，AnimatedContent 只过渡非共享部分。
+        AnimatedContent(
+            targetState = isExpressive,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = { CpMotion.playerStyleSwitch() using SizeTransform(clip = false) },
+            label = "modern-player-style-switch",
+        ) { expressive ->
+            if (expressive) {
             MobileExpressiveNowPlayingLayout(
                 state = state,
                 positionFlow = positionFlow,
@@ -356,7 +368,7 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
                 commentsContent = commentsSlot,
                 queueContent = queueSlot,
             )
-        } else {
+            } else {
             MobileNowPlayingLayout(
                 state = state,
                 positionFlow = positionFlow,
@@ -391,6 +403,7 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
                 isTransitionRunning = animatedVisibilityScope.transition.isRunning,
                 lyricsContent = lyricsSlot,
             )
+            }
         }
     }
 

@@ -116,12 +116,8 @@ object CpSpacing {
     /** Shared music landing composition measurements, independent of window chrome. */
     val desktopFocusHeight = 280.dp
     val wideMusicCardHeight = 216.dp
-    val mobileFocusHeight = 184.dp
-    val musicArtwork = 128.dp
-    val musicArtworkCompact = 96.dp
     val musicGap = 12.dp
     val musicShortcutHeight = 88.dp
-    val musicConnectedActionHeight = 64.dp
 
     // ======================================================== 页面级：表单页
     //
@@ -315,12 +311,22 @@ fun PageHeader(
     }
 }
 
+/**
+ * 区块标题行。
+ *
+ * @param compact 首页专用的小标题档位：字号与字重都降一档（17sp / Medium，不做横向拉伸），
+ *   并且**不再显示 [supportingText]**。首页每个区块都紧跟一张大图或一条轨道，旧版 24sp
+ *   ExtraBold + 一行说明的组合会把「区块名」抬到和内容同等的视觉重量，整页读起来像目录；
+ *   首页的大标题现在由首屏「为你推荐」承担，区块名只需要定位、不需要喊。
+ *   其它页面（曲库 / 洞察 / 搜索）维持原档位，改的是首页的信息层级，不是全局排版。
+ */
 @Composable
 fun SectionHeader(
     title: String,
     modifier: Modifier = Modifier,
     supportingText: String? = null,
     action: (@Composable RowScope.() -> Unit)? = null,
+    compact: Boolean = false,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -328,8 +334,16 @@ fun SectionHeader(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            CpText(title, style = cp.player.app.ui.theme.CpExpTitle.section(title))
-            if (!supportingText.isNullOrBlank()) {
+            CpText(
+                title,
+                style = if (compact) {
+                    cp.player.app.ui.theme.CpExpTitle.sectionCompact(title)
+                } else {
+                    cp.player.app.ui.theme.CpExpTitle.section(title)
+                },
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (!compact && !supportingText.isNullOrBlank()) {
                 CpText(
                     supportingText,
                     style = MaterialTheme.typography.bodySmall,

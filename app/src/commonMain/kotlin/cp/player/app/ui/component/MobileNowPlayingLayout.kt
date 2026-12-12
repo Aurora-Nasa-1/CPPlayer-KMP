@@ -2,18 +2,13 @@ package cp.player.app.ui.component
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -171,8 +166,8 @@ internal fun MobileNowPlayingLayout(
         ) {
             AnimatedVisibility(
                 visible = !isImmersive,
-                enter = fadeIn(CpMotion.effects()) + expandVertically(CpMotion.spatial()),
-                exit = fadeOut(CpMotion.effects()) + shrinkVertically(CpMotion.spatial()),
+                enter = CpMotion.immersiveBarEnter(fromTop = true),
+                exit = CpMotion.immersiveBarExit(fromTop = true),
             ) {
                 Box(
                     Modifier.fillMaxWidth().height(if (compact) 44.dp else 48.dp)
@@ -211,12 +206,6 @@ internal fun MobileNowPlayingLayout(
                 }
                 return@Column
             }
-            val enterSlideSpec = CpMotion.spatial<IntOffset>()
-            val exitSlideSpec = CpMotion.spatialFast<IntOffset>()
-            val enterFadeSpec = CpMotion.effects<Float>()
-            val exitFadeSpec = CpMotion.effectsFast<Float>()
-            val enterScaleSpec = CpMotion.spatial<Float>()
-            val exitScaleSpec = CpMotion.spatialFast<Float>()
             AnimatedContent(
                 targetState = lyricsExpanded,
                 modifier = if (lyricsExpanded) {
@@ -224,46 +213,15 @@ internal fun MobileNowPlayingLayout(
                 } else {
                     Modifier.fillMaxWidth()
                 },
-                transitionSpec = {
-                    val expanding = targetState
-                    val enter = fadeIn(enterFadeSpec) +
-                        slideInVertically(enterSlideSpec) { height ->
-                            if (expanding) height / 4 else -height / 4
-                        } +
-                        scaleIn(
-                            animationSpec = enterScaleSpec,
-                            initialScale = 0.97f,
-                            transformOrigin = if (expanding) {
-                                TransformOrigin(0.5f, 0.35f)
-                            } else {
-                                TransformOrigin(0.5f, 0.75f)
-                            },
-                        )
-                    val exit = fadeOut(exitFadeSpec) +
-                        slideOutVertically(exitSlideSpec) { height ->
-                            if (expanding) -height / 6 else height / 6
-                        } +
-                        scaleOut(
-                            animationSpec = exitScaleSpec,
-                            targetScale = 1.015f,
-                            transformOrigin = if (expanding) {
-                                TransformOrigin(0.5f, 0.75f)
-                            } else {
-                                TransformOrigin(0.5f, 0.35f)
-                            },
-                        )
-                    (enter togetherWith exit using SizeTransform(clip = false)).apply {
-                        targetContentZIndex = if (expanding) 1f else -1f
-                    }
-                },
+                transitionSpec = { CpMotion.lyricsFocus(expanding = targetState) },
                 label = "mobile-player-focus",
             ) { expanded ->
                 if (expanded) {
                     Column(Modifier.fillMaxSize()) {
                         AnimatedVisibility(
                             visible = !isImmersive,
-                            enter = fadeIn(CpMotion.effects()) + expandVertically(CpMotion.spatial()),
-                            exit = fadeOut(CpMotion.effects()) + shrinkVertically(CpMotion.spatial()),
+                            enter = CpMotion.immersiveBarEnter(fromTop = true),
+                            exit = CpMotion.immersiveBarExit(fromTop = true),
                         ) {
                             Row(
                                 Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
@@ -385,17 +343,26 @@ internal fun MobileNowPlayingLayout(
             AnimatedVisibility(
                 visible = !isImmersive,
                 modifier = if (lyricsExpanded) Modifier else Modifier.weight(1f),
-                enter = fadeIn(CpMotion.effects()) + expandVertically(CpMotion.spatial()),
-                exit = fadeOut(CpMotion.effects()) + shrinkVertically(CpMotion.spatial()),
+                enter = CpMotion.immersiveBarEnter(fromTop = false),
+                exit = CpMotion.immersiveBarExit(fromTop = false),
             ) {
+                // 底部播控随歌词展开/收起交叉过渡：主界面走带与歌词态走带高度不同，
+                // 直接 if 切换会跳一帧；AnimatedContent 用 transportSwitch 掩盖高度变化。
+                AnimatedContent(
+                    targetState = lyricsExpanded,
+                    modifier = Modifier.fillMaxWidth()
+                        .then(if (lyricsExpanded) Modifier.weight(1f, fill = false) else Modifier.weight(1f))
+                        .testTag("player-transport"),
+                    transitionSpec = { CpMotion.transportSwitch(toLyrics = targetState) },
+                    label = "mobile-player-transport",
+                ) { expanded ->
                 Column(
                     Modifier.fillMaxWidth()
-                        .then(if (lyricsExpanded) Modifier else Modifier.fillMaxSize())
-                        .testTag("player-transport"),
+                        .then(if (expanded) Modifier else Modifier.fillMaxSize()),
                 ) {
-                    if (!lyricsExpanded) Spacer(Modifier.weight(0.25f))
+                    if (!expanded) Spacer(Modifier.weight(0.25f))
                     PlayerTimeline(state, positionFlow, initialPositionMs, onSeek)
-                    if (!lyricsExpanded) Spacer(Modifier.weight(0.15f))
+                    if (!expanded) Spacer(Modifier.weight(0.15f))
                     Row(
                         Modifier.fillMaxWidth().height(if (compact) 72.dp else 84.dp),
                         horizontalArrangement = if (onShuffle != null || onRepeat != null) {
@@ -457,7 +424,7 @@ internal fun MobileNowPlayingLayout(
                             maxLines = 3,
                         )
                     }
-                    if (!lyricsExpanded) Spacer(Modifier.weight(0.15f))
+                    if (!expanded) Spacer(Modifier.weight(0.15f))
                     Row(
                         Modifier.fillMaxWidth().height(if (compact) 56.dp else 64.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -465,7 +432,7 @@ internal fun MobileNowPlayingLayout(
                     ) {
                         PlayerIconButton(
                             Icons.Rounded.Lyrics,
-                            if (lyricsExpanded) s.player.lyricsCollapse else s.player.lyricsExpand,
+                            if (expanded) s.player.lyricsCollapse else s.player.lyricsExpand,
                             onToggleLyrics, selected = lyricsExpanded,
                             modifier = Modifier.testTag("player-lyrics-toggle"),
                         )
@@ -486,11 +453,12 @@ internal fun MobileNowPlayingLayout(
                             modifier = Modifier.testTag("player-queue"),
                         )
                     }
-                    if (lyricsExpanded) {
+                    if (expanded) {
                         Spacer(Modifier.height(8.dp))
                     } else {
                         Spacer(Modifier.weight(0.45f))
                     }
+                }
                 }
             }
         }
@@ -790,7 +758,22 @@ private fun PlayerIconButton(
         interactionSource = interactionSource,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, label, Modifier.size(iconSize))
+            // 图标切换（如沉浸进/出、收藏实心/描边）走交叉淡入+微缩放，避免瞬换闪一下。
+            // 动效规格必须在组合期先取值：transitionSpec lambda 不是 @Composable 作用域。
+            val iconEnterFade = CpMotion.effectsFast<Float>()
+            val iconExitFade = CpMotion.effectsFast<Float>()
+            val iconEnterScale = CpMotion.spatialFast<Float>()
+            val iconExitScale = CpMotion.spatialFast<Float>()
+            AnimatedContent(
+                targetState = icon,
+                transitionSpec = {
+                    (fadeIn(iconEnterFade) + scaleIn(iconEnterScale, initialScale = 0.82f)) togetherWith
+                        (fadeOut(iconExitFade) + scaleOut(iconExitScale, targetScale = 0.82f))
+                },
+                label = "playerIconMorph",
+            ) { currentIcon ->
+                Icon(currentIcon, label, Modifier.size(iconSize))
+            }
         }
     }
 }

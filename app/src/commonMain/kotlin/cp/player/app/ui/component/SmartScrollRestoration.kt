@@ -15,7 +15,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +33,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -95,11 +99,14 @@ sealed interface SmartScrollPill {
         val offsetPx: Int,
         val scrollValuePx: Int,
         val displayPosition: Int,
+        val targetBelow: Boolean = true,
+        val highlightKey: String? = null,
     ) : SmartScrollPill
 
     data class JumpToPlaying(
         val targetIndex: Int,
         val trackId: String,
+        val targetBelow: Boolean = true,
     ) : SmartScrollPill
 }
 
@@ -182,6 +189,8 @@ private const val SMOOTH_SCROLL_STAGING_PX = 1200
 private const val SMOOTH_SCROLL_LAUNCH_PX = 180f
 
 private const val TRANSITION_SETTLE_TIMEOUT_MS = 800L
+
+private const val SMART_HINT_DELAY_MS = 600L
 
 /**
  * 等待所在路由/面板的转场动画彻底稳定（进入 Visible 且不再运行），
@@ -558,6 +567,7 @@ fun rememberSmartLazyListState(
     respondToActiveTabTap: Boolean = false,
     sectionIdOfIndex: ((Int) -> String?)? = null,
     listState: LazyListState? = null,
+    hintOnlyRestore: Boolean = false,
 ): SmartLazyListHandle {
     val featureEnabled by FeatureFlags.observe(FeatureFlag.SMART_SCROLL_RETURN).collectAsState()
     val rememberEnabled by AppModel.rememberPageScrollPositionFlow.collectAsState()
@@ -572,7 +582,7 @@ fun rememberSmartLazyListState(
     val accountGen by AppModel.accountGeneration.collectAsState()
 
     val initialAnchor = remember(routeKey, subKey) {
-        resolveInitialRestoreAnchor(
+        if (hintOnlyRestore) null else resolveInitialRestoreAnchor(
             activeEnabled = activeEnabled,
             isContentReady = isContentReady,
             routeKey = routeKey,
@@ -607,6 +617,7 @@ fun rememberSmartLazyListState(
     var initializedEntry by remember(routeKey, subKey) { mutableStateOf(false) }
     val hadContentAtEntry = remember(routeKey, subKey) { isContentReady }
     var lastRestoredSubKey by remember(routeKey) { mutableStateOf<String?>(null) }
+    var userScrolledBeforeHint by remember(routeKey, subKey) { mutableStateOf(false) }
 
     val suppressFocus = activeEnabled && effectiveReturnMode == ReturnMode.POP
 
@@ -623,6 +634,7 @@ fun rememberSmartLazyListState(
             .distinctUntilChanged()
             .collect { (scrolling, index, offset) ->
                 if (scrolling) {
+                    userScrolledBeforeHint = true
                     if (activePill != null) activePill = null
                     return@collect
                 }
@@ -718,7 +730,26 @@ fun rememberSmartLazyListState(
                 is ReturnStrategy.RestoreAnchor -> {
                     val targetListIdx = (strategy.targetIndex + headerCountState.value).coerceAtLeast(0)
                     val shouldAnimate = !hadContentAtEntry || strategy.reconciledFromDeletion
-                    if (targetListIdx > 0 || strategy.offsetPx > 0) {
+                    if (hintOnlyRestore) {
+                        if (isInPlaceSubSwitch && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
+                            runCatching { listState.scrollToItem(0, 0) }
+                        }
+                        val currentIdx = listState.firstVisibleItemIndex
+                        if (abs(targetListIdx - currentIdx) >= 3) {
+                            awaitTransitionSettled(navVisibilityScope)
+                            delay(SMART_HINT_DELAY_MS)
+                            if (!userScrolledBeforeHint && !listState.isScrollInProgress && activePill == null) {
+                                activePill = SmartScrollPill.ResumePosition(
+                                    targetIndex = targetListIdx,
+                                    offsetPx = strategy.offsetPx,
+                                    scrollValuePx = strategy.scrollValuePx,
+                                    displayPosition = 0,
+                                    targetBelow = targetListIdx > currentIdx,
+                                    highlightKey = strategy.highlightKey,
+                                )
+                            }
+                        }
+                    } else if (targetListIdx > 0 || strategy.offsetPx > 0) {
                         if (shouldAnimate) {
                             awaitTransitionSettled(navVisibilityScope)
                             runCatching { smoothScrollToItem(listState, targetListIdx, strategy.offsetPx) }
@@ -751,10 +782,10 @@ fun rememberSmartLazyListState(
                     } else if (strategy.highlightKey != null || (strategy.jumpToPlayingTrackId != null && strategy.jumpToPlayingIndex != null)) {
                         awaitTransitionSettled(navVisibilityScope)
                     }
-                    if (strategy.highlightKey != null) {
+                    if (!hintOnlyRestore && strategy.highlightKey != null) {
                         highlightedKey = strategy.highlightKey
                     }
-                    if (strategy.jumpToPlayingTrackId != null && strategy.jumpToPlayingIndex != null) {
+                    if (!hintOnlyRestore && strategy.jumpToPlayingTrackId != null && strategy.jumpToPlayingIndex != null) {
                         activePill = SmartScrollPill.JumpToPlaying(
                             targetIndex = strategy.jumpToPlayingIndex + headerCountState.value,
                             trackId = strategy.jumpToPlayingTrackId,
@@ -762,11 +793,26 @@ fun rememberSmartLazyListState(
                     }
                 }
                 is ReturnStrategy.FollowPlayback -> {
-                    awaitTransitionSettled(navVisibilityScope)
                     val targetListIdx = (strategy.targetIndex + headerCountState.value).coerceAtLeast(0)
-                    runCatching { smoothScrollToItem(listState, targetListIdx) }
-                    if (strategy.highlight) {
-                        highlightedKey = strategy.trackId
+                    if (hintOnlyRestore) {
+                        val currentIdx = listState.firstVisibleItemIndex
+                        if (abs(targetListIdx - currentIdx) >= 3) {
+                            awaitTransitionSettled(navVisibilityScope)
+                            delay(SMART_HINT_DELAY_MS)
+                            if (!userScrolledBeforeHint && !listState.isScrollInProgress && activePill == null) {
+                                activePill = SmartScrollPill.JumpToPlaying(
+                                    targetIndex = targetListIdx,
+                                    trackId = strategy.trackId,
+                                    targetBelow = targetListIdx > currentIdx,
+                                )
+                            }
+                        }
+                    } else {
+                        awaitTransitionSettled(navVisibilityScope)
+                        runCatching { smoothScrollToItem(listState, targetListIdx) }
+                        if (strategy.highlight) {
+                            highlightedKey = strategy.trackId
+                        }
                     }
                 }
                 is ReturnStrategy.OfferResumePill -> {
@@ -777,18 +823,28 @@ fun rememberSmartLazyListState(
                     val hasPlayingPill = strategy.jumpToPlayingTrackId != null && strategy.jumpToPlayingIndex != null
                     if (hasPlayingPill || targetListIdx > 0) {
                         awaitTransitionSettled(navVisibilityScope)
+                        if (hintOnlyRestore) {
+                            delay(SMART_HINT_DELAY_MS)
+                            if (userScrolledBeforeHint || listState.isScrollInProgress) return@LaunchedEffect
+                        }
                     }
+                    val currentIdx = listState.firstVisibleItemIndex
                     if (strategy.jumpToPlayingTrackId != null && strategy.jumpToPlayingIndex != null) {
-                        activePill = SmartScrollPill.JumpToPlaying(
-                            targetIndex = strategy.jumpToPlayingIndex + headerCountState.value,
-                            trackId = strategy.jumpToPlayingTrackId,
-                        )
-                    } else if (targetListIdx > 0) {
+                        val jumpTargetListIdx = strategy.jumpToPlayingIndex + headerCountState.value
+                        if (!hintOnlyRestore || abs(jumpTargetListIdx - currentIdx) >= 3) {
+                            activePill = SmartScrollPill.JumpToPlaying(
+                                targetIndex = jumpTargetListIdx,
+                                trackId = strategy.jumpToPlayingTrackId,
+                                targetBelow = jumpTargetListIdx > currentIdx,
+                            )
+                        }
+                    } else if (targetListIdx > 0 && (!hintOnlyRestore || abs(targetListIdx - currentIdx) >= 3)) {
                         activePill = SmartScrollPill.ResumePosition(
                             targetIndex = targetListIdx,
                             offsetPx = strategy.offsetPx,
                             scrollValuePx = strategy.scrollValuePx,
                             displayPosition = strategy.displayPositionHint,
+                            targetBelow = targetListIdx > currentIdx,
                         )
                     }
                 }
@@ -834,14 +890,31 @@ fun rememberSmartLazyListState(
         when (strategy) {
             is ReturnStrategy.FollowPlayback -> {
                 val targetListIdx = (strategy.targetIndex + headerCountState.value).coerceAtLeast(0)
-                runCatching { smoothScrollToItem(listState, targetListIdx) }
-                if (strategy.highlight) highlightedKey = strategy.trackId
+                if (hintOnlyRestore) {
+                    val currentIdx = listState.firstVisibleItemIndex
+                    if (abs(targetListIdx - currentIdx) >= 3 && !listState.isScrollInProgress) {
+                        awaitTransitionSettled(navVisibilityScope)
+                        delay(SMART_HINT_DELAY_MS)
+                        if (!userScrolledBeforeHint && !listState.isScrollInProgress) {
+                            activePill = SmartScrollPill.JumpToPlaying(
+                                targetIndex = targetListIdx,
+                                trackId = strategy.trackId,
+                                targetBelow = targetListIdx > currentIdx,
+                            )
+                        }
+                    }
+                } else {
+                    runCatching { smoothScrollToItem(listState, targetListIdx) }
+                    if (strategy.highlight) highlightedKey = strategy.trackId
+                }
             }
             is ReturnStrategy.RestoreAnchor -> {
                 if (strategy.jumpToPlayingTrackId != null && strategy.jumpToPlayingIndex != null) {
+                    val jumpTargetListIdx = strategy.jumpToPlayingIndex + headerCountState.value
                     activePill = SmartScrollPill.JumpToPlaying(
-                        targetIndex = strategy.jumpToPlayingIndex + headerCountState.value,
+                        targetIndex = jumpTargetListIdx,
                         trackId = strategy.jumpToPlayingTrackId,
+                        targetBelow = jumpTargetListIdx > listState.firstVisibleItemIndex,
                     )
                 }
             }
@@ -890,6 +963,7 @@ fun rememberSmartLazyListState(
                     when (pill) {
                         is SmartScrollPill.ResumePosition -> {
                             runCatching { smoothScrollToItem(listState, pill.targetIndex, pill.offsetPx) }
+                            pill.highlightKey?.let { highlightedKey = it }
                         }
                         is SmartScrollPill.JumpToPlaying -> {
                             runCatching { smoothScrollToItem(listState, pill.targetIndex) }
@@ -1380,6 +1454,7 @@ fun BoxScope.SmartScrollActionPill(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     bottomPadding: Dp = 16.dp,
+    compactCircle: Boolean = false,
 ) {
     val s = cpStrings()
     val tailSpace = LocalMiniPlayerTailSpace.current.coerceAtLeast(0.dp)
@@ -1411,41 +1486,69 @@ fun BoxScope.SmartScrollActionPill(
             is SmartScrollPill.ResumePosition -> Icons.Filled.History
             is SmartScrollPill.JumpToPlaying -> Icons.Filled.MusicNote
         }
-        Surface(
-            onClick = onAction,
-            shape = CircleShape,
-            color = cpElevatedSurface(),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            shadowElevation = 6.dp,
-            border = BorderStroke(1.dp, borderColor),
-        ) {
-            Row(
-                modifier = Modifier.padding(PaddingValues(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+        if (compactCircle) {
+            val targetBelow = when (current) {
+                is SmartScrollPill.ResumePosition -> current.targetBelow
+                is SmartScrollPill.JumpToPlaying -> current.targetBelow
+            }
+            Surface(
+                onClick = onAction,
+                shape = CircleShape,
+                color = cpElevatedSurface(),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shadowElevation = 6.dp,
+                border = BorderStroke(1.dp, borderColor),
+                modifier = Modifier.size(48.dp),
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-                CpText(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.width(2.dp))
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(28.dp),
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize(),
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = s.appearance.scrollPillDismiss,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        imageVector = if (targetBelow) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
+                        contentDescription = label,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp),
                     )
+                }
+            }
+        } else {
+            Surface(
+                onClick = onAction,
+                shape = CircleShape,
+                color = cpElevatedSurface(),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shadowElevation = 6.dp,
+                border = BorderStroke(1.dp, borderColor),
+            ) {
+                Row(
+                    modifier = Modifier.padding(PaddingValues(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    CpText(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = s.appearance.scrollPillDismiss,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
