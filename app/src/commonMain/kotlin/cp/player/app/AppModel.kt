@@ -515,6 +515,7 @@ object AppModel {
     private val KEY_DYNAMIC_COLOR_LEGACY = "dynamic_color"
     private val KEY_COLOR_SOURCE = "color_source"
     private val KEY_FIXED_COLOR_PRESET = "fixed_color_preset"
+    private val KEY_PALETTE_STYLE = "palette_style"
     private val KEY_PLAYER_COVER_SCOPE = "player_cover_scope"
     private val KEY_PURE_BLACK = "pure_black"
     private val KEY_FLUID_BACKGROUND = "fluid_background"
@@ -660,6 +661,24 @@ object AppModel {
         val normalized = cp.player.app.ui.theme.findFixedThemeColorPreset(id).id
         settings.putString(KEY_FIXED_COLOR_PRESET, normalized)
         _fixedColorPresetId.value = normalized
+    }
+
+    private val _paletteStyle = MutableStateFlow(paletteStyle())
+    val paletteStyleFlow: StateFlow<cp.player.app.ui.theme.CpPaletteStyle> = _paletteStyle.asStateFlow()
+
+    /**
+     * 调色风格（参考 PixelPlayerOSS 的 `AlbumArtPaletteStyle`）。
+     * 默认 [cp.player.app.ui.theme.CpPaletteStyle.TONAL_SPOT] —— 不选的人与改动前一致；
+     * 只影响 materialkolor 生成的方案，平台 Monet 不吃此设置。
+     */
+    fun paletteStyle(): cp.player.app.ui.theme.CpPaletteStyle =
+        runCatching {
+            cp.player.app.ui.theme.CpPaletteStyle.valueOf(settings.getString(KEY_PALETTE_STYLE) ?: "")
+        }.getOrDefault(cp.player.app.ui.theme.CpPaletteStyle.TONAL_SPOT)
+
+    fun setPaletteStyle(style: cp.player.app.ui.theme.CpPaletteStyle) {
+        settings.putString(KEY_PALETTE_STYLE, style.name)
+        _paletteStyle.value = style
     }
 
     fun playerCoverScope(): cp.player.app.ui.theme.PlayerCoverScope =
@@ -1340,6 +1359,71 @@ object AppModel {
         runCatching { playback.setAudioEffect(_audioEffect.value) }
     }
 
+    private val _customPresets = MutableStateFlow(
+        cp.player.core.playback.AudioEffectSettings.readCustomPresets(settings),
+    )
+
+    /** 用户命名预设库（均衡器页读写，键与编码在 [cp.player.core.playback.AudioEffectSettings]）。 */
+    val customPresetsFlow: StateFlow<List<cp.player.core.playback.UserEqualizerPreset>> =
+        _customPresets.asStateFlow()
+
+    /** 覆盖保存命名预设库：先落盘再更新流，与 [setAudioEffect] 同一顺序。 */
+    fun setCustomPresets(presets: List<cp.player.core.playback.UserEqualizerPreset>) {
+        cp.player.core.playback.AudioEffectSettings.writeCustomPresets(settings, presets)
+        _customPresets.value =
+            cp.player.core.playback.AudioEffectSettings.readCustomPresets(settings)
+    }
+
+    private val _pinnedPresets = MutableStateFlow(
+        cp.player.core.playback.AudioEffectSettings.readPinnedPresets(settings),
+    )
+
+    /** 钉选在预设栏显示的预设顺序（内置 id 或命名预设名）。 */
+    val pinnedPresetsFlow: StateFlow<List<String>> = _pinnedPresets.asStateFlow()
+
+    fun setPinnedPresets(pinned: List<String>) {
+        cp.player.core.playback.AudioEffectSettings.writePinnedPresets(settings, pinned)
+        _pinnedPresets.value = pinned
+    }
+
+    private val _equalizerViewMode = MutableStateFlow(
+        cp.player.core.playback.AudioEffectSettings.readViewMode(settings),
+    )
+
+    /** 均衡器三视图偏好（纯展示，不下发引擎）。 */
+    val equalizerViewModeFlow: StateFlow<cp.player.core.playback.EqualizerViewMode> =
+        _equalizerViewMode.asStateFlow()
+
+    fun setEqualizerViewMode(mode: cp.player.core.playback.EqualizerViewMode) {
+        cp.player.core.playback.AudioEffectSettings.writeViewMode(settings, mode)
+        _equalizerViewMode.value = mode
+    }
+
+    private val _advancedPeqMode = MutableStateFlow(
+        cp.player.core.playback.AudioEffectSettings.readAdvancedPeqMode(settings),
+    )
+
+    /** 高级 PEQ 编辑模式（滤波器类型 / Q / 增减段 / AutoEQ 导入）是否展开。 */
+    val advancedPeqModeFlow: StateFlow<Boolean> = _advancedPeqMode.asStateFlow()
+
+    fun setAdvancedPeqMode(enabled: Boolean) {
+        cp.player.core.playback.AudioEffectSettings.writeAdvancedPeqMode(settings, enabled)
+        _advancedPeqMode.value = enabled
+    }
+
+    private val _equalizerWidthMode = MutableStateFlow(
+        cp.player.core.playback.AudioEffectSettings.readWidthMode(settings),
+    )
+
+    /** PEQ 带宽调参单位偏好（BW 倍频程 / Q 值，纯展示切换，不下发引擎）。 */
+    val equalizerWidthModeFlow: StateFlow<cp.player.core.playback.EqualizerWidthMode> =
+        _equalizerWidthMode.asStateFlow()
+
+    fun setEqualizerWidthMode(mode: cp.player.core.playback.EqualizerWidthMode) {
+        cp.player.core.playback.AudioEffectSettings.writeWidthMode(settings, mode)
+        _equalizerWidthMode.value = mode
+    }
+
     // ============ 淡入淡出 ============
 
     private val _fade = MutableStateFlow(cp.player.core.playback.FadeSettings.read(settings))
@@ -1458,6 +1542,99 @@ object AppModel {
     fun setBottomBarAutoHide(enabled: Boolean) {
         settings.putString(KEY_BOTTOM_BAR_AUTO_HIDE, enabled.toString())
         _bottomBarAutoHide.value = enabled
+    }
+
+    // ============ 底部导航栏外观（持久化，PixelPlayerOSS 同款三件套） ============
+
+    private const val KEY_BOTTOM_BAR_STYLE = "bottom_bar_style"
+    private const val KEY_BOTTOM_BAR_COMPACT = "bottom_bar_compact"
+    private const val KEY_BOTTOM_BAR_CORNER_RADIUS = "bottom_bar_corner_radius"
+
+    private val _bottomBarStyle = MutableStateFlow(
+        cp.player.app.ui.theme.BottomBarStyle.fromPreference(
+            settings.getString(KEY_BOTTOM_BAR_STYLE)
+        )
+    )
+
+    /**
+     * 手机底栏样式：悬浮胶囊（默认，参考 PixelPlayerOSS 的 `DEFAULT`）或全宽贴边。
+     *
+     * 只影响窄屏底栏（[cp.player.app.ui.screen] 的 `AppNavigationBar`）；
+     * 平板走 rail、桌面宽屏走侧栏，本来就没有底栏。
+     */
+    val bottomBarStyleFlow: StateFlow<cp.player.app.ui.theme.BottomBarStyle> =
+        _bottomBarStyle.asStateFlow()
+
+    fun setBottomBarStyle(style: cp.player.app.ui.theme.BottomBarStyle) {
+        settings.putString(KEY_BOTTOM_BAR_STYLE, style.preference)
+        _bottomBarStyle.value = style
+    }
+
+    private val _bottomBarCompact = MutableStateFlow(
+        settings.getString(KEY_BOTTOM_BAR_COMPACT)?.toBooleanStrictOrNull() ?: false
+    )
+
+    /** 底栏紧凑模式：只显示图标并压低高度（90dp → 64dp，对齐 PixelPlayerOSS）。 */
+    val bottomBarCompactFlow: StateFlow<Boolean> = _bottomBarCompact.asStateFlow()
+
+    fun setBottomBarCompact(enabled: Boolean) {
+        settings.putString(KEY_BOTTOM_BAR_COMPACT, enabled.toString())
+        _bottomBarCompact.value = enabled
+    }
+
+    private val _bottomBarCornerRadius = MutableStateFlow(
+        cp.player.app.ui.theme.sanitizeBottomBarCornerRadius(
+            settings.getString(KEY_BOTTOM_BAR_CORNER_RADIUS)?.toIntOrNull() ?: 32
+        )
+    )
+
+    /** 悬浮底栏的圆角半径（dp，0–60，默认 32）；全宽样式下不生效。 */
+    val bottomBarCornerRadiusFlow: StateFlow<Int> = _bottomBarCornerRadius.asStateFlow()
+
+    fun setBottomBarCornerRadius(radius: Int) {
+        val sanitized = cp.player.app.ui.theme.sanitizeBottomBarCornerRadius(radius)
+        settings.putString(KEY_BOTTOM_BAR_CORNER_RADIUS, sanitized.toString())
+        _bottomBarCornerRadius.value = sanitized
+    }
+
+    // ============ 平板 / 手机侧边导航（持久化） ============
+
+    private const val KEY_NAV_RAIL_EXPANDED = "nav_rail_expanded"
+
+    private val _navRailExpanded = MutableStateFlow(
+        settings.getString(KEY_NAV_RAIL_EXPANDED)?.toBooleanStrictOrNull() ?: false
+    )
+
+    /**
+     * 平板宽导航轨是否展开（默认收起，首屏优先给内容区）。
+     *
+     * 只作用于中 / 大屏的常驻导航轨；手机底栏与手机侧边抽屉不受影响。
+     * 桌面宽屏侧栏有自己的一份折叠状态（`MainScreen` 的 `sidebarCollapsed`）。
+     */
+    val navRailExpandedFlow: StateFlow<Boolean> = _navRailExpanded.asStateFlow()
+
+    fun setNavRailExpanded(expanded: Boolean) {
+        settings.putString(KEY_NAV_RAIL_EXPANDED, expanded.toString())
+        _navRailExpanded.value = expanded
+    }
+
+    private const val KEY_NAV_SHORTCUTS = "nav_shortcuts"
+
+    private val _navShortcuts = MutableStateFlow(
+        cp.player.app.ui.navigation.NavShortcuts.decode(settings.getString(KEY_NAV_SHORTCUTS))
+    )
+
+    /**
+     * 侧边导航里可开关的次级入口（平板宽轨 / 手机侧栏 / 桌面侧栏共用一份）。
+     *
+     * 顺序即展示顺序；主 tab 与设置、账号不可关闭，不在此列表。
+     */
+    val navShortcutsFlow: StateFlow<List<String>> = _navShortcuts.asStateFlow()
+
+    fun setNavShortcuts(keys: List<String>) {
+        val sanitized = cp.player.app.ui.navigation.NavShortcuts.sanitize(keys)
+        settings.putString(KEY_NAV_SHORTCUTS, cp.player.app.ui.navigation.NavShortcuts.encode(sanitized))
+        _navShortcuts.value = sanitized
     }
 
     // ============ 预测性手势返回（持久化） ============
