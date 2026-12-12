@@ -52,6 +52,15 @@ fun CpRouteScaffold(
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     topBarActions: List<TopBarAction> = emptyList(),
+    /**
+     * 与 [topBarActions] 一一对应的选中态（下标同序）。
+     *
+     * 为什么单开一个参数而不是给 [TopBarAction] 加字段：`TopBarAction` 是全应用共用的
+     * 小数据类，给它加 `selected` 会让所有调用点都要跟着改签名；选中态本质上就是
+     * 「这一页的第几颗钮亮着」，只对当前页有意义，放在 scaffold 入口最合适。
+     * 长度不够时缺位按未选中处理，不抛异常（调用方漏传一颗不应让整页崩）。
+     */
+    topBarActionSelected: List<Boolean> = emptyList(),
     floatingActionButton: @Composable () -> Unit = {},
     embedded: Boolean = false,
     content: @Composable (Modifier) -> Unit,
@@ -61,8 +70,25 @@ fun CpRouteScaffold(
         // 但 [floatingActionButton] 仍要照常叠加 —— 这个分支此前直接 `content(...); return`，
         // 于是在桌面宽屏（设置页右栏，「音源与歌词管理」就走这里）丢掉了唯一的主入口：
         // 列表为空时连列表项都没有，整页只剩一句「点击右下角 +」，而右下角什么都没有。
+        // 同理 [topBarActions] 也要在本分支渲染：音效页的电源钮只挂在 topBarActions 上，
+        // 若这里吞掉，桌面双栏下开关就只剩正文头部一行状态字，PEQ 再也开不了。
         Box(modifier.fillMaxSize()) {
-            content(Modifier.fillMaxSize())
+            Column(Modifier.fillMaxSize()) {
+                if (topBarActions.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = CpSpacing.pageHorizontal, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                    ) {
+                        topBarActions.forEachIndexed { index, action ->
+                            CpTopBarActionButton(action, selected = topBarActionSelected.getOrElse(index) { false })
+                        }
+                    }
+                }
+                content(Modifier.weight(1f))
+            }
             RouteFabSlot(floatingActionButton, Modifier.align(Alignment.BottomEnd))
         }
         return
@@ -82,7 +108,9 @@ fun CpRouteScaffold(
                         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        topBarActions.forEach { CpTopBarActionButton(it) }
+                        topBarActions.forEachIndexed { index, action ->
+                            CpTopBarActionButton(action, selected = topBarActionSelected.getOrElse(index) { false })
+                        }
                     }
                 }
                 // 桌面端整页空白处右键 → 「返回上一级」。
@@ -119,9 +147,10 @@ fun CpRouteScaffold(
     }
 
     AppScaffold(
-        title = title,
+        title = { CpText(title) },
         onBackPressed = onBack,
         topBarActions = topBarActions,
+        topBarActionSelected = topBarActionSelected,
         floatingActionButton = floatingActionButton,
         containerColor = if (LocalCustomInterfaceBackgroundActive.current) {
             androidx.compose.ui.graphics.Color.Transparent

@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import cp.player.core.playback.EqualizerViewMode
 
 /**
  * 均衡器推子（5 段垂直推子调音台）拖拽换算的回归测试。
@@ -90,25 +91,29 @@ class EqualizerFaderDragTest {
     // ---------------------------------------------------------------- 源码接线
 
     @Test
-    fun `推子手势不得读捕获的 band 增益`() {
+    fun `推子手势使用绝对定位且不得读捕获的 band 增益`() {
         val source = readSource(
             "src/commonMain/kotlin/cp/player/app/ui/screen/AudioEffectSettingsScreen.kt",
         )
         val dragBlock = source
-            .substringAfter("detectVerticalDragGestures(")
-            .substringBefore("detectTapGestures(")
+            .substringAfter("awaitEachGesture {")
+            .substringBefore("Canvas(modifier = Modifier.fillMaxSize())")
         assertTrue(dragBlock.isNotEmpty(), "应能定位到推子的垂直拖拽手势块")
-        assertFalse(
-            "band.gainDb" in dragBlock,
-            "拖拽回调里禁止直接读 band.gainDb：手势协程长驻，捕获值是启动时的快照，会让推子拖不动",
+        assertTrue(
+            "faderGainAtY(" in dragBlock,
+            "推子按下与拖动必须按触点 Y 绝对定位，不能只靠增量拖拽",
         )
         assertTrue(
-            "liveGainDb.value" in dragBlock,
-            "拖拽起点必须从 rememberUpdatedState 的 ref 读当前增益",
+            "awaitFirstDown(" in dragBlock,
+            "推子手势必须以首个按下点开始定位",
         )
         assertTrue(
             "liveOnGainChange.value" in dragBlock,
             "拖拽回调必须通过 ref 调用最新的 onGainChange，否则会写进已作废的组合闭包",
+        )
+        assertFalse(
+            "band.gainDb" in dragBlock,
+            "拖拽回调里禁止直接读 band.gainDb：手势协程长驻，捕获值是启动时的快照，会让推子拖不动",
         )
     }
 
@@ -117,9 +122,10 @@ class EqualizerFaderDragTest {
         val source = readSource(
             "src/commonMain/kotlin/cp/player/app/ui/screen/AudioEffectSettingsScreen.kt",
         )
+        // 三视图共用页面层的 persistBandChange：它是唯一写入点。
         val callbackBlock = source
-            .substringAfter("EqualizerFaderConsole(")
-            .substringBefore("onBandGainChangeFinished")
+            .substringAfter("fun persistBandChange(")
+            .substringBefore("fun loadBands(")
         assertFalse(
             "equalizer = eq.copy(" in callbackBlock,
             "onBandGainChange 必须现读 draft.equalizer，用捕获的 eq 快照会把别的频段改动整批回滚",
@@ -128,5 +134,36 @@ class EqualizerFaderDragTest {
             "val current = draft.equalizer" in callbackBlock,
             "onBandGainChange 应现读 draft.equalizer",
         )
+    }
+
+    @Test
+    fun `三视图循环顺序与源码接线`() {
+        assertEquals(EqualizerViewMode.GRAPH, EqualizerViewMode.SLIDERS.next())
+        assertEquals(EqualizerViewMode.HYBRID, EqualizerViewMode.GRAPH.next())
+        assertEquals(EqualizerViewMode.SLIDERS, EqualizerViewMode.HYBRID.next())
+        val source = readSource(
+            "src/commonMain/kotlin/cp/player/app/ui/screen/AudioEffectSettingsScreen.kt",
+        )
+        val bodyBlock = source
+            .substringAfter("private fun EqualizerViewBody(")
+            .substringBefore("internal fun slidersPageCount")
+        assertTrue(bodyBlock.isNotEmpty(), "应能定位到三视图主体函数")
+        for (mode in listOf("SLIDERS", "GRAPH", "HYBRID")) {
+            assertTrue(mode in bodyBlock, "三视图主体应包含 $mode 分支")
+        }
+        assertTrue(
+            "GraphFaderView(" in bodyBlock,
+            "GRAPH 分支应挂一体曲线穿球视图",
+        )
+        assertTrue(
+            "HybridView(" in bodyBlock,
+            "HYBRID 分支应挂混合视图",
+        )
+        assertTrue(
+            "EqualizerFaderConsole(" in bodyBlock,
+            "SLIDERS/GRAPH 分支应挂 EqualizerFaderConsole（竖推子）",
+        )
+        assertTrue("EqualizerCurveCard(" in source, "真实响应曲线卡应保留在混合视图中")
+        assertTrue("RoundedStarShape(" in source, "星形推子钮应保留在竖推子里")
     }
 }

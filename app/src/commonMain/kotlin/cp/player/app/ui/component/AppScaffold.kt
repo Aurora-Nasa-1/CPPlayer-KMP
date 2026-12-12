@@ -48,7 +48,13 @@ internal fun cpTopBarButtonSurface(): Color = cpCardSurface()
 
 data class TopBarAction(
     val icon: @Composable () -> Unit,
-    val onClick: () -> Unit
+    val onClick: () -> Unit,
+    /**
+     * 选中态配色。默认 `primaryContainer`；音效页电源钮这类「整页主开关」
+     * 传 `tertiary` / `onTertiary`，开启时一眼可辨，不必先读图标。
+     */
+    val selectedContainerColor: Color = Color.Unspecified,
+    val selectedContentColor: Color = Color.Unspecified,
 )
 
 /**
@@ -67,12 +73,22 @@ fun CpTopBarActionButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val containerColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else cpTopBarButtonSurface(),
+        targetValue = if (selected) {
+            action.selectedContainerColor.takeIf { it != Color.Unspecified }
+                ?: MaterialTheme.colorScheme.primaryContainer
+        } else {
+            cpTopBarButtonSurface()
+        },
         animationSpec = CpMotion.effects(),
         label = "topBarActionContainer",
     )
     val contentColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        targetValue = if (selected) {
+            action.selectedContentColor.takeIf { it != Color.Unspecified }
+                ?: MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
         animationSpec = CpMotion.effects(),
         label = "topBarActionContent",
     )
@@ -97,6 +113,8 @@ fun AppScaffold(
     onBackPressed: (() -> Unit)? = null,
     navigationIcon: @Composable (() -> Unit)? = null,
     topBarActions: List<TopBarAction> = emptyList(),
+    /** 与 [topBarActions] 一一对应的选中态（下标同序，缺位按未选中）。见 `CpRouteScaffold`。 */
+    topBarActionSelected: List<Boolean> = emptyList(),
     actions: (@Composable RowScope.() -> Unit)? = null,
     floatingActionButton: @Composable () -> Unit = {},
     isLoading: Boolean = false,
@@ -156,7 +174,7 @@ fun AppScaffold(
                     actions = actions ?: {
                         topBarActions.forEachIndexed { index, action ->
                             if (index > 0) Spacer(Modifier.width(4.dp))
-                            CpTopBarActionButton(action)
+                            CpTopBarActionButton(action, selected = topBarActionSelected.getOrElse(index) { false })
                         }
                         if (topBarActions.isNotEmpty()) {
                             Spacer(Modifier.width(8.dp))

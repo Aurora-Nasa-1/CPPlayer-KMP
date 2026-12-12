@@ -77,6 +77,22 @@ class PeqCurveResponseTest {
         // 越界夹紧，不产生 NaN
         assertEquals(0f, peqFrequencyRatio(5f))
         assertEquals(1f, peqFrequencyRatio(40000f))
+        // 对数比例往返近似一致
+        assertEquals(1000f, peqFrequencyFromRatio(peqFrequencyRatio(1000f)), 2f)
+    }
+
+    @Test
+    fun `更窄的 BW 产生更集中的响应且滤波器类型生效`() {
+        val narrow = listOf(EqBand(gainDb = 9f, frequencyHz = 1000f, q = 4.8f)) // ~0.3 oct
+        val wide = listOf(EqBand(gainDb = 9f, frequencyHz = 1000f, q = 0.67f)) // ~2.0 oct
+        assertTrue(
+            peqResponseDb(wide, 2000f) > peqResponseDb(narrow, 2000f),
+            "更宽的 BW 在邻近频点 2 kHz 处的提升应大于窄 BW",
+        )
+
+        val lowShelf = listOf(EqBand(gainDb = 6f, frequencyHz = 500f, type = cp.player.core.playback.EqFilterType.LOW_SHELF, q = 0.71f))
+        assertTrue(peqResponseDb(lowShelf, 50f) > 5.5f, "低架滤波器应在低频处保持接近设定增益")
+        assertTrue(peqResponseDb(lowShelf, 10000f) < 0.5f, "低架滤波器在远高于拐点的高频处应趋近 0 dB")
     }
 
     // ---------------------------------------------------------------- 像素层
