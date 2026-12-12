@@ -16,7 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.rememberDynamicColorScheme
 import cp.player.app.AppModel
@@ -66,6 +65,7 @@ private fun PlayerCoverThemeHost(
 ) {
     val scope by AppModel.playerCoverScopeFlow.collectAsState()
     val coverSeed by AppModel.coverSeedFlow.collectAsState()
+    val paletteStyle by AppModel.paletteStyleFlow.collectAsState()
     val dark = LocalIsDarkTheme.current
     val pureBlack = LocalPureBlack.current
     val parentScheme = MaterialTheme.colorScheme
@@ -77,7 +77,7 @@ private fun PlayerCoverThemeHost(
             isDark = dark,
             isAmoled = pureBlack,
             specVersion = ColorSpec.SpecVersion.SPEC_2025,
-            style = PaletteStyle.TonalSpot,
+            style = paletteStyle.materialPaletteStyle,
         )
     } else null
 

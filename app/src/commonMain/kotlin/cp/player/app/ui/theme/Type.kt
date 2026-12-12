@@ -297,6 +297,23 @@ object CpExpTitle {
             textGeometricTransform = TextGeometricTransform(scaleX = if (cjk) 1.06f else 1.14f),
         )
     }
+
+    /**
+     * 首页小标题的紧凑档：比 [section] 小一档、Medium 字重、不做横向拉伸。
+     *
+     * 首页首屏现在由整屏「为你推荐」承担唯一的大标题，区块名只需要**定位**、不需要抢视觉重量；
+     * 旧版 24sp ExtraBold 会让「每日推荐 / 发现歌单 / 排行榜」连成一条目录式的粗体带。
+     */
+    @Composable
+    fun sectionCompact(text: String): TextStyle {
+        val cjk = text.cpIsCjkScript()
+        return MaterialTheme.typography.titleMedium.copy(
+            fontSize = 17.sp,
+            lineHeight = 23.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = if (cjk) 0.2.sp else 0.sp,
+        )
+    }
 }
 
 /**

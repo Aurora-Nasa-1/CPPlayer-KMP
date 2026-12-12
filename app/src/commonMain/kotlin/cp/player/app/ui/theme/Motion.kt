@@ -4,9 +4,7 @@ import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
@@ -20,6 +18,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
@@ -68,6 +70,16 @@ object CpMotion {
     val EmphasizedDecelerateEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
 
     /**
+     * Material 3 Emphasized Accelerate（0.3, 0.0, 0.8, 0.15）。
+     *
+     * [Transitions.mobilePage] 退场侧用：出栈页前半程加速离场，与入场侧的减速落位成对
+     * —— 这正是 PixelPlayerOSS `presentation/navigation/Transitions.kt` 的做法
+     *（enter / popEnter 用 decelerate、exit / popExit 用 accelerate）。此前退场跟入场
+     * 同曲线，观感上「去时不干脆」。
+     */
+    val EmphasizedAccelerateEasing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
+
+    /**
      * Material 3 Standard 缓动（0.2, 0.0, 0.0, 1.0）：
      * 适用于 200–260ms 级页面转场，起落均匀顺滑。
      */
@@ -79,6 +91,44 @@ object CpMotion {
      */
     val StandardDecelerateEasing = CubicBezierEasing(0.0f, 0.0f, 0.0f, 1.0f)
 
+    /**
+     * 页面/内部切换时长档（毫秒）。同一拍的入/退子动画必须同拍起止：
+     * slide 是最长子动画，fade/scale 短于它但同起点；退场 fade 与 slide 同拍（280），
+     * 杜绝「fade 先消失、位移还在拖」的半透明空窗——那是掉帧观感主因。
+     * 全部时长只写在这里，禁止调用点再裸写 tween(280)。
+     */
+    const val PageEnterMs = 400
+    const val PagePopEnterMs = 360
+    const val PageExitMs = 280
+    const val DesktopEnterMs = 360
+    const val DesktopExitMs = 180
+    const val InternalSwitchMs = 300
+    const val InternalBarMs = 260
+
+    // 预构建 spec 单例：transitionSpec 会在动画期间被反复求值，
+    // 在 lambda 内新建 tween 会持续分配并可能重启动画目标。只引用不新建。
+    internal val pageEnterSlide = tween<IntOffset>(PageEnterMs, easing = EmphasizedDecelerateEasing)
+    internal val pageEnterScale = tween<Float>(340, easing = EmphasizedDecelerateEasing)
+    internal val pageEnterFade = tween<Float>(200, easing = StandardDecelerateEasing)
+    internal val pagePopEnterSlide = tween<IntOffset>(PagePopEnterMs, easing = EmphasizedDecelerateEasing)
+    internal val pagePopEnterScale = tween<Float>(300, easing = EmphasizedDecelerateEasing)
+    internal val pageExitSlide = tween<IntOffset>(PageExitMs, easing = EmphasizedAccelerateEasing)
+    internal val pageExitFade = tween<Float>(PageExitMs, easing = EmphasizedAccelerateEasing)
+    internal val pageExitScale = tween<Float>(PageExitMs, easing = EmphasizedAccelerateEasing)
+    internal val desktopEnterSlide = tween<IntOffset>(DesktopEnterMs, easing = EmphasizedDecelerateEasing)
+    internal val desktopEnterScale = tween<Float>(320, easing = EmphasizedDecelerateEasing)
+    internal val desktopEnterFade = tween<Float>(240, easing = StandardDecelerateEasing)
+    internal val desktopExitSlide = tween<IntOffset>(DesktopExitMs, easing = EmphasizedAccelerateEasing)
+    internal val desktopExitFade = tween<Float>(DesktopExitMs, easing = EmphasizedAccelerateEasing)
+    internal val internalEnterSlide = tween<IntOffset>(InternalSwitchMs, easing = EmphasizedDecelerateEasing)
+    internal val internalEnterScale = tween<Float>(InternalSwitchMs, easing = EmphasizedDecelerateEasing)
+    internal val internalEnterFade = tween<Float>(200, easing = StandardDecelerateEasing)
+    internal val internalExitSlide = tween<IntOffset>(260, easing = EmphasizedAccelerateEasing)
+    internal val internalExitFade = tween<Float>(180, easing = EmphasizedAccelerateEasing)
+    internal val internalExitScale = tween<Float>(260, easing = EmphasizedAccelerateEasing)
+    internal val barEnterSpec = tween<IntOffset>(InternalBarMs, easing = EmphasizedDecelerateEasing)
+    internal val barExitSpec = tween<IntOffset>(220, easing = EmphasizedAccelerateEasing)
+
     /** 播放页共享元素（封面 / 标题 / 歌手 / 容器）的边界过渡，保留 M3E 弹性空间感。 */
     @OptIn(ExperimentalSharedTransitionApi::class)
     val PlayerSharedBoundsTransform = BoundsTransform { _, _ ->
@@ -87,6 +137,110 @@ object CpMotion {
             stiffness = 420f,
             visibilityThreshold = Rect.VisibilityThreshold,
         )
+    }
+
+    /**
+     * 播放器风格切换（Minimal ↔ Expressive）：Fade Through + 微缩放。
+     *
+     * 旧版式 180ms accelerate 淡出，新版式同拍淡入 + 300ms decelerate 微缩放落位；
+     * 不再用 delay 错峰（错峰首帧空白 = 「卡一下」），封面/标题共享元素仍走
+     * [PlayerSharedBoundsTransform]，不受这里影响。
+     */
+    private val playerStyleSwitchTransform: ContentTransform =
+        (fadeIn(internalEnterFade) +
+            scaleIn(internalEnterScale, initialScale = 0.985f)) togetherWith
+            fadeOut(internalExitFade)
+
+    fun playerStyleSwitch(): ContentTransform = playerStyleSwitchTransform
+
+    /**
+     * 沉浸栏收起/唤出：顶部栏向下滑出、底部栏向下滑出，带淡出。
+     *
+     * 此前顶/底栏用 `expandVertically/shrinkVertically` + 空间弹簧：弹簧对
+     * `IntOffset`/高度的收尾在 1080p+ 屏幕上要 500–600ms，且回弹会让栏杆「晃一下」，
+     * 跟歌词区涨高的速度对不上拍。这里统一用有界 tween：入场 decelerate（先快后缓落位）、
+     * 退场 accelerate（干脆离场），入场 260ms / 退场 220ms，与歌词聚焦转场同拍。
+     * Enter/ExitTransition 按 fromTop 分两路缓存，避免每次 AnimatedVisibility 求值新建。
+     */
+    private val immersiveBarEnterTop: EnterTransition =
+        fadeIn(internalEnterFade) + slideInVertically(barEnterSpec) { -it }
+    private val immersiveBarEnterBottom: EnterTransition =
+        fadeIn(internalEnterFade) + slideInVertically(barEnterSpec) { it }
+    private val immersiveBarExitTop: ExitTransition =
+        fadeOut(internalExitFade) + slideOutVertically(barExitSpec) { -it }
+    private val immersiveBarExitBottom: ExitTransition =
+        fadeOut(internalExitFade) + slideOutVertically(barExitSpec) { it }
+
+    fun immersiveBarEnter(fromTop: Boolean): EnterTransition =
+        if (fromTop) immersiveBarEnterTop else immersiveBarEnterBottom
+
+    fun immersiveBarExit(fromTop: Boolean): ExitTransition =
+        if (fromTop) immersiveBarExitTop else immersiveBarExitBottom
+
+    /**
+     * 歌词聚焦（展开/收起）的内容转场：Shared Axis Y + 微缩放。
+     *
+     * 展开时歌词从下方 1/5 上浮落位（300ms），播放面向上 1/6 同拍退场轻放大；
+     * 收起时反向。入退场同拍（300/260），不再让 fade(140) 跑在 slide(260) 前面。
+     */
+    fun lyricsFocus(expanding: Boolean): ContentTransform {
+        val enter = fadeIn(internalEnterFade) +
+            slideInVertically(internalEnterSlide) { height ->
+                if (expanding) height / 5 else -height / 5
+            } +
+            scaleIn(
+                internalEnterScale,
+                initialScale = if (expanding) 0.97f else 0.985f,
+            )
+        val exit = fadeOut(pageExitFade) +
+            slideOutVertically(internalExitSlide) { height ->
+                if (expanding) -height / 6 else height / 6
+            } +
+            scaleOut(
+                internalExitScale,
+                targetScale = if (expanding) 1.015f else 0.97f,
+            )
+        return ContentTransform(
+            targetContentEnter = enter,
+            initialContentExit = exit,
+            sizeTransform = SizeTransform(clip = false),
+        ).apply {
+            targetContentZIndex = if (expanding) 1f else -1f
+        }
+    }
+
+    /**
+     * 海报 ↔ 经典封面舞台切换：Fade Through + 轻缩放（无位移）。
+     * 同拍 300/260，不再 delay 40ms 错峰；退场 fade 与 scale 同拍。
+     */
+    private val stageSwitchTransform: ContentTransform =
+        (fadeIn(internalEnterFade) +
+            scaleIn(internalEnterScale, initialScale = 0.96f)) togetherWith
+            (fadeOut(internalExitFade) +
+                scaleOut(internalExitScale, targetScale = 0.98f))
+
+    fun stageSwitch(): ContentTransform = stageSwitchTransform
+
+    /**
+     * 底部播控切换（完整走带 ↔ 歌词极简条）：Fade Through + 纵向微移。
+     *
+     * 两条播控高度不同：新播控同拍淡入并纵向微移落位，高度被 SizeTransform
+     * (clip=false) 平滑接住，不再 delay 50ms。两路各缓存一份避免反复分配。
+     */
+    fun transportSwitch(toLyrics: Boolean): ContentTransform {
+        val enter = fadeIn(internalEnterFade) +
+            slideInVertically(internalEnterSlide) { height ->
+                if (toLyrics) height / 8 else -height / 8
+            } +
+            scaleIn(internalEnterScale, initialScale = 0.985f)
+        val exit = fadeOut(internalExitFade)
+        return ContentTransform(
+            targetContentEnter = enter,
+            initialContentExit = exit,
+            sizeTransform = SizeTransform(clip = false),
+        ).apply {
+            targetContentZIndex = if (toLyrics) 1f else -1f
+        }
     }
 
     /**
@@ -164,104 +318,127 @@ object CpMotion {
      * 改用 Emphasized Decelerate 有界时长后，点击首帧即刻响应、约 210ms 干净落位且无尾帧滞留。
      */
     @Stable
-    class Transitions internal constructor(
-        private val pushEnterSlideSpec: FiniteAnimationSpec<IntOffset>,
-        private val pushExitSlideSpec: FiniteAnimationSpec<IntOffset>,
-        private val popEnterSlideSpec: FiniteAnimationSpec<IntOffset>,
-        private val popExitSlideSpec: FiniteAnimationSpec<IntOffset>,
-        private val pushEnterFadeSpec: FiniteAnimationSpec<Float>,
-        private val popEnterFadeSpec: FiniteAnimationSpec<Float>,
-        private val exitFadeSpec: FiniteAnimationSpec<Float>,
-    ) {
+    class Transitions internal constructor() {
+
+        // 常用转场惰性缓存：transitionSpec 在动画期间会被反复求值，
+        // 直接返回同一 ContentTransform 实例可避免反复分配与目标抖动。
+        private var mobilePushCache: ContentTransform? = null
+        private var mobilePopCache: ContentTransform? = null
+        private var desktopPushCache: ContentTransform? = null
+        private var desktopPopCache: ContentTransform? = null
+        private var desktopPaneToTabsCache: ContentTransform? = null
+        private var desktopPaneToContentCache: ContentTransform? = null
+        private var playlistEnterCache: ContentTransform? = null
+        private var sharedAxisXPushCache: ContentTransform? = null
+        private var sharedAxisXPopCache: ContentTransform? = null
+        private var sharedAxisYPushCache: ContentTransform? = null
+        private var sharedAxisYPopCache: ContentTransform? = null
 
         /**
          * 移动端页面路由转场（Parallax Depth Push / Pop）：
          *
-         * - 进栈：新页从右侧 28% 处顺滑滑入并快速显影，旧页以 12% 视差向左退让并轻缩至 0.95x 沉入景深；
-         * - 出栈：当前页在上层向右滑出轻缩消隐，下层目标页从 0.95x 景深与左侧视差自然浮回，
-         *   与 Android 预测性侧滑返回保持一致的空间物理感。
+         * - 进栈：新页从右侧 28% 顺滑滑入（400ms decelerate，先快后缓、不抢跑），
+         *   340ms 内轻缩放至 1.0 落位，200ms 淡入；旧页 12% 视差退让并轻缩沉入景深，
+         *   fade/slide 同拍 280ms 一起走完，无半透明空窗；
+         * - 出栈：当前页向右加速滑出（280ms 同拍淡出），下层从 0.95x 景深与左侧视差
+         *   360ms 减速浮回，与 Android 预测性侧滑返回保持一致。
+         *
+         * 曲线分工（参考 PixelPlayerOSS `presentation/navigation/Transitions.kt`）：
+         * 入场 emphasized decelerate、退场 emphasized accelerate。**禁止**再把 fade
+         * 缩到半程时长——那是上一版「去时干脆但留空窗发飘」的原因。
          */
         fun mobilePage(isPop: Boolean): ContentTransform = if (isPop) {
-            ((slideInHorizontally(popEnterSlideSpec) { -(it * 0.12f).roundToInt() } +
-                scaleIn(tween(280, easing = StandardEasing), initialScale = 0.96f)) togetherWith
-                (slideOutHorizontally(popExitSlideSpec) { (it * 0.30f).roundToInt() } +
-                    scaleOut(tween(280, easing = StandardEasing), targetScale = 0.98f) +
-                    fadeOut(exitFadeSpec)))
-                .apply {
-                    targetContentZIndex = -1f
-                }
+            mobilePopCache ?: ((slideInHorizontally(pagePopEnterSlide) { -(it * 0.12f).roundToInt() } +
+                scaleIn(pagePopEnterScale, initialScale = 0.95f) +
+                fadeIn(pageEnterFade)) togetherWith
+                (slideOutHorizontally(pageExitSlide) { (it * 0.30f).roundToInt() } +
+                    scaleOut(pageExitScale, targetScale = 0.98f) +
+                    fadeOut(pageExitFade)))
+                .also { mobilePopCache = it.apply { targetContentZIndex = -1f } }
         } else {
-            ((slideInHorizontally(pushEnterSlideSpec) { (it * 0.28f).roundToInt() }) togetherWith
-                (slideOutHorizontally(pushExitSlideSpec) { -(it * 0.12f).roundToInt() } +
-                    scaleOut(tween(280, easing = StandardEasing), targetScale = 0.96f) +
-                    fadeOut(exitFadeSpec)))
-                .apply {
-                    targetContentZIndex = 1f
-                }
+            mobilePushCache ?: ((slideInHorizontally(pageEnterSlide) { (it * 0.28f).roundToInt() } +
+                scaleIn(pageEnterScale, initialScale = 0.94f) +
+                fadeIn(pageEnterFade)) togetherWith
+                (slideOutHorizontally(pageExitSlide) { -(it * 0.12f).roundToInt() } +
+                    scaleOut(pageExitScale, targetScale = 0.96f) +
+                    fadeOut(pageExitFade)))
+                .also { mobilePushCache = it.apply { targetContentZIndex = 1f } }
         }
 
         /**
          * 桌面端页面钻入 / 返回转场（Fade Through + 方向微移）：
          *
-         * 旧页在 110ms 内快速淡出并轻移，新页延迟 60ms 淡入并从方向微移 + 轻缩放顺滑落位：
-         * 既保留退场过渡（避免 `ExitTransition.None` 在返回首帧重组时产生突兀闪跳），
-         * 又通过错峰淡出/淡入杜绝两页透明文字叠加透底。
+         * 新页 360ms 同拍淡入+微移+轻缩放落位（**取消 60ms delay** —— delay 首帧
+         * 空白正是「进入太急/卡一下」的来源）；旧页 180ms 同拍淡出轻移，
+         * 与新页前半程重叠即可，仍保留退场过渡避免闪跳，且两页同拍淡入淡出
+         * 不会叠加透底（同拍≠同透明度峰值，accelerate/decelerate 错开峰值）。
          */
         fun desktopRoute(isPop: Boolean): ContentTransform = if (isPop) {
-            (fadeIn(tween(220, delayMillis = 60, easing = StandardDecelerateEasing)) +
-                slideInHorizontally(tween(300, easing = StandardEasing)) {
+            desktopPopCache ?: ((fadeIn(desktopEnterFade) +
+                slideInHorizontally(desktopEnterSlide) {
                     -(it * 0.04f).roundToInt().coerceIn(24, 56)
                 } +
-                scaleIn(tween(300, easing = StandardEasing), initialScale = 0.98f)) togetherWith
-                (fadeOut(tween(110, easing = FastOutLinearInEasing)) +
-                    slideOutHorizontally(tween(140, easing = FastOutLinearInEasing)) {
+                scaleIn(desktopEnterScale, initialScale = 0.975f)) togetherWith
+                (fadeOut(desktopExitFade) +
+                    slideOutHorizontally(desktopExitSlide) {
                         (it * 0.03f).roundToInt().coerceIn(16, 40)
-                    })
+                    })).also { desktopPopCache = it }
         } else {
-            (fadeIn(tween(220, delayMillis = 60, easing = StandardDecelerateEasing)) +
-                slideInHorizontally(tween(300, easing = StandardEasing)) {
+            desktopPushCache ?: ((fadeIn(desktopEnterFade) +
+                slideInHorizontally(desktopEnterSlide) {
                     (it * 0.04f).roundToInt().coerceIn(24, 56)
                 } +
-                scaleIn(tween(300, easing = StandardEasing), initialScale = 0.98f)) togetherWith
-                (fadeOut(tween(110, easing = FastOutLinearInEasing)) +
-                    slideOutHorizontally(tween(140, easing = FastOutLinearInEasing)) {
+                scaleIn(desktopEnterScale, initialScale = 0.975f)) togetherWith
+                (fadeOut(desktopExitFade) +
+                    slideOutHorizontally(desktopExitSlide) {
                         -(it * 0.02f).roundToInt().coerceIn(12, 28)
-                    })
+                    })).also { desktopPushCache = it }
         }
 
         /**
          * 桌面端侧栏同级面板切换（Fade Through + 轻移）：
          *
-         * 旧面板快速淡出，新面板错峰淡入轻移落位，杜绝叠加透底与生硬闪切。
+         * 新面板 360ms 同拍淡入轻移落位（取消 50ms delay），旧面板 180ms 淡出。
+         * 曲线与 [desktopRoute] 一致，不再单独用 Standard/FastOutLinearIn。
          */
         fun desktopPane(toTabs: Boolean = false): ContentTransform {
+            if (toTabs) {
+                desktopPaneToTabsCache?.let { return it }
+            } else {
+                desktopPaneToContentCache?.let { return it }
+            }
             val offsetSign = if (toTabs) -1 else 1
-            return (fadeIn(tween(220, delayMillis = 50, easing = StandardDecelerateEasing)) +
-                slideInVertically(tween(280, easing = StandardEasing)) {
+            val result = (fadeIn(desktopEnterFade) +
+                slideInVertically(desktopEnterSlide) {
                     offsetSign * (it * 0.03f).roundToInt().coerceIn(16, 36)
                 } +
-                scaleIn(tween(280, easing = StandardEasing), initialScale = 0.985f)) togetherWith
-                fadeOut(tween(110, easing = FastOutLinearInEasing))
+                scaleIn(desktopEnterScale, initialScale = 0.985f)) togetherWith
+                fadeOut(desktopExitFade)
+            if (toTabs) desktopPaneToTabsCache = result else desktopPaneToContentCache = result
+            return result
         }
 
         /**
          * 桌面端歌单详情 / 每日推荐进入转场：
-         * 旧页快速淡出不透底，新页错峰淡入配合轻缩放 + 方向微移与 CoverFlight 落位。
+         * 旧页 180ms 淡出，新页 360ms 同拍淡入配合轻缩放 + 方向微移与 CoverFlight 落位。
+         * 曲线与 [desktopRoute] 一致（此前一直是旧 Standard/FastOutLinearIn）。
          */
         fun playlistEnter(): ContentTransform =
-            (fadeIn(tween(220, delayMillis = 50, easing = StandardDecelerateEasing)) +
-                slideInHorizontally(tween(300, easing = StandardEasing)) {
+            playlistEnterCache ?: ((fadeIn(desktopEnterFade) +
+                slideInHorizontally(desktopEnterSlide) {
                     (it * 0.035f).roundToInt().coerceIn(20, 44)
                 } +
-                scaleIn(tween(300, easing = StandardEasing), initialScale = 0.975f)) togetherWith
-                fadeOut(tween(110, easing = FastOutLinearInEasing))
+                scaleIn(desktopEnterScale, initialScale = 0.975f)) togetherWith
+                fadeOut(desktopExitFade)).also { playlistEnterCache = it }
 
         /**
          * M3 Shared Axis (X 轴横向位移) 页面切换转场动效（供局部步骤切换等场景复用）。
          *
          * @param isPop 是否为出栈 (Pop) 返回操作；false 为进栈 (Push) 前进操作
          */
-        fun sharedAxisX(isPop: Boolean): ContentTransform = mobilePage(isPop = isPop)
+        fun sharedAxisX(isPop: Boolean): ContentTransform =
+            if (isPop) sharedAxisXPopCache ?: mobilePage(isPop = true).also { sharedAxisXPopCache = it }
+            else sharedAxisXPushCache ?: mobilePage(isPop = false).also { sharedAxisXPushCache = it }
 
         /**
          * M3 Shared Axis (Y 轴纵向位移) 页面切换转场动效。
@@ -269,28 +446,24 @@ object CpMotion {
          * @param isPop 是否为出栈 (Pop) 返回操作；false 为进栈 (Push) 前进操作
          */
         fun sharedAxisY(isPop: Boolean): ContentTransform = if (isPop) {
-            (slideInVertically(popEnterSlideSpec) { -(it * 0.12f).roundToInt() } +
-                fadeIn(popEnterFadeSpec, initialAlpha = 0.78f)) togetherWith
-                (slideOutVertically(popExitSlideSpec) { (it * 0.20f).roundToInt() } +
-                    fadeOut(exitFadeSpec))
+            sharedAxisYPopCache ?: ((slideInVertically(pagePopEnterSlide) { -(it * 0.12f).roundToInt() } +
+                fadeIn(pageEnterFade, initialAlpha = 0.78f)) togetherWith
+                (slideOutVertically(pageExitSlide) { (it * 0.20f).roundToInt() } +
+                    fadeOut(pageExitFade))).also { sharedAxisYPopCache = it }
         } else {
-            (slideInVertically(pushEnterSlideSpec) { (it * 0.20f).roundToInt() } +
-                fadeIn(pushEnterFadeSpec)) togetherWith
-                (slideOutVertically(pushExitSlideSpec) { -(it * 0.10f).roundToInt() } +
-                    fadeOut(exitFadeSpec))
+            sharedAxisYPushCache ?: ((slideInVertically(pageEnterSlide) { (it * 0.20f).roundToInt() } +
+                fadeIn(pageEnterFade)) togetherWith
+                (slideOutVertically(pageExitSlide) { -(it * 0.10f).roundToInt() } +
+                    fadeOut(pageExitFade))).also { sharedAxisYPushCache = it }
         }
     }
 }
 
-private val DefaultPageTransitions = CpMotion.Transitions(
-    pushEnterSlideSpec = tween(durationMillis = 300, easing = CpMotion.StandardEasing),
-    pushExitSlideSpec = tween(durationMillis = 280, easing = CpMotion.StandardEasing),
-    popEnterSlideSpec = tween(durationMillis = 280, easing = CpMotion.StandardEasing),
-    popExitSlideSpec = tween(durationMillis = 280, easing = CpMotion.StandardEasing),
-    pushEnterFadeSpec = tween(durationMillis = 120, easing = LinearEasing),
-    popEnterFadeSpec = tween(durationMillis = 120, easing = LinearEasing),
-    exitFadeSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing),
-)
+/**
+ * 页面转场单例。规格内嵌为 [CpMotion] 预构建 tween（见其时长档注释），
+ * 这里只保留壳身份稳定；常用 ContentTransform 在 Transitions 内惰性缓存。
+ */
+private val DefaultPageTransitions = CpMotion.Transitions()
 
 /**
  * 在组合期取一次转场规格，供**非组合**的 `transitionSpec` 使用。
