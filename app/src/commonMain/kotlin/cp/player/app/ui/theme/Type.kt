@@ -4,9 +4,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.unit.sp
 
 // Material 3 Expressive 字号阶梯。
@@ -203,18 +203,15 @@ object CpText {
         )
 
     /**
-     * 首页时间感知问候抬头（30sp SemiBold）。
-     *
-     * 只做「比标题略大一号」的抬头感：再往上（44sp / Black）会压过下方每日推荐卡与
-     * 封面墙，视觉上像页面大标题而不是一句问候，所以字阶与字重回落到 headline 档。
+     * 首页时间感知问候抬头（34sp Bold）：建立 M3E 编辑式刊头第一眼层级。
      */
     val displayHero: TextStyle
         @Composable
-        get() = MaterialTheme.typography.headlineMedium.copy(
-            fontSize = 30.sp,
-            lineHeight = 38.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-0.2).sp,
+        get() = MaterialTheme.typography.headlineLarge.copy(
+            fontSize = 34.sp,
+            lineHeight = 42.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.5).sp,
         )
 
     /** Hero 统计大数字（50sp Black）。 */
@@ -224,24 +221,30 @@ object CpText {
             fontSize = 50.sp,
             lineHeight = 54.sp,
             fontWeight = FontWeight.Black,
-            letterSpacing = (-0.5).sp,
+            letterSpacing = (-0.8).sp,
         )
 
     val headlineLargeBlack: TextStyle
         @Composable
-        get() = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Black)
+        get() = MaterialTheme.typography.headlineLarge.copy(
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.4).sp,
+        )
 
     val headlineMediumBold: TextStyle
         @Composable
-        get() = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
+        get() = MaterialTheme.typography.headlineMedium.copy(
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.2).sp,
+        )
 
     val headlineSmallExtraBold: TextStyle
         @Composable
-        get() = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold)
+        get() = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
 
     val titleLargeBold: TextStyle
         @Composable
-        get() = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+        get() = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
 }
 
 /**
@@ -256,62 +259,49 @@ internal fun String.cpIsCjkScript(): Boolean = any { ch ->
 }
 
 /**
- * M3 Expressive「展示标题」排印（对标 PixelPlayerOSS 的 ExpTitleTypography 手法）。
+ * M3 Expressive「展示标题」排印（高张力编辑式阶梯）。
  *
- * **与 [CpText] 的分工**：[CpText] 的强调档只在官方字阶内调字重，整体仍偏收；这里是少数
- * **英雄时刻**专用的大字号 / Black·ExtraBold 字重 / 紧行高 / 横向拉伸样式——首页问候、
- * 区块大标题、空状态等。**不要**铺到列表行、正文、标签上：那会重蹈「全局加粗、层级反被
- * 拉平」的覆辙（见 [AppTypography] 顶部的历史教训）。表现力来自少数几个大张力时刻，
- * 不是把所有字都调粗。
- *
- * 拉伸按脚本分档：拉丁 / 数字用更大的 scaleX 做出 ExpTitle 的宽体展示感；CJK 只轻微拉伸，
- * 靠 Black 字重与字号本身建立突出度，避免方块字被拉歪。
- *
- * 以 `@Composable` 函数而非顶层 `Typography` 提供：要从 [MaterialTheme.typography] 派生，
- * 才能继承主题字体（Google Sans Flex 圆滑度 + CJK 回退字体栈），写死 TextStyle 会漏字体。
+ * **与 [CpText] 的分工**：通过字重对比（Bold / ExtraBold vs Regular）、紧凑字距与
+ * 拉丁文字的轻度横向张力，在第一眼就拉出 M3E 2.0 刊物感；CJK 保持方正稳重，避免过度拉伸。
  */
 object CpExpTitle {
 
-    /** 首页问候 / 页头主标题：最大一档，Black 宽体。 */
+    /** 首页问候 / 页头主标题：高辨识度刊头阶梯（拉丁带轻度横向张力）。 */
     @Composable
     fun hero(text: String): TextStyle {
         val cjk = text.cpIsCjkScript()
         return MaterialTheme.typography.displaySmall.copy(
-            fontSize = if (cjk) 36.sp else 38.sp,
+            fontSize = if (cjk) 34.sp else 38.sp,
             lineHeight = if (cjk) 42.sp else 44.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = (-0.4).sp,
-            textGeometricTransform = TextGeometricTransform(scaleX = if (cjk) 1.12f else 1.24f),
+            fontWeight = if (cjk) FontWeight.Bold else FontWeight.ExtraBold,
+            letterSpacing = (-0.5).sp,
+            textGeometricTransform = if (cjk) null else TextGeometricTransform(scaleX = 1.06f),
         )
     }
 
-    /** 区块标题：比 [hero] 小一档，ExtraBold + 轻拉伸，用于首页各 Section / 页头行。 */
+    /** 区块标题：比 [hero] 小一档，Bold 字重 + 紧字距，与正文形成鲜明节奏差。 */
     @Composable
     fun section(text: String): TextStyle {
         val cjk = text.cpIsCjkScript()
         return MaterialTheme.typography.titleLarge.copy(
-            fontSize = if (cjk) 24.sp else 25.sp,
-            lineHeight = if (cjk) 31.sp else 32.sp,
-            fontWeight = FontWeight.ExtraBold,
+            fontSize = if (cjk) 22.sp else 23.sp,
+            lineHeight = if (cjk) 28.sp else 29.sp,
+            fontWeight = FontWeight.Bold,
             letterSpacing = (-0.2).sp,
-            textGeometricTransform = TextGeometricTransform(scaleX = if (cjk) 1.06f else 1.14f),
         )
     }
 
     /**
-     * 首页小标题的紧凑档：比 [section] 小一档、Medium 字重、不做横向拉伸。
-     *
-     * 首页首屏现在由整屏「为你推荐」承担唯一的大标题，区块名只需要**定位**、不需要抢视觉重量；
-     * 旧版 24sp ExtraBold 会让「每日推荐 / 发现歌单 / 排行榜」连成一条目录式的粗体带。
+     * 首页区块紧凑标题：SemiBold + 紧字距，保留清晰锚点感而不失呼吸感。
      */
     @Composable
     fun sectionCompact(text: String): TextStyle {
         val cjk = text.cpIsCjkScript()
         return MaterialTheme.typography.titleMedium.copy(
-            fontSize = 17.sp,
-            lineHeight = 23.sp,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = if (cjk) 0.2.sp else 0.sp,
+            fontSize = 18.sp,
+            lineHeight = 24.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = if (cjk) 0.sp else (-0.1).sp,
         )
     }
 }

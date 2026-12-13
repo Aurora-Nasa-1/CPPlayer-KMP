@@ -884,8 +884,8 @@ internal fun InsightsHeroMetrics(
                 )
                 CpAutoSizeText(
                     formatDurationShort(summary.totalMs, strings),
-                    style = MaterialTheme.typography.displayMedium,
-                    fontWeight = FontWeight.Black,
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     maxLines = 1,
                     minFontSize = 24.sp,
@@ -1039,8 +1039,8 @@ internal fun RankRowExpressive(rank: Int, item: RankItem, maxMs: Long, strings: 
     ) {
         CpText(
             text = rank.toString(),
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Black,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
             color = rankColor,
             maxLines = 1,
             modifier = Modifier.widthIn(min = 36.dp),

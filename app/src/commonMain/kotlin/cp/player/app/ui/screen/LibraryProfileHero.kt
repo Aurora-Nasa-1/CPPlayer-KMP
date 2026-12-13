@@ -5,8 +5,12 @@
 
 package cp.player.app.ui.screen
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ChevronRight
@@ -31,6 +36,7 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +45,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -46,7 +53,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.graphics.shapes.RoundedPolygon
 import coil3.compose.AsyncImage
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.component.CpAutoSizeText
@@ -55,8 +61,11 @@ import cp.player.app.ui.component.CpShapeBadge
 import cp.player.app.ui.component.CpSmoothCornerShape
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.cpPressScale
-import cp.player.app.ui.theme.CpExpTitle
+import cp.player.app.ui.theme.CpMotion
+import cp.player.app.ui.theme.CpText
+import cp.player.app.ui.theme.CpTypography
 import cp.player.app.ui.theme.cpCardSurface
+import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.rememberCoverImageRequest
 
 /**
@@ -137,20 +146,20 @@ internal fun LibraryProfileHero(
         shape = CpSmoothCornerShape(if (compact) 26.dp else 30.dp),
         color = container,
         contentColor = onContainer,
+        border = BorderStroke(1.dp, onContainer.copy(alpha = 0.08f)),
         modifier = modifier.fillMaxWidth().cpPressScale(interaction, pressedScale = 0.985f),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .drawBehind {
-                    // 右上角同族辉光：给平涂容器一个光源方向，色块才不像一块塑料板。
-                    // 辉光色取卡面内容色低透明，深浅主题自动反相。
+                    // 右上角轻柔同族辉光：保留光源方向，控制低透明度避免色块过于浓重。
                     val center = Offset(size.width * 0.86f, size.height * 0.04f)
                     val radius = size.maxDimension * 0.92f
                     drawCircle(
                         brush = Brush.radialGradient(
-                            0f to onContainer.copy(alpha = 0.20f),
-                            0.52f to onContainer.copy(alpha = 0.06f),
+                            0f to onContainer.copy(alpha = 0.11f),
+                            0.52f to onContainer.copy(alpha = 0.03f),
                             1f to Color.Transparent,
                             center = center,
                             radius = radius,
@@ -241,9 +250,9 @@ private fun IdentityRow(
             CpAutoSizeText(
                 text = profile.name,
                 style = if (compact) {
-                    MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                    MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium)
                 } else {
-                    CpExpTitle.section(profile.name)
+                    MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium)
                 },
                 color = onContainer,
                 maxLines = 1,
@@ -312,15 +321,14 @@ private fun HeroStatRail(stats: List<LibraryStat>, contentColor: Color) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CpText(
                     text = stat.value,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
+                    style = CpTypography.timecode(CpText.headlineSmallExtraBold),
                     color = contentColor,
                     maxLines = 1,
                 )
                 CpText(
                     text = stat.label,
                     style = MaterialTheme.typography.labelMedium,
-                    color = contentColor.copy(alpha = 0.68f),
+                    color = contentColor.copy(alpha = 0.72f),
                     maxLines = 1,
                 )
             }
@@ -342,15 +350,14 @@ private fun HeroStatStrip(stats: List<LibraryStat>, contentColor: Color) {
                 ) {
                     CpText(
                         text = stat.value,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        style = CpTypography.timecode(CpText.titleLargeBold),
                         color = contentColor,
                         maxLines = 1,
                     )
                     CpText(
                         text = stat.label,
                         style = MaterialTheme.typography.labelSmall,
-                        color = contentColor.copy(alpha = 0.68f),
+                        color = contentColor.copy(alpha = 0.72f),
                         maxLines = 1,
                     )
                 }
@@ -378,7 +385,7 @@ internal data class LibraryQuickEntry(
     val featured: Boolean = false,
 )
 
-/** 快捷入口容器：彩色大卡在上、中性小行在下。 */
+/** 快捷入口容器：克制的卡片表面 + 色调图标徽章，次级入口收在下方小行。 */
 @Composable
 internal fun LibraryQuickEntries(
     entries: List<LibraryQuickEntry>,
@@ -388,24 +395,23 @@ internal fun LibraryQuickEntries(
     val scheme = MaterialTheme.colorScheme
     val featured = entries.filter { it.featured }
     val secondary = entries.filter { !it.featured }
-    // 两张提级卡走主色 / 第三色容器：与页头 primaryContainer 同族，读起来是
-    // 「这个页面上另外两种看法」，而不是两个并列的功能按钮。
+    // 不再用大面积饱和容器铺满四张提级卡（避免与上方身份卡抢焦点），
+    // 改把色调收敛到卡片内的图标徽章与悬停态微光上。
     val palettes = listOf(
+        scheme.secondaryContainer to scheme.onSecondaryContainer,
+        scheme.primaryContainer to scheme.onPrimaryContainer,
         scheme.primaryContainer to scheme.onPrimaryContainer,
         scheme.tertiaryContainer to scheme.onTertiaryContainer,
     )
-    val polygons = listOf(MaterialShapes.Cookie9Sided, MaterialShapes.Sunny)
+    val polygons = listOf(
+        MaterialShapes.Cookie9Sided,
+        MaterialShapes.Clover4Leaf,
+        MaterialShapes.Pentagon,
+        MaterialShapes.Sunny,
+    )
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (featured.isNotEmpty()) {
-            // 提级卡排布按可用宽度分档：宽屏（平板 / 电脑）四条平行一排，窄屏（手机）
-            // 两张一行排成两行。单看 `compact` 不够——它是窗口 Expanded 档（≥840dp），
-            // 平板 600–839dp 是 Medium 档、compact 仍为 true，但横向已有四卡的空间；
-            // 这里量的是卡片容器实测宽（BoxWithConstraints），与窗口档解耦。
-            // 配色与形状按全局序号取模：主色、第三色轮换，私人 FM 回到主色、心动回到第三色，
-            // 与首页一致；两行时第二行同样回到该顺序。
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                // 桌面把提级卡收在一档宽度内：两张 540dp 的横幅会把徽章与箭头拉得太开，
-                // 中间全是空气，看上去像没排完。四卡本身已足够窄，此上限只约束 2 卡场景。
                 val perRow = if (maxWidth >= 760.dp) featured.size.coerceAtLeast(1) else 2
                 val containerModifier = if (compact || perRow > 2) Modifier.fillMaxWidth()
                 else Modifier.widthIn(max = 760.dp)
@@ -423,8 +429,8 @@ internal fun LibraryQuickEntries(
                                 val (bg, fg) = palettes[index % palettes.size]
                                 QuickSpotlightCard(
                                     entry = entry,
-                                    containerColor = bg,
-                                    contentColor = fg,
+                                    accentContainer = bg,
+                                    accentContent = fg,
                                     polygon = polygons[index % polygons.size],
                                     compact = compact,
                                     modifier = Modifier.weight(1f),
@@ -440,10 +446,6 @@ internal fun LibraryQuickEntries(
         }
         if (secondary.isNotEmpty()) {
             if (compact) {
-                // 窄屏把四条次级入口收成**一行**迷你瓦片（72dp），而不是 2×2 的两行卡片：
-                // 两行要吃掉 138dp，把「曲库」整段推到首屏之外 —— 这一页真正的主内容
-                // 是歌单，页头不能把它挤到要滚动才看得见。副标题（下载 74 首 / 在线曲库）
-                // 在这一行里省掉，账目数字已经在上面那三格里给过了。
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -469,117 +471,125 @@ internal fun LibraryQuickEntries(
 }
 
 /**
- * 提级大卡：彩色容器 + 同族角落辉光 + 有机形状徽章 + 标题/说明 + 圆形箭头。
+ * 提级快捷卡：干净的卡片表面 + 圆角方色调徽章 + 克制的 Medium 标题 + 轻盈尾标。
  *
- * 按**卡片实测宽度**分两档，而不是按端硬分：宽卡横排（徽章 48 / 文案 / 箭头 38）；
- * 窄卡（手机两列，约 150dp）改竖排 —— 徽章与箭头同置顶行、标题与说明沉到卡底满宽，
- * 标题靠 [CpAutoSizeText] 兜底缩字，保证「最近播放」不被压成省略号。
+ * 悬停时底色向所属色调轻度晕染，边框提亮，既保留视觉引导又不抢上方身份卡的焦点。
  */
 @Composable
 private fun QuickSpotlightCard(
     entry: LibraryQuickEntry,
-    containerColor: Color,
-    contentColor: Color,
-    polygon: RoundedPolygon,
+    accentContainer: Color,
+    accentContent: Color,
+    polygon: androidx.graphics.shapes.RoundedPolygon,
     compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val cardBase = cpCardSurface()
+    val containerColor by animateColorAsState(
+        targetValue = if (hovered) lerp(cardBase, accentContainer, 0.20f) else cardBase,
+        animationSpec = CpMotion.effects(),
+        label = "quickCardContainer",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (hovered) {
+            accentContent.copy(alpha = 0.26f)
+        } else {
+            scheme.outlineVariant.copy(alpha = 0.34f)
+        },
+        animationSpec = CpMotion.effects(),
+        label = "quickCardBorder",
+    )
+    val arrowContainer by animateColorAsState(
+        targetValue = if (hovered) accentContainer else cpNestedSurface(),
+        animationSpec = CpMotion.effects(),
+        label = "quickCardArrowBg",
+    )
+    val arrowTint by animateColorAsState(
+        targetValue = if (hovered) accentContent else scheme.onSurfaceVariant,
+        animationSpec = CpMotion.effects(),
+        label = "quickCardArrowTint",
+    )
     Surface(
         onClick = entry.onClick,
         interactionSource = interaction,
-        shape = CpSmoothCornerShape(if (compact) 22.dp else 26.dp),
+        shape = MaterialTheme.shapes.largeIncreased,
         color = containerColor,
-        contentColor = contentColor,
+        contentColor = scheme.onSurface,
+        border = BorderStroke(1.dp, borderColor),
         modifier = modifier
-            .height(if (compact) 112.dp else 124.dp)
-            .cpPressScale(interaction, pressedScale = 0.97f),
+            .height(if (compact) 96.dp else 92.dp)
+            .hoverable(interaction)
+            .cpPressScale(interaction, pressedScale = 0.98f),
     ) {
-        BoxWithConstraints(
-            Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    val center = Offset(size.width * 0.88f, size.height * 0.05f)
-                    val radius = size.maxDimension * 0.9f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            0f to contentColor.copy(alpha = 0.18f),
-                            0.55f to contentColor.copy(alpha = 0.05f),
-                            1f to Color.Transparent,
-                            center = center,
-                            radius = radius,
-                        ),
-                        radius = radius,
-                        center = center,
-                    )
-                },
-        ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             @Composable
-            fun Arrow(diameter: Dp) {
+            fun IconBadge(size: Dp) {
+                CpShapeBadge(
+                    icon = entry.icon,
+                    polygon = polygon,
+                    size = size,
+                    containerColor = accentContainer,
+                    contentColor = accentContent,
+                )
+            }
+
+            @Composable
+            fun ArrowPill(diameter: Dp) {
                 Box(
-                    Modifier.size(diameter).clip(CircleShape).background(contentColor),
+                    Modifier.size(diameter).clip(CircleShape).background(arrowContainer),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowForward,
                         contentDescription = null,
-                        tint = containerColor,
-                        modifier = Modifier.size(diameter * 0.46f),
+                        tint = arrowTint,
+                        modifier = Modifier.size(diameter * 0.48f),
                     )
                 }
             }
 
             if (maxWidth >= 260.dp) {
                 Row(
-                    Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp),
+                    Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    CpShapeBadge(
-                        icon = entry.icon,
-                        polygon = polygon,
-                        size = 48.dp,
-                        containerColor = contentColor,
-                        contentColor = containerColor,
-                    )
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    IconBadge(size = 44.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         CpText(
                             text = entry.title,
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = contentColor,
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onSurface,
                             maxLines = 1,
                         )
                         if (!entry.subtitle.isNullOrBlank()) {
                             CpText(
                                 text = entry.subtitle,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = contentColor.copy(alpha = 0.72f),
+                                color = scheme.onSurfaceVariant,
                                 maxLines = 1,
                             )
                         }
                     }
-                    Arrow(38.dp)
+                    ArrowPill(32.dp)
                 }
             } else {
-                // 窄卡竖排：顶行徽章 + 箭头，底部满宽标题与说明。
-                Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 13.dp)) {
+                // 窄卡竖排：顶行徽章 + 轻箭头，底部满宽标题与说明。
+                Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        CpShapeBadge(
-                            icon = entry.icon,
-                            polygon = polygon,
-                            size = 36.dp,
-                            containerColor = contentColor,
-                            contentColor = containerColor,
-                        )
+                        IconBadge(size = 34.dp)
                         Spacer(Modifier.weight(1f))
-                        Arrow(30.dp)
+                        ArrowPill(26.dp)
                     }
                     Spacer(Modifier.weight(1f))
                     CpAutoSizeText(
                         text = entry.title,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = contentColor,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                        color = scheme.onSurface,
                         maxLines = 1,
                         minFontSize = 12.sp,
                         modifier = Modifier.fillMaxWidth(),
@@ -588,7 +598,7 @@ private fun QuickSpotlightCard(
                         CpText(
                             text = entry.subtitle,
                             style = MaterialTheme.typography.labelSmall,
-                            color = contentColor.copy(alpha = 0.7f),
+                            color = scheme.onSurfaceVariant,
                             maxLines = 1,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -616,9 +626,10 @@ private fun QuickMiniTile(
     Surface(
         onClick = entry.onClick,
         interactionSource = interaction,
-        shape = CpSmoothCornerShape(18.dp),
+        shape = MaterialTheme.shapes.large,
         color = cpCardSurface(),
         contentColor = scheme.onSurface,
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.28f)),
         modifier = modifier.height(72.dp).cpPressScale(interaction, pressedScale = 0.96f),
     ) {
         Column(
@@ -643,7 +654,7 @@ private fun QuickMiniTile(
             CpAutoSizeText(
                 text = entry.title,
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 color = scheme.onSurface,
                 maxLines = 1,
                 minFontSize = 9.sp,
@@ -654,7 +665,7 @@ private fun QuickMiniTile(
     }
 }
 
-/** 次级入口：中性卡面小行（圆形徽章 + 标题 + 说明 + 箭头），不抢提级卡的色块重量。 */
+/** 次级入口：中性卡面小行（圆形徽章 + 标题 + 说明 + 箭头），保持同质描边与悬停微亮。 */
 @Composable
 private fun QuickSecondaryCard(
     entry: LibraryQuickEntry,
@@ -662,14 +673,28 @@ private fun QuickSecondaryCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val cardBase = cpCardSurface()
+    val containerColor by animateColorAsState(
+        targetValue = if (hovered) lerp(cardBase, scheme.secondaryContainer, 0.14f) else cardBase,
+        animationSpec = CpMotion.effects(),
+        label = "secondaryCardContainer",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = scheme.outlineVariant.copy(alpha = if (hovered) 0.52f else 0.28f),
+        animationSpec = CpMotion.effects(),
+        label = "secondaryCardBorder",
+    )
     Surface(
         onClick = entry.onClick,
         interactionSource = interaction,
-        shape = CpSmoothCornerShape(22.dp),
-        color = cpCardSurface(),
+        shape = MaterialTheme.shapes.largeIncreased,
+        color = containerColor,
         contentColor = scheme.onSurface,
+        border = BorderStroke(1.dp, borderColor),
         modifier = modifier
-            .heightIn(min = 68.dp)
+            .heightIn(min = 64.dp)
+            .hoverable(interaction)
             .cpPressScale(interaction, pressedScale = 0.98f),
     ) {
         Row(
@@ -679,7 +704,7 @@ private fun QuickSecondaryCard(
         ) {
             Box(
                 Modifier
-                    .size(36.dp)
+                    .size(34.dp)
                     .clip(CircleShape)
                     .background(scheme.secondaryContainer.copy(alpha = 0.65f)),
                 contentAlignment = Alignment.Center,
@@ -695,7 +720,7 @@ private fun QuickSecondaryCard(
                 CpText(
                     text = entry.title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Medium,
                     color = scheme.onSurface,
                     maxLines = 1,
                 )

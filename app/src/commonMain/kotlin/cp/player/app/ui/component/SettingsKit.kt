@@ -159,12 +159,7 @@ fun SettingsSection(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
-        CpText(
-            text = title,
-            // labelLarge 的字重规范就是 Medium(500)，原先又写了一遍 —— 与 token 同值，纯噪声。
-            // 但下面的 `letterSpacing = 0.5.sp` 是**真覆盖**（labelLarge 规范是 0.1sp），保留。
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
+        Row(
             modifier = Modifier
                 .padding(
                     start = CpSpacing.formRowHorizontal,
@@ -172,8 +167,21 @@ fun SettingsSection(
                     bottom = CpSpacing.formVertical,
                 )
                 .semantics { heading() },
-            letterSpacing = 0.5.sp,
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.width(3.dp).height(14.dp),
+            ) {}
+            CpText(
+                text = title,
+                style = CpText.titleSmallEmphasized,
+                color = MaterialTheme.colorScheme.primary,
+                letterSpacing = 0.4.sp,
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()

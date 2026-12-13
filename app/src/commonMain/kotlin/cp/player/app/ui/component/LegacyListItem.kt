@@ -39,8 +39,11 @@ import androidx.compose.ui.unit.lerp
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpCardSurface
 
-/** 分组列表的**外**圆角：分组首/末行朝外的那两个角，也是按下/凸显时整行撑到的目标值（对齐 M3E 24dp）。 */
+/** 分组列表的**外**圆角：分组首/末行朝外的那两个角，也是按下时整行撑到的目标值（对齐 M3E 24dp）。 */
 private val SegmentOuterRadius = 24.dp
+
+/** 分组列表的**强调/播放中**胶囊圆角：激活态整行直接形变为全圆胶囊。 */
+private val EmphasizedPillRadius = 34.dp
 
 /** 分组列表的**内**圆角：组内行朝里的角、以及中间行的全部四角。 */
 private val SegmentInnerRadius = 4.dp
@@ -115,7 +118,9 @@ fun LegacyListItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                // 横纵同值，四边内边距统一为 formRowHorizontal：
+                // 封面/头像（52dp）距卡片左边距与上边距相等，避免左边距明显大于上边距的失衡观感。
+                .padding(CpSpacing.formRowHorizontal),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -239,12 +244,13 @@ fun rememberSegmentShape(
     emphasized: Boolean = false,
     swiping: Boolean = false,
 ): Shape {
+    val targetRadius = if (emphasized) EmphasizedPillRadius else SegmentOuterRadius
     val morph by animateFloatAsState(
         targetValue = if (pressed || emphasized || swiping) 1f else 0f,
         animationSpec = CpMotion.spatial(),
         label = "segmentShapeMorph",
     )
-    return segmentShapeAt(index, total, morph)
+    return segmentShapeAt(index, total, morph, targetOuterRadius = targetRadius)
 }
 
 /**
@@ -258,13 +264,19 @@ fun rememberSegmentShape(
  * 桌面菜单等嵌在面板里的调用点须传更小的外圈（见 `CpContextMenu`）：面板圆角是固定槽位，
  * 内层必须按同心公式 反推（`内 = 面板圆角 − 内边距`），不能直接套全局 24dp。
  */
-fun segmentShapeAt(index: Int, total: Int, morph: Float, outerRadius: Dp = SegmentOuterRadius): Shape {
+fun segmentShapeAt(
+    index: Int,
+    total: Int,
+    morph: Float,
+    outerRadius: Dp = SegmentOuterRadius,
+    targetOuterRadius: Dp = outerRadius,
+): Shape {
     val c = segmentCorners(index, total, outerRadius)
     return RoundedCornerShape(
-        topStart = lerp(c[0], outerRadius, morph),
-        topEnd = lerp(c[1], outerRadius, morph),
-        bottomEnd = lerp(c[2], outerRadius, morph),
-        bottomStart = lerp(c[3], outerRadius, morph),
+        topStart = lerp(c[0], targetOuterRadius, morph),
+        topEnd = lerp(c[1], targetOuterRadius, morph),
+        bottomEnd = lerp(c[2], targetOuterRadius, morph),
+        bottomStart = lerp(c[3], targetOuterRadius, morph),
     )
 }
 

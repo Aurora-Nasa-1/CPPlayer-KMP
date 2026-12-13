@@ -289,7 +289,7 @@ fun PageHeader(
         Column(Modifier.weight(1f)) {
             CpText(
                 title,
-                style = CpTextStyles.headlineMediumBold,
+                style = CpTextStyles.headlineMediumEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
             )

@@ -639,6 +639,7 @@ private fun HomeSpotlightCard(
  * 图标徽章在顶、标题与五字说明在底，与手机窄卡的竖排档位同形，只是拉到桌面卡高。
  * 条目缺失时（本地模式只剩本地曲库 / 最近播放）仍并排在同一行，不留空位、不置灰。
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun DesktopHomeQuickEntries(
     actions: HomeActions,
@@ -651,7 +652,10 @@ internal fun DesktopHomeQuickEntries(
         scheme.primaryContainer to scheme.onPrimaryContainer,
         scheme.tertiaryContainer to scheme.onTertiaryContainer,
     )
+    val featuredPolygons = listOf(MaterialShapes.Cookie9Sided, MaterialShapes.Sunny)
+    val secondaryPolygons = listOf(MaterialShapes.Pentagon, MaterialShapes.Pill)
     var featuredIndex = 0
+    var secondaryIndex = 0
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -662,76 +666,127 @@ internal fun DesktopHomeQuickEntries(
             } else {
                 null
             }
+            val polygon = if (entry.featured) {
+                featuredPolygons[(featuredIndex - 1) % featuredPolygons.size]
+            } else {
+                secondaryPolygons[secondaryIndex++ % secondaryPolygons.size]
+            }
             DesktopQuickEntryCard(
                 entry = entry,
                 featuredPalette = palette,
-                modifier = Modifier.weight(1f),
+                polygon = polygon,
+                modifier = Modifier.weight(if (entry.featured) 1.28f else 1f),
             )
         }
     }
 }
 
-/** 桌面并排快捷卡：徽章在上、标题与说明满宽在下，整卡同高。 */
+/** 桌面并排快捷卡：有机多边形徽章在上、标题与说明满宽在下，非对称 Bento 比例。 */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun DesktopQuickEntryCard(
     entry: HomeQuickEntry,
     featuredPalette: Pair<Color, Color>?,
+    polygon: androidx.graphics.shapes.RoundedPolygon,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    // 提级两条保留原彩色容器（私人 FM 主色 / 心动第三色，由清单顺序取色），
-    // 次级两条中性卡面；桌面四列版式一致，只差底色。
     val containerColor = featuredPalette?.first ?: cpCardSurface()
     val contentColor = featuredPalette?.second ?: scheme.onSurface
     Surface(
         onClick = entry.onClick,
         interactionSource = interaction,
-        shape = CpSmoothCornerShape(24.dp),
+        shape = CpSmoothCornerShape(26.dp),
         color = containerColor,
         contentColor = contentColor,
         modifier = modifier
-            .height(132.dp)
-            .cpPressScale(interaction, pressedScale = 0.98f),
+            .height(136.dp)
+            .cpPressScale(interaction, pressedScale = 0.975f),
     ) {
-        Column(
+        Box(
             Modifier
                 .fillMaxSize()
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+                .then(
+                    if (entry.featured) {
+                        Modifier.drawBehind {
+                            val center = Offset(size.width * 0.88f, size.height * 0.10f)
+                            val radius = size.maxDimension * 0.85f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0f to contentColor.copy(alpha = 0.16f),
+                                    0.55f to contentColor.copy(alpha = 0.05f),
+                                    1f to Color.Transparent,
+                                    center = center,
+                                    radius = radius,
+                                ),
+                                radius = radius,
+                                center = center,
+                            )
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
-            Box(
+            Column(
                 Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (entry.featured) contentColor
-                        else scheme.secondaryContainer.copy(alpha = 0.65f),
-                    ),
-                contentAlignment = Alignment.Center,
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
-                Icon(
-                    imageVector = entry.icon,
-                    contentDescription = null,
-                    tint = if (entry.featured) containerColor else scheme.onSecondaryContainer,
-                    modifier = Modifier.size(20.dp),
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    CpShapeBadge(
+                        icon = entry.icon,
+                        polygon = polygon,
+                        size = 44.dp,
+                        containerColor = if (entry.featured) contentColor else scheme.secondaryContainer,
+                        contentColor = if (entry.featured) containerColor else scheme.onSecondaryContainer,
+                    )
+                    if (entry.featured) {
+                        Box(
+                            Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(contentColor.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = contentColor,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = contentColor.copy(alpha = 0.56f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                CpText(
+                    text = entry.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = contentColor,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(2.dp))
+                CpText(
+                    text = entry.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = contentColor.copy(alpha = 0.74f),
+                    maxLines = 1,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Spacer(Modifier.weight(1f))
-            CpText(
-                text = entry.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = contentColor,
-                maxLines = 1,
-            )
-            Spacer(Modifier.height(4.dp))
-            CpText(
-                text = entry.subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = contentColor.copy(alpha = 0.72f),
-                maxLines = 1,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
     }
 }

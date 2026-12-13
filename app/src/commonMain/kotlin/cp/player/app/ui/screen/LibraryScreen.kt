@@ -1,6 +1,7 @@
 package cp.player.app.ui.screen
 
 import cp.player.app.ui.component.CpText
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -87,6 +88,7 @@ import cp.player.app.ui.model.DownloadsScreenModel
 import cp.player.app.ui.model.DownloadsUiState
 import cp.player.app.ui.model.LibraryScreenModel
 import cp.player.app.ui.model.LibraryUiState
+import cp.player.app.ui.theme.CpTypography
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.core.music.PlaylistSummary
 import cp.player.core.music.isRemote
@@ -579,7 +581,7 @@ private fun LocalLibrarySection(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 SectionHeader(
                     title = s.downloads.recentAdded,
-                    supportingText = s.downloads.localSongCount(localCount),
+                    compact = true,
                     action = {
                         TextButton(onClick = { onOpenLocal(0) }) {
                             CpText(s.downloads.viewAll, style = MaterialTheme.typography.labelMedium)
@@ -622,6 +624,7 @@ private fun LocalLibrarySection(
             onClick = onOpenDownloads,
             shape = MaterialTheme.shapes.extraLarge,
             color = cpCardSurface(),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
             modifier = Modifier.fillMaxWidth().cpPressScale(),
         ) {
             Row(
@@ -647,7 +650,7 @@ private fun LocalLibrarySection(
                     CpText(
                         s.library.offlineDownloads,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                     )
                     CpText(
                         s.downloads.downloadedCount(completedCount),
@@ -888,8 +891,8 @@ private fun LocalCategoryTile(
     Surface(
         onClick = onClick,
         shape = shape,
-        color = accent.copy(alpha = 0.22f).compositeOver(cpCardSurface()),
-        modifier = modifier.height(108.dp).cpPressScale(),
+        color = accent.copy(alpha = 0.13f).compositeOver(cpCardSurface()),
+        modifier = modifier.height(104.dp).cpPressScale(),
     ) {
         Column(
             Modifier.fillMaxSize().padding(16.dp),
@@ -913,8 +916,8 @@ private fun LocalCategoryTile(
                 Spacer(Modifier.weight(1f))
                 CpText(
                     item.count.toString(),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
+                    style = CpTypography.timecode(MaterialTheme.typography.headlineSmall),
+                    fontWeight = FontWeight.Medium,
                     color = if (item.count > 0) {
                         scheme.onSurface
                     } else {
@@ -925,7 +928,7 @@ private fun LocalCategoryTile(
             CpText(
                 item.title,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
             )
         }

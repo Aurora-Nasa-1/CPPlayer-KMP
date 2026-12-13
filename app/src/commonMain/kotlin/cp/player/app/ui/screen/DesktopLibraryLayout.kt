@@ -1,5 +1,14 @@
 package cp.player.app.ui.screen
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -52,6 +61,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -84,7 +96,7 @@ import cp.player.app.ui.component.desktopScrollbarGutter
 import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.component.smartScrollHighlight
 import cp.player.app.ui.model.LibraryUiState
-import cp.player.app.ui.theme.CpExpTitle
+import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.rememberCoverImageRequest
@@ -293,12 +305,8 @@ internal fun DesktopLibraryLayout(
                         ) {
                             CpText(
                                 s.library.quickAccess,
-                                style = if (compact) {
-                                    MaterialTheme.typography.titleMedium
-                                } else {
-                                    CpExpTitle.section(s.library.quickAccess)
-                                },
-                                fontWeight = if (compact) FontWeight.SemiBold else null,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Spacer(Modifier.weight(1f))
@@ -345,9 +353,7 @@ internal fun DesktopLibraryLayout(
                                 CpText(
                                     s.library.libraryTitle,
                                     style = MaterialTheme.typography.titleLarge,
-                                    // 手机端标题降一档字重：这一行与下方分段控件同处一屏，
-                                    // 过粗会压过分段；桌面保持 Bold 维持页头分量。
-                                    fontWeight = if (compact) FontWeight.SemiBold else FontWeight.Bold,
+                                    fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 // 副标题从「有没有离线」扩展成「有多少」：这是这一段的
@@ -499,13 +505,25 @@ internal fun DesktopLibraryPlaylist(
             if (desktopMenu) menuExpanded = true else onOptions()
         }
     }
+    val coverScale by animateFloatAsState(
+        targetValue = if (hovered) 1.03f else 1f,
+        animationSpec = CpMotion.spatialFast(),
+        label = "playlistCoverScale",
+    )
+    val coverBorder by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (hovered) 0.55f else 0.20f),
+        animationSpec = CpMotion.effects(),
+        label = "playlistCoverBorder",
+    )
     CpContextMenu(
         items = resolvedItems,
         modifier = modifier.hoverable(interaction),
     ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large)
+            Modifier.fillMaxWidth().aspectRatio(1f)
+                .clip(MaterialTheme.shapes.large)
+                .border(1.dp, coverBorder, MaterialTheme.shapes.large)
                 .clickable {
                     CoverFlight.openPlaylist(playlist.resourceId, playlist.coverUrl)
                     onOpen()
@@ -518,12 +536,35 @@ internal fun DesktopLibraryPlaylist(
                 AsyncImage(
                     model = rememberCoverImageRequest(playlist.coverUrl, targetPx = 512),
                     contentDescription = playlist.name,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        scaleX = coverScale
+                        scaleY = coverScale
+                    },
                     contentScale = ContentScale.Crop,
                 )
             }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = hovered,
+                enter = fadeIn(CpMotion.effects()),
+                exit = fadeOut(CpMotion.effects()),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            0.55f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.28f),
+                        ),
+                    ),
+                )
+            }
             val playAction = menuActions?.onPlay
-            if (hovered) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = hovered,
+                enter = fadeIn(CpMotion.effects()) + scaleIn(CpMotion.spatialFast(), initialScale = 0.88f),
+                exit = fadeOut(CpMotion.effects()) + scaleOut(CpMotion.effects(), targetScale = 0.88f),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
+            ) {
                 if (playAction != null) {
                     Surface(
                         onClick = {
@@ -532,14 +573,12 @@ internal fun DesktopLibraryPlaylist(
                             playAction()
                         },
                         modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(10.dp)
                             .size(40.dp)
                             .cpPressScale(),
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
-                        shadowElevation = 6.dp,
+                        shadowElevation = 4.dp,
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Filled.PlayArrow, s.library.playAll, Modifier.size(22.dp))
@@ -547,7 +586,6 @@ internal fun DesktopLibraryPlaylist(
                     }
                 } else {
                     Surface(
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
                         shape = MaterialTheme.shapes.large,
                         color = cpNestedSurface(),
                     ) {
@@ -561,7 +599,7 @@ internal fun DesktopLibraryPlaylist(
                 CpText(
                     playlist.name,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                 )
@@ -607,7 +645,10 @@ private fun DesktopLibraryActionButton(
     DesktopLibraryTooltip(label) {
         FilledIconButton(
             onClick = onClick,
-            modifier = modifier.size(40.dp).cpPressScale(),
+            modifier = modifier
+                .size(40.dp)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f), CircleShape)
+                .cpPressScale(),
             colors = IconButtonDefaults.filledIconButtonColors(
                 containerColor = cpCardSurface(),
                 contentColor = MaterialTheme.colorScheme.onSurface,
