@@ -32,10 +32,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -743,6 +746,7 @@ internal fun DesktopHomeLayout(
 
 // ============================================================ 移动
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MobileHomeLayout(
     state: HomeUiState,
@@ -862,15 +866,29 @@ internal fun MobileHomeLayout(
                     Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
                         CpLoadingIndicator(Modifier.size(32.dp))
                     }
-                } else {
-                    LazyScrollRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(state.visiblePlaylists.take(20), key = { it.resourceId }) { playlist ->
-                            PlaylistCoverCard(
-                                playlist = playlist,
-                                onClick = { actions.onOpenPlaylist(playlist) },
-                                onPlayClick = { actions.onPlayPlaylist(playlist) },
-                            )
-                        }
+                } else if (state.visiblePlaylists.isNotEmpty()) {
+                    val mobileCarouselPlaylists = remember(state.visiblePlaylists) {
+                        state.visiblePlaylists.take(20)
+                    }
+                    val carouselState = rememberCarouselState { mobileCarouselPlaylists.size }
+                    HorizontalMultiBrowseCarousel(
+                        state = carouselState,
+                        preferredItemWidth = 176.dp,
+                        itemSpacing = 12.dp,
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.fillMaxWidth().height(176.dp),
+                    ) { index ->
+                        val playlist = mobileCarouselPlaylists[index]
+                        PlaylistCoverCard(
+                            playlist = playlist,
+                            onClick = { actions.onOpenPlaylist(playlist) },
+                            onPlayClick = { actions.onPlayPlaylist(playlist) },
+                            fillWidth = true,
+                            fillHeight = true,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .maskClip(MaterialTheme.shapes.extraLarge),
+                        )
                     }
                 }
             }

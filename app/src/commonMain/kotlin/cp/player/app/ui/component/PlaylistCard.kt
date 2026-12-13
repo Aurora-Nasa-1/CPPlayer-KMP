@@ -208,6 +208,7 @@ fun PlaylistCoverCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     fillWidth: Boolean = false,
+    fillHeight: Boolean = false,
     onPlayClick: (() -> Unit)? = null,
 ) {
     val s = cpStrings()
@@ -238,7 +239,9 @@ fun PlaylistCoverCard(
             ),
     ) {
         Box(
-            modifier = Modifier.fillMaxWidth().aspectRatio(1f)
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (fillHeight) Modifier.fillMaxSize() else Modifier.aspectRatio(1f))
                 .clip(MaterialTheme.shapes.extraLarge)
                 .coverFlightSource(CoverFlight.playlistKey(playlist.resourceId), 28.dp),
         ) {

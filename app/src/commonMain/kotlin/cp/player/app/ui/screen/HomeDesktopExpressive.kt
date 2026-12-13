@@ -69,6 +69,7 @@ import cp.player.app.ui.component.CpSplitButton
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpWavyProgress
 import cp.player.app.ui.component.LazyScrollRow
+import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.PlaylistCoverCard
 import cp.player.app.ui.component.SectionHeader
 import cp.player.app.ui.component.cpBounceClickable
@@ -126,12 +127,13 @@ internal fun DesktopHomeMasthead(
     onOpenSearch: () -> Unit,
 ) {
     val greeting = homeTimeGreeting()
+    val chromeActive = LocalWindowChromeActive.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             CpText(
                 text = greeting,
                 style = CpExpTitle.hero(greeting),
@@ -163,12 +165,14 @@ internal fun DesktopHomeMasthead(
                 Spacer(Modifier.width(6.dp))
                 CpText(posterWallLabel)
             }
-            FilledTonalIconButton(
-                onClick = onOpenSearch,
-                shapes = IconButtonDefaults.shapes(),
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(Icons.Filled.Search, contentDescription = null)
+            if (!chromeActive) {
+                FilledTonalIconButton(
+                    onClick = onOpenSearch,
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(Icons.Filled.Search, contentDescription = null)
+                }
             }
         }
     }
@@ -660,16 +664,16 @@ internal fun DesktopPlaylistStage(
         if (playlists.isEmpty()) return@Column
         val carouselState = rememberCarouselState { playlists.size }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            // 卡宽随可用宽度走（600dp 约 168dp、宽屏 196dp），高度跟着卡宽走，不写死 288dp。
-            val itemWidth = (maxWidth / 3.4f).coerceIn(160.dp, 196.dp)
+            // 卡宽随可用宽度走（600dp 约 176dp、宽屏 212dp），高度与卡片正方形保持 1:1，无底部空带。
+            val itemWidth = (maxWidth / 3.4f).coerceIn(172.dp, 212.dp)
             HorizontalMultiBrowseCarousel(
                 state = carouselState,
                 preferredItemWidth = itemWidth,
-                itemSpacing = 16.dp,
+                itemSpacing = 14.dp,
                 contentPadding = PaddingValues(0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(itemWidth + 92.dp)
+                    .height(itemWidth)
                     .desktopCarouselWheelScroll(
                         onScrollLeft = {
                             val target = (carouselState.currentItem - 1).coerceAtLeast(0)
@@ -691,8 +695,11 @@ internal fun DesktopPlaylistStage(
                 PlaylistCoverCard(
                     playlist = playlist,
                     onClick = { onOpen(playlist) },
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .maskClip(MaterialTheme.shapes.extraLarge),
                     fillWidth = true,
+                    fillHeight = true,
                     onPlayClick = { onPlay(playlist) },
                 )
             }
