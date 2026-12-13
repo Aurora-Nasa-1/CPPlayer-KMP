@@ -133,6 +133,10 @@ class OnboardingScreen(private val replay: Boolean = false) : RoutePage {
         val navigator = LocalAppNavigator.current
         val coroutineScope = rememberCoroutineScope()
 
+        // 欢迎/引导页是全屏门槛体验。设置里重看时它包在 SettingsEntry 路由内，
+        // 根栈路由判定看不到 OnboardingScreen，因此由页面自身声明隐藏全局迷你播放器。
+        cp.player.app.ui.util.DesktopShell.HideMiniPlayerEffect()
+
         // 已加载音源与导入状态。无音源首启（NoProvider）时本页是导入入口之一；
         // 导入成功后 backend 转 Ready，但 startDestination 仍是 Onboarding，
         // 不会被 App.kt 的自动导航打断。
