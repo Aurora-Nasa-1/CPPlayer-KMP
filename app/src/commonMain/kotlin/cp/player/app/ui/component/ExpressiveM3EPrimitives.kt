@@ -870,7 +870,7 @@ fun CpPlayerModeBar(
     val iconSize = 24.dp * scale
 
     Row(
-        modifier = modifier.alpha(0.85f),
+        modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(12.dp * scale),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1010,7 +1010,7 @@ fun Modifier.cpCarouselCaption(info: CarouselItemDrawInfo): Modifier = layout { 
 
 /**
  * M3E 曲目多边形封面容器：根据 [trackKey]（或指定 [fixedPolygonIndex]）映射到 7 种 `MaterialShapes` 之一，
- * 切歌或换型时自动通过 `Morph` 平滑形变过渡（380ms），并内建 [CpBufferingArtwork] 轮廓贴合缓冲流光弧。
+ * 切歌、换型或播放/暂停切换时自动通过 `Morph` 平滑形变过渡，并内建 [CpBufferingArtwork] 轮廓贴合缓冲流光弧。
  */
 @Composable
 fun CpTrackMorphArtwork(
@@ -1018,9 +1018,10 @@ fun CpTrackMorphArtwork(
     isBuffering: Boolean,
     modifier: Modifier = Modifier,
     fixedPolygonIndex: Int? = null,
+    isPlaying: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val targetPolygon = remember(trackKey, fixedPolygonIndex) {
+    val activePolygon = remember(trackKey, fixedPolygonIndex) {
         val polygons = CpCoverPolygons
         if (fixedPolygonIndex != null) {
             polygons[fixedPolygonIndex.coerceIn(0, polygons.lastIndex)]
@@ -1028,17 +1029,24 @@ fun CpTrackMorphArtwork(
             cpArtworkPolygonForKey(trackKey)
         }
     }
+    val targetPolygon = if (isPlaying) activePolygon else MaterialShapes.Square
     var fromPolygon by remember { mutableStateOf(targetPolygon) }
     var toPolygon by remember { mutableStateOf(targetPolygon) }
     val progress = remember { Animatable(1f) }
+    val morphSpec = CpMotion.spatial<Float>()
     LaunchedEffect(targetPolygon) {
         if (targetPolygon != toPolygon) {
             fromPolygon = toPolygon
             toPolygon = targetPolygon
             progress.snapTo(0f)
-            progress.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+            progress.animateTo(1f, morphSpec)
         }
     }
+    val playScale by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0.94f,
+        animationSpec = CpMotion.spatial(),
+        label = "artworkPlayScale",
+    )
     val activeMorph = remember(fromPolygon, toPolygon) {
         if (fromPolygon !== toPolygon) Morph(fromPolygon, toPolygon) else null
     }
@@ -1051,7 +1059,10 @@ fun CpTrackMorphArtwork(
         buffering = isBuffering,
         shape = shape,
         bufferingKey = trackKey,
-        modifier = modifier,
+        modifier = modifier.graphicsLayer {
+            scaleX = playScale
+            scaleY = playScale
+        },
         content = content,
     )
 }
@@ -1186,7 +1197,7 @@ fun CpEmptyState(
         CpText(
             text = title,
             style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
             maxLines = 2,
         )
@@ -1271,9 +1282,9 @@ private fun PlayerStylePreviewTile(
                         text = "CP\nPLAYER",
                         modifier = Modifier.align(Alignment.TopStart),
                         color = scheme.primary,
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            lineHeight = 30.sp,
-                            fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            lineHeight = 25.sp,
+                            fontWeight = FontWeight.SemiBold,
                         ),
                         maxLines = 2,
                     )
@@ -1334,7 +1345,7 @@ private fun PlayerStylePreviewTile(
             CpText(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
             )
         }

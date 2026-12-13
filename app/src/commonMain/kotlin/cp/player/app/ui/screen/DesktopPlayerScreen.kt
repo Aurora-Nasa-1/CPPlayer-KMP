@@ -46,6 +46,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccessAlarm
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -63,12 +64,16 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FloatingActionButtonMenu
+import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -154,6 +159,7 @@ import kotlin.math.roundToInt
  * 「更多」入口在右栏顶栏右上；弹层与动作实现由
  * [cp.player.app.ui.component.PlayerMoreSheets] 与移动/平板播放页共享。
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DesktopPlayerScreen(
     state: PlaybackUiState,
@@ -399,6 +405,7 @@ internal fun DesktopPlayerLayout(
         onDispose { QueueToggleRegistry.unregister(queueEntry) }
     }
     var isZenMode by remember { mutableStateOf(false) }
+    var fabMenuExpanded by remember { mutableStateOf(false) }
     val expressiveStyle by AppModel.desktopPlayerExpressiveStyleFlow.collectAsState()
     val toggleDesktopPlayerStyle = {
         AppModel.setDesktopPlayerExpressiveStyle(!expressiveStyle)
@@ -774,6 +781,7 @@ internal fun DesktopPlayerLayout(
                                             trackKey = track.id,
                                             isBuffering = state.isBuffering,
                                             fixedPolygonIndex = resolvedShapeIndex,
+                                            isPlaying = state.isPlaying,
                                             modifier = Modifier
                                                 .size(posterArtSize)
                                                 .then(artworkModifier)
@@ -1008,30 +1016,66 @@ internal fun DesktopPlayerLayout(
                                 selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                         }
-                        Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
-                            val glassBorder = remember(isDark) {
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = if (isDark) 0.16f else 0.50f),
-                                        Color.White.copy(alpha = if (isDark) 0.03f else 0.10f),
-                                    ),
-                                )
-                            }
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(
-                                    alpha = if (isDark) 0.42f else 0.62f,
-                                ),
-                                border = BorderStroke(1.dp, glassBorder),
+                        if (!isZenMode) {
+                            FloatingActionButtonMenu(
+                                expanded = fabMenuExpanded,
+                                modifier = Modifier.align(Alignment.BottomEnd),
+                                button = {
+                                    ToggleFloatingActionButton(
+                                        checked = fabMenuExpanded,
+                                        onCheckedChange = { fabMenuExpanded = it },
+                                    ) {
+                                        Icon(
+                                            imageVector = if (fabMenuExpanded) Icons.Rounded.Close else Icons.Rounded.MoreHoriz,
+                                            contentDescription = s.player.more,
+                                        )
+                                    }
+                                },
                             ) {
-                                Box(Modifier.padding(2.dp)) {
-                                    PlayerInlineActionButton(
-                                        icon = Icons.Rounded.Translate,
-                                        label = if (showTranslation) s.player.hideLyricsTranslation else s.player.showLyricsTranslation,
-                                        active = showTranslation,
-                                        onClick = toggleTranslation,
-                                    )
-                                }
+                                FloatingActionButtonMenuItem(
+                                    onClick = {
+                                        fabMenuExpanded = false
+                                        toggleTranslation()
+                                    },
+                                    icon = { Icon(Icons.Rounded.Translate, contentDescription = null) },
+                                    text = {
+                                        CpText(
+                                            if (showTranslation) s.player.hideLyricsTranslation else s.player.showLyricsTranslation,
+                                        )
+                                    },
+                                )
+                                FloatingActionButtonMenuItem(
+                                    onClick = {
+                                        fabMenuExpanded = false
+                                        moreSheets.showSleepTimer = true
+                                    },
+                                    icon = { Icon(Icons.Rounded.AccessAlarm, contentDescription = null) },
+                                    text = { CpText(s.player.sleepTimerMenu) },
+                                )
+                                FloatingActionButtonMenuItem(
+                                    onClick = {
+                                        fabMenuExpanded = false
+                                        moreSheets.showDevicePicker = true
+                                    },
+                                    icon = { Icon(Icons.Rounded.Cast, contentDescription = null) },
+                                    text = { CpText(s.player.transferDeviceMenu) },
+                                )
+                                FloatingActionButtonMenuItem(
+                                    onClick = {
+                                        fabMenuExpanded = false
+                                        moreSheets.showSongInfo = true
+                                    },
+                                    icon = { Icon(Icons.Rounded.Info, contentDescription = null) },
+                                    text = { CpText(s.player.songDetailsMenu) },
+                                )
+                                FloatingActionButtonMenuItem(
+                                    onClick = {
+                                        fabMenuExpanded = false
+                                        moreSheets.showMoreMenu = true
+                                    },
+                                    icon = { Icon(Icons.Rounded.MoreHoriz, contentDescription = null) },
+                                    text = { CpText(s.player.more) },
+                                )
                             }
                         }
                     }

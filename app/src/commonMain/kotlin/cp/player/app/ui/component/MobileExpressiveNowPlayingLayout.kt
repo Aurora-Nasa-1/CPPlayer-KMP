@@ -924,7 +924,7 @@ private fun ExpressiveThreePaneDots(
         labels.forEachIndexed { index, label ->
             val selected = currentPage == index
             val dotWidth by animateDpAsState(
-                targetValue = if (selected) 16.dp else 5.dp,
+                targetValue = if (selected) 22.dp else 6.dp,
                 animationSpec = CpMotion.spatial(),
                 label = "threePaneDotWidth$index",
             )
@@ -1392,6 +1392,7 @@ private fun EditorialPosterStage(
                     trackKey = track.id,
                     isBuffering = state.isBuffering,
                     fixedPolygonIndex = resolvedShapeIndex,
+                    isPlaying = state.isPlaying,
                     modifier = Modifier
                         .size(artSize)
                         .graphicsLayer {

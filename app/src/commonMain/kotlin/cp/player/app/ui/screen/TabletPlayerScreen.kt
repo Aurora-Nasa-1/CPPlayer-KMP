@@ -721,6 +721,7 @@ private fun TabletLandscapeContent(
                                     trackKey = track.id,
                                     isBuffering = state.isBuffering,
                                     fixedPolygonIndex = resolvedShapeIndex,
+                                    isPlaying = state.isPlaying,
                                     modifier = Modifier
                                         .size(posterArtSize)
                                         .then(artworkModifier)
@@ -1078,6 +1079,7 @@ private fun TabletPortraitContent(
                                 trackKey = track.id,
                                 isBuffering = state.isBuffering,
                                 fixedPolygonIndex = resolvedShapeIndex,
+                                isPlaying = state.isPlaying,
                                 modifier = Modifier
                                     .size(artSize * 0.86f)
                                     .then(artworkModifier)

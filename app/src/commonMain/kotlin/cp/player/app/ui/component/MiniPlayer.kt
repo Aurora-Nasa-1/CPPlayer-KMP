@@ -371,11 +371,16 @@ fun SharedTransitionScope.MiniPlayer(
         MiniPlayerPresentation.DesktopDocked,
         MiniPlayerPresentation.MobileDocked -> 0.dp
         MiniPlayerPresentation.TabletFloating -> 16.dp
-        MiniPlayerPresentation.DesktopFloating -> 8.dp
+        MiniPlayerPresentation.DesktopFloating -> 20.dp
         MiniPlayerPresentation.MobileFloatingAboveNav,
         MiniPlayerPresentation.MobileFloatingCapsule -> lerp(8.dp, 12.dp, floatingMorph)
     }
-    val targetVerticalMargin = if (isEdgeDocked) 0.dp else 4.dp
+    val targetVerticalMargin = when (presentation) {
+        MiniPlayerPresentation.DesktopDocked,
+        MiniPlayerPresentation.MobileDocked -> 0.dp
+        MiniPlayerPresentation.DesktopFloating -> 8.dp
+        else -> 4.dp
+    }
     val animatedStartMargin by animateDpAsState(
         targetValue = targetHorizontalMargin,
         animationSpec = CpMotion.spatial(),
@@ -412,7 +417,7 @@ fun SharedTransitionScope.MiniPlayer(
         MiniPlayerPresentation.TabletFloating -> 14.dp
         MiniPlayerPresentation.DesktopDocked -> 16.dp
         MiniPlayerPresentation.MobileDocked -> mobileDockedMetrics.rowHorizontalPadding
-        MiniPlayerPresentation.DesktopFloating -> 12.dp
+        MiniPlayerPresentation.DesktopFloating -> 16.dp
         MiniPlayerPresentation.MobileFloatingAboveNav,
         MiniPlayerPresentation.MobileFloatingCapsule -> lerp(12.dp, 16.dp, floatingMorph)
     }
@@ -428,7 +433,7 @@ fun SharedTransitionScope.MiniPlayer(
         MiniPlayerPresentation.TabletFloating,
         MiniPlayerPresentation.DesktopDocked -> 16.dp
         MiniPlayerPresentation.MobileDocked -> mobileDockedMetrics.progressHorizontalPadding
-        MiniPlayerPresentation.DesktopFloating -> 12.dp
+        MiniPlayerPresentation.DesktopFloating -> 20.dp
         MiniPlayerPresentation.MobileFloatingAboveNav,
         MiniPlayerPresentation.MobileFloatingCapsule -> lerp(12.dp, 20.dp, floatingMorph)
     }
@@ -454,7 +459,7 @@ fun SharedTransitionScope.MiniPlayer(
     val targetTopCorner = when (presentation) {
         MiniPlayerPresentation.DesktopDocked -> 0.dp
         MiniPlayerPresentation.MobileDocked -> 28.dp
-        MiniPlayerPresentation.DesktopFloating -> 28.dp
+        MiniPlayerPresentation.DesktopFloating -> 32.dp
         MiniPlayerPresentation.TabletFloating -> 22.dp
         MiniPlayerPresentation.MobileFloatingAboveNav,
         MiniPlayerPresentation.MobileFloatingCapsule -> lerp(28.dp, 32.dp, floatingMorph)
@@ -462,7 +467,7 @@ fun SharedTransitionScope.MiniPlayer(
     val targetBottomCorner = when (presentation) {
         MiniPlayerPresentation.DesktopDocked,
         MiniPlayerPresentation.MobileDocked -> 0.dp
-        MiniPlayerPresentation.DesktopFloating -> 28.dp
+        MiniPlayerPresentation.DesktopFloating -> 32.dp
         MiniPlayerPresentation.TabletFloating -> 22.dp
         MiniPlayerPresentation.MobileFloatingAboveNav,
         MiniPlayerPresentation.MobileFloatingCapsule -> lerp(20.dp, 32.dp, floatingMorph)
@@ -504,10 +509,11 @@ fun SharedTransitionScope.MiniPlayer(
     val moreSheets = rememberPlayerMoreSheetState()
     val isDark = LocalIsDarkTheme.current
     val pureBlack = LocalPureBlack.current
-    val surfaceWidthModifier = if (isTabletFloating) {
-        Modifier.widthIn(min = 280.dp, max = 368.dp).fillMaxWidth()
-    } else {
-        Modifier.fillMaxWidth()
+    val isDesktopFloating = presentation == MiniPlayerPresentation.DesktopFloating
+    val surfaceWidthModifier = when {
+        isTabletFloating -> Modifier.widthIn(min = 280.dp, max = 368.dp).fillMaxWidth()
+        isDesktopFloating -> Modifier.widthIn(max = 980.dp).fillMaxWidth()
+        else -> Modifier.fillMaxWidth()
     }
 
     val outlineColor = MaterialTheme.colorScheme.outlineVariant
@@ -756,6 +762,7 @@ fun SharedTransitionScope.MiniPlayer(
         shadowElevation = when (presentation) {
             MiniPlayerPresentation.DesktopDocked,
             MiniPlayerPresentation.MobileDocked -> 0.dp
+            MiniPlayerPresentation.DesktopFloating -> if (isDark) 10.dp else 8.dp
             MiniPlayerPresentation.TabletFloating -> if (isDark) 8.dp else 6.dp
             else -> if (isDark) 6.dp else 4.dp
         },
@@ -979,7 +986,7 @@ fun SharedTransitionScope.MiniPlayer(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(20.dp)
-                            .padding(horizontal = if (isDesktopDocked) 16.dp else 12.dp),
+                            .padding(horizontal = if (isDesktopDocked) 16.dp else 16.dp),
                     )
                     if (isDesktopDocked) {
                         Spacer(Modifier.height(2.dp))
@@ -1190,41 +1197,54 @@ internal fun MiniPlayerDesktopBar(
 
             Spacer(Modifier.width(10.dp))
 
-            // ── 中区：走带（随机 / 上一首 / 播放 / 下一首 / 循环），位置与窗口宽度无关 ──
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            // ── 中区：M3E 播控胶囊（随机 / 上一首 / 播放 / 下一首 / 循环）──
+            Surface(
+                shape = CircleShape,
+                color = if (isDocked) {
+                    Color.Transparent
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.42f)
+                },
             ) {
-                MiniBarIconButton(
-                    icon = Icons.Rounded.Shuffle,
-                    contentDescription = s.player.shuffle,
-                    onClick = onShuffle,
-                    active = state.shuffleEnabled,
-                )
-                MiniBarIconButton(
-                    icon = Icons.Rounded.SkipPrevious,
-                    contentDescription = s.player.previousTrack,
-                    onClick = onSkipPrev,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-                CpPlayPauseButton(
-                    isPlaying = state.isPlaying,
-                    onClick = onTogglePlay,
-                    size = 38.dp,
-                    isLoading = state.isBuffering,
-                )
-                MiniBarIconButton(
-                    icon = Icons.Rounded.SkipNext,
-                    contentDescription = s.player.nextTrack,
-                    onClick = onSkipNext,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-                MiniBarIconButton(
-                    icon = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                    contentDescription = s.player.repeat,
-                    onClick = onRepeat,
-                    active = state.repeatMode != RepeatMode.OFF,
-                )
+                Row(
+                    modifier = Modifier.padding(
+                        horizontal = if (isDocked) 0.dp else 6.dp,
+                        vertical = if (isDocked) 0.dp else 3.dp,
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    MiniBarIconButton(
+                        icon = Icons.Rounded.Shuffle,
+                        contentDescription = s.player.shuffle,
+                        onClick = onShuffle,
+                        active = state.shuffleEnabled,
+                    )
+                    MiniBarIconButton(
+                        icon = Icons.Rounded.SkipPrevious,
+                        contentDescription = s.player.previousTrack,
+                        onClick = onSkipPrev,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                    CpPlayPauseButton(
+                        isPlaying = state.isPlaying,
+                        onClick = onTogglePlay,
+                        size = 40.dp,
+                        isLoading = state.isBuffering,
+                    )
+                    MiniBarIconButton(
+                        icon = Icons.Rounded.SkipNext,
+                        contentDescription = s.player.nextTrack,
+                        onClick = onSkipNext,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                    MiniBarIconButton(
+                        icon = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        contentDescription = s.player.repeat,
+                        onClick = onRepeat,
+                        active = state.repeatMode != RepeatMode.OFF,
+                    )
+                }
             }
 
             Spacer(Modifier.width(10.dp))
