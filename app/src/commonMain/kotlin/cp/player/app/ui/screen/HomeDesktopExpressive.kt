@@ -70,6 +70,7 @@ import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpWavyProgress
 import cp.player.app.ui.component.LazyScrollRow
 import cp.player.app.ui.component.LocalWindowChromeActive
+import cp.player.app.ui.component.isTabletLayout
 import cp.player.app.ui.component.PlaylistCoverCard
 import cp.player.app.ui.component.SectionHeader
 import cp.player.app.ui.component.cpBounceClickable
@@ -128,6 +129,9 @@ internal fun DesktopHomeMasthead(
 ) {
     val greeting = homeTimeGreeting()
     val chromeActive = LocalWindowChromeActive.current
+    // 平板宽轨已有 rail 搜索 FAB + 壳层顶栏搜索，页头再放一颗就是第三个搜索入口；
+    // 桌面端没有系统标题栏时的窗口 chrome 仍靠这颗（!chromeActive 分支不变）。
+    val isTablet = isTabletLayout()
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Bottom,
@@ -165,7 +169,7 @@ internal fun DesktopHomeMasthead(
                 Spacer(Modifier.width(6.dp))
                 CpText(posterWallLabel)
             }
-            if (!chromeActive) {
+            if (!chromeActive && !isTablet) {
                 FilledTonalIconButton(
                     onClick = onOpenSearch,
                     shapes = IconButtonDefaults.shapes(),
