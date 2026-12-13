@@ -21,9 +21,12 @@ enum class BottomBarStyle(internal val preference: String) {
 internal const val MIN_BOTTOM_BAR_CORNER_RADIUS = 0
 internal const val MAX_BOTTOM_BAR_CORNER_RADIUS = 60
 
-/** 底栏本体高（dp）：常规 90 / 紧凑 64（PixelPlayerOSS 同值）。槽位与迷你播放器共用这一组数值。 */
-internal const val BOTTOM_BAR_HEIGHT_DP = 90
-internal const val BOTTOM_BAR_COMPACT_HEIGHT_DP = 64
+/** 底栏本体高（dp）：常规 72 / 紧凑 58。槽位与迷你播放器共用这一组数值。 */
+internal const val BOTTOM_BAR_HEIGHT_DP = 72
+internal const val BOTTOM_BAR_COMPACT_HEIGHT_DP = 58
+
+/** 悬浮胶囊底栏距窗口底边（或系统手势栏上方）的悬空间隙（dp）。 */
+internal const val FLOATING_BOTTOM_BAR_GAP_DP = 10
 
 /** 系统导航栏 inset 上限（dp）：超过按上限算，防异常大 inset 把胶囊顶出屏。 */
 internal const val MAX_BOTTOM_BAR_SYSTEM_INSET_DP = 96

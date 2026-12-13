@@ -1574,7 +1574,7 @@ object AppModel {
         settings.getString(KEY_BOTTOM_BAR_COMPACT)?.toBooleanStrictOrNull() ?: false
     )
 
-    /** 底栏紧凑模式：只显示图标并压低高度（90dp → 64dp，对齐 PixelPlayerOSS）。 */
+    /** 底栏紧凑模式：只显示图标并压低高度（72dp → 58dp）。 */
     val bottomBarCompactFlow: StateFlow<Boolean> = _bottomBarCompact.asStateFlow()
 
     fun setBottomBarCompact(enabled: Boolean) {

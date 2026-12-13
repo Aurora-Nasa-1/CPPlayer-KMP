@@ -860,6 +860,7 @@ private fun GlobalMiniPlayerHost(
     // 与「实际形态」分开：`effectiveFloating` 是实际形态（已适配），偏好值另行保留给
     // Overlay 的落点公式使用，两者不能混成一个布尔。
     val bottomBarStyleHost by AppModel.bottomBarStyleFlow.collectAsState()
+    val bottomBarCompactHost by AppModel.bottomBarCompactFlow.collectAsState()
     val isFullWidthBarHost = bottomBarStyleHost == cp.player.app.ui.theme.BottomBarStyle.FULL_WIDTH
     // 仅手机窄屏（无桌面 chrome、非平板）才按底栏样式降级：桌面宽屏走侧栏、
     // 底栏样式对它无意义，不能把桌面贴边底栏误转成悬浮卡片。
@@ -882,8 +883,29 @@ private fun GlobalMiniPlayerHost(
     // 「底栏在不在」读 `isBottomBarShown`（窄屏 + 栈顶是主壳层），不能用根栈判据 ——
     // NAV3 之后根栈顶恒为 `MainScreen`，二级页盖上来时它照样为真。
     val bottomBarOnScreenForTail = cp.player.app.ui.util.DesktopShell.isBottomBarShown
+    val floatingNavBarBaseDp = if (bottomBarCompactHost) {
+        cp.player.app.ui.theme.BOTTOM_BAR_COMPACT_HEIGHT_DP.dp
+    } else {
+        cp.player.app.ui.theme.BOTTOM_BAR_HEIGHT_DP.dp
+    }
+    val clampedNavInsetForTail = navigationBarInset.coerceIn(
+        0.dp,
+        cp.player.app.ui.theme.MAX_BOTTOM_BAR_SYSTEM_INSET_DP.dp,
+    )
+    // 悬浮底栏模式下，内容区不再用 Scaffold 的 bottom padding 裁短视口（内容真正从悬浮胶囊下方滚过）；
+    // 因此尾留白要把「悬浮底栏本体 + 悬空间隙 + 12dp 呼吸间距」一并算进去，保证即使没有播歌也能滚到底。
+    val floatingNavClearance = if (
+        bottomBarOnScreenForTail && !isTablet && !expanded && !isFullWidthBarHost
+    ) {
+        floatingNavBarBaseDp +
+            clampedNavInsetForTail +
+            cp.player.app.ui.theme.FLOATING_BOTTOM_BAR_GAP_DP.dp +
+            12.dp
+    } else {
+        0.dp
+    }
     val targetTailSpace = when {
-        !show || !hasTrack || barHeightPx <= 0 -> 0.dp
+        !show || !hasTrack || barHeightPx <= 0 -> floatingNavClearance
         isDesktopDocked -> 0.dp
         desktopPlayerMotion && playerTransition.targetState -> 0.dp
         isMobileDocked -> {
@@ -895,6 +917,7 @@ private fun GlobalMiniPlayerHost(
                 !bottomBarOnScreenForTail -> 0.dp
                 isTablet -> maxOf(12.dp, navigationBarInset + 12.dp)
                 expanded -> 12.dp
+                !isFullWidthBarHost -> floatingNavClearance
                 else -> 0.dp
             }
             with(density) { barHeightPx.toDp() } + 12.dp + extraGap
@@ -1080,7 +1103,7 @@ private fun SharedTransitionScope.GlobalMiniPlayerBarOverlay(
         0.dp
     } else {
         val inset = navigationBarInset.coerceIn(0.dp, cp.player.app.ui.theme.MAX_BOTTOM_BAR_SYSTEM_INSET_DP.dp)
-        inset + 8.dp
+        inset + cp.player.app.ui.theme.FLOATING_BOTTOM_BAR_GAP_DP.dp
     }
     // 悬浮底栏下贴边偏好已在宿主 (`effectiveFloating`) 与 `MiniPlayer`
     // (`resolveMiniPlayerPresentation`) 两层转成悬浮卡片，落点走下面这条悬浮公式；
@@ -1090,7 +1113,7 @@ private fun SharedTransitionScope.GlobalMiniPlayerBarOverlay(
         expanded -> 12.dp
         // 底栏真的在屏上时才按它的可见高抬升；二级页没有底栏，落点直接贴到窗口底。
         bottomBarShown -> maxOf(
-            (barVisibleDp + floatingBarExtraGap) * navBarPresence.coerceIn(0f, 1f) + 12.dp,
+            (barVisibleDp + floatingBarExtraGap * (1f - bottomBarCollapse)) * navBarPresence.coerceIn(0f, 1f) + 12.dp,
             navigationBarInset + 8.dp,
         )
         else -> navigationBarInset + 8.dp
