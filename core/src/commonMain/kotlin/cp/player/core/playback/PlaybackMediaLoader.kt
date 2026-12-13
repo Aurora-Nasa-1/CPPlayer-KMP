@@ -210,6 +210,7 @@ internal class PlaybackMediaLoader(
     }
 
     fun onNativeTrackStarted(mediaId: String, summary: TrackSummary?) {
+        val nativePreload = resolvedPreload?.takeIf { it.mediaId == mediaId }
         activeHandoff = null
         cancelRetry()
         cancelPreload()
@@ -227,6 +228,9 @@ internal class PlaybackMediaLoader(
         playingFromLocal = false
         lastDrm = null
         loadGeneration++
+        if (nativePreload != null) {
+            startNativeTransitionLocalize(mediaId, summary, nativePreload, loadGeneration)
+        }
         triggerPreloadNext()
     }
 
@@ -488,7 +492,7 @@ internal class PlaybackMediaLoader(
                 return@launch
             }
 
-            val localizing = streamLocalizer.isLocalizing(actualLevel)
+            val localizing = songCacheEnabled && streamLocalizer.isLocalizing(actualLevel)
             if (localizing && streamLocalizer.cachedPath(cacheKey) == null) {
                 val meta = summary?.let { SongCacheMeta(title = it.name, artist = it.artist) }
                 streamLocalizer.preload(
@@ -767,6 +771,7 @@ internal class PlaybackMediaLoader(
             try {
                 if (restartIfSourceChanged(mediaId, namespace, gen)) return@launch
                 val effectivePlayUrl = if (isLocalFile) finalSongUrl.url else (cachedLocal ?: finalSongUrl.url)
+                fadeController.armFadeIn()
                 if (drm != null) {
                     if (!platform.supportsDrm) {
                         throw UnsupportedOperationException("DRM playback is not supported on this platform")
@@ -792,10 +797,8 @@ internal class PlaybackMediaLoader(
                 platform.play()
                 fadeController.startFadeIn()
                 persistSession()
-                // 直连流已经可 seek ⇒ 不必再为「拖动可用」偷偷把整首歌下到磁盘。
-                // 省下的是无损单曲几十 MB 的流量与磁盘寿命，也避免 LRU 把别的缓存挤掉。
                 if (drm == null && localizing && cachedLocal == null && !isLocalFile &&
-                    !platform.supportsSeekableRemoteStreams
+                    songCacheEnabled
                 ) {
                     startBackgroundLocalize(
                         mediaId = mediaId,
@@ -841,20 +844,55 @@ internal class PlaybackMediaLoader(
         localizeJob?.cancel()
         val rawLevel = cacheKey.substringAfterLast('@', "")
         val isLossless = rawLevel.substringBefore('#') in StreamLocalizer.LOSSLESS_LEVELS
-        if (isLossless) {
+        val affectsPlayback = isLossless && !platform.supportsSeekableRemoteStreams
+        if (affectsPlayback) {
             updateState { it.copy(isLocalizing = true) }
         }
         localizeJob = scope.launch {
             if (loadGeneration != gen) return@launch
             if (cacheNamespaceOf(mediaId) != namespace) {
-                if (isLossless) updateState { it.copy(isLocalizing = false) }
+                if (affectsPlayback) updateState { it.copy(isLocalizing = false) }
                 return@launch
             }
             val path = streamLocalizer.localize(url, cacheKey, headers, meta)
             if (loadGeneration != gen) return@launch
             if (path != null && cacheNamespaceOf(mediaId) == namespace) localized = mediaId to path
-            if (isLossless) updateState { it.copy(isLocalizing = false) }
+            if (affectsPlayback) updateState { it.copy(isLocalizing = false) }
         }
+    }
+
+    private fun startNativeTransitionLocalize(
+        mediaId: String,
+        summary: TrackSummary?,
+        preload: ResolvedPreload,
+        gen: Int,
+    ) {
+        if (!songCacheEnabled) return
+        val songUrl = preload.songUrl
+        if (songUrl.drm != null) return
+        if (cacheNamespaceOf(mediaId) != preload.namespace) return
+        val actualLevel = songUrl.level.ifBlank { preload.requestedLevel }
+        if (!streamLocalizer.isLocalizing(actualLevel)) return
+        if (!songUrl.url.startsWith("http://", ignoreCase = true) &&
+            !songUrl.url.startsWith("https://", ignoreCase = true)
+        ) {
+            return
+        }
+        val cacheKey = cacheKeyOf(mediaId, actualLevel, preload.namespace)
+        if (streamLocalizer.cachedPath(cacheKey) != null) return
+        val headers = buildMap {
+            songUrl.headers?.let { putAll(it) }
+            songUrl.cookie?.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
+        }
+        startBackgroundLocalize(
+            mediaId = mediaId,
+            cacheKey = cacheKey,
+            url = songUrl.url,
+            headers = headers,
+            gen = gen,
+            meta = SongCacheMeta(title = summary?.name, artist = summary?.artist),
+            namespace = preload.namespace,
+        )
     }
 
     private suspend fun retryWithStandardQuality(mediaId: String, gen: Int, namespace: String): Boolean {
