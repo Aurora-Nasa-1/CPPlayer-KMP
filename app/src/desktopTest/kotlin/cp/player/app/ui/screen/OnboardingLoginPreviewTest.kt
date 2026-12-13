@@ -188,6 +188,46 @@ class OnboardingLoginPreviewTest {
     }
 
     @Test
+    fun `welcome step with two providers shows switch entry`() {
+        val bytes = render(width = 390, height = 900) {
+            OnboardingContent(
+                replay = false,
+                hasProvider = true,
+                isImporting = false,
+                importMessage = null,
+                loadedProviders = listOf(
+                    OnboardProviderRow(id = "netease", name = "网易云音乐", meta = "Netease · v1.0", active = true),
+                    OnboardProviderRow(id = "qq", name = "QQ 音乐", meta = "QQMusic · v2.0", active = false),
+                ),
+                initialPage = 0,
+                providerSummary = "网易云音乐",
+            )
+        }
+        write("onboarding-welcome-switchable.png", bytes)
+        assertTrue(bytes.size > 12_000, "可切换欢迎页预览不应为空，实际 ${bytes.size} bytes")
+    }
+
+    @Test
+    fun `provider step renders switchable provider cards`() {
+        val bytes = render(width = 390, height = 1100) {
+            OnboardingContent(
+                replay = false,
+                hasProvider = true,
+                isImporting = false,
+                importMessage = null,
+                loadedProviders = listOf(
+                    OnboardProviderRow(id = "netease", name = "网易云音乐", meta = "Netease · v1.0", active = true),
+                    OnboardProviderRow(id = "qq", name = "QQ 音乐", meta = "QQMusic · v2.0", active = false),
+                ),
+                initialPage = 1,
+                providerSummary = "网易云音乐",
+            )
+        }
+        write("onboarding-provider-switchable.png", bytes)
+        assertTrue(bytes.size > 10_000, "可切换音源步骤预览不应为空，实际 ${bytes.size} bytes")
+    }
+
+    @Test
     fun `done step renders provider and account summary`() {
         val bytes = render(width = 390, height = 800) {
             OnboardingContent(

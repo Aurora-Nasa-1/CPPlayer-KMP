@@ -183,7 +183,7 @@ internal fun OnboardingHeader(
         CpText(
             text = title,
             style = MaterialTheme.typography.displaySmall.copy(lineHeight = 40.sp),
-            fontWeight = FontWeight.ExtraBold,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             maxLines = 3,
@@ -192,7 +192,7 @@ internal fun OnboardingHeader(
             CpText(
                 text = accentTitle,
                 style = MaterialTheme.typography.displaySmall.copy(lineHeight = 40.sp),
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
