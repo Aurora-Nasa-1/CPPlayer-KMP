@@ -278,6 +278,9 @@ interface AccountStrings {
     /** @param count 全部热门歌曲条数（「展开全部」按钮）。 */
     fun expandAllSongs(count: Int): String
 
+    /** 歌手主页热门歌曲分区的页内搜索框占位文案。 */
+    val artistSongSearchHint: String
+
     val albumsSection: String
 
     /** @param count 专辑数。 */
@@ -493,6 +496,7 @@ object AccountStringsZh : AccountStrings {
     override val topSongs = "热门歌曲"
     override fun songCount(count: Int) = "$count 首"
     override fun expandAllSongs(count: Int) = "展开全部 $count 首"
+    override val artistSongSearchHint = "在歌手歌曲中搜索..."
     override val albumsSection = "专辑"
     override fun albumCount(count: Int) = "$count 张"
     override val playlistsSection = "歌单"
@@ -688,6 +692,7 @@ object AccountStringsEn : AccountStrings {
     override val topSongs = "Top songs"
     override fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
     override fun expandAllSongs(count: Int) = "Show all $count songs"
+    override val artistSongSearchHint = "Search this artist's songs..."
     override val albumsSection = "Albums"
     override fun albumCount(count: Int) = if (count == 1) "1 album" else "$count albums"
     override val playlistsSection = "Playlists"

@@ -25,7 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -71,6 +74,7 @@ import cp.player.app.ui.component.ArtistAvatar
 import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpRouteScaffold
+import cp.player.app.ui.component.CpSearchField
 import cp.player.app.ui.component.SongDetailInfoDialog
 import cp.player.app.ui.component.SongOptionsSheet
 import cp.player.app.ui.navigation.LocalAppNavigator
@@ -92,6 +96,7 @@ import cp.player.app.ui.component.smartScrollHighlight
 import cp.player.app.ui.component.SongMenuActions
 import cp.player.app.ui.component.songShareText
 import cp.player.app.ui.component.playlistShareText
+import cp.player.app.platform.BackHandler
 import cp.player.app.platform.shareText
 import cp.player.app.ui.util.UiEvents
 import cp.player.core.music.ProfileBundle
@@ -226,8 +231,56 @@ private fun UserProfileContent(
     val resolvedChatTarget = bundle?.resolvedUserResourceId?.toLongOrNull() ?: uid.toLongOrNull() ?: 0L
     // 热门歌曲最多 50 首，默认全展开会把下面的「专辑」推到很远的滚动位置。
     var songsExpanded by androidx.compose.runtime.saveable.rememberSaveable(uid) { mutableStateOf(false) }
-    val visibleSongs = if (songsExpanded) songs else songs.take(SONG_PREVIEW)
-    val profileItemKeys = remember(bundle, visibleSongs, songsExpanded) {
+    var artistSearchQuery by androidx.compose.runtime.saveable.rememberSaveable(uid) { mutableStateOf("") }
+    var isArtistSearchActive by androidx.compose.runtime.saveable.rememberSaveable(uid) { mutableStateOf(false) }
+    val artistSearchFocusRequester = remember { FocusRequester() }
+    val artistSearchActiveQuery = artistSearchQuery.trim()
+    val isArtistSearching = artistSearchActiveQuery.isNotEmpty()
+    val filteredSongs = remember(songs, artistSearchActiveQuery) {
+        if (artistSearchActiveQuery.isEmpty()) {
+            songs
+        } else {
+            songs.filter { track ->
+                track.name.contains(artistSearchActiveQuery, ignoreCase = true) ||
+                    track.artist.contains(artistSearchActiveQuery, ignoreCase = true) ||
+                    track.album?.contains(artistSearchActiveQuery, ignoreCase = true) == true
+            }
+        }
+    }
+    val visibleSongs = when {
+        isArtistSearching -> filteredSongs
+        songsExpanded -> songs
+        else -> songs.take(SONG_PREVIEW)
+    }
+    val filteredMediaIds = remember(filteredSongs, provider) {
+        filteredSongs.map { AppModel.toMediaId(it.id, provider) }
+    }
+    val playSongs = if (isArtistSearching) filteredSongs else songs
+    val playMediaIds = if (isArtistSearching) filteredMediaIds else mediaIds
+    val toggleArtistSearch: () -> Unit = {
+        isArtistSearchActive = !isArtistSearchActive
+        if (!isArtistSearchActive) artistSearchQuery = ""
+    }
+    BackHandler(enabled = isArtistSearchActive) {
+        isArtistSearchActive = false
+        artistSearchQuery = ""
+    }
+    LaunchedEffect(isArtistSearchActive) {
+        if (isArtistSearchActive) {
+            try {
+                artistSearchFocusRequester.requestFocus()
+            } catch (_: Exception) {
+            }
+        }
+    }
+    val profileItemKeys = remember(
+        bundle,
+        visibleSongs,
+        songsExpanded,
+        isArtistSearchActive,
+        isArtistSearching,
+        filteredSongs,
+    ) {
         if (bundle == null) emptyList()
         else buildList {
             add("hero")
@@ -237,8 +290,10 @@ private fun UserProfileContent(
             }
             if (songs.isNotEmpty()) {
                 add("songs-header")
+                if (isArtistSearchActive) add("songs-search-bar")
+                if (isArtistSearching && filteredSongs.isEmpty()) add("songs-search-empty")
                 visibleSongs.forEach { add("song-${it.id}") }
-                if (songs.size > SONG_PREVIEW) add("songs-toggle")
+                if (songs.size > SONG_PREVIEW && !isArtistSearching) add("songs-toggle")
             }
             if (bundle.playlists.isNotEmpty()) {
                 add("playlists-header")
@@ -379,37 +434,107 @@ private fun UserProfileContent(
                     item {
                         SectionHeader(
                             title = s.account.topSongs,
-                            supportingText = s.account.songCount(songs.size),
+                            supportingText = if (isArtistSearching) {
+                                "${filteredSongs.size} / ${songs.size}"
+                            } else {
+                                s.account.songCount(songs.size)
+                            },
                             modifier = Modifier.padding(
                                 start = CpSpacing.pageHorizontal,
                                 end = CpSpacing.pageHorizontal,
                                 top = 12.dp,
                             ),
                             action = {
-                                Surface(
-                                    onClick = {
-                                        val shuffled = mediaIds.shuffled()
-                                        if (shuffled.isNotEmpty()) {
-                                            scope.launch {
-                                                AppModel.playback.playQueue(shuffled, startIndex = 0)
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.size(44.dp).cpPressScale(pressedScale = 0.90f),
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Shuffle,
-                                            contentDescription = s.player.shuffle,
-                                            modifier = Modifier.size(20.dp),
-                                        )
+                                    Surface(
+                                        onClick = toggleArtistSearch,
+                                        modifier = Modifier.size(44.dp).cpPressScale(pressedScale = 0.90f),
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = if (isArtistSearchActive) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = if (isArtistSearchActive) {
+                                                    Icons.Filled.Close
+                                                } else {
+                                                    Icons.Filled.Search
+                                                },
+                                                contentDescription = if (isArtistSearchActive) {
+                                                    s.common.close
+                                                } else {
+                                                    s.common.search
+                                                },
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        onClick = {
+                                            val shuffled = playMediaIds.shuffled()
+                                            if (shuffled.isNotEmpty()) {
+                                                scope.launch {
+                                                    AppModel.playback.playQueue(shuffled, startIndex = 0)
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.size(44.dp).cpPressScale(pressedScale = 0.90f),
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Shuffle,
+                                                contentDescription = s.player.shuffle,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
                                     }
                                 }
                             },
                         )
+                    }
+                    if (isArtistSearchActive) {
+                        item(key = "artist-songs-search-bar") {
+                            CpSearchField(
+                                query = artistSearchQuery,
+                                onQueryChange = { artistSearchQuery = it },
+                                onSubmit = {},
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = CpSpacing.pageHorizontal,
+                                        end = CpSpacing.pageHorizontal,
+                                        top = 4.dp,
+                                        bottom = 4.dp,
+                                    ),
+                                placeholder = s.account.artistSongSearchHint,
+                                focusRequester = artistSearchFocusRequester,
+                                onEscape = {
+                                    if (artistSearchQuery.isBlank()) {
+                                        isArtistSearchActive = false
+                                    }
+                                    artistSearchQuery = ""
+                                    true
+                                },
+                            )
+                        }
+                    }
+                    if (isArtistSearching && filteredSongs.isEmpty()) {
+                        item(key = "artist-songs-search-empty") {
+                            ContentState(
+                                title = s.album.emptyTracks,
+                                message = s.album.noSearchMatch(artistSearchActiveQuery),
+                            )
+                        }
                     }
                     items(visibleSongs.size, key = { "song-${visibleSongs[it].id}" }) { index ->
                         val track = visibleSongs[index]
@@ -427,14 +552,14 @@ private fun UserProfileContent(
                                 smartScroll.markOpenedPlayer(songKey)
                                 CoverFlight.play(track.id, track.coverUrl)
                                 AppModel.playTrackClicked(AppModel.toMediaId(track.id, provider)) {
-                                    AppModel.playback.playQueue(mediaIds, index)
+                                    AppModel.playback.playQueue(playMediaIds, index)
                                 }
                             },
                             onOptionsClick = { songOptionsTarget = track },
                             actions = SongMenuActions(
                                 onPlay = {
                                     CoverFlight.play(track.id, track.coverUrl)
-                                    scope.launch { AppModel.playback.playQueue(mediaIds, index) }
+                                    scope.launch { AppModel.playback.playQueue(playMediaIds, index) }
                                 },
                                 onPlayMv = track.mvId?.takeIf { it > 0 }?.let { mvId ->
                                     { navigator.push(AppRoute.VideoPlayer(AppModel.toMvMediaId(mvId, provider, track.id), title = "${track.name} - MV")) }
@@ -672,8 +797,8 @@ private fun UserProfileContent(
                 // 与行内点击走**同一条**播放动线：一起听「跟随」开启时点「播放」是
                 // 「下一首播放」，直接 playQueue 会绕过那个语义。
                 AppModel.playTrackClicked(trackMediaId) {
-                    val index = songs.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                    AppModel.playback.playQueue(mediaIds, index)
+                    val index = playSongs.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                    AppModel.playback.playQueue(playMediaIds, index)
                 }
             },
             onToggleFavorite = {
