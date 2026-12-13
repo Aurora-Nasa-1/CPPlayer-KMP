@@ -149,3 +149,8 @@ sentry-wizard.exe
 # Regenerated on demand; the review dir holds third-party package ZIPs.
 artifacts/
 .pluginrepo-package-review/
+
+# 本地工具状态 / 重复副本 / AOSP 存根（只留本机，勿提交）
+.commandcode/
+.skills/
+android/
