@@ -37,9 +37,11 @@ import cp.player.app.ui.theme.cpPageSurface
  *    （见 [DesktopRouteTitle] 与 `DesktopTitleBar`），页面**不再自绘顶栏**，
  *    否则窗口顶部会叠两条 chrome（44dp 标题栏 + 64dp 顶栏）。[topBarActions] 改在正文顶部
  *    渲染一行紧凑按钮，不会丢。
- * 3. 其余（安卓 / 窄屏 / 移动端）—— 自绘 [AppScaffold] + [CpBackButton]。
- *    顶栏通过 `sharedBounds` 在页面转场时保持居顶淡入淡出、不随页面横移，
- *    同时完整保留 `LargeTopAppBar` 随列表滚动的动态展开与收缩功能。
+ * 3. 其余（安卓 / 窄屏 / 平板宽轨的次级页面）—— [AppScaffold] 在**壳层有顶栏**时不出顶栏，
+ *    只把「标题 / 返回 / 右侧动作」登记给壳层那条**唯一**的顶栏（见 [ShellTopBarClaim]）：
+ *    顶栏不进页面转场，切换时原地不动、只有文字与按钮换，一级页与二级页也不再有两条
+ *    外观不同的栏。壳层没提供宿主时（预览 / 测试）[AppScaffold] 照旧自绘。
+ *    页面两侧都不要 `sharedBounds` 这类补丁 —— 顶栏压根不在页面里，没有需要修补的位移。
  *
  * @param title 页面标题。宽屏（判据 3）会显示在顶栏上；判据 2 会发布给窗口标题栏。
  * @param onBack 返回动作。传 `null` 表示这一页没有返回（例如作为根页被复用）。
@@ -146,6 +148,9 @@ fun CpRouteScaffold(
         return
     }
 
+    // 移动端 / 平板宽轨：壳层顶栏是**唯一**那条，`AppScaffold` 会自己把标题与动作登记过去
+    // （见 `ShellTopBarClaim`），本页不出顶栏。桌面展开态走上面的窗口 chrome 分支，
+    // 其余（预览 / 测试里没有壳层宿主）由 `AppScaffold` 自绘。
     AppScaffold(
         title = { CpText(title) },
         onBackPressed = onBack,
@@ -173,7 +178,7 @@ fun CpRouteScaffold(
  * 那个连 FAB 都没画（见上）。合成一个函数，免得再各改一份。
  */
 @Composable
-private fun RouteFabSlot(
+internal fun RouteFabSlot(
     fab: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {

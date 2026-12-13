@@ -935,11 +935,18 @@ private fun NarrowLayout(
     maxWidth: Dp = 360.dp,
 ) {
     val s = cpStrings()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val windowChromeActive = LocalWindowChromeActive.current
+    val shellTopBarState = cp.player.app.ui.component.LocalShellTopBarScrollState.current
+        ?.takeIf { !windowChromeActive }
+    val scrollBehavior = if (shellTopBarState != null) {
+        TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = shellTopBarState)
+    } else {
+        TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    }
         val collapsedFraction = scrollBehavior.state.collapsedFraction
         // 滑动开始时封面与副信息逐步淡出并缩减，滚动超 40% 深度时完全收缩取消封面
         val coverFraction = (1f - collapsedFraction * 2.5f).coerceIn(0f, 1f)
-        val hasNavigationIcon = state.selectionMode || !LocalWindowChromeActive.current
+        val hasNavigationIcon = state.selectionMode || !windowChromeActive
         val searchExpandedWidth = minOf(
             maxWidth - (if (hasNavigationIcon) 56.dp else 16.dp) - 20.dp,
             400.dp,

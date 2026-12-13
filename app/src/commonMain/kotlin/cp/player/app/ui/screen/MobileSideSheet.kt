@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
@@ -52,15 +54,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.BackHandler
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.model.HomeScreenModel
 import cp.player.app.ui.navigation.NavShortcuts
+import cp.player.app.ui.navigation.compositionModel
 import cp.player.app.ui.util.rememberCoverImageRequest
+import cp.player.core.music.PlaylistSummary
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+/** 手机抽屉「我的歌单」区直接展示的歌单上限；超出走「查看全部」进曲库 tab。 */
+private const val MOBILE_DRAWER_PLAYLIST_LIMIT = 6
 
 /**
  * 手机端侧边导航宿主（参考 PixelPlayerOSS `AppSidebarDrawer`）。
@@ -97,6 +108,9 @@ internal fun MobileSideSheet(
     onSelectShortcut: (RailShortcut) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAccount: () -> Unit,
+    onOpenPlaylist: (PlaylistSummary) -> Unit,
+    onOpenAllPlaylists: () -> Unit,
+    onSidebarPlaylistsChanged: (Set<String>) -> Unit,
 ) {
     // 关闭态完全不进组合：不留下任何全屏覆盖节点，从根上杜绝覆盖层挡住下方点击
     // （本仓库曾有覆盖 Box 吞掉整屏手势、把设置面板点死的事故）。
@@ -136,6 +150,7 @@ internal fun MobileSideSheet(
                     .fillMaxHeight()
                     .fillMaxWidth(0.84f)
                     .widthIn(max = 340.dp),
+                drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
                 drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             ) {
                 MobileDrawerHub(
@@ -147,6 +162,9 @@ internal fun MobileSideSheet(
                     onSelectShortcut = onSelectShortcut,
                     onOpenSettings = onOpenSettings,
                     onOpenAccount = onOpenAccount,
+                    onOpenPlaylist = onOpenPlaylist,
+                    onOpenAllPlaylists = onOpenAllPlaylists,
+                    onSidebarPlaylistsChanged = onSidebarPlaylistsChanged,
                     onRequestClose = { scope.launch { drawerState.close() } },
                 )
             }
@@ -171,12 +189,52 @@ private fun MobileDrawerHub(
     onSelectShortcut: (RailShortcut) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAccount: () -> Unit,
+    onOpenPlaylist: (PlaylistSummary) -> Unit,
+    onOpenAllPlaylists: () -> Unit,
+    onSidebarPlaylistsChanged: (Set<String>) -> Unit,
     onRequestClose: () -> Unit,
 ) {
     val strings = cpStrings()
     val labels = strings.navigation
     val profile by AppModel.userProfileFlow.collectAsState()
     var showEditor by remember { mutableStateOf(false) }
+
+    // 侧栏歌单数据：与桌面侧栏同一个 Presenter（loadDiscovery=false 只拉用户歌单 / 收藏夹）。
+    // 它内部已订阅 音源(sourceGeneration) / 账号(accountGeneration) / 歌单变更(playlistGeneration)
+    // 三代际，并使用按 provider/account/session 分键的 SWR 缓存：切源、切号后只会拿到新身份的
+    // 歌单，不会把上一个音源 / 账号的列表混进来。compositionModel 的 ViewModelStore 跟随抽屉
+    // Popup 生命周期，关闭即 clear，取消全部世代订阅，不在抽屉外残留协程。
+    val homeModel = compositionModel { HomeScreenModel(loadDiscovery = false) }
+    val homeState by homeModel.state.collectAsState()
+    val likedPlaylist = homeState.likedPlaylist
+    val sidebarPlaylists = homeState.sidebarPlaylists
+
+    // 只订阅「当前播放来源歌单 id」，避开播放进度 200ms 轮询触发整抽屉重组（与桌面侧栏同法）。
+    val playingSourceId by remember(AppModel.playback.state) {
+        AppModel.playback.state.map { it.sourceId }.distinctUntilChanged()
+    }.collectAsState(initial = null)
+
+    // 上报当前抽屉认得的歌单（含收藏夹）。切账号 / 切音源 / 删除歌单后，宿主据此收掉仍打开着的
+    // 对应详情栈（MainNavState.pruneMissingPlaylists），与桌面侧栏 onSidebarPlaylistsChanged 同一处理。
+    val visiblePlaylistIds = sidebarPlaylists
+        .mapTo(mutableSetOf()) { it.resourceId }
+        .apply { likedPlaylist?.let { add(it.resourceId) } }
+    LaunchedEffect(visiblePlaylistIds) {
+        onSidebarPlaylistsChanged(visiblePlaylistIds)
+    }
+
+    // 「我喜欢的音乐」快捷项：当前音源 / 账号下有云端收藏夹时，直接打开该在线歌单详情；
+    // 否则（本地模式 / 未登录 / 收藏夹尚未拉回）回落到纯本地喜欢（LocalLibrary tab 3）。
+    // 与桌面侧栏 likedPlaylist?.let(onOpenPlaylist) ?: onOpenLocalFavorites() 是同一条回退链，
+    // 避免在线账号点「我喜欢的音乐」却进到与云端隔离的本地喜欢空页。
+    val handleSelectShortcut: (RailShortcut) -> Unit = { shortcut ->
+        val onlineLiked = likedPlaylist
+        if (shortcut.key == NavShortcuts.LIKED && onlineLiked != null) {
+            onOpenPlaylist(onlineLiked)
+        } else {
+            onSelectShortcut(shortcut)
+        }
+    }
 
     Column(Modifier.fillMaxHeight()) {
         DrawerHeader(
@@ -226,7 +284,7 @@ private fun MobileDrawerHub(
                         )
                     },
                     modifier = Modifier.padding(vertical = 2.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = CircleShape,
                     colors = drawerItemColors(),
                 )
             }
@@ -238,10 +296,40 @@ private fun MobileDrawerHub(
                 ShortcutGrid(
                     shortcuts = shortcuts,
                     onSelect = { shortcut ->
-                        onSelectShortcut(shortcut)
+                        handleSelectShortcut(shortcut)
                         onRequestClose()
                     },
                 )
+            }
+
+            // 我的歌单：当前音源 + 账号下的用户歌单。收藏夹已被 sidebarPlaylists 剔除，
+            // 「我喜欢的音乐」由上面的快捷项承载，避免同一目的地出现两个入口。本地模式 /
+            // 未登录 / 列表为空时整块不绘制——本地音乐由「本地音乐」快捷项与本地曲库承载。
+            val shownPlaylists = sidebarPlaylists.take(MOBILE_DRAWER_PLAYLIST_LIMIT)
+            if (shownPlaylists.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                MobilePlaylistsHeader(
+                    totalCount = sidebarPlaylists.size,
+                    showAllAction = sidebarPlaylists.size > shownPlaylists.size,
+                    onOpenAll = {
+                        onOpenAllPlaylists()
+                        onRequestClose()
+                    },
+                )
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    shownPlaylists.forEach { playlist ->
+                        MobilePlaylistRow(
+                            playlist = playlist,
+                            isPlayingSource = playingSourceId != null &&
+                                playingSourceId == playlist.resourceId,
+                            onClick = {
+                                onOpenPlaylist(playlist)
+                                onRequestClose()
+                            },
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(16.dp))
@@ -269,7 +357,7 @@ private fun MobileDrawerHub(
                 )
             },
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            shape = RoundedCornerShape(16.dp),
+            shape = CircleShape,
             colors = drawerItemColors(),
         )
     }
@@ -292,18 +380,19 @@ private fun DrawerHeader(
     onHeaderClick: () -> Unit,
     onEditClick: () -> Unit,
 ) {
-    Row(
+    Surface(
+        onClick = onHeaderClick,
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
     ) {
         Row(
             modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(20.dp))
-                .clickable(onClick = onHeaderClick)
-                .padding(vertical = 4.dp),
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!avatarUrl.isNullOrBlank()) {
@@ -320,13 +409,13 @@ private fun DrawerHeader(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
+                        .background(MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.Filled.Person,
                         contentDescription = title,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        tint = MaterialTheme.colorScheme.onPrimary,
                     )
                 }
             }
@@ -334,25 +423,24 @@ private fun DrawerHeader(
             Column(Modifier.weight(1f)) {
                 CpText(
                     title,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.height(2.dp))
                 CpText(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
                 )
             }
-        }
-
-        IconButton(onClick = onEditClick, modifier = Modifier.size(40.dp)) {
-            Icon(
-                Icons.Filled.Edit,
-                contentDescription = editContentDescription,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-            )
+            IconButton(onClick = onEditClick, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    Icons.Filled.Edit,
+                    contentDescription = editContentDescription,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }
@@ -366,6 +454,121 @@ private fun SectionLabel(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 6.dp),
     )
+}
+
+/**
+ * 手机抽屉「我的歌单」分组标题：左侧分组名；歌单超过展示上限时，右侧给「总数 ›」全部入口，
+ * 无障碍描述用完整的「查看全部 N 个歌单」。与桌面 SidebarPlaylistsHeader 同一信息结构，
+ * 点击区按手机抽屉的大触控目标放大。
+ */
+@Composable
+private fun MobilePlaylistsHeader(
+    totalCount: Int,
+    showAllAction: Boolean,
+    onOpenAll: () -> Unit,
+) {
+    val labels = cpStrings().navigation
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CpText(
+            labels.sectionMyPlaylists,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        if (showAllAction) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable(onClick = onOpenAll)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CpText(
+                    totalCount.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = labels.allPlaylists(totalCount),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 手机抽屉里的单个歌单入口行：40dp 圆角封面 + 名称 / 曲目数；正在作为播放来源时用主色强调。
+ * 与 ShortcutCard 的 tonal 快捷卡片区分：这是歌单列表行，节拍对齐主导航条目。
+ */
+@Composable
+private fun MobilePlaylistRow(
+    playlist: PlaylistSummary,
+    isPlayingSource: Boolean,
+    onClick: () -> Unit,
+) {
+    val labels = cpStrings().navigation
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.QueueMusic,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+            if (!playlist.coverUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = rememberCoverImageRequest(playlist.coverUrl, targetPx = 128),
+                    contentDescription = playlist.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            CpText(
+                playlist.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (isPlayingSource) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (isPlayingSource) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            CpText(
+                labels.playlistTrackCount(playlist.trackCount),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+    }
 }
 
 /**

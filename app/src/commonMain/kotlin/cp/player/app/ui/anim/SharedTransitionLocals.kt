@@ -5,16 +5,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.animation.SharedTransitionScope
 
 /**
- * App 根部 [androidx.compose.animation.SharedTransitionLayout] 的 scope。
+ * 共享元素转场 [androidx.compose.animation.SharedTransitionLayout] 的 scope。
  *
- * 由 `App.kt` 在根部提供，覆盖整棵根 Navigator（含路由页与全局 MiniPlayer）。
- * 路由页（如 [cp.player.app.ui.screen.PlayerScreen]）的共享元素必须用它，
- * 才能与全局 MiniPlayer 的同名 sharedBounds 配对 —— 此前路由页各自新建
- * SharedTransitionLayout，两个 scope 之间永远配不上对，「从歌单点 MiniPlayer
- * 展开播放页没有动画」就是这么来的。
- *
- * 注意：`MainScreen` 内部还有**自己的** SharedTransitionLayout（内嵌播放页与
- * 壳层 MiniPlayer 那一对），内层优先 —— 两套互不串扰。
+ * 由 `App.kt` 在根层提供，只覆盖「全局 MiniPlayer + 独立播放页覆盖层」这一对
+ * （小卡片长成全屏）。页面栈**不在**这层作用域里 —— 顶栏归壳层画、不进页面转场，
+ * 栈里没有共享元素，塞进来只会让整棵页面树每帧白跑一遍 Lookahead 测量。
  */
 val LocalSharedTransitionScope = staticCompositionLocalOf<SharedTransitionScope?> { null }
 

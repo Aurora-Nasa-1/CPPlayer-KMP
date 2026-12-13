@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -590,10 +591,10 @@ fun App(
                                         playerOverlay, desktopPlayerMotion,
                                     )
 
-                                    // ⚠️ SharedTransitionLayout 仅包住「全局 MiniPlayer」与「独立播放页覆盖层」
-                                    // 这一层浮层（由 GlobalMiniPlayerHost 内部提供），不再包住底层的 RouteDisplay：
-                                    // 页面栈内无任何 sharedBounds，移出 LookaheadScope 后可彻底避免每次切页/滚动
-                                    // 触发全树两遍 Lookahead 测量，消除首帧阻塞与掉帧。
+                                    // 全应用只有**一处** SharedTransitionLayout：本函数底部那份，
+                                    // 只罩「全局 MiniPlayer + 独立播放页覆盖层」这一对（小卡片长成全屏）。
+                                    // 页面栈刻意留在它之外 —— 顶栏归壳层、不进页面转场，栈里没有
+                                    // 任何共享元素，塞进 LookaheadScope 只会让整棵页面树每帧白跑一遍测量。
                                     GlobalMiniPlayerHost(
                                         show = shouldShowGlobalMiniPlayer(
                                             startDestination = startDestination,
@@ -602,8 +603,8 @@ fun App(
                                                 cp.player.app.ui.util.DesktopShell.miniPlayerBlockedByChat,
                                             miniPlayerHiddenByOverlay =
                                                 cp.player.app.ui.util.DesktopShell.isMiniPlayerHiddenByOverlay,
+                                            contentTopRoute = cp.player.app.ui.util.DesktopShell.contentTopRoute,
                                         ),
-                                        mainScreenVisible = (navigator.lastOrNull as? AppNavKey.Route)?.route is AppRoute.Main,
                                         playerTransition = playerTransition,
                                         desktopPlayerMotion = desktopPlayerMotion,
                                         onClick = { playerOverlay.open() },
@@ -646,30 +647,36 @@ fun App(
                                             CompositionLocalProvider(
                                                 cp.player.app.ui.util.LocalKeyboardSurfaceActive provides !playerOverlay.isVisibleOnScreen,
                                             ) {
-                                                CpNavDisplay(
-                                                    stack = navigator,
-                                                    entryProvider = rootEntryProvider,
-                                                    contentKeyOf = AppNavKey::contentKey,
-                                                    routeKeyNameOf = AppNavKey::routeKeyName,
-                                                    backEnabled = !playerOverlay.isExpanded,
-                                                    predictiveBackEnabled = predictiveBackEnabled,
-                                                    transition = { _, to, isPop ->
-                                                        if (isDesktop) {
-                                                            if (!isPop && to == PageMotion.Playlist) {
-                                                                // 仅桌面端进入歌单详情/每日推荐时配合 CoverFlight 落位；
-                                                                // 返回（isPop）走统一桌面返回转场。
-                                                                pageTransitions.playlistEnter()
+                                                val routeStack: @Composable () -> Unit = {
+                                                    CpNavDisplay(
+                                                        stack = navigator,
+                                                        entryProvider = rootEntryProvider,
+                                                        contentKeyOf = AppNavKey::contentKey,
+                                                        routeKeyNameOf = AppNavKey::routeKeyName,
+                                                        backEnabled = !playerOverlay.isExpanded,
+                                                        predictiveBackEnabled = predictiveBackEnabled,
+                                                        transition = { _, to, isPop ->
+                                                            if (isDesktop) {
+                                                                if (!isPop && to == PageMotion.Playlist) {
+                                                                    // 仅桌面端进入歌单详情/每日推荐时配合 CoverFlight 落位；
+                                                                    // 返回（isPop）走统一桌面返回转场。
+                                                                    pageTransitions.playlistEnter()
+                                                                } else {
+                                                                    pageTransitions.desktopRoute(isPop = isPop)
+                                                                }
                                                             } else {
-                                                                pageTransitions.desktopRoute(isPop = isPop)
+                                                                pageTransitions.mobilePage(isPop = isPop)
                                                             }
-                                                        } else {
-                                                            pageTransitions.mobilePage(isPop = isPop)
-                                                        }
-                                                    },
-                                                    predictiveTransition = { _, _, swipeEdge ->
-                                                        cp.player.app.ui.navigation.cpPredictivePopTransition(swipeEdge)
-                                                    },
-                                                )
+                                                        },
+                                                        predictiveTransition = { _, _, swipeEdge ->
+                                                            cp.player.app.ui.navigation.cpPredictivePopTransition(swipeEdge)
+                                                        },
+                                                    )
+                                                }
+                                                // 页面栈**不放**进 SharedTransitionLayout：顶栏由壳层画、
+                                                // 不进页面转场，栈里没有任何共享元素，套一层 LookaheadScope
+                                                // 只会让整棵页面树每帧多跑一遍测量。
+                                                routeStack()
                                             }
                                             // 播放页背景压暗遮罩（只读 FloatState 在 Draw 阶段绘制，0 重组）
                                             if (!desktopPlayerMotion) {
@@ -790,6 +797,11 @@ private fun NextTrackCoverPrefetchEffect() {
  * 首次启动时 `startDestination` 还不是 [AppStartDestination.Main]，本来就不会显示；
  * 真正漏的是「从设置里重看引导」——那时 `startDestination` 仍是 Main，只有按当前
  * 路由排除 [OnboardingScreen] 才能把它藏掉。
+ *
+ * ⚠️ [contentTopRoute] 是 `MainScreen` 内容区（内嵌 Navigator）的栈顶路由。
+ * NAV3 把壳层拆成「侧栏 / 底栏目的地」+「内容区栈」两层之后，聊天、视频、重看引导
+ * 都推进**内容区**那条栈，根栈顶恒为 `MainScreen` —— 只看根栈会把这些页面一律判成
+ * 「在首页」，小播放器就重新压在聊天输入栏和欢迎页上。所以两侧都要看。
  */
 internal fun shouldShowGlobalMiniPlayer(
     startDestination: AppStartDestination,
@@ -797,14 +809,21 @@ internal fun shouldShowGlobalMiniPlayer(
     miniPlayerBlockedByChat: Boolean,
     playerExpanded: Boolean = false,
     miniPlayerHiddenByOverlay: Boolean = false,
+    contentTopRoute: cp.player.app.presentation.navigation.AppRoute? = null,
 ): Boolean {
     val route = (lastItem as? AppNavKey.Route)?.route
+    val hidesOnRootRoute = route is AppRoute.Player ||
+        route is AppRoute.Chat ||
+        route is AppRoute.VideoPlayer ||
+        route is AppRoute.Onboarding
+    val hidesOnContentRoute = contentTopRoute is AppRoute.Player ||
+        contentTopRoute is AppRoute.Chat ||
+        contentTopRoute is AppRoute.VideoPlayer ||
+        contentTopRoute is AppRoute.Onboarding
     return startDestination is AppStartDestination.Main &&
         !playerExpanded &&
-        route !is AppRoute.Player &&
-        route !is AppRoute.Chat &&
-        route !is AppRoute.VideoPlayer &&
-        route !is AppRoute.Onboarding &&
+        !hidesOnRootRoute &&
+        !hidesOnContentRoute &&
         !miniPlayerBlockedByChat &&
         !miniPlayerHiddenByOverlay
 }
@@ -816,7 +835,6 @@ internal fun shouldShowGlobalMiniPlayer(
 @Composable
 private fun GlobalMiniPlayerHost(
     show: Boolean,
-    mainScreenVisible: Boolean,
     playerTransition: Transition<Boolean>,
     desktopPlayerMotion: Boolean,
     onClick: () -> Unit,
@@ -861,17 +879,20 @@ private fun GlobalMiniPlayerHost(
     // 尾留白直接取目标值，不逐帧做 animateDpAsState：
     // 它是列表末尾的底部留白，逐帧变化只会在页面转场期间让进出两个页面的 LazyColumn
     // 每帧重新测量布局并触发全树重组，带来明显顿挫。
+    // 「底栏在不在」读 `isBottomBarShown`（窄屏 + 栈顶是主壳层），不能用根栈判据 ——
+    // NAV3 之后根栈顶恒为 `MainScreen`，二级页盖上来时它照样为真。
+    val bottomBarOnScreenForTail = cp.player.app.ui.util.DesktopShell.isBottomBarShown
     val targetTailSpace = when {
         !show || !hasTrack || barHeightPx <= 0 -> 0.dp
         isDesktopDocked -> 0.dp
         desktopPlayerMotion && playerTransition.targetState -> 0.dp
         isMobileDocked -> {
-            val innerInset = if (mainScreenVisible) 0.dp else navigationBarInset
+            val innerInset = if (bottomBarOnScreenForTail) 0.dp else navigationBarInset
             (with(density) { barHeightPx.toDp() } - innerInset).coerceAtLeast(0.dp) + 8.dp
         }
         else -> {
             val extraGap = when {
-                !mainScreenVisible -> 0.dp
+                !bottomBarOnScreenForTail -> 0.dp
                 isTablet -> maxOf(12.dp, navigationBarInset + 12.dp)
                 expanded -> 12.dp
                 else -> 0.dp
@@ -887,7 +908,6 @@ private fun GlobalMiniPlayerHost(
             enabled = cp.player.app.ui.component.LocalLiquidGlassEnabled.current,
         ) { sceneModifier ->
             Box(Modifier.fillMaxSize()) {
-                // 页面栈位于 SharedTransitionLayout 之外，不承受 LookaheadScope 双遍测量；
                 // 桌面贴边底栏留白动画单独隔离在子组合中，避免驱动 pageContent 逐帧重组。
                 DockedDesktopSceneContainer(
                     dockedDesktopVisible = dockedDesktopVisible,
@@ -895,7 +915,7 @@ private fun GlobalMiniPlayerHost(
                     modifier = sceneModifier,
                     pageContent = pageContent,
                 )
-                // 仅「全局 MiniPlayer」与「独立播放页覆盖层」共用同一个 SharedTransitionLayout。
+                // 仅「全局 MiniPlayer」与「独立播放页覆盖层」共用这一份 SharedTransitionLayout。
                 SharedTransitionLayout(Modifier.fillMaxSize()) {
                     CompositionLocalProvider(
                         cp.player.app.ui.anim.LocalSharedTransitionScope provides this,
@@ -903,12 +923,10 @@ private fun GlobalMiniPlayerHost(
                         Box(Modifier.fillMaxSize()) {
                             GlobalMiniPlayerBarOverlay(
                                 show = show,
-                                mainScreenVisible = mainScreenVisible,
                                 expanded = expanded,
                                 isTablet = isTablet,
                                 desktopChrome = desktopChrome,
                                 effectiveFloating = effectiveFloating,
-                                isDesktopDocked = isDesktopDocked,
                                 isMobileDocked = isMobileDocked,
                                 playerTransition = playerTransition,
                                 desktopPlayerMotion = desktopPlayerMotion,
@@ -939,33 +957,39 @@ private fun DockedDesktopSceneContainer(
         label = "dockedDesktopReservedHeight",
     )
     val safeDockedDesktopReserved = dockedDesktopReserved.coerceAtLeast(0.dp)
-    Box(modifier.fillMaxSize().padding(bottom = safeDockedDesktopReserved)) {
-        pageContent()
-            if (dockedDesktopVisible) {
-                val sidebarInset = with(density) {
-                    cp.player.app.ui.util.DesktopShell.sidebarOccupiedWidthPx.toDp()
-                }.coerceAtLeast(0.dp)
-                if (sidebarInset > 0.dp) {
-                    val customInterfaceBg = LocalCustomInterfaceBackgroundActive.current
-                    val bottomFadeColor = cp.player.app.ui.theme.cpChromeSurface().let {
-                        if (customInterfaceBg) it.copy(alpha = 0.78f) else it
-                    }
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .width(sidebarInset)
-                            .height(18.dp)
-                            .background(
-                                androidx.compose.ui.graphics.Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    0.35f to bottomFadeColor.copy(alpha = bottomFadeColor.alpha * 0.24f),
-                                    0.72f to bottomFadeColor.copy(alpha = bottomFadeColor.alpha * 0.68f),
-                                    1f to bottomFadeColor.copy(alpha = bottomFadeColor.alpha * 0.94f),
-                                ),
-                            ),
-                    )
+    Box(modifier.fillMaxSize()) {
+        // 页面（**含左侧栏**）整体让出贴边条的高度：内容不会被条压住。
+        Box(Modifier.fillMaxSize().padding(bottom = safeDockedDesktopReserved)) {
+            pageContent()
+        }
+        if (dockedDesktopVisible && safeDockedDesktopReserved > 0.dp) {
+            val sidebarInset = with(density) {
+                cp.player.app.ui.util.DesktopShell.sidebarOccupiedWidthPx.toDp()
+            }.coerceAtLeast(0.dp)
+            if (sidebarInset > 0.dp) {
+                val customInterfaceBg = LocalCustomInterfaceBackgroundActive.current
+                val fillerColor = cp.player.app.ui.theme.cpChromeSurface().let {
+                    if (customInterfaceBg) it.copy(alpha = 0.78f) else it
                 }
+                // 接缝上 18dp 的软过渡：侧栏内容在缩短后的下缘被裁掉，直接接一块实色
+                // 会留下一条硬边。
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .offset(y = -safeDockedDesktopReserved)
+                        .width(sidebarInset)
+                        .height(18.dp)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.35f to fillerColor.copy(alpha = fillerColor.alpha * 0.24f),
+                                0.72f to fillerColor.copy(alpha = fillerColor.alpha * 0.68f),
+                                1f to fillerColor.copy(alpha = fillerColor.alpha * 0.94f),
+                            ),
+                        ),
+                )
             }
+        }
     }
 }
 
@@ -977,12 +1001,10 @@ private fun DockedDesktopSceneContainer(
 @Composable
 private fun SharedTransitionScope.GlobalMiniPlayerBarOverlay(
     show: Boolean,
-    mainScreenVisible: Boolean,
     expanded: Boolean,
     isTablet: Boolean,
     desktopChrome: Boolean,
     effectiveFloating: Boolean,
-    isDesktopDocked: Boolean,
     isMobileDocked: Boolean,
     playerTransition: Transition<Boolean>,
     desktopPlayerMotion: Boolean,
@@ -992,6 +1014,11 @@ private fun SharedTransitionScope.GlobalMiniPlayerBarOverlay(
 ) {
     val density = LocalDensity.current
     val sidebarWidthPx = cp.player.app.ui.util.DesktopShell.sidebarOccupiedWidthPx
+    // 贴边融合底栏（DesktopDocked）横跨整窗、顶到左右两边：页面（含左侧栏）已在
+    // DockedDesktopSceneContainer 整体让出底栏高度，侧栏收在底栏上方，其右下以 6dp
+    // 内角与条顶边圆弧相接（见 DesktopSidebar 的 bottomShellCornerActive），因此贴边态
+    // 不再按侧栏宽度缩进。只有悬浮胶囊（DesktopFloating）才让到侧栏右侧的内容区。
+    val isDesktopDocked = desktopChrome && !isTablet && !effectiveFloating
     val rawSidebarInset = if (expanded && !isTablet && !isDesktopDocked && sidebarWidthPx > 0f) {
         with(density) { sidebarWidthPx.toDp() }
     } else 0.dp
@@ -1001,6 +1028,10 @@ private fun SharedTransitionScope.GlobalMiniPlayerBarOverlay(
         label = "miniPlayerSidebarInset",
     )
     val bottomBarVisiblePx = cp.player.app.ui.util.DesktopShell.miniPlayerBottomBarVisiblePx
+    // 「底栏是否真的在屏上」：窄屏布局 + 栈顶仍是主壳层，由 `MainScreen` 发布。
+    // ⚠️ 不能用「根栈顶是不是 MainScreen」这种判据：NAV3 之后根栈顶恒为 `MainScreen`，
+    // 二级页盖上来时它照样为真，小播放器就会一直悬在离屏底一整个底栏高的位置。
+    val bottomBarShown = cp.player.app.ui.util.DesktopShell.isBottomBarShown
     // 底栏的**收起进度**：与底栏自身下沉量同源（`MainScreen` 的 `bottomBarHide.fraction`）。
     // 小播放器的形态变换全吃这一个数 —— 底栏沉多少、卡片就收多少。
     val bottomBarCollapseRaw = cp.player.app.ui.util.DesktopShell.miniPlayerBottomBarCollapseFraction
@@ -1022,23 +1053,24 @@ private fun SharedTransitionScope.GlobalMiniPlayerBarOverlay(
     } else {
         fallbackBodyDp
     }
-    // 「底栏正躺在屏上」= 主屏 + 非平板 + 宿主已经量到过高度（负值 = 未初始化）。
-    // 只有这种场景下小播放器才该**跟手**；其余场景（子页面 / 平板 / 桌面宽屏）没有可跟随的对象。
-    val bottomBarOnScreen = mainScreenVisible && !isTablet && bottomBarCollapseRaw >= 0f
+    // 「底栏正躺在屏上」= 窄屏 + 栈顶仍是主壳层 + 宿主已经量到过高度（负值 = 未初始化）。
+    // 只有这种场景下小播放器才该**跟手**；其余场景（二级页 / 平板 / 桌面宽屏）没有可跟随的对象。
+    val bottomBarOnScreen = bottomBarShown && !isTablet && bottomBarCollapseRaw >= 0f
     val bottomBarCollapse = when {
         isTablet -> 1f
-        !mainScreenVisible -> 1f
+        !bottomBarShown -> 1f
         bottomBarCollapseRaw >= 0f -> bottomBarCollapseRaw.coerceIn(0f, 1f)
         else -> 0f
     }
-    // 底栏是否「在屏上」的动画量（子页面 push/pop 时 1↔0）：底栏退场只是图形层下沉，
-    // 布局高度不变，所以小播放器的间隙必须自己乘这个量，否则返回主屏时会「先跳到全高、再等底栏浮上来」。
+    // 「底栏在屏上」的动画量（push/pop 时 1↔0）：底栏退出时槽位跟着收（见 `AppNavigationBar`），
+    // 小播放器的间隙必须也乘这个量，否则返回主屏时会「先跳到全高、再等底栏浮上来」。
     val navBarPresence by animateFloatAsState(
-        targetValue = if (mainScreenVisible) 1f else 0f,
+        targetValue = if (bottomBarShown) 1f else 0f,
         animationSpec = cp.player.app.ui.theme.CpMotion.spatial(),
         label = "miniPlayerNavBarPresence",
     )
-    val isBottomBarShowing = mainScreenVisible && !isTablet && (if (bottomBarVisiblePx >= 0f) barVisibleDp > 36.dp else true)
+    val isBottomBarShowing = bottomBarShown && !isTablet &&
+        (if (bottomBarVisiblePx >= 0f) barVisibleDp > 36.dp else true)
     // 新底栏槽位**只量本体高**（间隙只画在本体内边距里）。迷你播放器落点公式：
     //   悬浮卡底边距屏底 = 本体可见高 + 视觉间隙 + 12dp（与本体顶边留白）
     //   全宽底栏视觉间隙为 0，上式自然退化为「本体可见高 + 12dp」。
@@ -1055,8 +1087,9 @@ private fun SharedTransitionScope.GlobalMiniPlayerBarOverlay(
     // 全宽底栏下贴边偏好仍走 `MobileDocked` 无缝几何（`dockedBarDpWithInset` 以下）。
     val floatingTargetBottomGap = when {
         isTablet -> maxOf(12.dp, navigationBarInset + 12.dp)
-        mainScreenVisible && expanded -> 12.dp
-        mainScreenVisible -> maxOf(
+        expanded -> 12.dp
+        // 底栏真的在屏上时才按它的可见高抬升；二级页没有底栏，落点直接贴到窗口底。
+        bottomBarShown -> maxOf(
             (barVisibleDp + floatingBarExtraGap) * navBarPresence.coerceIn(0f, 1f) + 12.dp,
             navigationBarInset + 8.dp,
         )

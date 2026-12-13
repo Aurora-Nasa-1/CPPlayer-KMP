@@ -13,6 +13,9 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -237,6 +240,12 @@ internal fun <T : Any> rememberCpRouteNavEntryDecorator(
                 val navContentScope = LocalNavAnimatedContentScope.current
                 val outerKeyboardSurfaceActive = cp.player.app.ui.util.LocalKeyboardSurfaceActive.current
                 val isTop = latestIsTop.value(contentKey)
+                val pageSurface = cpPageSurface()
+                val entryBackground = if (LocalCustomInterfaceBackgroundActive.current) {
+                    Modifier
+                } else {
+                    Modifier.background(pageSurface)
+                }
                 CompositionLocalProvider(
                     LocalDisplayedRouteKey provides latestRouteKeyName.value(contentKey),
                     LocalPageReturnMode provides returnMode,
@@ -244,7 +253,13 @@ internal fun <T : Any> rememberCpRouteNavEntryDecorator(
                     cp.player.app.ui.util.LocalKeyboardSurfaceActive provides
                         (outerKeyboardSurfaceActive && isTop),
                 ) {
-                    entry.Content()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(entryBackground),
+                    ) {
+                        entry.Content()
+                    }
                 }
             },
         )

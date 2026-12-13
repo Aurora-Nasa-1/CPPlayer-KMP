@@ -207,8 +207,29 @@ object DesktopShell {
      */
     var miniPlayerBottomBarCollapseFraction by mutableStateOf(-1f)
 
+    /**
+     * 主壳层底部导航栏当前**是否真的在屏上**（窄屏布局 + 栈顶仍是主壳层），由 `MainScreen` 发布。
+     *
+     * 为什么不能只看 [miniPlayerBottomBarVisiblePx]：那个数只描述「本体高 × 收起比例」，
+     * 表达不了「这条栏根本不在这页」。NAV3 之后根栈顶恒为 `MainScreen`，
+     * 「是不是在主屏」这类判据读不出「二级页已经盖上来」——
+     * 于是没有底栏的二级页屏底会一直留着一条底栏的空白，根层小播放器也悬在离屏底
+     * 一整个底栏高的位置。
+     */
+    var isBottomBarShown by mutableStateOf(false)
+
     /** 桌面消息面板打开会话时隐藏根层 MiniPlayer，避免遮住固定输入栏。 */
     var miniPlayerBlockedByChat by mutableStateOf(false)
+
+    /**
+     * 主壳层**内容区**（`MainScreen` 里那条内嵌 Navigator）的当前栈顶路由，由 `MainScreen` 发布。
+     *
+     * 存在的理由：根层 MiniPlayer 的可见性判定在 `App.kt`，它只看得到**根栈**。
+     * NAV3 迁移后聊天 / 视频 / 重看引导这些页面是推进**内容区**那条栈的，根栈顶始终是
+     * `MainScreen` —— 于是「聊天界面不该有小播放器」这类判据全部读不到，小播放器就压在
+     * 输入栏 / 欢迎页上。把内容区栈顶一并发布出来，判定才能看到真正在屏上的那一页。
+     */
+    var contentTopRoute by mutableStateOf<cp.player.app.presentation.navigation.AppRoute?>(null)
 
     private val miniPlayerHideClaims = mutableStateListOf<Any>()
 

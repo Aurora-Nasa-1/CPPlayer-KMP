@@ -11,13 +11,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.material3.TopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -37,6 +39,13 @@ import cp.player.app.ui.theme.cpCardSurface
  * 当前顶栏是否处于滚动收缩 / 吸顶态。
  */
 internal val LocalTopBarCollapsed = compositionLocalOf { false }
+
+/**
+ * 壳层顶栏共享的滚动状态：由 MainScreen 在壳层根部注入，页面登记 behavior 时复用同一个
+ * [TopAppBarState]，使顶栏收缩 / 展开位置跨界面切换保持不变。预览 / 测试未注入时为 null，
+ * 页面回退到各自的初始展开态。
+ */
+internal val LocalShellTopBarScrollState = compositionLocalOf<TopAppBarState?> { null }
 
 /**
  * 顶栏圆形按钮及搜索胶囊的背景色：
@@ -106,7 +115,7 @@ fun CpTopBarActionButton(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppScaffold(
     title: @Composable () -> Unit,
@@ -124,7 +133,73 @@ fun AppScaffold(
     topBarContainerColor: Color = Color.Unspecified,
     content: @Composable (PaddingValues) -> Unit
 ) {
-    val actualScrollBehavior = scrollBehavior ?: TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val shellHost = LocalShellTopBarHost.current
+    val windowChromeActive = LocalWindowChromeActive.current
+    val shellTopBarState = LocalShellTopBarScrollState.current?.takeIf { !windowChromeActive }
+    // 壳层模式下默认 behavior 复用宿主的共享滚动状态，避免每个页面各自 remember 一份
+    // 初始展开态，切界面时被新 claim 的 behavior 拉回展开。显式传入的 behavior 仍优先，
+    // 但需要跨界面保持状态的调用方应复用宿主 topBarState（如歌单详情的折叠动画）。
+    val actualScrollBehavior = when {
+        scrollBehavior != null -> scrollBehavior
+        shellTopBarState != null ->
+            TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = shellTopBarState)
+        else -> TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    }
+
+    // 最左槽位与右侧槽位**只在这里构造一次**：自绘顶栏和「登记给壳层顶栏」两条路径
+    // 用的是同一批 lambda，样式不会再各自漂移。
+    val navIconSlot: (@Composable () -> Unit)? = navigationIcon ?: if (
+        onBackPressed != null && !windowChromeActive
+    ) {
+        {
+            CpBackButton(
+                onClick = onBackPressed,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+    } else {
+        null
+    }
+    val actionsSlot: @Composable RowScope.() -> Unit = actions ?: {
+        topBarActions.forEachIndexed { index, action ->
+            if (index > 0) Spacer(Modifier.width(4.dp))
+            CpTopBarActionButton(action, selected = topBarActionSelected.getOrElse(index) { false })
+        }
+        if (topBarActions.isNotEmpty()) {
+            Spacer(Modifier.width(8.dp))
+        }
+    }
+
+    // 壳层顶栏存在时：**本页不出顶栏**，只把内容登记过去（见 `ShellTopBarClaim`）。
+    // 这是「顶栏永不消失」的唯一保证 —— 顶栏住在壳层、不进页面转场，push/pop 时
+    // 它既不会跟着旧页滑走，也不会等新页滑进来才出现。
+    if (shellHost != null && !windowChromeActive) {
+        ShellTopBarClaimEffect(
+            host = shellHost,
+            title = title,
+            navigationIcon = navIconSlot,
+            actions = actionsSlot,
+            scrollBehavior = actualScrollBehavior,
+        )
+        // 顶栏的 nestedScroll 由壳层 Scaffold 挂（见 `MainScreen`），这里不能再挂一次：
+        // 同一个 connection 挂两层会吃到两份位移。
+        // FAB 也**不**交给 Scaffold 摆：它的落点要额外让出浮在页面之上的小播放器
+        // （`LocalMiniPlayerTailSpace`），而 Scaffold 只按系统 inset 摆，会被播放条压住。
+        // 走与 `CpRouteScaffold` 同一个槽位，两条路径的 FAB 位置才不会漂移。
+        Scaffold(
+            containerColor = containerColor,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            bottomBar = bottomBar,
+        ) { _ ->
+            Box(modifier = Modifier.fillMaxSize()) {
+                content(PaddingValues(0.dp))
+                if (isLoading) CpLoadingIndicator(modifier = Modifier.align(Alignment.Center))
+                RouteFabSlot(floatingActionButton, Modifier.align(Alignment.BottomEnd))
+            }
+        }
+        return
+    }
+
     val isTopBarCollapsed by remember(actualScrollBehavior) {
         derivedStateOf {
             actualScrollBehavior.state.collapsedFraction >= 0.65f ||
@@ -150,36 +225,15 @@ fun AppScaffold(
         floatingActionButton = floatingActionButton,
         topBar = {
             CompositionLocalProvider(LocalTopBarCollapsed provides isTopBarCollapsed) {
-                // 普通页转场由 NavDisplay 的 sharedAxisX 承担，不再对顶栏挂全局 sharedBounds，
-                // 避免每次 push/pop 都触发全树 SharedTransitionLayout Lookahead 两遍测量导致首帧卡顿。
                 val liquidGlass = LocalLiquidGlassEnabled.current
-                LargeTopAppBar(
+                LargeFlexibleTopAppBar(
                     title = title,
                     modifier = Modifier.cpLiquidGlass(
                         preset = LiquidGlassPreset.Chrome,
                         enabled = liquidGlass && isTopBarCollapsed,
                     ),
-                    navigationIcon = navigationIcon ?: {
-                        // 桌面端（窗口 chrome 接管时）**不自绘返回键**：返回入口统一由自绘标题栏
-                        // 承担（见 `DesktopTitleBar` 与 `DesktopShell`），否则同一屏会出现两个返回键
-                        // —— 一个在 44dp 标题栏里、一个在页面顶栏里，位置和外观都不一样。
-                        // 判据是 `LocalWindowChromeActive`（槽位是否被注入）而不是平台，理由见它的 KDoc。
-                        if (onBackPressed != null && !LocalWindowChromeActive.current) {
-                            CpBackButton(
-                                onClick = onBackPressed,
-                                modifier = Modifier.padding(start = 8.dp),
-                            )
-                        }
-                    },
-                    actions = actions ?: {
-                        topBarActions.forEachIndexed { index, action ->
-                            if (index > 0) Spacer(Modifier.width(4.dp))
-                            CpTopBarActionButton(action, selected = topBarActionSelected.getOrElse(index) { false })
-                        }
-                        if (topBarActions.isNotEmpty()) {
-                            Spacer(Modifier.width(8.dp))
-                        }
-                    },
+                    navigationIcon = navIconSlot ?: {},
+                    actions = actionsSlot,
                     scrollBehavior = actualScrollBehavior,
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = actualTopBarContainerColor,
@@ -209,7 +263,7 @@ fun AppScaffold(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppScaffold(
     title: String,
