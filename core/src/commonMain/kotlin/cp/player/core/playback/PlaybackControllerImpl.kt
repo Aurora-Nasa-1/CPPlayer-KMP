@@ -775,6 +775,7 @@ class PlaybackControllerImpl(
             when (queueManager.repeatMode) {
                 RepeatMode.ONE -> {
                     fadeController.onTrackPreparing()
+                    fadeController.armFadeIn()
                     scrobbler.resetCounts()
                     mediaLoader.requestSeek(0L)
                     platform.play()

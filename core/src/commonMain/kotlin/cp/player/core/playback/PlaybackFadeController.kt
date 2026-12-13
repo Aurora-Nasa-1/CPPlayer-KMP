@@ -130,6 +130,22 @@ internal class PlaybackFadeController(
         platform.setVolume(userVolume)
     }
 
+    /**
+     * 在显式重新装载或播放音源前预武装淡入静音。
+     *
+     * 原生引擎在 `play` / `playUrl` 调用内就可能起播，而 [startFadeIn] 要等
+     * `load()` / `play()` 返回后才把音量压到 0，于是会先漏出一帧用户音量。
+     * 必须在发起原生装载前完成置零。原生双源交叉淡化换源不要调用本方法：
+     * 那条路径由引擎自身的双源增益负责，并通过 [onNativeCrossfadeStarted] /
+     * [onNativeTrackStarted] 交回宿主音量。
+     */
+    fun armFadeIn() {
+        val cfg = fadeConfig
+        if (!cfg.enabled || !cfg.fadeIn) return
+        fadeRunner.cancel()
+        platform.setVolume(0f)
+    }
+
     fun startFadeIn() {
         if (useNativeCrossfade) return
         val cfg = fadeConfig

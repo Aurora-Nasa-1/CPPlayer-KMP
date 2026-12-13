@@ -168,6 +168,35 @@ class CrossfadeRegressionTest {
     }
 
     @Test
+    fun `armFadeIn mutes before explicit start without changing remembered user volume`() {
+        val platform = RecordingPlatformPlayer(supportsNative = false)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val fade = PlaybackFadeController(platform = platform, scope = scope)
+        fade.setUserVolume(0.8f)
+        fade.setFade(FadeConfig(enabled = true, durationMs = 1000, fadeIn = true, fadeOut = false))
+
+        fade.armFadeIn()
+
+        assertEquals(0f, platform.currentVol, 0.001f, "显式装载前必须先把平台音量压到 0")
+        assertEquals(0.8f, fade.userVolume, 0.001f, "预武装静音不能污染用户真实音量")
+        scope.cancel()
+    }
+
+    @Test
+    fun `armFadeIn does nothing when fade in is disabled`() {
+        val platform = RecordingPlatformPlayer(supportsNative = false)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val fade = PlaybackFadeController(platform = platform, scope = scope)
+        fade.setUserVolume(0.8f)
+        fade.setFade(FadeConfig(enabled = true, durationMs = 1000, fadeIn = false, fadeOut = true))
+
+        fade.armFadeIn()
+
+        assertEquals(0.8f, platform.currentVol, 0.001f, "关闭淡入后不应在起播前额外静音")
+        scope.cancel()
+    }
+
+    @Test
     fun `onNativeTrackStarted cancels host fade out and restores user volume`() = runBlocking {
         val platform = RecordingPlatformPlayer(supportsNative = true, nativeReady = false)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
