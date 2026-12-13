@@ -29,7 +29,7 @@
 grep -ao "Java_cp_player_[A-Za-z_]*" app/native/rust_lib_flick_player.dll | sort -u
 ```
 
-## 2. 能力矩阵（apiLevel 2）
+## 2. 能力矩阵（apiLevel 3）
 
 | 能力 | Rust | JNI | Kotlin | 结论 |
 |---|---|---|---|---|
@@ -277,7 +277,7 @@ ring buffer 剩余量」（EOF 之后剩余时长本来就等于缓冲里还剩�
 | 命令 | 结果 |
 |---|---|
 | `cargo test --offline --lib http_source` | 3/3 通过（跨窗口读、回退 seek、`Content-Range` 解析、scheme 大小写） |
-| `cargo test --offline --lib jni_api::tests` | 4/4 通过（扁平 header 成对、奇数长度报错、空数组、`apiLevel=2` 握手） |
+| `cargo test --offline --lib jni_api::tests` | 通过（扁平 header 成对、奇数长度报错、空数组、`apiLevel=3` 握手） |
 | `cargo test --offline --lib`（全量 159） | 154 通过 / 5 失败，均为既有失败，见下 |
 | `:core:desktopTest --tests "*FlickPeqMapperTest"` | 23/23 通过 |
 | `:core:desktopTest`（全量 787） | 786 通过 / 1 失败：`KmpSdkMigrationOperationsTest` 期望操作码 `[127..165]`、实际 `[127..166]`，与播放链路无关 |
