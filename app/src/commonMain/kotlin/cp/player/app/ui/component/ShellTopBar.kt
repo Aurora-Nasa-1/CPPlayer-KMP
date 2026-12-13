@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,19 @@ internal class ShellTopBarClaim {
     var navigationIcon by mutableStateOf<(@Composable () -> Unit)?>(null)
     var actions by mutableStateOf<(@Composable RowScope.() -> Unit)?>(null)
     var scrollBehavior by mutableStateOf<TopAppBarScrollBehavior?>(null)
+    /**
+     * 本页登记方当前的页面转场可见度（1 = 静止在屏上，0 = 已退场）。
+     *
+     * 默认 1：绝大多数页面不写它，行为与以前一致。歌单详情页这类「正文在
+     * 页面里、顶栏却登记在壳层」的页面，会把自己 AnimatedContent 的
+     * EnterExitState 进度写进来 —— 壳层顶栏据此**只在自己可见的那段时间**
+     * 跟本页一起横移淡出，而不是像现在这样钉死在原地不动。
+     *
+     * 只由本页写入（见 `ShellTopBarClaimEffect` 的动画镜像），壳层只读。
+     * ⚠️ 不要让壳层在转场结束后把进度复位回 1：本条 claim 随页面一起
+     * 离开组合，下一次进入是新实例、新进度。
+     */
+    var pageVisibility by mutableFloatStateOf(1f)
 
     /**
      * 声明者所属的路由名（`AppNavKey.routeKeyName`，由 `LocalDisplayedRouteKey` 下发）。
@@ -88,6 +102,12 @@ internal fun ShellTopBarClaimEffect(
     navigationIcon: (@Composable () -> Unit)?,
     actions: (@Composable RowScope.() -> Unit)?,
     scrollBehavior: TopAppBarScrollBehavior?,
+    /**
+     * 页面转场可见度（1 = 静止，0 = 已退场）。为 null 表示本页不参与
+     * 跟随动画，壳层顶栏保持原地不动 —— 这是默认行为，所有既有页面不受影响。
+     * 只有像歌单详情这种「正文进转场、顶栏登记在壳层」的页面才需要传入。
+     */
+    pageVisibility: Float? = null,
 ) {
     val routeKey = LocalDisplayedRouteKey.current
     val claim = remember { ShellTopBarClaim().also { it.routeKey = routeKey } }
@@ -96,6 +116,7 @@ internal fun ShellTopBarClaimEffect(
         claim.navigationIcon = navigationIcon
         claim.actions = actions
         claim.scrollBehavior = scrollBehavior
+        if (pageVisibility != null) claim.pageVisibility = pageVisibility
         claim.routeKey = routeKey
     }
     DisposableEffect(host, claim) {

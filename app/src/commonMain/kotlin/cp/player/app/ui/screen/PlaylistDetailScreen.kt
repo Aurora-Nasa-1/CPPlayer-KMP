@@ -1,8 +1,10 @@
 package cp.player.app.ui.screen
 
 import cp.player.app.ui.component.CpText
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -935,6 +937,39 @@ private fun NarrowLayout(
 ) {
     val s = cpStrings()
     val windowChromeActive = LocalWindowChromeActive.current
+    // 页面转场可见度：正文在 AnimatedContent 里横移淡出（mobilePage 退场），
+    // 顶栏却登记在壳层（ShellTopBarClaim）—— 不接这个进度，退出时正文滑走了
+    // 顶栏纹丝不动。读当前条目的 AnimatedVisibilityScope.transition，
+    // 按 EnterExitState 把可见度映射成 1f/0f 进度，登记给壳层顶栏一起跟随。
+    // ⚠️ 必须在本页组合作用域里读 LocalNavAnimatedVisibilityScope（由
+    // CpNavEntriesDisplay / NavDisplay 按条目下发），读不到就回退 1f（静止）。
+    // transitionSpec 与正文退场同拍：pageExit 只喂给这条进度，不另起 animateFloatAsState，
+    // 否则两条动画曲线错拍、顶栏与正文边沿对不齐。
+    val playlistPageVisibility: Float? = run {
+        val navScope = cp.player.app.ui.anim.LocalNavAnimatedVisibilityScope.current
+        if (navScope == null) {
+            null
+        } else {
+            val transition = navScope.transition
+            // transitionSpec 必须与正文共享同一条曲线：用 pageExit 的
+            // EmphasizedAccelerate + 280ms，与 mobilePage(isPop=true) 的退场侧一致。
+            // 这里直接读 transition 的目标状态做线性进度，动画时长由
+            // AnimatedContent 的 ContentTransform 驱动（transition 本身在播动画），
+            // animateFloat 只负责把 Enter/Exit 两态插值成连续进度。
+            val visibility = transition.animateFloat(
+                transitionSpec = {
+                    tween<Float>(
+                        durationMillis = cp.player.app.ui.theme.CpMotion.PageExitMs,
+                        easing = cp.player.app.ui.theme.CpMotion.EmphasizedAccelerateEasing,
+                    )
+                },
+                label = "playlistPageVisibility",
+            ) { state ->
+                if (state == EnterExitState.Visible) 1f else 0f
+            }
+            visibility.value
+        }
+    }
     // 歌单页顶栏不跟随壳层共享的收缩状态：自带一份 TopAppBarState，
     // 进入时从展开态开始，滚动收缩只影响本页的大标题动画。
     val playlistTopBarState = androidx.compose.material3.rememberTopAppBarState()
@@ -1122,6 +1157,7 @@ private fun NarrowLayout(
                 onBack
             },
             scrollBehavior = scrollBehavior,
+            pageVisibility = playlistPageVisibility,
             containerColor = if (cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive.current) {
                 androidx.compose.ui.graphics.Color.Transparent
             } else {

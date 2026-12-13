@@ -1086,6 +1086,13 @@ private fun AppTopBar(
     // 收缩行为同样可以由页面接管（歌单详情这类大标题页）：壳层据此挂 nestedScroll，
     // 页面不必自己再挂一份。
     val barScrollBehavior = claim?.scrollBehavior ?: scrollBehavior
+    // 页面转场跟随：歌单详情的正文在页面转场里横移淡出，顶栏却登记在壳层。
+    // claim 的 pageVisibility 就是该页 AnimatedContent 的可见度进度（1 = 静止，
+    // 0 = 已退场）—— 进来时顶栏从屏外跟进来、出去时跟页面一起滑走淡出。
+    // 平移量照抄退场正文的 30% 屏宽，保证两条边在整段动画里同拍同速。
+    // ⚠️ 只在 claim 非空（手机窄屏 / 平板宽轨）时读 —— 桌面展开根本不画这条栏，
+    // 且 claim 的 pageVisibility 默认 1，静止时六个参数全是恒等变换，行为不变。
+    val pageVisibility = claim?.pageVisibility ?: 1f
     // 标题**原地交叉淡入**：顶栏本身不动，换页时只换里面那点内容，才读得出是同一条 chrome。
     // 页面声明的标题（可能是「封面 + 歌名」这种富标题）按声明实例交叉；没有声明时按文案交叉。
     // 关掉 SizeTransform：标题长短变化时不该带着整条顶栏重新量宽度。
@@ -1244,6 +1251,25 @@ private fun AppTopBar(
         preset = cp.player.app.ui.component.LiquidGlassPreset.Chrome,
         enabled = liquidGlass && isTopBarCollapsed,
     )
+    // 跟随位移修饰符：translationX / alpha 按 pageVisibility 现场算，不查表。
+    // ⚠️ 屏幕宽度**不**写死 1080dp —— 用 layout 测到的真实宽度，
+    // 否则折叠屏 / 平板 / 横屏上顶栏会比正文快半拍或慢半拍。
+    // 只有 pageVisibility < 1（正在转场）时才启用 clipToBounds：
+    // 静止时液体玻璃要能画到阴影边外，提前常开裁剪会把玻璃在顶栏底边切平。
+    val pageFollowModifier = Modifier.layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        val shiftPx = placeable.width * 0.30f
+        layout(placeable.width, placeable.height) {
+            placeable.placeRelative(
+                x = (shiftPx * (1f - pageVisibility)).roundToInt(),
+                y = 0,
+            )
+        }
+    }.graphicsLayer {
+        alpha = pageVisibility
+    }.then(
+        if (pageVisibility < 1f) Modifier.clipToBounds() else Modifier,
+    )
     CompositionLocalProvider(
         cp.player.app.ui.component.LocalTopBarCollapsed provides isTopBarCollapsed,
     ) {
@@ -1253,7 +1279,7 @@ private fun AppTopBar(
                 navigationIcon = navigationIcon ?: {},
                 title = titleBar,
                 actions = actions,
-                modifier = topBarGlassModifier,
+                modifier = topBarGlassModifier.then(pageFollowModifier),
                 scrollBehavior = barScrollBehavior,
                 windowInsets = topBarInsets,
                 colors = colors,
@@ -1281,7 +1307,7 @@ private fun AppTopBar(
                     }
                 },
                 actions = actions,
-                modifier = topBarGlassModifier,
+                modifier = topBarGlassModifier.then(pageFollowModifier),
                 scrollBehavior = barScrollBehavior,
                 windowInsets = topBarInsets,
                 colors = colors,

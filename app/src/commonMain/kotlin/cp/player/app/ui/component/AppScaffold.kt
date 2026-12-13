@@ -128,6 +128,14 @@ fun AppScaffold(
     floatingActionButton: @Composable () -> Unit = {},
     isLoading: Boolean = false,
     scrollBehavior: TopAppBarScrollBehavior? = null,
+    /**
+     * 本页页面转场可见度（1 = 静止在屏上，0 = 已退场）。为 null =
+     * 本页顶栏不跟随任何页面动画（默认，壳层顶栏原地不动）。只有歌单详情
+     * 这种「正文在页面转场里、顶栏却登记在壳层」的页面才传入，好让壳层
+     * 顶栏在退出时跟正文一起横移淡出。进度由页面侧的
+     * `AnimatedContent` transition 驱动（见 `ShellTopBarClaim`）。
+     */
+    pageVisibility: Float? = null,
     bottomBar: @Composable () -> Unit = {},
     containerColor: Color = Color.Transparent,
     topBarContainerColor: Color = Color.Unspecified,
@@ -180,6 +188,7 @@ fun AppScaffold(
             navigationIcon = navIconSlot,
             actions = actionsSlot,
             scrollBehavior = actualScrollBehavior,
+            pageVisibility = pageVisibility,
         )
         // 顶栏的 nestedScroll 由壳层 Scaffold 挂（见 `MainScreen`），这里不能再挂一次：
         // 同一个 connection 挂两层会吃到两份位移。
