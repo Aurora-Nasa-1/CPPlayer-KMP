@@ -68,6 +68,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.carousel.CarouselItemDrawInfo
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.toPath
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -78,6 +79,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,6 +103,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.layout
@@ -705,8 +708,28 @@ fun CpExpressiveFastScrollbar(
         label = "cp-fast-scroll-handle",
     )
 
+    // 拉首字母条是程序化跳转，scrollToItem 不走手指滚动链，也就不会触发壳层顶栏
+    // 的 exitUntilCollapsed 收缩。跳转前先量出目标与当前列表位置的位移差，按真实
+    // 滚动的符号（向下滚 available.y < 0）喂给同一个 nestedScrollConnection，
+    // 让顶栏像手指直接滑列表那样跟手收缩；回拉到列表顶部时同一路回差会把顶栏展开。
+    // 桌面窗口 chrome 接管顶栏时没有这条壳层栏（LocalShellTopBarScrollState 为 null
+    // 或被 takeIf 掉），这里自然跳过。位移只取方向与量级：往后为正、往前为负，
+    // 跨项按 1024px 折算，保证一次大幅跳转必定越过顶栏收缩阈值。
+    val topBarBehavior by rememberUpdatedState(
+        LocalShellTopBarScrollState.current
+            ?.takeIf { !LocalWindowChromeActive.current }
+            ?.let { TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = it) }
+    )
+
     fun seek(value: Float) {
         val target = (value.coerceIn(0f, 1f) * (labels.size - 1)).roundToInt()
+        val current = state.firstVisibleItemIndex - headerCount
+        if (target != current) {
+            topBarBehavior?.nestedScrollConnection?.onPreScroll(
+                available = Offset(0f, -(target - current).toFloat() * 1024f),
+                source = NestedScrollSource.SideEffect,
+            )
+        }
         scrollJob?.cancel()
         scrollJob = scope.launch { state.scrollToItem(headerCount + target) }
     }

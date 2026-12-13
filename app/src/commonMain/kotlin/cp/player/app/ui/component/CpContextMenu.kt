@@ -661,7 +661,7 @@ private fun CpContextMenuRow(
                 if (item.dismissOnClick) onDismiss()
                 item.onClick()
             }
-            // 横边距 / 纵边距比 SongItem 行（16/16dp）紧一档：12dp 横、8dp 纵；
+            // 横边距 / 纵边距偏离 SongItem 行（16/10dp）：12dp 横、8dp 纵；
             // 行高下限由 minHeight 分档控制（小菜单 44dp）。
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(11.dp),

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -81,7 +82,10 @@ fun LegacyListItem(
     onDoubleClick: (() -> Unit)? = null,
     onModifiedClick: ((ctrlOrMeta: Boolean, shift: Boolean) -> Unit)? = null,
     showFocusBorder: Boolean = false,
+    /** 行内容内边距；null 时默认横 16dp、纵 10dp（未选中行保持不变）。 */
+    contentPadding: PaddingValues? = null,
 ) {
+    val resolvedContentPadding = contentPadding ?: PaddingValues(horizontal = 16.dp, vertical = 10.dp)
     val press = rememberPressedScale()
     val pressed by press.first.collectIsPressedAsState()
     val hasAction = onClick != null || onModifiedClick != null
@@ -118,9 +122,7 @@ fun LegacyListItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                // 横纵同值，四边内边距统一为 formRowHorizontal：
-                // 封面/头像（52dp）距卡片左边距与上边距相等，避免左边距明显大于上边距的失衡观感。
-                .padding(CpSpacing.formRowHorizontal),
+                .padding(resolvedContentPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {

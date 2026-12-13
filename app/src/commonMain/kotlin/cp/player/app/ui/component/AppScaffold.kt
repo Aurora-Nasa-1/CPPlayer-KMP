@@ -138,7 +138,7 @@ fun AppScaffold(
     val shellTopBarState = LocalShellTopBarScrollState.current?.takeIf { !windowChromeActive }
     // 壳层模式下默认 behavior 复用宿主的共享滚动状态，避免每个页面各自 remember 一份
     // 初始展开态，切界面时被新 claim 的 behavior 拉回展开。显式传入的 behavior 仍优先，
-    // 但需要跨界面保持状态的调用方应复用宿主 topBarState（如歌单详情的折叠动画）。
+    // 歌单详情是例外：它自带独立的 TopAppBarState，不跟随壳层共享的收缩状态。
     val actualScrollBehavior = when {
         scrollBehavior != null -> scrollBehavior
         shellTopBarState != null ->

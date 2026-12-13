@@ -128,7 +128,6 @@ import cp.player.app.ui.component.AddSongsOptionsSheet
 import cp.player.app.ui.component.AppScaffold
 import cp.player.app.ui.component.CpAnchoredMenu
 import cp.player.app.ui.component.CpAutoSizeText
-import cp.player.app.ui.component.CpBackButton
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpContextMenu
 import cp.player.app.ui.component.CpContextMenuItem
@@ -936,13 +935,10 @@ private fun NarrowLayout(
 ) {
     val s = cpStrings()
     val windowChromeActive = LocalWindowChromeActive.current
-    val shellTopBarState = cp.player.app.ui.component.LocalShellTopBarScrollState.current
-        ?.takeIf { !windowChromeActive }
-    val scrollBehavior = if (shellTopBarState != null) {
-        TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = shellTopBarState)
-    } else {
-        TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    }
+    // 歌单页顶栏不跟随壳层共享的收缩状态：自带一份 TopAppBarState，
+    // 进入时从展开态开始，滚动收缩只影响本页的大标题动画。
+    val playlistTopBarState = androidx.compose.material3.rememberTopAppBarState()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = playlistTopBarState)
         val collapsedFraction = scrollBehavior.state.collapsedFraction
         // 滑动开始时封面与副信息逐步淡出并缩减，滚动超 40% 深度时完全收缩取消封面
         val coverFraction = (1f - collapsedFraction * 2.5f).coerceIn(0f, 1f)
@@ -1343,14 +1339,12 @@ private fun WideLayout(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         autoHideScrollbar = true,
                     ) {
-                        if (showBackButton) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                                horizontalArrangement = Arrangement.Start,
-                            ) {
-                                CpBackButton(onClick = onBack)
-                            }
-                        } else {
+                        // ⚠️ 这里**不要**再画返回钮：非嵌入态的返回已由壳层顶栏承担
+                        //（AppScaffold 的 onBackPressed 登记给 ShellTopBarClaim），
+                        // 页内再放一颗就是「两个返回按钮」。桌面窗口 chrome 接管时
+                        // showBackButton 为 false，本来就不画；平板双栏详情窗的
+                        // 返回归窗口 chrome / 左栏选中态（见 CpRouteScaffold 的 embedded 分支）。
+                        if (!showBackButton) {
                             Spacer(Modifier.height(16.dp))
                         }
                         // 1. M3E 宽屏超大封面（桌面端 240dp / 中屏 208dp，extraLarge 28dp 圆角，8dp 阴影）
