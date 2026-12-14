@@ -62,8 +62,15 @@ internal class LiquidSceneBackdrop(
     val originInRoot: Offset get() = originFn()
 
     /**
-     * 防止在录制 `sourceLayer` 期间嵌套绘制 `blurredLayer`，
-     * 避免 Android HWUI (`libhwui.so`) 出现 RenderNode 循环引用导致 SIGSEGV。
+     * 防止在录制 / 回放 `sourceLayer` 期间嵌套绘制 `blurredLayer`。
+     *
+     * ⚠️ 这个窗口必须覆盖**整段** `drawWithContent`（录制 + 播 blurRecord + 回放），
+     * 不能只包住 `sourceLayer.record {}`：子树里带 `.graphicsLayer {}` / `Surface` 阴影
+     * / `Modifier.clip` 的控件，其图层内容是**延迟录制**的（等到自己那层被光栅化时才录），
+     * 那个时刻可能落在 `sourceLayer.record` 之外。守卫只覆盖录制期时，底栏图层里就会
+     * 真录进一次 `drawLayer(blurredLayer)`，于是
+     * `blurred → source → 底栏层 → blurred` 成环，Skia 回放时无限递归、
+     * 在原生层爆栈（`EXCEPTION_STACK_OVERFLOW 0xc00000fd`，拿不到任何 Kotlin 栈）。
      */
     internal var isRecording: Boolean = false
     internal var hasRecorded: Boolean = false
@@ -71,6 +78,13 @@ internal class LiquidSceneBackdrop(
 
 internal val LocalLiquidSceneBackdrop = compositionLocalOf<LiquidSceneBackdrop?> { null }
 
+/**
+ * 定位完即删，不要留在主干。
+ *
+ * 为什么不直接量「整帧」：Skia 的 `record {}` 只是录 picture，真正的光栅化/模糊可能延到
+ * `drawLayer` 甚至本帧末尾才发生，所以录制与回放必须分开记账，否则会把成本记到错的槽位。
+ * 每 [ReportEveryDraws] 次页面绘制打一行（`draws=` 是这期间的绘制次数，除以它才是每秒帧数）。
+ */
 internal enum class LiquidGlassPreset(
     val blurDp: Dp,
     val lightTintAlpha: Float,
@@ -202,19 +216,25 @@ internal fun ProvideLiquidSceneBackdrop(
                 drawContent()
                 return@drawWithContent
             }
+            // 守卫覆盖「录制源图层 → 录模糊层 → 回放」全程：子树里带 .graphicsLayer{} /
+            // Surface 阴影 / clip 的控件是延迟录制的，落在 sourceLayer.record 之外，
+            // 只护住录制期会让 blurred → source → chrome 层 → blurred 成环并在 Skia
+            // 原生层无限递归（EXCEPTION_STACK_OVERFLOW）。详见 LiquidSceneBackdrop.isRecording。
             backdrop.isRecording = true
             try {
                 sourceLayer.record {
                     this@drawWithContent.drawContent()
                 }
+
+                blurredLayer.record {
+                    drawLayer(sourceLayer)
+                }
+
+                backdrop.hasRecorded = true
+                drawLayer(sourceLayer)
             } finally {
                 backdrop.isRecording = false
             }
-            blurredLayer.record {
-                drawLayer(sourceLayer)
-            }
-            backdrop.hasRecorded = true
-            drawLayer(sourceLayer)
         }
 
     androidx.compose.runtime.CompositionLocalProvider(

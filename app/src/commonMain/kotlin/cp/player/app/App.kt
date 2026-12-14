@@ -931,13 +931,23 @@ private fun GlobalMiniPlayerHost(
             enabled = cp.player.app.ui.component.LocalLiquidGlassEnabled.current,
         ) { sceneModifier ->
             Box(Modifier.fillMaxSize()) {
-                // 桌面贴边底栏留白动画单独隔离在子组合中，避免驱动 pageContent 逐帧重组。
-                DockedDesktopSceneContainer(
-                    dockedDesktopVisible = dockedDesktopVisible,
-                    barHeightPx = barHeightPx,
-                    modifier = sceneModifier,
-                    pageContent = pageContent,
-                )
+                // 页面子树**不**下发实时场景背板（显式 provide null）：
+                // 它本身就在 `ProvideLiquidSceneBackdrop` 被录制的图层里，任何在页面内
+                // 「采样场景层」的控件（窄屏悬浮底栏就是）都会让
+                // `blurred → source → 控件自己的 graphicsLayer → blurred` 成环，
+                // Skia 回放时无限递归并在原生层爆栈（EXCEPTION_STACK_OVERFLOW，见 LiquidGlass）。
+                // 真正悬浮在场景之上的 Chrome（MiniPlayer / overlay）仍然拿得到。
+                androidx.compose.runtime.CompositionLocalProvider(
+                    cp.player.app.ui.component.LocalLiquidSceneBackdrop provides null,
+                ) {
+                    // 桌面贴边底栏留白动画单独隔离在子组合中，避免驱动 pageContent 逐帧重组。
+                    DockedDesktopSceneContainer(
+                        dockedDesktopVisible = dockedDesktopVisible,
+                        barHeightPx = barHeightPx,
+                        modifier = sceneModifier,
+                        pageContent = pageContent,
+                    )
+                }
                 // 仅「全局 MiniPlayer」与「独立播放页覆盖层」共用这一份 SharedTransitionLayout。
                 SharedTransitionLayout(Modifier.fillMaxSize()) {
                     CompositionLocalProvider(
