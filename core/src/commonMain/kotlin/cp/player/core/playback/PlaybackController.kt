@@ -236,6 +236,9 @@ interface PlaybackController {
     /** 原地重新绑定输出路由（例如 Android USB 独占开关切换后无感重连）。默认空实现。 */
     fun reloadOutputRouting() {}
 
+    /** 重新应用 Android 音频焦点策略配置。默认空实现。 */
+    fun reloadAudioFocusPolicy() {}
+
     /** 空闲或暂停退后台/清理服务时释放独占音频资源（不影响暂停态）。默认空实现。 */
     fun releaseExclusiveAudioIfIdle() {}
 

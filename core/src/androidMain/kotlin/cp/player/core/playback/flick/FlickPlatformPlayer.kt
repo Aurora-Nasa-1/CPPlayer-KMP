@@ -185,6 +185,13 @@ internal class FlickPlatformPlayer(
         }
     }
 
+    /**
+     * ⚠️ `supportsPreamp` 刻意保持 false：前级增益的 JNI（`nativeSetPreampGain`）已在
+     * `native/flick-player-engine` 里实现，但 Android 侧打包用的是 `flickJniDir` 下的
+     * 预编译 `.so`，那份还没有该符号。控件宁可不出现，也不给一个拖了没反应的滑杆。
+     * 重新产出 arm64 `.so` 后，把这里改成 true，并在 [applyAudioEffect] 里补一次
+     * `RustEngine.setPreampGain`（与桌面 `DesktopHiResPlatformPlayer` 同一套指纹去抖）。
+     */
     override val audioEffectCapabilities = AudioEffectCapabilities(
         supportsEqualizer = true,
         supportsBalance = true,
@@ -232,9 +239,16 @@ internal class FlickPlatformPlayer(
 
     private val lifecycleManager = AndroidAudioLifecycleManager(
         context = context,
-        onAudioFocusLossPause = { transient ->
+        storage = storage,
+        isActivelyPlaying = {
+            !isReleased && (
+                _state.value == PlatformPlaybackState.Playing ||
+                    _state.value == PlatformPlaybackState.Buffering
+                )
+        },
+        onAudioFocusLossPause = { permanent ->
             if (isReleased) return@AndroidAudioLifecycleManager
-            if (!transient) {
+            if (permanent) {
                 onExternalFocusLoss()
             }
             // 无论是否独占，失焦（来电/其它软件播放）时都暂停并释放 USB 独占，防止其它应用无声。
@@ -243,6 +257,11 @@ internal class FlickPlatformPlayer(
         onResumeRequested = {
             if (!isReleased) {
                 play()
+            }
+        },
+        onDuckGainChanged = { _ ->
+            if (!isReleased) {
+                applyEffectiveVolume()
             }
         },
         onUsbPermissionGranted = {
@@ -529,6 +548,12 @@ internal class FlickPlatformPlayer(
         _formatInfo.value = null
         _durationMs.value = metadata?.durationMs ?: 0L
         _positionMs.value = startPositionMs
+        if (!lifecycleManager.requestAudioFocus()) {
+            Log.w(TAG, "Cannot start playback on load: Audio focus denied by Android system")
+            needsReloadOnPlay = true
+            _state.value = PlatformPlaybackState.Error("音频焦点被其他应用占用，无法开始播放")
+            return
+        }
         _state.value = PlatformPlaybackState.Buffering
 
         withContext(RustEngine.engineDispatcher) {
@@ -641,7 +666,7 @@ internal class FlickPlatformPlayer(
     }
 
     private fun replayEngineStateLocked() {
-        RustEngine.setVolume(currentVolume)
+        RustEngine.setVolume((currentVolume * lifecycleManager.currentDuckGain).coerceIn(0f, 1f))
         lastPlaybackSpeed?.let { RustEngine.setPlaybackSpeed(it) }
         lastCrossfadeConfig?.let { RustEngine.setCrossfade(it.first, it.second / 1000f) }
         lastAudioEffectConfig?.let { applyAudioEffectLocked(it) }
@@ -702,6 +727,7 @@ internal class FlickPlatformPlayer(
     }
 
     override fun pause() {
+        lifecycleManager.abandonAudioFocus()
         pauseInternal(
             releaseUsb = isUsbExclusiveEnabled() || usbDirectActive || lifecycleManager.hasUsbExclusiveActive(),
             forceShutdownOnRouteChange = false,
@@ -710,6 +736,7 @@ internal class FlickPlatformPlayer(
 
     /** 耳机拔出或 USB 断连触发的硬件暂停：不污染用户手势标记。 */
     internal fun pauseForHardwareDisconnect() {
+        lifecycleManager.abandonAudioFocus()
         pauseInternal(
             releaseUsb = isUsbExclusiveEnabled() || usbDirectActive || lifecycleManager.hasUsbExclusiveActive(),
             forceShutdownOnRouteChange = true,
@@ -743,6 +770,7 @@ internal class FlickPlatformPlayer(
             _state.value == PlatformPlaybackState.Playing ||
             _state.value == PlatformPlaybackState.Buffering
         if (activePlayback) {
+            lifecycleManager.abandonAudioFocus()
             pauseInternal(releaseUsb = true, forceShutdownOnRouteChange = true)
         } else if (lifecycleManager.hasUsbExclusiveActive() || usbDirectActive) {
             needsReloadOnPlay = true
@@ -850,11 +878,20 @@ internal class FlickPlatformPlayer(
         _state.value = PlatformPlaybackState.Idle
     }
 
+    private fun applyEffectiveVolume() {
+        val effective = (currentVolume * lifecycleManager.currentDuckGain).coerceIn(0f, 1f)
+        scope.launch(RustEngine.engineDispatcher) {
+            RustEngine.setVolume(effective)
+        }
+    }
+
     override fun setVolume(volume: Float) {
         currentVolume = volume.coerceIn(0f, 1f)
-        scope.launch(RustEngine.engineDispatcher) {
-            RustEngine.setVolume(currentVolume)
-        }
+        applyEffectiveVolume()
+    }
+
+    override fun reloadAudioFocusPolicy() {
+        lifecycleManager.reloadAudioFocusConfig()
     }
 
     override fun getVolume(): Float = currentVolume

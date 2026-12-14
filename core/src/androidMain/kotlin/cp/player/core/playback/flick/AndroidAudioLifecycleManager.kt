@@ -9,13 +9,16 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbManager
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
+import cp.player.core.playback.AndroidAudioFocusController
+import cp.player.core.util.SettingsStorage
+import cp.player.core.util.defaultSettingsStorage
 import cp.player.engine.RustEngine
 
 /**
@@ -30,8 +33,11 @@ import cp.player.engine.RustEngine
  */
 class AndroidAudioLifecycleManager(
     private val context: Context,
-    private val onAudioFocusLossPause: (transient: Boolean) -> Unit,
+    storage: SettingsStorage = defaultSettingsStorage(),
+    isActivelyPlaying: () -> Boolean = { false },
+    private val onAudioFocusLossPause: (permanent: Boolean) -> Unit,
     private val onResumeRequested: () -> Unit,
+    private val onDuckGainChanged: (Float) -> Unit = {},
     private val onUsbPermissionGranted: () -> Unit = {},
 ) {
 
@@ -51,9 +57,18 @@ class AndroidAudioLifecycleManager(
     private val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
     private val bitPerfectMixer = AndroidBitPerfectMixer(audioManager)
 
-    private var audioFocusRequest: AudioFocusRequest? = null
-    private var hasAudioFocus = false
-    private var wasPlayingBeforeFocusLoss = false
+    private val focusController = AndroidAudioFocusController(
+        context = context,
+        storage = storage,
+        mainHandler = Handler(Looper.getMainLooper()),
+        isActivelyPlaying = isActivelyPlaying,
+        onPauseByFocus = onAudioFocusLossPause,
+        onResumeByFocus = onResumeRequested,
+        onDuckGainChanged = onDuckGainChanged,
+    )
+
+    val currentDuckGain: Float
+        get() = focusController.currentDuckGain
 
     private var isReceiverRegistered = false
     @Volatile
@@ -62,37 +77,6 @@ class AndroidAudioLifecycleManager(
     private var pendingUsbDevice: String? = null
     private var pendingUsbRequestAtMs: Long = 0L
     private val permissionRequestedDevices = mutableSetOf<String>()
-
-    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
-        when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS -> {
-                Log.i(TAG, "Audio focus lost permanently (e.g. another media app started). Pausing & releasing USB.")
-                hasAudioFocus = false
-                wasPlayingBeforeFocusLoss = false
-                onAudioFocusLossPause(false)
-            }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                Log.i(TAG, "Audio focus lost transiently (e.g. incoming call or notification). Pausing & releasing USB.")
-                hasAudioFocus = false
-                wasPlayingBeforeFocusLoss = true
-                onAudioFocusLossPause(true)
-            }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                Log.i(TAG, "Audio focus transient can duck. Pausing cleanly to avoid mixing/clipping.")
-                hasAudioFocus = false
-                wasPlayingBeforeFocusLoss = true
-                onAudioFocusLossPause(true)
-            }
-            AudioManager.AUDIOFOCUS_GAIN -> {
-                Log.i(TAG, "Audio focus gained/restored.")
-                hasAudioFocus = true
-                if (wasPlayingBeforeFocusLoss) {
-                    wasPlayingBeforeFocusLoss = false
-                    onResumeRequested()
-                }
-            }
-        }
-    }
 
     private val usbPermissionReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -114,60 +98,17 @@ class AndroidAudioLifecycleManager(
         }
     }
 
-    /** 请求音频焦点 */
-    fun requestAudioFocus(): Boolean {
-        if (hasAudioFocus) return true
-        val am = audioManager ?: return true
-
-        val res = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build()
-                )
-                .setOnAudioFocusChangeListener(audioFocusChangeListener)
-                .setAcceptsDelayedFocusGain(false)
-                .setWillPauseWhenDucked(true)
-                .build()
-            audioFocusRequest = req
-            am.requestAudioFocus(req)
-        } else {
-            @Suppress("DEPRECATION")
-            am.requestAudioFocus(
-                audioFocusChangeListener,
-                AudioManager.STREAM_MUSIC,
-                AudioManager.AUDIOFOCUS_GAIN,
-            )
-        }
-
-        hasAudioFocus = (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
-        if (!hasAudioFocus) {
-            Log.w(TAG, "requestAudioFocus denied/failed: result=$res")
-        } else {
-            Log.i(TAG, "requestAudioFocus result: true")
-        }
-        return hasAudioFocus
-    }
+    /** 请求音频焦点（遵循用户自定义的焦点策略）。 */
+    fun requestAudioFocus(): Boolean = focusController.requestAudioFocus()
 
     /** 放弃音频焦点（即使处于瞬时失焦态，也要清掉自动恢复标记并归还 AudioFocusRequest）。 */
     fun abandonAudioFocus() {
-        wasPlayingBeforeFocusLoss = false
-        val am = audioManager
-        val req = audioFocusRequest
-        audioFocusRequest = null
-        if (!hasAudioFocus && req == null) return
-        if (am != null) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                req?.let { runCatching { am.abandonAudioFocusRequest(it) } }
-            } else if (hasAudioFocus) {
-                @Suppress("DEPRECATION")
-                runCatching { am.abandonAudioFocus(audioFocusChangeListener) }
-            }
-        }
-        hasAudioFocus = false
-        Log.i(TAG, "abandonAudioFocus completed")
+        focusController.onUserPauseOrStop()
+    }
+
+    /** 设置页修改音频焦点策略后实时生效。 */
+    fun reloadAudioFocusConfig() {
+        focusController.reloadConfig()
     }
 
     /** 注册 USB 权限回调（不在初始化时自动抢占 USB 声卡）。 */
@@ -185,7 +126,7 @@ class AndroidAudioLifecycleManager(
     /** 停止监听并彻底释放音频焦点、系统 Bit-Perfect 偏好与 USB 独占句柄。 */
     @Synchronized
     fun stopListening() {
-        abandonAudioFocus()
+        focusController.release()
         bitPerfectMixer.clear()
         releaseUsbDevice()
         if (isReceiverRegistered) {

@@ -248,6 +248,12 @@ interface PlatformPlayer : PlatformMediaPlayer {
      */
     fun reloadOutputRouting() {}
 
+    /**
+     * 重新应用 Android 音频焦点策略配置（在设置页修改音频焦点模式/规则后调用）。
+     * 默认空实现。
+     */
+    fun reloadAudioFocusPolicy() {}
+
     /** 在空闲/暂停退至后台或服务清理时释放可抢占的独占声卡句柄。默认空实现。 */
     fun releaseExclusiveAudioIfIdle() {}
 }

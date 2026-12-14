@@ -173,7 +173,7 @@ object SharedMedia3Player {
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                 .build(),
-            true,
+            false, // 由 AndroidAudioFocusController 统一按用户策略管理音频焦点
         )
         .setHandleAudioBecomingNoisy(true)
         // 熄屏后仍持有部分唤醒锁（需 manifest 声明 WAKE_LOCK 权限）：
@@ -193,7 +193,10 @@ object SharedMedia3Player {
     }
 }
 
-internal class Media3PlatformPlayer(context: android.content.Context) : PlatformPlayer {
+internal class Media3PlatformPlayer(
+    context: android.content.Context,
+    storage: cp.player.core.util.SettingsStorage = defaultSettingsStorage(),
+) : PlatformPlayer {
     private val player = SharedMedia3Player.get(context)
 
     /** 供缓存目录等使用；持有 application context 不泄漏 Activity。 */
@@ -248,6 +251,36 @@ internal class Media3PlatformPlayer(context: android.content.Context) : Platform
     }
 
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private val focusController = AndroidAudioFocusController(
+        context = context,
+        storage = storage,
+        mainHandler = mainHandler,
+        isActivelyPlaying = {
+            var active = false
+            runOnMainThread {
+                val playWhenReady = runCatching { player.playWhenReady }.getOrDefault(false)
+                val playbackState = runCatching { player.playbackState }.getOrDefault(Player.STATE_IDLE)
+                active = playWhenReady &&
+                    playbackState != Player.STATE_IDLE &&
+                    playbackState != Player.STATE_ENDED
+            }
+            active
+        },
+        onPauseByFocus = { _ ->
+            runOnMainThread {
+                player.pause()
+            }
+        },
+        onResumeByFocus = {
+            play()
+        },
+        onDuckGainChanged = { gain ->
+            runOnMainThread {
+                player.volume = (lastRequestedVolume * gain).coerceIn(0f, 1f)
+            }
+        },
+    )
     private fun runOnMainThread(block: () -> Unit) {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             block()
@@ -530,7 +563,13 @@ internal class Media3PlatformPlayer(context: android.content.Context) : Platform
                 // 走 tracker 反而会挂一个「目标 0」的待定 seek，把位置冻在 0 直到宽限期结束。
                 applySeekToEngine(0L)
             }
-            player.play()
+            if (focusController.requestAudioFocus()) {
+                player.volume = (lastRequestedVolume * focusController.currentDuckGain).coerceIn(0f, 1f)
+                player.play()
+            } else {
+                player.pause()
+                _state.value = PlatformPlaybackState.Error("音频焦点被其他应用占用，无法开始播放")
+            }
         }
     }
 
@@ -603,7 +642,13 @@ internal class Media3PlatformPlayer(context: android.content.Context) : Platform
             } else {
                 applySeekToEngine(0L)
             }
-            player.play()
+            if (focusController.requestAudioFocus()) {
+                player.volume = (lastRequestedVolume * focusController.currentDuckGain).coerceIn(0f, 1f)
+                player.play()
+            } else {
+                player.pause()
+                _state.value = PlatformPlaybackState.Error("音频焦点被其他应用占用，无法开始播放")
+            }
         }
     }
 
@@ -680,8 +725,25 @@ internal class Media3PlatformPlayer(context: android.content.Context) : Platform
         }
     }
 
-    override fun play() { runOnMainThread { player.play() } }
-    override fun pause() { runOnMainThread { player.pause() } }
+    override fun play() {
+        runOnMainThread {
+            if (!focusController.requestAudioFocus()) {
+                player.pause()
+                _state.value = PlatformPlaybackState.Error("音频焦点被其他应用占用，无法开始播放")
+                return@runOnMainThread
+            }
+            player.volume = (lastRequestedVolume * focusController.currentDuckGain).coerceIn(0f, 1f)
+            player.play()
+        }
+    }
+
+    override fun pause() {
+        focusController.onUserPauseOrStop()
+        runOnMainThread {
+            player.volume = lastRequestedVolume
+            player.pause()
+        }
+    }
 
     override fun seekTo(positionMs: Long) {
         val target = positionMs.coerceAtLeast(0L)
@@ -718,7 +780,11 @@ internal class Media3PlatformPlayer(context: android.content.Context) : Platform
     override fun stop() {
         // 停止后引擎位置无意义，残留的待定 seek 只会让进度条停在旧目标上。
         pendingSeek.cancel()
-        runOnMainThread { player.stop() }
+        focusController.onUserPauseOrStop()
+        runOnMainThread {
+            player.volume = lastRequestedVolume
+            player.stop()
+        }
         _state.value = PlatformPlaybackState.Idle
     }
 
@@ -726,6 +792,7 @@ internal class Media3PlatformPlayer(context: android.content.Context) : Platform
         pollJob?.cancel()
         pollJob = null
         pendingSeek.cancel()
+        focusController.release()
         // 效果链要显式释放：不释放会在系统里留一个持有音频会话的 effect，
         // 后续重建播放器时可能出现「会话被占用」的怪问题。
         // 用 nullable 字段判断「建过没有」，避免反向触发创建（见字段的 KDoc）。
@@ -749,7 +816,11 @@ internal class Media3PlatformPlayer(context: android.content.Context) : Platform
     override fun setVolume(volume: Float) {
         val v = volume.coerceIn(0f, 1f)
         lastRequestedVolume = v
-        runOnMainThread { player.volume = v }
+        runOnMainThread { player.volume = (v * focusController.currentDuckGain).coerceIn(0f, 1f) }
+    }
+
+    override fun reloadAudioFocusPolicy() {
+        focusController.reloadConfig()
     }
 
     @Volatile

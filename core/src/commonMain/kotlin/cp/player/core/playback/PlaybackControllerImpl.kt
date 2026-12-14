@@ -709,6 +709,10 @@ class PlaybackControllerImpl(
         platform.reloadOutputRouting()
     }
 
+    override fun reloadAudioFocusPolicy() {
+        platform.reloadAudioFocusPolicy()
+    }
+
     override fun releaseExclusiveAudioIfIdle() {
         platform.releaseExclusiveAudioIfIdle()
     }

@@ -346,15 +346,15 @@ internal class DynamicAndroidPlatformPlayer(
                     )
                 }.getOrElse { err ->
                     Log.w(TAG, "FlickPlatformPlayer creation failed ($err), falling back to ExoPlayer.")
-                    Media3PlatformPlayer(context)
+                    Media3PlatformPlayer(context, storage)
                 }
             } else {
                 Log.w(TAG, "Flick Hi-Res Engine unavailable (.so missing). Falling back to ExoPlayer.")
-                Media3PlatformPlayer(context)
+                Media3PlatformPlayer(context, storage)
             }
         } else {
             Log.i(TAG, "Active: Media3PlatformPlayer (ExoPlayer)")
-            Media3PlatformPlayer(context)
+            Media3PlatformPlayer(context, storage)
         }
     }
 
@@ -528,6 +528,10 @@ internal class DynamicAndroidPlatformPlayer(
 
     override fun reloadOutputRouting() {
         onUsbExclusiveModeChanged(PlaybackSessionSettings.androidUsbExclusive(storage))
+    }
+
+    override fun reloadAudioFocusPolicy() {
+        activePlayer.reloadAudioFocusPolicy()
     }
 
     override fun releaseExclusiveAudioIfIdle() {
