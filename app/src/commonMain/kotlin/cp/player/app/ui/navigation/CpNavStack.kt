@@ -67,12 +67,14 @@ import kotlin.math.roundToInt
 class CpNavStack<T : NavKey>(
     start: T,
     private val contentKeyOf: (T) -> Any,
+    private val sharedModels: ViewModelStoreProvider? = null,
 ) {
     private var nextId = 0L
     private val backStack = NavBackStack(start)
     private val forwardKeys = mutableStateListOf<T>()
 
-    internal val models = ViewModelStoreProvider(parentStore = null)
+    internal val models: ViewModelStoreProvider =
+        sharedModels ?: ViewModelStoreProvider(parentStore = null)
 
     /** 可观察的回退栈本体：直接喂给 `rememberDecoratedNavEntries`。 */
     internal val entries: List<T> get() = backStack
@@ -156,7 +158,7 @@ class CpNavStack<T : NavKey>(
         clearForward()
         for (key in backStack) models.clearKey(contentKeyOf(key))
         backStack.clear()
-        models.clearAllKeys()
+        if (sharedModels == null) models.clearAllKeys()
     }
 }
 

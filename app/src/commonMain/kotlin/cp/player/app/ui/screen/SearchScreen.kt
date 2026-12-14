@@ -69,6 +69,10 @@ import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSearchField
 import cp.player.app.ui.component.CpSearchFieldHeight
 import cp.player.app.ui.component.LocalIsExpanded
+import cp.player.app.ui.component.LocalMobileTabChrome
+import cp.player.app.ui.component.LocalShellTopBarHost
+import cp.player.app.ui.component.LocalWindowChromeActive
+import cp.player.app.ui.component.MobileTabScaffold
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.component.CpSectionHeaderSkeleton
 import cp.player.app.ui.component.CpSkeletonCaption
@@ -1138,8 +1142,16 @@ class SearchScreen(
                 title = "搜索",
                 onBack = if (navigator.depth > 1) ({ navigator.pop() }) else null,
             ) { routeBody(it) }
+        } else if (
+            LocalMobileTabChrome.current != null &&
+            LocalShellTopBarHost.current == null &&
+            !LocalWindowChromeActive.current
+        ) {
+            MobileTabScaffold(title = s.navigation.tabSearch) {
+                routeBody(Modifier.fillMaxSize())
+            }
         } else {
-            // tab 形态：正文原样输出，顶栏由外壳承担。
+            // 平板 / 桌面内嵌 tab 形态：正文原样输出。
             routeBody(Modifier)
         }
 

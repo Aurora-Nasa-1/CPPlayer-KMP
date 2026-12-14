@@ -85,7 +85,11 @@ import cp.player.app.ui.component.CpToggleChip
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LazyScrollRow
 import cp.player.app.ui.component.CpBreakpoints
+import cp.player.app.ui.component.LocalMobileTabChrome
+import cp.player.app.ui.component.LocalShellTopBarHost
 import cp.player.app.ui.component.LocalWindowAdaptiveInfo
+import cp.player.app.ui.component.LocalWindowChromeActive
+import cp.player.app.ui.component.MobileTabScaffold
 import cp.player.app.ui.component.PlaylistCoverCard
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
@@ -367,42 +371,57 @@ private fun HomeScreenContent(model: HomeScreenModel) {
     // 桌面内部按可用宽度分 compact / 常规两档（见 DesktopHomeLayout）。
     // 手机（Compact <600dp）与桌面手机预览走 MobileHomeLayout。
     val useWideHome = CpBreakpoints.isAtLeastMedium(LocalWindowAdaptiveInfo.current)
+    val useMobileTabScaffold = !useWideHome &&
+        LocalMobileTabChrome.current != null &&
+        LocalShellTopBarHost.current == null &&
+        !LocalWindowChromeActive.current
 
-    if (loading) {
-        // 首页骨架屏：结构与真实布局对齐（轮播、日推、歌单、榜单），避免全屏加载卡突兀闪现
-        if (useWideHome) {
-            DesktopHomeSkeleton()
+    val homeBody: @Composable () -> Unit = {
+        if (loading) {
+            // 首页骨架屏：结构与真实布局对齐（轮播、日推、歌单、榜单），避免全屏加载卡突兀闪现
+            if (useWideHome) {
+                DesktopHomeSkeleton()
+            } else {
+                MobileHomeSkeleton()
+            }
         } else {
-            MobileHomeSkeleton()
+            // 页面级刷新入口：桌面 = 空白处右键「刷新」；Android = 下拉刷新。
+            // isRefreshing 用模型单独的 refreshing 标记 —— 静默刷新时 loading 保持 false，
+            // 旧内容不会被全屏加载态顶掉。
+            val refreshing by model.refreshing.collectAsState()
+            CpRefreshablePage(
+                isRefreshing = refreshing,
+                onRefresh = { model.refresh(force = true) },
+            ) {
+                if (useWideHome) {
+                    DesktopHomeLayout(
+                        state = state,
+                        recentTracks = recentTracks,
+                        currentTrackId = currentTrackId,
+                        isPlaying = isPlaying,
+                        nowPlayingState = nowPlayingState,
+                        actions = actions,
+                    )
+                } else {
+                    MobileHomeLayout(
+                        state = state,
+                        recentTracks = recentTracks,
+                        actions = actions,
+                    )
+                }
+            }
         }
-        return
     }
 
-    // 页面级刷新入口：桌面 = 空白处右键「刷新」；Android = 下拉刷新。
-    // isRefreshing 用模型单独的 refreshing 标记 —— 静默刷新时 loading 保持 false，
-    // 旧内容不会被全屏加载态顶掉。
-    val refreshing by model.refreshing.collectAsState()
-    CpRefreshablePage(
-        isRefreshing = refreshing,
-        onRefresh = { model.refresh(force = true) },
-    ) {
-        if (useWideHome) {
-            DesktopHomeLayout(
-                state = state,
-                recentTracks = recentTracks,
-                currentTrackId = currentTrackId,
-                isPlaying = isPlaying,
-                nowPlayingState = nowPlayingState,
-                actions = actions,
-            )
-        } else {
-            MobileHomeLayout(
-                state = state,
-                recentTracks = recentTracks,
-                actions = actions,
-            )
+    if (useMobileTabScaffold) {
+        MobileTabScaffold(title = homeTimeGreeting()) {
+            homeBody()
         }
+    } else {
+        homeBody()
     }
+
+    if (loading) return
 
     selectedTrack?.let { track ->
         // 最近播放记录里保存的是完整 mediaId（如 netease://song/123），收藏集合是裸 id，需解析后再比较

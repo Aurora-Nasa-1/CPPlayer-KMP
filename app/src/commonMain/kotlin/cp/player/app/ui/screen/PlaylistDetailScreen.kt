@@ -945,7 +945,9 @@ private fun NarrowLayout(
     // CpNavEntriesDisplay / NavDisplay 按条目下发），读不到就回退 1f（静止）。
     // transitionSpec 与正文退场同拍：pageExit 只喂给这条进度，不另起 animateFloatAsState，
     // 否则两条动画曲线错拍、顶栏与正文边沿对不齐。
-    val playlistPageVisibility: Float? = run {
+    val playlistPageVisibility: Float? = if (
+        !windowChromeActive && cp.player.app.ui.component.LocalShellTopBarHost.current != null
+    ) {
         val navScope = cp.player.app.ui.anim.LocalNavAnimatedVisibilityScope.current
         if (navScope == null) {
             null
@@ -969,6 +971,8 @@ private fun NarrowLayout(
             }
             visibility.value
         }
+    } else {
+        null
     }
     // 歌单页顶栏不跟随壳层共享的收缩状态：自带一份 TopAppBarState，
     // 进入时从展开态开始，滚动收缩只影响本页的大标题动画。

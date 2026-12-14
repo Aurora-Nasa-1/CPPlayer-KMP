@@ -6,34 +6,50 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Message
+import androidx.compose.material.icons.filled.DynamicFeed
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.TopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
+import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.cpCardSurface
+import cp.player.app.ui.theme.cpPageSurface
 
 /**
  * 当前顶栏是否处于滚动收缩 / 吸顶态。
@@ -46,6 +62,136 @@ internal val LocalTopBarCollapsed = compositionLocalOf { false }
  * 页面回退到各自的初始展开态。
  */
 internal val LocalShellTopBarScrollState = compositionLocalOf<TopAppBarState?> { null }
+
+/**
+ * 标记当前路由条目在手机端是否位于带有主壳层底部导航栏的布局内。
+ *
+ * 按 NavEntry 静态下发（而非全局动态布尔），保证主 Tab 与二级页转场期间
+ * 各自保持自己的底部 WindowInsets 语义，不因退场页重算产生高度跳变。
+ */
+internal val LocalMainBottomBarActive = compositionLocalOf { false }
+
+/**
+ * 手机端主 Tab（首页 / 搜索 / 动态 / 我的）自绘顶栏所需的壳层入口配置。
+ * 仅在窄屏手机布局下由 `MainScreen` 注入；平板与桌面为 null。
+ */
+@Stable
+internal class MobileTabChrome(
+    val onOpenSideSheet: () -> Unit,
+    val onOpenSearch: () -> Unit,
+    val onOpenDynamic: () -> Unit,
+    val onOpenMessages: () -> Unit,
+    val onOpenSettings: () -> Unit,
+) {
+    var showSearchAction by mutableStateOf(false)
+    var showDynamicAction by mutableStateOf(false)
+    var showMessagesAction by mutableStateOf(true)
+}
+
+internal val LocalMobileTabChrome = staticCompositionLocalOf<MobileTabChrome?> { null }
+
+/**
+ * 手机端主 Tab 页面的独立顶栏外壳：为每个主 Tab 提供绑定到自身组合子树与独立滚动状态的 [AppScaffold]，
+ * 使页面切换、push/pop 与预测性返回时顶栏与内容完全同拍同步动画。
+ */
+@Composable
+internal fun MobileTabScaffold(
+    title: String,
+    floatingActionButton: @Composable () -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    val chrome = LocalMobileTabChrome.current
+    if (chrome == null) {
+        Box(Modifier.fillMaxSize()) {
+            content()
+            RouteFabSlot(floatingActionButton, Modifier.align(Alignment.BottomEnd))
+        }
+        return
+    }
+    val s = cpStrings()
+    val actions = buildList {
+        if (chrome.showSearchAction) {
+            add(
+                TopBarAction(
+                    icon = {
+                        Icon(
+                            Icons.Filled.Search,
+                            contentDescription = s.navigation.tabSearch,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = chrome.onOpenSearch,
+                ),
+            )
+        }
+        if (chrome.showDynamicAction) {
+            add(
+                TopBarAction(
+                    icon = {
+                        Icon(
+                            Icons.Filled.DynamicFeed,
+                            contentDescription = s.navigation.tabDynamic,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = chrome.onOpenDynamic,
+                ),
+            )
+        }
+        if (chrome.showMessagesAction) {
+            add(
+                TopBarAction(
+                    icon = {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.Message,
+                            contentDescription = s.navigation.messages,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = chrome.onOpenMessages,
+                ),
+            )
+        }
+        add(
+            TopBarAction(
+                icon = {
+                    Icon(
+                        Icons.Filled.Settings,
+                        contentDescription = s.navigation.settings,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                onClick = chrome.onOpenSettings,
+            ),
+        )
+    }
+    AppScaffold(
+        title = { CpText(title, maxLines = 1) },
+        navigationIcon = {
+            CpTopBarActionButton(
+                TopBarAction(
+                    icon = {
+                        Icon(
+                            Icons.Filled.Menu,
+                            contentDescription = s.navigation.musicSpace,
+                        )
+                    },
+                    onClick = chrome.onOpenSideSheet,
+                ),
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        },
+        topBarActions = actions,
+        floatingActionButton = floatingActionButton,
+        containerColor = if (LocalCustomInterfaceBackgroundActive.current) {
+            Color.Transparent
+        } else {
+            cpPageSurface()
+        },
+    ) { _ ->
+        content()
+    }
+}
 
 /**
  * 顶栏圆形按钮及搜索胶囊的背景色：
@@ -226,17 +372,39 @@ fun AppScaffold(
         else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0f)
     }
 
+    val mainBottomBarActive = LocalMainBottomBarActive.current
+
     Scaffold(
         modifier = Modifier.nestedScroll(actualScrollBehavior.nestedScrollConnection),
         containerColor = containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         bottomBar = bottomBar,
-        floatingActionButton = floatingActionButton,
+        contentWindowInsets = if (mainBottomBarActive) {
+            WindowInsets(0, 0, 0, 0)
+        } else {
+            ScaffoldDefaults.contentWindowInsets
+        },
         topBar = {
             CompositionLocalProvider(LocalTopBarCollapsed provides isTopBarCollapsed) {
                 val liquidGlass = LocalLiquidGlassEnabled.current
                 LargeFlexibleTopAppBar(
-                    title = title,
+                    title = {
+                        val incomingTitleStyle = LocalTextStyle.current
+                        val expandedTitleStyle = MaterialTheme.typography.headlineLarge
+                        val adjustedTitleStyle = if (
+                            incomingTitleStyle.fontSize == MaterialTheme.typography.displaySmall.fontSize
+                        ) {
+                            incomingTitleStyle.copy(
+                                fontSize = expandedTitleStyle.fontSize,
+                                lineHeight = expandedTitleStyle.lineHeight,
+                            )
+                        } else {
+                            incomingTitleStyle
+                        }
+                        CompositionLocalProvider(LocalTextStyle provides adjustedTitleStyle) {
+                            title()
+                        }
+                    },
                     modifier = Modifier.cpLiquidGlass(
                         preset = LiquidGlassPreset.Chrome,
                         enabled = liquidGlass && isTopBarCollapsed,
@@ -262,11 +430,16 @@ fun AppScaffold(
             }
         }
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            content(PaddingValues(0.dp))
-            if (isLoading) {
-                // 变形加载指示器（MaterialShapes），不是转圈的 CircularProgressIndicator。
-                CpLoadingIndicator(modifier = Modifier.align(Alignment.Center))
+        CompositionLocalProvider(
+            LocalShellTopBarScrollState provides actualScrollBehavior.state,
+        ) {
+            Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                content(PaddingValues(0.dp))
+                if (isLoading) {
+                    // 变形加载指示器（MaterialShapes），不是转圈的 CircularProgressIndicator。
+                    CpLoadingIndicator(modifier = Modifier.align(Alignment.Center))
+                }
+                RouteFabSlot(floatingActionButton, Modifier.align(Alignment.BottomEnd))
             }
         }
     }

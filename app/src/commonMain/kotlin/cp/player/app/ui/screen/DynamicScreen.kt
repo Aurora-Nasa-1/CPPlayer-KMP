@@ -132,8 +132,11 @@ import cp.player.app.ui.component.LiquidGlassPreset
 import cp.player.app.ui.component.LocalEmbeddedInPane
 import cp.player.app.ui.component.LocalLiquidGlassEnabled
 import cp.player.app.ui.component.LocalMiniPlayerTailSpace
+import cp.player.app.ui.component.LocalMobileTabChrome
+import cp.player.app.ui.component.LocalShellTopBarHost
 import cp.player.app.ui.component.LocalTopActionTrailingInset
 import cp.player.app.ui.component.LocalWindowChromeActive
+import cp.player.app.ui.component.MobileTabScaffold
 import cp.player.app.ui.component.SmartScrollActionPill
 import cp.player.app.ui.component.StateSurface
 import cp.player.app.ui.component.cpBounceClickable
@@ -280,19 +283,29 @@ class DynamicScreen(
                 onBack = if (navigator.depth > 1) ({ navigator.pop() }) else null,
                 floatingActionButton = {
                     if (onCompose != null) {
-                        val tail = if (LocalWindowChromeActive.current || LocalEmbeddedInPane.current) {
-                            0.dp
-                        } else {
-                            LocalMiniPlayerTailSpace.current.coerceAtLeast(0.dp)
-                        }
                         DynamicComposeFab(
                             expanded = fabExpanded,
                             onClick = onCompose,
-                            modifier = if (tail > 0.dp) Modifier.padding(bottom = tail) else Modifier,
                         )
                     }
                 },
             ) { routeModifier -> body(routeModifier) }
+        } else if (
+            LocalMobileTabChrome.current != null &&
+            LocalShellTopBarHost.current == null &&
+            !LocalWindowChromeActive.current
+        ) {
+            MobileTabScaffold(
+                title = cpStrings().navigation.tabDynamic,
+                floatingActionButton = {
+                    if (onCompose != null) {
+                        DynamicComposeFab(
+                            expanded = fabExpanded,
+                            onClick = onCompose,
+                        )
+                    }
+                },
+            ) { body(Modifier.fillMaxSize()) }
         } else {
             Box(Modifier.fillMaxSize()) {
                 body(Modifier)

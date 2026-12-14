@@ -115,7 +115,7 @@ internal class MainNavState(
 
     internal val models = ViewModelStoreProvider(parentStore = null)
     internal val stacks = mutableStateMapOf<String, CpNavStack<AppNavKey>>(
-        initialDestination.id to CpNavStack(initialDestination.rootKey(), AppNavKey::contentKey),
+        initialDestination.id to CpNavStack(initialDestination.rootKey(), AppNavKey::contentKey, models),
     )
 
     var currentDestination: MainDestination by mutableStateOf(initialDestination)
@@ -146,26 +146,18 @@ internal class MainNavState(
     val canGoForward: Boolean
         get() = activeStack.canForward || forwardDestinations.isNotEmpty()
 
-    val selectedTabKey: String
-        get() = when (val dest = currentDestination) {
+    val selectedTabKey: String?
+        get() = when (currentDestination) {
             MainDestination.Home -> "home"
             MainDestination.Search -> "search"
             MainDestination.Dynamic -> "dynamic"
             MainDestination.Library -> "library"
-            else -> destinationHistory.firstOrNull { it.isPrimaryTab }?.let(::tabKeyOf) ?: "home"
+            else -> null
         }
-
-    private fun tabKeyOf(dest: MainDestination): String = when (dest) {
-        MainDestination.Home -> "home"
-        MainDestination.Search -> "search"
-        MainDestination.Dynamic -> "dynamic"
-        MainDestination.Library -> "library"
-        else -> "home"
-    }
 
     private fun ensureStack(dest: MainDestination): CpNavStack<AppNavKey> =
         stacks.getOrPut(dest.id) {
-            CpNavStack(dest.rootKey(), AppNavKey::contentKey)
+            CpNavStack(dest.rootKey(), AppNavKey::contentKey, models)
         }
 
     private fun clearModelsForStack(stack: CpNavStack<AppNavKey>) {
@@ -203,6 +195,7 @@ internal class MainNavState(
         lastSwitch = if (currentDestination.isPrimaryTab) MainSwitch.PrimaryTab else MainSwitch.Destination
         lastTransitionIsPop = false
         forwardDestinations.clear()
+        stack.popUntilRoot()
         currentDestination = destination
         destinationHistory.clear()
         destinationHistory.add(destination)
@@ -232,6 +225,7 @@ internal class MainNavState(
         lastSwitch = MainSwitch.Destination
         lastTransitionIsPop = false
         forwardDestinations.clear()
+        stack.popUntilRoot()
         currentDestination = destination
         destinationHistory.removeAll { it.id == destination.id }
         destinationHistory.add(destination)
@@ -358,7 +352,7 @@ internal class MainNavState(
                     if (MainDestination.Search.id in availableTabIds) MainDestination.Search else MainDestination.Home
                 else -> MainDestination.Home
             }
-            ensureStack(replacement)
+            ensureStack(replacement).popUntilRoot()
             currentDestination = replacement
             destinationHistory.clear()
             destinationHistory.add(replacement)

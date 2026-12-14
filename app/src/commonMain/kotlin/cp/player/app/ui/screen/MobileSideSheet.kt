@@ -101,7 +101,7 @@ internal fun MobileSideSheet(
     visible: Boolean,
     onDismiss: () -> Unit,
     tabs: List<TabItem>,
-    selectedTabKey: String,
+    selectedTabKey: String?,
     onSelectTab: (String) -> Unit,
     shortcuts: List<RailShortcut>,
     messagesAvailable: Boolean,
@@ -182,7 +182,7 @@ internal fun MobileSideSheet(
 @Composable
 private fun MobileDrawerHub(
     tabs: List<TabItem>,
-    selectedTabKey: String,
+    selectedTabKey: String?,
     shortcuts: List<RailShortcut>,
     messagesAvailable: Boolean,
     onSelectTab: (String) -> Unit,

@@ -1,9 +1,14 @@
 package cp.player.app.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.entryProvider
 import cp.player.app.presentation.navigation.AppRoute
+import cp.player.app.ui.component.LocalMainBottomBarActive
+import cp.player.app.ui.component.LocalMobileTabChrome
+import cp.player.app.ui.component.LocalShellTopBarHost
+import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.screen.AboutScreen
 import cp.player.app.ui.screen.AccountScreen
 import cp.player.app.ui.screen.AiSettingsScreen
@@ -87,32 +92,61 @@ internal fun createAppEntryProvider(
         clazzContentKey = { it.contentKey },
         metadata = { motionMetadata.getValue(it.motion) },
     ) {
-        HomeScreen().Content()
+        CompositionLocalProvider(
+            LocalMainBottomBarActive provides (LocalMobileTabChrome.current != null),
+        ) {
+            HomeScreen().Content()
+        }
     }
 
     entry<AppNavKey.MessagesPane>(
         clazzContentKey = { it.contentKey },
         metadata = { motionMetadata.getValue(it.motion) },
     ) {
-        MessagesPane(onChatOpenChanged = onMessagesChatOpenChanged ?: {})
+        val hasOuterChrome = LocalWindowChromeActive.current || LocalShellTopBarHost.current != null
+        CompositionLocalProvider(
+            LocalMainBottomBarActive provides (LocalMobileTabChrome.current != null),
+        ) {
+            if (hasOuterChrome) {
+                MessagesPane(onChatOpenChanged = onMessagesChatOpenChanged ?: {})
+            } else {
+                MessagesScreen().Content()
+            }
+        }
     }
 
     entry<AppNavKey.Route>(
         clazzContentKey = { it.contentKey },
         metadata = { motionMetadata.getValue(it.motion) },
     ) { key ->
-        RenderAppRoute(
-            route = key.route,
-            embedded = key.embedded,
-            onEmbeddedPlaylistBack = onEmbeddedPlaylistBack,
-        )
+        val hasOuterChrome = LocalWindowChromeActive.current || LocalShellTopBarHost.current != null
+        val showsBottomBar = key.embedded && key.route !is AppRoute.Settings
+        val routeEmbedded = if (hasOuterChrome) {
+            key.embedded
+        } else {
+            key.embedded && key.route.isPrimaryTabRoute()
+        }
+        CompositionLocalProvider(
+            LocalMainBottomBarActive provides (LocalMobileTabChrome.current != null && showsBottomBar),
+        ) {
+            RenderAppRoute(
+                route = key.route,
+                embedded = routeEmbedded,
+                hasOuterChrome = hasOuterChrome,
+                onEmbeddedPlaylistBack = onEmbeddedPlaylistBack,
+            )
+        }
     }
 }
+
+private fun AppRoute.isPrimaryTabRoute(): Boolean =
+    this is AppRoute.Search || this is AppRoute.Dynamic || this is AppRoute.Library
 
 @Composable
 private fun RenderAppRoute(
     route: AppRoute,
     embedded: Boolean,
+    hasOuterChrome: Boolean,
     onEmbeddedPlaylistBack: (() -> Unit)?,
 ) {
     when (route) {
@@ -141,10 +175,10 @@ private fun RenderAppRoute(
         is AppRoute.Insights -> InsightsScreen(
             if (route.recent) InsightsScreen.TAB_RECENT else InsightsScreen.TAB_OVERVIEW,
         ).Content()
-        is AppRoute.Downloads -> DownloadsScreen(embedded || route.embedded).Content()
-        is AppRoute.LocalLibrary -> LocalLibraryScreen(embedded || route.embedded, route.initialTab).Content()
+        is AppRoute.Downloads -> DownloadsScreen(if (hasOuterChrome) (embedded || route.embedded) else false).Content()
+        is AppRoute.LocalLibrary -> LocalLibraryScreen(if (hasOuterChrome) (embedded || route.embedded) else false, route.initialTab).Content()
         is AppRoute.AlbumWall -> AlbumWallScreen(route.initialSource).Content()
-        is AppRoute.RecentPlays -> RecentPlaysScreen(embedded || route.embedded).Content()
+        is AppRoute.RecentPlays -> RecentPlaysScreen(if (hasOuterChrome) (embedded || route.embedded) else false).Content()
         AppRoute.ScrobbleSettings -> ScrobbleSettingsScreen().Content()
         AppRoute.AudioEngineSettings -> AudioEngineSettingsScreen().Content()
         AppRoute.AudioEffectSettings -> AudioEffectSettingsScreen().Content()

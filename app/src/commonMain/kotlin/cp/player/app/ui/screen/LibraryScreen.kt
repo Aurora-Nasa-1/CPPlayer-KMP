@@ -62,6 +62,10 @@ import cp.player.app.ui.component.CpSongRowSkeleton
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LocalIsExpanded
+import cp.player.app.ui.component.LocalMobileTabChrome
+import cp.player.app.ui.component.LocalShellTopBarHost
+import cp.player.app.ui.component.LocalWindowChromeActive
+import cp.player.app.ui.component.MobileTabScaffold
 import cp.player.app.platform.shareText
 import cp.player.app.ui.component.PlaylistItem
 import cp.player.app.ui.component.PlaylistMenuActions
@@ -260,54 +264,67 @@ private fun LibraryScreenContent(model: LibraryScreenModel) {
             )
         }
     }
-    cp.player.app.ui.component.CpRefreshablePage(
-        isRefreshing = refreshing,
-        onRefresh = { model.refresh() },
-    ) {
-        DesktopLibraryLayout(
-            state = state,
-            profile = profileUi,
-            overview = overview,
-            supportsCloud = supportsCloud,
-            isLocalMode = isLocalMode,
-            // Mobile defaults to a dense list for faster scanning and one-handed actions.
-            // The desktop preference remains independent and is remembered across visits.
-            gridView = if (expanded) gridView else false,
-            onGridViewChange = { gridView = it },
-            compact = !expanded,
-            actions = DesktopLibraryActions(
-                onSelectTab = model::selectTab,
-                onCreatePlaylist = { showCreateDialog = true },
-                onSearch = { navigator.push(AppRoute.LibrarySearch()) },
-                onImport = { navigator.push(AppRoute.ImportPlaylist) },
-                onRecentPlays = { navigator.push(AppRoute.Insights(recent = true)) },
-                onInsights = { navigator.push(AppRoute.Insights()) },
-                onDownloads = { navigator.push(AppRoute.Downloads()) },
-                onLocal = { navigator.push(AppRoute.LocalLibrary()) },
-                onPersonalFm = if (supportsRecommend) {
-                    { navigator.push(AppRoute.PersonalFm) }
-                } else {
-                    null
-                },
-                onIntelligence = { openIntelligence() },
-                onCloud = { navigator.push(AppRoute.PlaylistDetail(PlaylistSummary.cloudDrive(s.library.cloudDrive))) },
-                onAlbumWall = { navigator.push(AppRoute.AlbumWall()) },
-                onRetry = model::refresh,
-                onOpenPlaylist = { navigator.push(AppRoute.PlaylistDetail(it)) },
-                onPlaylistOptions = { selectedPlaylist = it },
-                isOwner = model::isOwner,
-                menuActionsOf = playlistMenuActions,
-            ),
+    val useMobileTabScaffold = !expanded &&
+        LocalMobileTabChrome.current != null &&
+        LocalShellTopBarHost.current == null &&
+        !LocalWindowChromeActive.current
+    val libraryBody: @Composable () -> Unit = {
+        cp.player.app.ui.component.CpRefreshablePage(
+            isRefreshing = refreshing,
+            onRefresh = { model.refresh() },
         ) {
-            LocalLibrarySection(
-                s = s,
-                state = downloadsState,
-                model = downloadsModel,
-                onOpenLocal = { initialTab -> navigator.push(AppRoute.LocalLibrary(initialTab = initialTab)) },
-                onOpenDownloads = { navigator.push(AppRoute.Downloads()) },
-            )
+            DesktopLibraryLayout(
+                state = state,
+                profile = profileUi,
+                overview = overview,
+                supportsCloud = supportsCloud,
+                isLocalMode = isLocalMode,
+                // Mobile defaults to a dense list for faster scanning and one-handed actions.
+                // The desktop preference remains independent and is remembered across visits.
+                gridView = if (expanded) gridView else false,
+                onGridViewChange = { gridView = it },
+                compact = !expanded,
+                actions = DesktopLibraryActions(
+                    onSelectTab = model::selectTab,
+                    onCreatePlaylist = { showCreateDialog = true },
+                    onSearch = { navigator.push(AppRoute.LibrarySearch()) },
+                    onImport = { navigator.push(AppRoute.ImportPlaylist) },
+                    onRecentPlays = { navigator.push(AppRoute.Insights(recent = true)) },
+                    onInsights = { navigator.push(AppRoute.Insights()) },
+                    onDownloads = { navigator.push(AppRoute.Downloads()) },
+                    onLocal = { navigator.push(AppRoute.LocalLibrary()) },
+                    onPersonalFm = if (supportsRecommend) {
+                        { navigator.push(AppRoute.PersonalFm) }
+                    } else {
+                        null
+                    },
+                    onIntelligence = { openIntelligence() },
+                    onCloud = { navigator.push(AppRoute.PlaylistDetail(PlaylistSummary.cloudDrive(s.library.cloudDrive))) },
+                    onAlbumWall = { navigator.push(AppRoute.AlbumWall()) },
+                    onRetry = model::refresh,
+                    onOpenPlaylist = { navigator.push(AppRoute.PlaylistDetail(it)) },
+                    onPlaylistOptions = { selectedPlaylist = it },
+                    isOwner = model::isOwner,
+                    menuActionsOf = playlistMenuActions,
+                ),
+            ) {
+                LocalLibrarySection(
+                    s = s,
+                    state = downloadsState,
+                    model = downloadsModel,
+                    onOpenLocal = { initialTab -> navigator.push(AppRoute.LocalLibrary(initialTab = initialTab)) },
+                    onOpenDownloads = { navigator.push(AppRoute.Downloads()) },
+                )
+            }
+        } // CpRefreshablePage
+    }
+    if (useMobileTabScaffold) {
+        MobileTabScaffold(title = s.navigation.tabLibrary) {
+            libraryBody()
         }
-    } // CpRefreshablePage
+    } else {
+        libraryBody()
+    }
 
     selectedPlaylist?.let { playlist ->
         PlaylistOptionsSheet(

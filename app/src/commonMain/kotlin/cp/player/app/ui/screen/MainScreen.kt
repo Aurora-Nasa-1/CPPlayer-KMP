@@ -786,54 +786,39 @@ class MainScreen : RoutePage {
                         }
                         val bottomBarStyle by AppModel.bottomBarStyleFlow.collectAsState()
                         val isFullWidthBottomBar = bottomBarStyle == cp.player.app.ui.theme.BottomBarStyle.FULL_WIDTH
+                        val currentOpenSearch = rememberUpdatedState(openSearch)
+                        val currentOpenDynamic = rememberUpdatedState(openDynamic)
+                        val currentOpenMessages = rememberUpdatedState {
+                            if (showMessages) {
+                                selectDestination(MainDestination.Messages, false)
+                                AppModel.refreshUnreadMessages()
+                            }
+                        }
+                        val currentOpenSettings = rememberUpdatedState {
+                            selectDestination(MainDestination.Settings, false)
+                        }
+                        val mobileTabChrome = remember {
+                            cp.player.app.ui.component.MobileTabChrome(
+                                onOpenSideSheet = { mobileSideSheetOpen = true },
+                                onOpenSearch = { currentOpenSearch.value() },
+                                onOpenDynamic = { currentOpenDynamic.value() },
+                                onOpenMessages = { currentOpenMessages.value() },
+                                onOpenSettings = { currentOpenSettings.value() },
+                            )
+                        }
+                        SideEffect {
+                            mobileTabChrome.showSearchAction = !searchTabAvailable
+                            mobileTabChrome.showDynamicAction = dynamicAvailable && !dynamicTabAvailable
+                            mobileTabChrome.showMessagesAction = showMessages
+                        }
                         androidx.compose.runtime.CompositionLocalProvider(
-                            cp.player.app.ui.component.LocalShellTopBarHost provides shellTopBarHost,
+                            cp.player.app.ui.component.LocalShellTopBarHost provides null,
+                            cp.player.app.ui.component.LocalShellTopBarScrollState provides null,
+                            cp.player.app.ui.component.LocalMobileTabChrome provides mobileTabChrome,
                         ) {
                             androidx.compose.material3.Scaffold(
-                                modifier = Modifier.fillMaxSize()
-                                    // 只挂顶栏的收缩行为（大标题 → 64dp 靠它）。
-                                    // 底栏自动隐藏**不**走嵌套滚动 —— 它读内容区上的手指位移。
-                                    .then(
-                                        if (shellTopBarDrawn) {
-                                            Modifier.nestedScroll(barScroll.nestedScrollConnection)
-                                        } else {
-                                            Modifier
-                                        },
-                                    ),
-                                topBar = {
-                                    AppTopBar(
-                                        // 顶栏内容由当前页声明（`ShellTopBarClaim`）；没有声明
-                                        // （Tab 根页）时才是壳层自己那句标题。
-                                        title = if (mainNav.currentDestination == MainDestination.Home) {
-                                            homeTimeGreeting()
-                                        } else {
-                                            pageTitle
-                                        },
-                                        claim = shellClaim,
-                                        scrollBehavior = scrollBehavior,
-                                        onOpenSideSheet = { mobileSideSheetOpen = true },
-                                        onOpenSettings = { selectDestination(MainDestination.Settings, false) },
-                                        onOpenAccount = { mainNav.push(AppRoute.Account) },
-                                        onOpenMessages = {
-                                            if (showMessages) {
-                                                selectDestination(MainDestination.Messages, false)
-                                                AppModel.refreshUnreadMessages()
-                                            }
-                                        },
-                                        showMessagesAction = showMessages,
-                                        showSearchAction = !searchTabAvailable,
-                                        onOpenSearch = openSearch,
-                                        showDynamicAction = dynamicAvailable && !dynamicTabAvailable,
-                                        onOpenDynamic = openDynamic,
-                                        // 目的地根页（设置 / 下载 …）不自绘顶栏、也不登记声明，
-                                        // 返回键由壳层按栈深给。
-                                        showBack = mainNav.canGoBack,
-                                        onBack = { mainNav.pop() },
-                                        // 壳层入口簇只属于主 Tab（首页 / 搜索 / 动态 / 曲库）；
-                                        // 设置、下载、消息这些目的地右上角不再挂那几颗。
-                                        shellActionsEnabled = mainNav.currentDestination.isPrimaryTab,
-                                    )
-                                },
+                                modifier = Modifier.fillMaxSize(),
+                                contentWindowInsets = WindowInsets(0, 0, 0, 0),
                                 bottomBar = {
                                     // 推入的路由页是整页体验：底栏退出 = 槽位收缩 + 淡出
                                     // （同一个 exitFraction 驱动，见 `AppNavigationBar`）——
@@ -1348,7 +1333,7 @@ private fun AccountEntryContent(avatarUrl: String?, contentDescription: String) 
 @Composable
 private fun AppNavigationBar(
     tabs: List<TabItem>,
-    selectedTabKey: String,
+    selectedTabKey: String?,
     onSelect: (String) -> Unit,
     hideFraction: Float = 0f,
     exitFraction: Float = 0f,
@@ -1617,7 +1602,7 @@ private fun AppNavigationBar(
 @Composable
 internal fun AppNavigationRail(
     tabs: List<TabItem>,
-    selectedTabKey: String,
+    selectedTabKey: String?,
     onSelect: (String) -> Unit,
     showTopActions: Boolean = !cp.player.app.ui.component.LocalWindowChromeActive.current,
     onOpenSearch: () -> Unit = {},
