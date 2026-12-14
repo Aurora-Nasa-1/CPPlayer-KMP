@@ -1,5 +1,8 @@
 package cp.player.core.playback
 
+import cp.player.core.ai.AiConfigManager
+import cp.player.core.ai.AiFeatureId
+import cp.player.core.ai.AiKaraokeAlignmentService
 import cp.player.core.api.AmllTtmlClient
 import cp.player.core.api.LyricsSourceMode
 import cp.player.core.BackendResult
@@ -12,8 +15,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -46,6 +52,7 @@ class PlaybackControllerImpl(
     private val cacheNamespaceForProvider: ((providerId: String) -> String)? = null,
     private val downloadedFileResolver: (mediaId: String) -> String? = { null },
     private val downloadedTrackResolver: (mediaId: String) -> TrackSummary? = { null },
+    private val aiKaraokeAlignmentService: AiKaraokeAlignmentService? = null,
 ) : PlaybackController {
 
     private val _state = MutableStateFlow(PlaybackUiState())
@@ -113,6 +120,7 @@ class PlaybackControllerImpl(
     )
 
     private var lyricsJob: Job? = null
+    private var aiLyricsJob: Job? = null
     @Volatile private var lyricsMediaId: String? = null
 
     // ============ 收藏状态 ============
@@ -130,7 +138,34 @@ class PlaybackControllerImpl(
         observePlatform()
         restoreLastSession()
         observeForLyricPush()
+        observeAiKaraokeConfig()
     }
+
+    private fun observeAiKaraokeConfig() {
+        if (aiKaraokeAlignmentService == null) return
+        AiConfigManager.instance.configFlow
+            .map {
+                AiKaraokeTriggerKey(
+                    enabled = it.enabled,
+                    karaokeEnabled = it.karaokeAlignmentEnabled,
+                    model = it.karaokeAlignmentModel.ifBlank { it.model },
+                    skipExisting = it.karaokeAlignmentSkipExistingWordLevel,
+                    hasCreds = it.hasValidCredentials(),
+                )
+            }
+            .distinctUntilChanged()
+            .drop(1)
+            .onEach { refreshLyrics() }
+            .launchIn(scope)
+    }
+
+    private data class AiKaraokeTriggerKey(
+        val enabled: Boolean,
+        val karaokeEnabled: Boolean,
+        val model: String,
+        val skipExisting: Boolean,
+        val hasCreds: Boolean,
+    )
 
     // ============ 歌词对外投放 ============
 
@@ -620,30 +655,74 @@ class PlaybackControllerImpl(
     override suspend fun refreshLyrics() {
         val entry = queueManager.currentEntry
         val mediaId = entry?.mediaId ?: run {
+            lyricsJob?.cancel()
+            aiLyricsJob?.cancel()
             lyricsMediaId = null
             updateState { it.copy(lyrics = LyricsState.Idle, activeLyricIndex = -1) }
             return
         }
         lyricsJob?.cancel()
+        aiLyricsJob?.cancel()
         lyricsMediaId = mediaId
         lyricsJob = scope.launch {
             updateState { it.copy(lyrics = LyricsState.Loading, lyricsInfo = null, activeLyricIndex = -1) }
-            val parsed = try {
-                lyricsLoader.loadLyrics(mediaId, entry.summary)
+            val loaded = try {
+                lyricsLoader.loadLyricsWithRaw(mediaId, entry.summary)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                LyricsState.Error(e.message ?: "歌词获取失败") to null
+                PlaybackLyricsLoader.LoadedLyrics(
+                    state = LyricsState.Error(e.message ?: "歌词获取失败"),
+                    info = null,
+                )
             }
             if (queueManager.currentEntry?.mediaId != mediaId) return@launch
             if (lyricsMediaId != mediaId) return@launch
             val pos = _state.value.positionMs
             updateState {
                 it.copy(
-                    lyrics = parsed.first,
-                    lyricsInfo = parsed.second,
-                    activeLyricIndex = computeLyricIndex(parsed.first, pos),
+                    lyrics = loaded.state,
+                    lyricsInfo = loaded.info,
+                    activeLyricIndex = computeLyricIndex(loaded.state, pos),
                 )
+            }
+
+            val aiService = aiKaraokeAlignmentService
+            val rawLines = loaded.rawLines
+            val aiConfig = AiConfigManager.instance.currentConfig
+            if (aiService != null &&
+                rawLines != null &&
+                aiConfig.isFeatureReady(AiFeatureId.KARAOKE_ALIGNMENT)
+            ) {
+                aiLyricsJob = scope.launch {
+                    val aligned = aiService.alignLyricsIfReady(
+                        mediaId = mediaId,
+                        summary = entry.summary,
+                        rawLines = rawLines,
+                        config = aiConfig,
+                    ) ?: return@launch
+                    if (queueManager.currentEntry?.mediaId != mediaId) return@launch
+                    if (lyricsMediaId != mediaId) return@launch
+                    val alignedState = LyricsState.Success(aligned)
+                    val baseInfo = loaded.rawInfo ?: loaded.info
+                    val baseFormat = baseInfo?.format?.trim().orEmpty()
+                    val updatedInfo = (baseInfo ?: cp.player.core.model.LyricsInfo(source = "AI")).copy(
+                        format = if (baseFormat.isNotEmpty() && !baseFormat.contains("AI", ignoreCase = true)) {
+                            "$baseFormat (AI 逐字)"
+                        } else {
+                            "AI 逐字"
+                        },
+                        hasWordLevel = true,
+                    )
+                    val currentPos = _state.value.positionMs
+                    updateState {
+                        it.copy(
+                            lyrics = alignedState,
+                            lyricsInfo = updatedInfo,
+                            activeLyricIndex = computeLyricIndex(alignedState, currentPos),
+                        )
+                    }
+                }
             }
         }
     }
@@ -722,6 +801,7 @@ class PlaybackControllerImpl(
         fadeController.cancel()
         scrobbler.cancel()
         lyricsJob?.cancel()
+        aiLyricsJob?.cancel()
         mediaLoader.cancelAll()
         sleepTimerJob?.cancel()
         favoritesManager.cancel()

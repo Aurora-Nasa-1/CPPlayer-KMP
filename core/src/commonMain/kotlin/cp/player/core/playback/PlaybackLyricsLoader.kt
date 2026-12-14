@@ -38,7 +38,14 @@ internal class PlaybackLyricsLoader(
             }
         }
 
-    private val lyricsCache = cp.player.core.util.LruMap<String, Pair<LyricsState, LyricsInfo?>>(6)
+    internal data class LoadedLyrics(
+        val state: LyricsState,
+        val info: LyricsInfo?,
+        val rawLines: List<SyncedLyricLine>? = null,
+        val rawInfo: LyricsInfo? = null,
+    )
+
+    private val lyricsCache = cp.player.core.util.LruMap<String, LoadedLyrics>(6)
 
     private val karaokeCacheMutex = Mutex()
     private val karaokeCache = cp.player.core.util.LruMap<String, List<SyncedLyricLine>>(4)
@@ -50,18 +57,36 @@ internal class PlaybackLyricsLoader(
         mediaId: String,
         summary: TrackSummary?,
     ): Pair<LyricsState, LyricsInfo?> {
+        val loaded = loadLyricsWithRaw(mediaId, summary)
+        return loaded.state to loaded.info
+    }
+
+    /**
+     * 获取歌词并同时保留智能逐字合成前的原始解析行，供多模态 AI 逐字对齐复用。
+     */
+    suspend fun loadLyricsWithRaw(
+        mediaId: String,
+        summary: TrackSummary?,
+    ): LoadedLyrics {
         cp.player.core.util.platformSynchronized(lyricsCache) {
             lyricsCache[mediaId]?.let { return it }
         }
         val id = CPMediaId.parse(mediaId)
         val outcome = fetchLyricsForInternal(id, summary)
+        val rawLines = (outcome.first as? LyricsState.Success)?.lines
         val finalResult = applySmartKaraokeIfEnabled(outcome)
-        if (finalResult.first is LyricsState.Success) {
+        val loaded = LoadedLyrics(
+            state = finalResult.first,
+            info = finalResult.second,
+            rawLines = rawLines,
+            rawInfo = outcome.second,
+        )
+        if (loaded.state is LyricsState.Success) {
             cp.player.core.util.platformSynchronized(lyricsCache) {
-                lyricsCache[mediaId] = finalResult
+                lyricsCache[mediaId] = loaded
             }
         }
-        return finalResult
+        return loaded
     }
 
     fun clearLyricsCache(mediaId: String? = null) {

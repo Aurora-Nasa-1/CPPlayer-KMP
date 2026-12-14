@@ -277,6 +277,49 @@ class MusicBackend private constructor(
     /** LrcLib 兼容歌词（与 AMLL 同域）：TTML 未命中时提供行级同步词。同样需要显式关闭。 */
     private val lrclibClientLazy = lazy { cp.player.core.api.LrclibLyricsClient() }
 
+    private fun resolveDownloadedAudioPath(mediaId: String): String? {
+        val identity = cp.player.core.music.CPMediaId.parseOrNull(mediaId)
+        return downloadManager.tasksFlow.value.firstOrNull {
+            (it.mediaId == mediaId || (identity != null &&
+                it.providerId == identity.providerId && it.mediaId == identity.resourceId)) &&
+                it.mediaType == cp.player.core.media.MediaType.AUDIO &&
+                it.status == cp.player.core.model.DownloadStatus.COMPLETED &&
+                it.localPath != null &&
+                cp.player.core.util.PlatformSupport.exists(it.localPath)
+        }?.localPath
+            ?: localMedia.items().value.firstOrNull {
+                it.originalMediaId == mediaId && it.mediaType == cp.player.core.media.MediaType.AUDIO &&
+                    cp.player.core.util.PlatformSupport.exists(it.path)
+            }?.path
+    }
+
+    private val aiKaraokeAlignmentLazy = lazy {
+        cp.player.core.ai.AiKaraokeAlignmentService(
+            context = context,
+            streamLocalizer = streamLocalizerLazy.value,
+            downloadedFileResolver = ::resolveDownloadedAudioPath,
+            cacheNamespaceForProvider = { providerId -> sdkAccountNamespaceFor(providerId) },
+            cacheNamespace = { sdkAccountNamespace() },
+            songUrlResolver = { mediaId ->
+                val levels = listOf("standard", "higher", "exhigh")
+                var found: cp.player.core.music.SongUrl? = null
+                for (level in levels) {
+                    val result = unifiedSource.getSongUrl(mediaId, level = level)
+                    val candidate = (result as? BackendResult.Success)?.data
+                    if (candidate != null && candidate.url.isNotBlank()) {
+                        found = candidate
+                        break
+                    }
+                    if (result is BackendResult.Unsupported) break
+                }
+                found
+            },
+        )
+    }
+
+    /** 多模态 AI 逐字歌词高精度对齐服务（由 [AiConfigManager] 中心化配置驱动）。 */
+    val aiKaraokeAlignment: cp.player.core.ai.AiKaraokeAlignmentService by aiKaraokeAlignmentLazy
+
     /** 歌曲缓存（无损流落盘）的管理句柄：占用概览 + 条目列表 + 删除 / 清理。 */
     val songCache: StreamLocalizer by streamLocalizerLazy
 
@@ -327,21 +370,7 @@ class MusicBackend private constructor(
             lyricPusher = lyricPusherLazy.value,
             cacheNamespace = { sdkAccountNamespace() },
             cacheNamespaceForProvider = { providerId -> sdkAccountNamespaceFor(providerId) },
-            downloadedFileResolver = { mediaId ->
-                val identity = cp.player.core.music.CPMediaId.parseOrNull(mediaId)
-                downloadManager.tasksFlow.value.firstOrNull {
-                    (it.mediaId == mediaId || (identity != null &&
-                        it.providerId == identity.providerId && it.mediaId == identity.resourceId)) &&
-                        it.mediaType == cp.player.core.media.MediaType.AUDIO &&
-                        it.status == cp.player.core.model.DownloadStatus.COMPLETED &&
-                        it.localPath != null &&
-                        cp.player.core.util.PlatformSupport.exists(it.localPath)
-                }?.localPath
-                    ?: localMedia.items().value.firstOrNull {
-                        it.originalMediaId == mediaId && it.mediaType == cp.player.core.media.MediaType.AUDIO &&
-                            cp.player.core.util.PlatformSupport.exists(it.path)
-                    }?.path
-            },
+            downloadedFileResolver = ::resolveDownloadedAudioPath,
             downloadedTrackResolver = { mediaId ->
                 val identity = cp.player.core.music.CPMediaId.parseOrNull(mediaId)
                 val task = downloadManager.tasksFlow.value.firstOrNull {
@@ -383,6 +412,7 @@ class MusicBackend private constructor(
                     }
                 }
             },
+            aiKaraokeAlignmentService = aiKaraokeAlignmentLazy.value,
         )
     }
 
@@ -1093,6 +1123,7 @@ class MusicBackend private constructor(
         // 它的惰性创建（平白多一个请求 + 多一个连接池）。
         if (amllClientLazy.isInitialized()) runCatching { amllClientLazy.value.close() }
         if (lrclibClientLazy.isInitialized()) runCatching { lrclibClientLazy.value.close() }
+        if (aiKaraokeAlignmentLazy.isInitialized()) runCatching { aiKaraokeAlignmentLazy.value.close() }
         // 歌词投放：true 时会解除渠道注册（词幕 unregister / SuperLyric 反注册 /
         // 收起超级岛与实时活动）。未装配过就不碰，避免反向触发惰性创建。
         if (lyricPusherLazy.isInitialized()) runCatching { lyricPusherLazy.value?.close() }
