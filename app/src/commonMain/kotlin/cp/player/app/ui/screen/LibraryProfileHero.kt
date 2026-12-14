@@ -6,11 +6,14 @@
 package cp.player.app.ui.screen
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ChevronRight
@@ -41,26 +43,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.graphics.shapes.Morph
 import coil3.compose.AsyncImage
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.component.CpAutoSizeText
 import cp.player.app.ui.component.CpMorphShape
 import cp.player.app.ui.component.CpShapeBadge
-import cp.player.app.ui.component.CpSmoothCornerShape
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.cpPressScale
+import cp.player.app.ui.theme.CpExpTitle
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpText
 import cp.player.app.ui.theme.CpTypography
@@ -101,23 +102,15 @@ internal data class LibraryOverview(
 )
 
 /**
- * 「我的」页页头：一张**身份卡**，不是一个标题行。
+ * 「我的」页页头：无大卡片的编辑式身份刊头（直接铺在页面底色上），与下方抽屉式内容台面形成
+ * 「开放排印 ↔ 质感容器」的 M3 Expressive 层级对比。
  *
- * ### 为什么不是「问候 + 一排按钮」
- * 旧版页头是「新建 / 导入 / 搜索」三个动作按钮独占一行 —— 那是**工具栏**，
- * 不是「我的」。这个 tab 里唯一属于用户自己的东西（头像、昵称、有多少歌单、
- * 收藏了多少）一样都没出现，于是整页读起来像一张文件列表。
+ * 按阅读顺序承担三件事：
+ * 1. **有机形变头像** —— `Cookie9Sided` 随悬停 / 按压形变为 `Sunny`，保留唯一情绪锚点；
+ * 2. **刊头身份与账号胶囊** —— 主色短横线 + 问候眉标 + 展示字昵称 + 可点账号状态胶囊；
+ * 3. **轻盈账目栏** —— 歌单 / 收藏 / 下载三项数字直接排在界面上，用三组强调色点区分，不再叠套小卡片。
  *
- * 现在页头承担三件事，按阅读顺序排：
- * 1. **眉标** —— 一条短横线 + 时段问候（编辑式刊头手法，与首页首屏同源）；
- * 2. **身份** —— 有机多边形头像 + 昵称；
- * 3. **账目** —— 歌单 / 收藏 / 下载三格数字。
- *
- * 整块是 `primaryContainer` 容器 + 右上角同族辉光（[drawBehind] 径向渐变），
- * 让平涂色块有光源方向；整卡可点进账号页，右侧补一枚箭头作为可点提示。
- *
- * @param compact 窄屏档：头像与字号收一档，统计从右侧竖栏改为底部横排
- *   （窄屏右侧没有空间，硬塞会把昵称压成省略号）。
+ * @param compact 窄屏档：头像与字号收一档，统计从右侧横列移到下方三等分。
  */
 @Composable
 internal fun LibraryProfileHero(
@@ -128,85 +121,53 @@ internal fun LibraryProfileHero(
 ) {
     val s = cpStrings()
     val scheme = MaterialTheme.colorScheme
-    val container = scheme.primaryContainer
-    val onContainer = scheme.onPrimaryContainer
-    val interaction = remember { MutableInteractionSource() }
-    val avatarSize = if (compact) 60.dp else 84.dp
+    val avatarSize = if (compact) 64.dp else 80.dp
     // 三格账目：歌单 / 收藏 / 下载。文案取曲库字符串里的既有 count* 对，
-    // 单位与数字分开返回正是为了让它们用两个字号排。
+    // 单位与数字分开返回正是为了让它们用两个字号排，并各自配一枚 M3E 强调色点。
     val stats = listOf(
-        s.library.countPlaylist(overview.playlists.toString()),
-        s.library.countLiked(overview.liked.toString()),
-        s.library.countDownload(overview.downloads.toString()),
-    ).map { (value, label) -> LibraryStat(value, label) }
+        s.library.countPlaylist(overview.playlists.toString()) to scheme.primary,
+        s.library.countLiked(overview.liked.toString()) to scheme.tertiary,
+        s.library.countDownload(overview.downloads.toString()) to scheme.secondary,
+    ).map { (pair, accent) -> LibraryStat(pair.first, pair.second, accent) }
 
-    Surface(
-        onClick = profile.onOpenAccount,
-        interactionSource = interaction,
-        shape = CpSmoothCornerShape(if (compact) 26.dp else 30.dp),
-        color = container,
-        contentColor = onContainer,
-        border = BorderStroke(1.dp, onContainer.copy(alpha = 0.08f)),
-        modifier = modifier.fillMaxWidth().cpPressScale(interaction, pressedScale = 0.985f),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .drawBehind {
-                    // 右上角轻柔同族辉光：保留光源方向，控制低透明度避免色块过于浓重。
-                    val center = Offset(size.width * 0.86f, size.height * 0.04f)
-                    val radius = size.maxDimension * 0.92f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            0f to onContainer.copy(alpha = 0.11f),
-                            0.52f to onContainer.copy(alpha = 0.03f),
-                            1f to Color.Transparent,
-                            center = center,
-                            radius = radius,
-                        ),
-                        radius = radius,
-                        center = center,
-                    )
-                },
+    if (compact) {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            if (compact) {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    IdentityRow(profile, avatarSize, compact = true)
-                    HeroStatStrip(stats, onContainer)
-                }
-            } else {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    IdentityRow(profile, avatarSize, compact = false, modifier = Modifier.weight(1f))
-                    HeroStatRail(stats, onContainer)
-                    Box(
-                        Modifier
-                            .width(1.dp)
-                            .height(30.dp)
-                            .background(onContainer.copy(alpha = 0.18f)),
-                    )
-                    Icon(
-                        Icons.Filled.ChevronRight,
-                        contentDescription = null,
-                        tint = onContainer.copy(alpha = 0.55f),
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
+            IdentityRow(profile = profile, avatarSize = avatarSize, compact = true)
+            HeroStatStrip(stats = stats)
+        }
+    } else {
+        Row(
+            modifier = modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            IdentityRow(
+                profile = profile,
+                avatarSize = avatarSize,
+                compact = false,
+                modifier = Modifier.weight(1f),
+            )
+            HeroStatRail(stats = stats)
         }
     }
 }
 
-/** 「我的」页身份区的一项统计：数字与单位分开存，因为版面上是两个字号。 */
-internal data class LibraryStat(val value: String, val label: String)
+/** 「我的」页身份区的一项统计：数字与单位分开存，搭配一枚强调色点。 */
+internal data class LibraryStat(
+    val value: String,
+    val label: String,
+    val accentColor: Color = Color.Unspecified,
+)
 
-/** 头像 + 眉标问候 + 昵称 + 注解。窄屏与桌面共用，只差字号与头像尺寸。 */
+/**
+ * 头像 + 眉标问候 + 展示字昵称 + 账号状态胶囊。
+ *
+ * 不再包一层填满整行的 `primaryContainer` 大卡片，改把交互反馈集中在两处：
+ * 悬停 / 按压时头像由 `Cookie9Sided` 弹性形变为 `Sunny`，账号状态胶囊过渡到 `primaryContainer`。
+ */
 @Composable
 private fun IdentityRow(
     profile: LibraryProfileUi,
@@ -214,79 +175,161 @@ private fun IdentityRow(
     compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val onContainer = MaterialTheme.colorScheme.onPrimaryContainer
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val interactiveActive = hovered || pressed
+
+    val pillContainer by animateColorAsState(
+        targetValue = if (interactiveActive) scheme.primaryContainer else scheme.surfaceContainerLow,
+        animationSpec = CpMotion.effects(),
+        label = "profilePillContainer",
+    )
+    val pillContent by animateColorAsState(
+        targetValue = if (interactiveActive) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+        animationSpec = CpMotion.effects(),
+        label = "profilePillContent",
+    )
+    val pillBorder by animateColorAsState(
+        targetValue = if (interactiveActive) {
+            scheme.primary.copy(alpha = 0.28f)
+        } else {
+            scheme.outlineVariant.copy(alpha = 0.26f)
+        },
+        animationSpec = CpMotion.effects(),
+        label = "profilePillBorder",
+    )
+
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.extraLarge)
+            .hoverable(interaction)
+            .cpPressScale(interaction, pressedScale = 0.99f)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = profile.onOpenAccount,
+            )
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 20.dp),
     ) {
         ProfileAvatar(
             url = profile.avatarUrl,
             size = avatarSize,
-            containerColor = onContainer.copy(alpha = 0.16f),
-            contentColor = onContainer,
+            morphed = interactiveActive,
+            containerColor = scheme.primaryContainer,
+            contentColor = scheme.onPrimaryContainer,
         )
-        Column(verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp)) {
-            // 眉标：一条短横线 + 字距 2sp 的问候，报刊刊头的手法（同首页首屏）。
-            // 线与字之间留 10dp —— 8dp 时它读起来是一个破折号，不是一道分隔。
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
+        ) {
+            // 眉标：主色短横线 + 字距拉开的时段问候，直接铺在画布上。
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Box(
                     Modifier
-                        .width(if (compact) 14.dp else 18.dp)
-                        .height(1.5.dp)
-                        .background(onContainer.copy(alpha = 0.45f)),
+                        .width(if (compact) 16.dp else 20.dp)
+                        .height(2.5.dp)
+                        .clip(CircleShape)
+                        .background(scheme.primary),
                 )
                 CpText(
                     text = profile.greeting,
-                    style = MaterialTheme.typography.labelMedium,
-                    letterSpacing = 2.sp,
-                    color = onContainer.copy(alpha = 0.78f),
+                    style = MaterialTheme.typography.labelLarge,
+                    letterSpacing = 1.8.sp,
+                    color = scheme.onSurfaceVariant,
                     maxLines = 1,
                 )
             }
             CpAutoSizeText(
                 text = profile.name,
                 style = if (compact) {
-                    MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium)
+                    MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
                 } else {
-                    MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium)
+                    CpExpTitle.hero(profile.name)
                 },
-                color = onContainer,
+                color = scheme.onSurface,
                 maxLines = 1,
-                minFontSize = 15.sp,
+                minFontSize = 18.sp,
             )
-            CpText(
-                text = profile.subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = onContainer.copy(alpha = 0.72f),
-                maxLines = 2,
-            )
+            // 轻量可点胶囊：不给整页头套大卡片，只用一枚随行胶囊提示「可点进账号与登录」。
+            Surface(
+                shape = CircleShape,
+                color = pillContainer,
+                contentColor = pillContent,
+                border = BorderStroke(1.dp, pillBorder),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(if (interactiveActive) scheme.onPrimaryContainer else scheme.primary),
+                    )
+                    CpText(
+                        text = profile.subtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = pillContent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Icon(
+                        Icons.Filled.ChevronRight,
+                        contentDescription = null,
+                        tint = pillContent.copy(alpha = 0.78f),
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
         }
     }
 }
 
-/** 有机多边形头像；无头像时退回 `Person` 徽章（与 `CpEmptyState` 同一套形状语言）。 */
+/** 有机多边形头像：悬停 / 按压时由 `Cookie9Sided` 弹性形变为 `Sunny`。 */
 @Composable
 private fun ProfileAvatar(
     url: String?,
     size: Dp,
+    morphed: Boolean,
     containerColor: Color,
     contentColor: Color,
 ) {
-    if (url.isNullOrBlank()) {
-        CpShapeBadge(
-            icon = Icons.Filled.Person,
-            polygon = MaterialShapes.Cookie9Sided,
-            size = size,
-            containerColor = containerColor,
-            contentColor = contentColor,
-        )
-    } else {
-        val shape = remember { CpMorphShape(MaterialShapes.Cookie9Sided) }
-        Surface(shape = shape, color = containerColor, modifier = Modifier.size(size)) {
+    val restPolygon = MaterialShapes.Cookie9Sided
+    val activePolygon = MaterialShapes.Sunny
+    val morph = remember(restPolygon, activePolygon) { Morph(restPolygon, activePolygon) }
+    val fraction by animateFloatAsState(
+        targetValue = if (morphed) 1f else 0f,
+        animationSpec = CpMotion.spatialFast(),
+        label = "profileAvatarMorph",
+    )
+    val shape = remember(morph, fraction) { CpMorphShape(restPolygon, morph, fraction) }
+    Surface(
+        shape = shape,
+        color = containerColor,
+        contentColor = contentColor,
+        modifier = Modifier.size(size),
+    ) {
+        if (url.isNullOrBlank()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Filled.Person,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(size * 0.44f),
+                )
+            }
+        } else {
             Box(Modifier.fillMaxSize().padding(size * 0.05f).clip(shape)) {
                 AsyncImage(
                     model = rememberCoverImageRequest(url, targetPx = 256),
@@ -300,64 +343,100 @@ private fun ProfileAvatar(
 }
 
 /**
- * 桌面档：统计竖栏（数字在上、单位在下），格与格之间一道 1dp 竖线。
- *
- * 竖栏而不是横排：桌面身份卡是**一行**，右侧天然是一条纵向留白带；
- * 三格数字摆成竖栏后与左侧头像块齐平，且不会把昵称挤窄。
+ * 桌面档：无卡片衬底的横向统计栏，三组数字直接立在页面上，以发丝线与强调色点收节奏。
  */
 @Composable
-private fun HeroStatRail(stats: List<LibraryStat>, contentColor: Color) {
+private fun HeroStatRail(stats: List<LibraryStat>) {
+    val scheme = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
         stats.forEachIndexed { index, stat ->
             if (index > 0) {
                 Box(
                     Modifier
-                        .padding(horizontal = 18.dp)
+                        .padding(horizontal = 20.dp)
                         .width(1.dp)
                         .height(30.dp)
-                        .background(contentColor.copy(alpha = 0.16f)),
+                        .background(scheme.outlineVariant.copy(alpha = 0.45f)),
                 )
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 CpText(
                     text = stat.value,
                     style = CpTypography.timecode(CpText.headlineSmallExtraBold),
-                    color = contentColor,
+                    color = scheme.onSurface,
                     maxLines = 1,
                 )
-                CpText(
-                    text = stat.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = contentColor.copy(alpha = 0.72f),
-                    maxLines = 1,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (stat.accentColor != Color.Unspecified) {
+                        Box(
+                            Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(stat.accentColor),
+                        )
+                    }
+                    CpText(
+                        text = stat.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
 }
 
-/** 窄屏档：统计横排三等分，上方一道发丝线把它与身份行分开。 */
+/** 窄屏档：三等分统计直接铺在页面底色上，与下方抽屉背景台面拉开呼吸留白。 */
 @Composable
-private fun HeroStatStrip(stats: List<LibraryStat>, contentColor: Color) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(contentColor.copy(alpha = 0.14f)))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            stats.forEach { stat ->
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
+private fun HeroStatStrip(stats: List<LibraryStat>) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        stats.forEachIndexed { index, stat ->
+            if (index > 0) {
+                Box(
+                    Modifier
+                        .width(1.dp)
+                        .height(24.dp)
+                        .background(scheme.outlineVariant.copy(alpha = 0.40f)),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                CpText(
+                    text = stat.value,
+                    style = CpTypography.timecode(CpText.titleLargeBold),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    CpText(
-                        text = stat.value,
-                        style = CpTypography.timecode(CpText.titleLargeBold),
-                        color = contentColor,
-                        maxLines = 1,
-                    )
+                    if (stat.accentColor != Color.Unspecified) {
+                        Box(
+                            Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(stat.accentColor),
+                        )
+                    }
                     CpText(
                         text = stat.label,
                         style = MaterialTheme.typography.labelSmall,
-                        color = contentColor.copy(alpha = 0.72f),
+                        color = scheme.onSurfaceVariant,
                         maxLines = 1,
                     )
                 }
@@ -495,9 +574,9 @@ private fun QuickSpotlightCard(
     )
     val borderColor by animateColorAsState(
         targetValue = if (hovered) {
-            accentContent.copy(alpha = 0.26f)
+            accentContent.copy(alpha = 0.28f)
         } else {
-            scheme.outlineVariant.copy(alpha = 0.34f)
+            scheme.outlineVariant.copy(alpha = 0.18f)
         },
         animationSpec = CpMotion.effects(),
         label = "quickCardBorder",
@@ -629,7 +708,7 @@ private fun QuickMiniTile(
         shape = MaterialTheme.shapes.large,
         color = cpCardSurface(),
         contentColor = scheme.onSurface,
-        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.28f)),
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.18f)),
         modifier = modifier.height(72.dp).cpPressScale(interaction, pressedScale = 0.96f),
     ) {
         Column(
@@ -681,7 +760,7 @@ private fun QuickSecondaryCard(
         label = "secondaryCardContainer",
     )
     val borderColor by animateColorAsState(
-        targetValue = scheme.outlineVariant.copy(alpha = if (hovered) 0.52f else 0.28f),
+        targetValue = scheme.outlineVariant.copy(alpha = if (hovered) 0.48f else 0.18f),
         animationSpec = CpMotion.effects(),
         label = "secondaryCardBorder",
     )

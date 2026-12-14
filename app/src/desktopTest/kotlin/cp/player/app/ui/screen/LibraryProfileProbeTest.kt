@@ -1,5 +1,6 @@
 package cp.player.app.ui.screen
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,8 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Download
@@ -16,10 +15,10 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.AppLanguage
@@ -27,8 +26,10 @@ import cp.player.app.i18n.ProvideCpStrings
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.theme.CpExpTitle
+import cp.player.app.ui.theme.CpShapes
 import cp.player.app.ui.theme.CpTheme
 import cp.player.app.ui.theme.ThemeMode
+import cp.player.app.ui.theme.cpPageSurface
 import cp.player.app.ui.wall.PosterWallIcon
 import java.io.File
 import kotlin.test.Test
@@ -52,7 +53,7 @@ class LibraryProfileProbeTest {
         val scene = ImageComposeScene(width = width, height = height, density = Density(1f)) {
             CpTheme(themeMode = themeMode) {
                 ProvideCpStrings(AppLanguage.ZH_HANS) {
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+                    Box(Modifier.fillMaxSize().background(cpPageSurface())) {
                         content()
                     }
                 }
@@ -97,27 +98,37 @@ class LibraryProfileProbeTest {
             LibraryQuickEntry(s.library.insights, null, Icons.Filled.Insights, {}),
         )
         Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(28.dp),
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            LibraryProfileHero(profile = profile, overview = overview, compact = compact)
-            Column(
-                Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            LibraryProfileHero(
+                profile = profile,
+                overview = overview,
+                compact = compact,
+                modifier = Modifier.padding(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = if (compact) 12.dp else 20.dp,
+                ),
+            )
+            Surface(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                shape = CpShapes.sheet,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)),
             ) {
-                CpText(
-                    s.library.quickAccess,
-                    style = if (compact) {
-                        MaterialTheme.typography.titleMedium
-                    } else {
-                        CpExpTitle.section(s.library.quickAccess)
-                    },
-                    fontWeight = if (compact) FontWeight.SemiBold else null,
-                )
-                LibraryQuickEntries(entries = entries, compact = compact)
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp, vertical = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CpText(
+                        s.library.quickAccess,
+                        style = CpExpTitle.sectionCompact(s.library.quickAccess),
+                    )
+                    LibraryQuickEntries(entries = entries, compact = compact)
+                }
             }
         }
     }

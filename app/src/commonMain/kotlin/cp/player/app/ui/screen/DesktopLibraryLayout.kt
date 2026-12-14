@@ -61,11 +61,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -84,6 +92,8 @@ import cp.player.app.ui.component.CpConnectedChoice
 import cp.player.app.ui.component.CpContextMenu
 import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpAnchoredMenu
+import cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive
+import cp.player.app.ui.component.LocalLiquidGlassEnabled
 import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.ProvideCpTextFullDisplay
 import cp.player.app.ui.component.LazyScrollColumn
@@ -96,7 +106,9 @@ import cp.player.app.ui.component.desktopScrollbarGutter
 import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.component.smartScrollHighlight
 import cp.player.app.ui.model.LibraryUiState
+import cp.player.app.ui.theme.CpExpTitle
 import cp.player.app.ui.theme.CpMotion
+import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.rememberCoverImageRequest
@@ -157,331 +169,410 @@ internal fun DesktopLibraryLayout(
     val playlistList = !gridView && state.selectedTab == 0
     val playlistGap = CpSpacing.playlistRowGap
     val sectionTail = if (playlistList) CpSpacing.section - playlistGap else 0.dp
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        BoxWithConstraints(Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize()) {
-            val columns = CpSpacing.gridColumns(
-                maxWidth - CpSpacing.pageHorizontal * 2 - desktopScrollbarGutter,
-                min = if (compact) 2 else 3,
-            )
-            val subKey = "tab=${state.selectedTab}:grid=$gridView"
-            val itemKeys = remember(state.playlists, state.selectedTab, gridView, columns) {
-                if (state.selectedTab != 0) emptyList()
-                else if (gridView) state.playlists.chunked(columns).map { it.first().resourceId }
-                else state.playlists.map { it.resourceId }
+    val customInterfaceBg = LocalCustomInterfaceBackgroundActive.current
+    val liquidGlass = LocalLiquidGlassEnabled.current
+    val isDark = LocalIsDarkTheme.current
+    // 下半区抽屉式背景：与 MobileSideSheet / DesktopSidebar 同取 `surfaceContainerLow`，
+    // 上方无卡片的身份区直接铺在页面底色上，下方所有内容落在这块大圆角抽屉台面里。
+    val drawerSheetColor = when {
+        liquidGlass -> MaterialTheme.colorScheme.surfaceContainerLow.copy(
+            alpha = if (isDark) 0.56f else 0.64f,
+        )
+        customInterfaceBg -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.86f)
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val drawerSheetStrokeColor = MaterialTheme.colorScheme.outlineVariant.copy(
+        alpha = if (isDark) 0.30f else 0.22f,
+    )
+    val density = LocalDensity.current
+    val sheetCornerPx = with(density) { 32.dp.toPx() }
+    val sheetStrokePx = with(density) { 1.dp.toPx() }
+    val sheetFillPath = remember { Path() }
+    val sheetStrokePath = remember { Path() }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val contentMaxWidth = minOf(maxWidth, CpSpacing.pageMaxWidth)
+        val columns = CpSpacing.gridColumns(
+            contentMaxWidth - CpSpacing.pageHorizontal * 2 - desktopScrollbarGutter,
+            min = if (compact) 2 else 3,
+        )
+        val subKey = "tab=${state.selectedTab}:grid=$gridView"
+        val itemKeys = remember(state.playlists, state.selectedTab, gridView, columns) {
+            if (state.selectedTab != 0) emptyList()
+            else if (gridView) state.playlists.chunked(columns).map { it.first().resourceId }
+            else state.playlists.map { it.resourceId }
+        }
+        // 页头固定三段（身份刊头 / 快捷入口 / 曲库工具栏），两端一致。
+        val headerCount = 3 + (if (state.error != null) 1 else 0)
+        val smartScroll = rememberSmartLazyListState(
+            routeKey = "tab:library",
+            subKey = subKey,
+            itemKeys = itemKeys,
+            headerCount = headerCount,
+            isContentReady = state.selectedTab != 0 || !state.loading || state.playlists.isNotEmpty(),
+            respondToActiveTabTap = true,
+            hintOnlyRestore = true,
+        )
+        val listState = smartScroll.listState
+        val itemBounds = Modifier
+            .widthIn(max = CpSpacing.pageMaxWidth)
+            .fillMaxWidth()
+            .padding(horizontal = CpSpacing.pageHorizontal)
+
+        LazyScrollColumn(
+            state = listState,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            // 顶部 contentPadding 置 0、交由首项内部 padding 控制，使 visibleItemsInfo.offset
+            // 与 drawBehind 的视口 Y 坐标完全对齐（beforeContentPadding = 0）。
+            contentPadding = PaddingValues(bottom = CpSpacing.pageTop),
+            verticalArrangement = Arrangement.spacedBy(
+                if (playlistList) playlistGap else CpSpacing.section,
+            ),
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds()
+                .drawBehind {
+                    val layoutInfo = listState.layoutInfo
+                    val visible = layoutInfo.visibleItemsInfo
+                    val quickItem = visible.firstOrNull { it.key == "quick" }
+                    val firstIndex = visible.firstOrNull()?.index ?: 0
+                    val sheetTopPx = when {
+                        quickItem != null -> quickItem.offset.toFloat()
+                        visible.isNotEmpty() && firstIndex >= 1 -> -sheetCornerPx * 2f
+                        else -> visible.firstOrNull { it.key == "profile" }
+                            ?.let { (it.offset + it.size).toFloat() }
+                    } ?: return@drawBehind
+                    if (sheetTopPx >= size.height) return@drawBehind
+
+                    if (sheetTopPx <= -sheetCornerPx) {
+                        drawRect(color = drawerSheetColor)
+                        return@drawBehind
+                    }
+
+                    val r = sheetCornerPx.coerceAtMost(size.width / 2f)
+                    val bottomExtend = (size.height + r).coerceAtLeast(sheetTopPx + r * 2f)
+                    sheetFillPath.reset()
+                    sheetFillPath.addRoundRect(
+                        RoundRect(
+                            left = 0f,
+                            top = sheetTopPx,
+                            right = size.width,
+                            bottom = bottomExtend,
+                            topLeftCornerRadius = CornerRadius(r, r),
+                            topRightCornerRadius = CornerRadius(r, r),
+                            bottomLeftCornerRadius = CornerRadius.Zero,
+                            bottomRightCornerRadius = CornerRadius.Zero,
+                        ),
+                    )
+                    drawPath(sheetFillPath, color = drawerSheetColor)
+
+                    sheetStrokePath.reset()
+                    sheetStrokePath.moveTo(0f, sheetTopPx + r)
+                    sheetStrokePath.arcTo(
+                        rect = Rect(0f, sheetTopPx, r * 2f, sheetTopPx + r * 2f),
+                        startAngleDegrees = 180f,
+                        sweepAngleDegrees = 90f,
+                        forceMoveTo = false,
+                    )
+                    sheetStrokePath.lineTo(size.width - r, sheetTopPx)
+                    sheetStrokePath.arcTo(
+                        rect = Rect(size.width - r * 2f, sheetTopPx, size.width, sheetTopPx + r * 2f),
+                        startAngleDegrees = 270f,
+                        sweepAngleDegrees = 90f,
+                        forceMoveTo = false,
+                    )
+                    drawPath(
+                        path = sheetStrokePath,
+                        color = drawerSheetStrokeColor,
+                        style = Stroke(width = sheetStrokePx),
+                    )
+                },
+        ) {
+            // ① 身份刊头：取消大卡片，直接铺在页面底色上（头像形变 + 刊头字阶 + 三色点账目）。
+            item(key = "profile") {
+                LibraryProfileHero(
+                    profile = profile,
+                    overview = overview,
+                    compact = compact,
+                    modifier = itemBounds.padding(
+                        top = if (compact) 8.dp else CpSpacing.pageTop,
+                        bottom = sectionTail,
+                    ),
+                )
             }
-            // 页头现在固定三段（身份卡 / 快捷入口 / 曲库工具栏），两端一致；
-            // 旧版桌面多一段「标题 + 新建导入」，窄屏没有 —— 于是两端的
-            // headerCount 差 1，smart scroll 的「回到顶部」落点也跟着差一格。
-            val headerCount = 3 + (if (state.error != null) 1 else 0)
-            val smartScroll = rememberSmartLazyListState(
-                routeKey = "tab:library",
-                subKey = subKey,
-                itemKeys = itemKeys,
-                headerCount = headerCount,
-                isContentReady = state.selectedTab != 0 || !state.loading || state.playlists.isNotEmpty(),
-                respondToActiveTabTap = true,
-                hintOnlyRestore = true,
-            )
-            val listState = smartScroll.listState
-            LazyScrollColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = CpSpacing.pageHorizontal,
-                    end = CpSpacing.pageHorizontal,
-                    top = CpSpacing.pageTop,
-                    bottom = CpSpacing.pageTop,
-                ),
-                verticalArrangement = Arrangement.spacedBy(
-                    if (playlistList) playlistGap else CpSpacing.section,
-                ),
-            ) {
-                // ① 身份卡：头像 / 昵称 / 三格账目。整页唯一「属于用户」的一块，
-                // 放在最顶上，让「我的」先回答「我是谁、我攒了多少」再谈内容。
-                // 列表模式下 LazyColumn 的行距只有 4dp（歌单要贴紧），页头三段靠
-                // [sectionTail] 把行距补回区块级 28dp，否则身份卡会黏在快捷入口上。
-                item(key = "profile") {
-                    LibraryProfileHero(
-                        profile = profile,
-                        overview = overview,
-                        compact = compact,
-                        modifier = Modifier.padding(bottom = sectionTail),
+            // ② 快捷入口：位于抽屉式背景台面顶部（topStart/topEnd = 32dp）。
+            item(key = "quick") {
+                val quickEntries = buildList {
+                    add(
+                        LibraryQuickEntry(
+                            title = s.library.recentPlays,
+                            subtitle = s.library.recentPlaysNote,
+                            icon = Icons.Filled.History,
+                            onClick = actions.onRecentPlays,
+                            featured = true,
+                        ),
+                    )
+                    add(
+                        LibraryQuickEntry(
+                            title = s.downloads.tabLocalLibrary,
+                            subtitle = s.downloads.localSongCount(overview.localSongs),
+                            icon = Icons.Filled.FolderOpen,
+                            onClick = actions.onLocal,
+                            featured = true,
+                        ),
+                    )
+                    // 私人 FM / 心动模式紧跟最近播放、本地媒体库（同一行提级卡的
+                    // 后两张），与首页快捷入口同序同图标：在线且音源支持推荐时才出现，
+                    // 本地模式整条不出现。文案复用首页那套（`s.home.*`），不新造字符串。
+                    if (!isLocalMode && actions.onPersonalFm != null) {
+                        add(
+                            LibraryQuickEntry(
+                                title = s.home.personalFm,
+                                subtitle = s.home.personalFmNote,
+                                icon = Icons.Rounded.Radio,
+                                onClick = actions.onPersonalFm,
+                                featured = true,
+                            ),
+                        )
+                    }
+                    if (!isLocalMode && actions.onIntelligence != null) {
+                        add(
+                            LibraryQuickEntry(
+                                title = s.home.intelligenceTitle,
+                                subtitle = s.home.intelligenceNote,
+                                icon = Icons.Rounded.Favorite,
+                                onClick = actions.onIntelligence,
+                                featured = true,
+                            ),
+                        )
+                    }
+                    add(
+                        LibraryQuickEntry(
+                            title = s.library.tabDownloads,
+                            subtitle = s.downloads.downloadedCount(overview.downloads),
+                            icon = Icons.Filled.Download,
+                            onClick = actions.onDownloads,
+                        ),
+                    )
+                    if (supportsCloud) {
+                        add(
+                            LibraryQuickEntry(
+                                title = s.library.cloudDrive,
+                                subtitle = s.library.cloudDriveNote,
+                                icon = Icons.Filled.CloudQueue,
+                                onClick = actions.onCloud,
+                            ),
+                        )
+                    }
+                    add(
+                        LibraryQuickEntry(
+                            title = s.wall.screenTitle,
+                            subtitle = null,
+                            icon = PosterWallIcon,
+                            onClick = actions.onAlbumWall,
+                        ),
+                    )
+                    add(
+                        LibraryQuickEntry(
+                            title = s.library.insights,
+                            subtitle = null,
+                            icon = Icons.Filled.Insights,
+                            onClick = actions.onInsights,
+                        ),
                     )
                 }
-                // ② 快捷入口：两张彩色提级大卡 + 若干中性小行。
-                // 桌面把「新建 / 导入 / 搜索」挂在分组标题行尾部 —— 动作贴着它作用的
-                // 集合，不再单独占一行把首屏内容往下推。
-                item(key = "quick") {
-                    val quickEntries = buildList {
-                        add(
-                            LibraryQuickEntry(
-                                title = s.library.recentPlays,
-                                subtitle = s.library.recentPlaysNote,
-                                icon = Icons.Filled.History,
-                                onClick = actions.onRecentPlays,
-                                featured = true,
-                            ),
-                        )
-                        add(
-                            LibraryQuickEntry(
-                                title = s.downloads.tabLocalLibrary,
-                                subtitle = s.downloads.localSongCount(overview.localSongs),
-                                icon = Icons.Filled.FolderOpen,
-                                onClick = actions.onLocal,
-                                featured = true,
-                            ),
-                        )
-                        // 私人 FM / 心动模式紧跟最近播放、本地媒体库（同一行提级卡的
-                        // 后两张），与首页快捷入口同序同图标：在线且音源支持推荐时才出现，
-                        // 本地模式整条不出现。文案复用首页那套（`s.home.*`），不新造字符串。
-                        if (!isLocalMode && actions.onPersonalFm != null) {
-                            add(
-                                LibraryQuickEntry(
-                                    title = s.home.personalFm,
-                                    subtitle = s.home.personalFmNote,
-                                    icon = Icons.Rounded.Radio,
-                                    onClick = actions.onPersonalFm,
-                                    featured = true,
-                                ),
-                            )
-                        }
-                        if (!isLocalMode && actions.onIntelligence != null) {
-                            add(
-                                LibraryQuickEntry(
-                                    title = s.home.intelligenceTitle,
-                                    subtitle = s.home.intelligenceNote,
-                                    icon = Icons.Rounded.Favorite,
-                                    onClick = actions.onIntelligence,
-                                    featured = true,
-                                ),
-                            )
-                        }
-                        add(
-                            LibraryQuickEntry(
-                                title = s.library.tabDownloads,
-                                subtitle = s.downloads.downloadedCount(overview.downloads),
-                                icon = Icons.Filled.Download,
-                                onClick = actions.onDownloads,
-                            ),
-                        )
-                        if (supportsCloud) {
-                            add(
-                                LibraryQuickEntry(
-                                    title = s.library.cloudDrive,
-                                    subtitle = s.library.cloudDriveNote,
-                                    icon = Icons.Filled.CloudQueue,
-                                    onClick = actions.onCloud,
-                                ),
-                            )
-                        }
-                        add(
-                            LibraryQuickEntry(
-                                title = s.wall.screenTitle,
-                                subtitle = null,
-                                icon = PosterWallIcon,
-                                onClick = actions.onAlbumWall,
-                            ),
-                        )
-                        add(
-                            LibraryQuickEntry(
-                                title = s.library.insights,
-                                subtitle = null,
-                                icon = Icons.Filled.Insights,
-                                onClick = actions.onInsights,
-                            ),
-                        )
-                    }
-                    Column(
-                        Modifier.padding(bottom = sectionTail),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                Column(
+                    itemBounds.padding(
+                        top = if (compact) 22.dp else 26.dp,
+                        bottom = sectionTail,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        // 分组标题行自己排，不复用 `SectionHeader`：那一档是 24sp ExtraBold，
-                        // 与正上方的身份卡主标题同重，两行粗体叠在一起层级就平了；
-                        // 窄屏再降一档，桌面才用展示字排印。
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
+                        CpText(
+                            s.library.quickAccess,
+                            style = CpExpTitle.sectionCompact(s.library.quickAccess),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        if (!compact) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CpSplitButton(
+                                    onLeadingClick = actions.onCreatePlaylist,
+                                    leadingContent = {
+                                        Icon(Icons.Filled.Add, null, Modifier.size(20.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        CpText(s.library.newPlaylist)
+                                    },
+                                    onTrailingClick = actions.onImport,
+                                    trailingContent = {
+                                        Icon(Icons.Filled.FileUpload, s.library.importPlaylist)
+                                    },
+                                    modifier = Modifier.width(236.dp).height(CpSpacing.touchTarget),
+                                )
+                                DesktopLibraryActionButton(
+                                    s.library.searchLibrary,
+                                    Icons.Filled.Search,
+                                    actions.onSearch,
+                                )
+                            }
+                        }
+                    }
+                    LibraryQuickEntries(entries = quickEntries, compact = compact)
+                }
+            }
+            item(key = "collection-toolbar") {
+                Column(
+                    modifier = itemBounds.padding(bottom = sectionTail),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
                             CpText(
-                                s.library.quickAccess,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium,
+                                s.library.libraryTitle,
+                                style = CpExpTitle.section(s.library.libraryTitle),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
-                            Spacer(Modifier.weight(1f))
-                            if (!compact) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    CpSplitButton(
-                                        onLeadingClick = actions.onCreatePlaylist,
-                                        leadingContent = {
-                                            Icon(Icons.Filled.Add, null, Modifier.size(20.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            CpText(s.library.newPlaylist)
-                                        },
-                                        onTrailingClick = actions.onImport,
-                                        trailingContent = {
-                                            Icon(Icons.Filled.FileUpload, s.library.importPlaylist)
-                                        },
-                                        modifier = Modifier.width(236.dp).height(CpSpacing.touchTarget),
-                                    )
-                                    DesktopLibraryActionButton(
-                                        s.library.searchLibrary,
-                                        Icons.Filled.Search,
-                                        actions.onSearch,
-                                    )
-                                }
-                            }
-                        }
-                        LibraryQuickEntries(entries = quickEntries, compact = compact)
-                    }
-                }
-                item(key = "collection-toolbar") {
-                    Column(
-                        modifier = Modifier.padding(bottom = sectionTail),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                CpText(
-                                    s.library.libraryTitle,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                // 副标题从「有没有离线」扩展成「有多少」：这是这一段的
-                                // 唯一量词，用户扫一眼就知道下面这一屏值得滚多久。
-                                CpText(
-                                    if (state.selectedTab != 0) {
-                                        s.library.libraryOffline
-                                    } else {
-                                        s.library.libraryPlaylistsCount(state.playlists.size)
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (!compact && state.selectedTab == 0) {
-                                DesktopLibraryViewToggle(gridView, onGridViewChange)
-                            }
-                        }
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            CpConnectedChoice(
-                                selectedIndex = state.selectedTab.coerceIn(0, 1),
-                                labels = listOf(s.library.tabPlaylists, s.downloads.tabLocalLibrary),
-                                onSelect = actions.onSelectTab,
+                            // 副标题从「有没有离线」扩展成「有多少」：这是这一段的
+                            // 唯一量词，用户扫一眼就知道下面这一屏值得滚多久。
+                            CpText(
+                                if (state.selectedTab != 0) {
+                                    s.library.libraryOffline
+                                } else {
+                                    s.library.libraryPlaylistsCount(state.playlists.size)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Spacer(Modifier.weight(1f))
-                            if (compact) {
-                                // 窄屏：三个动作按钮贴着分段右侧。桌面已把它们上移到
-                                // 快捷入口标题行，这里不再重复画。
-                                DesktopLibraryActionButton(s.library.searchLibrary, Icons.Filled.Search, actions.onSearch)
-                                DesktopLibraryActionButton(s.library.importPlaylist, Icons.Filled.FileUpload, actions.onImport)
-                                DesktopLibraryActionButton(s.library.newPlaylist, Icons.Filled.Add, actions.onCreatePlaylist)
-                            }
+                        }
+                        if (!compact && state.selectedTab == 0) {
+                            DesktopLibraryViewToggle(gridView, onGridViewChange)
                         }
                     }
-                }
-                when {
-                    state.selectedTab != 0 -> item(key = "local") { localContent() }
-                    state.loading && state.playlists.isEmpty() -> item(key = "loading") {
-                        CpSongRowSkeleton(rows = 4)
-                    }
-                    state.playlists.isEmpty() -> item(key = "empty") {
-                        ProvideCpTextFullDisplay {
-                        ContentState(
-                            title = when {
-                                state.error != null -> s.library.libraryLoadFailed
-                                isLocalMode -> s.downloads.tabLocalLibrary
-                                else -> s.library.noPlaylists
-                            },
-                            message = state.error ?: if (isLocalMode) s.library.libraryOffline else s.library.noPlaylistsNote,
-                            error = state.error != null,
-                            actionLabel = when {
-                                state.error != null -> s.library.retry
-                                isLocalMode -> s.downloads.tabLocalLibrary
-                                else -> s.library.newPlaylist
-                            },
-                            onAction = when {
-                                state.error != null -> actions.onRetry
-                                isLocalMode -> actions.onLocal
-                                else -> actions.onCreatePlaylist
-                            },
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CpConnectedChoice(
+                            selectedIndex = state.selectedTab.coerceIn(0, 1),
+                            labels = listOf(s.library.tabPlaylists, s.downloads.tabLocalLibrary),
+                            onSelect = actions.onSelectTab,
                         )
-                        }
-                    }
-                    else -> {
-                        if (state.error != null) {
-                            item(key = "refresh-error") {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    // 刷新失败的原因（后端返回体 / 网络异常）是用户唯一线索，
-                                    // 单行会把「HTTP 500 …」之后的内容全裁掉。
-                                    CpText(
-                                        state.error,
-                                        Modifier.weight(1f),
-                                        color = MaterialTheme.colorScheme.error,
-                                        maxLines = 3,
-                                    )
-                                    TextButton(onClick = actions.onRetry) { CpText(s.library.retry) }
-                                }
-                            }
-                        }
-                        if (gridView) {
-                            items(state.playlists.chunked(columns), key = { "grid-${it.first().resourceId}" }) { row ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(CpSpacing.pageHorizontal)) {
-                                    row.forEach { playlist ->
-                                        DesktopLibraryPlaylist(
-                                            playlist = playlist,
-                                            onOpen = {
-                                                smartScroll.markNavigateForward(playlist.resourceId)
-                                                actions.onOpenPlaylist(playlist)
-                                            },
-                                            onOptions = { actions.onPlaylistOptions(playlist) },
-                                            menuActions = actions.menuActionsOf(playlist),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .smartScrollHighlight(smartScroll.highlightedItemKey == playlist.resourceId),
-                                        )
-                                    }
-                                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                                }
-                            }
-                        } else {
-                            items(state.playlists, key = { "list-${it.resourceId}" }) { playlist ->
-                                PlaylistItem(
-                                    playlist = playlist,
-                                    isOwner = actions.isOwner(playlist),
-                                    modifier = Modifier.smartScrollHighlight(smartScroll.highlightedItemKey == playlist.resourceId),
-                                    onClick = {
-                                        smartScroll.markNavigateForward(playlist.resourceId)
-                                        actions.onOpenPlaylist(playlist)
-                                    },
-                                    onOptionsClick = { actions.onPlaylistOptions(playlist) },
-                                    menuActions = actions.menuActionsOf(playlist),
-                                )
-                            }
+                        Spacer(Modifier.weight(1f))
+                        if (compact) {
+                            // 窄屏：三个动作按钮贴着分段右侧。桌面已把它们上移到
+                            // 快捷入口标题行，这里不再重复画。
+                            DesktopLibraryActionButton(s.library.searchLibrary, Icons.Filled.Search, actions.onSearch)
+                            DesktopLibraryActionButton(s.library.importPlaylist, Icons.Filled.FileUpload, actions.onImport)
+                            DesktopLibraryActionButton(s.library.newPlaylist, Icons.Filled.Add, actions.onCreatePlaylist)
                         }
                     }
                 }
             }
-            SmartScrollActionPill(
-                pill = smartScroll.activePill,
-                onAction = smartScroll::triggerPill,
-                onDismiss = smartScroll::dismissPill,
-                compactCircle = true,
-            )
+            when {
+                state.selectedTab != 0 -> item(key = "local") {
+                    Box(itemBounds) { localContent() }
+                }
+                state.loading && state.playlists.isEmpty() -> item(key = "loading") {
+                    Box(itemBounds) { CpSongRowSkeleton(rows = 4) }
+                }
+                state.playlists.isEmpty() -> item(key = "empty") {
+                    Box(itemBounds) {
+                        ProvideCpTextFullDisplay {
+                            ContentState(
+                                title = when {
+                                    state.error != null -> s.library.libraryLoadFailed
+                                    isLocalMode -> s.downloads.tabLocalLibrary
+                                    else -> s.library.noPlaylists
+                                },
+                                message = state.error ?: if (isLocalMode) s.library.libraryOffline else s.library.noPlaylistsNote,
+                                error = state.error != null,
+                                actionLabel = when {
+                                    state.error != null -> s.library.retry
+                                    isLocalMode -> s.downloads.tabLocalLibrary
+                                    else -> s.library.newPlaylist
+                                },
+                                onAction = when {
+                                    state.error != null -> actions.onRetry
+                                    isLocalMode -> actions.onLocal
+                                    else -> actions.onCreatePlaylist
+                                },
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    if (state.error != null) {
+                        item(key = "refresh-error") {
+                            Row(itemBounds, verticalAlignment = Alignment.CenterVertically) {
+                                // 刷新失败的原因（后端返回体 / 网络异常）是用户唯一线索，
+                                // 单行会把「HTTP 500 …」之后的内容全裁掉。
+                                CpText(
+                                    state.error,
+                                    Modifier.weight(1f),
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 3,
+                                )
+                                TextButton(onClick = actions.onRetry) { CpText(s.library.retry) }
+                            }
+                        }
+                    }
+                    if (gridView) {
+                        items(state.playlists.chunked(columns), key = { "grid-${it.first().resourceId}" }) { row ->
+                            Row(itemBounds, horizontalArrangement = Arrangement.spacedBy(CpSpacing.pageHorizontal)) {
+                                row.forEach { playlist ->
+                                    DesktopLibraryPlaylist(
+                                        playlist = playlist,
+                                        onOpen = {
+                                            smartScroll.markNavigateForward(playlist.resourceId)
+                                            actions.onOpenPlaylist(playlist)
+                                        },
+                                        onOptions = { actions.onPlaylistOptions(playlist) },
+                                        menuActions = actions.menuActionsOf(playlist),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .smartScrollHighlight(smartScroll.highlightedItemKey == playlist.resourceId),
+                                    )
+                                }
+                                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    } else {
+                        items(state.playlists, key = { "list-${it.resourceId}" }) { playlist ->
+                            PlaylistItem(
+                                playlist = playlist,
+                                isOwner = actions.isOwner(playlist),
+                                modifier = itemBounds.smartScrollHighlight(smartScroll.highlightedItemKey == playlist.resourceId),
+                                onClick = {
+                                    smartScroll.markNavigateForward(playlist.resourceId)
+                                    actions.onOpenPlaylist(playlist)
+                                },
+                                onOptionsClick = { actions.onPlaylistOptions(playlist) },
+                                menuActions = actions.menuActionsOf(playlist),
+                            )
+                        }
+                    }
+                }
+            }
         }
+        SmartScrollActionPill(
+            pill = smartScroll.activePill,
+            onAction = smartScroll::triggerPill,
+            onDismiss = smartScroll::dismissPill,
+            compactCircle = true,
+        )
     }
 }
 
