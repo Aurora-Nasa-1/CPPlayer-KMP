@@ -57,7 +57,7 @@ object NativeLibraryLocator {
                     java.lang.foreign.MemorySegment.NULL, pathBuf, 512,
                 ) as Int
                 if (len > 0) {
-                    File(pathBuf.getString(0, java.nio.charset.StandardCharsets.UTF_16LE))
+                    File(pathBuf.readUtf16(0, len))
                 } else {
                     null
                 }
@@ -65,6 +65,23 @@ object NativeLibraryLocator {
         } catch (_: Throwable) {
             null
         }
+    }
+
+    /**
+     * 从 [offset] 起按 UTF-16LE 读 [chars] 个字符。
+     *
+     * 不用 `MemorySegment.getString(offset, Charset)`：那个重载是 **JDK 22** 才加的，而本文件在
+     * `jvmMain`，android 目标也会编译它（`core` 的 `androidMain` dependsOn `jvmMain`），
+     * AGP 的 KMP 库插件解析 `java.lang.foreign` 时用的是**构建机 JDK 的 java.base**——
+     * CI 用 JDK 21 编译时直接 `UNRESOLVED_REFERENCE`，本机 JDK 25 却看不出来。
+     * 这里只用 `get(OfByte, long)`（JDK 21 就有），逻辑上等价。
+     */
+    private fun java.lang.foreign.MemorySegment.readUtf16(offset: Long, chars: Int): String {
+        val bytes = ByteArray(chars * 2)
+        for (i in bytes.indices) {
+            bytes[i] = get(java.lang.foreign.ValueLayout.JAVA_BYTE, offset + i)
+        }
+        return String(bytes, java.nio.charset.StandardCharsets.UTF_16LE)
     }
 
     /**

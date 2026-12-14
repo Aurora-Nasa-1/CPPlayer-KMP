@@ -20,7 +20,13 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  JAVA_VERSION: "21"
+  # ⚠️ 必须与 build.yml / docs.yml / desktop-release.yml 以及本机（AGENTS.md：JDK 25.0.5）
+  # 一致。曾经这里是 "21"：`core` 的 `jvmMain` 会被 android 目标一起编译，而 AGP 的 KMP
+  # 库插件解析 `java.lang.foreign` 用的是**构建机 JDK 的 java.base** —— JDK 21 缺
+  # `MemorySegment.getString(long, Charset)`（JDK 22 才有），于是本机 JDK 25 编译通过、
+  # 这里 `:core:compileAndroidMain` 报 UNRESOLVED_REFERENCE。别按「APK 反正跑在 ART 上」
+  # 把它降回去：降版本会让 CI 的 API 面再次和本机分叉。
+  JAVA_VERSION: "25"
 
 jobs:
   android:

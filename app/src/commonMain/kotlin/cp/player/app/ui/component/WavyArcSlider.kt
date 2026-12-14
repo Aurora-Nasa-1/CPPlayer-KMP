@@ -99,7 +99,8 @@ fun WavyArcSlider(
             val dx = touch.x - arcCenter.x
             val dy = touch.y - arcCenter.y
             if ((dx * dx + dy * dy) < 1f) return value
-            var angle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+            // 弧度 → 角度一律手算：`Math` 是 `java.lang` 的，commonMain 里 wasmJs 目标解析不到。
+            var angle = (atan2(dy.toDouble(), dx.toDouble()) * 180.0 / PI).toFloat()
             if (angle < 0f) angle += 360f
             var relative = angle - startAngle
             if (relative < 0f) relative += 360f
@@ -179,8 +180,8 @@ fun WavyArcSlider(
                 val angleStep = activeSweep / steps
                 for (i in 0..steps) {
                     val currentDeg = startAngle + i * angleStep
-                    val currentRad = Math.toRadians(currentDeg.toDouble())
-                    val alongArc = arcRadius * Math.toRadians((i * angleStep).toDouble()).toFloat()
+                    val currentRad = currentDeg.toDouble() * PI / 180.0
+                    val alongArc = arcRadius * ((i * angleStep).toDouble() * PI / 180.0).toFloat()
                     val wave = if (enabled) {
                         waveAmplitudePx * sin(2f * PI.toFloat() * alongArc / waveLengthPx).toFloat()
                     } else {
@@ -198,7 +199,7 @@ fun WavyArcSlider(
                 )
             }
 
-            val thumbAngleRad = Math.toRadians((startAngle + activeSweep).toDouble())
+            val thumbAngleRad = (startAngle + activeSweep).toDouble() * PI / 180.0
             val thumbCenter = Offset(
                 arcCenter.x + arcRadius * cos(thumbAngleRad).toFloat(),
                 arcCenter.y + arcRadius * sin(thumbAngleRad).toFloat(),

@@ -31,7 +31,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  JAVA_VERSION: "21"
+  # 与 release.yml / build.yml / docs.yml 以及本机（AGENTS.md：JDK 25.0.5）保持一致，
+  # 理由见 release.yml 里同一行的注释（JDK 21 的 java.base 缺 JDK 22+ 的 FFM 重载，
+  # 会让 `:core:compileAndroidMain` 报 UNRESOLVED_REFERENCE）。
+  JAVA_VERSION: "25"
 
 jobs:
   debug-release:
