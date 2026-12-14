@@ -66,6 +66,14 @@
 -dontwarn java.lang.ProcessHandle
 -dontwarn java.lang.ProcessHandle$Info
 
+# core/src/jvmMain 的 NativeLibraryLocator（androidMain.dependsOn(jvmMain) ⇒ 也进安卓）
+# 用 java.lang.foreign（FFM）调 Win32 `GetModuleFileNameW` 拿 exe 真实路径。FFM 在 JDK 22
+# 才转正、android.jar 里**整组都没有**，R8 当 missing class 直接失败
+# （v2.0.2：R8: Missing class java.lang.foreign.Arena / MemorySegment / ValueLayout$OfByte …）。
+# 它只在 Windows 桌面走：windowsModuleFile() 第一行按 `os.name` 早退，安卓端永远到不了，
+# -dontwarn 安全（与上面 ProcessHandle 同一条理由）。
+-dontwarn java.lang.foreign.**
+
 # ---------------------------------------------------------------------------
 # 5. 崩溃可定位性：保留行号（retrace 可映射回源行）
 # ---------------------------------------------------------------------------
