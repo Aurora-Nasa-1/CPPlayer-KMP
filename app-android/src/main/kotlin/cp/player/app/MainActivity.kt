@@ -54,6 +54,20 @@ class MainActivity : ComponentActivity() {
         // app 层经此再弹一次授权框（启动时那次用户可能拒过）。
         setNotificationPermissionRequester { requestNotificationPermissionIfNeeded() }
         (application as CPPlayerApplication).backend
+        val pkgInfo = runCatching { packageManager.getPackageInfo(packageName, 0) }.getOrNull()
+        AppVersion.init(
+            versionName = pkgInfo?.versionName ?: BuildConfig.VERSION_NAME,
+            versionCode = pkgInfo?.let {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    it.longVersionCode.toInt()
+                } else {
+                    @Suppress("DEPRECATION")
+                    it.versionCode
+                }
+            } ?: BuildConfig.VERSION_CODE,
+            gitSha = BuildConfig.GIT_SHA,
+            releaseChannel = BuildConfig.RELEASE_CHANNEL,
+        )
         AppModel.markInitialized()
         // 让媒体会话服务随应用启动而创建，通知栏/锁屏/耳机控制才有宿主。
         // ⚠️ 这里必须用 startService 而不是 startForegroundService：
@@ -87,17 +101,6 @@ class MainActivity : ComponentActivity() {
         // 未授权时通知被系统静默拦截 —— 播放器明明在放，通知栏/锁屏却什么都没有。
         // 首次启动即申请；用户拒绝也只是收不到通知，不影响会话本身的锁屏/蓝牙控制。
         requestNotificationPermissionIfNeeded()
-
-        runCatching {
-            val pkgInfo = packageManager.getPackageInfo(packageName, 0)
-            AppVersion.init(
-                versionName = pkgInfo.versionName ?: "1.0",
-                versionCode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P)
-                    pkgInfo.longVersionCode.toInt() else pkgInfo.versionCode,
-                gitSha = BuildConfig.GIT_SHA,
-                releaseChannel = BuildConfig.RELEASE_CHANNEL,
-            )
-        }
 
         val composeView = ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
