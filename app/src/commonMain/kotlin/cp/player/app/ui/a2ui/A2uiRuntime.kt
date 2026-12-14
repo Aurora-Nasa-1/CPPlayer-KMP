@@ -23,6 +23,9 @@ expect class A2uiRuntime {
     var receivedMessages: Int
         private set
 
+    var rawOutput: String
+        private set
+
     suspend fun generate(prompt: String): Result<Unit>
     fun submit(json: String)
     fun feed(chunk: String)

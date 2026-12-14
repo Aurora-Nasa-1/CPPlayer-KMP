@@ -110,12 +110,8 @@ class SettingsRegistryTest {
                 "「常用」组的内容或顺序变了",
             )
             assertEquals(
-                // AI 入口受 A2UI_ENTRY_ENABLED 控制；关时本组只剩三项。
-                // 顺序即渲染顺序：注册表按分组 ordinal 稳定排序，`scrobble` 的
-                // 定义留在连接区文件段落里，但渲染时归到本组末尾。
-                listOf("account", "plugins") +
-                    if (cp.player.app.ui.a2ui.A2UI_ENTRY_ENABLED) listOf("ai_settings") else emptyList<String>() +
-                    listOf("scrobble"),
+                // 中心化 AI 设置入口始终可用（内部按功能开关与 FeatureFlag 控制具体 AI 能力）。
+                listOf("account", "plugins", "ai_settings", "scrobble"),
                 byGroup[SettingsGroup.ACCOUNT_PROVIDER]?.map { it.id },
                 "「账号与同步」组的内容或顺序变了",
             )

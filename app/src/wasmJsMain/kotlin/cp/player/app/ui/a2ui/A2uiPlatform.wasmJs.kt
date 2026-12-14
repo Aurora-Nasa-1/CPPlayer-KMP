@@ -32,6 +32,9 @@ actual class A2uiRuntime internal constructor(
     actual var receivedMessages by mutableIntStateOf(0)
         private set
 
+    actual var rawOutput by mutableStateOf("")
+        private set
+
     actual suspend fun generate(prompt: String): Result<Unit> =
         Result.failure<Unit>(UnsupportedOperationException(unsupportedMessage)).also {
             errorText = unsupportedMessage

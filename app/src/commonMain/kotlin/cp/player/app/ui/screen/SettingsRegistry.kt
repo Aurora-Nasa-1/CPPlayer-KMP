@@ -315,6 +315,16 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                 sectionOf = { it.appearance.sectionCustomBackground },
             ),
             SettingsSubItem(
+                id = "appearance_custom_background_fluid_follow_player",
+                titleOf = { it.appearance.fluidBackgroundFollowPlayer },
+                subtitleOf = { it.appearance.fluidBackgroundFollowPlayerNote },
+                keywords = listOf(
+                    "流体背景", "不跟随", "跟随播放器", "封面取色", "背景图取色", "壁纸取色",
+                    "fluid background", "follow player", "artwork color", "background image", "palette",
+                ),
+                sectionOf = { it.appearance.sectionCustomBackground },
+            ),
+            SettingsSubItem(
                 id = "appearance_custom_background_split_tuning",
                 titleOf = { it.appearance.customBackgroundSplitTuning },
                 subtitleOf = { it.appearance.customBackgroundSplitTuningNote },
@@ -963,9 +973,7 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
         requiresKeyboard = true,
         screen = { _ -> ShortcutSettingsScreen() },
     ),
-    // A2UI 入口暂时下线：与播放器里的两个入口共用同一个开关。
-    // 恢复时把 `A2UI_ENTRY_ENABLED` 改回 true 即可，不要在这里单独删/加。
-    if (cp.player.app.ui.a2ui.A2UI_ENTRY_ENABLED) SettingsEntry(
+    SettingsEntry(
         id = "ai_settings",
         group = SettingsGroup.ACCOUNT_PROVIDER,
         titleOf = { it.ai.settingsTitle },
@@ -974,9 +982,9 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
         accent = SettingsAccent.TERTIARY,
         keywords = listOf(
             "ai", "a2ui", "大模型", "api key", "base uri", "openai", "deepseek", "gemini", "ollama",
-            "dj台", "私人dj", "智能", "声场", "生成式", "agent"
+            "多模态", "逐字歌词", "卡拉OK", "对齐", "karaoke", "alignment", "multimodal", "智能", "agent"
         ),
-        subItems = listOf(
+        subItems = listOfNotNull(
             SettingsSubItem(
                 id = "ai_provider",
                 titleOf = { it.ai.sectionConnection },
@@ -985,22 +993,29 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                 sectionOf = { it.ai.sectionConnection },
             ),
             SettingsSubItem(
+                id = "ai_karaoke_alignment",
+                titleOf = { it.ai.karaokeAlignmentTitle },
+                subtitleOf = { it.ai.karaokeAlignmentNote },
+                keywords = listOf("逐字", "卡拉OK", "多模态", "对齐", "歌词", "karaoke", "alignment", "multimodal", "ai"),
+                sectionOf = { it.ai.sectionFeatures },
+            ),
+            SettingsSubItem(
                 id = "ai_test_connection",
                 titleOf = { it.ai.sectionDiagnostics },
                 subtitleOf = { it.ai.testConnectionNote },
                 keywords = listOf("测试", "延迟", "ping", "连通性", "诊断", "test"),
                 sectionOf = { it.ai.sectionDiagnostics },
             ),
-            SettingsSubItem(
+            if (cp.player.app.ui.a2ui.A2UI_ENTRY_ENABLED) SettingsSubItem(
                 id = "ai_expressive_motion",
                 titleOf = { it.ai.motionTitle },
                 subtitleOf = { it.ai.motionNote },
                 keywords = listOf("动效", "m3e", "expressive", "弹簧", "波形", "触感", "震动", "motion"),
                 sectionOf = { it.ai.sectionBehavior },
-            ),
+            ) else null,
         ),
-        screen = { _ -> AiSettingsScreen() },
-    ) else null,
+        screen = { targetId -> AiSettingsScreen(targetId) },
+    ),
 )
 
 private fun accountEntries(): List<SettingsEntry> = listOf(

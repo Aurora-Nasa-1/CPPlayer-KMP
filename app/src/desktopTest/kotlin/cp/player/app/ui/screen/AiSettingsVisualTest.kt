@@ -5,7 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
@@ -160,6 +163,43 @@ class AiSettingsVisualTest {
                 )
             }
 
+            SettingsSection(s.ai.sectionFeatures) {
+                SettingsSwitchItem(
+                    title = s.ai.karaokeAlignmentTitle,
+                    subtitle = s.ai.karaokeAlignmentNote,
+                    icon = Icons.Rounded.GraphicEq,
+                    checked = true,
+                    onCheckedChange = {},
+                    index = 0,
+                    total = 4,
+                )
+                SettingsSwitchItem(
+                    title = s.ai.karaokeAlignmentSkipExistingTitle,
+                    subtitle = s.ai.karaokeAlignmentSkipExistingNote,
+                    checked = true,
+                    onCheckedChange = {},
+                    index = 1,
+                    total = 4,
+                )
+                SettingsTextInputItem(
+                    title = s.ai.karaokeAlignmentModelTitle,
+                    value = "gemini-2.5-flash",
+                    onCommit = {},
+                    validate = { null },
+                    subtitle = s.ai.karaokeAlignmentModelNote,
+                    index = 2,
+                    total = 4,
+                )
+                SettingsButtonItem(
+                    text = s.ai.karaokeAlignmentClearCache,
+                    subtitle = s.ai.karaokeAlignmentCacheNote(3),
+                    icon = Icons.Rounded.DeleteSweep,
+                    onClick = {},
+                    index = 3,
+                    total = 4,
+                )
+            }
+
             SettingsSection(s.ai.sectionGeneration) {
                 SettingsSliderItem(
                     title = s.ai.temperatureTitle,
@@ -199,7 +239,7 @@ class AiSettingsVisualTest {
                     icon = Icons.Rounded.Speed,
                     onClick = {},
                     index = 0,
-                    total = 2,
+                    total = 3,
                 )
                 SettingsButtonItem(
                     text = s.ai.runGenerationTest,
@@ -207,7 +247,16 @@ class AiSettingsVisualTest {
                     icon = Icons.Rounded.AutoAwesome,
                     onClick = {},
                     index = 1,
-                    total = 2,
+                    total = 3,
+                )
+                SettingsSwitchItem(
+                    title = s.ai.debugLoggingTitle,
+                    subtitle = s.ai.debugLoggingNote,
+                    icon = Icons.Rounded.BugReport,
+                    checked = false,
+                    onCheckedChange = {},
+                    index = 2,
+                    total = 3,
                 )
             }
 

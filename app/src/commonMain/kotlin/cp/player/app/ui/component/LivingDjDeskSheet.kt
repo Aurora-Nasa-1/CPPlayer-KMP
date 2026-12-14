@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -18,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -36,8 +38,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cp.player.app.ui.util.UiEvents
 import coil3.compose.AsyncImage
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
@@ -48,6 +54,7 @@ import cp.player.app.ui.a2ui.eqPresetGains
 import cp.player.app.ui.a2ui.rememberA2uiActionHandler
 import cp.player.app.ui.a2ui.rememberA2uiRuntime
 import cp.player.core.ai.AiConfigManager
+import cp.player.core.ai.AiFeatureId
 import cp.player.core.playback.EqBand
 import cp.player.core.playback.EqualizerConfig
 import kotlinx.coroutines.launch
@@ -87,10 +94,12 @@ fun LivingDjDeskSheet(onDismiss: () -> Unit) {
         onPrompt = { prompt -> scope.launch { runtime.generate(prompt) } },
     )
 
+    val a2uiFeatureEnabled = config.isFeatureEnabled(AiFeatureId.A2UI_DJ_DESK)
+
     // 打开时给模型一段「解读当前曲目」的初始内容；用户点按钮再重新生成。
-    LaunchedEffect(track?.mediaId, config.enabled) {
+    LaunchedEffect(track?.mediaId, a2uiFeatureEnabled) {
         runtime.deleteAllSurfaces()
-        if (config.enabled && track != null) {
+        if (a2uiFeatureEnabled && track != null) {
             runtime.feed(
                 A2uiAgent.djMessages(track, queue, s.ai).joinToString("\n"),
             )
@@ -118,7 +127,7 @@ fun LivingDjDeskSheet(onDismiss: () -> Unit) {
 
                 if (track != null) {
                     DjDeskActions(
-                        enabled = config.enabled,
+                        enabled = a2uiFeatureEnabled,
                         onPlay = {
                             scope.launch { AppModel.playback.play(track.mediaId) }
                         },
@@ -166,8 +175,9 @@ fun LivingDjDeskSheet(onDismiss: () -> Unit) {
                 DjDeskAiSection(
                     runtime = runtime,
                     actionHandler = actionHandler,
-                    enabled = config.enabled,
+                    enabled = a2uiFeatureEnabled,
                     expressiveMotion = config.expressiveMotion,
+                    debugLogging = config.debugLogging,
                 )
 
                 Spacer(Modifier.height(24.dp))
@@ -334,8 +344,10 @@ private fun DjDeskAiSection(
     actionHandler: cp.player.app.ui.a2ui.A2uiActionHandler,
     enabled: Boolean,
     expressiveMotion: Boolean,
+    debugLogging: Boolean,
 ) {
     val s = cpStrings()
+    val clipboard = LocalClipboardManager.current
     Surface(
         shape = MaterialTheme.shapes.largeIncreased,
         color = cpSheetInnerSurface(),
@@ -400,6 +412,53 @@ private fun DjDeskAiSection(
                     )
                 },
             )
+
+            if (debugLogging && runtime.rawOutput.isNotBlank()) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CpText(
+                                text = s.ai.djRawOutputTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(runtime.rawOutput))
+                                    UiEvents.notify(s.ai.debugCopied)
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.size(4.dp))
+                                CpText(s.ai.debugCopyRaw, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        SelectionContainer {
+                            CpText(
+                                text = runtime.rawOutput,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = Int.MAX_VALUE,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

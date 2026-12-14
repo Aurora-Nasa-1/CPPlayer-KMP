@@ -53,8 +53,35 @@ interface AiStrings {
     val hapticTitle: String
     val hapticNote: String
 
+    // —— AI 功能中心（多功能化开关） ——
+    val sectionFeatures: String
+    val karaokeAlignmentTitle: String
+    val karaokeAlignmentNote: String
+    val karaokeAlignmentSkipExistingTitle: String
+    val karaokeAlignmentSkipExistingNote: String
+    val karaokeAlignmentModelTitle: String
+    val karaokeAlignmentModelNote: String
+    val karaokeAlignmentClearCache: String
+    fun karaokeAlignmentCacheNote(cachedCount: Int): String
+    fun karaokeAlignmentCacheCleared(removedCount: Int): String
+    fun karaokeAlignmentStatusAligning(trackTitle: String, model: String): String
+    fun karaokeAlignmentStatusSucceeded(
+        trackTitle: String,
+        model: String,
+        alignedLines: Int,
+        totalLines: Int,
+        elapsedMs: Long,
+        fromCache: Boolean,
+    ): String
+    fun karaokeAlignmentStatusSkipped(trackTitle: String, reason: String): String
+    fun karaokeAlignmentStatusFailed(trackTitle: String, reason: String): String
+    val a2uiFeatureTitle: String
+    val a2uiFeatureNote: String
+
     // —— 诊断 ——
     val sectionDiagnostics: String
+    val debugLoggingTitle: String
+    val debugLoggingNote: String
     val testConnection: String
     val testingConnection: String
     val testConnectionNote: String
@@ -65,6 +92,16 @@ interface AiStrings {
     val generationTestNote: String
     fun generationTestSummary(model: String, firstTokenMs: Long, totalMs: Long): String
     val generationTestFailed: String
+    val debugSectionTitle: String
+    val debugClearLogs: String
+    val debugCopyRaw: String
+    val debugCopied: String
+    val debugShowPrompt: String
+    val debugHidePrompt: String
+    val debugEmpty: String
+    val debugRawResponseLabel: String
+    val debugPromptLabel: String
+    val djRawOutputTitle: String
 
     // —— 私人 DJ 台 ——
     val djDeskTitle: String
@@ -124,18 +161,18 @@ interface AiStrings {
 }
 
 object AiStringsZh : AiStrings {
-    override val settingsTitle = "AI 与 A2UI"
-    override val settingsSubtitle = "模型接入 · 私人 DJ 台与真实播放动作"
+    override val settingsTitle = "AI 服务"
+    override val settingsSubtitle = "中心化模型接入 · 多模态逐字歌词对齐与智能功能"
 
     override val settingsIntro =
-        "A2UI 只服务播放器的私人 DJ 台：界面由官方 Basic Catalog 解析绘制，按钮直接接入真实播放、队列与声场。" +
-            "下面的接口预设只负责填入基地址与默认模型，之后仍可手动改写。"
+        "此处集中管理全局 AI 接口、密钥与默认模型，下方各智能功能共享同一套凭证与端点配置。" +
+            "预设仅负责填入基地址与推荐模型，之后仍可按需手动修改。"
     override val heroNoKey = "等待填写 API Key"
-    override val heroDisabled = "生成式界面已关闭"
+    override val heroDisabled = "AI 服务已关闭"
     override fun heroSubtitle(provider: String, baseUri: String) = "$provider · $baseUri"
     override val sectionMaster = "总开关"
-    override val masterTitle = "启用 AI 生成式界面"
-    override val masterNote = "关闭后私人 DJ 台不再生成界面"
+    override val masterTitle = "启用 AI 服务"
+    override val masterNote = "关闭后将暂停所有 AI 功能与模型请求"
 
     override val sectionConnection = "接口与模型"
     override val providerTitle = "接口预设"
@@ -169,7 +206,7 @@ object AiStringsZh : AiStrings {
     override val temperatureNote = "数值越高，编排越自由；越低越贴近固定结构"
     override val sectionBehavior = "行为"
     override val streamTitle = "流式输出"
-    override val streamNote = "边接收边解析 A2UI 消息，首屏更快"
+    override val streamNote = "边接收边解析输出消息，首屏响应更快"
     override val offlineTitle = "无 Key 时用真实曲目编排"
     override val offlineNote = "未配置密钥或在线失败时，只从当前音源的真实结果编排，不生成假曲目"
     override val motionTitle = "界面动效"
@@ -177,7 +214,46 @@ object AiStringsZh : AiStrings {
     override val hapticTitle = "触觉反馈"
     override val hapticNote = "播放、入队与声场动作的确认反馈（仅支持的设备）"
 
+    override val sectionFeatures = "AI 功能开关"
+    override val karaokeAlignmentTitle = "多模态逐字歌词高精度对齐"
+    override val karaokeAlignmentNote =
+        "将歌曲音频与行级歌词发往多模态模型（如 Gemini / GPT-4o Audio），按实际人声切分毫秒级卡拉 OK 逐字时间戳"
+    override val karaokeAlignmentSkipExistingTitle = "跳过已有原生逐字歌词"
+    override val karaokeAlignmentSkipExistingNote =
+        "曲目已包含 TTML / YRC 等原生逐字时间轴时不重复请求模型"
+    override val karaokeAlignmentModelTitle = "对齐专用模型（可选）"
+    override val karaokeAlignmentModelNote =
+        "留空则复用上方全局模型；若主模型不支持音频，可在此单独指定如 gemini-2.5-flash"
+    override val karaokeAlignmentClearCache = "清除逐字对齐缓存"
+    override fun karaokeAlignmentCacheNote(cachedCount: Int) =
+        if (cachedCount > 0) "已缓存 $cachedCount 首曲目的 AI 对齐结果，重播免重复计费"
+        else "当前暂无本地对齐缓存"
+    override fun karaokeAlignmentCacheCleared(removedCount: Int) =
+        "已清除 $removedCount 条 AI 逐字对齐缓存"
+    override fun karaokeAlignmentStatusAligning(trackTitle: String, model: String) =
+        "正在使用 $model 对齐《$trackTitle》的逐字歌词…"
+    override fun karaokeAlignmentStatusSucceeded(
+        trackTitle: String,
+        model: String,
+        alignedLines: Int,
+        totalLines: Int,
+        elapsedMs: Long,
+        fromCache: Boolean,
+    ) = if (fromCache) {
+        "已命中《$trackTitle》的对齐缓存（$alignedLines/$totalLines 行 · $model）"
+    } else {
+        "《$trackTitle》逐字对齐完成：$alignedLines/$totalLines 行 · $model · ${elapsedMs}ms"
+    }
+    override fun karaokeAlignmentStatusSkipped(trackTitle: String, reason: String) =
+        "已跳过《$trackTitle》：$reason"
+    override fun karaokeAlignmentStatusFailed(trackTitle: String, reason: String) =
+        "《$trackTitle》逐字对齐失败：$reason"
+    override val a2uiFeatureTitle = "私人 DJ 台（A2UI）"
+    override val a2uiFeatureNote = "在播放器更多操作中生成式编排相似推荐、解读与声场"
+
     override val sectionDiagnostics = "诊断"
+    override val debugLoggingTitle = "AI 调试模式（输出原文）"
+    override val debugLoggingNote = "开启后向控制台输出调用日志，并在 DJ 台与设置页内展示模型返回的原始文本（原文）"
     override val testConnection = "测试连接"
     override val testingConnection = "测试中"
     override val testConnectionNote = "检查认证、配额与端点延迟"
@@ -189,6 +265,16 @@ object AiStringsZh : AiStrings {
     override fun generationTestSummary(model: String, firstTokenMs: Long, totalMs: Long) =
         "$model · 首字 ${firstTokenMs}ms · 总计 ${totalMs}ms"
     override val generationTestFailed = "生成测试失败"
+    override val debugSectionTitle = "最近 AI 调用原文"
+    override val debugClearLogs = "清空记录"
+    override val debugCopyRaw = "复制原文"
+    override val debugCopied = "已复制原文"
+    override val debugShowPrompt = "查看提示词"
+    override val debugHidePrompt = "收起提示词"
+    override val debugEmpty = "暂无 AI 调用记录"
+    override val debugRawResponseLabel = "模型返回原文"
+    override val debugPromptLabel = "发送提示词"
+    override val djRawOutputTitle = "调试原文（模型输出）"
 
     override val djDeskTitle = "私人 DJ 台"
     override val djDeskEntryNote = "A2UI 实时编排 · 歌曲解读 · 队列与声场"
@@ -247,19 +333,18 @@ object AiStringsZh : AiStrings {
 }
 
 object AiStringsEn : AiStrings {
-    override val settingsTitle = "AI & A2UI"
-    override val settingsSubtitle = "Model access · private DJ desk with real playback actions"
+    override val settingsTitle = "AI Services"
+    override val settingsSubtitle = "Centralized model access · multimodal karaoke alignment & smart features"
 
     override val settingsIntro =
-        "A2UI powers the player's private DJ desk only. The official Basic Catalog renders the surface, " +
-            "and its buttons drive real playback, queue and sound-field actions. " +
-            "Presets below only fill in a base URI and default model; both stay editable."
+        "Configure your AI endpoint, API key and default model in one place. " +
+            "All AI features below share these credentials. Presets only populate a base URI and suggested model; both remain editable."
     override val heroNoKey = "Waiting for an API key"
-    override val heroDisabled = "Generated interfaces are off"
+    override val heroDisabled = "AI services are off"
     override fun heroSubtitle(provider: String, baseUri: String) = "$provider · $baseUri"
     override val sectionMaster = "Master switch"
-    override val masterTitle = "Enable AI-generated interfaces"
-    override val masterNote = "When off, the private DJ desk stops generating surfaces"
+    override val masterTitle = "Enable AI services"
+    override val masterNote = "When off, all AI features pause model requests"
 
     override val sectionConnection = "Endpoint & model"
     override val providerTitle = "Endpoint preset"
@@ -293,7 +378,7 @@ object AiStringsEn : AiStrings {
     override val temperatureNote = "Higher values allow freer layouts; lower values stay closer to a fixed structure"
     override val sectionBehavior = "Behavior"
     override val streamTitle = "Streaming"
-    override val streamNote = "Parse A2UI messages as they arrive for a faster first frame"
+    override val streamNote = "Parse streaming tokens as they arrive for a faster response"
     override val offlineTitle = "Arrange real tracks without a key"
     override val offlineNote =
         "Without a key, or when the online request fails, arrange only real results from the active provider"
@@ -302,7 +387,46 @@ object AiStringsEn : AiStrings {
     override val hapticTitle = "Haptic feedback"
     override val hapticNote = "Confirmation feedback for playback, queue and sound-field actions where supported"
 
+    override val sectionFeatures = "AI features"
+    override val karaokeAlignmentTitle = "Multimodal karaoke alignment"
+    override val karaokeAlignmentNote =
+        "Send track audio and line-level lyrics to a multimodal model (e.g. Gemini / GPT-4o Audio) for millisecond word-by-word timing"
+    override val karaokeAlignmentSkipExistingTitle = "Skip tracks with native word timing"
+    override val karaokeAlignmentSkipExistingNote =
+        "Do not call the model when TTML or YRC already provides word-level karaoke timing"
+    override val karaokeAlignmentModelTitle = "Alignment model override (optional)"
+    override val karaokeAlignmentModelNote =
+        "Leave blank to use the global model above, or specify an audio-capable model such as gemini-2.5-flash"
+    override val karaokeAlignmentClearCache = "Clear karaoke alignment cache"
+    override fun karaokeAlignmentCacheNote(cachedCount: Int) =
+        if (cachedCount > 0) "$cachedCount track alignments cached locally to avoid repeat token usage"
+        else "No cached AI karaoke alignments yet"
+    override fun karaokeAlignmentCacheCleared(removedCount: Int) =
+        "Cleared $removedCount cached AI karaoke alignments"
+    override fun karaokeAlignmentStatusAligning(trackTitle: String, model: String) =
+        "Aligning \"$trackTitle\" with $model..."
+    override fun karaokeAlignmentStatusSucceeded(
+        trackTitle: String,
+        model: String,
+        alignedLines: Int,
+        totalLines: Int,
+        elapsedMs: Long,
+        fromCache: Boolean,
+    ) = if (fromCache) {
+        "Loaded cached alignment for \"$trackTitle\" ($alignedLines/$totalLines lines · $model)"
+    } else {
+        "Aligned \"$trackTitle\": $alignedLines/$totalLines lines · $model · ${elapsedMs}ms"
+    }
+    override fun karaokeAlignmentStatusSkipped(trackTitle: String, reason: String) =
+        "Skipped \"$trackTitle\": $reason"
+    override fun karaokeAlignmentStatusFailed(trackTitle: String, reason: String) =
+        "Alignment failed for \"$trackTitle\": $reason"
+    override val a2uiFeatureTitle = "Private DJ desk (A2UI)"
+    override val a2uiFeatureNote = "Generate track notes, recommendations and quick sound-field cards in the player sheet"
+
     override val sectionDiagnostics = "Diagnostics"
+    override val debugLoggingTitle = "AI debug mode (raw output)"
+    override val debugLoggingNote = "Log requests to console and display the raw unmodified model output in Settings and DJ desk"
     override val testConnection = "Test connection"
     override val testingConnection = "Testing"
     override val testConnectionNote = "Check authentication, quota and endpoint latency"
@@ -314,6 +438,16 @@ object AiStringsEn : AiStrings {
     override fun generationTestSummary(model: String, firstTokenMs: Long, totalMs: Long) =
         "$model · first token ${firstTokenMs}ms · total ${totalMs}ms"
     override val generationTestFailed = "Generation test failed"
+    override val debugSectionTitle = "Recent AI raw output"
+    override val debugClearLogs = "Clear logs"
+    override val debugCopyRaw = "Copy raw"
+    override val debugCopied = "Copied raw output"
+    override val debugShowPrompt = "Show prompt"
+    override val debugHidePrompt = "Hide prompt"
+    override val debugEmpty = "No AI calls recorded yet"
+    override val debugRawResponseLabel = "Raw model response"
+    override val debugPromptLabel = "Prompt sent"
+    override val djRawOutputTitle = "Debug raw output"
 
     override val djDeskTitle = "Private DJ desk"
     override val djDeskEntryNote = "Live A2UI arrangement · track notes · queue and sound field"

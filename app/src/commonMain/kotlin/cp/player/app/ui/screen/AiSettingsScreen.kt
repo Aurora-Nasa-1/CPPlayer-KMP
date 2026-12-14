@@ -1,23 +1,55 @@
 package cp.player.app.ui.screen
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.i18n.cpStrings
+import cp.player.app.ui.a2ui.rememberA2uiEntryEnabled
 import cp.player.app.ui.component.CpRouteScaffold
+import cp.player.app.ui.component.CpSpacing
+import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.SettingsButtonItem
 import cp.player.app.ui.component.SettingsDropdownItem
+import cp.player.app.ui.component.SettingsDynamicSection
 import cp.player.app.ui.component.SettingsHeroCard
 import cp.player.app.ui.component.SettingsNote
 import cp.player.app.ui.component.SettingsNoteEmphasis
@@ -26,38 +58,34 @@ import cp.player.app.ui.component.SettingsSection
 import cp.player.app.ui.component.SettingsSliderItem
 import cp.player.app.ui.component.SettingsSwitchItem
 import cp.player.app.ui.component.SettingsTextInputItem
+import cp.player.app.ui.component.settingsSearchTarget
 import cp.player.app.ui.feedback.CpHaptic
 import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.navigation.LocalAppNavigator
+import cp.player.app.ui.util.UiEvents
+import cp.player.core.MusicBackend
+import cp.player.core.ai.AiAlignmentProgress
 import cp.player.core.ai.AiConfigManager
+import cp.player.core.ai.AiDebugEntry
+import cp.player.core.ai.AiDebugLog
+import cp.player.core.ai.AiFeatureId
 import cp.player.core.ai.AiProviderType
 import kotlinx.coroutines.launch
 
 /**
- * AI 接入与 A2UI 生成式界面设置。
+ * AI 服务中心化配置与多功能开关页。
  *
- * ## 这里只配置「怎么连模型」，不配置「界面长什么样」
- *
- * A2UI 只服务播放器的私人 DJ 台，界面由官方 Basic Catalog 绘制。因此本页没有
- * 主题、配色、卡片样式一类的选项 —— 那些由全局主题决定。页面上剩下的每一项
- * 都直接影响一次真实请求或一次真实动作：
- *
- * | 分组 | 影响 |
- * | --- | --- |
- * | 总开关 | 关闭后私人 DJ 台不再创建 Surface |
- * | 接口与模型 | 请求发往哪里、用哪个模型、失败时回退到什么 |
- * | 生成偏好 | 请求里的 `temperature` |
- * | 行为 | 流式解析、无 Key 时的真实曲目编排、动效与触感 |
- * | 诊断 | `/models` 探测与一次真实生成 |
+ * ## 分层定位
+ * - **全局配置（中心化）**：接口预设、基地址、API Key、默认模型与基础生成参数在此统一管理，
+ *   所有 AI 子功能共用同一份凭证与模型路由；
+ * - **多功能化开关**：各个 AI 能力以独立功能开关挂载于「AI 功能开关」分组，可按需开启或单独指定模型，
+ *   先期提供「多模态逐字歌词高精度对齐」，并在开启 A2UI 入口时纳管「私人 DJ 台」。
  *
  * ## 版式
- *
- * 全部走 [SettingsPage] + [SettingsSection] + `Settings*Item`，与其余设置页同宽同距。
- * 不自己拼卡片、不用横向胶囊：本仓库的设置页只有这一套行骨架（见 `SettingsKit` 的 KDoc）。
- * 诊断结果只出现在 [SettingsNote] 一处，按钮副标题保持静态说明 ——
- * 同一句话在行内和页尾各写一遍，读起来像两条不同的状态。
+ * 全部走 [SettingsPage] + [SettingsSection] / [SettingsDynamicSection] + `Settings*Item`，
+ * 与其余设置页同宽同距。
  */
-class AiSettingsScreen : RoutePage {
+class AiSettingsScreen(private val targetSettingId: String? = null) : RoutePage {
 
     @Composable
     override fun Content() {
@@ -65,6 +93,15 @@ class AiSettingsScreen : RoutePage {
         val s = cpStrings()
         val manager = remember { AiConfigManager.instance }
         val config by manager.configFlow.collectAsState()
+        val a2uiEntryEnabled = rememberA2uiEntryEnabled()
+        val alignmentService = remember { runCatching { MusicBackend.instance.aiKaraokeAlignment }.getOrNull() }
+        val alignmentProgress = alignmentService?.statusFlow?.collectAsState()?.value ?: AiAlignmentProgress.Idle
+        val debugEntries by AiDebugLog.entriesFlow.collectAsState()
+        val clipboardManager = LocalClipboardManager.current
+        var cachedAlignmentCount by remember(alignmentProgress) {
+            mutableIntStateOf(runCatching { alignmentService?.cache?.countCachedEntries() ?: 0 }.getOrDefault(0))
+        }
+        var cacheClearFeedback by remember { mutableStateOf<String?>(null) }
         val scope = rememberCoroutineScope()
         val haptics = LocalCpHaptics.current
 
@@ -110,7 +147,7 @@ class AiSettingsScreen : RoutePage {
                 SettingsHeroCard(
                     title = when {
                         !config.enabled -> s.ai.heroDisabled
-                        config.apiKey.isBlank() -> s.ai.heroNoKey
+                        !config.hasValidCredentials() -> s.ai.heroNoKey
                         else -> config.model
                     },
                     subtitle = if (config.enabled) {
@@ -122,7 +159,7 @@ class AiSettingsScreen : RoutePage {
                         s.ai.masterNote
                     },
                     icon = Icons.Rounded.Tune,
-                    badgeText = if (config.enabled && config.apiKey.isNotBlank()) {
+                    badgeText = if (config.enabled && config.hasValidCredentials()) {
                         s.ai.providerName(config.provider)
                     } else {
                         null
@@ -151,6 +188,7 @@ class AiSettingsScreen : RoutePage {
                         options = providerOptions,
                         selectedIndex = selectedProviderIndex,
                         icon = Icons.Rounded.Link,
+                        modifier = Modifier.settingsSearchTarget("ai_provider", targetSettingId),
                         onSelect = { index ->
                             confirmHaptic()
                             val preset = AiProviderType.entries[index]
@@ -231,6 +269,125 @@ class AiSettingsScreen : RoutePage {
                     )
                 }
 
+                SettingsDynamicSection(s.ai.sectionFeatures) {
+                    item { index, total ->
+                        SettingsSwitchItem(
+                            title = s.ai.karaokeAlignmentTitle,
+                            subtitle = s.ai.karaokeAlignmentNote,
+                            icon = Icons.Rounded.GraphicEq,
+                            checked = config.karaokeAlignmentEnabled,
+                            onCheckedChange = { enabled ->
+                                confirmHaptic()
+                                manager.setFeatureEnabled(AiFeatureId.KARAOKE_ALIGNMENT, enabled)
+                            },
+                            index = index,
+                            total = total,
+                            modifier = Modifier.settingsSearchTarget("ai_karaoke_alignment", targetSettingId),
+                        )
+                    }
+                    if (config.karaokeAlignmentEnabled) {
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.ai.karaokeAlignmentSkipExistingTitle,
+                                subtitle = s.ai.karaokeAlignmentSkipExistingNote,
+                                checked = config.karaokeAlignmentSkipExistingWordLevel,
+                                onCheckedChange = { skip ->
+                                    confirmHaptic()
+                                    manager.updateConfig(
+                                        config.copy(karaokeAlignmentSkipExistingWordLevel = skip),
+                                    )
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsTextInputItem(
+                                title = s.ai.karaokeAlignmentModelTitle,
+                                value = config.karaokeAlignmentModel,
+                                onCommit = { value ->
+                                    manager.updateConfig(
+                                        config.copy(karaokeAlignmentModel = value.trim()),
+                                    )
+                                },
+                                validate = { null },
+                                subtitle = s.ai.karaokeAlignmentModelNote,
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsButtonItem(
+                                text = s.ai.karaokeAlignmentClearCache,
+                                subtitle = s.ai.karaokeAlignmentCacheNote(cachedAlignmentCount),
+                                icon = Icons.Rounded.DeleteSweep,
+                                enabled = cachedAlignmentCount > 0,
+                                index = index,
+                                total = total,
+                                onClick = {
+                                    confirmHaptic()
+                                    val removed = runCatching { alignmentService?.clearCache() ?: 0 }.getOrDefault(0)
+                                    cachedAlignmentCount = 0
+                                    cacheClearFeedback = s.ai.karaokeAlignmentCacheCleared(removed)
+                                },
+                            )
+                        }
+                    }
+                    if (a2uiEntryEnabled) {
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.ai.a2uiFeatureTitle,
+                                subtitle = s.ai.a2uiFeatureNote,
+                                icon = Icons.Rounded.AutoAwesome,
+                                checked = config.a2uiEnabled,
+                                onCheckedChange = { enabled ->
+                                    confirmHaptic()
+                                    manager.setFeatureEnabled(AiFeatureId.A2UI_DJ_DESK, enabled)
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                    }
+                }
+
+                when (val progress = alignmentProgress) {
+                    AiAlignmentProgress.Idle -> Unit
+                    is AiAlignmentProgress.Aligning -> SettingsNote(
+                        text = s.ai.karaokeAlignmentStatusAligning(progress.trackTitle, progress.model),
+                        emphasis = SettingsNoteEmphasis.INFO,
+                    )
+                    is AiAlignmentProgress.Succeeded -> {
+                        val audioSuffix = if (progress.audioNote.isNotBlank()) " · ${progress.audioNote}" else ""
+                        SettingsNote(
+                            text = s.ai.karaokeAlignmentStatusSucceeded(
+                                trackTitle = progress.trackTitle,
+                                model = progress.model,
+                                alignedLines = progress.alignedLines,
+                                totalLines = progress.totalLines,
+                                elapsedMs = progress.elapsedMs,
+                                fromCache = progress.fromCache,
+                            ) + audioSuffix,
+                            emphasis = SettingsNoteEmphasis.SUCCESS,
+                        )
+                    }
+                    is AiAlignmentProgress.Skipped -> SettingsNote(
+                        text = s.ai.karaokeAlignmentStatusSkipped(progress.trackTitle, progress.reason),
+                        emphasis = SettingsNoteEmphasis.WARNING,
+                    )
+                    is AiAlignmentProgress.Failed -> SettingsNote(
+                        text = s.ai.karaokeAlignmentStatusFailed(progress.trackTitle, progress.reason),
+                        emphasis = SettingsNoteEmphasis.ERROR,
+                    )
+                }
+
+                cacheClearFeedback?.let { message ->
+                    SettingsNote(
+                        text = message,
+                        emphasis = SettingsNoteEmphasis.INFO,
+                    )
+                }
+
                 SettingsSection(s.ai.sectionGeneration) {
                     SettingsSliderItem(
                         title = s.ai.temperatureTitle,
@@ -248,47 +405,58 @@ class AiSettingsScreen : RoutePage {
                     )
                 }
 
-                SettingsSection(s.ai.sectionBehavior) {
-                    SettingsSwitchItem(
-                        title = s.ai.streamTitle,
-                        subtitle = s.ai.streamNote,
-                        checked = config.streamEnabled,
-                        onCheckedChange = {
-                            manager.updateConfig(config.copy(streamEnabled = it))
-                        },
-                        index = 0,
-                        total = 4,
-                    )
-                    SettingsSwitchItem(
-                        title = s.ai.offlineTitle,
-                        subtitle = s.ai.offlineNote,
-                        checked = config.offlineSimulation,
-                        onCheckedChange = {
-                            manager.updateConfig(config.copy(offlineSimulation = it))
-                        },
-                        index = 1,
-                        total = 4,
-                    )
-                    SettingsSwitchItem(
-                        title = s.ai.motionTitle,
-                        subtitle = s.ai.motionNote,
-                        checked = config.expressiveMotion,
-                        onCheckedChange = {
-                            manager.updateConfig(config.copy(expressiveMotion = it))
-                        },
-                        index = 2,
-                        total = 4,
-                    )
-                    SettingsSwitchItem(
-                        title = s.ai.hapticTitle,
-                        subtitle = s.ai.hapticNote,
-                        checked = config.hapticFeedback,
-                        onCheckedChange = {
-                            manager.updateConfig(config.copy(hapticFeedback = it))
-                        },
-                        index = 3,
-                        total = 4,
-                    )
+                SettingsDynamicSection(s.ai.sectionBehavior) {
+                    item { index, total ->
+                        SettingsSwitchItem(
+                            title = s.ai.streamTitle,
+                            subtitle = s.ai.streamNote,
+                            checked = config.streamEnabled,
+                            onCheckedChange = {
+                                manager.updateConfig(config.copy(streamEnabled = it))
+                            },
+                            index = index,
+                            total = total,
+                        )
+                    }
+                    if (a2uiEntryEnabled) {
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.ai.offlineTitle,
+                                subtitle = s.ai.offlineNote,
+                                checked = config.offlineSimulation,
+                                onCheckedChange = {
+                                    manager.updateConfig(config.copy(offlineSimulation = it))
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.ai.motionTitle,
+                                subtitle = s.ai.motionNote,
+                                checked = config.expressiveMotion,
+                                onCheckedChange = {
+                                    manager.updateConfig(config.copy(expressiveMotion = it))
+                                },
+                                index = index,
+                                total = total,
+                                modifier = Modifier.settingsSearchTarget("ai_expressive_motion", targetSettingId),
+                            )
+                        }
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.ai.hapticTitle,
+                                subtitle = s.ai.hapticNote,
+                                checked = config.hapticFeedback,
+                                onCheckedChange = {
+                                    manager.updateConfig(config.copy(hapticFeedback = it))
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                    }
                 }
 
                 SettingsSection(s.ai.sectionDiagnostics) {
@@ -298,7 +466,8 @@ class AiSettingsScreen : RoutePage {
                         icon = Icons.Rounded.Speed,
                         enabled = !isTesting,
                         index = 0,
-                        total = 2,
+                        total = 3,
+                        modifier = Modifier.settingsSearchTarget("ai_test_connection", targetSettingId),
                         onClick = {
                             isTesting = true
                             testResult = null
@@ -330,7 +499,7 @@ class AiSettingsScreen : RoutePage {
                         icon = Icons.Rounded.AutoAwesome,
                         enabled = !isGeneratingTest,
                         index = 1,
-                        total = 2,
+                        total = 3,
                         onClick = {
                             isGeneratingTest = true
                             generationOutput = ""
@@ -357,6 +526,19 @@ class AiSettingsScreen : RoutePage {
                                 )
                             }
                         },
+                    )
+                    SettingsSwitchItem(
+                        title = s.ai.debugLoggingTitle,
+                        subtitle = s.ai.debugLoggingNote,
+                        icon = Icons.Rounded.BugReport,
+                        checked = config.debugLogging,
+                        onCheckedChange = { enabled ->
+                            confirmHaptic()
+                            manager.updateConfig(config.copy(debugLogging = enabled))
+                        },
+                        index = 2,
+                        total = 3,
+                        modifier = Modifier.settingsSearchTarget("ai_debug_logging", targetSettingId),
                     )
                 }
 
@@ -392,6 +574,204 @@ class AiSettingsScreen : RoutePage {
 
                 if (generationOutput.isNotBlank()) {
                     SettingsNote(generationOutput)
+                }
+
+                if (config.debugLogging || debugEntries.isNotEmpty()) {
+                    AiDebugRawOutputPanel(
+                        entries = debugEntries,
+                        onCopy = { text ->
+                            clipboardManager.setText(AnnotatedString(text))
+                            UiEvents.notify(s.ai.debugCopied)
+                        },
+                        onClear = {
+                            confirmHaptic()
+                            AiDebugLog.clear()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiDebugRawOutputPanel(
+    entries: List<AiDebugEntry>,
+    onCopy: (String) -> Unit,
+    onClear: () -> Unit,
+) {
+    val s = cpStrings()
+    var selectedEntryIndex by remember(entries.size) { mutableIntStateOf(0) }
+    var showPrompt by remember { mutableStateOf(false) }
+
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = CpSpacing.formHorizontal, vertical = 4.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.BugReport,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                CpText(
+                    text = s.ai.debugSectionTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                if (entries.isNotEmpty()) {
+                    TextButton(onClick = onClear) {
+                        CpText(s.ai.debugClearLogs, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+
+            if (entries.isEmpty()) {
+                CpText(
+                    text = s.ai.debugEmpty,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                val safeIndex = selectedEntryIndex.coerceIn(0, entries.lastIndex)
+                val entry = entries[safeIndex]
+
+                if (entries.size > 1) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        entries.take(4).forEachIndexed { idx, item ->
+                            TextButton(onClick = { selectedEntryIndex = idx }) {
+                                val prefix = if (item.success) "✓" else "✕"
+                                CpText(
+                                    text = "$prefix ${item.feature.take(12)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (idx == safeIndex) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                CpText(
+                    text = buildString {
+                        append(if (entry.success) "✓ " else "✕ ")
+                        append(entry.feature)
+                        append(" · ")
+                        append(entry.model)
+                        append(" · ")
+                        append(entry.elapsedMs)
+                        append("ms")
+                        if (entry.requestMeta.isNotBlank()) {
+                            append("\n")
+                            append(entry.requestMeta)
+                        }
+                        if (entry.statusSummary.isNotBlank()) {
+                            append("\n")
+                            append(entry.statusSummary)
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (entry.success) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                    maxLines = Int.MAX_VALUE,
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CpText(
+                        text = s.ai.debugRawResponseLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (entry.promptPreview.isNotBlank()) {
+                        TextButton(onClick = { showPrompt = !showPrompt }) {
+                            CpText(
+                                text = if (showPrompt) s.ai.debugHidePrompt else s.ai.debugShowPrompt,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                    TextButton(onClick = { onCopy(AiDebugLog.formatEntry(entry, includePrompt = showPrompt)) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(Modifier.size(4.dp))
+                        CpText(s.ai.debugCopyRaw, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+
+                if (showPrompt && entry.promptPreview.isNotBlank()) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 160.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(10.dp),
+                        ) {
+                            SelectionContainer {
+                                CpText(
+                                    text = "${s.ai.debugPromptLabel}:\n${entry.promptPreview}",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = Int.MAX_VALUE,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(10.dp),
+                    ) {
+                        SelectionContainer {
+                            CpText(
+                                text = entry.rawResponse.ifBlank { "<empty>" },
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = Int.MAX_VALUE,
+                            )
+                        }
+                    }
                 }
             }
         }

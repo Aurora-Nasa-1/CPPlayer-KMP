@@ -34,6 +34,7 @@ import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.util.UiEvents
 import cp.player.core.ai.AiConfigManager
+import cp.player.core.ai.AiFeatureId
 import cp.player.core.playback.EqBand
 import cp.player.core.playback.EqualizerConfig
 import kotlinx.coroutines.Dispatchers
@@ -81,6 +82,9 @@ actual class A2uiRuntime internal constructor(
     actual var receivedMessages by mutableIntStateOf(0)
         private set
 
+    actual var rawOutput by mutableStateOf("")
+        private set
+
     actual suspend fun generate(prompt: String): Result<Unit> = runCatching {
         if (isGenerating) return@runCatching
         val query = prompt.trim()
@@ -91,11 +95,12 @@ actual class A2uiRuntime internal constructor(
         statusLine = strings.statusPreparing
         pendingJson = ""
         receivedMessages = 0
+        rawOutput = ""
         deleteAllSurfaces()
 
         try {
             val config = AiConfigManager.instance.currentConfig
-            require(config.enabled) { strings.statusDisabled }
+            require(config.isFeatureEnabled(AiFeatureId.A2UI_DJ_DESK)) { strings.statusDisabled }
             val context = A2uiAgentContext.fromCurrentPlayer(query)
 
             if (config.apiKey.isBlank()) {
@@ -109,9 +114,13 @@ actual class A2uiRuntime internal constructor(
                     systemPrompt = A2uiAgent.systemPrompt(context, strings),
                     onChunk = { chunk ->
                         statusLine = strings.statusReceiving
+                        if (rawOutput.length < 64_000) {
+                            rawOutput += chunk
+                        }
                         feed(chunk)
                     },
                     config = config,
+                    debugFeature = "私人 DJ 台 (A2UI)",
                 )
                 result.exceptionOrNull()?.let { failure ->
                     if (!config.offlineSimulation) throw failure
