@@ -271,12 +271,23 @@ interface AccountStrings {
     val profileNotOpened: String
     val profileLoadFailed: String
     val topSongs: String
+    val allSongsSection: String
+    val otherSongsSection: String
+    val songTabAll: String
+    val songTabHot: String
+    val songTabOther: String
 
     /** @param count 热门歌曲条数（分组头右侧的计数）。 */
     fun songCount(count: Int): String
 
+    /** @param loaded 已加载条数；[total] 已知总数。 */
+    fun loadedOfTotalSongs(loaded: Int, total: Int): String
+
     /** @param count 全部热门歌曲条数（「展开全部」按钮）。 */
     fun expandAllSongs(count: Int): String
+
+    /** 仍有未加载页时的展开按钮文案。 */
+    fun expandAllSongsWithMore(loaded: Int, total: Int): String
 
     /** 歌手主页热门歌曲分区的页内搜索框占位文案。 */
     val artistSongSearchHint: String
@@ -285,6 +296,17 @@ interface AccountStrings {
 
     /** @param count 专辑数。 */
     fun albumCount(count: Int): String
+
+    /** @param loaded 已加载专辑数；[total] 已知总专辑数。 */
+    fun loadedOfTotalAlbums(loaded: Int, total: Int): String
+
+    val loadMoreAlbums: String
+    val loadAllAlbums: String
+    val loadMoreSongs: String
+    val loadAllSongs: String
+    val loadingMore: String
+    val loadingOtherSongs: String
+    val noOtherSongs: String
 
     val playlistsSection: String
 
@@ -494,11 +516,29 @@ object AccountStringsZh : AccountStrings {
     override val profileNotOpened = "没有打开这个主页"
     override val profileLoadFailed = "加载失败"
     override val topSongs = "热门歌曲"
+    override val allSongsSection = "全部歌曲"
+    override val otherSongsSection = "其余歌曲"
+    override val songTabAll = "全部"
+    override val songTabHot = "热门"
+    override val songTabOther = "热门之外"
     override fun songCount(count: Int) = "$count 首"
+    override fun loadedOfTotalSongs(loaded: Int, total: Int) =
+        if (total > loaded) "已加载 $loaded / $total 首" else "已加载 $loaded+ 首"
     override fun expandAllSongs(count: Int) = "展开全部 $count 首"
+    override fun expandAllSongsWithMore(loaded: Int, total: Int) =
+        if (total > loaded) "展开全部（共 $total 首）" else "展开更多（已加载 $loaded+ 首）"
     override val artistSongSearchHint = "在歌手歌曲中搜索..."
     override val albumsSection = "专辑"
     override fun albumCount(count: Int) = "$count 张"
+    override fun loadedOfTotalAlbums(loaded: Int, total: Int) =
+        if (total > loaded) "已加载 $loaded / $total 张" else "已加载 $loaded+ 张"
+    override val loadMoreAlbums = "加载更多专辑"
+    override val loadAllAlbums = "加载全部"
+    override val loadMoreSongs = "加载更多歌曲"
+    override val loadAllSongs = "加载全部"
+    override val loadingMore = "正在加载更多…"
+    override val loadingOtherSongs = "正在加载热门之外的歌曲…"
+    override val noOtherSongs = "这位歌手没有更多歌曲了"
     override val playlistsSection = "歌单"
     override fun playlistCount(count: Int) = "$count 个"
     override val artistEmptyTitle = "这位歌手还没有可展示的内容"
@@ -690,11 +730,29 @@ object AccountStringsEn : AccountStrings {
     override val profileNotOpened = "Couldn't open this profile"
     override val profileLoadFailed = "Failed to load"
     override val topSongs = "Top songs"
+    override val allSongsSection = "All songs"
+    override val otherSongsSection = "More songs"
+    override val songTabAll = "All"
+    override val songTabHot = "Top"
+    override val songTabOther = "Beyond top"
     override fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
+    override fun loadedOfTotalSongs(loaded: Int, total: Int) =
+        if (total > loaded) "Loaded $loaded of $total" else "Loaded $loaded+"
     override fun expandAllSongs(count: Int) = "Show all $count songs"
+    override fun expandAllSongsWithMore(loaded: Int, total: Int) =
+        if (total > loaded) "Show all ($total songs)" else "Show more ($loaded+ loaded)"
     override val artistSongSearchHint = "Search this artist's songs..."
     override val albumsSection = "Albums"
     override fun albumCount(count: Int) = if (count == 1) "1 album" else "$count albums"
+    override fun loadedOfTotalAlbums(loaded: Int, total: Int) =
+        if (total > loaded) "Loaded $loaded of $total" else "Loaded $loaded+"
+    override val loadMoreAlbums = "Load more albums"
+    override val loadAllAlbums = "Load all"
+    override val loadMoreSongs = "Load more songs"
+    override val loadAllSongs = "Load all"
+    override val loadingMore = "Loading more…"
+    override val loadingOtherSongs = "Loading more songs…"
+    override val noOtherSongs = "No more songs from this artist"
     override val playlistsSection = "Playlists"
     override fun playlistCount(count: Int) = if (count == 1) "1 playlist" else "$count playlists"
     override val artistEmptyTitle = "This artist has nothing to show yet"

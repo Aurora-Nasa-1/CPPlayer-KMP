@@ -83,6 +83,31 @@ data class PlaylistTracksPage(
 )
 
 /**
+ * 歌手曲目分页结果（`getArtistTracks` 包装）。
+ *
+ * 与 [PlaylistTracksPage] 对称：保留 `hasMore` 与 [paginationSpecified]，
+ * 上游未显式返回 `more` 时按满页兜底，避免停在第 50 首热门歌曲。
+ */
+data class ArtistTracksPage(
+    val tracks: List<TrackSummary>,
+    val total: Long? = null,
+    val hasMore: Boolean = false,
+    val paginationSpecified: Boolean = true,
+) : cp.player.core.util.JavaSerializable
+
+/**
+ * 歌手专辑分页结果（`getArtistAlbums` 包装）。
+ *
+ * 保留 `hasMore` 与 [paginationSpecified]，支持分页加载 50 张以上的专辑。
+ */
+data class ArtistAlbumsPage(
+    val albums: List<AlbumSummary>,
+    val total: Long? = null,
+    val hasMore: Boolean = false,
+    val paginationSpecified: Boolean = true,
+) : cp.player.core.util.JavaSerializable
+
+/**
  * 歌曲摘要（列表/队列用）。
  *
  * [artists] 是**逐个拆开的**歌手，与 [artist]（拼好的一整串）并存：
@@ -312,6 +337,14 @@ data class ProfileBundle(
      * 却解析出另一个 artistId 时才非空且与 [resourceId] 不同。
      */
     val artistResourceId: String? = null,
+    /** 音乐人总曲目数（来自 `ArtistProfile.musicSize` 或曲目分页 `total`）；未知时为 0。 */
+    val songCount: Int = 0,
+    val albumsHasMore: Boolean = false,
+    val albumsPaginationSpecified: Boolean = false,
+    val albumsNextOffset: Int = albums.size,
+    val songsHasMore: Boolean = false,
+    val songsPaginationSpecified: Boolean = false,
+    val songsNextOffset: Int = songs.size,
 ) : cp.player.core.util.JavaSerializable {
     val isArtist: Boolean get() = ProfileRole.ARTIST in roles
     val isUser: Boolean get() = ProfileRole.USER in roles

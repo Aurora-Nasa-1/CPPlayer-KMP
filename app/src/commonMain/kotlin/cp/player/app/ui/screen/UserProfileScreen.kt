@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -73,8 +74,10 @@ import cp.player.app.ui.component.AlbumCoverCard
 import cp.player.app.ui.component.ArtistAvatar
 import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.CpCoverPlaceholder
+import cp.player.app.ui.component.CpLoadingIndicator
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSearchField
+import cp.player.app.ui.component.CpToggleChip
 import cp.player.app.ui.component.SongDetailInfoDialog
 import cp.player.app.ui.component.SongOptionsSheet
 import cp.player.app.ui.navigation.LocalAppNavigator
@@ -148,6 +151,9 @@ private typealias ProfileUiState = cp.player.app.presentation.userprofile.Profil
 
 /** 歌手主页默认展开的热门歌曲条数（超出部分折叠，避免把「专辑」推到很下面）。 */
 private const val SONG_PREVIEW = 10
+private const val HOT_SONG_COUNT = 50
+
+private enum class ArtistSongTab { ALL, HOT, OTHER }
 
 private class UserProfileModel : ViewModel() {
     private val presenter = cp.player.app.presentation.userprofile.UserProfilePresenter(
@@ -161,6 +167,24 @@ private class UserProfileModel : ViewModel() {
 
     fun reload(uid: String, fallbackName: String?, strings: CpStrings) =
         presenter.reload(uid, fallbackName, strings)
+
+    fun loadMoreAlbums(strings: CpStrings) =
+        presenter.loadMoreAlbums(strings)
+
+    fun loadAllAlbums(strings: CpStrings) =
+        presenter.loadAllAlbums(strings)
+
+    fun clearAlbumsLoadMoreError() =
+        presenter.clearAlbumsLoadMoreError()
+
+    fun loadMoreSongs(strings: CpStrings) =
+        presenter.loadMoreSongs(strings)
+
+    fun loadAllSongs(strings: CpStrings) =
+        presenter.loadAllSongs(strings)
+
+    fun clearSongsLoadMoreError() =
+        presenter.clearSongsLoadMoreError()
 }
 
 @Composable
@@ -212,13 +236,25 @@ private fun UserProfileContent(
     var addToPlaylistTrack by remember { mutableStateOf<TrackSummary?>(null) }
     var showInfoTarget by remember { mutableStateOf<TrackSummary?>(null) }
 
+    var lastEnvKey by androidx.compose.runtime.saveable.rememberSaveable(uid) { mutableStateOf<String?>(null) }
     LaunchedEffect(uid, sourceGeneration, accountGeneration, playlistGeneration) {
-        model.reload(uid, displayName, strings = s)
+        val currentEnvKey = "$sourceGeneration|$accountGeneration|$playlistGeneration"
+        if (lastEnvKey == null) {
+            lastEnvKey = currentEnvKey
+            model.load(uid, displayName, strings = s)
+        } else if (lastEnvKey != currentEnvKey) {
+            lastEnvKey = currentEnvKey
+            model.reload(uid, displayName, strings = s)
+        } else {
+            model.load(uid, displayName, strings = s)
+        }
     }
 
     val bundle = state.bundle
     val songs = bundle?.songs.orEmpty()
-    val mediaIds = remember(songs, provider) { songs.map { AppModel.toMediaId(it.id, provider) } }
+    val hasExtraSongs = songs.size > HOT_SONG_COUNT || state.songsHasMore
+    val totalAlbums = bundle?.let { maxOf(it.albumCount, it.albums.size) } ?: 0
+    val totalSongs = bundle?.let { maxOf(it.songCount, songs.size) } ?: songs.size
     // 自我判定不能只比打开的 id：从艺人页解析到的账号 id 若就是「我」，
     // 同样是自己；反之打开自己的 userId 也要能认出。任一侧 id 撞上 me 即本人。
     val isMe = bundle?.let { resolved ->
@@ -229,18 +265,27 @@ private fun UserProfileContent(
     // 私信按钮的真实目标 id：优先解析出的 userId，解析不出就用入口 id。
     // 入口 id 非数字（canonical 形态）时 onOpenChat 本就为 null，这里给 0L 兜底不导航。
     val resolvedChatTarget = bundle?.resolvedUserResourceId?.toLongOrNull() ?: uid.toLongOrNull() ?: 0L
-    // 热门歌曲最多 50 首，默认全展开会把下面的「专辑」推到很远的滚动位置。
+    // 热门歌曲默认折叠前 10 首，避免把专辑和其它歌曲推到太远；切到「热门之外」时直接展开对应曲目。
     var songsExpanded by androidx.compose.runtime.saveable.rememberSaveable(uid) { mutableStateOf(false) }
+    var songTab by androidx.compose.runtime.saveable.rememberSaveable(uid) { mutableStateOf(ArtistSongTab.ALL) }
+    val effectiveSongTab = if (hasExtraSongs) songTab else ArtistSongTab.HOT
     var artistSearchQuery by androidx.compose.runtime.saveable.rememberSaveable(uid) { mutableStateOf("") }
     var isArtistSearchActive by androidx.compose.runtime.saveable.rememberSaveable(uid) { mutableStateOf(false) }
     val artistSearchFocusRequester = remember { FocusRequester() }
     val artistSearchActiveQuery = artistSearchQuery.trim()
     val isArtistSearching = artistSearchActiveQuery.isNotEmpty()
-    val filteredSongs = remember(songs, artistSearchActiveQuery) {
+    val tabSongs = remember(songs, effectiveSongTab) {
+        when (effectiveSongTab) {
+            ArtistSongTab.HOT -> songs.take(HOT_SONG_COUNT)
+            ArtistSongTab.OTHER -> songs.drop(HOT_SONG_COUNT)
+            ArtistSongTab.ALL -> songs
+        }
+    }
+    val filteredSongs = remember(tabSongs, artistSearchActiveQuery) {
         if (artistSearchActiveQuery.isEmpty()) {
-            songs
+            tabSongs
         } else {
-            songs.filter { track ->
+            tabSongs.filter { track ->
                 track.name.contains(artistSearchActiveQuery, ignoreCase = true) ||
                     track.artist.contains(artistSearchActiveQuery, ignoreCase = true) ||
                     track.album?.contains(artistSearchActiveQuery, ignoreCase = true) == true
@@ -249,14 +294,43 @@ private fun UserProfileContent(
     }
     val visibleSongs = when {
         isArtistSearching -> filteredSongs
-        songsExpanded -> songs
-        else -> songs.take(SONG_PREVIEW)
+        effectiveSongTab == ArtistSongTab.OTHER -> tabSongs
+        songsExpanded -> tabSongs
+        else -> tabSongs.take(SONG_PREVIEW)
     }
-    val filteredMediaIds = remember(filteredSongs, provider) {
-        filteredSongs.map { AppModel.toMediaId(it.id, provider) }
+    val playSongs = if (isArtistSearching) filteredSongs else tabSongs
+    val playMediaIds = remember(playSongs, provider) {
+        playSongs.map { AppModel.toMediaId(it.id, provider) }
     }
-    val playSongs = if (isArtistSearching) filteredSongs else songs
-    val playMediaIds = if (isArtistSearching) filteredMediaIds else mediaIds
+    LaunchedEffect(effectiveSongTab, songs.size, state.songsHasMore, state.fetchingMoreSongs, state.songsLoadMoreError) {
+        if (effectiveSongTab == ArtistSongTab.OTHER &&
+            songs.size <= HOT_SONG_COUNT &&
+            state.songsHasMore &&
+            !state.fetchingMoreSongs &&
+            state.songsLoadMoreError == null
+        ) {
+            model.loadMoreSongs(s)
+        }
+    }
+    LaunchedEffect(
+        isArtistSearching,
+        artistSearchActiveQuery,
+        effectiveSongTab,
+        state.songsHasMore,
+        state.fetchingMoreSongs,
+        state.fetchingAllSongs,
+        state.songsLoadMoreError,
+    ) {
+        if (isArtistSearching &&
+            effectiveSongTab != ArtistSongTab.HOT &&
+            state.songsHasMore &&
+            !state.fetchingMoreSongs &&
+            !state.fetchingAllSongs &&
+            state.songsLoadMoreError == null
+        ) {
+            model.loadAllSongs(s)
+        }
+    }
     val toggleArtistSearch: () -> Unit = {
         isArtistSearchActive = !isArtistSearchActive
         if (!isArtistSearchActive) artistSearchQuery = ""
@@ -273,13 +347,26 @@ private fun UserProfileContent(
             }
         }
     }
+    val showSongsFooter = songs.isNotEmpty() && (
+        (!isArtistSearching && effectiveSongTab != ArtistSongTab.OTHER && tabSongs.size > SONG_PREVIEW) ||
+            (effectiveSongTab != ArtistSongTab.HOT &&
+                (songsExpanded || isArtistSearching || effectiveSongTab == ArtistSongTab.OTHER) &&
+                (state.fetchingMoreSongs || state.fetchingAllSongs || state.songsLoadMoreError != null || state.songsHasMore))
+        )
     val profileItemKeys = remember(
         bundle,
+        hasExtraSongs,
+        effectiveSongTab,
+        tabSongs,
         visibleSongs,
         songsExpanded,
         isArtistSearchActive,
         isArtistSearching,
         filteredSongs,
+        showSongsFooter,
+        state.fetchingMoreSongs,
+        state.fetchingAllSongs,
+        state.songsLoadMoreError,
     ) {
         if (bundle == null) emptyList()
         else buildList {
@@ -290,10 +377,14 @@ private fun UserProfileContent(
             }
             if (songs.isNotEmpty()) {
                 add("songs-header")
-                if (isArtistSearchActive) add("songs-search-bar")
-                if (isArtistSearching && filteredSongs.isEmpty()) add("songs-search-empty")
+                if (hasExtraSongs) add("songs-tabs")
+                if (isArtistSearchActive) add("artist-songs-search-bar")
+                if (isArtistSearching && filteredSongs.isEmpty()) add("artist-songs-search-empty")
+                if (!isArtistSearching && effectiveSongTab == ArtistSongTab.OTHER && tabSongs.isEmpty()) {
+                    add("songs-other-state")
+                }
                 visibleSongs.forEach { add("song-${it.id}") }
-                if (songs.size > SONG_PREVIEW && !isArtistSearching) add("songs-toggle")
+                if (showSongsFooter) add("songs-footer")
             }
             if (bundle.playlists.isNotEmpty()) {
                 add("playlists-header")
@@ -363,7 +454,7 @@ private fun UserProfileContent(
                     ),
                     verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
                 ) {
-                item {
+                item(key = "hero") {
                     if (bundle.isArtist) {
                         ArtistEditorialHero(
                             bundle = bundle,
@@ -386,20 +477,45 @@ private fun UserProfileContent(
                     }
                 }
 
-                // 有专辑数据就展示专辑横向轮播，紧承人物英雄图
+                // 有专辑数据就展示专辑横向轮播，紧承人物英雄图；超过 50 张时支持滑到底继续加载或一键加载全部
                 if (bundle.albums.isNotEmpty()) {
-                    item {
+                    item(key = "albums-header") {
                         SectionHeader(
                             title = s.account.albumsSection,
-                            supportingText = s.account.albumCount(bundle.albums.size),
+                            supportingText = if (state.albumsHasMore) {
+                                s.account.loadedOfTotalAlbums(bundle.albums.size, totalAlbums)
+                            } else {
+                                s.account.albumCount(bundle.albums.size)
+                            },
                             modifier = Modifier.padding(
                                 start = CpSpacing.pageHorizontal,
                                 end = CpSpacing.pageHorizontal,
                                 top = 8.dp,
                             ),
+                            action = if (state.albumsHasMore || state.fetchingAllAlbums) {
+                                {
+                                    if (state.fetchingAllAlbums || state.fetchingMoreAlbums) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            CpLoadingIndicator(Modifier.size(18.dp))
+                                            CpText(
+                                                s.account.loadingMore,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    } else {
+                                        TextButton(onClick = { model.loadAllAlbums(s) }) {
+                                            CpText(s.account.loadAllAlbums)
+                                        }
+                                    }
+                                }
+                            } else null,
                         )
                     }
-                    item {
+                    item(key = "albums-row") {
                         val playAlbum: (cp.player.core.music.AlbumSummary) -> Unit = { album ->
                             scope.launch {
                                 val res = kotlinx.coroutines.withContext(cp.player.core.util.PlatformDispatchers.IO) {
@@ -418,7 +534,19 @@ private fun UserProfileContent(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             contentPadding = PaddingValues(horizontal = CpSpacing.pageHorizontal),
                         ) {
-                            items(bundle.albums.size, key = { "album-${bundle.albums[it].resourceId}" }) { index ->
+                            items(
+                                bundle.albums.size,
+                                key = { "album-${bundle.albums[it].resourceId.ifBlank { bundle.albums[it].id }}" },
+                            ) { index ->
+                                if (index >= bundle.albums.size - 5 &&
+                                    state.albumsHasMore &&
+                                    !state.fetchingMoreAlbums &&
+                                    state.albumsLoadMoreError == null
+                                ) {
+                                    LaunchedEffect(index, bundle.albums.size) {
+                                        model.loadMoreAlbums(s)
+                                    }
+                                }
                                 val album = bundle.albums[index]
                                 AlbumCoverCard(
                                     album = album,
@@ -426,19 +554,104 @@ private fun UserProfileContent(
                                     onPlayClick = { playAlbum(album) },
                                 )
                             }
+                            if (state.fetchingMoreAlbums || state.albumsLoadMoreError != null || state.albumsHasMore) {
+                                item(key = "albums-load-more") {
+                                    Surface(
+                                        onClick = {
+                                            when {
+                                                state.albumsLoadMoreError != null -> {
+                                                    model.clearAlbumsLoadMoreError()
+                                                    model.loadMoreAlbums(s)
+                                                }
+                                                !state.fetchingMoreAlbums && state.albumsHasMore -> {
+                                                    model.loadMoreAlbums(s)
+                                                }
+                                            }
+                                        },
+                                        enabled = !state.fetchingMoreAlbums,
+                                        shape = MaterialTheme.shapes.extraLarge,
+                                        color = cpCardSurface(),
+                                        modifier = Modifier.size(160.dp),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.fillMaxSize().padding(14.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center,
+                                        ) {
+                                            when {
+                                                state.fetchingMoreAlbums -> {
+                                                    CpLoadingIndicator(Modifier.size(28.dp))
+                                                    Spacer(Modifier.height(10.dp))
+                                                    CpText(
+                                                        s.account.loadingMore,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        textAlign = TextAlign.Center,
+                                                    )
+                                                }
+                                                state.albumsLoadMoreError != null -> {
+                                                    CpText(
+                                                        s.library.loadFailedRetry,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.Medium,
+                                                        textAlign = TextAlign.Center,
+                                                    )
+                                                    Spacer(Modifier.height(4.dp))
+                                                    CpText(
+                                                        state.albumsLoadMoreError.orEmpty(),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 2,
+                                                        textAlign = TextAlign.Center,
+                                                    )
+                                                }
+                                                else -> {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Add,
+                                                        contentDescription = s.account.loadMoreAlbums,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(28.dp),
+                                                    )
+                                                    Spacer(Modifier.height(8.dp))
+                                                    CpText(
+                                                        s.account.loadMoreAlbums,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        textAlign = TextAlign.Center,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
                 if (songs.isNotEmpty()) {
-                    item {
-                        SectionHeader(
-                            title = s.account.topSongs,
-                            supportingText = if (isArtistSearching) {
-                                "${filteredSongs.size} / ${songs.size}"
+                    item(key = "songs-header") {
+                        val songsTitle = when {
+                            !hasExtraSongs || effectiveSongTab == ArtistSongTab.HOT -> s.account.topSongs
+                            effectiveSongTab == ArtistSongTab.OTHER -> s.account.otherSongsSection
+                            else -> s.account.allSongsSection
+                        }
+                        val songsSupporting = when {
+                            isArtistSearching -> "${filteredSongs.size} / ${tabSongs.size}"
+                            effectiveSongTab == ArtistSongTab.HOT -> s.account.songCount(tabSongs.size)
+                            state.songsHasMore -> if (effectiveSongTab == ArtistSongTab.OTHER) {
+                                s.account.loadedOfTotalSongs(
+                                    tabSongs.size,
+                                    (totalSongs - HOT_SONG_COUNT).coerceAtLeast(tabSongs.size),
+                                )
                             } else {
-                                s.account.songCount(songs.size)
-                            },
+                                s.account.loadedOfTotalSongs(songs.size, totalSongs)
+                            }
+                            else -> s.account.songCount(tabSongs.size)
+                        }
+                        SectionHeader(
+                            title = songsTitle,
+                            supportingText = songsSupporting,
                             modifier = Modifier.padding(
                                 start = CpSpacing.pageHorizontal,
                                 end = CpSpacing.pageHorizontal,
@@ -449,6 +662,20 @@ private fun UserProfileContent(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
+                                    if (hasExtraSongs && effectiveSongTab != ArtistSongTab.HOT && state.songsHasMore) {
+                                        if (state.fetchingAllSongs) {
+                                            CpLoadingIndicator(Modifier.size(20.dp))
+                                        } else {
+                                            TextButton(
+                                                onClick = {
+                                                    songsExpanded = true
+                                                    model.loadAllSongs(s)
+                                                },
+                                            ) {
+                                                CpText(s.account.loadAllSongs)
+                                            }
+                                        }
+                                    }
                                     Surface(
                                         onClick = toggleArtistSearch,
                                         modifier = Modifier.size(44.dp).cpPressScale(pressedScale = 0.90f),
@@ -502,6 +729,41 @@ private fun UserProfileContent(
                             },
                         )
                     }
+                    if (hasExtraSongs) {
+                        item(key = "songs-tabs") {
+                            val otherBadge = when {
+                                totalSongs > HOT_SONG_COUNT -> (totalSongs - HOT_SONG_COUNT).toString()
+                                songs.size > HOT_SONG_COUNT -> (songs.size - HOT_SONG_COUNT).toString()
+                                else -> null
+                            }
+                            FlowRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = CpSpacing.pageHorizontal),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CpToggleChip(
+                                    checked = effectiveSongTab == ArtistSongTab.ALL,
+                                    onCheckedChange = { if (it) songTab = ArtistSongTab.ALL },
+                                    label = s.account.songTabAll,
+                                    badge = totalSongs.takeIf { it > 0 }?.toString(),
+                                )
+                                CpToggleChip(
+                                    checked = effectiveSongTab == ArtistSongTab.HOT,
+                                    onCheckedChange = { if (it) songTab = ArtistSongTab.HOT },
+                                    label = s.account.songTabHot,
+                                    badge = minOf(HOT_SONG_COUNT, songs.size).toString(),
+                                )
+                                CpToggleChip(
+                                    checked = effectiveSongTab == ArtistSongTab.OTHER,
+                                    onCheckedChange = { if (it) songTab = ArtistSongTab.OTHER },
+                                    label = s.account.songTabOther,
+                                    badge = otherBadge,
+                                )
+                            }
+                        }
+                    }
                     if (isArtistSearchActive) {
                         item(key = "artist-songs-search-bar") {
                             CpSearchField(
@@ -532,11 +794,55 @@ private fun UserProfileContent(
                         item(key = "artist-songs-search-empty") {
                             ContentState(
                                 title = s.album.emptyTracks,
-                                message = s.album.noSearchMatch(artistSearchActiveQuery),
+                                message = if (state.fetchingMoreSongs || state.fetchingAllSongs) {
+                                    s.account.loadingMore
+                                } else {
+                                    s.album.noSearchMatch(artistSearchActiveQuery)
+                                },
+                                loading = state.fetchingMoreSongs || state.fetchingAllSongs,
                             )
                         }
                     }
+                    if (!isArtistSearching && effectiveSongTab == ArtistSongTab.OTHER && tabSongs.isEmpty()) {
+                        item(key = "songs-other-state") {
+                            when {
+                                state.fetchingMoreSongs || state.fetchingAllSongs -> {
+                                    ContentState(
+                                        title = s.account.loadingOtherSongs,
+                                        loading = true,
+                                    )
+                                }
+                                state.songsLoadMoreError != null -> {
+                                    ContentState(
+                                        title = s.library.loadFailedRetry,
+                                        message = state.songsLoadMoreError,
+                                        error = true,
+                                        actionLabel = s.library.retry,
+                                        onAction = {
+                                            model.clearSongsLoadMoreError()
+                                            model.loadMoreSongs(s)
+                                        },
+                                    )
+                                }
+                                else -> {
+                                    ContentState(title = s.account.noOtherSongs)
+                                }
+                            }
+                        }
+                    }
                     items(visibleSongs.size, key = { "song-${visibleSongs[it].id}" }) { index ->
+                        val shouldAutoLoadMoreSongs = effectiveSongTab != ArtistSongTab.HOT &&
+                            (songsExpanded || isArtistSearching || effectiveSongTab == ArtistSongTab.OTHER)
+                        if (shouldAutoLoadMoreSongs &&
+                            index >= visibleSongs.size - 5 &&
+                            state.songsHasMore &&
+                            !state.fetchingMoreSongs &&
+                            state.songsLoadMoreError == null
+                        ) {
+                            LaunchedEffect(index, visibleSongs.size, effectiveSongTab) {
+                                model.loadMoreSongs(s)
+                            }
+                        }
                         val track = visibleSongs[index]
                         val songKey = "song-${track.id}"
                         SongItem(
@@ -591,20 +897,95 @@ private fun UserProfileContent(
                             ),
                         )
                     }
-                    if (songs.size > SONG_PREVIEW) {
-                        item {
-                            TextButton(
-                                onClick = { songsExpanded = !songsExpanded },
+                    if (showSongsFooter) {
+                        item(key = "songs-footer") {
+                            Column(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = CpSpacing.pageHorizontal),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                CpText(if (songsExpanded) s.player.collapse else s.account.expandAllSongs(songs.size))
+                                val showPagingControls = effectiveSongTab != ArtistSongTab.HOT &&
+                                    (songsExpanded || isArtistSearching || effectiveSongTab == ArtistSongTab.OTHER)
+                                if (showPagingControls) {
+                                    when {
+                                        state.fetchingMoreSongs || state.fetchingAllSongs -> {
+                                            Row(
+                                                modifier = Modifier.padding(vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                CpLoadingIndicator(Modifier.size(22.dp))
+                                                CpText(
+                                                    s.account.loadingMore,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        state.songsLoadMoreError != null -> {
+                                            Surface(
+                                                onClick = {
+                                                    model.clearSongsLoadMoreError()
+                                                    model.loadMoreSongs(s)
+                                                },
+                                                shape = MaterialTheme.shapes.large,
+                                                color = cpCardSurface(),
+                                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                            ) {
+                                                Column(
+                                                    Modifier.fillMaxWidth().padding(14.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    CpText(
+                                                        s.library.loadFailedRetry,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                    )
+                                                    CpText(
+                                                        state.songsLoadMoreError.orEmpty(),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        state.songsHasMore && !isArtistSearching -> {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                TextButton(onClick = { model.loadMoreSongs(s) }) {
+                                                    CpText(s.account.loadMoreSongs)
+                                                }
+                                                TextButton(onClick = { model.loadAllSongs(s) }) {
+                                                    CpText(s.account.loadAllSongs)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (!isArtistSearching && effectiveSongTab != ArtistSongTab.OTHER && tabSongs.size > SONG_PREVIEW) {
+                                    TextButton(
+                                        onClick = { songsExpanded = !songsExpanded },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        val toggleText = when {
+                                            songsExpanded -> s.player.collapse
+                                            effectiveSongTab == ArtistSongTab.ALL && state.songsHasMore ->
+                                                s.account.expandAllSongsWithMore(songs.size, totalSongs)
+                                            else -> s.account.expandAllSongs(tabSongs.size)
+                                        }
+                                        CpText(toggleText)
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
                 if (bundle.playlists.isNotEmpty()) {
-                    item {
+                    item(key = "playlists-header") {
                         SectionHeader(
                             title = s.account.playlistsSection,
                             supportingText = s.account.playlistCount(bundle.playlists.size),

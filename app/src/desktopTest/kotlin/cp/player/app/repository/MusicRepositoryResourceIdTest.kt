@@ -169,6 +169,8 @@ class MusicRepositoryResourceIdTest {
         assertEquals(profile.resourceId, repository.getArtistProfile("artist-001")?.resourceId)
         assertEquals(track.id, repository.getArtistTopSongs("artist-001").getOrNull()?.single()?.id)
         assertEquals("album-001", repository.getArtistAlbums("artist-001", 10).getOrNull()?.single()?.resourceId)
+        assertEquals(1L, repository.getArtistTracksPage("artist-001", 50, 0).getOrNull()?.total)
+        assertEquals(false, repository.getArtistAlbumsPage("artist-001", 50, 0).getOrNull()?.hasMore)
         assertEquals(listOf(playlist.summary), repository.getUserPlaylistsOf("user-001").getOrNull())
     }
 

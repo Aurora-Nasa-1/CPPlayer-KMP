@@ -4,8 +4,10 @@ import cp.player.app.AppModel
 import cp.player.core.BackendResult
 import cp.player.core.music.AlbumDetail
 import cp.player.core.music.AlbumSummary
+import cp.player.core.music.ArtistAlbumsPage
 import cp.player.core.music.ArtistProfile
 import cp.player.core.music.ArtistSummary
+import cp.player.core.music.ArtistTracksPage
 import cp.player.core.music.BannerItem
 import cp.player.core.music.Comment
 import cp.player.core.music.CommentFloorPage
@@ -94,6 +96,7 @@ class MusicRepository(
         const val PLAYLIST_CACHE_FRESH_TTL_MS = 60_000L
         const val PLAYLIST_CACHE_STALE_TTL_MS = 30 * 60_000L
         const val FIRST_PLAYLIST_PAGE_SIZE = 300
+        const val ARTIST_PAGE_SIZE = 50
     }
 
     /** Release idle entries from global SWR caches while keeping hot playlist/album detail. */
@@ -455,30 +458,70 @@ class MusicRepository(
     suspend fun getArtistProfile(id: String): ArtistProfile? {
         val source = unifiedSource ?: return null
         val canonicalId = cp.player.core.music.CPMediaId.toCanonicalMediaId(
-            id, AppModel.activeProviderId(), "artist"
+            id, currentProviderId(), "artist"
         )
         return (source.getArtistProfile(canonicalId) as? BackendResult.Success)?.data
     }
 
-    suspend fun getArtistTopSongs(id: String): MusicResult<List<TrackSummary>> {
+    suspend fun getArtistTopSongs(id: String): MusicResult<List<TrackSummary>> =
+        when (val result = getArtistTracksPage(id, limit = ARTIST_PAGE_SIZE, offset = 0)) {
+            is BackendResult.Success -> BackendResult.Success(result.data.tracks)
+            is BackendResult.Error -> result
+            is BackendResult.Unsupported -> result
+        }
+
+    /** 分页获取歌手曲目（首屏热门 50 首 + 后续全部歌曲）。 */
+    suspend fun getArtistTracksPage(
+        id: String,
+        limit: Int = ARTIST_PAGE_SIZE,
+        offset: Int = 0,
+    ): MusicResult<ArtistTracksPage> {
         val source = unifiedSource ?: return BackendResult.Unsupported("Unified music source is not configured")
         val canonicalId = cp.player.core.music.CPMediaId.toCanonicalMediaId(
-            id, AppModel.activeProviderId(), "artist"
+            id, currentProviderId(), "artist"
         )
-        return when (val result = source.getArtistTracks(canonicalId, limit = 50, offset = 0)) {
-            is BackendResult.Success -> BackendResult.Success(result.data.items)
+        return when (val result = source.getArtistTracks(canonicalId, limit = limit, offset = offset)) {
+            is BackendResult.Success -> BackendResult.Success(
+                ArtistTracksPage(
+                    tracks = result.data.items,
+                    total = result.data.total,
+                    hasMore = result.data.items.isNotEmpty() &&
+                        (result.data.hasMore ?: (result.data.items.size >= limit)),
+                    paginationSpecified = result.data.hasMore != null,
+                )
+            )
             is BackendResult.Error -> result
             is BackendResult.Unsupported -> result
         }
     }
 
-    suspend fun getArtistAlbums(id: String, limit: Int = 50): MusicResult<List<AlbumSummary>> {
+    suspend fun getArtistAlbums(id: String, limit: Int = ARTIST_PAGE_SIZE): MusicResult<List<AlbumSummary>> =
+        when (val result = getArtistAlbumsPage(id, limit = limit, offset = 0)) {
+            is BackendResult.Success -> BackendResult.Success(result.data.albums)
+            is BackendResult.Error -> result
+            is BackendResult.Unsupported -> result
+        }
+
+    /** 分页获取歌手专辑（支持超过 50 张专辑的歌手继续翻页）。 */
+    suspend fun getArtistAlbumsPage(
+        id: String,
+        limit: Int = ARTIST_PAGE_SIZE,
+        offset: Int = 0,
+    ): MusicResult<ArtistAlbumsPage> {
         val source = unifiedSource ?: return BackendResult.Unsupported("Unified music source is not configured")
         val canonicalId = cp.player.core.music.CPMediaId.toCanonicalMediaId(
-            id, AppModel.activeProviderId(), "artist"
+            id, currentProviderId(), "artist"
         )
-        return when (val result = source.getArtistAlbums(canonicalId, limit = limit, offset = 0)) {
-            is BackendResult.Success -> BackendResult.Success(result.data.items)
+        return when (val result = source.getArtistAlbums(canonicalId, limit = limit, offset = offset)) {
+            is BackendResult.Success -> BackendResult.Success(
+                ArtistAlbumsPage(
+                    albums = result.data.items,
+                    total = result.data.total,
+                    hasMore = result.data.items.isNotEmpty() &&
+                        (result.data.hasMore ?: (result.data.items.size >= limit)),
+                    paginationSpecified = result.data.hasMore != null,
+                )
+            )
             is BackendResult.Error -> result
             is BackendResult.Unsupported -> result
         }
@@ -487,7 +530,7 @@ class MusicRepository(
     suspend fun getUserPlaylistsOf(uid: String): MusicResult<List<PlaylistSummary>> {
         val source = unifiedSource ?: return BackendResult.Unsupported("Unified music source is not configured")
         val canonicalId = cp.player.core.music.CPMediaId.toCanonicalMediaId(
-            uid, AppModel.activeProviderId(), "user"
+            uid, currentProviderId(), "user"
         )
         return when (val result = source.getUserPlaylistPage(canonicalId, limit = 100, offset = 0)) {
             is BackendResult.Success -> BackendResult.Success(result.data.items)
@@ -842,7 +885,7 @@ class MusicRepository(
         onRefresh: ((MusicResult<ProfileBundle>) -> Unit)? = null,
         onPartial: ((MusicResult<ProfileBundle>) -> Unit)? = null,
     ): MusicResult<ProfileBundle> {
-        val providerId = AppModel.activeProviderId()
+        val providerId = currentProviderId()
         val canonicalUid = cp.player.core.music.CPMediaId.toCanonicalMediaId(uid, providerId, "user")
         val resourceKey = "profile:$canonicalUid"
         val requestKey = readCacheKey(resourceKey)
@@ -933,26 +976,48 @@ class MusicRepository(
                 playlistCount = resolvedUser?.playlistCount ?: 0,
                 follows = resolvedUser?.follows ?: 0,
                 followeds = maxOf(resolvedArtist?.followeds ?: 0, resolvedUser?.followeds ?: 0),
+                songCount = resolvedArtist?.musicSize ?: 0,
                 userResourceId = resolvedUserId,
                 artistResourceId = resolvedArtistId,
             )
             publishPartial(baseBundle)
             // 子内容按已确认身份用**真实 id** 并行拉取，失败为空列表（页面按数据收敛分区）。
-            val (songs, albums, playlists) = coroutineScope {
-                val songsDeferred = async { if (resolvedArtist != null) getArtistTopSongs(baseBundle.resolvedArtistResourceId) else null }
-                val albumsDeferred = async { if (resolvedArtist != null) getArtistAlbums(baseBundle.resolvedArtistResourceId) else null }
+            val (songsPage, albumsPage, playlists) = coroutineScope {
+                val songsDeferred = async {
+                    if (resolvedArtist != null) {
+                        getArtistTracksPage(baseBundle.resolvedArtistResourceId, limit = ARTIST_PAGE_SIZE, offset = 0)
+                    } else null
+                }
+                val albumsDeferred = async {
+                    if (resolvedArtist != null) {
+                        getArtistAlbumsPage(baseBundle.resolvedArtistResourceId, limit = ARTIST_PAGE_SIZE, offset = 0)
+                    } else null
+                }
                 val playlistsDeferred = async { if (resolvedUser != null) getUserPlaylistsOf(baseBundle.resolvedUserResourceId) else null }
                 Triple(
-                    (songsDeferred.await() as? BackendResult.Success)?.data.orEmpty(),
-                    (albumsDeferred.await() as? BackendResult.Success)?.data.orEmpty(),
+                    (songsDeferred.await() as? BackendResult.Success)?.data,
+                    (albumsDeferred.await() as? BackendResult.Success)?.data,
                     (playlistsDeferred.await() as? BackendResult.Success)?.data.orEmpty(),
                 )
             }
+            val rawSongs = songsPage?.tracks.orEmpty()
+            val songs = rawSongs.distinctBy { it.id }
+            val rawAlbums = albumsPage?.albums.orEmpty()
+            val albums = rawAlbums.distinctBy { it.resourceId.ifBlank { it.id.toString() } }
+            val resolvedAlbumTotal = maxOf(baseBundle.albumCount, albumsPage?.total?.toInt() ?: 0)
+            val resolvedSongTotal = maxOf(baseBundle.songCount, songsPage?.total?.toInt() ?: 0)
             BackendResult.Success(baseBundle.copy(
-                albumCount = if (resolvedArtist != null && resolvedArtist.albumSize == 0) albums.size else baseBundle.albumCount,
+                albumCount = if (resolvedArtist != null && resolvedAlbumTotal == 0) albums.size else maxOf(resolvedAlbumTotal, albums.size),
+                songCount = if (resolvedArtist != null && resolvedSongTotal == 0) songs.size else maxOf(resolvedSongTotal, songs.size),
                 albums = albums,
                 songs = songs,
                 playlists = playlists,
+                albumsHasMore = albumsPage?.hasMore == true,
+                albumsPaginationSpecified = albumsPage?.paginationSpecified == true,
+                albumsNextOffset = rawAlbums.size,
+                songsHasMore = songsPage?.hasMore == true,
+                songsPaginationSpecified = songsPage?.paginationSpecified == true,
+                songsNextOffset = rawSongs.size,
             ))
         }
     }
