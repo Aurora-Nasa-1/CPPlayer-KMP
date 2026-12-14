@@ -3,6 +3,9 @@
 param(
     [switch]$Console,
     [switch]$RefreshClasspath,
+    # 桌面（javaw）模式默认接管软件 stdout/stderr 并在本窗口实时回显 + 落盘；
+    # 日志量过大或只想静默跑时加 -NoLog 关掉。
+    [switch]$NoLog,
     [ValidateRange(1, 60)]
     [int]$PollSeconds = 3
 )
@@ -21,6 +24,10 @@ $nativeDir = Join-Path $root 'app\native'
 $classpathFile = Join-Path $root 'app\build\desktop-runtime-classpath.txt'
 $fullJbr = Join-Path $root '.jbr\windows-x64'
 $openJ9Root = Join-Path $root '.openj9\windows-x64'
+# 本次运行的软件日志（`*.log` 已在 .gitignore 里）。固定路径便于出错时直接回看。
+$logFile = Join-Path $root 'logs\desktop-last-build.log'
+$script:LogWriter = $null
+$script:LogStreams = @()
 
 function Show-ErrorAndExit([string]$Message) {
     if ($Console) {
@@ -260,7 +267,10 @@ function New-AppSnapshot {
         @('-Xmn48m', '-XX:+UseSerialGC')
     }
     $heapArgs = if ($script:usingOpenJ9) { @('-Xms32m', '-Xmx128m') } else { @('-Xms64m', '-Xmx192m') }
-    $jvmArgsLines = $heapArgs + @('-Xss512k') + $gcArgs + @(
+    # 接管日志时把 JVM 标准流钉成 UTF-8：中文 Windows 上 JVM 默认按 936(GBK) 输出，
+    # 而原生库（Rust）固定写 UTF-8，混在一起无论按哪边解码，窗口里总有一半是乱码。
+    $encodingArgs = if ($captureLog) { @('-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8') } else { @() }
+    $jvmArgsLines = $heapArgs + @('-Xss512k') + $gcArgs + $encodingArgs + @(
         '--enable-native-access=ALL-UNNAMED',
         '-Dcp.player.releaseChannel=debug',
         '-Dcp.player.isDesktopRun=true',
@@ -286,6 +296,76 @@ function Stop-AppProcess([System.Diagnostics.Process]$Proc) {
     if (-not $Proc.WaitForExit(5000)) {
         try { $Proc.Kill() } catch {}
         try { $Proc.WaitForExit(2000) } catch {}
+    }
+}
+
+# --- 软件日志接管 ---------------------------------------------------------
+# javaw.exe 是 GUI 子系统程序、没有控制台，System.out / System.err 默认**直接被丢弃**
+#（java.util.logging 的 ConsoleHandler 也走 stderr），所以快捷方式那个窗口里看不到任何
+# 软件输出。这里把两路显式重定向成管道，用 ReadLineAsync 增量读取（非阻塞，不干扰
+# 下面的编译产物轮询），逐行回显到本窗口并同时落盘到 logs\desktop-last-build.log。
+
+function Open-AppLog {
+    try {
+        $dir = Split-Path -Parent $logFile
+        if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        }
+        $script:LogWriter = [IO.StreamWriter]::new($logFile, $false, [Text.UTF8Encoding]::new($false))
+        $script:LogWriter.AutoFlush = $true
+    } catch {
+        $script:LogWriter = $null
+        Write-Warning "无法写日志文件 ${logFile}：$($_.Exception.Message)"
+    }
+}
+
+function Write-AppLogHeader([string]$Text) {
+    if ($script:LogWriter) {
+        try { $script:LogWriter.WriteLine($Text) } catch {}
+    }
+    Write-Host $Text -ForegroundColor Cyan
+}
+
+function Start-AppLogCapture([System.Diagnostics.Process]$Proc) {
+    $script:LogStreams = @(
+        [pscustomobject]@{ Name = 'out'; Reader = $Proc.StandardOutput; Task = $Proc.StandardOutput.ReadLineAsync(); IsErr = $false }
+        [pscustomobject]@{ Name = 'err'; Reader = $Proc.StandardError; Task = $Proc.StandardError.ReadLineAsync(); IsErr = $true }
+    )
+}
+
+function Write-AppLogLine([string]$Line, [bool]$IsErr) {
+    if ($script:LogWriter) {
+        try { $script:LogWriter.WriteLine($Line) } catch {}
+    }
+    if ($IsErr) { Write-Host $Line -ForegroundColor DarkYellow } else { Write-Host $Line }
+}
+
+# 一帧最多取 $Budget 行，日志瞬间暴冲时不让窗口卡死；剩下的下一帧继续。
+function Read-AppLogPending([int]$Budget = 200) {
+    foreach ($s in $script:LogStreams) {
+        while ($Budget -gt 0 -and $s.Task -and $s.Task.IsCompleted) {
+            $line = $null
+            try { $line = $s.Task.Result } catch { $line = $null }
+            if ($null -eq $line) { $s.Task = $null; break }   # 流已 EOF
+            Write-AppLogLine $line $s.IsErr
+            $Budget--
+            try { $s.Task = $s.Reader.ReadLineAsync() } catch { $s.Task = $null }
+        }
+    }
+}
+
+# 进程退出 / 重启前把管道里剩下的抽干，避免最后几行（多半是崩溃栈）丢掉。
+function Complete-AppLogCapture {
+    for ($i = 0; $i -lt 60; $i++) {
+        $inflight = @($script:LogStreams | Where-Object { $null -ne $_.Task })
+        if ($inflight.Count -eq 0) { break }
+        if (-not ($inflight | Where-Object { -not $_.Task.IsCompleted })) {
+            Read-AppLogPending 2000
+            if (-not ($script:LogStreams | Where-Object { $null -ne $_.Task })) { break }
+            continue
+        }
+        Read-AppLogPending 2000
+        Start-Sleep -Milliseconds 100
     }
 }
 
@@ -335,11 +415,21 @@ try {
 
 $signature = Get-BuildSignature
 
+# -Console 用 java.exe（控制台子系统），输出本来就落在这个窗口里，不再重复接管；
+# 默认的 javaw 模式没有控制台，必须显式重定向才看得到日志。
+$captureLog = (-not $Console) -and (-not $NoLog)
+if ($captureLog) { Open-AppLog }
+$firstRun = $true
+
 while ($true) {
     $stage = $null
     $proc = $null
     $restart = $false
     try {
+        if (-not $firstRun -and $captureLog) {
+            Write-AppLogHeader ''
+            Write-AppLogHeader "# $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') 检测到新编译，重启 CPPlayer"
+        }
         $stage = New-AppSnapshot
         $argFile = Join-Path $stage 'jvm.args'
         $psi = [System.Diagnostics.ProcessStartInfo]::new()
@@ -347,15 +437,41 @@ while ($true) {
         $psi.Arguments = "@`"$argFile`""
         $psi.WorkingDirectory = $stage
         $psi.UseShellExecute = $false
-        $proc = [System.Diagnostics.Process]::Start($psi)
+        if ($captureLog) {
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            # JVM 按 UTF-8 写标准流；不显式指定会退回 Console.OutputEncoding（简体中文机器上是 936），
+            # 中文日志行会变成 æ‰¬å£°å™? 这种 mojibake。
+            $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
+            $psi.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
+        }
+        $proc = [System.Diagnostics.Process]::new()
+        $proc.StartInfo = $psi
+        if (-not $proc.Start()) { throw "无法启动 JVM：$javaExe" }
+        if ($captureLog) {
+            Start-AppLogCapture $proc
+            if ($firstRun) {
+                Write-AppLogHeader "# $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') CPPlayer $versionName ($gitSha) JVM=$javaExe"
+                Write-AppLogHeader "# 软件日志实时回显在本窗口，同时写入 $logFile"
+            }
+        }
 
+        # 日志泵频率固定 150ms（与 $PollSeconds 解耦：日志要跟手，产物指纹检查不必那么勤）。
+        $pumpMs = 150
+        $sinceCheck = 0.0
         while (-not $proc.HasExited) {
-            Start-Sleep -Seconds $PollSeconds
+            Start-Sleep -Milliseconds $pumpMs
+            if ($captureLog) { Read-AppLogPending }
+            $sinceCheck += $pumpMs / 1000.0
+            if ($sinceCheck -lt $PollSeconds) { continue }
+            $sinceCheck = 0.0
+
             $current = Get-BuildSignature
             if ($current -eq $signature) { continue }
 
             # 防抖：重新编译是逐个文件落盘的，等一个轮询周期再确认已稳定。
             Start-Sleep -Seconds $PollSeconds
+            if ($captureLog) { Read-AppLogPending }
             $confirmed = Get-BuildSignature
             if ($confirmed -ne $current -or $confirmed -eq $signature) { continue }
 
@@ -366,12 +482,26 @@ while ($true) {
             break
         }
     } finally {
-        if ($proc -and (-not $proc.HasExited)) {
-            try { $proc.Kill() } catch {}
+        if ($captureLog) { Complete-AppLogCapture }
+        if ($proc) {
+            $alive = $false
+            try { $alive = -not $proc.HasExited } catch { $alive = $false }
+            if ($alive) { try { $proc.Kill() } catch {} }
         }
         if ($stage -and (Test-Path -LiteralPath $stage)) {
             Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
+    $firstRun = $false
     if (-not $restart) { break }
 }
+
+if ($script:LogWriter) {
+    try {
+        $script:LogWriter.WriteLine("# $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') CPPlayer 已退出")
+        $script:LogWriter.Dispose()
+    } catch {}
+    $script:LogWriter = $null
+    Write-Host "[log] 本次软件日志已写入 $logFile" -ForegroundColor Cyan
+}
+

@@ -22,7 +22,7 @@
 | 任务 | 命令 |
 |---|---|
 | 编译前后端 + 桌面资源（WSL2 推荐） | `pwsh -File scripts/wsl-gradle.ps1`（默认 `:app:compileKotlinDesktop :app:desktopProcessResources :core:compileKotlinDesktop`） |
-| 秒开最新 WSL2 编译结果（Windows） | 双击桌面快捷方式 `CPPlayer (最新编译)` 或 `pwsh -File scripts/launch-desktop-last-build.ps1`（加 `-Console` 带控制台） |
+| 秒开最新 WSL2 编译结果（Windows） | 双击桌面快捷方式 `CPPlayer (最新编译)` 或 `pwsh -File scripts/launch-desktop-last-build.ps1`（软件 stdout/stderr 默认实时回显在窗口并写入 `logs/desktop-last-build.log`；`-Console` 走 java.exe 原生控制台，`-NoLog` 完全静默） |
 | 单元测试（WSL2 推荐） | `pwsh -File scripts/wsl-gradle.ps1 :core:desktopTest --tests "..."` |
 | 切换 pure glibc 单次验证（WSL2） | `pwsh -File scripts/wsl-gradle.ps1 -Glibc :core:compileKotlinDesktop` |
 | Linux 安装包（WSL2） | `pwsh -File scripts/wsl-gradle.ps1 :app:packageLinuxTarGz` |
@@ -130,7 +130,10 @@
 3. **步骤三：Windows 零 Gradle 秒开运行**
    - 直接双击桌面快捷方式 `CPPlayer (最新编译)`（指向 `pwsh.exe`），或运行：
      ```powershell
+     # 默认：javaw 无控制台跑 GUI，但脚本接管 stdout/stderr —— 软件日志实时回显在本窗口，
+     # 同时落盘到 logs/desktop-last-build.log（.gitignore 已忽略 *.log）
      pwsh -File scripts/launch-desktop-last-build.ps1
+     # -Console 走 java.exe 原生控制台（不接管日志）；-NoLog 只跑界面、不回显日志
      pwsh -File scripts/launch-desktop-last-build.ps1 -Console
      ```
    - 脚本直接复用 Windows JVM（优先 `.jbr\windows-x64`，回退 `E:\java`），把 WSL2 回传的最新字节码、资源、JAR 与 `app/native/*.dll` 快照复制到 `%TEMP%\cpplayer-live-*` 后拉起界面（`< 0.3s`，**完全不启动 Windows Gradle 或 Kotlin 编译器**），关窗即退出进程并销毁临时快照，且与后台 WSL2/Windows 重编译彻底隔离。

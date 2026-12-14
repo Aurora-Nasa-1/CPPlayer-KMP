@@ -617,7 +617,6 @@ private fun OnboardingWelcomePage(
                 eyebrow = s.welcomeEyebrow,
                 title = s.welcomeTitleLead,
                 accentTitle = s.welcomeTitleAccent,
-                description = s.welcomeBody,
             )
             Spacer(Modifier.height(12.dp))
             OnboardingArtwork()

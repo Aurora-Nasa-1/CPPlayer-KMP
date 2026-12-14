@@ -37,8 +37,6 @@ interface OnboardingStrings {
     /** 标题第二行（强调色）。两行分开是为了让强调色只染后半句。 */
     val welcomeTitleAccent: String
 
-    val welcomeBody: String
-
     val welcomeChipLocal: String
     val welcomeChipProvider: String
     val welcomeChipDesktop: String
@@ -182,7 +180,6 @@ object OnboardingStringsZh : OnboardingStrings {
     override val welcomeEyebrow = "欢迎使用"
     override val welcomeTitleLead = "把音乐"
     override val welcomeTitleAccent = "留在自己手里"
-    override val welcomeBody = "歌单、红心与下载都留在本机；音源只决定「从哪拿歌」。接下来三步就能开始。"
     override val welcomeChipLocal = "本地优先"
     override val welcomeChipProvider = "多音源"
     override val welcomeChipDesktop = "桌面级"
@@ -314,7 +311,6 @@ object OnboardingStringsEn : OnboardingStrings {
     override val welcomeEyebrow = "Welcome"
     override val welcomeTitleLead = "Your music,"
     override val welcomeTitleAccent = "on your terms"
-    override val welcomeBody = "Playlists, favorites and downloads stay on this device; a provider only decides where songs come from. Three quick steps to start."
     override val welcomeChipLocal = "Local first"
     override val welcomeChipProvider = "Plug-in providers"
     override val welcomeChipDesktop = "Desktop class"
