@@ -1,6 +1,7 @@
 package cp.player.core.playback.flick
 
 import android.content.Context
+import android.hardware.usb.UsbDevice
 import android.util.Log
 import cp.player.core.license.VipLicenseManager
 import cp.player.core.playback.AudioEffectCapabilities
@@ -211,6 +212,7 @@ internal class FlickPlatformPlayer(
     @Volatile private var lastCrossfadeConfig: Pair<Boolean, Long>? = null
     @Volatile private var lastAudioEffectConfig: AudioEffectConfig? = null
     @Volatile private var formatRebindAttempted = false
+    @Volatile private var usbRouteRebindAttempted = false
     @Volatile private var preparedUsbRate = 0
     @Volatile private var preparedUsbBitDepth = 0
     @Volatile private var preparedUsbChannels = 0
@@ -265,6 +267,8 @@ internal class FlickPlatformPlayer(
             }
         },
         onUsbPermissionGranted = {
+            usbRouteRebindAttempted = false
+            formatRebindAttempted = false
             if (!isReleased &&
                 isUsbExclusiveEnabled() &&
                 !usbDirectActive &&
@@ -539,6 +543,7 @@ internal class FlickPlatformPlayer(
         needsReloadOnPlay = false
         audioRouteDirtyWhilePaused = false
         formatRebindAttempted = false
+        usbRouteRebindAttempted = false
         preparedUsbRate = 0
         lastReportedEnginePositionMs = startPositionMs
         val req = LoadRequest(url, startPositionMs, headers, metadata)
@@ -563,7 +568,10 @@ internal class FlickPlatformPlayer(
         }
     }
 
-    private suspend fun loadOnEngineThreadLocked(req: LoadRequest) {
+    private suspend fun loadOnEngineThreadLocked(
+        req: LoadRequest,
+        forcePermissionPrompt: Boolean = false,
+    ) {
         if (isReleased) return
         if (!RustEngine.ensureInitialized(context)) {
             _state.value = PlatformPlaybackState.Error("Hi-Res Engine native library not available")
@@ -602,6 +610,7 @@ internal class FlickPlatformPlayer(
                 channels = targetChannels,
                 isDop = isDop,
                 isNativeDsd = isNativeDsd,
+                forcePermissionPrompt = forcePermissionPrompt,
             )
         } else {
             lifecycleManager.releaseUsbDevice()
@@ -704,10 +713,14 @@ internal class FlickPlatformPlayer(
             needsReloadOnPlay = false
             audioRouteDirtyWhilePaused = false
             formatRebindAttempted = false
+            usbRouteRebindAttempted = false
             _state.value = PlatformPlaybackState.Buffering
             scope.launch(RustEngine.engineDispatcher) {
                 if (!isReleased) {
-                    loadOnEngineThreadLocked(req.copy(startPositionMs = resumePos))
+                    loadOnEngineThreadLocked(
+                        req = req.copy(startPositionMs = resumePos),
+                        forcePermissionPrompt = true,
+                    )
                 }
             }
             return
@@ -765,6 +778,7 @@ internal class FlickPlatformPlayer(
 
     internal fun onUsbAudioDisconnected(shouldPause: Boolean, deviceName: String? = null) {
         audioRouteDirtyWhilePaused = true
+        usbRouteRebindAttempted = false
         lifecycleManager.onUsbAudioDetached(deviceName)
         val activePlayback = shouldPause ||
             _state.value == PlatformPlaybackState.Playing ||
@@ -782,6 +796,42 @@ internal class FlickPlatformPlayer(
 
     internal fun onUsbAudioRouteChanged() {
         audioRouteDirtyWhilePaused = true
+        if (isReleased || !isUsbExclusiveEnabled() || usbDirectActive) return
+        val current = _state.value
+        if (current != PlatformPlaybackState.Playing && current != PlatformPlaybackState.Buffering) return
+        if (!lifecycleManager.hasConnectedUsbAudioDevice()) return
+        if (!lifecycleManager.hasPermissionForConnectedUsbAudioDevice()) {
+            lifecycleManager.requestPermissionForConnectedUsbAudioDevice(forcePrompt = false)
+            return
+        }
+        rebindActivePlaybackToUsbIfNeeded()
+    }
+
+    internal fun onUsbDeviceAttachedFromIntent(device: UsbDevice) {
+        if (isReleased || !isUsbExclusiveEnabled()) return
+        audioRouteDirtyWhilePaused = true
+        usbRouteRebindAttempted = false
+        formatRebindAttempted = false
+        val hasPermission = lifecycleManager.onUsbDeviceAttachedFromIntent(device)
+        val current = _state.value
+        if (hasPermission &&
+            !usbDirectActive &&
+            (current == PlatformPlaybackState.Playing || current == PlatformPlaybackState.Buffering)
+        ) {
+            rebindActivePlaybackToUsbIfNeeded()
+        }
+    }
+
+    private fun rebindActivePlaybackToUsbIfNeeded() {
+        if (usbRouteRebindAttempted) return
+        val req = lastLoadRequest ?: return
+        usbRouteRebindAttempted = true
+        val resumePos = currentResumePositionMs(req.startPositionMs)
+        scope.launch(RustEngine.engineDispatcher) {
+            if (!isReleased && isUsbExclusiveEnabled() && !usbDirectActive) {
+                loadOnEngineThreadLocked(req.copy(startPositionMs = resumePos))
+            }
+        }
     }
 
     internal fun onUsbExclusiveModeChanged(enabled: Boolean) {
@@ -790,6 +840,7 @@ internal class FlickPlatformPlayer(
             lifecycleManager.resetPermissionAttempts()
         }
         formatRebindAttempted = false
+        usbRouteRebindAttempted = false
         val current = _state.value
         val req = lastLoadRequest
         val pos = currentResumePositionMs(0L)

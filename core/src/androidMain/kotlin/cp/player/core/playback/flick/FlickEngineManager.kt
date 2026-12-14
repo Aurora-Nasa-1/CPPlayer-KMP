@@ -98,6 +98,45 @@ object FlickEngineManager {
     fun releaseUsbIfIdle() {
         activeDynamicPlayer?.releaseUsbIfIdle()
     }
+
+    /**
+     * 处理 `MainActivity` 从系统 `USB_DEVICE_ATTACHED` 选择器接收到的接入 Intent。
+     * 确保开启 Flick + USB 独占时在入口第一时间检查并主动弹出 `UsbManager.requestPermission` 授权框。
+     */
+    fun handleUsbDeviceAttachedIntent(context: Context, intent: Intent?) {
+        if (intent?.action != UsbManager.ACTION_USB_DEVICE_ATTACHED) return
+        val device = AndroidAudioLifecycleManager.extractUsbDevice(intent) ?: return
+        if (!AndroidAudioLifecycleManager.isUsbAudioDevice(device)) return
+
+        val dynamic = activeDynamicPlayer
+        if (dynamic != null) {
+            dynamic.onUsbDeviceAttachedFromIntent(device)
+            return
+        }
+
+        val storage = defaultSettingsStorage()
+        val wantsFlick = storage.getString(PlaybackSessionSettings.KEY_AUDIO_ENGINE) ==
+            PlaybackSessionSettings.ENGINE_FLICK_HIRES
+        if (!wantsFlick ||
+            !VipLicenseManager.isVipActive ||
+            !isHiResEngineSupported ||
+            !PlaybackSessionSettings.androidUsbExclusive(storage)
+        ) {
+            return
+        }
+        val appContext = context.applicationContext ?: context
+        val usbManager = appContext.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return
+        if (!usbManager.hasPermission(device)) {
+            runCatching {
+                usbManager.requestPermission(
+                    device,
+                    AndroidAudioLifecycleManager.createUsbPermissionIntent(appContext, device),
+                )
+            }.onFailure {
+                Log.w(TAG, "Unable to request USB permission from attach intent", it)
+            }
+        }
+    }
 }
 
 /**
@@ -167,13 +206,13 @@ internal class DynamicAndroidPlatformPlayer(
                     }
                 }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
-                    val device = intent.extractUsbDevice() ?: return
+                    val device = AndroidAudioLifecycleManager.extractUsbDevice(intent) ?: return
                     if (AndroidAudioLifecycleManager.isUsbAudioDevice(device)) {
                         handleUsbAudioDisconnected(device.deviceName)
                     }
                 }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
-                    val device = intent.extractUsbDevice() ?: return
+                    val device = AndroidAudioLifecycleManager.extractUsbDevice(intent) ?: return
                     if (AndroidAudioLifecycleManager.isUsbAudioDevice(device)) {
                         handleUsbAudioConnected()
                     }
@@ -309,14 +348,6 @@ internal class DynamicAndroidPlatformPlayer(
         }
     }
 
-    private fun Intent.extractUsbDevice(): UsbDevice? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            getParcelableExtra(UsbManager.EXTRA_DEVICE)
-        }
-
     private fun resolveDesiredEngine(ignoreDrmPin: Boolean = false): AndroidPlayerEngineType {
         if (!ignoreDrmPin && drmPinned) return AndroidPlayerEngineType.STANDARD_MEDIA3
         val wantsFlick = preferredEngine?.let { it == AndroidPlayerEngineType.HIRES_FLICK }
@@ -429,6 +460,13 @@ internal class DynamicAndroidPlatformPlayer(
 
     fun releaseUsbIfIdle() {
         (activePlayer as? FlickPlatformPlayer)?.releaseUsbIfIdle()
+    }
+
+    fun onUsbDeviceAttachedFromIntent(device: UsbDevice) {
+        if (resolveDesiredEngine(ignoreDrmPin = true) != AndroidPlayerEngineType.HIRES_FLICK) return
+        if (!PlaybackSessionSettings.androidUsbExclusive(storage)) return
+        checkAndSwitchEngine()
+        (activePlayer as? FlickPlatformPlayer)?.onUsbDeviceAttachedFromIntent(device)
     }
 
     override suspend fun load(

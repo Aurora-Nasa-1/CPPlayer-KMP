@@ -43,7 +43,7 @@ class AndroidAudioLifecycleManager(
 
     companion object {
         private const val TAG = "AndroidAudioLifecycle"
-        private const val ACTION_USB_PERMISSION = "cp.player.core.USB_PERMISSION"
+        internal const val ACTION_USB_PERMISSION = "cp.player.core.USB_PERMISSION"
         private const val USB_PERMISSION_TIMEOUT_MS = 20_000L
 
         fun isUsbAudioDevice(device: UsbDevice): Boolean =
@@ -51,6 +51,27 @@ class AndroidAudioLifecycleManager(
                 (0 until device.interfaceCount).any {
                     device.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_AUDIO
                 }
+
+        internal fun extractUsbDevice(intent: Intent?): UsbDevice? {
+            if (intent == null) return null
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
+            }
+        }
+
+        internal fun createUsbPermissionIntent(context: Context, device: UsbDevice): PendingIntent {
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            return PendingIntent.getBroadcast(
+                context,
+                device.deviceId,
+                Intent(ACTION_USB_PERMISSION).setPackage(context.packageName),
+                flags,
+            )
+        }
     }
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -81,19 +102,30 @@ class AndroidAudioLifecycleManager(
     private val usbPermissionReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             if (intent?.action != ACTION_USB_PERMISSION) return
-            val device = intent.usbDevice() ?: return
-            val granted: Boolean
+            val device = extractUsbDevice(intent)
+            val shouldNotifyGranted: Boolean
             synchronized(this@AndroidAudioLifecycleManager) {
                 if (!isReceiverRegistered) return
-                if (pendingUsbDevice != device.deviceName) return
-                pendingUsbDevice = null
-                pendingUsbRequestAtMs = 0L
-                granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+                if (device == null) {
+                    pendingUsbDevice = null
+                    pendingUsbRequestAtMs = 0L
+                    return
+                }
+                if (pendingUsbDevice == device.deviceName) {
+                    pendingUsbDevice = null
+                    pendingUsbRequestAtMs = 0L
+                }
+                val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) &&
+                    (usbManager?.hasPermission(device) == true)
+                if (granted) {
+                    permissionRequestedDevices.remove(device.deviceName)
+                }
+                shouldNotifyGranted = granted && isUsbAudioDevice(device)
             }
-            if (granted) {
+            if (shouldNotifyGranted) {
                 onUsbPermissionGranted()
             } else {
-                Log.w(TAG, "USB audio permission denied by user for ${device.productName}; falling back to AAudio.")
+                Log.w(TAG, "USB audio permission denied by user for ${device?.productName}; falling back to AAudio.")
             }
         }
     }
@@ -115,9 +147,11 @@ class AndroidAudioLifecycleManager(
     @Synchronized
     fun startListening() {
         if (isReceiverRegistered) return
+        // 使用 RECEIVER_EXPORTED 确保系统 UsbUserPermissionManager（uid=1000）经 PendingIntent 回传的授权结果不被各 OEM ROM 拦截；
+        // 回调内仍以 usbManager.hasPermission(device) 为真实判据。
         ContextCompat.registerReceiver(
             context, usbPermissionReceiver, IntentFilter(ACTION_USB_PERMISSION),
-            ContextCompat.RECEIVER_NOT_EXPORTED,
+            ContextCompat.RECEIVER_EXPORTED,
         )
         isReceiverRegistered = true
         Log.i(TAG, "Audio lifecycle listener registered (USB idle until exclusive playback)")
@@ -147,6 +181,51 @@ class AndroidAudioLifecycleManager(
     fun hasConnectedUsbAudioDevice(): Boolean {
         val um = usbManager ?: return false
         return um.deviceList.values.any(::isUsbAudioDevice)
+    }
+
+    fun hasPermissionForConnectedUsbAudioDevice(): Boolean {
+        val um = usbManager ?: return false
+        return um.deviceList.values.any { isUsbAudioDevice(it) && um.hasPermission(it) }
+    }
+
+    @Synchronized
+    fun requestPermissionForConnectedUsbAudioDevice(forcePrompt: Boolean = false): Boolean {
+        val um = usbManager ?: return false
+        if (!isReceiverRegistered) return false
+        val devices = um.deviceList.values.filter(::isUsbAudioDevice).sortedBy { it.deviceName }
+        if (devices.isEmpty()) return false
+        if (devices.any { um.hasPermission(it) }) return true
+        expireStalePendingPermissionRequestLocked()
+        val candidate = devices.firstOrNull {
+            !um.hasPermission(it) && (forcePrompt || it.deviceName !in permissionRequestedDevices)
+        } ?: return false
+        requestUsbPermission(candidate, forcePrompt = forcePrompt)
+        return false
+    }
+
+    /**
+     * 处理从系统 `USB_DEVICE_ATTACHED` 选择器启动 MainActivity 传入的 USB 音频设备。
+     * 部分 ROM 的 Chooser 只拉起 Activity 而不会向 `permissions_manager` 写入 USB Host 权限，
+     * 这里立即主动核验并在未授权时强制弹一次系统授权框。
+     *
+     * @return 是否已持有该设备的 USB Host 权限。
+     */
+    @Synchronized
+    fun onUsbDeviceAttachedFromIntent(device: UsbDevice): Boolean {
+        val um = usbManager ?: return false
+        if (!isUsbAudioDevice(device)) return false
+        if (um.hasPermission(device)) {
+            permissionRequestedDevices.remove(device.deviceName)
+            if (pendingUsbDevice == device.deviceName) {
+                pendingUsbDevice = null
+                pendingUsbRequestAtMs = 0L
+            }
+            return true
+        }
+        if (!isReceiverRegistered) return false
+        permissionRequestedDevices.remove(device.deviceName)
+        requestUsbPermission(device, forcePrompt = true)
+        return false
     }
 
     fun applySystemBitPerfectFallback(
@@ -199,6 +278,7 @@ class AndroidAudioLifecycleManager(
         isDop: Boolean = false,
         isNativeDsd: Boolean = false,
         allowPermissionPrompt: Boolean = true,
+        forcePermissionPrompt: Boolean = false,
     ): Boolean {
         val um = usbManager ?: return false
         if (!isReceiverRegistered) return false
@@ -238,15 +318,17 @@ class AndroidAudioLifecycleManager(
 
         if (allowPermissionPrompt) {
             expireStalePendingPermissionRequestLocked()
-            devices.firstOrNull { !um.hasPermission(it) && it.deviceName !in permissionRequestedDevices }
-                ?.let(::requestUsbPermission)
+            val canPromptExisting = forcePermissionPrompt && pendingUsbDevice == null
+            devices.firstOrNull {
+                !um.hasPermission(it) && (canPromptExisting || it.deviceName !in permissionRequestedDevices)
+            }?.let { requestUsbPermission(it, forcePrompt = canPromptExisting) }
         }
         return false
     }
 
     /**
      * Android 14–17（含 SDK 37.1）在用户按返回键/点弹窗外取消 USB 权限框时，部分 ROM 不会回传广播。
-     * 超时后清理 `pendingUsbDevice`，防止后续再也无法发起授权请求。
+     * 超时后清理 `pendingUsbDevice` 与该设备的防重标记，防止后续再也无法发起授权请求。
      */
     private fun expireStalePendingPermissionRequestLocked() {
         val pending = pendingUsbDevice ?: return
@@ -255,6 +337,7 @@ class AndroidAudioLifecycleManager(
             Log.d(TAG, "Clearing stale pending USB permission request for $pending after ${elapsed}ms")
             pendingUsbDevice = null
             pendingUsbRequestAtMs = 0L
+            permissionRequestedDevices.remove(pending)
         }
     }
 
@@ -278,22 +361,17 @@ class AndroidAudioLifecycleManager(
         }
     }
 
-    private fun requestUsbPermission(device: UsbDevice) {
-        if (pendingUsbDevice != null || !isUsbAudioDevice(device)) return
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-        val permissionIntent = PendingIntent.getBroadcast(
-            context,
-            device.deviceId,
-            Intent(ACTION_USB_PERMISSION).setPackage(context.packageName),
-            flags,
-        )
+    private fun requestUsbPermission(device: UsbDevice, forcePrompt: Boolean = false) {
+        if (!isUsbAudioDevice(device)) return
+        if (!forcePrompt && pendingUsbDevice != null) return
+        val permissionIntent = createUsbPermissionIntent(context, device)
         pendingUsbDevice = device.deviceName
         pendingUsbRequestAtMs = SystemClock.elapsedRealtime()
         permissionRequestedDevices.add(device.deviceName)
         runCatching { usbManager?.requestPermission(device, permissionIntent) }.onFailure {
             pendingUsbDevice = null
             pendingUsbRequestAtMs = 0L
+            permissionRequestedDevices.remove(device.deviceName)
             Log.w(TAG, "Unable to request USB audio permission", it)
         }
     }
@@ -364,11 +442,4 @@ class AndroidAudioLifecycleManager(
         }
     }
 
-    private fun Intent.usbDevice(): UsbDevice? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            getParcelableExtra(UsbManager.EXTRA_DEVICE)
-        }
 }

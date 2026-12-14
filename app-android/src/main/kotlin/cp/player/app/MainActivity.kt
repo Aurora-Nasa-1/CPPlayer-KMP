@@ -32,6 +32,7 @@ import cp.player.app.platform.setNotificationPermissionRequester
 import cp.player.app.platform.setPlatformBackDispatcher
 import cp.player.app.ui.util.PageScrollRegistry
 import cp.player.app.version.AppVersion
+import cp.player.core.playback.flick.FlickEngineManager
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -127,6 +128,7 @@ class MainActivity : ComponentActivity() {
         // 此刻 `App()` 的处理器**还没注册**（组合尚未跑完），平台层会把这次点击缓存下来，
         // 等处理器注册时补投 —— 所以这里同步调用是安全的。
         handleMessageNotificationIntent(intent)
+        FlickEngineManager.handleUsbDeviceAttachedIntent(this, intent)
     }
 
     /**
@@ -140,6 +142,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleMessageNotificationIntent(intent)
+        FlickEngineManager.handleUsbDeviceAttachedIntent(this, intent)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
