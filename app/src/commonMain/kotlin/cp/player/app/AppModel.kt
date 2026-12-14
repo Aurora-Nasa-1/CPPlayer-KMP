@@ -18,6 +18,8 @@ import cp.player.core.lyricpush.LyricSecondaryMode
 import cp.player.core.lyricpush.OPlusLyricMode
 import cp.player.core.lyricpush.XiaomiSuperIslandConfig
 import cp.player.core.monitor.HealthMonitor
+import cp.player.core.playback.AndroidAudioFocusConfig
+import cp.player.core.playback.AndroidAudioFocusSettings
 import cp.player.core.playback.AutoPlayCustomType
 import cp.player.core.playback.AutoPlayMode
 import cp.player.core.playback.FlickEngineSettings
@@ -491,7 +493,13 @@ object AppModel {
         }
     }
 
-    fun markInitialized() { _initialized.value = true }
+    fun markInitialized() {
+        _onboardingDone.value = OnboardingVersionPolicy.resolveAndMigrateOnStartup(
+            storage = settings,
+            currentVersionName = cp.player.app.version.AppVersion.versionName,
+        )
+        _initialized.value = true
+    }
 
     fun retryBackendBootstrap() {
         if (backend.state is BackendState.Error) {
@@ -1278,6 +1286,20 @@ object AppModel {
     fun setAndroidUsbAutoResume(enabled: Boolean) {
         settings.putString(PlaybackSessionSettings.KEY_ANDROID_USB_AUTO_RESUME, enabled.toString())
         _androidUsbAutoResume.value = enabled
+    }
+
+    // ============ Android 音频焦点策略（持久化，Media3 与 FlickEngine 通用） ============
+
+    private val _androidAudioFocus = MutableStateFlow(AndroidAudioFocusSettings.read(settings))
+
+    /** Android 音频焦点策略配置（设置页渲染用）。 */
+    val androidAudioFocusFlow: StateFlow<AndroidAudioFocusConfig> = _androidAudioFocus.asStateFlow()
+
+    fun setAndroidAudioFocus(config: AndroidAudioFocusConfig) {
+        val normalized = config.copy(duckVolumePercent = config.clampedDuckVolumePercent)
+        AndroidAudioFocusSettings.write(settings, normalized)
+        _androidAudioFocus.value = normalized
+        runCatching { playback.reloadAudioFocusPolicy() }
     }
 
     // ============ Flick 引擎硬件选项（持久化） ============
@@ -2086,17 +2108,19 @@ object AppModel {
 
     // ============ 首次使用引导（持久化） ============
 
-    private const val KEY_ONBOARDING_DONE = "onboarding_done"
-
     private val _onboardingDone = MutableStateFlow(
-        settings.getString(KEY_ONBOARDING_DONE)?.toBooleanStrictOrNull() ?: false
+        OnboardingVersionPolicy.isOnboardingDone(settings)
     )
 
     /** 是否已完成首次使用引导。[App] 用它决定起始页是引导还是主界面。 */
     val onboardingDoneFlow: StateFlow<Boolean> = _onboardingDone.asStateFlow()
 
     fun setOnboardingDone(done: Boolean = true) {
-        settings.putString(KEY_ONBOARDING_DONE, done.toString())
+        OnboardingVersionPolicy.markOnboardingDone(
+            storage = settings,
+            done = done,
+            currentVersionName = cp.player.app.version.AppVersion.versionName,
+        )
         _onboardingDone.value = done
     }
 

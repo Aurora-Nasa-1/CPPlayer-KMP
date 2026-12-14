@@ -39,6 +39,10 @@ import cp.player.app.ui.component.AutoPlayCustomTargetDialog
 import cp.player.app.ui.component.PlaylistPickerSheet
 import cp.player.app.ui.component.VipActivationDialog
 import cp.player.core.license.VipLicenseManager
+import cp.player.core.playback.AudioFocusPermanentAction
+import cp.player.core.playback.AudioFocusPreset
+import cp.player.core.playback.AudioFocusTransientAction
+import cp.player.core.playback.AndroidAudioFocusSettings
 import cp.player.core.playback.AutoPlayCustomType
 import cp.player.core.playback.AutoPlayMode
 import cp.player.core.playback.PlaybackSessionSettings
@@ -85,6 +89,10 @@ class PlaybackSettingsScreen(
         val wasapiExclusive by AppModel.wasapiExclusiveFlow.collectAsState()
         val androidUsbExclusive by AppModel.androidUsbExclusiveFlow.collectAsState()
         val androidUsbAutoResume by AppModel.androidUsbAutoResumeFlow.collectAsState()
+        val audioFocusConfig by AppModel.androidAudioFocusFlow.collectAsState()
+        var duckVolumeDraft by remember(audioFocusConfig.clampedDuckVolumePercent) {
+            mutableStateOf(audioFocusConfig.clampedDuckVolumePercent)
+        }
         val vipInfo by VipLicenseManager.licenseState.collectAsState()
         var showVipDialog by remember { mutableStateOf(false) }
         // 卡密框可能从多个入口打开（换内核 / 开独占 / 只想看看状态），
@@ -314,6 +322,192 @@ class PlaybackSettingsScreen(
                             },
                         )
                     }
+                }
+
+                // 2.5 Android 音频焦点与打断行为（Media3 与 FlickEngine 通用）
+                if (isAndroid) {
+                    val activePreset = audioFocusConfig.preset
+                    val presetOptions = listOf(
+                        AudioFocusPreset.STANDARD,
+                        AudioFocusPreset.STRICT_PAUSE,
+                        AudioFocusPreset.QUIET_NO_RESUME,
+                        AudioFocusPreset.MIX_DUCK,
+                        AudioFocusPreset.IGNORE_ALL,
+                        AudioFocusPreset.CUSTOM,
+                    )
+                    val presetLabels = listOf(
+                        s.playback.audioFocusPresetStandard,
+                        s.playback.audioFocusPresetStrictPause,
+                        s.playback.audioFocusPresetQuietNoResume,
+                        s.playback.audioFocusPresetMixDuck,
+                        s.playback.audioFocusPresetIgnoreAll,
+                        s.playback.audioFocusPresetCustom,
+                    )
+                    val presetDesc = when (activePreset) {
+                        AudioFocusPreset.STANDARD -> s.playback.audioFocusPresetStandardDesc
+                        AudioFocusPreset.STRICT_PAUSE -> s.playback.audioFocusPresetStrictPauseDesc
+                        AudioFocusPreset.QUIET_NO_RESUME -> s.playback.audioFocusPresetQuietNoResumeDesc
+                        AudioFocusPreset.MIX_DUCK -> s.playback.audioFocusPresetMixDuckDesc
+                        AudioFocusPreset.IGNORE_ALL -> s.playback.audioFocusPresetIgnoreAllDesc
+                        AudioFocusPreset.CUSTOM -> s.playback.audioFocusPresetCustomDesc
+                    }
+                    val transientActions = listOf(
+                        AudioFocusTransientAction.PAUSE_AND_RESUME,
+                        AudioFocusTransientAction.PAUSE_ONLY,
+                        AudioFocusTransientAction.DUCK,
+                        AudioFocusTransientAction.IGNORE,
+                    )
+                    val transientLabels = listOf(
+                        s.playback.audioFocusTransientPauseResume,
+                        s.playback.audioFocusTransientPauseOnly,
+                        s.playback.audioFocusTransientDuck,
+                        s.playback.audioFocusTransientIgnore,
+                    )
+                    val duckActions = listOf(
+                        AudioFocusTransientAction.DUCK,
+                        AudioFocusTransientAction.PAUSE_AND_RESUME,
+                        AudioFocusTransientAction.PAUSE_ONLY,
+                        AudioFocusTransientAction.IGNORE,
+                    )
+                    val duckLabels = listOf(
+                        s.playback.audioFocusTransientDuck,
+                        s.playback.audioFocusTransientPauseResume,
+                        s.playback.audioFocusTransientPauseOnly,
+                        s.playback.audioFocusTransientIgnore,
+                    )
+                    SettingsDynamicSection(s.playback.sectionAudioFocus) {
+                        item { index, total ->
+                            SettingsDropdownItem(
+                                title = s.playback.audioFocusPresetTitle,
+                                modifier = Modifier.settingsSearchTarget(
+                                    "playback_android_audio_focus_preset",
+                                    targetSettingId,
+                                ),
+                                options = presetLabels,
+                                selectedIndex = presetOptions.indexOf(activePreset).coerceAtLeast(0),
+                                onSelect = { selected ->
+                                    presetOptions.getOrNull(selected)?.let { preset ->
+                                        AppModel.setAndroidAudioFocus(audioFocusConfig.withPreset(preset))
+                                    }
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        if (audioFocusConfig.enabled) {
+                            item { index, total ->
+                                SettingsSegmentedItem(
+                                    title = s.playback.audioFocusPermanentLossTitle,
+                                    modifier = Modifier.settingsSearchTarget(
+                                        "playback_android_audio_focus_permanent",
+                                        targetSettingId,
+                                    ),
+                                    subtitle = s.playback.audioFocusPermanentLossNote,
+                                    options = listOf(
+                                        s.playback.audioFocusActionPause,
+                                        s.playback.audioFocusActionKeepPlaying,
+                                    ),
+                                    selectedIndex = if (
+                                        audioFocusConfig.permanentLossAction == AudioFocusPermanentAction.IGNORE
+                                    ) 1 else 0,
+                                    onSelect = { selected ->
+                                        val nextAction = if (selected == 1) {
+                                            AudioFocusPermanentAction.IGNORE
+                                        } else {
+                                            AudioFocusPermanentAction.PAUSE
+                                        }
+                                        AppModel.setAndroidAudioFocus(
+                                            audioFocusConfig.copy(permanentLossAction = nextAction),
+                                        )
+                                    },
+                                    index = index,
+                                    total = total,
+                                )
+                            }
+                            item { index, total ->
+                                SettingsDropdownItem(
+                                    title = s.playback.audioFocusTransientLossTitle,
+                                    modifier = Modifier.settingsSearchTarget(
+                                        "playback_android_audio_focus_transient",
+                                        targetSettingId,
+                                    ),
+                                    options = transientLabels,
+                                    selectedIndex = transientActions
+                                        .indexOf(audioFocusConfig.transientLossAction)
+                                        .coerceAtLeast(0),
+                                    onSelect = { selected ->
+                                        transientActions.getOrNull(selected)?.let { action ->
+                                            AppModel.setAndroidAudioFocus(
+                                                audioFocusConfig.copy(transientLossAction = action),
+                                            )
+                                        }
+                                    },
+                                    index = index,
+                                    total = total,
+                                )
+                            }
+                            item { index, total ->
+                                SettingsDropdownItem(
+                                    title = s.playback.audioFocusDuckLossTitle,
+                                    modifier = Modifier.settingsSearchTarget(
+                                        "playback_android_audio_focus_duck",
+                                        targetSettingId,
+                                    ),
+                                    options = duckLabels,
+                                    selectedIndex = duckActions
+                                        .indexOf(audioFocusConfig.duckLossAction)
+                                        .coerceAtLeast(0),
+                                    onSelect = { selected ->
+                                        duckActions.getOrNull(selected)?.let { action ->
+                                            AppModel.setAndroidAudioFocus(
+                                                audioFocusConfig.copy(duckLossAction = action),
+                                            )
+                                        }
+                                    },
+                                    index = index,
+                                    total = total,
+                                )
+                            }
+                            if (audioFocusConfig.usesDucking) {
+                                item { index, total ->
+                                    SettingsSliderItem(
+                                        title = s.playback.audioFocusDuckVolumeTitle,
+                                        modifier = Modifier.settingsSearchTarget(
+                                            "playback_android_audio_focus_duck_volume",
+                                            targetSettingId,
+                                        ),
+                                        subtitle = s.playback.audioFocusDuckVolumeNote,
+                                        value = duckVolumeDraft.toFloat(),
+                                        valueLabel = "${duckVolumeDraft}%",
+                                        valueRange = AndroidAudioFocusSettings.MIN_DUCK_VOLUME_PERCENT.toFloat()..
+                                            AndroidAudioFocusSettings.MAX_DUCK_VOLUME_PERCENT.toFloat(),
+                                        steps = (
+                                            (
+                                                AndroidAudioFocusSettings.MAX_DUCK_VOLUME_PERCENT -
+                                                    AndroidAudioFocusSettings.MIN_DUCK_VOLUME_PERCENT
+                                                ) / AndroidAudioFocusSettings.DUCK_VOLUME_STEP_PERCENT
+                                            ) - 1,
+                                        onValueChange = { raw ->
+                                            val step = AndroidAudioFocusSettings.DUCK_VOLUME_STEP_PERCENT
+                                            val snapped = ((raw.toInt() + step / 2) / step) * step
+                                            duckVolumeDraft = snapped.coerceIn(
+                                                AndroidAudioFocusSettings.MIN_DUCK_VOLUME_PERCENT,
+                                                AndroidAudioFocusSettings.MAX_DUCK_VOLUME_PERCENT,
+                                            )
+                                        },
+                                        onValueChangeFinished = {
+                                            AppModel.setAndroidAudioFocus(
+                                                audioFocusConfig.copy(duckVolumePercent = duckVolumeDraft),
+                                            )
+                                        },
+                                        index = index,
+                                        total = total,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    SettingsNote("$presetDesc\n${s.playback.audioFocusEngineNote}")
                 }
 
                 // 3. 播放控制与过渡（未启用淡入淡出时折叠时长滑杆）

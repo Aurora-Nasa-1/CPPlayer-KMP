@@ -650,6 +650,41 @@ object CpStringsZh : CpStrings {
             "还需在「自启动管理」里允许 CPPlayer 自启动与后台运行。"
         override val sharedTimerNote = "这里与播放页的睡眠定时入口打开的是同一个对话框，状态始终一致。"
 
+        override val sectionAudioFocus = "音频焦点与打断行为"
+        override val audioFocusPresetTitle = "音频焦点模式"
+        override val audioFocusPresetStandard = "标准协同（默认）"
+        override val audioFocusPresetStrictPause = "严格暂停（发烧推荐）"
+        override val audioFocusPresetQuietNoResume = "暂停不自动续播"
+        override val audioFocusPresetMixDuck = "伴音降音（不轻易中断）"
+        override val audioFocusPresetIgnoreAll = "忽略音频焦点（混音共存）"
+        override val audioFocusPresetCustom = "自定义规则"
+        override val audioFocusPresetStandardDesc =
+            "被其他媒体抢占时暂停；来电或语音打断时暂停并自动续播；导航播报或提示音时临时降音。"
+        override val audioFocusPresetStrictPauseDesc =
+            "任何打断（含导航、提示音）一律暂停并释放独占声卡，避免系统混音重采样，结束后自动恢复。"
+        override val audioFocusPresetQuietNoResumeDesc =
+            "被抢占或来电时暂停，但通话或语音结束后不会自动恢复播放，防止突发外放。"
+        override val audioFocusPresetMixDuckDesc =
+            "其他媒体播放时不暂停，来电与导航提示时自动压低背景音量，适合伴音收听。"
+        override val audioFocusPresetIgnoreAllDesc =
+            "不向系统申请音频焦点，也不响应其他应用的打断，可与游戏、短视频、语音等同时发声。"
+        override val audioFocusPresetCustomDesc =
+            "已按你的自定义规则分别处理永久抢占、短暂打断与提示音降音行为。"
+        override val audioFocusPermanentLossTitle = "被其他音视频应用抢占时"
+        override val audioFocusPermanentLossNote = "如切换到视频软件、短视频或其它音乐播放器"
+        override val audioFocusActionPause = "暂停播放"
+        override val audioFocusActionKeepPlaying = "保持播放"
+        override val audioFocusTransientLossTitle = "来电或语音等短暂打断时"
+        override val audioFocusDuckLossTitle = "导航播报或消息提示音时"
+        override val audioFocusTransientPauseResume = "暂停，结束后自动恢复"
+        override val audioFocusTransientPauseOnly = "仅暂停，不自动恢复"
+        override val audioFocusTransientDuck = "降低音量，结束后恢复"
+        override val audioFocusTransientIgnore = "忽略，保持原音量"
+        override val audioFocusDuckVolumeTitle = "降音时保留音量"
+        override val audioFocusDuckVolumeNote = "发生降音打断时，将音乐临时调整为当前音量的该比例"
+        override val audioFocusEngineNote =
+            "对 Media3 与 FlickEngine 均实时生效；若开启了 USB DAC 硬件独占，与其他应用同时发声仍受外置声卡独占通道限制。"
+
         override val timerDialogTitle = "睡眠定时"
         override fun timerActiveAfterTrack() = "当前：播完本曲后暂停"
         override fun timerActiveInMinutes(minutes: Long) = "当前：${minutes + 1} 分钟后暂停"
@@ -718,6 +753,8 @@ object CpStringsZh : CpStrings {
             "；$skipped 段高架 / 低架等类型需新版引擎，已跳过"
         override fun importAutoEqPreamp(preamp: String) =
             "建议前级 $preamp dB（AutoEQ 的负前级用于给正增益留余量，可按需手动降低整体音量）"
+        override fun importAutoEqPreampApplied(preamp: String) =
+            "已应用建议前级 $preamp dB（给正增益留出余量；需要更响可再往上调）"
         override fun importAutoEqOnlyUnsupported(skipped: Int) =
             "文件中的 $skipped 段都是高架 / 低架等类型，当前引擎版本还不支持；请更新 FlickEngine 后再导入。"
         override val typePeaking = "峰值"
@@ -726,6 +763,10 @@ object CpStringsZh : CpStrings {
         override val typeLowPass = "低通"
         override val typeHighPass = "高通"
         override val typeNotch = "陷波"
+
+        override val preampTitle = "前级增益"
+        override val preampNote = "整条效果链的输入级。抬升频段前先把它拉低，给正增益留出余量，避免削波。"
+        override val preampResetAction = "归零"
 
         override val sectionEqualizer = "参数均衡器"
         override val equalizerEnabled = "启用均衡器"

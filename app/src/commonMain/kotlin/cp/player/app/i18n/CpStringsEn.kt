@@ -684,6 +684,41 @@ object CpStringsEn : CpStrings {
         override val sharedTimerNote =
             "This opens the same dialog as the sleep timer on the player screen, so both stay in sync."
 
+        override val sectionAudioFocus = "Audio focus & interruptions"
+        override val audioFocusPresetTitle = "Audio focus mode"
+        override val audioFocusPresetStandard = "Standard (default)"
+        override val audioFocusPresetStrictPause = "Strict pause (audiophile)"
+        override val audioFocusPresetQuietNoResume = "Pause without auto-resume"
+        override val audioFocusPresetMixDuck = "Duck & keep playing"
+        override val audioFocusPresetIgnoreAll = "Ignore audio focus (mix all)"
+        override val audioFocusPresetCustom = "Custom"
+        override val audioFocusPresetStandardDesc =
+            "Pause for competing media; pause and resume for calls or voice; duck volume for navigation and alerts."
+        override val audioFocusPresetStrictPauseDesc =
+            "Pause on every interruption (including alerts and navigation) to avoid system mixing, then resume automatically."
+        override val audioFocusPresetQuietNoResumeDesc =
+            "Pause on calls and competing media without auto-resuming afterward to avoid unexpected playback."
+        override val audioFocusPresetMixDuckDesc =
+            "Keep playing alongside other media while lowering music volume during calls, voice prompts, and alerts."
+        override val audioFocusPresetIgnoreAllDesc =
+            "Do not request audio focus or pause for other apps; mixes freely with games, short videos, and voice."
+        override val audioFocusPresetCustomDesc =
+            "Using your custom rules for permanent focus loss, transient interruptions, and duckable alerts."
+        override val audioFocusPermanentLossTitle = "When another media app starts"
+        override val audioFocusPermanentLossNote = "e.g. switching to a video app or another music player"
+        override val audioFocusActionPause = "Pause"
+        override val audioFocusActionKeepPlaying = "Keep playing"
+        override val audioFocusTransientLossTitle = "During calls or voice messages"
+        override val audioFocusDuckLossTitle = "During navigation or alert prompts"
+        override val audioFocusTransientPauseResume = "Pause and resume afterward"
+        override val audioFocusTransientPauseOnly = "Pause only (manual resume)"
+        override val audioFocusTransientDuck = "Lower volume (duck), then restore"
+        override val audioFocusTransientIgnore = "Ignore and keep volume"
+        override val audioFocusDuckVolumeTitle = "Ducking volume level"
+        override val audioFocusDuckVolumeNote = "Temporary volume multiplier applied while another app requests ducking"
+        override val audioFocusEngineNote =
+            "Applies immediately to both Media3 and FlickEngine. When USB DAC exclusive mode is active, simultaneous playback with other apps remains limited by the exclusive USB hardware path."
+
         override val timerDialogTitle = "Sleep timer"
         override fun timerActiveAfterTrack() = "Currently: pausing after this track"
         override fun timerActiveInMinutes(minutes: Long) = "Currently: pausing in ${minutes + 1} min"
@@ -757,6 +792,8 @@ object CpStringsEn : CpStrings {
             "; $skipped shelf/other filters need a newer engine and were skipped"
         override fun importAutoEqPreamp(preamp: String) =
             "Suggested preamp $preamp dB (AutoEQ's negative preamp leaves headroom for positive gains; lower overall volume if needed)"
+        override fun importAutoEqPreampApplied(preamp: String) =
+            "Applied the suggested preamp of $preamp dB (headroom for positive gains; raise it if you want more level)"
         override fun importAutoEqOnlyUnsupported(skipped: Int) =
             "All $skipped filters are shelf/other types unsupported by this engine version; update FlickEngine and try again."
         override val typePeaking = "Peak"
@@ -765,6 +802,10 @@ object CpStringsEn : CpStrings {
         override val typeLowPass = "Low-pass"
         override val typeHighPass = "High-pass"
         override val typeNotch = "Notch"
+
+        override val preampTitle = "Preamp"
+        override val preampNote = "Input stage for the whole effect chain. Pull it down before boosting bands so the positive gains have headroom."
+        override val preampResetAction = "Reset"
 
         override val sectionEqualizer = "Parametric equalizer"
         override val equalizerEnabled = "Enable equalizer"

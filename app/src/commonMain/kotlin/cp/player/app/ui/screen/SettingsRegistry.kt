@@ -671,6 +671,7 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
             "内核", "发烧", "dsd", "asio", "声卡", "音频", "输出", "dac",
             "音效", "均衡器", "均衡", "eq", "peq", "调音", "混音", "平衡", "响度",
             "预加载", "preload", "一起听", "点歌", "下一首", "添加到下一首", "listen together",
+            "音频焦点", "焦点", "打断", "混音", "降音", "duck", "audio focus", "来电",
         ),
         subItems = listOf(
             SettingsSubItem(
@@ -746,6 +747,56 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                     "usb", "重连", "断开", "自动恢复", "小尾巴", "耳机", "插拔", "reconnect", "resume",
                 ),
                 sectionOf = { it.playback.sectionAudioEngineAndroid },
+                androidOnly = true,
+            ),
+            SettingsSubItem(
+                id = "playback_android_audio_focus_preset",
+                titleOf = { it.playback.audioFocusPresetTitle },
+                subtitleOf = { it.playback.audioFocusPresetStandardDesc },
+                keywords = listOf(
+                    "音频焦点", "焦点", "打断", "混音", "共存", "降音", "duck", "audio focus", "来电", "导航",
+                ),
+                sectionOf = { it.playback.sectionAudioFocus },
+                androidOnly = true,
+            ),
+            SettingsSubItem(
+                id = "playback_android_audio_focus_permanent",
+                titleOf = { it.playback.audioFocusPermanentLossTitle },
+                subtitleOf = { it.playback.audioFocusPermanentLossNote },
+                keywords = listOf(
+                    "音频焦点", "抢占", "其他应用", "短视频", "混音", "暂停", "keep playing", "audio focus",
+                ),
+                sectionOf = { it.playback.sectionAudioFocus },
+                androidOnly = true,
+            ),
+            SettingsSubItem(
+                id = "playback_android_audio_focus_transient",
+                titleOf = { it.playback.audioFocusTransientLossTitle },
+                subtitleOf = { it.playback.audioFocusTransientPauseResume },
+                keywords = listOf(
+                    "音频焦点", "来电", "通话", "语音", "自动恢复", "transient", "audio focus",
+                ),
+                sectionOf = { it.playback.sectionAudioFocus },
+                androidOnly = true,
+            ),
+            SettingsSubItem(
+                id = "playback_android_audio_focus_duck",
+                titleOf = { it.playback.audioFocusDuckLossTitle },
+                subtitleOf = { it.playback.audioFocusTransientDuck },
+                keywords = listOf(
+                    "音频焦点", "导航", "提示音", "降音", "duck", "audio focus",
+                ),
+                sectionOf = { it.playback.sectionAudioFocus },
+                androidOnly = true,
+            ),
+            SettingsSubItem(
+                id = "playback_android_audio_focus_duck_volume",
+                titleOf = { it.playback.audioFocusDuckVolumeTitle },
+                subtitleOf = { it.playback.audioFocusDuckVolumeNote },
+                keywords = listOf(
+                    "音频焦点", "降音比例", "音量", "duck", "volume", "audio focus",
+                ),
+                sectionOf = { it.playback.sectionAudioFocus },
                 androidOnly = true,
             ),
             SettingsSubItem(

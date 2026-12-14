@@ -860,6 +860,35 @@ interface PlaybackStrings {
     val vendorNote: String
     val sharedTimerNote: String
 
+    // ---- Android 音频焦点与打断行为 ----
+    val sectionAudioFocus: String
+    val audioFocusPresetTitle: String
+    val audioFocusPresetStandard: String
+    val audioFocusPresetStrictPause: String
+    val audioFocusPresetQuietNoResume: String
+    val audioFocusPresetMixDuck: String
+    val audioFocusPresetIgnoreAll: String
+    val audioFocusPresetCustom: String
+    val audioFocusPresetStandardDesc: String
+    val audioFocusPresetStrictPauseDesc: String
+    val audioFocusPresetQuietNoResumeDesc: String
+    val audioFocusPresetMixDuckDesc: String
+    val audioFocusPresetIgnoreAllDesc: String
+    val audioFocusPresetCustomDesc: String
+    val audioFocusPermanentLossTitle: String
+    val audioFocusPermanentLossNote: String
+    val audioFocusActionPause: String
+    val audioFocusActionKeepPlaying: String
+    val audioFocusTransientLossTitle: String
+    val audioFocusDuckLossTitle: String
+    val audioFocusTransientPauseResume: String
+    val audioFocusTransientPauseOnly: String
+    val audioFocusTransientDuck: String
+    val audioFocusTransientIgnore: String
+    val audioFocusDuckVolumeTitle: String
+    val audioFocusDuckVolumeNote: String
+    val audioFocusEngineNote: String
+
     /**
      * 睡眠定时**弹窗**的文案。
      *
@@ -958,6 +987,14 @@ interface AudioEffectStrings {
     fun importAutoEqSuccess(count: Int): String
     fun importAutoEqSkipped(skipped: Int): String
     fun importAutoEqPreamp(preamp: String): String
+
+    /**
+     * AutoEQ 导入时**真正落到前级增益**后的提示（与 [importAutoEqPreamp] 分开）。
+     *
+     * 两句话的差别是「建议」与「已应用」：能力位支持前级时导入会直接写进去，
+     * 仍沿用建议文案会让用户以为还要自己再拉一次滑杆。
+     */
+    fun importAutoEqPreampApplied(preamp: String): String
     fun importAutoEqOnlyUnsupported(skipped: Int): String
     val typePeaking: String
     val typeLowShelf: String
@@ -965,6 +1002,11 @@ interface AudioEffectStrings {
     val typeLowPass: String
     val typeHighPass: String
     val typeNotch: String
+
+    // ---- 前级增益（整条效果链的输入级） ----
+    val preampTitle: String
+    val preampNote: String
+    val preampResetAction: String
 
     // ---- PEQ ----
     val sectionEqualizer: String
