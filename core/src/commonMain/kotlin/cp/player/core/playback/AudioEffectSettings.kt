@@ -38,6 +38,14 @@ object AudioEffectSettings {
     const val KEY_EQ_ENABLED = "audio_effect_eq_enabled"
 
     /**
+     * 前级增益（dB）。值：`Float`（如 `"-6.0"`），`0` = 直通。
+     *
+     * 与 [KEY_LEVELING_TARGET_DB] 分开存：两者语义不同（一个静态输入增益、一个压限目标电平），
+     * 混用一个键会让「关掉响度均衡后前级跟着回零」这种错位变得无法排查。
+     */
+    const val KEY_PREAMP_DB = "audio_effect_preamp_db"
+
+    /**
      * PEQ 各段参数。值：`"g:f;g:f;..."`，段数变长（1..[EqualizerConfig.MAX_BAND_COUNT]）；
      * 高级段为 `"g:f:q:TYPE"` 四字段，默认峰值 + 自动 Q 仍只写两字段（见 [encodeBands]）。
      */
@@ -96,6 +104,7 @@ object AudioEffectSettings {
     const val DEFAULT_ENABLED = false
 
     const val DEFAULT_EQ_ENABLED = false
+    const val DEFAULT_PREAMP_DB = 0f
     const val DEFAULT_BALANCE = 0f
     const val DEFAULT_VIRTUALIZER = 0f
     const val DEFAULT_LEVELING_ENABLED = false
@@ -116,6 +125,8 @@ object AudioEffectSettings {
      */
     fun read(storage: SettingsStorage): AudioEffectConfig = AudioEffectConfig(
         enabled = storage.boolean(KEY_ENABLED, DEFAULT_ENABLED),
+        preampDb = storage.float(KEY_PREAMP_DB, DEFAULT_PREAMP_DB)
+            .coerceIn(AudioEffectConfig.PREAMP_MIN_DB, AudioEffectConfig.PREAMP_MAX_DB),
         equalizer = EqualizerConfig(
             enabled = storage.boolean(KEY_EQ_ENABLED, DEFAULT_EQ_ENABLED),
             bands = storage.getString(KEY_EQ_BANDS)?.let(::decodeBands)
@@ -149,6 +160,11 @@ object AudioEffectSettings {
      */
     fun write(storage: SettingsStorage, config: AudioEffectConfig) {
         storage.putString(KEY_ENABLED, config.enabled.toString())
+        storage.putString(
+            KEY_PREAMP_DB,
+            config.preampDb.coerceIn(AudioEffectConfig.PREAMP_MIN_DB, AudioEffectConfig.PREAMP_MAX_DB)
+                .toString(),
+        )
         storage.putString(KEY_EQ_ENABLED, config.equalizer.enabled.toString())
         storage.putString(KEY_EQ_BANDS, encodeBands(config.equalizer.bands))
         storage.putString(KEY_BALANCE, config.mixer.balance.toString())

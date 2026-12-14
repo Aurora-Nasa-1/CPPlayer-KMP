@@ -171,6 +171,32 @@ class AudioEffectScreenVisualTest {
         }
         writePng("audio-effect-hybrid.png", hybrid)
     }
+
+    /**
+     * 前级增益卡片单独渲一张（含「已偏离 0 dB」状态）。
+     *
+     * 这一页的卡片宽度由页面统一给，脱离页面渲染时用 [Modifier.fillMaxWidth] 撑满测试画布，
+     * 只用于核对「标题 / 说明 / 归零按钮 / 两端口径标签 / 当前值」的换行与对齐。
+     */
+    @Test
+    fun `renders preamp gain card for screenshot review`() {
+        val png = render(width = 720, height = 220) {
+            val s = cpStrings()
+            Column(
+                modifier = Modifier.fillMaxSize().padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                PreampGainCard(
+                    s = s,
+                    preampDb = -6f,
+                    onValueChange = {},
+                    onValueChangeFinished = {},
+                    onReset = {},
+                )
+            }
+        }
+        writePng("audio-effect-preamp.png", png)
+    }
 }
 
 private val AudioEffectSettingsDefaultPinnedForTest: List<String> =

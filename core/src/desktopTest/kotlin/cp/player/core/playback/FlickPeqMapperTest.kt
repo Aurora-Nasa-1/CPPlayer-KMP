@@ -186,6 +186,52 @@ class FlickPeqMapperTest {
         assertTrue(off.signature() != on.signature())
     }
 
+    // ============================ 前级增益 ============================
+
+    @Test
+    fun `preamp plan is off when the chain is disabled`() {
+        val plan = FlickPeqMapper.preampPlan(
+            AudioEffectConfig(enabled = false, preampDb = -6f),
+        )
+        assertFalse(plan.active, "整条链关掉时前级必须归零，否则「关音效」还在偷偷改音量")
+        assertEquals(0f, plan.gainDb, 1e-6f)
+    }
+
+    @Test
+    fun `preamp plan passes the user value through`() {
+        val plan = FlickPeqMapper.preampPlan(AudioEffectConfig(enabled = true, preampDb = -6.5f))
+        assertTrue(plan.active)
+        assertEquals(-6.5f, plan.gainDb, 1e-6f)
+
+        val boost = FlickPeqMapper.preampPlan(AudioEffectConfig(enabled = true, preampDb = 4f))
+        assertEquals(4f, boost.gainDb, 1e-6f)
+    }
+
+    @Test
+    fun `preamp plan treats sub-threshold values as bypass`() {
+        val plan = FlickPeqMapper.preampPlan(AudioEffectConfig(enabled = true, preampDb = 0.02f))
+        assertFalse(plan.active)
+        assertEquals(FlickPeqMapper.PreampPlan.OFF.signature(), plan.signature())
+    }
+
+    @Test
+    fun `preamp plan clamps into the model range`() {
+        val low = FlickPeqMapper.preampPlan(AudioEffectConfig(enabled = true, preampDb = -100f))
+        assertEquals(AudioEffectConfig.PREAMP_MIN_DB, low.gainDb, 1e-6f)
+
+        val high = FlickPeqMapper.preampPlan(AudioEffectConfig(enabled = true, preampDb = 100f))
+        assertEquals(AudioEffectConfig.PREAMP_MAX_DB, high.gainDb, 1e-6f)
+    }
+
+    @Test
+    fun `preamp signature distinguishes gain steps`() {
+        val a = FlickPeqMapper.preampPlan(AudioEffectConfig(enabled = true, preampDb = -6f))
+        val b = FlickPeqMapper.preampPlan(AudioEffectConfig(enabled = true, preampDb = -6f))
+        val c = FlickPeqMapper.preampPlan(AudioEffectConfig(enabled = true, preampDb = -6.5f))
+        assertEquals(a.signature(), b.signature())
+        assertTrue(a.signature() != c.signature())
+    }
+
     // ============================ 动态处理 ============================
 
     @Test

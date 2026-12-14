@@ -20,6 +20,8 @@
 |---|---|---|
 | 1 | 旧库（`UnsatisfiedLinkError` → 1） | 关掉全部新能力；流仍走「整首落盘再播」；`supportsLeveling = false` |
 | 2 | `nativeGetEngineApiLevel()` 返回 2 | 直连流 + 变速 + gapless + 真交叉淡化 + 动态处理 |
+| 3 | 同上，返回 3 | 每段滤波器类型（`nativeSetEqualizerV3`）与显式 Q |
+| 4 | 同上，返回 4 | 前级增益（`nativeSetPreampGain`） |
 
 新增的 native 包装方法全部带 `try/catch`，老 DLL 上静默降级。不要靠「调一下看抛不抛异常」逐个猜能力：那会把探测变成一次真实的播放 / 配置下发。
 
@@ -38,6 +40,7 @@ grep -ao "Java_cp_player_[A-Za-z_]*" app/native/rust_lib_flick_player.dll | sort
 | 暂停 / 继续 / 停止 / 音量 | `audio_pause/resume/stop/set_volume` | 有 | 已接 | 可用 |
 | seek | `audio_seek(f64)` | `nativeSeek` | + `PendingSeekTracker` | 可用，见 4.1 |
 | PEQ | `audio_set_equalizer`（30 段、双缓冲无锁） | `nativeSetEqualizer` | `FlickPeqMapper` | 可用；Q 由频点间距推导 |
+| 前级增益 | `audio_set_preamp_gain`（链首、DSP 前） | `nativeSetPreampGain`（apiLevel ≥ 4） | `FlickPeqMapper.preampPlan` | 可用；`supportsPreamp` 随 apiLevel，`0 dB` 时不做任何乘法 |
 | 声道平衡 / 立体声宽度 | `audio_set_fx` | `nativeSetFx` | 已接 | 可用，见 4.2 |
 | 响度均衡 / 防爆音 | `audio_set_compressor` + `audio_set_limiter` | `nativeSetCompressor/Limiter` | `dynamicsPlan` | 可用；`supportsLeveling` 随 apiLevel |
 | 播放速度 | `audio_set_playback_speed` | `nativeSetPlaybackSpeed/Get...` | 全链路 + 设置页 | 可用；引擎 0.25~4.0，设置页给 0.5~2.0 |

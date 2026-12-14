@@ -92,6 +92,7 @@ class DesktopHiResPlatformPlayer(
     override val audioEffectCapabilities: AudioEffectCapabilities
         get() = AudioEffectCapabilities(
             supportsEqualizer = true,
+            supportsPreamp = DesktopHiResEngine.supportsPreamp,
             supportsBalance = true,
             supportsVirtualizer = true,
             supportsLeveling = DesktopHiResEngine.supportsExtendedFeatures,
@@ -214,6 +215,7 @@ class DesktopHiResPlatformPlayer(
     private var lastPeqSignature: String? = null
     private var lastFxSignature: String? = null
     private var lastDynamicsSignature: String? = null
+    private var lastPreampSignature: String? = null
     private var effectJob: Job? = null
 
     /** 上一次下发时刻（`System.nanoTime()` 的毫秒折算），只用于去抖间隔。 */
@@ -477,6 +479,7 @@ class DesktopHiResPlatformPlayer(
             lastPeqSignature = null
             lastFxSignature = null
             lastDynamicsSignature = null
+            lastPreampSignature = null
             dispatchAudioEffectLocked(cfg)
         }
     }
@@ -652,12 +655,19 @@ class DesktopHiResPlatformPlayer(
         val fx = FlickPeqMapper.fxPlan(config.mixer)
         val dynamics = FlickPeqMapper.dynamicsPlan(config.leveling, config.enabled)
         val dynamicsSupported = DesktopHiResEngine.supportsExtendedFeatures
+        val preampSupported = DesktopHiResEngine.supportsPreamp
         val peqSignature = peq.signature()
         val fxSignature = fx.signature()
         val dynamicsSignature = if (dynamicsSupported) dynamics.signature() else "unsupported"
+        val preampSignature = if (preampSupported) {
+            FlickPeqMapper.preampPlan(config).signature()
+        } else {
+            "unsupported"
+        }
         if (peqSignature == lastPeqSignature &&
             fxSignature == lastFxSignature &&
-            dynamicsSignature == lastDynamicsSignature
+            dynamicsSignature == lastDynamicsSignature &&
+            preampSignature == lastPreampSignature
         ) return
 
         effectJob?.cancel()
@@ -673,13 +683,30 @@ class DesktopHiResPlatformPlayer(
     }
 
     private fun dispatchAudioEffectLocked(config: AudioEffectConfig) {
+        val preamp = FlickPeqMapper.preampPlan(config)
+        val preampSupported = DesktopHiResEngine.supportsPreamp
         val peq = FlickPeqMapper.peqPlan(config.equalizer)
         val fx = FlickPeqMapper.fxPlan(config.mixer)
         val dynamics = FlickPeqMapper.dynamicsPlan(config.leveling, config.enabled)
         val dynamicsSupported = DesktopHiResEngine.supportsExtendedFeatures
+        val preampSignature = if (preampSupported) preamp.signature() else "unsupported"
         val peqSignature = peq.signature()
         val fxSignature = fx.signature()
         val dynamicsSignature = if (dynamicsSupported) dynamics.signature() else "unsupported"
+
+        // 前级先发：引擎按命令顺序应用，而它的语义就是「链首」—— 后发会让 EQ 先按未扣
+        // 电平算一遍（同一帧内虽然听不出来，但配对录制抓到的"处理前"会差这一级）。
+        if (preampSignature != lastPreampSignature) {
+            // 旧库没有该符号时 [supportsPreamp] 为 false，这里整段跳过且不记指纹，
+            // 换上新 DLL 后无需重启设置页即可生效。
+            val applied = if (preampSupported) {
+                DesktopHiResEngine.setPreampGain(if (preamp.active) preamp.gainDb else 0f)
+            } else {
+                true
+            }
+            // 引擎未 init 时 setPreampGain 返回 false：不锁死指纹，load() 时重放补发。
+            if (applied) lastPreampSignature = preampSignature
+        }
 
         if (peqSignature != lastPeqSignature) {
             // ⚠️ 只有**引擎真的接受了**才记指纹：引擎尚未 init（或 AudioEngineHandle 未建）时

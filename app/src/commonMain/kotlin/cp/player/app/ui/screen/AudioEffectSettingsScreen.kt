@@ -404,7 +404,11 @@ class AudioEffectSettingsScreen : RoutePage {
                             widthMode = widthMode,
                             eqEnabled = eq.enabled,
                             engineSupportsFilterTypes = capabilities.supportsFilterTypes,
+                            preampSupported = capabilities.supportsPreamp,
                             onWidthModeChange = { AppModel.setEqualizerWidthMode(it) },
+                            onApplyPreamp = { db ->
+                                commit(draft.copy(preampDb = db))
+                            },
                             onDraftBands = { newBands ->
                                 draft = draft.copy(
                                     equalizer = draft.equalizer.copy(bands = newBands),
@@ -416,6 +420,18 @@ class AudioEffectSettingsScreen : RoutePage {
                             },
                         )
                     }
+                }
+
+                if (capabilities.supportsPreamp) {
+                    PreampGainCard(
+                        s = s,
+                        preampDb = draft.preampDb,
+                        onValueChange = { db ->
+                            draft = draft.copy(preampDb = quantizePreampDb(db))
+                        },
+                        onValueChangeFinished = { commit(draft) },
+                        onReset = { commit(draft.copy(preampDb = 0f)) },
+                    )
                 }
 
                 if (capabilities.supportsBalance || capabilities.supportsVirtualizer || capabilities.supportsLeveling) {
@@ -1858,6 +1874,112 @@ private fun EffectArcCard(
     }
 }
 
+/**
+ * 前级增益卡片（整条效果链的输入级）。
+ *
+ * ### 为什么是一个独立滑杆，而不是塞进「响度均衡」那张弧卡
+ *
+ * - 弧卡是**带开关**的（`enabled` 决定整块是否生效）；前级没有开关语义 —— `0 dB`
+ *   就是直通，多一个开关只会多一种"开着但等于没开"的状态；
+ * - 前级的用途是**给 PEQ 的正增益留余量**，和 EQ 绑在一起看才讲得通，所以它在
+ *   均衡器卡片之后、混音/响度均衡之前；
+ * - 它作用在链首（见 [cp.player.core.playback.AudioEffectConfig.preampDb]），
+ *   与「目标响度」那种压限器电平不是一回事，放同一张卡里必然被理解成同一个旋钮。
+ *
+ * ### 归零按钮
+ *
+ * 只有偏离 0 dB 时才出现：全默认时它就是个没有任何作用的按钮。
+ */
+@Composable
+internal fun PreampGainCard(
+    s: CpStrings,
+    preampDb: Float,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    onReset: () -> Unit,
+) {
+    val isBypassed = abs(preampDb) <= AudioEffectConfig.PREAMP_AUDIBLE_DB
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.extraLarge)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                CpText(
+                    text = s.audioEffect.preampTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                CpText(
+                    text = s.audioEffect.preampNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (!isBypassed) {
+                TextButton(onClick = onReset) {
+                    CpText(s.audioEffect.preampResetAction)
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CpText(
+                text = formatGainShort(AudioEffectConfig.PREAMP_MIN_DB),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Slider(
+                value = preampDb,
+                onValueChange = onValueChange,
+                onValueChangeFinished = onValueChangeFinished,
+                valueRange = AudioEffectConfig.PREAMP_MIN_DB..AudioEffectConfig.PREAMP_MAX_DB,
+                modifier = Modifier.weight(1f),
+            )
+            CpText(
+                text = formatGainShort(AudioEffectConfig.PREAMP_MAX_DB),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        CpText(
+            text = s.audioEffect.gainLabel(formatGain(preampDb)),
+            style = MaterialTheme.typography.labelMedium,
+            color = if (isBypassed) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.primary
+            },
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
+    }
+}
+
+/**
+ * 前级增益量化：夹到合法区间、按 [AudioEffectConfig.PREAMP_STEP_DB] 吸附，并在
+ * ±半步以内归零。
+ *
+ * 归零是为了让「拖回中间」真的回到 0 dB：浮点滑杆停在 +0.3 dB 时，用户看到的是
+ * 一个几乎没意义的数字，而 `anyFeatureEnabled` 会因此挂着一条效果链。
+ */
+internal fun quantizePreampDb(db: Float): Float {
+    if (!db.isFinite()) return 0f
+    val step = AudioEffectConfig.PREAMP_STEP_DB
+    val clamped = db.coerceIn(AudioEffectConfig.PREAMP_MIN_DB, AudioEffectConfig.PREAMP_MAX_DB)
+    val snapped = (clamped / step).roundToInt() * step
+    return if (abs(snapped) < step / 2f) 0f else snapped
+}
+
 private fun quantizeQ(q: Float): Float = (q * 100f).roundToInt() / 100f
 
 private fun formatQ(q: Float): String = formatTwoDecimals(quantizeQ(q))
@@ -1918,7 +2040,9 @@ private fun PeqTuningSection(
     widthMode: EqualizerWidthMode,
     eqEnabled: Boolean,
     engineSupportsFilterTypes: Boolean,
+    preampSupported: Boolean,
     onWidthModeChange: (EqualizerWidthMode) -> Unit,
+    onApplyPreamp: (Float) -> Unit,
     onDraftBands: (List<EqBand>) -> Unit,
     onCommit: () -> Unit,
     onCommitBands: (List<EqBand>) -> Unit,
@@ -2193,6 +2317,14 @@ private fun PeqTuningSection(
                             showImportDialog = false
                         } else {
                             selectedBandIndex = 0
+                            // 前级先落地：AutoEQ 文件自带的 Preamp 就是给这些正增益留余量的，
+                            // 只导曲线不导前级，等于把"会削波"的一半抄了回来。
+                            // 能力位为 false 时（旧 DLL）只能像以前那样当建议值提示，
+                            // 绝不写一个引擎根本不认识的字段去骗自己。
+                            val appliedPreamp = result.preampDb
+                                ?.takeIf { preampSupported }
+                                ?.let(::quantizePreampDb)
+                            if (appliedPreamp != null) onApplyPreamp(appliedPreamp)
                             onCommitBands(usable.take(EqualizerConfig.MAX_BAND_COUNT))
                             val message = buildString {
                                 append(s.audioEffect.importAutoEqSuccess(usable.size))
@@ -2201,7 +2333,15 @@ private fun PeqTuningSection(
                                 }
                                 result.preampDb?.let { preamp ->
                                     append(" ")
-                                    append(s.audioEffect.importAutoEqPreamp(formatGain(preamp)))
+                                    append(
+                                        if (appliedPreamp != null) {
+                                            s.audioEffect.importAutoEqPreampApplied(
+                                                formatGain(appliedPreamp),
+                                            )
+                                        } else {
+                                            s.audioEffect.importAutoEqPreamp(formatGain(preamp))
+                                        },
+                                    )
                                 }
                             }
                             importMessage = message

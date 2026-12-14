@@ -49,6 +49,7 @@ class AudioEffectSettingsTest {
         val storage = FakeSettings()
         val config = AudioEffectConfig(
             enabled = true,
+            preampDb = -5.5f,
             equalizer = EqualizerConfig(
                 enabled = true,
                 bands = listOf(
@@ -131,6 +132,7 @@ class AudioEffectSettingsTest {
         // 手改配置文件写出越界值：必须钳到合法范围，而不是原样透传给音频链。
         storage.putString(AudioEffectSettings.KEY_BALANCE, "9.5")
         storage.putString(AudioEffectSettings.KEY_LEVELING_TARGET_DB, "50")
+        storage.putString(AudioEffectSettings.KEY_PREAMP_DB, "-999")
 
         val read = AudioEffectSettings.read(storage)
 
@@ -139,6 +141,11 @@ class AudioEffectSettingsTest {
             LevelingConfig.TARGET_LEVEL_MAX_DB,
             read.leveling.targetLevelDb,
             "越界目标响度必须钳到上限",
+        )
+        assertEquals(
+            AudioEffectConfig.PREAMP_MIN_DB,
+            read.preampDb,
+            "越界前级必须钳到下限（负前级只会更轻，但也不能无限扣）",
         )
     }
 
@@ -293,6 +300,14 @@ class AudioEffectSettingsTest {
             !AudioEffectConfig(enabled = true).anyFeatureEnabled,
             "本值只看子开关，不看总开关 —— 否则总开关开着就永远为 true，"
                 + "设置页 commit 里的 copy(enabled = anyFeatureEnabled) 会退化成永真",
+        )
+        assertTrue(
+            AudioEffectConfig(preampDb = -6f).anyFeatureEnabled,
+            "前级非 0 dB 就要挂链（否则前级存了盘却永远不下发）",
+        )
+        assertTrue(
+            !AudioEffectConfig(preampDb = 0.01f).anyFeatureEnabled,
+            "阈值以内的前级残差按直通处理，不能因为浮点噪声挂一条空链",
         )
     }
 

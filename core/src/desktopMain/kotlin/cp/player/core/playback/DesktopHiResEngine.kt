@@ -353,6 +353,26 @@ object DesktopHiResEngine {
     }
 
     /**
+     * 前级增益下发（dB）。`0` = 直通，引擎侧一次乘法都不做。
+     *
+     * 仅 apiLevel ≥ 4 的 DLL 导出 [nativeSetPreampGain]；旧库没有该符号，这里照其它扩展
+     * 方法的样子吞掉 `UnsatisfiedLinkError` 并返回 false —— 宿主在
+     * [supportsPreamp] 为 false 时本来就不会走这条路径。
+     *
+     * 值域在引擎侧再夹一次（-60…+24 dB），宿主传脏值也不会变成离谱增益。
+     */
+    fun setPreampGain(gainDb: Float): Boolean {
+        if (!isInitialized) return false
+        if (!gainDb.isFinite()) return false
+        return try {
+            nativeSetPreampGain(gainDb)
+        } catch (e: Throwable) {
+            logger.log(Level.WARNING, "nativeSetPreampGain failed for $gainDb dB", e)
+            false
+        }
+    }
+
+    /**
      * V3 下发：在频点 / 增益 / Q 之外多带每段滤波器类型码（高架 / 低架 / 低通 / 高通 / 陷波）。
      *
      * 仅 apiLevel ≥ 3 的 DLL 导出 [nativeSetEqualizerV3]；旧库没有该符号，调用会抛
@@ -702,7 +722,8 @@ object DesktopHiResEngine {
 
     /**
      * 当前 DLL 的 API 等级。`1` = 2026-11-10 之前发布的旧库（只会播本地路径），
-     * `2` = 带 HTTP 源 / 变速 / gapless / 动态处理的版本。
+     * `2` = 带 HTTP 源 / 变速 / gapless / 动态处理的版本，`3` = 带每段滤波器类型（V3），
+     * `4` = 带前级增益（`nativeSetPreampGain`）。
      *
      * 用动态查询（初始化完成后缓存、shutdown 时清零）替代 `by lazy`：避免 UI / 能力位
      * 在 [initEngine] 尚未完成时提前读取而永久锁死在 `1`。
@@ -731,6 +752,14 @@ object DesktopHiResEngine {
      * Q 与可变段数走旧 V1 `qs` / 变长数组，不受此位限制。
      */
     val supportsFilterTypes: Boolean get() = apiLevel >= 3
+
+    /**
+     * 是否支持前级增益（[setPreampGain]）。
+     *
+     * apiLevel ≥ 4 的引擎才导出 `nativeSetPreampGain`。旧 DLL 为 false，音效页据此
+     * 隐藏前级控件 —— 不给一个能拖、能存盘、声音不变的假滑杆。
+     */
+    val supportsPreamp: Boolean get() = apiLevel >= 4
 
     // ======================== 扩展能力（FlickEngine 有实现、旧 DLL 未导出） ========================
 
@@ -897,6 +926,7 @@ object DesktopHiResEngine {
     private external fun nativeStop(): Boolean
     private external fun nativeSeek(secs: Double): Boolean
     private external fun nativeSetVolume(vol: Float): Boolean
+    private external fun nativeSetPreampGain(gainDb: Float): Boolean
     private external fun nativeSetEqualizer(enabled: Boolean, freqs: FloatArray, gains: FloatArray, qs: FloatArray): Boolean
     private external fun nativeSetEqualizerV3(
         enabled: Boolean,

@@ -272,6 +272,43 @@ object FlickPeqMapper {
     const val CLEAN_FX_FEEDBACK = 0f
     const val CLEAN_FX_DAMP = 0f
 
+    // ============================ 前级增益 ============================
+
+    /**
+     * 前级增益的一次下发参数（与 JNI `nativeSetPreampGain(gainDb)` 一一对应）。
+     *
+     * [active] 为 false 时表示**应当把前级归零**（整条链关着，或增益在听感阈值内）——
+     * 引擎收到 0 dB 就是一次乘法都不做，调用方不必自己判断"要不要发"。
+     */
+    data class PreampPlan(val gainDb: Float) {
+        /** 是否需要这一级；`false` 时下发 0 dB 让引擎旁路。 */
+        val active: Boolean get() = abs(gainDb) > AudioEffectConfig.PREAMP_AUDIBLE_DB
+
+        /** 参数指纹（0.01 dB 分辨率）：值没变就不该重复下发。 */
+        fun signature(): String = (gainDb * 100f).roundToInt().toString()
+
+        companion object {
+            val OFF = PreampPlan(0f)
+        }
+    }
+
+    /**
+     * [AudioEffectConfig.preampDb] → 输入级增益。
+     *
+     * 跟随整条链的 [AudioEffectConfig.enabled]：链关着时前级也必须归零，
+     * 否则「关掉音效」还会静默改变音量 —— 那是比没有开关更糟的行为。
+     */
+    fun preampPlan(config: AudioEffectConfig): PreampPlan {
+        if (!config.enabled) return PreampPlan.OFF
+        val db = config.preampDb
+            .takeIf { it.isFinite() }
+            ?.coerceIn(AudioEffectConfig.PREAMP_MIN_DB, AudioEffectConfig.PREAMP_MAX_DB)
+            ?: return PreampPlan.OFF
+        // 归一到 OFF：否则 0.03 dB 这类听不见的值会留下一个与 OFF 不同、但效果相同的指纹，
+        // 每次开关音效都白下发一次。
+        return PreampPlan(db).takeIf { it.active } ?: PreampPlan.OFF
+    }
+
     // ============================ 动态处理（响度均衡 / 防爆音） ============================
 
     /**

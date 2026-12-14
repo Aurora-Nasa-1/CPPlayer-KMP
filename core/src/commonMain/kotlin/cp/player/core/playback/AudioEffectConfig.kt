@@ -1,11 +1,13 @@
 package cp.player.core.playback
 
+import kotlin.math.abs
+
 /**
  * 音效参数模型（平台无关）。
  *
  * ### 为什么是一个整体对象而不是三个独立 setter
  *
- * 三块效果（PEQ / 混音 / 响度均衡）最终都要落到**同一条音频效果链**上
+ * 各块效果（前级 / PEQ / 混音 / 响度均衡）最终都要落到**同一条音频效果链**上
  * （Android 是 `DynamicsProcessing` 的一个实例：各段 EQ + 各声道增益 + 动态处理
  * 在同一个 effect 里）。三个独立 setter 会让每次调节都"重建链"或"局部改一段"，
  * 前者导致听感断续，后者容易漏掉必须一起改的耦合参数
@@ -14,6 +16,7 @@ package cp.player.core.playback
  * 传一个不可变快照进去、由平台层一次性 diff 应用，是唯一不会漏的做法。
  *
  * ### 各字段的单位与范围（UI 与平台层共用，不要在别处再写一遍）
+ * - 前级增益：[PREAMP_MIN_DB] ~ [PREAMP_MAX_DB]，单位 dB，`0` = 直通。
  * - 增益：[EqBand.EQ_GAIN_MIN_DB] ~ [EqBand.EQ_GAIN_MAX_DB]，单位 dB。
  * - 频率：[EqBand.EQ_FREQ_MIN_HZ] ~ [EqBand.EQ_FREQ_MAX_HZ]，单位 Hz。
  * - 声道平衡：[MixerConfig.BALANCE_MIN] ~ [MixerConfig.BALANCE_MAX]，
@@ -22,6 +25,34 @@ package cp.player.core.playback
 data class AudioEffectConfig(
     /** 整体开关。关掉时平台层应销毁效果链、回到直通（bit-perfect 观感）。 */
     val enabled: Boolean = false,
+    /**
+     * 前级增益（dB），整条效果链的**输入级**。
+     *
+     * ### 为什么需要它（AutoEQ 的正增益必须有地方扣）
+     *
+     * PEQ 各段的可调范围是 ±12 dB，而 AutoEQ 导出的曲线经常带 +6…+9 dB 的低频抬升。
+     * 数字域里抬升不受 0 dBFS 限制地叠上去，最终靠输出端硬削波 —— 听着就是"糊"。
+     * AutoEQ 文件自己就带一行 `Preamp: -x dB`，正是给这些正增益留余量的负前级。
+     * 没有这个字段时那份建议值只能当提示文字（见 [AutoEqParser.Result.preampDb]），
+     * 用户得自己去拉系统音量，而那会连带改掉所有其它声音。
+     *
+     * ### 位置：EQ 之前、动态处理之前
+     *
+     * 引擎侧把前级乘在**读入缓冲之后、PEQ 之前**，于是它同时满足两件事：
+     * 1. 给 PEQ 的正增益留出余量（负前级是真减电平，不是"少抬一点"）；
+     * 2. 限幅器 / 压缩器看到的就是已经扣过的电平，防爆音判断不会被前级骗过去。
+     * 反过来放在链尾（跟音量一起乘）会让正前级绕过限幅器，那是错的。
+     *
+     * ### 与用户音量的关系
+     *
+     * 前级**不**替代音量滑杆：它作用在 DSP 内部，音量仍由平台音量 / 系统音量控制。
+     * 这也是它与 [LevelingConfig.targetLevelDb] 的区别 —— 后者是压限器的目标电平，
+     * 前级是一次静态增益。
+     *
+     * `0` = 直通。[PREAMP_MIN_DB] ~ [PREAMP_MAX_DB]。
+     * 平台不支持时（能力位 `supportsPreamp` 为 false）UI 不出现该控件。
+     */
+    val preampDb: Float = 0f,
     /** PEQ 各段（固定 [EqualizerConfig.EQ_BAND_COUNT] 段）。 */
     val equalizer: EqualizerConfig = EqualizerConfig(),
     /** 混音：声道平衡 / 声像 + 空间感强度。 */
@@ -43,16 +74,45 @@ data class AudioEffectConfig(
      * 观感，还会让「第一次打开播放页偶发卡顿」这类问题多一个嫌疑。
      * 因此本值**各子项全部按默认参数衡量**：子开关一律看它自己的默认值
      * （`LevelingConfig.preventClipping` 默认为 `true`，但它只在
-     * [LevelingConfig.enabled] 为 `true` 时才参与判断）。
+     * [LevelingConfig.enabled] 为 `true` 时才参与判断）；前级按 `0 dB` 衡量
+     * （[PREAMP_AUDIBLE_DB] 以内视为直通，不因为浮点残差挂链）。
      * 这条约束由 `AudioEffectSettingsTest.anyFeatureEnabled tracks the sub switches` 钉死。
      */
     val anyFeatureEnabled: Boolean
-        get() = equalizer.enabled ||
+        get() = abs(preampDb) > PREAMP_AUDIBLE_DB ||
+            equalizer.enabled ||
             leveling.enabled ||
             mixer.balance != 0f ||
             mixer.virtualizerStrength != 0f
 
     companion object {
+        /**
+         * 前级增益下限（dB）。
+         *
+         * 比 EQ 单段的 ±12 更宽：AutoEQ 里"低频 +9 dB + 高架 +6 dB"叠加后需要 −15 甚至
+         * −20 才不削波，而下限只影响"能扣多少"，不会引入任何风险（负增益永远是安全的）。
+         */
+        const val PREAMP_MIN_DB = -24f
+
+        /**
+         * 前级增益上限（dB）。
+         *
+         * 只给到 +12：再高在没有余量的母带上必然削波，属于"能调但一定难听"的档位，
+         * 与 EQ 单段上限同一个理由（见 [EqBand.EQ_GAIN_MAX_DB]）。
+         */
+        const val PREAMP_MAX_DB = 12f
+
+        /** 前级滑杆的量化步长（dB）。0.5 够细，又不至于让指纹每次都变。 */
+        const val PREAMP_STEP_DB = 0.5f
+
+        /**
+         * 视为"前级等于直通"的阈值（dB）。
+         *
+         * 与 [FlickPeqMapper.MIN_AUDIBLE_GAIN_DB] 同量级：小于它的增益听不出来，
+         * 却会让 [anyFeatureEnabled] 为 true、白白挂一条效果链，所以按 0 处理。
+         */
+        const val PREAMP_AUDIBLE_DB = 0.05f
+
         /** `enabled` 关闭时的直通配置。 */
         val OFF = AudioEffectConfig()
     }
@@ -291,6 +351,17 @@ data class LevelingConfig(
 data class AudioEffectCapabilities(
     /** 是否支持 PEQ。 */
     val supportsEqualizer: Boolean = false,
+    /**
+     * 是否支持**前级增益**（[AudioEffectConfig.preampDb]）。
+     *
+     * 需要原生库导出 `nativeSetPreampGain`（FlickEngine apiLevel ≥ 4）。旧 DLL 没有该符号，
+     * Android 早期 `.so` 也没有：能力位如实为 false，UI 不出现控件，而不是给一个
+     * 「能拖、能存盘、声音不变」的假滑杆。
+     *
+     * ⚠️ 它与 [supportsEqualizer] **不联动**：前级是独立的输入级，理论上可以只支持它
+     * （例如将来某个后端只做了增益级），不要在 UI 里用 EQ 的能力位代替。
+     */
+    val supportsPreamp: Boolean = false,
     /** 是否支持声道平衡 / 声像。 */
     val supportsBalance: Boolean = false,
     /** 是否支持空间感（环绕）效果。 */
@@ -307,9 +378,10 @@ data class AudioEffectCapabilities(
      */
     val supportsFilterTypes: Boolean = false,
 ) {
-    /** 三块里任意一块可用即视为"支持音效"。 */
+    /** 任意块可用即视为"支持音效"。 */
     val supportsAny: Boolean
-        get() = supportsEqualizer || supportsBalance || supportsVirtualizer || supportsLeveling
+        get() = supportsEqualizer || supportsPreamp || supportsBalance ||
+            supportsVirtualizer || supportsLeveling
 
     companion object {
         /** 全不支持（桌面端的现状）。 */
