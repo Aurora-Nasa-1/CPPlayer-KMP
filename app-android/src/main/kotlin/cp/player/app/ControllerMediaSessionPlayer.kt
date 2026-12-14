@@ -251,12 +251,24 @@ internal class ControllerMediaSessionPlayer(
             emptyList()
         }
 
+        // ⚠️ `isLoading` 不能直接抄 `ui.isBuffering`。
+        //
+        // media3 的 `SimpleBasePlayer.State.Builder.build()` 有一条硬校验：
+        // 「isLoading only allowed when not in STATE_IDLE or STATE_ENDED」，
+        // 而 [PlaybackUiState] **允许**「没有当前曲目但仍在缓冲」这种组合 ——
+        // 装载、换源、失败重试的空窗期里 `isBuffering` 先翻 true，`currentTrack`
+        // 还没（或已清空）。两者一撞就是 `STATE_IDLE` + `isLoading = true` ⇒
+        // 主线程 `IllegalArgumentException`，整个进程被打死（2026-12 真机崩溃）。
+        //
+        // 所以一律由 [playbackState] 反推，只留一个真相；`STATE_ENDED` 本适配器
+        // 不产出（播完由 `PlaybackController` 直接换曲或停在 Ready），不必单独处理。
         val playbackState = when {
             track == null -> Player.STATE_IDLE
             ui.isBuffering -> Player.STATE_BUFFERING
             else -> Player.STATE_READY
         }
-        val playWhenReady = pendingPlayWhenReady ?: (ui.isPlaying || (ui.isBuffering && track != null))
+        val isLoading = playbackState == Player.STATE_BUFFERING
+        val playWhenReady = pendingPlayWhenReady ?: (ui.isPlaying || isLoading)
         val repeat = when (ui.repeatMode) {
             RepeatMode.OFF -> Player.REPEAT_MODE_OFF
             RepeatMode.ONE -> Player.REPEAT_MODE_ONE
@@ -292,26 +304,49 @@ internal class ControllerMediaSessionPlayer(
             PositionSupplier.getConstant(posMs)
         }
 
-        return State.Builder()
-            .setAvailableCommands(commands)
-            .setPlaylist(playlist)
-            .setCurrentMediaItemIndex(if (playlist.isNotEmpty()) 0 else C.INDEX_UNSET)
-            .setPlaybackState(playbackState)
-            .setPlayWhenReady(playWhenReady, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
-            .setIsLoading(ui.isBuffering)
-            .setRepeatMode(repeat)
-            .setShuffleModeEnabled(ui.shuffleEnabled)
-            .setPlaybackParameters(PlaybackParameters(speed))
-            .setContentPositionMs(positionSupplier)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-            )
-            .setVolume(ui.volume.coerceIn(0f, 1f))
-            .build()
+        // getState 由 media3 在主线程内部随时调用（通知、锁屏、蓝牙 AVRCP、系统媒体面板），
+        // 而 `State.Builder` 的每一条硬约束落地都是 IllegalArgumentException ——
+        // 一次状态映射失手就会把整个进程打死。这里兜一层：宁可这一帧报「空闲」，
+        // 也不让播放状态适配层成为崩溃源（该路径不应被触发，触发即代码有洞）。
+        return runCatching {
+            State.Builder()
+                .setAvailableCommands(commands)
+                .setPlaylist(playlist)
+                .setCurrentMediaItemIndex(if (playlist.isNotEmpty()) 0 else C.INDEX_UNSET)
+                .setPlaybackState(playbackState)
+                .setPlayWhenReady(playWhenReady, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                .setIsLoading(isLoading)
+                .setRepeatMode(repeat)
+                .setShuffleModeEnabled(ui.shuffleEnabled)
+                .setPlaybackParameters(PlaybackParameters(speed))
+                .setContentPositionMs(positionSupplier)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(C.USAGE_MEDIA)
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                        .build(),
+                )
+                .setVolume(ui.volume.coerceIn(0f, 1f))
+                .build()
+        }.getOrElse { safeState() }
     }
+
+    /**
+     * 最小合法状态：只在 [getState] 的状态映射被 media3 的硬约束拒绝时兜底。
+     *
+     * 约束清单（media3 1.11.1，逐条来自 `SimpleBasePlayer$State` 的构造器校验）：
+     * 空播放列表只允许出现在 `STATE_IDLE`/`STATE_ENDED`、`currentMediaItemIndex`
+     * 必须小于列表长度、`isLoading` 只允许出现在非空闲态、音量必须落在 `[0,1]`。
+     * 所以兜底取「空列表 + IDLE + 不加载 + 不播」，这四条全部满足。
+     */
+    private fun safeState(): State = State.Builder()
+        .setAvailableCommands(Player.Commands.EMPTY)
+        .setPlaylist(emptyList())
+        .setCurrentMediaItemIndex(C.INDEX_UNSET)
+        .setPlaybackState(Player.STATE_IDLE)
+        .setPlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        .setIsLoading(false)
+        .build()
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         val c = controllerProvider()

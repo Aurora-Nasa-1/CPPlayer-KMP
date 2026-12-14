@@ -99,9 +99,19 @@ object AppMonitoring {
                     event.fingerprints = listOf("network-connectivity-issue")
                 }
 
-                // 4. 本地小时窗口限流判断
+                // 4. 本地小时窗口限流判断。
+                //
+                // ⚠️ **崩溃（未处理异常）不参与限流**。原因有两条：
+                //   1. 这条通道上漏掉一次崩溃，代价远大于多发几条配额 —— 用户看到的
+                //      是「闪退」却查不到堆栈（2026-12 就漏过一次 `SimpleBasePlayer.State`
+                //      约束崩溃，只剩 logcat 里有）。
+                //   2. 限流键只看异常**类名**，以及崩溃事件走 UncaughtExceptionHandler
+                //      时 throwable 已被包成 `ExceptionMechanismException` ⇒ 所有崩溃共用
+                //      一个桶（同类 2 条/小时），很容易被前面的崩溃挤掉。
+                // 非致命事件继续受限流约束，防止死循环刷配额。
                 val errorKey = ex?.javaClass?.name ?: (event.message?.formatted ?: "unknown")
-                if (!tryAcquireRateLimit(errorKey)) {
+                val crashed = event.isCrashed || ex is io.sentry.exception.ExceptionMechanismException
+                if (!crashed && !tryAcquireRateLimit(errorKey)) {
                     return@BeforeSendCallback null
                 }
 
