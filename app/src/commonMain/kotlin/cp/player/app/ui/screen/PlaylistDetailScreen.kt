@@ -128,6 +128,9 @@ import cp.player.app.ui.util.formatPublishDate
 import cp.player.app.ui.component.AddToPlaylistSheet
 import cp.player.app.ui.component.AddSongsOptionsSheet
 import cp.player.app.ui.component.AppScaffold
+import cp.player.app.ui.component.LocalTopBarCollapsed
+import cp.player.app.ui.component.isTopBarCollapsed
+import cp.player.app.ui.component.readCollapsedFraction
 import cp.player.app.ui.component.CpAnchoredMenu
 import cp.player.app.ui.component.CpAutoSizeText
 import cp.player.app.ui.component.CpCoverPlaceholder
@@ -978,7 +981,8 @@ private fun NarrowLayout(
     // 进入时从展开态开始，滚动收缩只影响本页的大标题动画。
     val playlistTopBarState = androidx.compose.material3.rememberTopAppBarState()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = playlistTopBarState)
-        val collapsedFraction = scrollBehavior.state.collapsedFraction
+        val collapsedFraction = scrollBehavior.state.readCollapsedFraction()
+        val topBarStateCollapsed = scrollBehavior.state.isTopBarCollapsed()
         // 滑动开始时封面与副信息逐步淡出并缩减，滚动超 40% 深度时完全收缩取消封面
         val coverFraction = (1f - collapsedFraction * 2.5f).coerceIn(0f, 1f)
         val hasNavigationIcon = state.selectionMode || !windowChromeActive
@@ -1035,6 +1039,10 @@ private fun NarrowLayout(
                         )
                     }
                 } else {
+                val isTopBarCollapsed = LocalTopBarCollapsed.current || topBarStateCollapsed
+                val hideCollapsedMeta = isTopBarCollapsed || (isDailyRecommend && collapsedFraction > 0.01f) || collapsedFraction >= 0.4f
+                val effectiveCoverFraction = if (hideCollapsedMeta) 0f else coverFraction
+                val useCollapsedTitle = hideCollapsedMeta || collapsedFraction > 0.4f
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -1045,7 +1053,10 @@ private fun NarrowLayout(
                 ) {
                     // 封面槽位随封面一起收起，但保持 AsyncImage 常驻组合树，避免折叠展开时反复重建重载。
                     Box(
-                        modifier = Modifier.width(70.dp * coverFraction).height(56.dp).clipToBounds(),
+                        modifier = Modifier
+                            .width(if (effectiveCoverFraction > 0.01f) 70.dp * effectiveCoverFraction else 0.dp)
+                            .height(if (effectiveCoverFraction > 0.01f) 56.dp else 0.dp)
+                            .clipToBounds(),
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         val hideCover = CoverFlight.isFlyingTo(CoverFlight.TARGET_PLAYLIST_HEADER)
@@ -1053,15 +1064,15 @@ private fun NarrowLayout(
                             modifier = Modifier
                                 .size(56.dp)
                                 .graphicsLayer {
-                                    alpha = coverFraction
-                                    scaleX = coverFraction
-                                    scaleY = coverFraction
+                                    alpha = effectiveCoverFraction
+                                    scaleX = effectiveCoverFraction
+                                    scaleY = effectiveCoverFraction
                                     transformOrigin = TransformOrigin(0f, 0.5f)
                                 }
                                 .coverFlightTarget(CoverFlight.TARGET_PLAYLIST_HEADER, 12.dp),
                             shape = MaterialTheme.shapes.medium,
                             color = cpNestedSurface(),
-                            shadowElevation = if (coverFraction > 0.01f) (2 * coverFraction).dp else 0.dp,
+                            shadowElevation = if (effectiveCoverFraction > 0.01f) (2 * effectiveCoverFraction).dp else 0.dp,
                         ) {
                             Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hideCover) 0f else 1f }) {
                                 CpCoverPlaceholder(
@@ -1090,21 +1101,21 @@ private fun NarrowLayout(
                     ) {
                         CpAutoSizeText(
                             text = summary.name,
-                            style = if (collapsedFraction > 0.4f) {
+                            style = if (useCollapsedTitle) {
                                 MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
                             } else {
                                 MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                             },
-                            maxLines = if (collapsedFraction > 0.4f) 1 else 2,
+                            maxLines = if (useCollapsedTitle) 1 else 2,
                             minFontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
-                        if (coverFraction > 0.1f) {
+                        if (effectiveCoverFraction > 0.1f) {
                             Spacer(Modifier.height(2.dp))
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.graphicsLayer { alpha = coverFraction },
+                                modifier = Modifier.graphicsLayer { alpha = effectiveCoverFraction },
                             ) {
                                 Surface(
                                     shape = CircleShape,

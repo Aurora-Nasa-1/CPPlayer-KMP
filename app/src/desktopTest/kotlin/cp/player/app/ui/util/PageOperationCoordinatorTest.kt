@@ -82,6 +82,48 @@ class PageOperationCoordinatorTest {
     }
 
     @Test
+    fun `active page surface swallows paging keys even before it is laid out`() {
+        val hit = mutableListOf<String>()
+        PageScrollRegistry.register(
+            PageScrollRegistry.Entry(
+                priority = KeyboardScrollPriority.SIDEBAR,
+                surfaceActive = true,
+                isVisibleAndLaidOut = true,
+                hasFocusedChild = true,
+                canScrollUp = { true },
+                canScrollDown = { true },
+                perform = { dir -> hit += "sidebar:$dir"; true },
+            ),
+        )
+        // 页面已激活（surfaceActive）但布局实测值还是旧值/尚未落定 —— 见 ScrollEntryLayoutState。
+        val page = PageScrollRegistry.register(
+            PageScrollRegistry.Entry(
+                priority = KeyboardScrollPriority.PAGE,
+                surfaceActive = true,
+                isVisibleAndLaidOut = false,
+                canScrollUp = { false },
+                canScrollDown = { true },
+                perform = { dir -> hit += "page:$dir"; true },
+            ),
+        )
+
+        // 未就位时不该去滚一个没有实测尺寸的容器，但也**绝不能**漏给侧栏：吞掉。
+        assertTrue(PageScrollRegistry.dispatch(PageScrollDirection.PAGE_DOWN))
+        assertTrue(hit.isEmpty())
+
+        // 就位后恢复正常派发（同一个 entry 从布局回调直接翻成 true）。
+        page.isVisibleAndLaidOut = true
+        assertTrue(PageScrollRegistry.dispatch(PageScrollDirection.PAGE_DOWN))
+        assertEquals(listOf("page:PAGE_DOWN"), hit)
+
+        // 页面被压在下面（surfaceActive=false）时侧栏仍可自行翻页。
+        page.surfaceActive = false
+        hit.clear()
+        assertTrue(PageScrollRegistry.dispatch(PageScrollDirection.PAGE_UP))
+        assertEquals(listOf("sidebar:PAGE_UP"), hit)
+    }
+
+    @Test
     fun `page scroll skips occluded or unlaidout entries`() {
         val hit = mutableListOf<String>()
         PageScrollRegistry.register(
@@ -104,7 +146,8 @@ class PageOperationCoordinatorTest {
                 perform = { hit += "hidden"; true },
             ),
         )
-        assertFalse(PageScrollRegistry.dispatch(PageScrollDirection.PAGE_DOWN))
+        // 详情区已激活但还没落定尺寸：不滚它，也不把按键漏给侧栏 —— 直接吞掉。
+        assertTrue(PageScrollRegistry.dispatch(PageScrollDirection.PAGE_DOWN))
         assertTrue(hit.isEmpty())
 
         PageScrollRegistry.register(

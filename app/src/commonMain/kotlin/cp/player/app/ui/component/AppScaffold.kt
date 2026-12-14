@@ -56,6 +56,27 @@ import cp.player.app.ui.theme.cpPageSurface
  */
 internal val LocalTopBarCollapsed = compositionLocalOf { false }
 
+@OptIn(ExperimentalMaterial3Api::class)
+internal fun TopAppBarState.readCollapsedFraction(): Float {
+    // Unconditionally subscribe to MutableFloatState properties; Material3 short-circuits
+    // collapsedFraction to 0f when heightOffsetLimit == 0f before reading heightOffset.
+    heightOffset
+    return collapsedFraction
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+internal fun TopAppBarState.readOverlappedFraction(): Float {
+    // Unconditionally subscribe to MutableFloatState properties before overlappedFraction
+    // can short-circuit on a non-snapshot heightOffsetLimit == 0f check.
+    heightOffset
+    contentOffset
+    return overlappedFraction
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+internal fun TopAppBarState.isTopBarCollapsed(): Boolean =
+    readCollapsedFraction() >= 0.65f || readOverlappedFraction() > 0.01f
+
 /**
  * 壳层顶栏共享的滚动状态：由 MainScreen 在壳层根部注入，页面登记 behavior 时复用同一个
  * [TopAppBarState]，使顶栏收缩 / 展开位置跨界面切换保持不变。预览 / 测试未注入时为 null，
@@ -357,8 +378,7 @@ fun AppScaffold(
 
     val isTopBarCollapsed by remember(actualScrollBehavior) {
         derivedStateOf {
-            actualScrollBehavior.state.collapsedFraction >= 0.65f ||
-                actualScrollBehavior.state.overlappedFraction > 0.01f
+            actualScrollBehavior.state.isTopBarCollapsed()
         }
     }
 

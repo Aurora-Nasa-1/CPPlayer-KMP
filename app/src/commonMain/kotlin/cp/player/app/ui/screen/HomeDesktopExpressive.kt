@@ -38,12 +38,9 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
-import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,7 +71,6 @@ import cp.player.app.ui.component.isTabletLayout
 import cp.player.app.ui.component.PlaylistCoverCard
 import cp.player.app.ui.component.SectionHeader
 import cp.player.app.ui.component.cpBounceClickable
-import cp.player.app.ui.component.desktopCarouselWheelScroll
 import cp.player.app.ui.component.rememberActiveProviderSupports
 import cp.player.app.ui.theme.CpExpTitle
 import cp.player.app.ui.theme.CpTypography
@@ -88,7 +84,6 @@ import cp.player.core.music.PlaylistSummary
 import cp.player.core.music.RankingSummary
 import cp.player.core.music.TrackSummary
 import cp.player.core.provider.ProviderCapability
-import kotlinx.coroutines.launch
 
 /**
  * 桌面首页的 M3E 表现力版式。
@@ -625,10 +620,14 @@ private fun RecentRailCard(
 // ============================================================ 发现歌单轮播
 
 /**
- * 「发现歌单」从等分栅格改成 **multi-browse 轮播**：一屏里主卡大、邻卡露出，
- * 横向滚轮/拖动都能翻 —— 这是 M3 Expressive 里最能一眼看出「不是栅格」的版式族。
+ * 「发现歌单」：横向大卡轨道（卡宽随可用宽度走，600dp 约 176dp、宽屏 212dp，都是正方形）。
+ *
+ * ⚠️ 这里**不能**用 `HorizontalMultiBrowseCarousel`：它的滚轮只做 Final 兜底，
+ * 而首页这层 ScrollColumn 几乎永远还能继续纵向滚，滚轮永远轮不到轮播上，
+ * 用户看到的就是「没有横向滚动机制」；页面不够宽时它还会把 preferredItemWidth
+ * 挤进单屏，右边缘那张卡被压成一条竖边。`LazyScrollRow` 有原生横向拖拽、
+ * 滚轮到页尾才接管的接力语义，以及底部桌面滚动条，桌面/窄窗口共用同一条路。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DesktopPlaylistStage(
     playlists: List<PlaylistSummary>,
@@ -639,7 +638,6 @@ internal fun DesktopPlaylistStage(
     modifier: Modifier = Modifier,
 ) {
     val s = cpStrings()
-    val scope = rememberCoroutineScope()
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SectionHeader(
             title = s.home.discoveryTitle,
@@ -666,46 +664,29 @@ internal fun DesktopPlaylistStage(
             return@Column
         }
         if (playlists.isEmpty()) return@Column
-        val carouselState = rememberCarouselState { playlists.size }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             // 卡宽随可用宽度走（600dp 约 176dp、宽屏 212dp），高度与卡片正方形保持 1:1，无底部空带。
             val itemWidth = (maxWidth / 3.4f).coerceIn(172.dp, 212.dp)
-            HorizontalMultiBrowseCarousel(
-                state = carouselState,
-                preferredItemWidth = itemWidth,
-                itemSpacing = 14.dp,
-                contentPadding = PaddingValues(0.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(itemWidth)
-                    .desktopCarouselWheelScroll(
-                        onScrollLeft = {
-                            val target = (carouselState.currentItem - 1).coerceAtLeast(0)
-                            if (target != carouselState.currentItem) {
-                                scope.launch { carouselState.animateScrollToItem(target) }
-                            }
-                        },
-                        onScrollRight = {
-                            val target = (carouselState.currentItem + 1).coerceAtMost(playlists.lastIndex)
-                            if (target != carouselState.currentItem) {
-                                scope.launch { carouselState.animateScrollToItem(target) }
-                            }
-                        },
-                        canScrollForward = { carouselState.currentItem < playlists.lastIndex },
-                        canScrollBackward = { carouselState.currentItem > 0 },
-                    ),
-            ) { index ->
-                val playlist = playlists[index]
-                PlaylistCoverCard(
-                    playlist = playlist,
-                    onClick = { onOpen(playlist) },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .maskClip(MaterialTheme.shapes.extraLarge),
-                    fillWidth = true,
-                    fillHeight = true,
-                    onPlayClick = { onPlay(playlist) },
-                )
+            LazyScrollRow(
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(end = 4.dp),
+            ) {
+                itemsIndexed(
+                    playlists,
+                    // 与 LibraryScreen 一致：resourceId 可能为空/重复，拼上 id 才唯一。
+                    key = { _, playlist -> "playlist:${playlist.resourceId}:${playlist.id}" },
+                ) { _, playlist ->
+                    PlaylistCoverCard(
+                        playlist = playlist,
+                        onClick = { onOpen(playlist) },
+                        onPlayClick = { onPlay(playlist) },
+                        fillWidth = true,
+                        fillHeight = true,
+                        modifier = Modifier
+                            .width(itemWidth)
+                            .aspectRatio(1f),
+                    )
+                }
             }
         }
     }

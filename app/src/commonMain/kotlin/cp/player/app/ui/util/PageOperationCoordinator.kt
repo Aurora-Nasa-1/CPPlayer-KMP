@@ -107,8 +107,14 @@ object PageScrollRegistry {
         if (target != null) return target.perform(direction)
         // 页面或详情区已可见就位但到达滚动边界（或内容无需滚动）时，
         // 仍消费本次 PageUp/PageDown/Home/End，避免回落到 Compose ScrollableNode 误滚侧栏。
+        //
+        // 判据只看 `surfaceActive`、**不再**要求 `isVisibleAndLaidOut`：那是布局期实测值，
+        // 页面刚回到屏上（或刚从转场里量成 0 高）时可能还是旧值；那时若不肯吞，
+        // 按键就会漏到聚焦的侧栏上去 —— 正是「PageUp/PageDown 总是滚侧栏」。
+        // 页面确实被压在下面时 `surfaceActive` 已经是 false（见 LocalKeyboardSurfaceActive），
+        // 所以这里放宽不会误伤。
         if (!overlayOnly && candidates.any {
-                it.surfaceActive && it.isVisibleAndLaidOut && it.priority >= KeyboardScrollPriority.PAGE
+                it.surfaceActive && it.priority >= KeyboardScrollPriority.PAGE
             }
         ) {
             return true
@@ -164,8 +170,11 @@ object PageScrollRegistry {
         candidates: List<Entry>,
         direction: PageScrollDirection,
     ): Entry? {
+        // 页面上有任何一个「已激活」的 PAGE 及以上容器，侧栏就不参与竞争 —— 哪怕它此刻
+        // 还没落定尺寸（布局实测值刚翻、或被转场量成过 0）。翻页键被侧栏吃掉，
+        // 当事人看到的正是「焦点被判在侧栏」。
         val activeNonSidebar = candidates.any {
-            it.surfaceActive && it.isVisibleAndLaidOut && it.priority >= KeyboardScrollPriority.PAGE
+            it.surfaceActive && it.priority >= KeyboardScrollPriority.PAGE
         }
         val ordered = candidates
             .asSequence()

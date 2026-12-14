@@ -37,8 +37,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
-import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -886,28 +884,31 @@ internal fun MobileHomeLayout(
                         CpLoadingIndicator(Modifier.size(32.dp))
                     }
                 } else if (state.visiblePlaylists.isNotEmpty()) {
-                    val mobileCarouselPlaylists = remember(state.visiblePlaylists) {
+                    // ⚠️ 别换回 HorizontalMultiBrowseCarousel：它自己只吃 Initial 之后的滚轮，
+                    // 而首页这一层 LazyScrollColumn 几乎永远还能纵向滚，滚轮永远轮不到轮播，
+                    // 表现就是「没有横向滚动机制」；窄屏上它还会把 preferredItemWidth 压进单屏，
+                    // 右边缘那张卡被挤成一条竖边。LazyScrollRow 有原生拖拽 + 滚轮接力（到页尾才接管）
+                    // + 底部滚动条，卡宽写死成正方形，多窄都不会变形。
+                    val mobilePlaylists = remember(state.visiblePlaylists) {
                         state.visiblePlaylists.take(20)
                     }
-                    val carouselState = rememberCarouselState { mobileCarouselPlaylists.size }
-                    HorizontalMultiBrowseCarousel(
-                        state = carouselState,
-                        preferredItemWidth = 176.dp,
-                        itemSpacing = 12.dp,
-                        contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier.fillMaxWidth().height(176.dp),
-                    ) { index ->
-                        val playlist = mobileCarouselPlaylists[index]
-                        PlaylistCoverCard(
-                            playlist = playlist,
-                            onClick = { actions.onOpenPlaylist(playlist) },
-                            onPlayClick = { actions.onPlayPlaylist(playlist) },
-                            fillWidth = true,
-                            fillHeight = true,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .maskClip(MaterialTheme.shapes.extraLarge),
-                        )
+                    LazyScrollRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(
+                            mobilePlaylists,
+                            // 与 LibraryScreen 一致：resourceId 可能为空/重复，拼上 id 才唯一。
+                            key = { playlist -> "playlist:${playlist.resourceId}:${playlist.id}" },
+                        ) { playlist ->
+                            PlaylistCoverCard(
+                                playlist = playlist,
+                                onClick = { actions.onOpenPlaylist(playlist) },
+                                onPlayClick = { actions.onPlayPlaylist(playlist) },
+                                fillWidth = true,
+                                fillHeight = true,
+                                modifier = Modifier
+                                    .width(156.dp)
+                                    .aspectRatio(1f),
+                            )
+                        }
                     }
                 }
             }

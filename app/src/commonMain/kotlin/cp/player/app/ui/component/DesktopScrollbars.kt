@@ -35,7 +35,6 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -145,8 +144,7 @@ fun ScrollColumn(
     val priority = LocalKeyboardScrollPriority.current
     val surfaceActive = LocalKeyboardSurfaceActive.current
     val scope = rememberCoroutineScope()
-    var isLaidOut by remember { mutableStateOf(false) }
-    var hasFocus by remember { mutableStateOf(false) }
+    val layoutState = remember { ScrollEntryLayoutState() }
     var viewportHeightPx by remember { mutableFloatStateOf(0f) }
 
     val deltaDispatcher = remember(state) { ScrollDeltaDispatcher(state, scope) }
@@ -154,6 +152,9 @@ fun ScrollColumn(
         PageScrollRegistry.Entry(
             priority = priority,
             surfaceActive = surfaceActive,
+            // 用最近一次实测值初始化：entry 被重建（换 state）时不该退回「未就位」。
+            isVisibleAndLaidOut = layoutState.laidOut,
+            hasFocusedChild = layoutState.focused,
             canScrollUp = { state.canScrollBackward },
             canScrollDown = { state.canScrollForward },
             performScrollDelta = { deltaPx -> deltaDispatcher.dispatch(deltaPx) },
@@ -188,12 +189,12 @@ fun ScrollColumn(
             },
         )
     }
+    // `priority` / `surfaceActive` 来自组合（CompositionLocal 与参数，都是被观察的），
+    // 每次重组都同步；「已就位 / 已获焦」则只能由布局与焦点回调直写 entry，见 ScrollEntryLayoutState。
     SideEffect {
         deltaDispatcher.userScrollEnabled = userScrollEnabled
         scrollEntry.priority = priority
         scrollEntry.surfaceActive = surfaceActive && userScrollEnabled
-        scrollEntry.isVisibleAndLaidOut = isLaidOut
-        scrollEntry.hasFocusedChild = hasFocus
     }
     DisposableEffect(scrollEntry) {
         PageScrollRegistry.register(scrollEntry)
@@ -207,10 +208,15 @@ fun ScrollColumn(
     val hovered by hoverSource.collectIsHoveredAsState()
     val trackedModifier = modifier
         .onGloballyPositioned { coords ->
-            isLaidOut = coords.syncToScrollEntry(scrollEntry)
+            val laidOut = coords.syncToScrollEntry(scrollEntry)
+            layoutState.laidOut = laidOut
+            scrollEntry.isVisibleAndLaidOut = laidOut
             viewportHeightPx = coords.size.height.toFloat()
         }
-        .onFocusChanged { hasFocus = it.hasFocus }
+        .onFocusChanged { focus ->
+            layoutState.focused = focus.hasFocus
+            scrollEntry.hasFocusedChild = focus.hasFocus
+        }
     val containerModifier = if (autoHideScrollbar) trackedModifier.hoverable(hoverSource) else trackedModifier
     Box(containerModifier) {
         Column(
@@ -264,8 +270,7 @@ fun LazyScrollColumn(
     val priority = LocalKeyboardScrollPriority.current
     val surfaceActive = LocalKeyboardSurfaceActive.current
     val scope = rememberCoroutineScope()
-    var isLaidOut by remember { mutableStateOf(false) }
-    var hasFocus by remember { mutableStateOf(false) }
+    val layoutState = remember { ScrollEntryLayoutState() }
     var viewportHeightPx by remember { mutableFloatStateOf(0f) }
 
     val deltaDispatcher = remember(state) { ScrollDeltaDispatcher(state, scope) }
@@ -273,6 +278,9 @@ fun LazyScrollColumn(
         PageScrollRegistry.Entry(
             priority = priority,
             surfaceActive = surfaceActive,
+            // 用最近一次实测值初始化：entry 被重建（换 state）时不该退回「未就位」。
+            isVisibleAndLaidOut = layoutState.laidOut,
+            hasFocusedChild = layoutState.focused,
             canScrollUp = { state.canScrollBackward },
             canScrollDown = { state.canScrollForward },
             performScrollDelta = { deltaPx -> deltaDispatcher.dispatch(deltaPx) },
@@ -312,12 +320,11 @@ fun LazyScrollColumn(
             },
         )
     }
+    // 同 ScrollColumn：只有组合期的量走 SideEffect，「已就位 / 已获焦」由布局与焦点回调直写 entry。
     SideEffect {
         deltaDispatcher.userScrollEnabled = userScrollEnabled
         scrollEntry.priority = priority
         scrollEntry.surfaceActive = surfaceActive && userScrollEnabled
-        scrollEntry.isVisibleAndLaidOut = isLaidOut
-        scrollEntry.hasFocusedChild = hasFocus
     }
     DisposableEffect(scrollEntry) {
         PageScrollRegistry.register(scrollEntry)
@@ -331,10 +338,15 @@ fun LazyScrollColumn(
     val hovered by hoverSource.collectIsHoveredAsState()
     val trackedModifier = modifier
         .onGloballyPositioned { coords ->
-            isLaidOut = coords.syncToScrollEntry(scrollEntry)
+            val laidOut = coords.syncToScrollEntry(scrollEntry)
+            layoutState.laidOut = laidOut
+            scrollEntry.isVisibleAndLaidOut = laidOut
             viewportHeightPx = coords.size.height.toFloat()
         }
-        .onFocusChanged { hasFocus = it.hasFocus }
+        .onFocusChanged { focus ->
+            layoutState.focused = focus.hasFocus
+            scrollEntry.hasFocusedChild = focus.hasFocus
+        }
     val containerModifier = if (autoHideScrollbar) trackedModifier.hoverable(hoverSource) else trackedModifier
     Box(containerModifier) {
         // 这里刻意只 `fillMaxWidth` 而不是 `fillMaxSize`：几个底部弹层用的是
@@ -456,6 +468,22 @@ fun LazyScrollRow(
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
         )
     }
+}
+
+/**
+ * 滚动容器「是否已就位 / 是否持有键盘焦点」的最近一次实测值（**普通字段，不是 snapshot state**）。
+ *
+ * 这两个量只喂给 [PageScrollRegistry.Entry]，从不参与组合。早先它们是 `mutableStateOf`
+ * 再由 `SideEffect` 抄进 entry —— 那是错的：`SideEffect` 里的读取**不参与快照观察**，
+ * 布局回调写进去不会触发重组，抄写那一步也就不再执行。于是值可能永远停在 `false`
+ * （最典型：从搜索页来回一趟，页面中途被量成 0 高），注册表把在屏的首页判成「未就位」，
+ * `PageUp` / `PageDown` / `Home` / `End` 找不到页面目标就直接漏给聚焦的侧栏。
+ *
+ * 现在由 `onGloballyPositioned` / `onFocusChanged` 直写，entry 重建时也用这里的最新值初始化。
+ */
+private class ScrollEntryLayoutState {
+    var laidOut: Boolean = false
+    var focused: Boolean = false
 }
 
 private class ScrollDeltaDispatcher(

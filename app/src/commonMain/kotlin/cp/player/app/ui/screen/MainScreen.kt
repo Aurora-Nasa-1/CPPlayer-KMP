@@ -112,6 +112,7 @@ import cp.player.app.ui.component.CpBackButton
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.cpLiquidGlass
 import cp.player.app.ui.component.cpPressScale
+import cp.player.app.ui.component.isTopBarCollapsed
 import cp.player.app.ui.component.observeBottomBarDrag
 import cp.player.app.ui.navigation.AppNavKey
 import cp.player.app.ui.navigation.LocalActiveTabTapNonce
@@ -1228,8 +1229,7 @@ private fun AppTopBar(
     )
     val isTopBarCollapsed by remember(barScrollBehavior) {
         derivedStateOf {
-            val state = barScrollBehavior?.state ?: return@derivedStateOf false
-            state.collapsedFraction >= 0.65f || state.overlappedFraction > 0.01f
+            barScrollBehavior?.state?.isTopBarCollapsed() ?: false
         }
     }
     val topBarGlassModifier = Modifier.cpLiquidGlass(
