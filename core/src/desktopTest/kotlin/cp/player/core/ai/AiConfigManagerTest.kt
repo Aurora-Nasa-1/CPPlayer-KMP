@@ -101,4 +101,98 @@ class AiConfigManagerTest {
 
         assertTrue(result.isFailure)
     }
+
+    @Test
+    fun testCentralizedFeatureSwitchesAndModelOverride() {
+        val storage = InMemorySettingsStorage()
+        val manager = AiConfigManager(storage = storage)
+
+        // 默认情况下：中心总开关开，逐字对齐默认关，凭证未配置
+        assertFalse(manager.currentConfig.karaokeAlignmentEnabled)
+        assertEquals(AiFeatureStatus.DISABLED_BY_FEATURE, manager.currentConfig.featureStatus(AiFeatureId.KARAOKE_ALIGNMENT))
+
+        // 开启逐字对齐，但尚未填写 API Key -> NOT_CONFIGURED
+        manager.setFeatureEnabled(AiFeatureId.KARAOKE_ALIGNMENT, true)
+        assertTrue(manager.currentConfig.karaokeAlignmentEnabled)
+        assertEquals(AiFeatureStatus.NOT_CONFIGURED, manager.currentConfig.featureStatus(AiFeatureId.KARAOKE_ALIGNMENT))
+
+        // 填入集中式凭证后 -> READY，且未填专用模型时复用全局模型
+        manager.selectProviderPreset(AiProviderType.GEMINI)
+        manager.updateConfig(manager.currentConfig.copy(apiKey = "AIzaTestKey12345"))
+        assertEquals(AiFeatureStatus.READY, manager.currentConfig.featureStatus(AiFeatureId.KARAOKE_ALIGNMENT))
+        assertEquals("gemini-1.5-flash", manager.currentConfig.effectiveModelFor(AiFeatureId.KARAOKE_ALIGNMENT))
+
+        // 单独指定多模态模型覆写 -> 仅影响对应功能，不影响全局主模型
+        manager.updateConfig(manager.currentConfig.copy(karaokeAlignmentModel = "gemini-2.5-flash"))
+        assertEquals("gemini-2.5-flash", manager.currentConfig.effectiveModelFor(AiFeatureId.KARAOKE_ALIGNMENT))
+        assertEquals("gemini-1.5-flash", manager.currentConfig.effectiveModelFor(AiFeatureId.A2UI_DJ_DESK))
+
+        // 持久化重载验证
+        val reloaded = AiConfigManager(storage = storage)
+        assertTrue(reloaded.currentConfig.karaokeAlignmentEnabled)
+        assertEquals("gemini-2.5-flash", reloaded.currentConfig.karaokeAlignmentModel)
+
+        // 关闭中心总开关 -> 所有 AI 功能统一暂停
+        reloaded.updateConfig(reloaded.currentConfig.copy(enabled = false))
+        assertFalse(reloaded.currentConfig.isFeatureEnabled(AiFeatureId.KARAOKE_ALIGNMENT))
+        assertFalse(reloaded.currentConfig.isFeatureEnabled(AiFeatureId.A2UI_DJ_DESK))
+        assertEquals(AiFeatureStatus.DISABLED_BY_MASTER, reloaded.currentConfig.featureStatus(AiFeatureId.KARAOKE_ALIGNMENT))
+    }
+
+    @Test
+    fun testMultimodalAudioPayloadBuilders() {
+        val manager = AiConfigManager(storage = InMemorySettingsStorage())
+
+        val openAiPayload = manager.buildOpenAiMultimodalAudioPayload(
+            model = "gpt-4o-audio-preview",
+            prompt = "align lyrics",
+            systemPrompt = "sys",
+            audioBase64 = "AQID",
+            audioFormat = "audio/mpeg",
+            temperature = 0.1f,
+            jsonMode = true,
+        )
+        assertEquals("gpt-4o-audio-preview", openAiPayload["model"].toString().trim('"'))
+        assertTrue(openAiPayload.toString().contains("\"input_audio\""))
+        assertTrue(openAiPayload.toString().contains("\"mp3\""))
+        assertTrue(openAiPayload.toString().contains("\"json_object\""))
+
+        val geminiNative = manager.buildGeminiNativeAudioPayload(
+            prompt = "align lyrics",
+            systemPrompt = "sys",
+            audioBase64 = "AQID",
+            mimeType = "audio/mpeg",
+            temperature = 0.1f,
+            jsonMode = true,
+        )
+        assertTrue(geminiNative.toString().contains("\"inline_data\""))
+        assertTrue(geminiNative.toString().contains("\"application/json\""))
+
+        assertTrue(manager.isNativeGeminiEndpoint(AiProviderType.GEMINI, "https://generativelanguage.googleapis.com/v1beta"))
+        assertFalse(manager.isNativeGeminiEndpoint(AiProviderType.GEMINI, "https://generativelanguage.googleapis.com/v1beta/openai"))
+    }
+
+    @Test
+    fun testDebugLoggingConfigAndRingBuffer() {
+        AiDebugLog.clear()
+        val storage = InMemorySettingsStorage()
+        val manager = AiConfigManager(storage = storage)
+        assertFalse(manager.currentConfig.debugLogging)
+
+        manager.updateConfig(manager.currentConfig.copy(debugLogging = true))
+        val reloaded = AiConfigManager(storage = storage)
+        assertTrue(reloaded.currentConfig.debugLogging)
+
+        AiDebugLog.record(
+            feature = "测试",
+            model = "gemini-2.5-flash",
+            endpoint = "https://example.com",
+            rawResponse = "{\"ok\":true}",
+            success = true,
+            elapsedMs = 42L,
+        )
+        assertEquals(1, AiDebugLog.entriesFlow.value.size)
+        assertEquals("{\"ok\":true}", AiDebugLog.entriesFlow.value.first().rawResponse)
+        AiDebugLog.clear()
+    }
 }

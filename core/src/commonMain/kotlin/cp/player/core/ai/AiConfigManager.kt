@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -30,7 +31,7 @@ import kotlinx.serialization.json.put
 import kotlin.time.TimeSource
 
 /**
- * AI 服务与 A2UI 生成式界面的统一配置与通信管理器。
+ * AI 服务与多功能能力的中心化配置与通信管理器。
  */
 class AiConfigManager(
     private val storage: SettingsStorage = defaultSettingsStorage(SETTINGS_NAMESPACE),
@@ -49,6 +50,11 @@ class AiConfigManager(
         private const val KEY_EXPRESSIVE_MOTION = "ai_expressive_motion"
         private const val KEY_HAPTIC = "ai_haptic_feedback"
         private const val KEY_OFFLINE_SIMULATION = "ai_offline_simulation"
+        private const val KEY_KARAOKE_ALIGNMENT_ENABLED = "ai_karaoke_alignment_enabled"
+        private const val KEY_KARAOKE_ALIGNMENT_MODEL = "ai_karaoke_alignment_model"
+        private const val KEY_KARAOKE_ALIGNMENT_SKIP_EXISTING = "ai_karaoke_alignment_skip_existing"
+        private const val KEY_A2UI_ENABLED = "ai_a2ui_enabled"
+        private const val KEY_DEBUG_LOGGING = "ai_debug_logging"
 
         val instance: AiConfigManager by lazy { AiConfigManager() }
     }
@@ -58,7 +64,9 @@ class AiConfigManager(
         isLenient = true
     }
 
-    private val _configFlow = MutableStateFlow(loadConfig())
+    private val _configFlow = MutableStateFlow(loadConfig().also {
+        AiDebugLog.consoleLoggingEnabled = it.debugLogging
+    })
     val configFlow: StateFlow<AiConfig> = _configFlow.asStateFlow()
 
     val currentConfig: AiConfig get() = _configFlow.value
@@ -86,6 +94,11 @@ class AiConfigManager(
             expressiveMotion = getBool(KEY_EXPRESSIVE_MOTION, true),
             hapticFeedback = getBool(KEY_HAPTIC, true),
             offlineSimulation = getBool(KEY_OFFLINE_SIMULATION, true),
+            karaokeAlignmentEnabled = getBool(KEY_KARAOKE_ALIGNMENT_ENABLED, false),
+            karaokeAlignmentModel = storage.getString(KEY_KARAOKE_ALIGNMENT_MODEL).orEmpty(),
+            karaokeAlignmentSkipExistingWordLevel = getBool(KEY_KARAOKE_ALIGNMENT_SKIP_EXISTING, true),
+            a2uiEnabled = getBool(KEY_A2UI_ENABLED, true),
+            debugLogging = getBool(KEY_DEBUG_LOGGING, false),
         )
     }
 
@@ -103,7 +116,18 @@ class AiConfigManager(
         storage.putString(KEY_EXPRESSIVE_MOTION, config.expressiveMotion.toString())
         storage.putString(KEY_HAPTIC, config.hapticFeedback.toString())
         storage.putString(KEY_OFFLINE_SIMULATION, config.offlineSimulation.toString())
+        storage.putString(KEY_KARAOKE_ALIGNMENT_ENABLED, config.karaokeAlignmentEnabled.toString())
+        storage.putString(KEY_KARAOKE_ALIGNMENT_MODEL, config.karaokeAlignmentModel)
+        storage.putString(KEY_KARAOKE_ALIGNMENT_SKIP_EXISTING, config.karaokeAlignmentSkipExistingWordLevel.toString())
+        storage.putString(KEY_A2UI_ENABLED, config.a2uiEnabled.toString())
+        storage.putString(KEY_DEBUG_LOGGING, config.debugLogging.toString())
+        AiDebugLog.consoleLoggingEnabled = config.debugLogging
         _configFlow.value = config
+    }
+
+    /** 按中心化功能标识快捷切换启用状态并落盘。 */
+    fun setFeatureEnabled(feature: AiFeatureId, enabled: Boolean) {
+        updateConfig(currentConfig.withFeatureEnabled(feature, enabled))
     }
 
     /**
@@ -178,12 +202,43 @@ class AiConfigManager(
 
         val latency = mark.elapsedNow().inWholeMilliseconds
         if (chatResponse.status.isSuccess()) {
+            val body = runCatching { chatResponse.bodyAsText() }.getOrDefault("")
+            AiDebugLog.record(
+                feature = "连接测试",
+                model = config.model.trim(),
+                endpoint = "POST $chatUrl",
+                requestMeta = "probe",
+                promptPreview = "ping",
+                rawResponse = body,
+                success = true,
+                elapsedMs = latency,
+                statusSummary = "HTTP ${chatResponse.status.value} · ${latency}ms",
+            )
             latency
         } else if (chatResponse.status == HttpStatusCode.Unauthorized || chatResponse.status == HttpStatusCode.Forbidden) {
+            val body = runCatching { chatResponse.bodyAsText() }.getOrDefault("")
+            AiDebugLog.record(
+                feature = "连接测试",
+                model = config.model.trim(),
+                endpoint = "POST $chatUrl",
+                rawResponse = body,
+                success = false,
+                elapsedMs = latency,
+                statusSummary = "认证失败 HTTP ${chatResponse.status.value}",
+            )
             throw IllegalStateException("认证失败 (HTTP ${chatResponse.status.value}): API Key 无效或配额超限")
         } else {
-            val body = runCatching { chatResponse.bodyAsText().take(120) }.getOrDefault("")
-            throw IllegalStateException("端点响应异常 (HTTP ${chatResponse.status.value}): $body")
+            val body = runCatching { chatResponse.bodyAsText() }.getOrDefault("")
+            AiDebugLog.record(
+                feature = "连接测试",
+                model = config.model.trim(),
+                endpoint = "POST $chatUrl",
+                rawResponse = body,
+                success = false,
+                elapsedMs = latency,
+                statusSummary = "HTTP ${chatResponse.status.value}",
+            )
+            throw IllegalStateException("端点响应异常 (HTTP ${chatResponse.status.value}): ${body.take(120)}")
         }
     }
 
@@ -275,90 +330,130 @@ class AiConfigManager(
         systemPrompt: String? = null,
         onChunk: (String) -> Unit,
         config: AiConfig = currentConfig,
-    ): Result<String> = runCatching {
-        require(config.apiKey.isNotBlank()) { "请先在设置中填写 API Key" }
+        debugFeature: String? = null,
+    ): Result<String> {
+        val mark = TimeSource.Monotonic.markNow()
         val base = config.normalizedBaseUri()
         val chatUrl = "$base/chat/completions"
+        val rawBodyForLog = StringBuilder()
 
-        val requestPayload = buildJsonObject {
-            put("model", config.model.trim())
-            put("stream", config.streamEnabled)
-            put("temperature", config.temperature)
-            put("messages", buildJsonArray {
-                if (!systemPrompt.isNullOrBlank()) {
+        val result = runCatching {
+            require(config.hasValidCredentials()) { "请先在设置中填写 API Key" }
+
+            val requestPayload = buildJsonObject {
+                put("model", config.model.trim())
+                put("stream", config.streamEnabled)
+                put("temperature", config.temperature)
+                put("messages", buildJsonArray {
+                    if (!systemPrompt.isNullOrBlank()) {
+                        add(buildJsonObject {
+                            put("role", "system")
+                            put("content", systemPrompt)
+                        })
+                    }
                     add(buildJsonObject {
-                        put("role", "system")
-                        put("content", systemPrompt)
+                        put("role", "user")
+                        put("content", prompt)
                     })
-                }
-                add(buildJsonObject {
-                    put("role", "user")
-                    put("content", prompt)
                 })
-            })
-        }.toString()
+            }.toString()
 
-        val fullResponse = StringBuilder()
+            val fullResponse = StringBuilder()
 
-        if (!config.streamEnabled) {
+            if (!config.streamEnabled) {
+                val response = httpClient.post(chatUrl) {
+                    if (config.apiKey.isNotBlank()) {
+                        header("Authorization", "Bearer ${config.apiKey.trim()}")
+                    }
+                    contentType(ContentType.Application.Json)
+                    setBody(requestPayload)
+                }
+                val text = response.bodyAsText()
+                rawBodyForLog.append(text)
+                if (!response.status.isSuccess()) {
+                    throw IllegalStateException("HTTP ${response.status.value}: ${text.take(200)}")
+                }
+                val parsed = json.parseToJsonElement(text).jsonObject
+                val content = parsed["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+                    ?.get("message")?.jsonObject
+                    ?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty()
+                onChunk(content)
+                return@runCatching content
+            }
+
             val response = httpClient.post(chatUrl) {
                 if (config.apiKey.isNotBlank()) {
                     header("Authorization", "Bearer ${config.apiKey.trim()}")
                 }
                 contentType(ContentType.Application.Json)
                 setBody(requestPayload)
+                timeout {
+                    requestTimeoutMillis = 60000
+                    socketTimeoutMillis = 30000
+                }
             }
+
             if (!response.status.isSuccess()) {
-                throw IllegalStateException("HTTP ${response.status.value}: ${response.bodyAsText().take(200)}")
+                val errBody = runCatching { response.bodyAsText() }.getOrDefault("")
+                rawBodyForLog.append(errBody)
+                throw IllegalStateException("HTTP ${response.status.value}: ${errBody.take(200)}")
             }
-            val text = response.bodyAsText()
-            val parsed = json.parseToJsonElement(text).jsonObject
-            val content = parsed["choices"]?.jsonArray?.firstOrNull()?.jsonObject
-                ?.get("message")?.jsonObject
-                ?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty()
-            onChunk(content)
-            return@runCatching content
-        }
 
-        val response = httpClient.post(chatUrl) {
-            if (config.apiKey.isNotBlank()) {
-                header("Authorization", "Bearer ${config.apiKey.trim()}")
-            }
-            contentType(ContentType.Application.Json)
-            setBody(requestPayload)
-            timeout {
-                requestTimeoutMillis = 60000
-                socketTimeoutMillis = 30000
-            }
-        }
-
-        if (!response.status.isSuccess()) {
-            throw IllegalStateException("HTTP ${response.status.value}: ${response.bodyAsText().take(200)}")
-        }
-
-        val channel = response.bodyAsChannel()
-        while (!channel.isClosedForRead) {
-            val line = channel.readUTF8Line() ?: break
-            val trimmed = line.trim()
-            if (trimmed.startsWith("data:")) {
-                val dataPayload = trimmed.removePrefix("data:").trim()
-                if (dataPayload == "[DONE]") break
-                if (dataPayload.isNotEmpty()) {
-                    runCatching {
-                        val element = json.parseToJsonElement(dataPayload).jsonObject
-                        val delta = element["choices"]?.jsonArray?.firstOrNull()?.jsonObject
-                            ?.get("delta")?.jsonObject
-                            ?.get("content")?.jsonPrimitive?.contentOrNull
-                        if (!delta.isNullOrEmpty()) {
-                            fullResponse.append(delta)
-                            onChunk(delta)
+            val channel = response.bodyAsChannel()
+            while (!channel.isClosedForRead) {
+                val line = channel.readUTF8Line() ?: break
+                val trimmed = line.trim()
+                if (trimmed.startsWith("data:")) {
+                    val dataPayload = trimmed.removePrefix("data:").trim()
+                    if (dataPayload == "[DONE]") break
+                    if (dataPayload.isNotEmpty()) {
+                        runCatching {
+                            val element = json.parseToJsonElement(dataPayload).jsonObject
+                            val delta = element["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+                                ?.get("delta")?.jsonObject
+                                ?.get("content")?.jsonPrimitive?.contentOrNull
+                            if (!delta.isNullOrEmpty()) {
+                                fullResponse.append(delta)
+                                onChunk(delta)
+                            }
                         }
                     }
                 }
             }
+
+            rawBodyForLog.clear()
+            rawBodyForLog.append(fullResponse)
+            fullResponse.toString()
         }
 
-        fullResponse.toString()
+        if (debugFeature != null) {
+            val elapsed = mark.elapsedNow().inWholeMilliseconds
+            val promptLog = buildString {
+                if (!systemPrompt.isNullOrBlank()) {
+                    appendLine("[System]")
+                    appendLine(systemPrompt)
+                }
+                appendLine("[User]")
+                append(prompt)
+            }
+            val rawOut = result.getOrNull() ?: rawBodyForLog.toString().ifBlank { result.exceptionOrNull()?.message.orEmpty() }
+            AiDebugLog.record(
+                feature = debugFeature,
+                model = config.model.trim(),
+                endpoint = "POST $chatUrl",
+                requestMeta = "stream=${config.streamEnabled}, temp=${config.temperature}",
+                promptPreview = promptLog,
+                rawResponse = rawOut,
+                success = result.isSuccess,
+                elapsedMs = elapsed,
+                statusSummary = if (result.isSuccess) {
+                    "返回 ${rawOut.length} 字符"
+                } else {
+                    result.exceptionOrNull()?.message ?: "请求失败"
+                },
+            )
+        }
+        return result
     }
 
     /**
@@ -391,7 +486,9 @@ class AiConfigManager(
                 }
                 fullContent.append(chunk)
                 onChunk(chunk)
-            }
+            },
+            config = config,
+            debugFeature = "生成测试",
         )
 
         val totalTime = startTime.elapsedNow().inWholeMilliseconds
@@ -407,5 +504,320 @@ class AiConfigManager(
             val ex = chatResult.exceptionOrNull()
             throw (ex ?: IllegalStateException("生成测试未产生有效响应"))
         }
+    }
+
+    /**
+     * 发起带音频输入的多模态模型请求（兼容 OpenAI `input_audio` 与原生 Gemini `generateContent`）。
+     * 内部采用流式 Base64 编码直写请求体，避免将超大 Base64 与 JSON 字符串同时保留在堆内存中。
+     */
+    suspend fun requestMultimodalAudioChat(
+        prompt: String,
+        systemPrompt: String? = null,
+        audioBytes: ByteArray,
+        audioFormat: String,
+        modelOverride: String? = null,
+        temperatureOverride: Float? = null,
+        jsonMode: Boolean = true,
+        timeoutMs: Long = 120_000L,
+        config: AiConfig = currentConfig,
+    ): Result<String> = sendMultimodalAudioRequest(
+        prompt = prompt,
+        systemPrompt = systemPrompt,
+        audioBytes = audioBytes,
+        audioFilePath = null,
+        audioByteCount = audioBytes.size.toLong(),
+        audioFormat = audioFormat,
+        modelOverride = modelOverride,
+        temperatureOverride = temperatureOverride,
+        jsonMode = jsonMode,
+        timeoutMs = timeoutMs,
+        config = config,
+    )
+
+    /**
+     * 基于磁盘音频文件流式发起多模态模型请求（48 KB 分块 Base64 编码，堆内存峰值 < 512 KB）。
+     */
+    suspend fun requestMultimodalAudioFileChat(
+        prompt: String,
+        systemPrompt: String? = null,
+        audioFilePath: String,
+        audioByteCount: Long,
+        audioFormat: String,
+        modelOverride: String? = null,
+        temperatureOverride: Float? = null,
+        jsonMode: Boolean = true,
+        timeoutMs: Long = 120_000L,
+        config: AiConfig = currentConfig,
+    ): Result<String> = sendMultimodalAudioRequest(
+        prompt = prompt,
+        systemPrompt = systemPrompt,
+        audioBytes = null,
+        audioFilePath = audioFilePath,
+        audioByteCount = audioByteCount,
+        audioFormat = audioFormat,
+        modelOverride = modelOverride,
+        temperatureOverride = temperatureOverride,
+        jsonMode = jsonMode,
+        timeoutMs = timeoutMs,
+        config = config,
+    )
+
+    internal fun prefersStrictMp3OrWavAudio(config: AiConfig = currentConfig): Boolean {
+        val base = config.normalizedBaseUri().lowercase()
+        if (isNativeGeminiEndpoint(config.provider, base)) return false
+        return config.provider == AiProviderType.OPENAI || base.contains("api.openai.com")
+    }
+
+    private suspend fun sendMultimodalAudioRequest(
+        prompt: String,
+        systemPrompt: String?,
+        audioBytes: ByteArray?,
+        audioFilePath: String?,
+        audioByteCount: Long,
+        audioFormat: String,
+        modelOverride: String?,
+        temperatureOverride: Float?,
+        jsonMode: Boolean,
+        timeoutMs: Long,
+        config: AiConfig,
+    ): Result<String> = runCatching {
+        require(config.hasValidCredentials()) { "请先在 AI 设置中配置接口与 API Key" }
+        require(audioByteCount > 0L) { "音频数据为空" }
+        val effectiveModel = modelOverride?.trim()?.ifEmpty { null } ?: config.model.trim()
+        require(effectiveModel.isNotEmpty()) { "请先配置有效的模型标识" }
+        val temperature = (temperatureOverride ?: config.temperature).coerceIn(0f, 1f)
+        val normalizedFormat = normalizeAudioFormat(audioFormat)
+        val base = config.normalizedBaseUri()
+        val sentinel = findUniqueSentinel(prompt, systemPrompt)
+
+        if (isNativeGeminiEndpoint(config.provider, base)) {
+            val url = "$base/models/$effectiveModel:generateContent?key=${config.apiKey.trim()}"
+            val template = buildGeminiNativeAudioPayload(
+                prompt = prompt,
+                systemPrompt = systemPrompt,
+                audioBase64 = sentinel,
+                mimeType = audioMimeTypeOf(normalizedFormat),
+                temperature = temperature,
+                jsonMode = jsonMode,
+            ).toString()
+            val (prefixBytes, suffixBytes) = splitPayloadAroundSentinel(template, sentinel)
+            val response = httpClient.post(url) {
+                setBody(
+                    createStreamingJsonAudioContent(
+                        prefixBytes = prefixBytes,
+                        suffixBytes = suffixBytes,
+                        audioBytes = audioBytes,
+                        audioFilePath = audioFilePath,
+                        audioByteCount = audioByteCount,
+                    ),
+                )
+                timeout {
+                    requestTimeoutMillis = timeoutMs
+                    connectTimeoutMillis = 15_000
+                    socketTimeoutMillis = timeoutMs
+                }
+            }
+            val bodyText = response.bodyAsText()
+            if (!response.status.isSuccess()) {
+                throw IllegalStateException("HTTP ${response.status.value}: ${bodyText.take(400)}")
+            }
+            extractGeminiNativeText(bodyText)
+        } else {
+            val chatUrl = "$base/chat/completions"
+
+            suspend fun postOpenAi(withResponseFormat: Boolean): io.ktor.client.statement.HttpResponse {
+                val template = buildOpenAiMultimodalAudioPayload(
+                    model = effectiveModel,
+                    prompt = prompt,
+                    systemPrompt = systemPrompt,
+                    audioBase64 = sentinel,
+                    audioFormat = normalizedFormat,
+                    temperature = temperature,
+                    jsonMode = withResponseFormat,
+                ).toString()
+                val (prefixBytes, suffixBytes) = splitPayloadAroundSentinel(template, sentinel)
+                return httpClient.post(chatUrl) {
+                    if (config.apiKey.isNotBlank()) {
+                        header("Authorization", "Bearer ${config.apiKey.trim()}")
+                    }
+                    setBody(
+                        createStreamingJsonAudioContent(
+                            prefixBytes = prefixBytes,
+                            suffixBytes = suffixBytes,
+                            audioBytes = audioBytes,
+                            audioFilePath = audioFilePath,
+                            audioByteCount = audioByteCount,
+                        ),
+                    )
+                    timeout {
+                        requestTimeoutMillis = timeoutMs
+                        connectTimeoutMillis = 15_000
+                        socketTimeoutMillis = timeoutMs
+                    }
+                }
+            }
+
+            var response = postOpenAi(withResponseFormat = jsonMode)
+            var bodyText = response.bodyAsText()
+            // 部分第三方代理或旧版 audio 模型不支持 response_format=json_object，遇 400/422 自动回退一次
+            if (jsonMode && (response.status == HttpStatusCode.BadRequest || response.status == HttpStatusCode.UnprocessableEntity)) {
+                response = postOpenAi(withResponseFormat = false)
+                bodyText = response.bodyAsText()
+            }
+            if (!response.status.isSuccess()) {
+                throw IllegalStateException("HTTP ${response.status.value}: ${bodyText.take(400)}")
+            }
+            extractOpenAiChatText(bodyText)
+        }
+    }
+
+    private fun findUniqueSentinel(prompt: String, systemPrompt: String?): String {
+        var idx = 0
+        while (true) {
+            val candidate = "__CP_AUDIO_B64_SLOT_${idx}__"
+            if (!prompt.contains(candidate) && (systemPrompt == null || !systemPrompt.contains(candidate))) {
+                return candidate
+            }
+            idx++
+        }
+    }
+
+    private fun splitPayloadAroundSentinel(template: String, sentinel: String): Pair<ByteArray, ByteArray> {
+        val pos = template.indexOf(sentinel)
+        require(pos >= 0) { "无法构造流式音频 JSON 模板" }
+        val prefix = template.substring(0, pos).encodeToByteArray()
+        val suffix = template.substring(pos + sentinel.length).encodeToByteArray()
+        return prefix to suffix
+    }
+
+    internal fun isNativeGeminiEndpoint(provider: AiProviderType, normalizedBaseUri: String): Boolean {
+        val clean = normalizedBaseUri.trim().trimEnd('/').lowercase()
+        if (clean.endsWith("/openai")) return false
+        return provider == AiProviderType.GEMINI ||
+            clean.contains("generativelanguage.googleapis.com")
+    }
+
+    internal fun buildOpenAiMultimodalAudioPayload(
+        model: String,
+        prompt: String,
+        systemPrompt: String?,
+        audioBase64: String,
+        audioFormat: String,
+        temperature: Float,
+        jsonMode: Boolean = false,
+    ): JsonObject = buildJsonObject {
+        put("model", model)
+        put("stream", false)
+        put("temperature", temperature)
+        if (jsonMode) {
+            put("response_format", buildJsonObject {
+                put("type", "json_object")
+            })
+        }
+        put("messages", buildJsonArray {
+            if (!systemPrompt.isNullOrBlank()) {
+                add(buildJsonObject {
+                    put("role", "system")
+                    put("content", systemPrompt)
+                })
+            }
+            add(buildJsonObject {
+                put("role", "user")
+                put("content", buildJsonArray {
+                    add(buildJsonObject {
+                        put("type", "text")
+                        put("text", prompt)
+                    })
+                    add(buildJsonObject {
+                        put("type", "input_audio")
+                        put("input_audio", buildJsonObject {
+                            put("data", audioBase64)
+                            put("format", normalizeAudioFormat(audioFormat))
+                        })
+                    })
+                })
+            })
+        })
+    }
+
+    internal fun buildGeminiNativeAudioPayload(
+        prompt: String,
+        systemPrompt: String?,
+        audioBase64: String,
+        mimeType: String,
+        temperature: Float,
+        jsonMode: Boolean,
+    ): JsonObject = buildJsonObject {
+        if (!systemPrompt.isNullOrBlank()) {
+            put("systemInstruction", buildJsonObject {
+                put("parts", buildJsonArray {
+                    add(buildJsonObject { put("text", systemPrompt) })
+                })
+            })
+        }
+        put("contents", buildJsonArray {
+            add(buildJsonObject {
+                put("role", "user")
+                put("parts", buildJsonArray {
+                    add(buildJsonObject { put("text", prompt) })
+                    add(buildJsonObject {
+                        put("inline_data", buildJsonObject {
+                            put("mime_type", mimeType)
+                            put("data", audioBase64)
+                        })
+                    })
+                })
+            })
+        })
+        put("generationConfig", buildJsonObject {
+            put("temperature", temperature)
+            if (jsonMode) {
+                put("responseMimeType", "application/json")
+            }
+        })
+    }
+
+    private fun extractOpenAiChatText(rawJson: String): String {
+        val parsed = json.parseToJsonElement(rawJson).jsonObject
+        val contentElement = parsed["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+            ?.get("message")?.jsonObject
+            ?.get("content")
+        return when {
+            contentElement == null -> ""
+            contentElement is kotlinx.serialization.json.JsonPrimitive -> contentElement.contentOrNull.orEmpty()
+            contentElement is kotlinx.serialization.json.JsonArray -> contentElement.joinToString("") { part ->
+                runCatching { part.jsonObject["text"]?.jsonPrimitive?.contentOrNull.orEmpty() }.getOrDefault("")
+            }
+            else -> ""
+        }
+    }
+
+    private fun extractGeminiNativeText(rawJson: String): String {
+        val parsed = json.parseToJsonElement(rawJson).jsonObject
+        val parts = parsed["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
+            ?.get("content")?.jsonObject
+            ?.get("parts")?.jsonArray ?: return ""
+        return parts.joinToString("") { part ->
+            runCatching { part.jsonObject["text"]?.jsonPrimitive?.contentOrNull.orEmpty() }.getOrDefault("")
+        }
+    }
+
+    internal fun normalizeAudioFormat(format: String): String = when (format.trim().lowercase().removePrefix(".")) {
+        "mpeg", "mp3" -> "mp3"
+        "wave", "wav" -> "wav"
+        "flac" -> "flac"
+        "ogg", "opus" -> "ogg"
+        "aac", "adts" -> "aac"
+        "m4a", "mp4" -> "m4a"
+        else -> "mp3"
+    }
+
+    private fun audioMimeTypeOf(format: String): String = when (normalizeAudioFormat(format)) {
+        "wav" -> "audio/wav"
+        "flac" -> "audio/flac"
+        "ogg" -> "audio/ogg"
+        "aac" -> "audio/aac"
+        "m4a" -> "audio/mp4"
+        else -> "audio/mpeg"
     }
 }

@@ -12,13 +12,23 @@ enum class AiProviderType(
     val defaultModel: String,
     val presetModels: List<String>,
     val note: String,
+    val supportsAudioInput: Boolean = false,
 ) {
     OPENAI(
         displayName = "OpenAI",
         defaultBaseUri = "https://api.openai.com/v1",
         defaultModel = "gpt-4o-mini",
-        presetModels = listOf("gpt-4o-mini", "gpt-4o", "o1-mini", "o3-mini", "gpt-3.5-turbo"),
-        note = "标准 OpenAI 兼容接口，支持 GPT-4o 等系列模型",
+        presetModels = listOf(
+            "gpt-4o-mini",
+            "gpt-4o",
+            "gpt-4o-audio-preview",
+            "gpt-4o-mini-audio-preview",
+            "o1-mini",
+            "o3-mini",
+            "gpt-3.5-turbo",
+        ),
+        note = "标准 OpenAI 兼容接口，支持 GPT-4o 与音频多模态模型",
+        supportsAudioInput = true,
     ),
     DEEPSEEK(
         displayName = "DeepSeek",
@@ -26,13 +36,21 @@ enum class AiProviderType(
         defaultModel = "deepseek-chat",
         presetModels = listOf("deepseek-chat", "deepseek-reasoner"),
         note = "深度求索（DeepSeek V3 / R1），高性价比且乐理知识丰富",
+        supportsAudioInput = false,
     ),
     GEMINI(
         displayName = "Google Gemini",
         defaultBaseUri = "https://generativelanguage.googleapis.com/v1beta/openai",
         defaultModel = "gemini-1.5-flash",
-        presetModels = listOf("gemini-1.5-flash", "gemini-1.5-pro", "gemini-2.0-flash-exp"),
-        note = "Google Gemini OpenAI 兼容端点，高速响应与长上下文",
+        presetModels = listOf(
+            "gemini-1.5-flash",
+            "gemini-2.5-flash",
+            "gemini-2.5-pro",
+            "gemini-2.0-flash",
+            "gemini-1.5-pro",
+        ),
+        note = "Google Gemini 多模态与 OpenAI 兼容端点，原生支持音频理解与长上下文",
+        supportsAudioInput = true,
     ),
     OLLAMA(
         displayName = "Ollama (本地)",
@@ -40,22 +58,31 @@ enum class AiProviderType(
         defaultModel = "llama3",
         presetModels = listOf("llama3", "llama3.1", "qwen2.5", "mistral", "deepseek-r1"),
         note = "本地离线大语言模型服务，保护隐私且无需外部网络",
+        supportsAudioInput = false,
     ),
     CUSTOM(
         displayName = "自定义 (Custom)",
         defaultBaseUri = "https://api.openai.com/v1",
         defaultModel = "gpt-4o-mini",
-        presetModels = listOf("gpt-4o-mini", "gpt-4o", "deepseek-chat", "claude-3-5-sonnet"),
+        presetModels = listOf(
+            "gpt-4o-mini",
+            "gpt-4o",
+            "gpt-4o-audio-preview",
+            "gemini-2.5-flash",
+            "deepseek-chat",
+            "claude-3-5-sonnet",
+        ),
         note = "兼容任何 OpenAI 规范的第三方中转或企业私有部署端点",
+        supportsAudioInput = true,
     );
 }
 
 /**
- * AI 与 A2UI 生成式界面全局配置模型。
+ * AI 中心化全局配置模型（统一连接配置 + 多功能开关与按需覆写）。
  */
 @Serializable
 data class AiConfig(
-    /** 是否启用 AI 生成式界面特性 */
+    /** 全局 AI 服务总开关：关闭后所有 AI 功能均暂停调用模型 */
     val enabled: Boolean = true,
     /** 当前选中的供应商类型 */
     val provider: AiProviderType = AiProviderType.CUSTOM,
@@ -63,7 +90,7 @@ data class AiConfig(
     val baseUri: String = AiProviderType.CUSTOM.defaultBaseUri,
     /** 访问密钥 API Key */
     val apiKey: String = "",
-    /** 模型标识符 */
+    /** 全局默认模型标识符 */
     val model: String = AiProviderType.CUSTOM.defaultModel,
     /** 生成随机性 Temperature (0.0 ~ 1.0) */
     val temperature: Float = 0.7f,
@@ -75,6 +102,16 @@ data class AiConfig(
     val hapticFeedback: Boolean = true,
     /** 无 API Key 或在线失败时，是否允许用当前音源的真实曲目做本地编排 */
     val offlineSimulation: Boolean = true,
+    /** 功能开关：是否启用多模态模型逐字歌词卡拉 OK 高精度对齐（默认关闭） */
+    val karaokeAlignmentEnabled: Boolean = false,
+    /** 逐字歌词对齐专用模型覆写（留空则复用全局主模型） */
+    val karaokeAlignmentModel: String = "",
+    /** 逐字歌词对齐时是否跳过已有原生逐字时间戳的曲目（如 TTML/YRC） */
+    val karaokeAlignmentSkipExistingWordLevel: Boolean = true,
+    /** 功能开关：是否启用私人 DJ 台生成式界面（A2UI） */
+    val a2uiEnabled: Boolean = true,
+    /** 调试开关：向控制台输出模型请求摘要与返回原文，并在界面内展示原文调试面板 */
+    val debugLogging: Boolean = false,
 ) {
     /** API Key 的脱敏显示（如 sk-****abcd） */
     fun maskedApiKey(): String {
@@ -92,6 +129,51 @@ data class AiConfig(
     /** 规范化后的 Base URI（去除末尾斜杠） */
     fun normalizedBaseUri(): String {
         return baseUri.trim().trimEnd('/')
+    }
+
+    /** 当前连接凭证是否具备发起在线/本地模型请求的基本条件 */
+    fun hasValidCredentials(): Boolean {
+        if (baseUri.isBlank()) return false
+        return provider == AiProviderType.OLLAMA || apiKey.isNotBlank()
+    }
+
+    /** 查询指定 AI 功能在中心配置与自身开关下是否已开启 */
+    fun isFeatureEnabled(feature: AiFeatureId): Boolean {
+        if (!enabled) return false
+        return when (feature) {
+            AiFeatureId.KARAOKE_ALIGNMENT -> karaokeAlignmentEnabled
+            AiFeatureId.A2UI_DJ_DESK -> a2uiEnabled
+        }
+    }
+
+    /** 查询指定 AI 功能的综合就绪状态 */
+    fun featureStatus(feature: AiFeatureId): AiFeatureStatus {
+        if (!enabled) return AiFeatureStatus.DISABLED_BY_MASTER
+        val selfEnabled = when (feature) {
+            AiFeatureId.KARAOKE_ALIGNMENT -> karaokeAlignmentEnabled
+            AiFeatureId.A2UI_DJ_DESK -> a2uiEnabled
+        }
+        if (!selfEnabled) return AiFeatureStatus.DISABLED_BY_FEATURE
+        if (!hasValidCredentials() || effectiveModelFor(feature).isBlank()) {
+            return AiFeatureStatus.NOT_CONFIGURED
+        }
+        return AiFeatureStatus.READY
+    }
+
+    /** 指定 AI 功能是否已就绪（总开关开 + 功能开关开 + 凭证与模型有效） */
+    fun isFeatureReady(feature: AiFeatureId): Boolean =
+        featureStatus(feature) == AiFeatureStatus.READY
+
+    /** 获取指定 AI 功能生效的模型标识符（优先使用功能专用覆写，否则回落到全局模型） */
+    fun effectiveModelFor(feature: AiFeatureId): String = when (feature) {
+        AiFeatureId.KARAOKE_ALIGNMENT -> karaokeAlignmentModel.trim().ifEmpty { model.trim() }
+        AiFeatureId.A2UI_DJ_DESK -> model.trim()
+    }
+
+    /** 更新指定 AI 功能的开关状态并返回新配置 */
+    fun withFeatureEnabled(feature: AiFeatureId, featureEnabled: Boolean): AiConfig = when (feature) {
+        AiFeatureId.KARAOKE_ALIGNMENT -> copy(karaokeAlignmentEnabled = featureEnabled)
+        AiFeatureId.A2UI_DJ_DESK -> copy(a2uiEnabled = featureEnabled)
     }
 }
 
