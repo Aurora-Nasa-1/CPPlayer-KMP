@@ -489,6 +489,8 @@ interface AppearanceStrings {
     val customBackgroundColorExtractDescPlayer: String
     val customBackgroundColorExtractDescInterface: String
     val customBackgroundColorExtractDescBoth: String
+    val fluidBackgroundFollowPlayer: String
+    val fluidBackgroundFollowPlayerNote: String
     val customBackgroundSplitTuning: String
     val customBackgroundSplitTuningNote: String
     val customBackgroundDim: String

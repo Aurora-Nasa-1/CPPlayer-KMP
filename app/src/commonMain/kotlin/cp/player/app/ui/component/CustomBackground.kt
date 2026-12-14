@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import cp.player.app.AppModel
 import cp.player.app.ui.theme.CoverSampleSizePx
 import cp.player.app.ui.theme.CustomBackgroundScope
+import cp.player.app.ui.theme.extractCoverFluidPalette
 import cp.player.app.ui.theme.extractSeedColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -119,6 +120,42 @@ internal object CustomBackgroundSeedCache {
         return lock.withLock {
             cache[path] ?: seed.also {
                 cache[path] = it
+                if (cache.size > MAX_ENTRIES) {
+                    cache.remove(cache.keys.first())
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 自定义背景图的流体色盘缓存（key = `"$path:$dark"`）。
+ *
+ * 与 [CustomBackgroundSeedCache] 共用同一份降采样位图，只是提取的是「3 个光团色 + 1 个底色」：
+ * 流体背景在「不跟随播放器」时需要 4 色色盘，而种子色只有一个色相，撑不起色团层次。
+ * 失败不写缓存 —— 下次切回同一张图会重试，避免一次瞬时解码失败把配色永久钉在回退色上。
+ */
+internal object CustomBackgroundFluidPaletteCache {
+    private const val MAX_ENTRIES = 8
+    private val lock = Mutex()
+    private val cache = LinkedHashMap<String, List<Color>>()
+
+    suspend fun getOrExtract(path: String, dark: Boolean): List<Color>? {
+        val key = "$path:$dark"
+        lock.withLock {
+            cache.remove(key)?.let { hit ->
+                cache[key] = hit
+                return hit
+            }
+        }
+        val sampled = loadCustomBackgroundBitmap(path, maxSizePx = CoverSampleSizePx) ?: return null
+        currentCoroutineContext().ensureActive()
+        val palette = withContext(Dispatchers.Default) {
+            runCatching { extractCoverFluidPalette(sampled, dark) }.getOrNull()
+        } ?: return null
+        return lock.withLock {
+            cache[key] ?: palette.also {
+                cache[key] = it
                 if (cache.size > MAX_ENTRIES) {
                     cache.remove(cache.keys.first())
                 }

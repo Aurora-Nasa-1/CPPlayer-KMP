@@ -645,6 +645,7 @@ private fun CustomBackgroundSection(targetSettingId: String?) {
     val playerBgPath by AppModel.customBackgroundPlayerImagePathFlow.collectAsState()
     val interfaceBgPath by AppModel.customBackgroundInterfaceImagePathFlow.collectAsState()
     val colorExtractScope by AppModel.customBackgroundColorExtractScopeFlow.collectAsState()
+    val fluidBgFollowPlayer by AppModel.fluidBackgroundFollowPlayerFlow.collectAsState()
     val splitTuning by AppModel.customBackgroundSplitTuningFlow.collectAsState()
     val customBgDim by AppModel.customBackgroundDimFlow.collectAsState()
     val customBgBlur by AppModel.customBackgroundBlurFlow.collectAsState()
@@ -690,6 +691,7 @@ private fun CustomBackgroundSection(targetSettingId: String?) {
         "appearance_custom_background_player_image",
         "appearance_custom_background_interface_image",
         "appearance_custom_background_color_extract",
+        "appearance_custom_background_fluid_follow_player",
         "appearance_custom_background_split_tuning",
         "appearance_custom_background_dim",
         "appearance_custom_background_blur",
@@ -707,6 +709,7 @@ private fun CustomBackgroundSection(targetSettingId: String?) {
     val showTuningItems = (showCustomBgDetails && hasAnyScope) ||
         targetSettingId in setOf(
             "appearance_custom_background_color_extract",
+            "appearance_custom_background_fluid_follow_player",
             "appearance_custom_background_split_tuning",
             "appearance_custom_background_dim",
             "appearance_custom_background_blur",
@@ -815,6 +818,21 @@ private fun CustomBackgroundSection(targetSettingId: String?) {
                     options = extractOptions,
                     enabled = customBgEnabled,
                     modifier = Modifier.settingsSearchTarget("appearance_custom_background_color_extract", targetSettingId),
+                    index = index,
+                    total = total,
+                )
+            }
+            item { index, total ->
+                SettingsSwitchItem(
+                    title = s.appearance.fluidBackgroundFollowPlayer,
+                    subtitle = s.appearance.fluidBackgroundFollowPlayerNote,
+                    checked = fluidBgFollowPlayer,
+                    onCheckedChange = AppModel::setFluidBackgroundFollowPlayer,
+                    enabled = customBgEnabled,
+                    modifier = Modifier.settingsSearchTarget(
+                        "appearance_custom_background_fluid_follow_player",
+                        targetSettingId,
+                    ),
                     index = index,
                     total = total,
                 )

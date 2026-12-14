@@ -17,6 +17,7 @@ import cp.player.app.PngImage
 import cp.player.app.readPng
 import cp.player.app.ui.theme.CpTheme
 import cp.player.app.ui.theme.FluidBackgroundStyle
+import cp.player.app.ui.theme.PlayerCoverScope
 import cp.player.app.ui.theme.ThemeMode
 import cp.player.app.ui.theme.solidImage
 import java.io.File
@@ -57,6 +58,76 @@ class FluidBackgroundTest {
             resolveFluidPalette(
                 explicit = null, cachedCover = coverPalette, currentCover = coverPalette,
                 primary = Color.Blue, base = Color.Black, dark = true, allowCover = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `流体背景不跟随播放器时依次回退背景图色板与主题色板`() {
+        val coverPalette = listOf(Color.Red, Color.Green, Color.Blue, Color.Black)
+        val imagePalette = listOf(Color.Yellow, Color.Cyan, Color.Magenta, Color.DarkGray)
+
+        // 开关关掉：即便「播放器取色范围」是 FULL，流体背景也不吃封面色
+        assertFalse(
+            shouldFluidBackgroundFollowPlayerCover(
+                followPlayer = false,
+                hasBackgroundImageColor = false,
+                scope = PlayerCoverScope.FULL,
+            ),
+        )
+        // 开关打开也没用：背景图取色已接管播放器时必须让位给壁纸色，否则两种颜色打架
+        assertFalse(
+            shouldFluidBackgroundFollowPlayerCover(
+                followPlayer = true,
+                hasBackgroundImageColor = true,
+                scope = PlayerCoverScope.BOTH,
+            ),
+        )
+        // 打开且没有背景图取色 ⇒ 维持历史行为，跟随封面
+        assertTrue(
+            shouldFluidBackgroundFollowPlayerCover(
+                followPlayer = true,
+                hasBackgroundImageColor = false,
+                scope = PlayerCoverScope.FULL,
+            ),
+        )
+        // 范围不含大播放器 ⇒ 依旧不吃
+        assertFalse(
+            shouldFluidBackgroundFollowPlayerCover(
+                followPlayer = true,
+                hasBackgroundImageColor = false,
+                scope = PlayerCoverScope.OFF,
+            ),
+        )
+
+        // 不吃封面：有背景图色盘就吃背景图的
+        assertEquals(
+            imagePalette,
+            resolveFluidPalette(
+                explicit = null, cachedCover = coverPalette, currentCover = coverPalette,
+                primary = Color.Blue, base = Color.Black, dark = true, allowCover = false,
+                backgroundImage = imagePalette,
+            ),
+        )
+        // 背景图也取不到色 ⇒ 回退主题色板，而不是偷偷用回封面
+        assertEquals(
+            resolveFluidPalette(
+                explicit = null, cachedCover = null, currentCover = null,
+                primary = Color.Blue, base = Color.Black, dark = true, allowCover = false,
+            ),
+            resolveFluidPalette(
+                explicit = null, cachedCover = coverPalette, currentCover = coverPalette,
+                primary = Color.Blue, base = Color.Black, dark = true, allowCover = false,
+                backgroundImage = null,
+            ),
+        )
+        // 允许吃封面时，封面色盘优先于背景图色板（避免两套取色互相覆盖）
+        assertEquals(
+            coverPalette,
+            resolveFluidPalette(
+                explicit = null, cachedCover = coverPalette, currentCover = null,
+                primary = Color.Blue, base = Color.Black, dark = true, allowCover = true,
+                backgroundImage = imagePalette,
             ),
         )
     }

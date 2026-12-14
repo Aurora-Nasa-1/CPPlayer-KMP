@@ -326,6 +326,9 @@ object CpStringsZh : CpStrings {
         override val customBackgroundColorExtractDescPlayer = "播放器（全屏与迷你播放器）跟随背景图片取色，界面仍走全局取色"
         override val customBackgroundColorExtractDescInterface = "仅全局界面跟随界面背景图片取色，播放器仍按封面/全局设置"
         override val customBackgroundColorExtractDescBoth = "播放器与界面分别跟随各自背景图片取色"
+        override val fluidBackgroundFollowPlayer = "流体背景跟随播放器取色"
+        override val fluidBackgroundFollowPlayerNote = "关闭后流体背景不再采用歌曲封面配色：已开启背景图取色时改用背景图色板，" +
+            "否则回退主题色；播放器控件与封面外晕仍由「播放器取色范围」单独控制"
         override val customBackgroundSplitTuning = "分别调节播放器与界面效果"
         override val customBackgroundSplitTuningNote = "开启后可独立设置播放器与界面的压暗度及模糊度"
         override val customBackgroundDim = "压暗度"

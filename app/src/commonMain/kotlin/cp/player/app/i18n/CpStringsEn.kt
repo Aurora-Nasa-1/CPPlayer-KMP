@@ -333,6 +333,11 @@ object CpStringsEn : CpStrings {
         override val customBackgroundColorExtractDescPlayer = "Player (full & mini) follows the background image; interface keeps global color"
         override val customBackgroundColorExtractDescInterface = "Interface follows the interface image; player keeps artwork/global color"
         override val customBackgroundColorExtractDescBoth = "Both player and interface sample colors from their own images"
+        override val fluidBackgroundFollowPlayer = "Fluid background follows player colors"
+        override val fluidBackgroundFollowPlayerNote =
+            "Off: the fluid background drops artwork colors — it uses the background image palette when " +
+                "color extraction is on, otherwise the theme palette. Player controls and artwork glow " +
+                "still follow Player color scope"
         override val customBackgroundSplitTuning = "Separate player & interface tuning"
         override val customBackgroundSplitTuningNote = "Adjust dimming and blur independently for player and interface"
         override val customBackgroundDim = "Dimming"

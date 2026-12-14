@@ -530,6 +530,7 @@ object AppModel {
     private val KEY_FLUID_BACKGROUND_STYLE = "fluid_background_style"
     private val KEY_FLUID_BACKGROUND_FPS = "fluid_background_fps"
     private val KEY_FLUID_BACKGROUND_DARK_OVERLAY = "fluid_background_dark_overlay"
+    private val KEY_FLUID_BACKGROUND_FOLLOW_PLAYER = "fluid_background_follow_player"
     private val KEY_CUSTOM_BACKGROUND_ENABLED = "custom_background_enabled"
     private val KEY_CUSTOM_BACKGROUND_SCOPE = "custom_background_scope"
     private val KEY_CUSTOM_BACKGROUND_IMAGE_LEGACY = "custom_background_image"
@@ -747,6 +748,26 @@ object AppModel {
         _fluidBackgroundDarkOverlay.value = enabled
     }
 
+    /**
+     * 流体背景是否跟随播放器取色（封面色盘 / 播放器取色范围）。
+     *
+     * 默认 `true` = 历史行为。关闭后流体背景**不再吃封面色**：
+     * 若已开启「背景图取色（播放器）」，改用背景图提取的流体色板；否则回退主题色板。
+     * 该开关只管**流体背景**这一层，播放器控件与封面外晕仍由 [playerCoverScopeFlow] 决定 ——
+     * 这样用户可以「只让背景不跟封面」，而不必把整个播放器的取色一起关掉。
+     */
+    private val _fluidBackgroundFollowPlayer = MutableStateFlow(fluidBackgroundFollowPlayer())
+
+    val fluidBackgroundFollowPlayerFlow: StateFlow<Boolean> = _fluidBackgroundFollowPlayer.asStateFlow()
+
+    fun fluidBackgroundFollowPlayer(): Boolean =
+        settings.getString(KEY_FLUID_BACKGROUND_FOLLOW_PLAYER)?.toBooleanStrictOrNull() ?: true
+
+    fun setFluidBackgroundFollowPlayer(enabled: Boolean) {
+        settings.putString(KEY_FLUID_BACKGROUND_FOLLOW_PLAYER, enabled.toString())
+        _fluidBackgroundFollowPlayer.value = enabled
+    }
+
     private val _desktopPlayerVolumeVisible = MutableStateFlow(
         settings.getString(KEY_DESKTOP_PLAYER_VOLUME_VISIBLE)?.toBooleanStrictOrNull() ?: true,
     )
@@ -940,6 +961,17 @@ object AppModel {
     private val _customBackgroundPlayerSeed = MutableStateFlow<androidx.compose.ui.graphics.Color?>(null)
     val customBackgroundPlayerSeedFlow: StateFlow<androidx.compose.ui.graphics.Color?> =
         _customBackgroundPlayerSeed.asStateFlow()
+
+    private val _customBackgroundPlayerColorSourcePath = MutableStateFlow<String?>(null)
+
+    /**
+     * 「背景图取色（播放器）」实际取样用的图片路径；`null` = 当前没有生效的背景图取色。
+     *
+     * 与 [customBackgroundPlayerSeedFlow] 同一套「播放器图优先、其次界面图」的解析结果，
+     * 供流体背景在「不跟随播放器」时提取 4 色流体色盘（种子色只有一个色相，撑不起色团）。
+     */
+    val customBackgroundPlayerColorSourcePathFlow: StateFlow<String?> =
+        _customBackgroundPlayerColorSourcePath.asStateFlow()
 
     private val _customBackgroundDim = MutableStateFlow(customBackgroundDim())
     val customBackgroundDimFlow: StateFlow<Float> = _customBackgroundDim.asStateFlow()
@@ -2265,6 +2297,7 @@ object AppModel {
             }
                 .distinctUntilChanged()
                 .collectLatest { path ->
+                    _customBackgroundPlayerColorSourcePath.value = path
                     _customBackgroundPlayerSeed.value = path?.let {
                         cp.player.app.ui.component.CustomBackgroundSeedCache.getOrExtract(it)
                     }

@@ -45,6 +45,7 @@ import com.materialkolor.hct.Hct
 import cp.player.app.AppModel
 import cp.player.app.ui.theme.FluidBackgroundStyle
 import cp.player.app.ui.theme.LocalIsDarkTheme
+import cp.player.app.ui.theme.PlayerCoverScope
 import cp.player.app.ui.util.DesktopShell
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -96,8 +97,15 @@ fun Modifier.cpFluidBackground(
     if (!enabled) return this.background(fallback)
     val style by AppModel.fluidBackgroundStyleFlow.collectAsState()
     val playerCoverScope by AppModel.playerCoverScopeFlow.collectAsState()
+    val followPlayer by AppModel.fluidBackgroundFollowPlayerFlow.collectAsState()
     val customBgPlayerSeed by AppModel.customBackgroundPlayerSeedFlow.collectAsState()
-    val allowCover = customBgPlayerSeed == null && playerCoverScope.appliesToFull()
+    val bgColorSourcePath by AppModel.customBackgroundPlayerColorSourcePathFlow.collectAsState()
+    // 「流体背景跟随播放器取色」关掉 = 不再吃封面色盘；背景图取色已接管播放器时同样不吃（见纯函数说明）。
+    val allowCover = shouldFluidBackgroundFollowPlayerCover(
+        followPlayer = followPlayer,
+        hasBackgroundImageColor = customBgPlayerSeed != null,
+        scope = playerCoverScope,
+    )
 
     // "Frosted Cover" 模式：直接显示模糊的封面图；仅在允许大播放器取封面色时生效，
     // 否则退回经典主题流体色板，避免大播放器在「关闭/仅迷你」下仍透出封面色。
@@ -124,15 +132,21 @@ fun Modifier.cpFluidBackground(
         } else null
     }
 
+    // 背景图取色生效时，流体背景改用这张壁纸提取的 4 色色盘（关闭「跟随播放器」后的主来源）。
+    val backgroundImagePalette = rememberCustomBackgroundFluidPalette(bgColorSourcePath, dark)
+
     // 大播放器是否吃封面色由「播放器取色范围」决定，与全局 ColorSource 无关。
-    // 显式 palette 始终优先（调用方 / 测试可强指定），allowCover=false 时直接回退主题色板。
+    // 显式 palette 始终优先（调用方 / 测试可强指定），allowCover=false 时按
+    // 背景图色盘 → 主题色板的顺序回退。
     val effectivePalette: List<Color> = remember(
-        palette, customCoverPalette, currentCoverPalette, primary, base, dark, allowCover,
+        palette, customCoverPalette, currentCoverPalette, backgroundImagePalette,
+        primary, base, dark, allowCover,
     ) {
         resolveFluidPalette(
             explicit = palette,
             cachedCover = customCoverPalette,
             currentCover = currentCoverPalette,
+            backgroundImage = backgroundImagePalette,
             primary = primary,
             base = base,
             dark = dark,
@@ -193,8 +207,46 @@ internal fun shouldUseFrostedCoverBackground(
 ): Boolean = style == FluidBackgroundStyle.FROSTED_COVER && allowCover
 
 /**
+ * 流体背景是否允许吃播封面色。
+ *
+ * 抽成纯函数是为了把两条独立开关的组合关系钉死在单测里：
+ * - 「流体背景跟随播放器取色」关掉 ⇒ 不吃封面色（改吃背景图色板 / 主题色板）；
+ * - 背景图取色已接管播放器（[hasBackgroundImageColor]）⇒ 也不吃，避免壁纸色与封面色打架；
+ * - 其余情况由「播放器取色范围」决定（默认 FULL，与历史行为一致）。
+ */
+internal fun shouldFluidBackgroundFollowPlayerCover(
+    followPlayer: Boolean,
+    hasBackgroundImageColor: Boolean,
+    scope: PlayerCoverScope,
+): Boolean = followPlayer && !hasBackgroundImageColor && scope.appliesToFull()
+
+/**
+ * 背景图流体色盘：先查缓存，未命中才解码 + 提取；[path] 为空时直接返回 null。
+ *
+ * 与封面色盘同样走「异步解码 + 缓存」，首帧为 null 时上层会落回主题色板，
+ * 拿到色盘后再由 [rememberSettledPalette] 平滑过渡，不会闪一下硬色。
+ */
+@Composable
+internal fun rememberCustomBackgroundFluidPalette(
+    path: String?,
+    dark: Boolean,
+): List<Color>? {
+    var palette by remember(path, dark) { mutableStateOf<List<Color>?>(null) }
+    LaunchedEffect(path, dark) {
+        palette = if (path.isNullOrBlank()) {
+            null
+        } else {
+            CustomBackgroundFluidPaletteCache.getOrExtract(path, dark)
+        }
+    }
+    return palette
+}
+
+/**
  * 解析流体背景色板。抽成纯函数是为了让「播放器取色范围」的门控可以单测：
- * 关闭封面取色时，即便缓存里已有封面色盘也必须回退到主题色板。
+ * 关闭封面取色时，即便缓存里已有封面色盘也必须回退到背景图 / 主题色板。
+ *
+ * 优先级：显式色板 > 封面色盘（[allowCover] 时）> 背景图色盘 > 主题色板。
  */
 internal fun resolveFluidPalette(
     explicit: List<Color>?,
@@ -204,10 +256,12 @@ internal fun resolveFluidPalette(
     base: Color,
     dark: Boolean,
     allowCover: Boolean,
+    backgroundImage: List<Color>? = null,
 ): List<Color> = when {
     !explicit.isNullOrEmpty() -> explicit
     allowCover && cachedCover != null -> cachedCover
     allowCover && currentCover != null -> currentCover
+    !backgroundImage.isNullOrEmpty() -> backgroundImage
     else -> buildFluidPalette(primary, base, dark)
 }
 
