@@ -841,7 +841,6 @@ private fun ensureBackendInitialized() {
             settings = defaultSettingsStorage(),
             applicationVersionName = BuildInfo.VERSION_NAME,
         )
-        AppModel.markInitialized()
         val isDesktopRun = System.getProperty("cp.player.isDesktopRun") == "true" ||
             System.getProperty("cp.player.mobilePreview") == "true" ||
             System.getProperty("idea.active") != null ||
@@ -855,6 +854,7 @@ private fun ensureBackendInitialized() {
             releaseChannel = BuildInfo.RELEASE_CHANNEL,
             isDesktopRun = isDesktopRun,
         )
+        AppModel.markInitialized()
         DesktopMonitoring.init(
             versionName = BuildInfo.VERSION_NAME,
             isDebug = BuildInfo.RELEASE_CHANNEL != "stable",
