@@ -203,7 +203,7 @@ fun rememberTrackMenuActions(
                 val target = !isFavorite
                 scope.launch {
                     AppModel.playback.toggleFavoriteFor(targetMediaId)
-                    UiEvents.notify(if (target) s.library.favorited else s.library.unfavorited)
+                    UiEvents.notify(s.downloads.favoriteCloudDone(target))
                 }
             }
         },
@@ -263,7 +263,7 @@ fun songContextMenuItems(actions: SongMenuActions): List<CpContextMenuItem> {
             add(CpContextMenuSeparator)
         }
         if (actions.onToggleFavorite != null) {
-            val label = actions.favoriteLabel ?: if (actions.isFavorite) s.library.unfavoritePlaylist else s.library.favoritePlaylist
+            val label = actions.favoriteLabel ?: if (actions.isFavorite) s.player.unfavoriteTrack else s.player.favoriteTrack
             add(
                 CpContextMenuItem(
                     label,
