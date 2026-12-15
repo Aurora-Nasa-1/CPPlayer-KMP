@@ -25,6 +25,31 @@
       "platform": "windows",
       "channel": "stable",
       "sha256": "0028770e049f3baa11df2ea69f1c0e263d23c0f9bb9cb995fbda353314b5bc45"
+    },
+    {
+      "version": "2.4.0",
+      "platform": "android",
+      "channel": "stable",
+      "sha256": "d8cffe990489b2120d32fdb4986928c1e2871a7a774fda393dc5f54260cc3a64",
+      "size": 22521661
+    },
+    {
+      "version": "2.4.0",
+      "platform": "linux",
+      "channel": "stable",
+      "sha256": "a66f8e9cabb1b443d0ed52ecc83f01ecf6fa0ddd43740de3f5ed163c7a190864"
+    },
+    {
+      "version": "2.4.0",
+      "platform": "macos",
+      "channel": "stable",
+      "sha256": "9d42c4b1b38183e03120109e5fd5441712ab3964ab179fdb373d23c9636809fe"
+    },
+    {
+      "version": "2.4.0",
+      "platform": "windows",
+      "channel": "stable",
+      "sha256": "b8b848f766f753876ae5891451f254528e86b783f02f5aa84548cd0f7265e438"
     }
   ]
 }
