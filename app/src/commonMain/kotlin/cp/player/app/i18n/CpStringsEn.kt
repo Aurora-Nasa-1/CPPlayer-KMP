@@ -1322,6 +1322,7 @@ object CpStringsEn : CpStrings {
         override val infoChannels = "Channels"
         override val infoSize = "File size"
         override val infoPath = "File path"
+        override val infoTags = "Tags"
         override val unknownAlbum = "Unknown album"
 
         // 分享文本是**逐行**拼的（要进剪贴板），所以每行的「标签：值」都在文案层，
@@ -1654,6 +1655,11 @@ object CpStringsEn : CpStrings {
         override val searchPlaylistTracksSection = "Playlist songs"
         override val searchPlaylistTracksLoading = "Loading playlist songs"
         override val searchLocalSection = "Local music"
+        override val searchTagSection = "Style tags"
+        override val searchTagLoading = "Loading style tags"
+        override val searchTagLoadFailed = "Couldn't load style tags"
+        override val searchTagEmpty = "No songs in this style yet"
+        override val searchTagLoadMore = "Load more"
         override fun searchOnlineHint(query: String) = "Search online for \"$query\""
         override val noSearchResults = "No matches"
         override val importPlaylist = "Import playlist"
@@ -1815,6 +1821,32 @@ object CpStringsEn : CpStrings {
             "and removed only once the updated version starts successfully. If the install is cancelled or fails, " +
             "the old version keeps these directories:"
         override val updateConfirmDownload = "Confirm and download"
+        override val unofficialVersion = "Unofficial build"
+        override val customSourceTag = "Custom update source"
+        override val integrityCheck = "Client integrity"
+        override val integrityVerified = "Cloud SHA-256 verified"
+        override val integrityMismatch = "Failed: client SHA-256 does not match cloud"
+        override val integrityUnavailable = "Unable to verify (network or platform limit)"
+        override val integrityUnverified = "Cloud manifest has no checksum for this version yet"
+        override val integrityUnofficial = "Unofficial or development build; official verification skipped"
+        override val integrityUnknown = "Not verified yet"
+        override val updateSourceSection = "Update Source"
+        override val currentUpdateSource = "Current update source"
+        override val customRepoTitle = "Custom repository link"
+        override val customRepoSubtitle = "Follow this repository for updates and enable auto-update (GitHub / Gitea style repositories)"
+        override val customRepoPlaceholder = "https://github.com/owner/repo"
+        override val resetUpdateSource = "Restore default update source"
+        override val resetUpdateSourceSubtitle = "Clear the custom repository and return to the official upstream"
+        override val updateSourceNote = "Only HTTPS repository links are accepted; local/private hosts and credentials are rejected. Custom repositories and fork builds are labeled as unofficial."
+        override val integrityWarningTitle = "Client integrity check failed"
+        override val integrityWarningBody = "The running client does not match the SHA-256 recorded in the cloud. You may have an incomplete or unofficial build. Auto update checks have been disabled to avoid pulling untrusted updates. Please reinstall from the official source."
+        override fun integrityWarningHashes(local: String, expected: String) =
+            "Local SHA-256: $local\nCloud SHA-256: $expected"
+        override val integrityWarningConfirm = "Got it"
+        override val repoErrorEmpty = "Enter a repository link"
+        override val repoErrorNotHttps = "Only https:// repository links are supported"
+        override val repoErrorInvalid = "Invalid link format; expected something like https://github.com/owner/repo"
+        override val repoErrorUnsafeHost = "Localhost, private IPs, and single-label hosts are not supported"
     }
 
     override val update: AppUpdateStrings = object : AppUpdateStrings {

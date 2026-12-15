@@ -78,6 +78,44 @@ interface AiStrings {
     val a2uiFeatureTitle: String
     val a2uiFeatureNote: String
 
+    // —— AI 曲库搜索（设置项与检索页） ——
+    val aiSearchFeatureTitle: String
+    val aiSearchFeatureNote: String
+    val embeddingBaseUriTitle: String
+    val embeddingBaseUriNote: String
+    val embeddingApiKeyTitle: String
+    val embeddingApiKeyNote: String
+    val embeddingModelTitle: String
+    val embeddingModelNote: String
+    val aiSearchModelTitle: String
+    val aiSearchModelNote: String
+    val aiSearchClearCache: String
+    fun aiSearchCacheNote(cachedCount: Int): String
+    val aiSearchCacheCleared: String
+    val aiSearchModeKeyword: String
+    val aiSearchModeAi: String
+    val aiSearchHint: String
+    val aiSearchEmptyNote: String
+    val aiSearching: String
+    val aiSearchNoResults: String
+    val aiSearchError: String
+    val aiSearchIncludeOnline: String
+    val aiSearchSection: String
+    fun aiSearchSectionCount(count: Int): String
+    fun aiSearchStatus(
+        candidates: Int,
+        llmUsed: Boolean,
+        llmConfigured: Boolean,
+        embeddingUsed: Boolean,
+        embeddingConfigured: Boolean,
+    ): String
+    val aiSearchIntentArtists: String
+    val aiSearchIntentStyles: String
+    val aiSearchIntentKeywords: String
+    val aiSearchIntentMoods: String
+    val aiSearchMatchedTags: String
+    fun aiSearchSource(source: cp.player.app.ai.AiSearchSource): String
+
     // —— 诊断 ——
     val sectionDiagnostics: String
     val debugLoggingTitle: String
@@ -118,9 +156,27 @@ interface AiStrings {
     val djEqVocal: String
     val djEqNight: String
     val djEqFlat: String
+    val djEqBass: String
+    val djEqBright: String
     val djQueueTitle: String
     val djPlay: String
     val djEnqueue: String
+    val djPlayAll: String
+    val djEnqueueAll: String
+    val djSceneTuneAction: String
+    val djSceneCurateAction: String
+    val djSceneInsightsAction: String
+    val djPromptPlaceholder: String
+    val djOpenAudioEffects: String
+    val djOpenInsightsPage: String
+    val djSynthTuningIntro: String
+    fun djTunePrompt(title: String, artist: String): String
+    fun djCuratePrompt(title: String, artist: String): String
+    val djSceneDefaultPrompt: String
+    val djSceneTuneFallbackPrompt: String
+    val djSceneCurateFallbackPrompt: String
+    val djSceneSearchFallbackPrompt: String
+    val djInsightsPrompt: String
     val djEmptyNoTrack: String
     val djEmptyDisabled: String
     val djGenerating: String
@@ -251,6 +307,64 @@ object AiStringsZh : AiStrings {
     override val a2uiFeatureTitle = "私人 DJ 台（A2UI）"
     override val a2uiFeatureNote = "在播放器更多操作中生成式编排相似推荐、解读与声场"
 
+    override val aiSearchFeatureTitle = "AI 曲库搜索"
+    override val aiSearchFeatureNote =
+        "用自然语言按歌手、风格或语义检索歌单、缓存、本地、云盘与在线曲库；未配置模型时自动降级为关键词与标签匹配"
+    override val embeddingBaseUriTitle = "向量化接口基地址"
+    override val embeddingBaseUriNote = "OpenAI 兼容 /embeddings 端点；留空复用上方全局基地址"
+    override val embeddingApiKeyTitle = "向量化 API Key"
+    override val embeddingApiKeyNote = "留空复用上方全局 API Key；仅保存在本机私有存储"
+    override val embeddingModelTitle = "向量化模型"
+    override val embeddingModelNote = "如 text-embedding-3-small、bge-m3；留空则不启用向量语义匹配"
+    override val aiSearchModelTitle = "AI 搜索 LLM 模型（可选）"
+    override val aiSearchModelNote = "用于解析找歌意图；留空复用全局模型"
+    override val aiSearchClearCache = "清除 AI 搜索缓存"
+    override fun aiSearchCacheNote(cachedCount: Int) =
+        if (cachedCount > 0) "已缓存 $cachedCount 条向量，清除后下次搜索会重新向量化" else "暂无向量缓存"
+    override val aiSearchCacheCleared = "已清除 AI 搜索缓存"
+    override val aiSearchModeKeyword = "关键词"
+    override val aiSearchModeAi = "AI 搜索"
+    override val aiSearchHint = "用一句话描述想听的歌，如「周杰伦 电音」"
+    override val aiSearchEmptyNote = "描述歌手、风格或场景，AI 会从歌单、缓存、本地、云盘与在线曲库中找歌"
+    override val aiSearching = "AI 正在检索…"
+    override val aiSearchNoResults = "没有找到匹配的歌曲"
+    override val aiSearchError = "AI 搜索失败，请稍后重试"
+    override val aiSearchIncludeOnline = "包含在线曲库"
+    override val aiSearchSection = "AI 推荐结果"
+    override fun aiSearchSectionCount(count: Int) = "$count 首"
+    override fun aiSearchStatus(
+        candidates: Int,
+        llmUsed: Boolean,
+        llmConfigured: Boolean,
+        embeddingUsed: Boolean,
+        embeddingConfigured: Boolean,
+    ): String {
+        val llm = when {
+            llmUsed -> "LLM 解析"
+            llmConfigured -> "LLM 解析失败，已用本地规则"
+            else -> "本地规则解析"
+        }
+        val embedding = when {
+            embeddingUsed -> "语义向量"
+            embeddingConfigured -> "向量化失败，仅关键词匹配"
+            else -> "关键词与标签匹配"
+        }
+        return "已检索 ${candidates} 首候选 · $llm · $embedding"
+    }
+    override val aiSearchIntentArtists = "歌手"
+    override val aiSearchIntentStyles = "风格"
+    override val aiSearchIntentKeywords = "关键词"
+    override val aiSearchIntentMoods = "情绪"
+    override val aiSearchMatchedTags = "命中标签"
+    override fun aiSearchSource(source: cp.player.app.ai.AiSearchSource) = when (source) {
+        cp.player.app.ai.AiSearchSource.PLAYLIST -> "歌单"
+        cp.player.app.ai.AiSearchSource.CACHE -> "缓存"
+        cp.player.app.ai.AiSearchSource.LOCAL -> "本地"
+        cp.player.app.ai.AiSearchSource.CLOUD -> "云盘"
+        cp.player.app.ai.AiSearchSource.STYLE -> "曲风"
+        cp.player.app.ai.AiSearchSource.ONLINE -> "在线"
+    }
+
     override val sectionDiagnostics = "诊断"
     override val debugLoggingTitle = "AI 调试模式（输出原文）"
     override val debugLoggingNote = "开启后向控制台输出调用日志，并在 DJ 台与设置页内展示模型返回的原始文本（原文）"
@@ -277,7 +391,7 @@ object AiStringsZh : AiStrings {
     override val djRawOutputTitle = "调试原文（模型输出）"
 
     override val djDeskTitle = "私人 DJ 台"
-    override val djDeskEntryNote = "A2UI 实时编排 · 歌曲解读 · 队列与声场"
+    override val djDeskEntryNote = "M3E A2UI 实时编排 · 歌曲解读 · 声场与队列"
     override val djNowPlayingFallback = "正在播放"
     override val djPlayNow = "立即播放"
     override val djPlayNext = "下一首播放"
@@ -292,9 +406,29 @@ object AiStringsZh : AiStrings {
     override val djEqVocal = "人声"
     override val djEqNight = "夜间"
     override val djEqFlat = "平直"
+    override val djEqBass = "低频增强"
+    override val djEqBright = "明亮通透"
     override val djQueueTitle = "队列接下来"
     override val djPlay = "播放"
     override val djEnqueue = "加入队列"
+    override val djPlayAll = "全部播放"
+    override val djEnqueueAll = "全部入队"
+    override val djSceneTuneAction = "适配声场"
+    override val djSceneCurateAction = "编排歌单"
+    override val djSceneInsightsAction = "听歌洞察"
+    override val djPromptPlaceholder = "描述听歌场景、情绪或想要的声场…"
+    override val djOpenAudioEffects = "打开均衡器与音效设置"
+    override val djOpenInsightsPage = "查看完整听歌洞察"
+    override val djSynthTuningIntro = "已结合当前曲风与 5 段均衡器，点击任一预设即可实时写入声场。"
+    override fun djTunePrompt(title: String, artist: String) =
+        "请结合《$title》（$artist）的编曲与配器特点，给出 2 到 3 组可一键应用的 5 段均衡器声场预设（含 gains 数值与听感说明）。"
+    override fun djCuratePrompt(title: String, artist: String) =
+        "请以《$title》（$artist）为起点，仅使用当前真实曲目上下文编排一组情景歌单并说明过渡顺序。不要编造曲目。"
+    override val djSceneDefaultPrompt = "结合当前播放队列，为我解读曲风与聆听氛围，不要编造曲目。"
+    override val djSceneTuneFallbackPrompt = "为当前播放氛围定制几组 5 段均衡器声场预设。"
+    override val djSceneCurateFallbackPrompt = "从当前真实曲库和队列中编排一组可直接播放的情景歌单，不要编造曲目。"
+    override val djSceneSearchFallbackPrompt = "帮我从当前音源发现几首适合此刻聆听的真实曲目。"
+    override val djInsightsPrompt = "总结当前播放队列与近期听歌偏好，并用可交互指标与推荐曲目展示。"
     override val djEmptyNoTrack = "暂无播放曲目。先播放一首歌，再打开私人 DJ 台。"
     override val djEmptyDisabled = "AI 生成式界面已在设置中关闭。"
     override val djGenerating = "正在生成"
@@ -314,10 +448,10 @@ object AiStringsZh : AiStrings {
     override val statusNoKeyOfflineDisabled = "未配置 API Key，且无 Key 编排已关闭"
     override val statusLocalSearching = "未配置 API Key，正在从真实音乐库检索并编排"
     override fun statusConnecting(provider: String) = "正在连接 $provider"
-    override val statusReceiving = "正在接收 A2UI v0.9 消息"
+    override val statusReceiving = "正在接收 M3E A2UI 编排消息"
     override val statusOnlineFallback = "在线推理失败，已回退到真实曲目本地编排"
     override val statusNoSurfaceFallback = "模型未返回可渲染界面，已改用真实曲目本地编排"
-    override val statusNoSurface = "没有收到可渲染的 A2UI v0.9 消息"
+    override val statusNoSurface = "没有收到可渲染的 M3E A2UI 消息"
     override fun statusReceived(count: Int) = "已接收 $count 条 A2UI 消息"
     override val statusFailed = "生成失败"
     override val statusParseFailed = "无法解析 A2UI 消息"
@@ -424,6 +558,66 @@ object AiStringsEn : AiStrings {
     override val a2uiFeatureTitle = "Private DJ desk (A2UI)"
     override val a2uiFeatureNote = "Generate track notes, recommendations and quick sound-field cards in the player sheet"
 
+    override val aiSearchFeatureTitle = "AI library search"
+    override val aiSearchFeatureNote =
+        "Search playlists, cache, local files, cloud drive and online styles with natural language; falls back to keyword and tag matching when models are not configured"
+    override val embeddingBaseUriTitle = "Embedding endpoint"
+    override val embeddingBaseUriNote = "OpenAI-compatible /embeddings endpoint; leave blank to reuse the global base URI"
+    override val embeddingApiKeyTitle = "Embedding API key"
+    override val embeddingApiKeyNote = "Leave blank to reuse the global API key; stored only on this device"
+    override val embeddingModelTitle = "Embedding model"
+    override val embeddingModelNote = "e.g. text-embedding-3-small, bge-m3; leave blank to disable vector matching"
+    override val aiSearchModelTitle = "AI search LLM model (optional)"
+    override val aiSearchModelNote = "Parses search intent; leave blank to reuse the global model"
+    override val aiSearchClearCache = "Clear AI search cache"
+    override fun aiSearchCacheNote(cachedCount: Int) =
+        if (cachedCount > 0) "$cachedCount embedding vectors cached; clearing will re-embed on next search"
+        else "No embedding cache yet"
+    override val aiSearchCacheCleared = "AI search cache cleared"
+    override val aiSearchModeKeyword = "Keywords"
+    override val aiSearchModeAi = "AI search"
+    override val aiSearchHint = "Describe what you want, e.g. \"Jay Chou electronic\""
+    override val aiSearchEmptyNote =
+        "Describe an artist, style or mood; AI searches playlists, cache, local files, cloud drive and online styles"
+    override val aiSearching = "AI is searching…"
+    override val aiSearchNoResults = "No matching songs"
+    override val aiSearchError = "AI search failed. Please try again."
+    override val aiSearchIncludeOnline = "Include online library"
+    override val aiSearchSection = "AI recommendations"
+    override fun aiSearchSectionCount(count: Int) = if (count == 1) "1 track" else "$count tracks"
+    override fun aiSearchStatus(
+        candidates: Int,
+        llmUsed: Boolean,
+        llmConfigured: Boolean,
+        embeddingUsed: Boolean,
+        embeddingConfigured: Boolean,
+    ): String {
+        val llm = when {
+            llmUsed -> "LLM intent"
+            llmConfigured -> "LLM failed, used local rules"
+            else -> "local rules"
+        }
+        val embedding = when {
+            embeddingUsed -> "semantic vectors"
+            embeddingConfigured -> "embedding failed, keywords only"
+            else -> "keywords & tags"
+        }
+        return "Scanned $candidates candidates · $llm · $embedding"
+    }
+    override val aiSearchIntentArtists = "Artist"
+    override val aiSearchIntentStyles = "Style"
+    override val aiSearchIntentKeywords = "Keywords"
+    override val aiSearchIntentMoods = "Mood"
+    override val aiSearchMatchedTags = "Matched tags"
+    override fun aiSearchSource(source: cp.player.app.ai.AiSearchSource) = when (source) {
+        cp.player.app.ai.AiSearchSource.PLAYLIST -> "Playlist"
+        cp.player.app.ai.AiSearchSource.CACHE -> "Cache"
+        cp.player.app.ai.AiSearchSource.LOCAL -> "Local"
+        cp.player.app.ai.AiSearchSource.CLOUD -> "Cloud"
+        cp.player.app.ai.AiSearchSource.STYLE -> "Style"
+        cp.player.app.ai.AiSearchSource.ONLINE -> "Online"
+    }
+
     override val sectionDiagnostics = "Diagnostics"
     override val debugLoggingTitle = "AI debug mode (raw output)"
     override val debugLoggingNote = "Log requests to console and display the raw unmodified model output in Settings and DJ desk"
@@ -450,7 +644,7 @@ object AiStringsEn : AiStrings {
     override val djRawOutputTitle = "Debug raw output"
 
     override val djDeskTitle = "Private DJ desk"
-    override val djDeskEntryNote = "Live A2UI arrangement · track notes · queue and sound field"
+    override val djDeskEntryNote = "Live M3E A2UI arrangement · track notes · sound field & queue"
     override val djNowPlayingFallback = "Now playing"
     override val djPlayNow = "Play now"
     override val djPlayNext = "Play next"
@@ -467,9 +661,29 @@ object AiStringsEn : AiStrings {
     override val djEqVocal = "Vocal"
     override val djEqNight = "Night"
     override val djEqFlat = "Flat"
+    override val djEqBass = "Bass boost"
+    override val djEqBright = "Bright"
     override val djQueueTitle = "Up next"
     override val djPlay = "Play"
     override val djEnqueue = "Add to queue"
+    override val djPlayAll = "Play all"
+    override val djEnqueueAll = "Enqueue all"
+    override val djSceneTuneAction = "Tune sound"
+    override val djSceneCurateAction = "Curate mix"
+    override val djSceneInsightsAction = "Insights"
+    override val djPromptPlaceholder = "Describe a mood, scene, or EQ…"
+    override val djOpenAudioEffects = "Open equalizer & audio effects"
+    override val djOpenInsightsPage = "View full listening insights"
+    override val djSynthTuningIntro = "Tap any 5-band preset below to apply a tailored sound field immediately."
+    override fun djTunePrompt(title: String, artist: String) =
+        "Suggest 2 or 3 tailored 5-band EQ presets (with gains in dB and listening notes) for \"$title\" by $artist."
+    override fun djCuratePrompt(title: String, artist: String) =
+        "Starting from \"$title\" by $artist, curate a playable mood mix using only the real tracks provided."
+    override val djSceneDefaultPrompt = "Summarize the current queue's sound and mood without inventing tracks."
+    override val djSceneTuneFallbackPrompt = "Suggest a few 5-band EQ presets for the current listening mood."
+    override val djSceneCurateFallbackPrompt = "Curate a playable mix from real library and queue tracks without inventing songs."
+    override val djSceneSearchFallbackPrompt = "Find real playable tracks from the active provider for right now."
+    override val djInsightsPrompt = "Summarize the current queue and listening preferences with interactive metrics and tracks."
     override val djEmptyNoTrack = "Nothing is playing. Start a track before opening the private DJ desk."
     override val djEmptyDisabled = "AI-generated interfaces are disabled in Settings."
     override val djGenerating = "Generating"
@@ -491,10 +705,10 @@ object AiStringsEn : AiStrings {
     override val statusNoKeyOfflineDisabled = "No API key configured, and local arranging is turned off"
     override val statusLocalSearching = "No API key; arranging real results from the music library"
     override fun statusConnecting(provider: String) = "Connecting to $provider"
-    override val statusReceiving = "Receiving A2UI v0.9 messages"
+    override val statusReceiving = "Receiving M3E A2UI messages"
     override val statusOnlineFallback = "Online request failed; fell back to real local tracks"
     override val statusNoSurfaceFallback = "The model returned no renderable surface; using real local tracks"
-    override val statusNoSurface = "No renderable A2UI v0.9 messages were received"
+    override val statusNoSurface = "No renderable M3E A2UI messages were received"
     override fun statusReceived(count: Int) =
         if (count == 1) "Received 1 A2UI message" else "Received $count A2UI messages"
     override val statusFailed = "Generation failed"

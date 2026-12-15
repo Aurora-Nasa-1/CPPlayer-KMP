@@ -1492,6 +1492,8 @@ interface PlayerStrings {
     val infoSize: String
     /** 本地曲目的「歌曲信息」：文件路径。 */
     val infoPath: String
+    /** 歌曲信息：曲风 / 情绪等标签。 */
+    val infoTags: String
     val unknownAlbum: String
 
     /** 分享文本：整段拼进剪贴板，**带换行**，所以逐项都要独立文案。 */
@@ -1861,6 +1863,11 @@ interface LibraryStrings {
     val searchPlaylistTracksSection: String
     val searchPlaylistTracksLoading: String
     val searchLocalSection: String
+    val searchTagSection: String
+    val searchTagLoading: String
+    val searchTagLoadFailed: String
+    val searchTagEmpty: String
+    val searchTagLoadMore: String
     fun searchOnlineHint(query: String): String
     val noSearchResults: String
     val importPlaylist: String
@@ -2040,6 +2047,31 @@ interface AboutStrings {
     val legacyCleanupNone: String
     val legacyCleanupHint: String
     val updateConfirmDownload: String
+    val unofficialVersion: String
+    val customSourceTag: String
+    val integrityCheck: String
+    val integrityVerified: String
+    val integrityMismatch: String
+    val integrityUnavailable: String
+    val integrityUnverified: String
+    val integrityUnofficial: String
+    val integrityUnknown: String
+    val updateSourceSection: String
+    val currentUpdateSource: String
+    val customRepoTitle: String
+    val customRepoSubtitle: String
+    val customRepoPlaceholder: String
+    val resetUpdateSource: String
+    val resetUpdateSourceSubtitle: String
+    val updateSourceNote: String
+    val integrityWarningTitle: String
+    val integrityWarningBody: String
+    fun integrityWarningHashes(local: String, expected: String): String
+    val integrityWarningConfirm: String
+    val repoErrorEmpty: String
+    val repoErrorNotHttps: String
+    val repoErrorInvalid: String
+    val repoErrorUnsafeHost: String
 }
 
 interface AppUpdateStrings {

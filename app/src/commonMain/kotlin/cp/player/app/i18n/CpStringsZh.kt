@@ -1231,6 +1231,7 @@ object CpStringsZh : CpStrings {
         override val infoChannels = "声道"
         override val infoSize = "文件大小"
         override val infoPath = "文件路径"
+        override val infoTags = "标签"
         override val unknownAlbum = "未知专辑"
 
         override fun shareTrack(name: String, artist: String, album: String, duration: String, id: String) =
@@ -1557,6 +1558,11 @@ object CpStringsZh : CpStrings {
         override val searchPlaylistTracksSection = "歌单内歌曲"
         override val searchPlaylistTracksLoading = "正在加载歌单歌曲"
         override val searchLocalSection = "本地音乐"
+        override val searchTagSection = "曲风标签"
+        override val searchTagLoading = "正在加载曲风标签"
+        override val searchTagLoadFailed = "曲风标签加载失败"
+        override val searchTagEmpty = "该曲风下暂无歌曲"
+        override val searchTagLoadMore = "加载更多"
         override fun searchOnlineHint(query: String) = "在在线音乐中搜索「$query」"
         override val noSearchResults = "没有找到匹配内容"
         override val importPlaylist = "导入外部歌单"
@@ -1715,6 +1721,32 @@ object CpStringsZh : CpStrings {
         override val legacyCleanupHint = "以下旧模块目录将在确认后排队，并仅在目标更新版本成功启动后删除；" +
             "如果安装被取消或失败，旧版本会保留这些目录："
         override val updateConfirmDownload = "确认并下载"
+        override val unofficialVersion = "非官方版本"
+        override val customSourceTag = "自定义更新源"
+        override val integrityCheck = "客户端完整性"
+        override val integrityVerified = "已通过云端 SHA-256 校验"
+        override val integrityMismatch = "校验失败：客户端与云端 SHA-256 不一致"
+        override val integrityUnavailable = "暂时无法校验（网络或平台限制）"
+        override val integrityUnverified = "云端尚未收录当前版本的校验值"
+        override val integrityUnofficial = "非官方或开发构建，不参与官方校验"
+        override val integrityUnknown = "尚未校验"
+        override val updateSourceSection = "更新源"
+        override val currentUpdateSource = "当前更新源"
+        override val customRepoTitle = "自定义仓库链接"
+        override val customRepoSubtitle = "填写后将跟随该仓库检查更新并启用自动更新（支持 GitHub 与 Gitea 风格仓库）"
+        override val customRepoPlaceholder = "https://github.com/owner/repo"
+        override val resetUpdateSource = "恢复默认更新源"
+        override val resetUpdateSourceSubtitle = "清除自定义仓库并回到官方上游"
+        override val updateSourceNote = "只接受 HTTPS 仓库链接，禁止本机/内网地址与账号信息。使用自定义仓库或分支构建时会标记为非官方版本。"
+        override val integrityWarningTitle = "客户端完整性校验失败"
+        override val integrityWarningBody = "当前客户端与云端记录的 SHA-256 不一致，可能下载了不完整版或非官方版。为防止继续拉取不可信更新，已自动关闭自动检查更新功能。建议从官方渠道重新下载安装完整版本。"
+        override fun integrityWarningHashes(local: String, expected: String) =
+            "本地 SHA-256：$local\n云端 SHA-256：$expected"
+        override val integrityWarningConfirm = "知道了"
+        override val repoErrorEmpty = "请输入仓库链接"
+        override val repoErrorNotHttps = "仅支持 https:// 开头的仓库链接"
+        override val repoErrorInvalid = "链接格式不正确，应类似 https://github.com/owner/repo"
+        override val repoErrorUnsafeHost = "不支持本机、内网 IP 或单标签主机名"
     }
 
     override val update: AppUpdateStrings = object : AppUpdateStrings {
