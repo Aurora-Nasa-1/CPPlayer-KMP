@@ -1,19 +1,28 @@
 package cp.player.app
 
+import cp.player.app.platform.DesktopShaderWarmup
 import cp.player.core.util.DesktopDataDir
 import kotlin.system.exitProcess
 
 /**
  * Velopack 安装/升级/卸载钩子参数；安装器要求进程在 15–30s 内无 UI 退出，超时将报安装未完成。
- * 卸载钩子负责清理数据目录；⚠️ 必须在 `main()` 首行检测并以 `exitProcess(0)` 立即退出。
+ * 卸载钩子负责清理数据目录，安装/覆盖升级钩子负责触发有界的无窗口着色器预热。
+ * ⚠️ 必须在 `main()` 首行检测并以 `exitProcess(0)` 立即退出。
  */
+internal const val VELOPACK_INSTALL_ARG = "--veloapp-install"
+internal const val VELOPACK_UPDATED_ARG = "--veloapp-updated"
 internal const val VELOPACK_UNINSTALL_ARG = "--veloapp-uninstall"
 
 internal val VelopackHookArgs: Set<String> = setOf(
-    "--veloapp-install",
+    VELOPACK_INSTALL_ARG,
     "--veloapp-obsolete",
-    "--veloapp-updated",
+    VELOPACK_UPDATED_ARG,
     VELOPACK_UNINSTALL_ARG,
+)
+
+internal val VelopackShaderWarmupHookArgs: Set<String> = setOf(
+    VELOPACK_INSTALL_ARG,
+    VELOPACK_UPDATED_ARG,
 )
 
 /**
@@ -59,6 +68,21 @@ internal fun clearDataForVelopackHook(
 }
 
 /**
+ * 安装 / 覆盖升级钩子期间的无窗口着色器预热。其它钩子原样返回，避免拖拽旧版本或卸载流程。
+ *
+ * 与 [clearDataForVelopackHook] 一样拆出来供单测注入替身验证，并吞掉一切异常保证退出码恒为 0。
+ */
+internal fun warmupShadersForVelopackHook(
+    hook: VelopackHook,
+    runWarmup: () -> Unit = { DesktopShaderWarmup.spawnBoundedWarmupIfSafe() },
+) {
+    if (hook.arg !in VelopackShaderWarmupHookArgs) return
+    runCatching(runWarmup).onFailure {
+        System.err.println("[CPPlayer] Velopack 钩子预热着色器异常（已忽略）：${it.message}")
+    }
+}
+
+/**
  * 若本次进程是被 Velopack 安装器当成钩子拉起的，立即以 0 退出；否则原样返回。
  *
  * 必须在任何 UI / 初始化之前调用（理由见 [VelopackHookArgs]）。
@@ -69,6 +93,7 @@ internal fun clearDataForVelopackHook(
 internal fun exitIfVelopackHook(args: Array<String>) {
     val hook = velopackHookOf(args) ?: return
     clearDataForVelopackHook(hook)
+    warmupShadersForVelopackHook(hook)
     println("[CPPlayer] Velopack 钩子 ${hook.arg} ${hook.version.ifEmpty { "?" }} → 跳过启动流程，立即退出")
     System.out.flush()
     // 退出码必须是 0：非 0 会被安装器当成这一步失败，照样弹「安装未完成」。

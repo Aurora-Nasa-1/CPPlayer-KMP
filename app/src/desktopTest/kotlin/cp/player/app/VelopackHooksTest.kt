@@ -69,4 +69,29 @@ class VelopackHooksTest {
 
         assertTrue(cleanupCalled, "卸载钩子必须尝试清理")
     }
+
+    @Test
+    fun `only install and updated hooks trigger shader warmup`() {
+        val triggered = mutableListOf<String>()
+
+        VelopackHookArgs.forEach { arg ->
+            warmupShadersForVelopackHook(VelopackHook(arg, "1.6.1")) {
+                triggered += arg
+            }
+        }
+
+        assertEquals(listOf(VELOPACK_INSTALL_ARG, VELOPACK_UPDATED_ARG), triggered)
+    }
+
+    @Test
+    fun `a failed shader warmup does not escape install or update hooks`() {
+        var warmupCalled = false
+
+        warmupShadersForVelopackHook(VelopackHook(VELOPACK_INSTALL_ARG, "1.6.1")) {
+            warmupCalled = true
+            throw IllegalStateException("headless angle unavailable")
+        }
+
+        assertTrue(warmupCalled, "安装钩子必须尝试触发无窗口着色器预热")
+    }
 }
