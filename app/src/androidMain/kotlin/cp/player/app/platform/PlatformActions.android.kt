@@ -787,3 +787,5 @@ actual fun SyncSystemBarsEffect(darkTheme: Boolean) {
         }
     }
 }
+
+actual fun onExitingHeavyVisualScene() = Unit

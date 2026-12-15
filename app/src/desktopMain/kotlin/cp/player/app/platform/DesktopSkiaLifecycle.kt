@@ -27,6 +27,7 @@ internal object DesktopSkiaLifecycle {
     private const val CLEANUP_POLL_INTERVAL_NS = 1_500_000_000L
     private const val IDLE_EVICT_NS = 5_000_000_000L
     private const val IDLE_EVICT_MS = 5_000L
+    private const val EXIT_SCENE_EVICT_MS = 500L
     private const val FONT_CACHE_LIMIT_BYTES = 8 * 1024 * 1024
     private const val FONT_CACHE_COUNT_LIMIT = 2048
 
@@ -107,14 +108,27 @@ internal object DesktopSkiaLifecycle {
     fun attachWindow(taoWindow: Any?, nucleusWindow: Any?, requestFrame: (() -> Unit)? = null) {
         if (taoWindow != null) attachedTaoWindow = taoWindow
         if (nucleusWindow != null) attachedNucleusWindow = nucleusWindow
-        if (requestFrame != null) attachedFrameRequester = requestFrame
+        if (requestFrame != null) {
+            attachedFrameRequester = requestFrame
+            WindowsLowLatency.setFrameRequester(requestFrame)
+        }
         applyGlobalSkiaLimitsOnce()
     }
 
     fun registerFrameRequester(requestFrame: () -> Unit) {
         if (attachedFrameRequester == null) {
             attachedFrameRequester = requestFrame
+            WindowsLowLatency.setFrameRequester(requestFrame)
         }
+    }
+
+    /**
+     * 每帧绘制前钩子（运行在渲染线程）。
+     * 用于向驱动层（NVIDIA Reflex / AMD Radeon Anti-Lag 2）注入帧前低延迟同步与帧起止标记。
+     */
+    fun onBeforeFrame() {
+        if (inTray) return
+        WindowsLowLatency.onBeforeFrame()
     }
 
     /**
@@ -123,11 +137,15 @@ internal object DesktopSkiaLifecycle {
      */
     fun onAfterFrame(canvas: Canvas, hadVisualWork: Boolean) {
         if (inTray) return
+        WindowsLowLatency.onAfterFrame()
         applyGlobalSkiaLimitsOnce()
 
         val ctx = obtainDirectContext(canvas)
         if (ctx != null && contextConfigured.compareAndSet(false, true)) {
             applyDirectContextBudget(ctx)
+        }
+        if (ctx != null) {
+            DesktopShaderWarmup.stepInFrame(ctx)
         }
 
         val nowNs = System.nanoTime()
@@ -159,6 +177,7 @@ internal object DesktopSkiaLifecycle {
      */
     fun onMinimizeToTray(taoWindow: Any? = attachedTaoWindow, nucleusWindow: Any? = attachedNucleusWindow) {
         inTray = true
+        WindowsLowLatency.onEnterTray()
         HostTrafficPolicy.setInBackgroundTray(true)
         if (taoWindow != null) attachedTaoWindow = taoWindow
         if (nucleusWindow != null) attachedNucleusWindow = nucleusWindow
@@ -197,6 +216,31 @@ internal object DesktopSkiaLifecycle {
 
         restoreSurfaceIfNeeded(taoWindow ?: attachedTaoWindow, nucleusWindow ?: attachedNucleusWindow)
         attachedFrameRequester?.invoke()
+    }
+
+    /**
+     * 预热完成后立即清理临时 scratch 资源与字形缓存，避免把预热本身产出的中间缓存留在常驻预算里。
+     */
+    fun purgeContextAfterWarmup(ctx: DirectContext, scratchOnly: Boolean = false) {
+        invokePurgeUnlocked(ctx, scratchOnly = scratchOnly)
+        invokeStaticNoArg(purgeFontCacheMethod)
+    }
+
+    /**
+     * 离开全屏播放页 / 海报歌词剧场等高 GPU/字形占用页面时主动收敛临时 GPU 资源与字形缓存。
+     */
+    fun onExitingHeavyVisualScene() {
+        if (inTray) return
+        val ctx = cachedDirectContext ?: resolveDirectContextFromHosts(attachedTaoWindow, attachedNucleusWindow)
+        if (ctx != null) {
+            invokeDeferredCleanup(ctx, EXIT_SCENE_EVICT_MS)
+            invokePurgeUnlocked(ctx, scratchOnly = true)
+        }
+        invokeStaticNoArg(purgeFontCacheMethod)
+        val hosts = collectSceneHosts(attachedTaoWindow, attachedNucleusWindow)
+        for (host in hosts) {
+            invokeZeroArgIfPresent(host, "purgeGpuResourceCacheAtRest")
+        }
     }
 
     private fun applyGlobalSkiaLimitsOnce() {

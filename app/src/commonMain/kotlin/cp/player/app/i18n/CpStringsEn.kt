@@ -132,6 +132,8 @@ object CpStringsEn : CpStrings {
         override val renderTuningVsyncNote = "Synchronize frame rate with display refresh rate to prevent tearing"
         override val renderTuningVrrTitle = "VRR / G-SYNC (per-app)"
         override val renderTuningVrrNote = "Set this app to Fixed Refresh Rate in the NVIDIA driver to avoid flicker when frame rates fluctuate"
+        override val renderTuningLowLatencyTitle = "Low latency (Reflex / Anti-Lag 2)"
+        override val renderTuningLowLatencyNote = "Direct driver integration for NVIDIA Reflex and AMD Radeon Anti-Lag 2 frame pacing"
     }
 
     override val common: CommonStrings = object : CommonStrings {

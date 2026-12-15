@@ -150,6 +150,9 @@ private fun Modifier.windowEdgeHairline(cornerRadiusDp: Float = 8f): Modifier {
 }
 
 private fun Modifier.skiaLifecycleAfterFrame(): Modifier = drawWithContent {
+    // 当 ETW 覆盖层监听且本窗口在前台时，读取 pingDrawTick 让 Compose 真正消费 Ping 并完成 Present。
+    cp.player.app.platform.WindowsPclStats.pingDrawTick
+    DesktopSkiaLifecycle.onBeforeFrame()
     drawContent()
     drawIntoCanvas { canvas ->
         DesktopSkiaLifecycle.onAfterFrame(canvas.nativeCanvas, hadVisualWork = true)
@@ -175,6 +178,14 @@ fun main(args: Array<String> = emptyArray()) {
     // 卸载时它会用 `--veloapp-*` 参数把本 exe 当钩子拉起并要求 15~30 秒内退出，
     // 超时直接杀掉 ⇒ 安装器报「安装未完成」。见 VelopackHooks.kt。
     exitIfVelopackHook(args)
+
+    // Velopack 安装 / 更新钩子拉起的无窗口 ANGLE 着色器预热子进程：
+    // 必须在任何音频 / QuickJS / Compose / 窗口宿主初始化之前运行并受控退出。
+    if (args.contains(cp.player.app.platform.DesktopShaderWarmup.WARMUP_SHADERS_ARG)) {
+        cp.player.app.platform.DesktopShaderWarmup.warmupHeadlessProcess()
+        System.out.flush()
+        kotlin.system.exitProcess(0)
+    }
 
     // 发布流水线 / 本地校验脚本用：不启动 UI，只输出当前构建产物的客户端 SHA-256。
     // 必须在任何预热 / Compose 初始化之前退出，保证输出只有哈希本身、且可在无显示环境运行。
@@ -227,6 +238,16 @@ fun runDesktopApp(args: Array<String> = emptyArray(), isMobilePreview: Boolean =
     // Compose 事件驱动的出帧节奏配 VRR 会在部分面板上闪。驱动只在**进程启动时**读这份配置，
     // 所以这里写入、下次启动生效；后台线程跑，失败也只是一行状态。见 WindowsNvapiVrr。
     WindowsNvapiVrr.applyInBackground()
+
+    // 进程退出时统一清理低延迟驱动状态（Reflex SleepMode / Anti-Lag 2 COM 引用 / NVAPI 全局表）。
+    runCatching {
+        Runtime.getRuntime().addShutdownHook(
+            Thread({
+                cp.player.app.platform.WindowsLowLatency.shutdown()
+                cp.player.app.platform.WindowsNvapiRuntime.shutdown()
+            }, "cpplayer-lowlatency-shutdown"),
+        )
+    }
 
     // Tao 窗口没有 AWT 对象，JBR 的 WindowDecorations 只能装在 `java.awt.Window` 上，
     // 所以「JBR 路」在 Tao 后端上不可用。这里只保留 [WindowDecorChoice] 里用户真正
@@ -484,7 +505,9 @@ fun runDesktopApp(args: Array<String> = emptyArray(), isMobilePreview: Boolean =
             LaunchedEffect(nucleusWindow) {
                 windowRef.value = nucleusWindow
                 WindowsSmtcControls.primaryWindowHandle = taoWindow.nativeHandle
-                DesktopSkiaLifecycle.attachWindow(taoWindow, nucleusWindow)
+                DesktopSkiaLifecycle.attachWindow(taoWindow, nucleusWindow) {
+                    runCatching { taoWindow.requestRedraw() }
+                }
             }
 
             // 桌面悬浮歌词独立置顶副窗：开关与持久化由宿主自管，入口在托盘菜单。

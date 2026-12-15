@@ -135,6 +135,8 @@ object CpStringsZh : CpStrings {
         override val renderTuningVsyncNote = "画面帧率与显示器刷新率同步，防止画面撕裂"
         override val renderTuningVrrTitle = "VRR / G-SYNC（逐程序）"
         override val renderTuningVrrNote = "把本程序在 NVIDIA 驱动里设为「固定刷新率」，避免刷新率随界面跳动导致闪烁"
+        override val renderTuningLowLatencyTitle = "低延迟（Reflex / Anti-Lag 2）"
+        override val renderTuningLowLatencyNote = "直连 NVIDIA Reflex 与 AMD Radeon Anti-Lag 2 降低渲染队列延迟"
     }
 
     override val common: CommonStrings = object : CommonStrings {

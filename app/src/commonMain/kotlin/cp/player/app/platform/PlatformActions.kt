@@ -267,3 +267,9 @@ expect fun platformMemoryInfo(): PlatformMemoryInfo
 /** 将系统状态栏与导航栏图标明暗同步到应用当前主题（仅 Android 生效）。 */
 @Composable
 expect fun SyncSystemBarsEffect(darkTheme: Boolean)
+
+/**
+ * 退出高 GPU / 着色器占用页面（如全屏播放页、海报歌词剧场）时的平台清理钩子。
+ * 桌面端用于主动收敛 Skia scratch/字体缓存并通知窗口宿主释放空闲 GPU 资源。
+ */
+expect fun onExitingHeavyVisualScene()

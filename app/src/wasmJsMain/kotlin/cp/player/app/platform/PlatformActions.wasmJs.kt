@@ -112,3 +112,5 @@ actual fun platformMemoryInfo(): PlatformMemoryInfo = PlatformMemoryInfo(
 
 @Composable
 actual fun SyncSystemBarsEffect(darkTheme: Boolean) = Unit
+
+actual fun onExitingHeavyVisualScene() = Unit

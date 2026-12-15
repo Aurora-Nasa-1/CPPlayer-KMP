@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
+import cp.player.app.platform.onExitingHeavyVisualScene
 import cp.player.app.ui.component.CpArtworkImage
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpTitleBarHeight
@@ -91,6 +92,9 @@ internal fun PosterLyricTheaterScreen(
     onSkipNext: () -> Unit,
     onSeek: (Long) -> Unit,
 ) {
+    DisposableEffect(Unit) {
+        onDispose { onExitingHeavyVisualScene() }
+    }
     val s = cpStrings()
     var selectedStyleIndex by rememberSaveable { mutableIntStateOf(0) }
     val style = PosterLyricStyle.fromSetting(selectedStyleIndex)

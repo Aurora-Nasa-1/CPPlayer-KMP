@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -25,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cp.player.app.AppModel
 import cp.player.app.platform.isAndroidPlatform
+import cp.player.app.platform.onExitingHeavyVisualScene
 import cp.player.app.ui.anim.LocalNavAnimatedVisibilityScope
 import cp.player.app.ui.anim.LocalSharedTransitionScope
 import cp.player.app.ui.component.CommentPane
@@ -69,6 +71,9 @@ class PlayerScreen : RoutePage {
     @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
     @Composable
     override fun Content() = FullPlayerCoverThemeHost {
+        DisposableEffect(Unit) {
+            onDispose { onExitingHeavyVisualScene() }
+        }
         val controller = AppModel.playback
         // PlaybackController folds the 200ms position tick into PlaybackUiState. Keep that
         // high-frequency field out of the page root: otherwise every tick re-enters the

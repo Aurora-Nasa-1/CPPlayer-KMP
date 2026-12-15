@@ -273,6 +273,8 @@ interface SettingsStrings {
     val renderTuningVsyncNote: String
     val renderTuningVrrTitle: String
     val renderTuningVrrNote: String
+    val renderTuningLowLatencyTitle: String
+    val renderTuningLowLatencyNote: String
 }
 
 /**

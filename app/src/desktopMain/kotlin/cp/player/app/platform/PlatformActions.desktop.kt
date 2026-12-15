@@ -362,3 +362,7 @@ actual fun platformMemoryInfo(): PlatformMemoryInfo {
 
 @Composable
 actual fun SyncSystemBarsEffect(darkTheme: Boolean) = Unit
+
+actual fun onExitingHeavyVisualScene() {
+    DesktopSkiaLifecycle.onExitingHeavyVisualScene()
+}

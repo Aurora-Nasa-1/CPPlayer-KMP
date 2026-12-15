@@ -1016,8 +1016,8 @@ nucleus {
             // 静态分析看不见，由插件补 public no-arg <init> 注册。
             detectOrphanProjectClasses.set(true)
             // 这是成品运行时 Java heap 上限（Nucleus 映射为 Native Image runtime 参数），不限制构建器 -Xmx。
-            // 配合存活集压缩（SwrCache / 歌词缓存 / 本地封面流式解析）与托盘隐藏期内存裁剪，压至 100m。
-            maxHeapSize.set("100m")
+            // 配合存活集压缩（SwrCache / 歌词缓存 / 本地封面流式解析）、托盘隐藏期内存裁剪与流体着色器离屏缓存，设为 120m 以缓解歌词页期间年轻代抖动与 STW。
+            maxHeapSize.set("120m")
             val pgoProfile = layout.projectDirectory.file("graalvm/pgo/default.iprof")
             pgo {
                 // 保留 runWithPgoInstrument 训练任务；Nucleus 仅在 profile 文件存在时给正式构建传 --pgo。
@@ -1067,7 +1067,7 @@ nucleus {
                 // minor GC 与短命突发对象过早晋升老年代。
                 // 24m 年轻代配合 100m 总堆上限，为图片解码/Compose 布局突发留出缓冲，
                 // 同时给老年代留出 ~76m 空间容纳压缩后的存活集。
-                // `-Xmx` 仍由上面的 `maxHeapSize=100m` 写进镜像（Nucleus -> -R:MaxHeapSize=100m）。
+                // `-Xmx` 仍由上面的 `maxHeapSize=120m` 写进镜像（Nucleus -> -R:MaxHeapSize=120m）。
                 "-R:MaxNewSize=24m",
                 // 显式钉住 25.3 的默认策略 Adaptive2，避免升级 GraalVM 时
                 // 默认 collector 策略漂移导致停顿曲线悄悄变化。

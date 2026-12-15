@@ -393,7 +393,8 @@ internal object DesktopRenderTuning {
     )
 
     /**
-     * Skiko 解析后的**真实**渲染 API。
+     * Skiko 解析后的**真实**渲染 API（仅代表 `SkikoProperties.renderApi`；
+     * 在 Nucleus Tao 桌面宿主下实际由 ANGLE OpenGL ES over D3D11 直接承载）。
      *
      * 与 [requestedApiSummary] 的区别在于：Skiko 在本机不支持所选后端时会**静默回退**，
      * 所以「请求值」不等于「实际值」。做对照实验时以本值为准。
@@ -405,6 +406,13 @@ internal object DesktopRenderTuning {
         val instance = clazz.getField("INSTANCE").get(null)
         clazz.getMethod("getRenderApi").invoke(instance).toString()
     }.getOrDefault("(无法读取)")
+
+    /** 实际宿主渲染通道说明：Windows 桌面端走 Nucleus Tao + ANGLE (OpenGL ES over D3D11)。 */
+    fun actualHostRenderPathSummary(): String = if (isWindows) {
+        "Nucleus Tao ANGLE (OpenGL ES over D3D11)"
+    } else {
+        "Nucleus Tao Native GL"
+    }
 
     /** 持久化文件位置，用于在 UI / 日志里告诉用户「去哪改回来」。 */
     fun storageHint(): String = DesktopDataDir.file("cp_player_prefs.properties").absolutePath

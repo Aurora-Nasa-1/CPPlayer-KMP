@@ -1,6 +1,7 @@
 package cp.player.app.platform
 
 import cp.player.core.util.defaultSettingsStorage
+import java.io.File
 import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
 import java.lang.foreign.Linker
@@ -13,7 +14,7 @@ import kotlin.concurrent.thread
 
 /**
  * 通过 FFM 调用 `nvapi64.dll` 将本程序在 NVIDIA 驱动 DRS 中的「监视器技术」设为固定刷新率，
- * 抑制 Compose 事件驱动重绘引起的 VRR 亮度闪烁（写入后下次启动生效，仅在 GraalVM Native Image 运行）。
+ * 抑制 Compose 事件驱动重绘引起的 VRR 亮度闪烁（写入后下次启动生效；仅跳过开发态 `java.exe`/`javaw.exe`）。
  *
  * ⚠️ 每个 FFM downcall 签名均须在 `app/graalvm/reachability-metadata.json` 的 `foreign.downcalls` 登记；
  * 结构体按 pack 4 布局（NVDRS_SETTING_V1=12320, NVDRS_APPLICATION_V4=20492, NVDRS_PROFILE_V1=4116）。
@@ -70,13 +71,12 @@ internal object WindowsNvapiVrr {
      * `Int.MAX_VALUE` 的字面量会被 Kotlin 推成 Long，混着写会在调 `api()` 时类型不匹配。
      * 真正下传时再 `.toInt()` 还原成 32 位。
      */
-    private const val ID_INITIALIZE = 0x0150E828L
-    private const val ID_UNLOAD = 0xD22BDD7EL
     private const val ID_DRS_CREATE_SESSION = 0x0694D52EL
     private const val ID_DRS_DESTROY_SESSION = 0xDAD9CFF8L
     private const val ID_DRS_LOAD_SETTINGS = 0x375DBD6BL
     private const val ID_DRS_SAVE_SETTINGS = 0xFCBC7E14L
     private const val ID_DRS_FIND_APPLICATION = 0xEEE566B2L
+    private const val ID_DRS_FIND_PROFILE_BY_NAME = 0x7E4A9A0BL
     private const val ID_DRS_CREATE_PROFILE = 0xCC176068L
     private const val ID_DRS_CREATE_APPLICATION = 0x4347A9DEL
     private const val ID_DRS_SET_SETTING = 0x577DD202L
@@ -105,6 +105,14 @@ internal object WindowsNvapiVrr {
 
     private const val NVAPI_OK = 0
 
+    /**
+     * 同步执行一次 NVAPI 写入（Windows 非开发 `java.exe`/`javaw.exe` 进程且开启 [Mode.FIXED_REFRESH] 时真正调驱动）。
+     * 用于无窗口预热进程等需要确保进程退出前落盘的场景。
+     */
+    internal fun applyNowSync(): String = runCatching { applyNow() }
+        .getOrElse { "失败：${it.message ?: it::class.simpleName}" }
+        .also { lastStatus = it }
+
     private fun isWindows(): Boolean =
         System.getProperty("os.name").orEmpty().startsWith("Windows")
 
@@ -112,32 +120,64 @@ internal object WindowsNvapiVrr {
     private fun isNativeImage(): Boolean =
         System.getProperty("org.graalvm.nativeimage.imagecode") != null
 
+    /**
+     * 判断可执行文件路径是否属于通用 JVM 启动器（`java.exe` / `javaw.exe`）。
+     * 开发态通过 Gradle / 脚本拉起时进程是通用 JVM，不能给 `java.exe` 写全局驱动配置；
+     * 而打包后的 `CPPlayer.exe`（无论是 GraalVM Native Image 还是 jpackage）均应写入。
+     */
+    internal fun isDevJvmLauncherExe(exePath: String?): Boolean {
+        val fileName = exePath
+            ?.substringAfterLast('\\')
+            ?.substringAfterLast('/')
+            ?.trim()
+            ?.lowercase()
+            ?: return true
+        if (fileName.isEmpty()) return true
+        return fileName == "java.exe" || fileName == "javaw.exe" || fileName == "java" || fileName == "javaw"
+    }
+
+    /**
+     * Velopack 安装布局下实际进程位于 `...\current\CPPlayer.exe`，而安装目录顶层还有同名的启动器桩
+     * `...\CPPlayer.exe`。若检测到该布局且上层启动器文件存在，则返回其完整路径以便一并挂到同一 DRS Profile，
+     * 避免用户在 NVIDIA 控制面板里手动选中顶层 exe 时看不到已生效的「固定刷新率」。
+     */
+    internal fun velopackStubExePath(
+        exePath: String,
+        isRegularFile: (File) -> Boolean = { it.isFile },
+    ): String? {
+        val exeFile = File(exePath)
+        val currentDir = exeFile.parentFile ?: return null
+        if (!currentDir.name.equals("current", ignoreCase = true)) return null
+        val rootDir = currentDir.parentFile ?: return null
+        val stub = File(rootDir, exeFile.name)
+        return if (isRegularFile(stub)) stub.absolutePath else null
+    }
+
     private fun applyNow(): String {
         if (!isWindows()) return "跳过：非 Windows"
-        if (!isNativeImage()) return "跳过：开发运行（进程是 java.exe，不该给它建驱动配置）"
+        val exe = currentExePath() ?: return "跳过：拿不到本进程的 exe 路径"
+        if (!isNativeImage() && isDevJvmLauncherExe(exe)) {
+            val exeName = exe.substringAfterLast('\\').substringAfterLast('/')
+            return "跳过：开发运行（进程是 $exeName，不该给它建驱动配置）"
+        }
         when (storedMode()) {
             Mode.OFF -> return "已关闭写入（设置里选了「不干预」）"
             Mode.FIXED_REFRESH -> Unit
         }
-        val exe = currentExePath() ?: return "跳过：拿不到本进程的 exe 路径"
 
         return Arena.ofConfined().use { arena ->
-            val linker = Linker.nativeLinker()
-            val nvapi = runCatching { SymbolLookup.libraryLookup("nvapi64.dll", arena) }
-                .getOrElse { return@use "跳过：加载不了 nvapi64.dll（不是 NVIDIA 平台？）" }
-
-            val query = downcall(
-                linker, nvapi, "nvapi_QueryInterface", ValueLayout.ADDRESS, ValueLayout.JAVA_INT,
-            )
-
-            fun api(id: Long, name: String, returns: MemoryLayout, vararg params: MemoryLayout): MethodHandle {
-                val ptr = query.invokeWithArguments(id.toInt()) as MemorySegment
-                check(ptr.address() != 0L) { "$name 在本机驱动里不存在" }
-                return linker.downcallHandle(ptr, FunctionDescriptor.of(returns, *params))
+            if (!WindowsNvapiRuntime.ensureInitialized()) {
+                val reason = WindowsNvapiRuntime.failureReason().orEmpty()
+                return@use if (reason.contains("nvapi64.dll", ignoreCase = true) || reason.contains("libraryLookup", ignoreCase = true)) {
+                    "跳过：加载不了 nvapi64.dll（不是 NVIDIA 平台？）"
+                } else {
+                    "跳过：NVAPI 初始化失败（$reason）"
+                }
             }
 
-            val initialize = api(ID_INITIALIZE, "NvAPI_Initialize", ValueLayout.JAVA_INT)
-            val unload = api(ID_UNLOAD, "NvAPI_Unload", ValueLayout.JAVA_INT)
+            fun api(id: Long, name: String, returns: MemoryLayout, vararg params: MemoryLayout): MethodHandle =
+                WindowsNvapiRuntime.resolveApi(id, name, returns, *params)
+
             val createSession = api(
                 ID_DRS_CREATE_SESSION, "NvAPI_DRS_CreateSession",
                 ValueLayout.JAVA_INT, ValueLayout.ADDRESS,
@@ -159,6 +199,10 @@ internal object WindowsNvapiVrr {
                 ValueLayout.JAVA_INT,
                 ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
             )
+            val findProfileByName = api(
+                ID_DRS_FIND_PROFILE_BY_NAME, "NvAPI_DRS_FindProfileByName",
+                ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
+            )
             val createProfile = api(
                 ID_DRS_CREATE_PROFILE, "NvAPI_DRS_CreateProfile",
                 ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
@@ -177,13 +221,33 @@ internal object WindowsNvapiVrr {
                 ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
             )
 
-            val status = initialize.invokeWithArguments() as Int
-            if (status != NVAPI_OK) return@use "失败：NvAPI_Initialize 返回 $status"
+            fun findAppProfile(session: MemorySegment, targetExe: String): MemorySegment? {
+                val appName = arena.allocate(USTR.toLong())
+                putWide(appName, targetExe)
+                val profileOut = arena.allocate(ValueLayout.ADDRESS)
+                val appInfo = arena.allocate(APPLICATION_SIZE.toLong())
+                appInfo.set(ValueLayout.JAVA_INT, 0, nvapiVersion(APPLICATION_SIZE, 4))
+                val rc = findApplication.invokeWithArguments(session, appName, profileOut, appInfo) as Int
+                if (rc != NVAPI_OK) return null
+                val handle = profileOut.get(ValueLayout.ADDRESS, 0)
+                return handle.takeIf { it.address() != 0L }
+            }
+
+            fun attachAppToProfile(session: MemorySegment, profile: MemorySegment, targetExe: String): Int {
+                val app = arena.allocate(APPLICATION_SIZE.toLong())
+                app.set(ValueLayout.JAVA_INT, 0, nvapiVersion(APPLICATION_SIZE, 4))
+                val appName = arena.allocate(USTR.toLong())
+                putWide(appName, targetExe)
+                app.asSlice(8, USTR.toLong()).copyFrom(appName)
+                val friendly = arena.allocate(USTR.toLong())
+                putWide(friendly, targetExe.substringAfterLast('\\').substringAfterLast('/'))
+                app.asSlice(8L + USTR, USTR.toLong()).copyFrom(friendly)
+                return createApplication.invokeWithArguments(session, profile, app) as Int
+            }
 
             val sessionOut = arena.allocate(ValueLayout.ADDRESS)
             var result = createSession.invokeWithArguments(sessionOut) as Int
             if (result != NVAPI_OK) {
-                unload.invokeWithArguments()
                 return@use "失败：DRS_CreateSession 返回 $result（需要管理员权限？）"
             }
             val session = sessionOut.get(ValueLayout.ADDRESS, 0)
@@ -192,36 +256,43 @@ internal object WindowsNvapiVrr {
                 result = loadSettings.invokeWithArguments(session) as Int
                 if (result != NVAPI_OK) return@use "失败：DRS_LoadSettings 返回 $result"
 
-                val appName = arena.allocate(USTR.toLong())
-                putWide(appName, exe)
-                val profileOut = arena.allocate(ValueLayout.ADDRESS)
-                val appInfo = arena.allocate(APPLICATION_SIZE.toLong())
-                appInfo.set(ValueLayout.JAVA_INT, 0, nvapiVersion(APPLICATION_SIZE, 4))
-                result = findApplication.invokeWithArguments(session, appName, profileOut, appInfo) as Int
-
-                if (result != NVAPI_OK || profileOut.get(ValueLayout.ADDRESS, 0).address() == 0L) {
-                    // 没有该程序的配置：建一条，名为 CPPlayer，并把本 exe 挂上去。
+                var dirty = false
+                var profile = findAppProfile(session, exe)
+                if (profile == null) {
+                    // 先复用已有的 CPPlayer Profile（比如从旧版本目录/便携版路径升级过来），
+                    // 避免 DRS_CreateProfile 因同名 Profile 已存在而返回 NVAPI_PROFILE_NAME_IN_USE (-163)。
                     val profileName = arena.allocate(USTR.toLong())
                     putWide(profileName, "CPPlayer")
-                    val profile = arena.allocate(PROFILE_SIZE.toLong())
-                    profile.set(ValueLayout.JAVA_INT, 0, nvapiVersion(PROFILE_SIZE, 1))
-                    profile.asSlice(4, USTR.toLong()).copyFrom(profileName)
-                    result = createProfile.invokeWithArguments(session, profile, profileOut) as Int
-                    if (result != NVAPI_OK) return@use "失败：DRS_CreateProfile 返回 $result"
+                    val profileOut = arena.allocate(ValueLayout.ADDRESS)
+                    result = findProfileByName.invokeWithArguments(session, profileName, profileOut) as Int
+                    val existing = if (result == NVAPI_OK) {
+                        profileOut.get(ValueLayout.ADDRESS, 0).takeIf { it.address() != 0L }
+                    } else {
+                        null
+                    }
+                    profile = if (existing != null) {
+                        existing
+                    } else {
+                        val newProfile = arena.allocate(PROFILE_SIZE.toLong())
+                        newProfile.set(ValueLayout.JAVA_INT, 0, nvapiVersion(PROFILE_SIZE, 1))
+                        newProfile.asSlice(4, USTR.toLong()).copyFrom(profileName)
+                        result = createProfile.invokeWithArguments(session, newProfile, profileOut) as Int
+                        if (result != NVAPI_OK) return@use "失败：DRS_CreateProfile 返回 $result"
+                        profileOut.get(ValueLayout.ADDRESS, 0)
+                    }
 
-                    val app = arena.allocate(APPLICATION_SIZE.toLong())
-                    app.set(ValueLayout.JAVA_INT, 0, nvapiVersion(APPLICATION_SIZE, 4))
-                    app.asSlice(8, USTR.toLong()).copyFrom(appName)
-                    val friendly = arena.allocate(USTR.toLong())
-                    putWide(friendly, exe.substringAfterLast('\\'))
-                    app.asSlice(8L + USTR, USTR.toLong()).copyFrom(friendly)
-                    result = createApplication.invokeWithArguments(
-                        session, profileOut.get(ValueLayout.ADDRESS, 0), app,
-                    ) as Int
+                    result = attachAppToProfile(session, profile, exe)
                     if (result != NVAPI_OK) return@use "失败：DRS_CreateApplication 返回 $result"
+                    dirty = true
                 }
 
-                val profile = profileOut.get(ValueLayout.ADDRESS, 0)
+                // 若当前在 Velopack 的 current\ 目录运行，同时把顶层启动器 CPPlayer.exe 挂到同一 Profile。
+                val stubExe = velopackStubExePath(exe)
+                if (stubExe != null && findAppProfile(session, stubExe) == null) {
+                    if (attachAppToProfile(session, profile, stubExe) == NVAPI_OK) {
+                        dirty = true
+                    }
+                }
 
                 // 已经是我们想要的值（且是用户值而非预定义值）就不写，避免每次启动都改驱动库。
                 val current = arena.allocate(SETTING_SIZE.toLong())
@@ -229,11 +300,19 @@ internal object WindowsNvapiVrr {
                 result = getSetting.invokeWithArguments(
                     session, profile, VRR_APP_OVERRIDE_ID, current,
                 ) as Int
-                if (result == NVAPI_OK &&
+                val alreadyFixedRefresh = result == NVAPI_OK &&
                     current.get(ValueLayout.JAVA_INT, OFF_CURRENT_VALUE.toLong()) == VRR_APP_OVERRIDE_FIXED_REFRESH &&
                     current.get(ValueLayout.JAVA_INT, OFF_CURRENT_PREDEFINED.toLong()) == 0
-                ) {
-                    return@use "已生效：本程序的 VRR 已是「固定刷新率」"
+                if (alreadyFixedRefresh) {
+                    if (!dirty) {
+                        return@use "已生效：本程序的 VRR 已是「固定刷新率」"
+                    }
+                    result = saveSettings.invokeWithArguments(session) as Int
+                    if (result != NVAPI_OK) {
+                        return@use "失败：DRS_SaveSettings 返回 $result（多半是权限不足，可手动在 " +
+                            "NVIDIA 控制面板把本程序的「监视器技术」设为「固定刷新率」）"
+                    }
+                    return@use "已生效：已关联当前程序路径，VRR 为「固定刷新率」"
                 }
 
                 val setting = arena.allocate(SETTING_SIZE.toLong())
@@ -265,7 +344,6 @@ internal object WindowsNvapiVrr {
                 }
             } finally {
                 runCatching { destroySession.invokeWithArguments(session) }
-                runCatching { unload.invokeWithArguments() }
             }
         }
     }
@@ -285,7 +363,7 @@ internal object WindowsNvapiVrr {
      * 未必实现，而且别的写法可能拿到启动器路径。`current` 这类目录联接由驱动自己做归一化
      * （实测写入后 `FindApplicationByName` 能按同一路径找回）。
      */
-    private fun currentExePath(): String? = runCatching {
+    internal fun currentExePath(): String? = runCatching {
         Arena.ofConfined().use { arena ->
             val linker = Linker.nativeLinker()
             val kernel32 = SymbolLookup.libraryLookup("kernel32", arena)
