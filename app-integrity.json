@@ -1,4 +1,30 @@
 {
   "schemaVersion": 1,
-  "entries": []
+  "entries": [
+    {
+      "version": "2.3.0",
+      "platform": "android",
+      "channel": "stable",
+      "sha256": "fef7fb492bbc049d310212eab028b9b335f86a691b966e54cecf095f3a28af3e",
+      "size": 22521661
+    },
+    {
+      "version": "2.3.0",
+      "platform": "linux",
+      "channel": "stable",
+      "sha256": "956b6e93c57d9cb17d5a57c23eb6c49185f214859217bfe57fcebc80f9ae64a5"
+    },
+    {
+      "version": "2.3.0",
+      "platform": "macos",
+      "channel": "stable",
+      "sha256": "a56c32cd8e5a12c396c13f75aeaf94e8a9728cb252b5c0f9baa57d79f109db40"
+    },
+    {
+      "version": "2.3.0",
+      "platform": "windows",
+      "channel": "stable",
+      "sha256": "0028770e049f3baa11df2ea69f1c0e263d23c0f9bb9cb995fbda353314b5bc45"
+    }
+  ]
 }
