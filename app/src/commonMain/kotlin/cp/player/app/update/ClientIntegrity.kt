@@ -7,6 +7,7 @@ import cp.player.app.version.AppUpstream
 import cp.player.app.version.AppVersion
 import cp.player.app.version.UpstreamKind
 import cp.player.app.version.UpstreamRepository
+import cp.player.core.util.PlatformDispatchers
 import cp.player.core.util.createHttpClient
 import cp.player.core.util.currentTimeMillis
 import cp.player.core.util.runCatchingExceptCancellation
@@ -16,7 +17,6 @@ import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -229,7 +229,7 @@ object ClientIntegrityManager {
             }
         }
 
-        val localHash = withContext(Dispatchers.IO) { computeLocalClientSha256() }
+        val localHash = withContext(PlatformDispatchers.IO) { computeLocalClientSha256() }
         if (localHash == null) {
             return IntegrityResult(
                 status = if (isForkBuild) IntegrityStatus.UNOFFICIAL else IntegrityStatus.UNAVAILABLE,

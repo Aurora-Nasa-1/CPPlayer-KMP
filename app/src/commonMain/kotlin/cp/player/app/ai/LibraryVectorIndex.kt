@@ -12,6 +12,7 @@ import cp.player.core.util.PlatformSupport
 import cp.player.core.util.currentTimeMillis
 import cp.player.core.util.platformSynchronized
 import cp.player.core.util.stableHash64
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
