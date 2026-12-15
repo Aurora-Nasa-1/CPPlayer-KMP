@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import cp.player.app.presentation.librarysearch.LibrarySearchContract
 import cp.player.app.presentation.librarysearch.LibrarySearchPresenter
 import cp.player.core.music.PlaylistSummary
+import cp.player.core.music.StyleTag
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 
@@ -22,4 +23,22 @@ class LibrarySearchScreenModel : ViewModel(), LibrarySearchContract {
 
     override fun search(query: String, playlists: List<PlaylistSummary>) =
         presenter.search(query, playlists)
+
+    override fun loadStyleTags(forceRefresh: Boolean) =
+        presenter.loadStyleTags(forceRefresh)
+
+    override fun selectTag(tag: StyleTag?) =
+        presenter.selectTag(tag)
+
+    override fun loadMoreTagTracks() =
+        presenter.loadMoreTagTracks()
+
+    override fun searchAi(query: String, playlists: List<PlaylistSummary>, includeOnline: Boolean) =
+        presenter.searchAi(query, playlists, includeOnline)
+
+    override fun setAiIncludeOnline(includeOnline: Boolean) =
+        presenter.setAiIncludeOnline(includeOnline)
+
+    override fun clearAiSearch() =
+        presenter.clearAiSearch()
 }

@@ -213,6 +213,16 @@ class SearchScreen(
                 cp.player.app.ui.util.DesktopShell.pendingSearchQuery = null
             }
         }
+        LaunchedEffect(state.query, state.aiMode) {
+            if (!state.aiMode) return@LaunchedEffect
+            val aiQuery = state.query.trim()
+            if (aiQuery.isEmpty()) {
+                model.clearAiSearch()
+                return@LaunchedEffect
+            }
+            kotlinx.coroutines.delay(450)
+            model.searchAi(aiQuery)
+        }
         val likedIds by AppModel.playback.likedIds.collectAsState()
         var selectedTrack by androidx.compose.runtime.remember {
             androidx.compose.runtime.mutableStateOf<cp.player.core.music.TrackSummary?>(null)
@@ -772,25 +782,180 @@ class SearchScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            if (state.query.isNotBlank() || state.result != null) {
-                val types = listOf(
-                    SearchType.SONG to "歌曲",
-                    SearchType.ALBUM to "专辑",
-                    SearchType.ARTIST to "歌手",
-                    SearchType.PLAYLIST to "歌单",
-                )
+            if (state.query.isNotBlank() || state.result != null || state.aiMode) {
+                val choiceModifier = Modifier
+                    .widthIn(max = CpSpacing.pageMaxWidth)
+                    .padding(horizontal = CpSpacing.pageHorizontal)
+                    .align(Alignment.CenterHorizontally)
                 CpConnectedChoice(
-                    selectedIndex = types.indexOfFirst { it.first == state.searchType }.coerceAtLeast(0),
-                    labels = types.map { it.second },
-                    onSelect = { idx -> model.selectSearchType(types[idx].first) },
-                    modifier = Modifier
-                        .widthIn(max = CpSpacing.pageMaxWidth)
-                        .padding(horizontal = CpSpacing.pageHorizontal)
-                        .align(Alignment.CenterHorizontally),
+                    selectedIndex = if (state.aiMode) 1 else 0,
+                    labels = listOf("关键词", "AI 语义"),
+                    onSelect = { idx -> model.setAiMode(idx == 1) },
+                    modifier = choiceModifier,
                 )
+                if (!state.aiMode) {
+                    Spacer(Modifier.height(8.dp))
+                    val types = listOf(
+                        SearchType.SONG to "歌曲",
+                        SearchType.ALBUM to "专辑",
+                        SearchType.ARTIST to "歌手",
+                        SearchType.PLAYLIST to "歌单",
+                    )
+                    CpConnectedChoice(
+                        selectedIndex = types.indexOfFirst { it.first == state.searchType }.coerceAtLeast(0),
+                        labels = types.map { it.second },
+                        onSelect = { idx -> model.selectSearchType(types[idx].first) },
+                        modifier = choiceModifier,
+                    )
+                }
             }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 when {
+                    state.aiMode -> {
+                        val aiResult = state.aiResult
+                        when {
+                            state.aiSearching && aiResult == null -> LazyScrollColumn(
+                                Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    start = CpSpacing.pageHorizontal,
+                                    end = CpSpacing.pageHorizontal,
+                                    top = CpSpacing.listRowGap,
+                                    bottom = CpSpacing.formBottomInset,
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                            ) {
+                                item { CpSkeletonCaption("AI 语义搜索中…") }
+                                item { CpSongRowSkeleton(rows = 8) }
+                            }
+                            state.aiError != null && aiResult == null -> StateSurface(
+                                Modifier.widthIn(max = CpSpacing.pageMaxWidth).padding(20.dp),
+                            ) {
+                                ContentState(
+                                    title = "AI 搜索未完成",
+                                    message = state.aiError,
+                                    error = true,
+                                    actionLabel = "重试",
+                                    onAction = { model.searchAi() },
+                                )
+                            }
+                            aiResult == null -> StateSurface(
+                                Modifier.widthIn(max = CpSpacing.pageMaxWidth).padding(20.dp),
+                            ) {
+                                ContentState(
+                                    title = "AI 语义搜索",
+                                    message = "用一句话描述想听的歌，比如「周杰伦的快歌」或「适合深夜的爵士」。空闲时已为你的歌单、本地音乐、云盘与每日推荐建好语义索引，也会结合在线结果。",
+                                )
+                            }
+                            else -> {
+                                val result = aiResult!!
+                                if (result.hits.isEmpty()) {
+                                    StateSurface(
+                                        Modifier.widthIn(max = CpSpacing.pageMaxWidth).padding(20.dp),
+                                    ) {
+                                        ContentState(
+                                            title = "没有找到语义匹配的歌曲",
+                                            message = "换个说法再试，或在曲库搜索页开启「包含在线结果」。",
+                                        )
+                                    }
+                                } else {
+                                    val queueIds = result.hits.map { toMediaId(it.track.id) }
+                                    LazyScrollColumn(
+                                        Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
+                                        contentPadding = PaddingValues(
+                                            start = CpSpacing.pageHorizontal,
+                                            end = CpSpacing.pageHorizontal,
+                                            bottom = 32.dp,
+                                        ),
+                                        verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                                    ) {
+                                        item {
+                                            SectionHeader(
+                                                title = "AI 语义搜索",
+                                                supportingText = buildString {
+                                                    append("${result.hits.size} 项")
+                                                    if (result.usedEmbedding) append(" · 语义匹配")
+                                                    if (result.usedLlm) append(" · 智能意图")
+                                                    if (result.fromCache) append(" · 缓存")
+                                                },
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                                            )
+                                        }
+                                        itemsIndexed(
+                                            result.hits,
+                                            key = { _, hit ->
+                                                hit.track.originalMediaId?.takeIf { it.isNotBlank() } ?: hit.track.id
+                                            },
+                                        ) { index, hit ->
+                                            val track = hit.track
+                                            SongItem(
+                                                track = track,
+                                                index = index,
+                                                total = result.hits.size,
+                                                modifier = Modifier.animateItem(),
+                                                onClick = {
+                                                    CoverFlight.play(track.id, track.coverUrl)
+                                                    val mediaId = toMediaId(track.id)
+                                                    AppModel.playTrackClicked(mediaId) {
+                                                        AppModel.playback.playQueue(queueIds, index)
+                                                    }
+                                                },
+                                                onOptionsClick = { selectedTrack = track },
+                                                actions = SongMenuActions(
+                                                    onPlay = {
+                                                        CoverFlight.play(track.id, track.coverUrl)
+                                                        scope.launch {
+                                                            AppModel.playback.playQueue(queueIds, index)
+                                                        }
+                                                    },
+                                                    onPlayMv = track.mvId?.takeIf { it > 0 }?.let { mvId ->
+                                                        {
+                                                            navigator.push(
+                                                                AppRoute.VideoPlayer(
+                                                                    AppModel.toMvMediaId(mvId, provider, track.id),
+                                                                    title = "${track.name} - MV",
+                                                                ),
+                                                            )
+                                                        }
+                                                    },
+                                                    isFavorite = AppModel.isTrackLiked(track.id, likedIds),
+                                                    onToggleFavorite = {
+                                                        scope.launch {
+                                                            val target = !AppModel.isTrackLiked(track.id, likedIds)
+                                                            val mediaId = toMediaId(track.id)
+                                                            if (mediaId.startsWith("local://")) {
+                                                                AppModel.toggleFavoriteOf(mediaId)
+                                                            } else {
+                                                                AppModel.playback.toggleFavoriteFor(mediaId)
+                                                            }
+                                                            cp.player.app.ui.util.UiEvents.notify(
+                                                                if (target) "已收藏" else "已取消收藏",
+                                                            )
+                                                        }
+                                                    },
+                                                    onAddToQueue = {
+                                                        scope.launch {
+                                                            AppModel.playback.addToQueue(toMediaId(track.id))
+                                                        }
+                                                        cp.player.app.ui.util.UiEvents.notify("已加入播放队列")
+                                                    },
+                                                    onPlayNext = {
+                                                        scope.launch {
+                                                            AppModel.playback.addNextToQueue(toMediaId(track.id))
+                                                        }
+                                                        cp.player.app.ui.util.UiEvents.notify("将在下一首播放")
+                                                    },
+                                                    isDownloaded = AppModel.isDownloaded(track.id),
+                                                    onDownload = { AppModel.downloadTrack(track) },
+                                                    onAddToPlaylist = { addToPlaylistTrack = track },
+                                                    onShare = { shareText(songShareText(track)) },
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     // 骨架按**当前搜索类型**摆：搜歌曲是行骨架、搜专辑 / 歌单是封面栅格、
                     // 搜歌手是圆头像行。三类结果长得完全不同，用同一套骨架等于给用户
                     // 一个假的预期 —— 结果一回来整片都变样。

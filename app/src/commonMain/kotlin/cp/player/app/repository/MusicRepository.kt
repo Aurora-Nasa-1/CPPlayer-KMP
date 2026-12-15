@@ -22,7 +22,10 @@ import cp.player.core.music.ProfileRole
 import cp.player.core.music.RankingSummary
 import cp.player.core.music.SearchResult
 import cp.player.core.music.SongDetailInfo
+import cp.player.core.music.StyleTag
+import cp.player.core.music.StyleTracksPage
 import cp.player.core.music.TrackSummary
+import cp.player.core.music.TrackTag
 import cp.player.core.util.PlatformDispatchers
 import cp.player.core.util.platformSynchronized
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +58,11 @@ private object MusicReadCaches {
     val searches = SwrCache<SearchResult>(15_000L, 5 * 60_000L, maxEntries = 32)
     val similarSongs = SwrCache<List<TrackSummary>>(60_000L, 15 * 60_000L, maxEntries = 16)
     val profiles = SwrCache<ProfileBundle>(30_000L, 5 * 60_000L, maxEntries = 24)
+    // 曲风目录几乎不变：fresh 10 分钟、stale 24 小时，靠用户显式刷新才重拉。
+    val styleTags = SwrCache<List<StyleTag>>(10 * 60_000L, 24 * 60 * 60_000L, maxEntries = 4)
+    val styleTracks = SwrCache<StyleTracksPage>(60_000L, 15 * 60_000L, maxEntries = 24)
+    // 空列表也是有效结论（「这首歌没有标签」），同样缓存，避免每次打开信息弹窗都打上游。
+    val trackTags = SwrCache<List<TrackTag>>(5 * 60_000L, 60 * 60_000L, maxEntries = 96)
 
     suspend fun trimForLowMemory() {
         tracks.trimTo(4)
@@ -66,6 +74,9 @@ private object MusicReadCaches {
         searches.trimTo(4)
         similarSongs.trimTo(2)
         profiles.trimTo(4)
+        styleTags.trimTo(1)
+        styleTracks.trimTo(6)
+        trackTags.trimTo(16)
     }
 }
 
@@ -1422,16 +1433,69 @@ class MusicRepository(
             is BackendResult.Success -> {
                 val track = result.data
                 val known = fallback?.takeIf { it.songId == songId || it.songId == track.id }
+                // 标签是增强信息：上游不支持或暂时失败时降级为空列表，不影响详情本体。
+                val tags = (getTrackTags(track.id) as? BackendResult.Success)?.data.orEmpty()
                 BackendResult.Success(SongDetailInfo(
                     songId = track.id, name = track.name, artist = track.artist,
                     album = track.album ?: known?.album.orEmpty(), durationMs = track.durationMs,
                     publishTimeMs = known?.publishTimeMs, commentCount = known?.commentCount,
                     mvId = known?.mvId, maxBitrate = known?.maxBitrate, fee = known?.fee,
+                    tags = tags,
                 ))
             }
             is BackendResult.Error -> result
             is BackendResult.Unsupported -> result
         }
+    }
+
+    // ======================== 曲风标签 / 曲目标签 ========================
+    //
+    // 三个读接口统一走 SWR 缓存（key 含 provider / 账号 / 会话身份）：
+    // - 风格目录变化极慢，fresh 10 分钟、stale 24 小时，用户下拉可 forceRefresh；
+    // - 风格曲目按 (tagId, limit, cursor) 分页缓存；
+    // - 曲目标签空列表同样缓存（「没有标签」也是结论），避免反复打开弹窗打上游。
+
+    suspend fun getStyleTags(forceRefresh: Boolean = false): MusicResult<List<StyleTag>> {
+        val source = unifiedSource ?: return BackendResult.Unsupported("Unified music source is not configured")
+        if (forceRefresh) MusicReadCaches.styleTags.invalidate(readCacheKey("style:tags"))
+        return cacheRead(
+            MusicReadCaches.styleTags,
+            "style:tags",
+            shouldCache = { it.isNotEmpty() },
+        ) { source.getStyleTags() }
+    }
+
+    suspend fun getStyleTracks(
+        tagId: String,
+        limit: Int = 30,
+        cursor: String? = null,
+    ): MusicResult<StyleTracksPage> {
+        val source = unifiedSource ?: return BackendResult.Unsupported("Unified music source is not configured")
+        val normalizedTagId = tagId.trim()
+        if (normalizedTagId.isEmpty()) return BackendResult.Error("Style tag ID is required")
+        val safeLimit = limit.coerceIn(1, 100)
+        val normalizedCursor = cursor?.trim()?.takeIf(String::isNotEmpty)
+        return cacheRead(
+            MusicReadCaches.styleTracks,
+            "style:tracks:$normalizedTagId:$safeLimit:${normalizedCursor ?: "first"}",
+            shouldCache = { it.tracks.isNotEmpty() || it.hasMore },
+        ) { source.getStyleTracks(normalizedTagId, safeLimit, normalizedCursor) }
+    }
+
+    /** 按媒体 ID（可为裸 ID 或 canonical CPMediaId）读取曲目标签。 */
+    suspend fun getTrackTags(songId: String): MusicResult<List<TrackTag>> {
+        val source = unifiedSource ?: return BackendResult.Unsupported("Unified music source is not configured")
+        val trimmed = songId.trim()
+        if (trimmed.isEmpty()) return BackendResult.Error("Song ID is required")
+        val mediaId = CPMediaId.toCanonicalMediaId(trimmed, currentProviderId(), "song")
+        if (mediaId.startsWith("local://")) {
+            return BackendResult.Unsupported("Local tracks have no provider tags")
+        }
+        return cacheRead(
+            MusicReadCaches.trackTags,
+            "track:tags:$mediaId",
+            shouldCache = { true },
+        ) { source.getTrackTags(mediaId) }
     }
 
     /**

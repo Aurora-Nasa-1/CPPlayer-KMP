@@ -53,4 +53,16 @@ class SearchScreenModel(initialQuery: String = "") : ViewModel() {
     fun search(keyword: String = state.value.query, type: Int = state.value.searchType) {
         presenter.search(keyword, type)
     }
+
+    fun setAiMode(enabled: Boolean) {
+        presenter.setAiMode(enabled)
+    }
+
+    fun searchAi(query: String = state.value.query) {
+        presenter.searchAi(query)
+    }
+
+    fun clearAiSearch() {
+        presenter.clearAiSearch()
+    }
 }

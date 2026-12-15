@@ -21,9 +21,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.float
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -39,6 +41,7 @@ class AiConfigManager(
 ) {
     companion object {
         const val SETTINGS_NAMESPACE = "cp_ai_settings"
+        private const val EMBEDDING_BATCH_SIZE = 32
 
         private const val KEY_ENABLED = "ai_enabled"
         private const val KEY_PROVIDER = "ai_provider"
@@ -54,6 +57,11 @@ class AiConfigManager(
         private const val KEY_KARAOKE_ALIGNMENT_MODEL = "ai_karaoke_alignment_model"
         private const val KEY_KARAOKE_ALIGNMENT_SKIP_EXISTING = "ai_karaoke_alignment_skip_existing"
         private const val KEY_A2UI_ENABLED = "ai_a2ui_enabled"
+        private const val KEY_AI_SEARCH_ENABLED = "ai_search_enabled"
+        private const val KEY_EMBEDDING_BASE_URI = "ai_embedding_base_uri"
+        private const val KEY_EMBEDDING_API_KEY = "ai_embedding_api_key"
+        private const val KEY_EMBEDDING_MODEL = "ai_embedding_model"
+        private const val KEY_AI_SEARCH_MODEL = "ai_search_model"
         private const val KEY_DEBUG_LOGGING = "ai_debug_logging"
 
         val instance: AiConfigManager by lazy { AiConfigManager() }
@@ -98,6 +106,11 @@ class AiConfigManager(
             karaokeAlignmentModel = storage.getString(KEY_KARAOKE_ALIGNMENT_MODEL).orEmpty(),
             karaokeAlignmentSkipExistingWordLevel = getBool(KEY_KARAOKE_ALIGNMENT_SKIP_EXISTING, true),
             a2uiEnabled = getBool(KEY_A2UI_ENABLED, true),
+            aiSearchEnabled = getBool(KEY_AI_SEARCH_ENABLED, true),
+            embeddingBaseUri = storage.getString(KEY_EMBEDDING_BASE_URI).orEmpty(),
+            embeddingApiKey = storage.getString(KEY_EMBEDDING_API_KEY).orEmpty(),
+            embeddingModel = storage.getString(KEY_EMBEDDING_MODEL).orEmpty(),
+            aiSearchModel = storage.getString(KEY_AI_SEARCH_MODEL).orEmpty(),
             debugLogging = getBool(KEY_DEBUG_LOGGING, false),
         )
     }
@@ -120,6 +133,11 @@ class AiConfigManager(
         storage.putString(KEY_KARAOKE_ALIGNMENT_MODEL, config.karaokeAlignmentModel)
         storage.putString(KEY_KARAOKE_ALIGNMENT_SKIP_EXISTING, config.karaokeAlignmentSkipExistingWordLevel.toString())
         storage.putString(KEY_A2UI_ENABLED, config.a2uiEnabled.toString())
+        storage.putString(KEY_AI_SEARCH_ENABLED, config.aiSearchEnabled.toString())
+        storage.putString(KEY_EMBEDDING_BASE_URI, config.embeddingBaseUri)
+        storage.putString(KEY_EMBEDDING_API_KEY, config.embeddingApiKey)
+        storage.putString(KEY_EMBEDDING_MODEL, config.embeddingModel)
+        storage.putString(KEY_AI_SEARCH_MODEL, config.aiSearchModel)
         storage.putString(KEY_DEBUG_LOGGING, config.debugLogging.toString())
         AiDebugLog.consoleLoggingEnabled = config.debugLogging
         _configFlow.value = config
@@ -318,6 +336,72 @@ class AiConfigManager(
     }
 
     /**
+     * 批量向量化文本（OpenAI 兼容 `/embeddings` 接口）。
+     *
+     * 返回与 [texts] 等长、同序的向量；未配置向量化模型/凭证或响应格式异常时返回失败。
+     * 内部按 [EMBEDDING_BATCH_SIZE] 分批请求，避免单次请求体过大。
+     */
+    suspend fun embedTexts(
+        texts: List<String>,
+        config: AiConfig = currentConfig,
+    ): Result<List<List<Float>>> = runCatching {
+        require(texts.isNotEmpty()) { "没有需要向量化的文本" }
+        require(config.hasEmbeddingConfig()) { "请先在 AI 设置中配置向量化模型与接口" }
+        val model = config.effectiveEmbeddingModel()
+        val base = config.effectiveEmbeddingBaseUri()
+        val key = config.effectiveEmbeddingApiKey()
+        val url = "$base/embeddings"
+        val startedAt = TimeSource.Monotonic.markNow()
+        val all = ArrayList<List<Float>>(texts.size)
+        for (batch in texts.chunked(EMBEDDING_BATCH_SIZE)) {
+            val payload = buildJsonObject {
+                put("model", model)
+                put("input", buildJsonArray { batch.forEach { add(JsonPrimitive(it)) } })
+            }.toString()
+            val response = httpClient.post(url) {
+                if (key.isNotBlank()) header("Authorization", "Bearer $key")
+                contentType(ContentType.Application.Json)
+                setBody(payload)
+                timeout {
+                    requestTimeoutMillis = 30_000
+                    connectTimeoutMillis = 8_000
+                    socketTimeoutMillis = 30_000
+                }
+            }
+            val body = response.bodyAsText()
+            if (!response.status.isSuccess()) {
+                throw IllegalStateException("HTTP ${response.status.value}: ${body.take(200)}")
+            }
+            val data = json.parseToJsonElement(body).jsonObject["data"]?.jsonArray
+                ?: throw IllegalStateException("向量化响应缺少 data 字段")
+            val ordered = data.mapIndexed { fallbackIndex, element ->
+                val obj = element.jsonObject
+                val index = obj["index"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: fallbackIndex
+                val vector = obj["embedding"]?.jsonArray
+                    ?.map { it.jsonPrimitive.float }
+                    ?: throw IllegalStateException("向量化响应缺少 embedding 字段")
+                index to vector
+            }.sortedBy { it.first }
+            require(ordered.size == batch.size) {
+                "向量化响应数量不匹配：期望 ${batch.size}，实际 ${ordered.size}"
+            }
+            all += ordered.map { it.second }
+        }
+        val elapsed = startedAt.elapsedNow().inWholeMilliseconds
+        AiDebugLog.record(
+            feature = "向量化",
+            model = model,
+            endpoint = "POST $url",
+            requestMeta = "texts=${texts.size}",
+            rawResponse = "dim=${all.firstOrNull()?.size ?: 0}",
+            success = true,
+            elapsedMs = elapsed,
+            statusSummary = "向量化 ${texts.size} 条 · ${elapsed}ms",
+        )
+        all
+    }
+
+    /**
      * 发起 OpenAI 兼容格式的流式对话请求。
      *
      * @param prompt 用户或上下文提示词
@@ -331,17 +415,19 @@ class AiConfigManager(
         onChunk: (String) -> Unit,
         config: AiConfig = currentConfig,
         debugFeature: String? = null,
+        modelOverride: String? = null,
     ): Result<String> {
         val mark = TimeSource.Monotonic.markNow()
         val base = config.normalizedBaseUri()
         val chatUrl = "$base/chat/completions"
         val rawBodyForLog = StringBuilder()
+        val effectiveModel = modelOverride?.trim()?.ifEmpty { null } ?: config.model.trim()
 
         val result = runCatching {
             require(config.hasValidCredentials()) { "请先在设置中填写 API Key" }
 
             val requestPayload = buildJsonObject {
-                put("model", config.model.trim())
+                put("model", effectiveModel)
                 put("stream", config.streamEnabled)
                 put("temperature", config.temperature)
                 put("messages", buildJsonArray {
@@ -439,7 +525,7 @@ class AiConfigManager(
             val rawOut = result.getOrNull() ?: rawBodyForLog.toString().ifBlank { result.exceptionOrNull()?.message.orEmpty() }
             AiDebugLog.record(
                 feature = debugFeature,
-                model = config.model.trim(),
+                model = effectiveModel,
                 endpoint = "POST $chatUrl",
                 requestMeta = "stream=${config.streamEnabled}, temp=${config.temperature}",
                 promptPreview = promptLog,

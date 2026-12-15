@@ -1,9 +1,11 @@
 package cp.player.app.ui.screen
 
 import cp.player.app.ui.component.CpText
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,9 +13,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,6 +71,9 @@ import cp.player.core.media.LocalMediaItem
 import cp.player.core.music.PlaylistSummary
 import cp.player.core.music.TrackSummary
 import cp.player.core.music.isRemote
+import cp.player.app.ui.component.CpToggleChip
+import cp.player.core.music.StyleTag
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -103,6 +110,7 @@ private fun LibrarySearchContent(
     val downloadsState by downloads.state.collectAsState()
     val searchState by search.state.collectAsState()
     var query by remember { mutableStateOf(initialQuery) }
+    var aiMode by remember { mutableStateOf(false) }
     var selectedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
     var renameTarget by remember { mutableStateOf<PlaylistSummary?>(null) }
     var deleteTargetSong by remember { mutableStateOf<LocalMediaItem?>(null) }
@@ -137,11 +145,23 @@ private fun LibrarySearchContent(
     LaunchedEffect(Unit) {
         // 桌面端从「曲库」标题行的放大镜进来时直接可打字；安卓同样受益。
         runCatching { focusRequester.requestFocus() }
+        search.loadStyleTags()
     }
 
     val keyword = query.trim()
-    LaunchedEffect(keyword, libraryState.playlists) {
-        search.search(keyword, libraryState.playlists)
+    val selectedTag = searchState.selectedTag
+    LaunchedEffect(keyword, libraryState.playlists, aiMode) {
+        if (aiMode) search.search("", libraryState.playlists)
+        else search.search(keyword, libraryState.playlists)
+    }
+    LaunchedEffect(keyword, aiMode, searchState.aiIncludeOnline, libraryState.playlists) {
+        when {
+            !aiMode || keyword.isEmpty() -> search.clearAiSearch()
+            else -> {
+                delay(450)
+                search.searchAi(keyword, libraryState.playlists, searchState.aiIncludeOnline)
+            }
+        }
     }
     val playlists = remember(libraryState.playlists, keyword) {
         if (keyword.isEmpty()) emptyList()
@@ -150,12 +170,35 @@ private fun LibrarySearchContent(
                 playlist.creatorName?.contains(keyword, ignoreCase = true) == true
         }
     }
-    val localTracks = remember(downloadsState.localAudioItems, keyword) {
-        if (keyword.isEmpty()) emptyList()
-        else downloadsState.localAudioItems.filter { item ->
-            item.title.contains(keyword, ignoreCase = true) ||
-                item.artist?.contains(keyword, ignoreCase = true) == true ||
-                item.album?.contains(keyword, ignoreCase = true) == true
+    val tagChips = remember(searchState.styleTags, keyword, selectedTag) {
+        if (keyword.isEmpty()) {
+            val topLevel = searchState.styleTags.filter { it.parentId.isNullOrBlank() }
+            val children = selectedTag?.let { selected ->
+                searchState.styleTags.filter { it.parentId == selected.id }
+            }.orEmpty()
+            (topLevel + children).distinctBy { it.id }.take(48)
+        } else {
+            searchState.styleTags.filter { tag ->
+                tag.name.contains(keyword, ignoreCase = true) ||
+                    tag.englishName?.contains(keyword, ignoreCase = true) == true
+            }.take(16)
+        }
+    }
+    val localTracks = remember(downloadsState.localAudioItems, keyword, selectedTag) {
+        val tagTerms = selectedTag?.let { listOfNotNull(it.name, it.englishName) }
+            .orEmpty()
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+        downloadsState.localAudioItems.filter { item ->
+            val matchesKeyword = keyword.isNotEmpty() && (
+                item.title.contains(keyword, ignoreCase = true) ||
+                    item.artist?.contains(keyword, ignoreCase = true) == true ||
+                    item.album?.contains(keyword, ignoreCase = true) == true
+                )
+            val genre = item.metadata?.genre?.trim()?.lowercase().orEmpty()
+            val matchesTag = selectedTag != null && genre.isNotEmpty() &&
+                tagTerms.any { term -> genre.contains(term) || term.contains(genre) }
+            matchesKeyword || matchesTag
         }.take(MAX_LOCAL_RESULTS)
     }
 
@@ -172,14 +215,83 @@ private fun LibrarySearchContent(
                     .widthIn(max = CpSpacing.pageMaxWidth)
                     .fillMaxWidth()
                     .padding(horizontal = CpSpacing.pageHorizontal, vertical = 12.dp),
-                placeholder = s.library.searchLibraryHint,
+                placeholder = if (aiMode) s.ai.aiSearchHint else s.library.searchLibraryHint,
                 focusRequester = focusRequester,
             )
+
+            Row(
+                modifier = Modifier
+                    .widthIn(max = CpSpacing.pageMaxWidth)
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = CpSpacing.pageHorizontal),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CpToggleChip(
+                    checked = !aiMode,
+                    onCheckedChange = { checked -> if (checked) aiMode = false },
+                    label = s.ai.aiSearchModeKeyword,
+                )
+                CpToggleChip(
+                    checked = aiMode,
+                    onCheckedChange = { checked -> if (checked) aiMode = true },
+                    label = s.ai.aiSearchModeAi,
+                )
+                if (aiMode) {
+                    CpToggleChip(
+                        checked = searchState.aiIncludeOnline,
+                        onCheckedChange = { search.setAiIncludeOnline(it) },
+                        label = s.ai.aiSearchIncludeOnline,
+                    )
+                }
+            }
+
+            if (!aiMode &&
+                (searchState.styleTagsLoading || searchState.styleTags.isNotEmpty() || searchState.styleTagsError != null)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = CpSpacing.pageMaxWidth)
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = CpSpacing.pageHorizontal, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    when {
+                        searchState.styleTagsLoading && searchState.styleTags.isEmpty() -> {
+                            CpText(
+                                s.library.searchTagLoading,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        searchState.styleTagsError != null && searchState.styleTags.isEmpty() -> {
+                            TextButton(onClick = { search.loadStyleTags(forceRefresh = true) }) {
+                                CpText(s.library.searchTagLoadFailed)
+                            }
+                        }
+                        else -> {
+                            tagChips.forEach { tag ->
+                                CpToggleChip(
+                                    checked = selectedTag?.id == tag.id,
+                                    onCheckedChange = { checked ->
+                                        if (checked) search.selectTag(tag) else search.selectTag(null)
+                                    },
+                                    label = tag.name,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             val smartScroll = rememberSmartLazyListState(
                 routeKey = "library_search",
                 subKey = keyword,
-                isContentReady = keyword.isNotEmpty() && !searchState.loadingPlaylistTracks,
+                isContentReady = (keyword.isNotEmpty() || selectedTag != null) &&
+                    !searchState.loadingPlaylistTracks && !searchState.tagTracksLoading && !searchState.aiSearching,
             )
             LazyScrollColumn(
                 state = smartScroll.listState,
@@ -192,7 +304,119 @@ private fun LibrarySearchContent(
                 verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
             ) {
                 when {
-                    keyword.isEmpty() -> item {
+                    aiMode -> {
+                        val result = searchState.aiResult
+                        when {
+                            keyword.isEmpty() -> item {
+                                StateSurface {
+                                    ContentState(
+                                        title = s.ai.aiSearchModeAi,
+                                        message = s.ai.aiSearchEmptyNote,
+                                    )
+                                }
+                            }
+                            searchState.aiSearching && result == null -> item {
+                                StateSurface {
+                                    ContentState(title = s.ai.aiSearching, message = null)
+                                }
+                            }
+                            searchState.aiError != null && result == null -> item {
+                                StateSurface {
+                                    ContentState(title = s.ai.aiSearchError, message = null)
+                                }
+                            }
+                            result != null -> {
+                                item {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        CpText(
+                                            text = s.ai.aiSearchStatus(
+                                                candidates = result.candidateCount,
+                                                llmUsed = result.usedLlm,
+                                                llmConfigured = result.llmConfigured,
+                                                embeddingUsed = result.usedEmbedding,
+                                                embeddingConfigured = result.embeddingConfigured,
+                                            ),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        val intentSummary = buildList {
+                                            if (result.intent.artists.isNotEmpty()) {
+                                                add("${s.ai.aiSearchIntentArtists}: ${result.intent.artists.joinToString("、")}")
+                                            }
+                                            if (result.intent.styles.isNotEmpty()) {
+                                                add("${s.ai.aiSearchIntentStyles}: ${result.intent.styles.joinToString("、")}")
+                                            }
+                                            if (result.intent.moods.isNotEmpty()) {
+                                                add("${s.ai.aiSearchIntentMoods}: ${result.intent.moods.joinToString("、")}")
+                                            }
+                                            if (result.intent.keywords.isNotEmpty()) {
+                                                add("${s.ai.aiSearchIntentKeywords}: ${result.intent.keywords.joinToString("、")}")
+                                            }
+                                        }.joinToString(" · ")
+                                        if (intentSummary.isNotBlank()) {
+                                            CpText(
+                                                text = intentSummary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (result.hits.isEmpty()) {
+                                    item {
+                                        StateSurface {
+                                            ContentState(title = s.ai.aiSearchNoResults, message = null)
+                                        }
+                                    }
+                                } else {
+                                    item {
+                                        SectionHeader(
+                                            title = s.ai.aiSearchSection,
+                                            supportingText = s.ai.aiSearchSectionCount(result.hits.size),
+                                            modifier = Modifier.padding(top = 8.dp),
+                                        )
+                                    }
+                                    val provider = AppModel.activeProviderId()
+                                    val mediaIds = result.hits.map { AppModel.toMediaId(it.track.id, provider) }
+                                    itemsIndexed(
+                                        result.hits,
+                                        key = { _, hit -> "ai-${hit.track.id}-${hit.source.name}" },
+                                    ) { index, hit ->
+                                        val play: () -> Unit = {
+                                            CoverFlight.play(hit.track.id, hit.track.coverUrl)
+                                            scope.launch { AppModel.playback.playQueue(mediaIds, startIndex = index) }
+                                        }
+                                        val supporting = buildString {
+                                            append(s.ai.aiSearchSource(hit.source))
+                                            hit.sourceDetail?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+                                            if (hit.track.artist.isNotBlank()) append(" · ").append(hit.track.artist)
+                                            if (hit.matchedTags.isNotEmpty()) {
+                                                append(" · ").append(s.ai.aiSearchMatchedTags)
+                                                append(": ").append(hit.matchedTags.joinToString("/"))
+                                            }
+                                        }
+                                        SongItem(
+                                            track = hit.track,
+                                            actions = rememberTrackMenuActions(hit.track, onPlay = play),
+                                            index = index,
+                                            total = result.hits.size,
+                                            supportingText = supporting,
+                                            onClick = play,
+                                        )
+                                    }
+                                }
+                            }
+                            else -> item {
+                                StateSurface {
+                                    ContentState(
+                                        title = s.ai.aiSearchModeAi,
+                                        message = s.ai.aiSearchEmptyNote,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    keyword.isEmpty() && selectedTag == null -> item {
                         StateSurface {
                             ContentState(
                                 title = s.library.searchLibraryEmpty,
@@ -201,7 +425,8 @@ private fun LibrarySearchContent(
                         }
                     }
                     playlists.isEmpty() && localTracks.isEmpty() && searchState.trackHits.isEmpty() &&
-                        !searchState.loadingPlaylistTracks -> item {
+                        !searchState.loadingPlaylistTracks && searchState.tagTracks.isEmpty() &&
+                        selectedTag == null -> item {
                         StateSurface {
                             ContentState(
                                 title = s.library.noSearchResults,
@@ -304,6 +529,66 @@ private fun LibrarySearchContent(
                                         title = s.library.searchPlaylistTracksLoading,
                                         message = null,
                                     )
+                                }
+                            }
+                        }
+                        if (selectedTag != null) {
+                            item {
+                                SectionHeader(
+                                    title = "${s.library.searchTagSection} · ${selectedTag.name}",
+                                    supportingText = if (searchState.tagTracksLoading) "…" else "${searchState.tagTracks.size}",
+                                    modifier = Modifier.padding(top = 12.dp),
+                                )
+                            }
+                            when {
+                                searchState.tagTracksLoading && searchState.tagTracks.isEmpty() -> item {
+                                    StateSurface {
+                                        ContentState(title = s.library.searchTagLoading, message = null)
+                                    }
+                                }
+                                searchState.tagTracksError != null && searchState.tagTracks.isEmpty() -> item {
+                                    StateSurface {
+                                        ContentState(title = s.library.searchTagLoadFailed, message = null)
+                                    }
+                                }
+                                searchState.tagTracks.isEmpty() -> item {
+                                    StateSurface {
+                                        ContentState(title = s.library.searchTagEmpty, message = null)
+                                    }
+                                }
+                                else -> {
+                                    val provider = AppModel.activeProviderId()
+                                    val mediaIds = searchState.tagTracks.map { AppModel.toMediaId(it.id, provider) }
+                                    itemsIndexed(
+                                        searchState.tagTracks,
+                                        key = { _, track -> "tag-${track.id}" },
+                                    ) { index, track ->
+                                        val play: () -> Unit = {
+                                            CoverFlight.play(track.id, track.coverUrl)
+                                            scope.launch { AppModel.playback.playQueue(mediaIds, startIndex = index) }
+                                        }
+                                        SongItem(
+                                            track = track,
+                                            actions = rememberTrackMenuActions(track, onPlay = play),
+                                            index = index,
+                                            total = searchState.tagTracks.size,
+                                            supportingText = track.artist,
+                                            onClick = play,
+                                        )
+                                    }
+                                    if (searchState.tagTracksHasMore) {
+                                        item {
+                                            TextButton(
+                                                onClick = { search.loadMoreTagTracks() },
+                                                enabled = !searchState.tagTracksLoadingMore,
+                                            ) {
+                                                CpText(
+                                                    if (searchState.tagTracksLoadingMore) s.library.searchTagLoading
+                                                    else s.library.searchTagLoadMore,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

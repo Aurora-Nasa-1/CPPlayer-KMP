@@ -1,5 +1,7 @@
 package cp.player.app.presentation.search
 
+import cp.player.app.ai.AiSearchEngine
+import cp.player.app.ai.AiSearchResult
 import cp.player.app.AppModel
 import cp.player.app.presentation.UiPresenter
 import cp.player.app.repository.HotSearch
@@ -39,6 +41,10 @@ data class SearchUiState(
     val hotSearches: List<HotSearch> = emptyList(),
     val suggestions: List<String> = emptyList(),
     val searchHistory: List<String> = emptyList(),
+    val aiMode: Boolean = false,
+    val aiResult: AiSearchResult? = null,
+    val aiSearching: Boolean = false,
+    val aiError: String? = null,
 )
 
 /**
@@ -66,11 +72,14 @@ class SearchPresenter(
     private var suggestionJob: Job? = null
     private var hotSearchJob: Job? = null
     private var searchJob: Job? = null
+    private var aiJob: Job? = null
 
     @Volatile
     private var searchGeneration = 0
     @Volatile
     private var hotSearchGeneration = 0
+    @Volatile
+    private var aiGeneration = 0
 
     init {
         _state.value = _state.value.copy(searchHistory = readHistory())
@@ -82,12 +91,17 @@ class SearchPresenter(
     fun onProviderChanged() {
         suggestionJob?.cancel()
         searchJob?.cancel()
+        aiJob?.cancel()
         searchGeneration++
+        aiGeneration++
         _state.value = _state.value.copy(
             result = null,
             loading = false,
             error = null,
             suggestions = emptyList(),
+            aiResult = null,
+            aiSearching = false,
+            aiError = null,
         )
         loadHotSearches()
     }
@@ -165,6 +179,84 @@ class SearchPresenter(
     fun clearHistory() {
         saveHistory(emptyList())
         _state.value = _state.value.copy(searchHistory = emptyList())
+    }
+
+    // ======================== AI 语义搜索 ========================
+
+    /** 切换关键词 / AI 语义模式；关闭 AI 时取消在途请求并清空 AI 结果。 */
+    fun setAiMode(enabled: Boolean) {
+        if (enabled == _state.value.aiMode) return
+        if (!enabled) {
+            aiJob?.cancel()
+            aiGeneration++
+            _state.value = _state.value.copy(
+                aiMode = false,
+                aiResult = null,
+                aiSearching = false,
+                aiError = null,
+            )
+        } else {
+            _state.value = _state.value.copy(aiMode = true, aiError = null)
+        }
+    }
+
+    fun clearAiSearch() {
+        aiJob?.cancel()
+        aiGeneration++
+        _state.value = _state.value.copy(aiResult = null, aiSearching = false, aiError = null)
+    }
+
+    /**
+     * 在线搜索页的 AI 语义搜索：复用 [AiSearchEngine] 的多来源混合检索 + 全局向量索引。
+     *
+     * 与关键词搜索一致的 job / generation / 音源切换保护：新查询取消旧请求，
+     * 旧结果不得覆盖新查询；空查询直接清空。歌单优先读 SWR 缓存（无网络也能立即拿到），
+     * 持久化全局索引本身已覆盖歌单 / 本地 / 云盘 / 日推，这里传入歌单仅用于实时候选补全。
+     */
+    fun searchAi(query: String = _state.value.query) {
+        val keyword = query.trim()
+        if (keyword.isEmpty()) {
+            aiJob?.cancel()
+            aiGeneration++
+            _state.value = _state.value.copy(aiResult = null, aiSearching = false, aiError = null)
+            return
+        }
+        aiJob?.cancel()
+        val generation = ++aiGeneration
+        val playlists = runCatching {
+            repositoryProvider().peekCurrentUserPlaylists()?.value
+        }.getOrNull().orEmpty()
+        _state.value = _state.value.copy(
+            aiMode = true,
+            query = keyword,
+            aiSearching = true,
+            aiError = null,
+        )
+        val expectedProviderId = activeProviderProvider()?.id
+        aiJob = scope.launch {
+            val outcome = try {
+                AiSearchEngine.shared.search(keyword, playlists, includeOnline = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                null
+            }
+            if (generation != aiGeneration || activeProviderProvider()?.id != expectedProviderId) {
+                return@launch
+            }
+            if (outcome == null) {
+                _state.value = _state.value.copy(
+                    aiSearching = false,
+                    aiError = "AI 搜索失败，请检查 AI 设置或稍后重试",
+                )
+            } else {
+                _state.value = _state.value.copy(
+                    aiSearching = false,
+                    aiResult = outcome,
+                    aiError = null,
+                )
+            }
+        }
     }
 
     fun selectSearchType(type: Int) {

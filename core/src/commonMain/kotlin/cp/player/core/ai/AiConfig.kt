@@ -110,6 +110,16 @@ data class AiConfig(
     val karaokeAlignmentSkipExistingWordLevel: Boolean = true,
     /** 功能开关：是否启用私人 DJ 台生成式界面（A2UI） */
     val a2uiEnabled: Boolean = true,
+    /** 功能开关：是否启用 AI 语义搜索（按歌手 / 风格 / 语义检索歌单、缓存、本地、云盘与在线曲风） */
+    val aiSearchEnabled: Boolean = true,
+    /** 向量化（Embedding）接口基地址；留空复用全局 [baseUri] */
+    val embeddingBaseUri: String = "",
+    /** 向量化接口 API Key；留空复用全局 [apiKey] */
+    val embeddingApiKey: String = "",
+    /** 向量化模型标识（如 text-embedding-3-small / bge-m3）；留空时不做向量语义匹配 */
+    val embeddingModel: String = "",
+    /** AI 搜索意图解析模型覆写；留空复用全局 [model] */
+    val aiSearchModel: String = "",
     /** 调试开关：向控制台输出模型请求摘要与返回原文，并在界面内展示原文调试面板 */
     val debugLogging: Boolean = false,
 ) {
@@ -131,6 +141,28 @@ data class AiConfig(
         return baseUri.trim().trimEnd('/')
     }
 
+    /** 向量化端点生效基地址（专用配置优先，否则复用全局）。 */
+    fun effectiveEmbeddingBaseUri(): String =
+        embeddingBaseUri.trim().ifEmpty { baseUri.trim() }.trimEnd('/')
+
+    /** 向量化端点生效 API Key（专用配置优先，否则复用全局）。 */
+    fun effectiveEmbeddingApiKey(): String =
+        embeddingApiKey.trim().ifEmpty { apiKey.trim() }
+
+    /** 向量化模型标识（空白表示未配置向量化）。 */
+    fun effectiveEmbeddingModel(): String = embeddingModel.trim()
+
+    /** 向量化端点是否已配置到可发起请求的程度（无 Key 仅允许本机 / Ollama 端点）。 */
+    fun hasEmbeddingConfig(): Boolean {
+        if (effectiveEmbeddingModel().isEmpty()) return false
+        val base = effectiveEmbeddingBaseUri()
+        if (base.isEmpty()) return false
+        if (effectiveEmbeddingApiKey().isNotEmpty()) return true
+        val lower = base.lowercase()
+        return provider == AiProviderType.OLLAMA ||
+            lower.contains("localhost") || lower.contains("127.0.0.1") || lower.contains("0.0.0.0")
+    }
+
     /** 当前连接凭证是否具备发起在线/本地模型请求的基本条件 */
     fun hasValidCredentials(): Boolean {
         if (baseUri.isBlank()) return false
@@ -143,6 +175,7 @@ data class AiConfig(
         return when (feature) {
             AiFeatureId.KARAOKE_ALIGNMENT -> karaokeAlignmentEnabled
             AiFeatureId.A2UI_DJ_DESK -> a2uiEnabled
+            AiFeatureId.AI_SEARCH -> aiSearchEnabled
         }
     }
 
@@ -152,6 +185,7 @@ data class AiConfig(
         val selfEnabled = when (feature) {
             AiFeatureId.KARAOKE_ALIGNMENT -> karaokeAlignmentEnabled
             AiFeatureId.A2UI_DJ_DESK -> a2uiEnabled
+            AiFeatureId.AI_SEARCH -> aiSearchEnabled
         }
         if (!selfEnabled) return AiFeatureStatus.DISABLED_BY_FEATURE
         if (!hasValidCredentials() || effectiveModelFor(feature).isBlank()) {
@@ -168,12 +202,14 @@ data class AiConfig(
     fun effectiveModelFor(feature: AiFeatureId): String = when (feature) {
         AiFeatureId.KARAOKE_ALIGNMENT -> karaokeAlignmentModel.trim().ifEmpty { model.trim() }
         AiFeatureId.A2UI_DJ_DESK -> model.trim()
+        AiFeatureId.AI_SEARCH -> aiSearchModel.trim().ifEmpty { model.trim() }
     }
 
     /** 更新指定 AI 功能的开关状态并返回新配置 */
     fun withFeatureEnabled(feature: AiFeatureId, featureEnabled: Boolean): AiConfig = when (feature) {
         AiFeatureId.KARAOKE_ALIGNMENT -> copy(karaokeAlignmentEnabled = featureEnabled)
         AiFeatureId.A2UI_DJ_DESK -> copy(a2uiEnabled = featureEnabled)
+        AiFeatureId.AI_SEARCH -> copy(aiSearchEnabled = featureEnabled)
     }
 }
 

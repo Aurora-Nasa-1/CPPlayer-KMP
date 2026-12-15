@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cp.player.app.ai.AiSearchEngine
 import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.a2ui.rememberA2uiEntryEnabled
@@ -102,6 +104,10 @@ class AiSettingsScreen(private val targetSettingId: String? = null) : RoutePage 
             mutableIntStateOf(runCatching { alignmentService?.cache?.countCachedEntries() ?: 0 }.getOrDefault(0))
         }
         var cacheClearFeedback by remember { mutableStateOf<String?>(null) }
+        var cachedEmbeddingCount by remember(config.aiSearchEnabled) {
+            mutableIntStateOf(runCatching { AiSearchEngine.shared.embeddingCacheSize() }.getOrDefault(0))
+        }
+        var aiSearchCacheFeedback by remember { mutableStateOf<String?>(null) }
         val scope = rememberCoroutineScope()
         val haptics = LocalCpHaptics.current
 
@@ -346,6 +352,92 @@ class AiSettingsScreen(private val targetSettingId: String? = null) : RoutePage 
                                 },
                                 index = index,
                                 total = total,
+                            )
+                        }
+                    }
+                    item { index, total ->
+                        SettingsSwitchItem(
+                            title = s.ai.aiSearchFeatureTitle,
+                            subtitle = s.ai.aiSearchFeatureNote,
+                            icon = Icons.Rounded.Search,
+                            checked = config.aiSearchEnabled,
+                            onCheckedChange = { enabled ->
+                                confirmHaptic()
+                                manager.setFeatureEnabled(AiFeatureId.AI_SEARCH, enabled)
+                            },
+                            index = index,
+                            total = total,
+                        )
+                    }
+                    if (config.aiSearchEnabled) {
+                        item { index, total ->
+                            SettingsTextInputItem(
+                                title = s.ai.embeddingBaseUriTitle,
+                                value = config.embeddingBaseUri,
+                                onCommit = { value ->
+                                    manager.updateConfig(config.copy(embeddingBaseUri = value.trim()))
+                                },
+                                validate = { null },
+                                subtitle = s.ai.embeddingBaseUriNote,
+                                placeholder = config.baseUri,
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsTextInputItem(
+                                title = s.ai.embeddingApiKeyTitle,
+                                value = config.embeddingApiKey,
+                                onCommit = { value ->
+                                    manager.updateConfig(config.copy(embeddingApiKey = value.trim()))
+                                },
+                                validate = { null },
+                                subtitle = s.ai.embeddingApiKeyNote,
+                                obscureText = true,
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsTextInputItem(
+                                title = s.ai.embeddingModelTitle,
+                                value = config.embeddingModel,
+                                onCommit = { value ->
+                                    manager.updateConfig(config.copy(embeddingModel = value.trim()))
+                                },
+                                validate = { null },
+                                subtitle = s.ai.embeddingModelNote,
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsTextInputItem(
+                                title = s.ai.aiSearchModelTitle,
+                                value = config.aiSearchModel,
+                                onCommit = { value ->
+                                    manager.updateConfig(config.copy(aiSearchModel = value.trim()))
+                                },
+                                validate = { null },
+                                subtitle = s.ai.aiSearchModelNote,
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsButtonItem(
+                                text = s.ai.aiSearchClearCache,
+                                subtitle = aiSearchCacheFeedback ?: s.ai.aiSearchCacheNote(cachedEmbeddingCount),
+                                icon = Icons.Rounded.DeleteSweep,
+                                enabled = cachedEmbeddingCount > 0,
+                                index = index,
+                                total = total,
+                                onClick = {
+                                    confirmHaptic()
+                                    AiSearchEngine.shared.clearCaches()
+                                    cachedEmbeddingCount = 0
+                                    aiSearchCacheFeedback = s.ai.aiSearchCacheCleared
+                                },
                             )
                         }
                     }

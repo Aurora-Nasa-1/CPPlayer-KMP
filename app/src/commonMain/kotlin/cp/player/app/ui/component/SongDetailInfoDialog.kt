@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.WorkspacePremium
@@ -252,6 +253,15 @@ fun SongDetailInfoDialog(
                                 onClick = artistClick,
                             ),
                         )
+                        localItem?.metadata?.genre?.takeIf { it.isNotBlank() }?.let { genre ->
+                            add(
+                                DetailRow(
+                                    label = s.player.infoTags,
+                                    value = genre,
+                                    icon = Icons.Rounded.Sell,
+                                ),
+                            )
+                        }
                         val quality = localItem?.metadata?.qualityLabel
                             ?: localPath.orEmpty().substringAfterLast('.', "").takeIf { it.isNotBlank() }?.uppercase()
                         if (!quality.isNullOrBlank()) {
@@ -318,6 +328,16 @@ fun SongDetailInfoDialog(
                                 onClick = artistClick,
                             ),
                         )
+                        current.tags.takeIf { it.isNotEmpty() }?.let { tags ->
+                            add(
+                                DetailRow(
+                                    label = s.player.infoTags,
+                                    value = tags.joinToString(" / ") { it.name },
+                                    icon = Icons.Rounded.Sell,
+                                    maxLines = 4,
+                                ),
+                            )
+                        }
                         current.maxBitrate?.takeIf { it > 0 }?.let { br ->
                             add(
                                 DetailRow(
@@ -499,6 +519,14 @@ private fun buildOnlineTrackInfoText(current: SongDetailInfo): String {
                             ),
                         )
                     }
+                    if (current.tags.isNotEmpty()) {
+                        append(
+                            s.library.songShareLine(
+                                s.player.infoTags,
+                                current.tags.joinToString(" / ") { it.name },
+                            ),
+                        )
+                    }
                 },
             ),
         )
@@ -536,6 +564,9 @@ private fun buildLocalTrackInfoText(
                         if (media.sizeBytes > 0L) {
                             append(s.library.songShareLine(s.player.infoSize, formatBytes(media.sizeBytes)))
                         }
+                    }
+                    metadata?.genre?.takeIf { it.isNotBlank() }?.let {
+                        append(s.library.songShareLine(s.player.infoTags, it))
                     }
                     val quality = metadata?.qualityLabel
                         ?: path.substringAfterLast('.', "").takeIf { it.isNotBlank() }?.uppercase()

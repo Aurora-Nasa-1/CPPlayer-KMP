@@ -26,6 +26,14 @@ enum class AiFeatureId(
         supportsModelOverride = false,
         defaultEnabled = true,
     ),
+
+    /** AI 语义搜索：按歌手 / 风格 / 语义检索歌单、缓存、本地、云盘与在线曲风 */
+    AI_SEARCH(
+        key = "ai_search",
+        requiresMultimodalAudio = false,
+        supportsModelOverride = true,
+        defaultEnabled = true,
+    ),
 }
 
 /**

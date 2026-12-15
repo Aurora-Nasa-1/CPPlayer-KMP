@@ -1,15 +1,20 @@
 package cp.player.app.presentation.librarysearch
 
 import cp.player.app.AppModel
+import cp.player.app.ai.AiSearchEngine
+import cp.player.app.ai.AiSearchResult
 import cp.player.app.presentation.UiPresenter
 import cp.player.core.BackendResult
 import cp.player.core.music.PlaylistSummary
+import cp.player.core.music.StyleTag
 import cp.player.core.music.TrackSummary
+import cp.player.core.util.PlatformDispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -23,6 +28,19 @@ data class LibraryTrackHit(
 data class LibrarySearchUiState(
     val trackHits: List<LibraryTrackHit> = emptyList(),
     val loadingPlaylistTracks: Boolean = false,
+    val styleTags: List<StyleTag> = emptyList(),
+    val styleTagsLoading: Boolean = false,
+    val styleTagsError: String? = null,
+    val selectedTag: StyleTag? = null,
+    val tagTracks: List<TrackSummary> = emptyList(),
+    val tagTracksLoading: Boolean = false,
+    val tagTracksLoadingMore: Boolean = false,
+    val tagTracksHasMore: Boolean = false,
+    val tagTracksError: String? = null,
+    val aiResult: AiSearchResult? = null,
+    val aiSearching: Boolean = false,
+    val aiError: String? = null,
+    val aiIncludeOnline: Boolean = true,
 )
 
 /**
@@ -30,13 +48,30 @@ data class LibrarySearchUiState(
  */
 interface LibrarySearchContract : UiPresenter<LibrarySearchUiState> {
     fun search(query: String, playlists: List<PlaylistSummary>)
+
+    /** 加载曲风标签目录（provider 级，仓库层有 SWR 缓存）。 */
+    fun loadStyleTags(forceRefresh: Boolean = false)
+
+    /** 选中 / 取消选中一个曲风标签；选中后分页拉取该标签下的曲目。 */
+    fun selectTag(tag: StyleTag?)
+
+    /** 加载当前标签的下一页曲目。 */
+    fun loadMoreTagTracks()
+
+    /** 执行 AI 语义搜索（歌单 / 缓存 / 本地 / 云盘 / 在线曲风）。 */
+    fun searchAi(query: String, playlists: List<PlaylistSummary>, includeOnline: Boolean)
+
+    fun setAiIncludeOnline(includeOnline: Boolean)
+
+    /** 清空 AI 搜索结果与加载态。 */
+    fun clearAiSearch()
 }
 
 /**
  * 歌单歌曲搜索状态机（框架无关）。
  *
- * 仅通过仓库分页读取，按歌单顺序合并命中项。查询变化取消上一轮加载；
- * 不直接传递账号凭证或读取旧 JSON 缓存。
+ * 关键词搜索仅通过仓库分页读取，按歌单顺序合并命中项；查询变化取消上一轮加载。
+ * 曲风标签走 provider 的风格目录与分页接口，AI 搜索委托 [AiSearchEngine] 并做多来源降级。
  */
 class LibrarySearchPresenter(
     override val scope: CoroutineScope,
@@ -44,26 +79,36 @@ class LibrarySearchPresenter(
     companion object {
         private const val PAGE_SIZE = 300
         private const val MAX_TRACKS_PER_PLAYLIST = 2000
+        private const val TAG_PAGE_SIZE = 30
     }
 
     private val _state = MutableStateFlow(LibrarySearchUiState())
     override val state: StateFlow<LibrarySearchUiState> = _state.asStateFlow()
+    private val aiEngine = AiSearchEngine.shared
     private var searchJob: Job? = null
+    private var tagJob: Job? = null
+    private var aiJob: Job? = null
     private var generation = 0
+    private var tagGeneration = 0
+    private var aiGeneration = 0
+    private var tagNextCursor: String? = null
 
     override fun search(query: String, playlists: List<PlaylistSummary>) {
         searchJob?.cancel()
         val gen = ++generation
         val keyword = query.trim()
-        _state.value = LibrarySearchUiState(
-            loadingPlaylistTracks = keyword.isNotEmpty() && playlists.isNotEmpty(),
-        )
+        _state.update {
+            it.copy(
+                trackHits = emptyList(),
+                loadingPlaylistTracks = keyword.isNotEmpty() && playlists.isNotEmpty(),
+            )
+        }
         if (keyword.isEmpty() || playlists.isEmpty()) return
 
         searchJob = scope.launch {
             val loaded = LinkedHashMap<String, LinkedHashMap<String, TrackSummary>>()
             val loadedMutex = Mutex()
-            withContext(cp.player.core.util.PlatformDispatchers.IO) {
+            withContext(PlatformDispatchers.IO) {
                 playlists.map { playlist ->
                     launch {
                         loadPlaylist(
@@ -79,10 +124,9 @@ class LibrarySearchPresenter(
                                             .filter { it.matches(keyword) }
                                             .map { LibraryTrackHit(orderedPlaylist, it) }
                                     }.take(MAX_TRACKS_PER_PLAYLIST)
-                                    _state.value = LibrarySearchUiState(
-                                        trackHits = hits,
-                                        loadingPlaylistTracks = true,
-                                    )
+                                    _state.update {
+                                        it.copy(trackHits = hits, loadingPlaylistTracks = true)
+                                    }
                                 }
                             },
                         )
@@ -90,7 +134,7 @@ class LibrarySearchPresenter(
                 }.forEach { it.join() }
             }
             if (gen == generation) {
-                _state.value = _state.value.copy(loadingPlaylistTracks = false)
+                _state.update { it.copy(loadingPlaylistTracks = false) }
             }
         }
     }
@@ -112,6 +156,143 @@ class LibrarySearchPresenter(
             if (!hasMore || page.tracks.isEmpty() || offset + page.tracks.size >= MAX_TRACKS_PER_PLAYLIST) break
             offset += page.tracks.size
         }
+    }
+
+    override fun loadStyleTags(forceRefresh: Boolean) {
+        if (_state.value.styleTagsLoading) return
+        if (!forceRefresh && _state.value.styleTags.isNotEmpty()) return
+        _state.update { it.copy(styleTagsLoading = true, styleTagsError = null) }
+        scope.launch {
+            val result = withContext(PlatformDispatchers.IO) {
+                runCatching { AppModel.musicRepository.getStyleTags(forceRefresh) }.getOrNull()
+            }
+            when (result) {
+                is BackendResult.Success -> _state.update {
+                    it.copy(styleTags = result.data, styleTagsLoading = false, styleTagsError = null)
+                }
+                is BackendResult.Error -> _state.update {
+                    it.copy(styleTagsLoading = false, styleTagsError = result.message)
+                }
+                is BackendResult.Unsupported -> _state.update {
+                    it.copy(styleTagsLoading = false, styleTagsError = result.message)
+                }
+                null -> _state.update { it.copy(styleTagsLoading = false, styleTagsError = "Style tags failed") }
+            }
+        }
+    }
+
+    override fun selectTag(tag: StyleTag?) {
+        tagJob?.cancel()
+        val gen = ++tagGeneration
+        tagNextCursor = null
+        _state.update {
+            it.copy(
+                selectedTag = tag,
+                tagTracks = emptyList(),
+                tagTracksLoading = tag != null,
+                tagTracksLoadingMore = false,
+                tagTracksHasMore = false,
+                tagTracksError = null,
+            )
+        }
+        if (tag == null) return
+        tagJob = scope.launch {
+            val result = withContext(PlatformDispatchers.IO) {
+                runCatching { AppModel.musicRepository.getStyleTracks(tag.id, TAG_PAGE_SIZE, null) }.getOrNull()
+            }
+            if (gen != tagGeneration) return@launch
+            when (result) {
+                is BackendResult.Success -> {
+                    tagNextCursor = result.data.nextCursor
+                    _state.update {
+                        it.copy(
+                            tagTracks = result.data.tracks,
+                            tagTracksLoading = false,
+                            tagTracksHasMore = result.data.hasMore && result.data.nextCursor != null,
+                            tagTracksError = null,
+                        )
+                    }
+                }
+                is BackendResult.Error -> _state.update {
+                    it.copy(tagTracksLoading = false, tagTracksError = result.message)
+                }
+                is BackendResult.Unsupported -> _state.update {
+                    it.copy(tagTracksLoading = false, tagTracksError = result.message)
+                }
+                null -> _state.update { it.copy(tagTracksLoading = false, tagTracksError = "Style tracks failed") }
+            }
+        }
+    }
+
+    override fun loadMoreTagTracks() {
+        val state = _state.value
+        val tag = state.selectedTag ?: return
+        val cursor = tagNextCursor ?: return
+        if (state.tagTracksLoading || state.tagTracksLoadingMore) return
+        val gen = tagGeneration
+        _state.update { it.copy(tagTracksLoadingMore = true, tagTracksError = null) }
+        scope.launch {
+            val result = withContext(PlatformDispatchers.IO) {
+                runCatching { AppModel.musicRepository.getStyleTracks(tag.id, TAG_PAGE_SIZE, cursor) }.getOrNull()
+            }
+            if (gen != tagGeneration) return@launch
+            when (result) {
+                is BackendResult.Success -> {
+                    tagNextCursor = result.data.nextCursor
+                    _state.update { current ->
+                        current.copy(
+                            tagTracks = (current.tagTracks + result.data.tracks).distinctBy { it.id },
+                            tagTracksLoadingMore = false,
+                            tagTracksHasMore = result.data.hasMore && result.data.nextCursor != null,
+                            tagTracksError = null,
+                        )
+                    }
+                }
+                is BackendResult.Error -> _state.update {
+                    it.copy(tagTracksLoadingMore = false, tagTracksError = result.message)
+                }
+                is BackendResult.Unsupported -> _state.update {
+                    it.copy(tagTracksLoadingMore = false, tagTracksError = result.message)
+                }
+                null -> _state.update { it.copy(tagTracksLoadingMore = false, tagTracksError = "Style tracks failed") }
+            }
+        }
+    }
+
+    override fun searchAi(query: String, playlists: List<PlaylistSummary>, includeOnline: Boolean) {
+        aiJob?.cancel()
+        val gen = ++aiGeneration
+        val keyword = query.trim()
+        if (keyword.isEmpty()) {
+            _state.update {
+                it.copy(aiResult = null, aiSearching = false, aiError = null, aiIncludeOnline = includeOnline)
+            }
+            return
+        }
+        _state.update { it.copy(aiSearching = true, aiError = null, aiIncludeOnline = includeOnline) }
+        aiJob = scope.launch {
+            val result = withContext(PlatformDispatchers.IO) {
+                runCatching {
+                    aiEngine.search(keyword, playlists, includeOnline = includeOnline)
+                }.getOrNull()
+            }
+            if (gen != aiGeneration) return@launch
+            if (result == null) {
+                _state.update { it.copy(aiSearching = false, aiError = "AI search failed") }
+            } else {
+                _state.update { it.copy(aiSearching = false, aiResult = result, aiError = null) }
+            }
+        }
+    }
+
+    override fun setAiIncludeOnline(includeOnline: Boolean) {
+        _state.update { it.copy(aiIncludeOnline = includeOnline) }
+    }
+
+    override fun clearAiSearch() {
+        aiJob?.cancel()
+        aiGeneration++
+        _state.update { it.copy(aiResult = null, aiSearching = false, aiError = null) }
     }
 
     private fun TrackSummary.matches(keyword: String): Boolean =
