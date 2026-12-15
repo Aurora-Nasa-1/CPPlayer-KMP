@@ -510,7 +510,7 @@ tasks.withType<JavaCompile>().configureEach {
                 implementation(libs.materialkolor)
                 // 封面 / 壁纸取色：Material You 官方的量化 + 打分算法（与系统 Monet 同源）
                 implementation(libs.material.color.utilities)
-                // A2UI：协议解析、数据绑定与 Material 3 基础目录都由社区 KMP 移植提供。
+                // A2UI：全自研 M3E 编排引擎与渲染器位于 commonMain，跨 Android / Desktop / WasmJS 一致运行。
             }
         }
         val jvmMain = create("jvmMain") {
@@ -518,9 +518,6 @@ tasks.withType<JavaCompile>().configureEach {
             dependencies {
                 implementation(libs.coil.network.okhttp)
                 implementation(libs.accompanist.lyrics.ui)
-                implementation(libs.a2ui.material3.kmp)
-                implementation(libs.a2ui.compose.runtime.kmp)
-                implementation(libs.a2ui.model.kmp)
             }
         }
         getByName("androidMain") {

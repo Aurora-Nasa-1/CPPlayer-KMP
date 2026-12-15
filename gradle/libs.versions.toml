@@ -16,7 +16,6 @@ nucleus = "3.0.3"
 # 不创建 `java.awt.SystemTray` / `TrayIcon`。
 composenativetray = "2.1.7"
 adaptive = "1.4.0-alpha01"
-a2ui = "1.0.0-alpha03"
 # 2.2.21-1.10.3 是「Kotlin 2.2.21 + Compose 1.10.3」的兼容性标记，不是语义版本。
 # 升它之前担心的「跨大版本破坏」经 javap 逐类核对**不成立**：61 个公共类一个没删，
 # 全部差异只是接口默认实现的 JVM 呈现方式变了 —— 旧的 `-Xjvm-default=disable`
@@ -120,11 +119,6 @@ material3 = { module = "org.jetbrains.compose.material3:material3", version.ref 
 compose-material3-adaptive = { module = "org.jetbrains.compose.material3.adaptive:adaptive", version.ref = "adaptive" }
 compose-material3-adaptive-layout = { module = "org.jetbrains.compose.material3.adaptive:adaptive-layout", version.ref = "adaptive" }
 compose-material3-adaptive-navigation = { module = "org.jetbrains.compose.material3.adaptive:adaptive-navigation", version.ref = "adaptive" }
-# Google A2UI 的 KMP 移植（安卓仍解析到 Google 官方 androidx.a2ui 产物）。
-# 协议为 v0.9，并兼容 v0.9.1；1.0.0-alpha02 是库版本，不是协议版本。
-a2ui-material3-kmp = { module = "ai.littlepress.a2ui:material3-a2ui", version.ref = "a2ui" }
-a2ui-compose-runtime-kmp = { module = "ai.littlepress.a2ui:compose-runtime", version.ref = "a2ui" }
-a2ui-model-kmp = { module = "ai.littlepress.a2ui:a2ui-model", version.ref = "a2ui" }
 # compose 插件 1.11.x+ 起 `compose.components.resources`、`compose.runtime`、
 # `compose.foundation`、`compose.materialIconsExtended`、`compose.desktop.currentOs`
 # 与 `compose.desktop.uiTestJUnit4` 访问器已标 deprecated，显式按坐标声明。

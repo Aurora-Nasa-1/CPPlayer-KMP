@@ -106,6 +106,7 @@ import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.BackHandler
 import cp.player.app.presentation.navigation.AppRoute
+import cp.player.app.ui.a2ui.rememberA2uiEntryEnabled
 import cp.player.app.ui.component.CpChunkySlider
 import cp.player.app.ui.component.CpConnectedIconAction
 import cp.player.app.ui.component.CpContextMenu
@@ -1068,6 +1069,16 @@ internal fun DesktopPlayerLayout(
                                     icon = { Icon(Icons.Rounded.Info, contentDescription = null) },
                                     text = { CpText(s.player.songDetailsMenu) },
                                 )
+                                if (rememberA2uiEntryEnabled()) {
+                                    FloatingActionButtonMenuItem(
+                                        onClick = {
+                                            fabMenuExpanded = false
+                                            moreSheets.showDjDesk = true
+                                        },
+                                        icon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
+                                        text = { CpText(s.ai.djDeskTitle) },
+                                    )
+                                }
                                 FloatingActionButtonMenuItem(
                                     onClick = {
                                         fabMenuExpanded = false

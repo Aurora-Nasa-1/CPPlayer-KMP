@@ -6,15 +6,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * A2UI 动作参数提取的回归测试。
- *
- * 这里**不启动** `A2uiActionHandler`（它会直接驱动播放器与导航），只覆盖它读事件
- * `context` 的那一层：官方事件里的 `context` 是 `Map<String, Any?>`，嵌套结构随
- * 模型/组件不同而变化 —— 这是最容易静默失配、且界面看起来「按钮点了没反应」的地方。
- *
- * 这些函数是 `internal` 的，测试放在同一模块的 desktopTest 源集里，能看到它们。
- */
 class A2uiActionHandlerTest {
 
     @Test
@@ -79,7 +70,18 @@ class A2uiActionHandlerTest {
     }
 
     @Test
-    fun `real dj surface carries play and eq contexts the handler can read`() {
+    fun `custom eq gains are clamped and normalized to 5 bands`() {
+        val context = mapOf<String, Any?>("gains" to listOf(20, -15.5, 3))
+        val parsed = context.floatList("gains")
+        assertEquals(listOf(20f, -15.5f, 3f), parsed)
+        val normalized = normalizeEqGains(parsed!!)
+        assertEquals(5, normalized!!.size)
+        assertEquals(12f, normalized.first())
+        assertEquals(3f, normalized.last())
+    }
+
+    @Test
+    fun `real dj surface carries play and eq actions for self built m3e renderer`() {
         val track = A2uiTrackRef(
             mediaId = "netease://song/42",
             title = "测试曲目",
@@ -89,12 +91,11 @@ class A2uiActionHandlerTest {
             durationMs = 120_000,
         )
         val messages = A2uiAgent.djMessages(track, emptyList(), AiStringsZh)
-        val update = messages[1]
+        val update = messages.last()
 
-        // 事件 context 由我们自己的 SurfaceComponents 生成，确认参数键名与处理器一致。
         assertTrue(update.contains("\"name\":\"play_track\""))
         assertTrue(update.contains("\"mediaId\":\"netease://song/42\""))
-        assertTrue(update.contains("\"name\":\"set_eq_preset\""))
+        assertTrue(update.contains("\"component\":\"EqPresetCard\""))
         assertTrue(update.contains("\"preset\":\"vocal\""))
     }
 }
