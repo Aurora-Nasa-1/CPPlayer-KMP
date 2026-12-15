@@ -170,6 +170,9 @@ export const operations = {
   getUserCommentHistory: "Get a user's comment history with an opaque continuation cursor.",
   likeResource: "Set the current account's liked state for one typed social resource, including an event.",
   diagnose: "Run provider-side self-checks and return sanitized status, actionable issues and safe metadata.",
+  getStyleTags: "Get the provider's song style/genre tag catalog, including parent groups and child tags when the provider exposes them.",
+  getStyleTracks: "Page tracks belonging to the style tag identified by request.tagId, preserving the provider's continuation cursor.",
+  getTrackTags: "Get style and mood tags for the track identified by request.id; an empty list means the provider has no tags for it, not an error.",
 };
 
 export const records = {
@@ -343,6 +346,12 @@ export const records = {
   QualityOption: "A unique provider-defined quality key, label and known availability/size/bitrate.",
   QualityPage: "Quality options with unique IDs; the application filters unavailable options.",
   ResourceMessageRequest: "Song, album or playlist sharing to private-message recipients.",
+  StyleTag: "One song style/genre tag; top-level groups and child tags share this record and are distinguished by level and parentId.",
+  StyleTagPage: "The provider's song style tag catalog in display order.",
+  StyleTracksRequest: "Style tag identity, bounded page size and optional opaque continuation cursor.",
+  StyleTrackPage: "A page of tracks belonging to one style tag, with optional total and opaque next cursor.",
+  TrackTag: "One style or mood tag attached to a track, with an optional provider-local tag identity.",
+  TrackTags: "Tags attached to the requested track; an empty list means no tags are known, not an error.",
 };
 
 // Common field semantics are inherited; ambiguous or narrower meanings are overridden below.
@@ -575,6 +584,11 @@ export const fields = {
   summary: "Optional short sanitized diagnostic summary; never include credentials or cookies.",
   issues: "Ordered list of sanitized diagnostic issues.",
   metadata: "Sanitized key-value diagnostic metadata entries; never include secrets or raw credentials.",
+  englishName: "Optional English display name used for alias matching; null when unknown.",
+  parentId: "Optional parent tag identity; null for a top-level style group.",
+  level: "Provider-defined hierarchy level: 1 for a top-level group, 2 for a child tag.",
+  tagId: "Opaque provider-local style or mood tag identity; never a CPMediaId.",
+  nextCursor: "Opaque continuation cursor for the next page; null when there is no next page.",
 };
 
 export const fieldOverrides = {
@@ -652,6 +666,17 @@ export const fieldOverrides = {
   "DiagnosticIssue.category": "Failure category associated with this issue, drawn from FailureCategory.",
   "DiagnosticIssue.affectedCapabilities": "Up to 500 capability identifiers impacted by this issue.",
   "ProviderDiagnostics.status": "Overall diagnostic health: ok, degraded, error or unknown.",
+  "TrackTags.id": "Must equal the requested track ID.",
+  "TrackTags.tags": "Ordered style and mood tags for this track; empty means no known tags, not a failure.",
+  "TrackTag.name": "Display name of the tag, such as a style pair or mood keyword.",
+  "TrackTag.category": "Tag family: style, mood or other provider-defined category.",
+  "StyleTag.name": "Display name of the style group or child tag.",
+  "StyleTag.englishName": "Optional English display name used for alias matching; null when unknown.",
+  "StyleTag.parentId": "Parent group tag identity for child tags; null for top-level groups.",
+  "StyleTag.level": "1 for a top-level group, 2 for a child tag; other provider-defined levels remain possible.",
+  "StyleTracksRequest.tagId": "Opaque style tag identity returned by getStyleTags; never a CPMediaId.",
+  "StyleTracksRequest.cursor": "Opaque continuation cursor from StyleTrackPage.nextCursor; null starts at the first page.",
+  "StyleTrackPage.nextCursor": "Opaque cursor for the next request; null when hasMore is false or unknown.",
 };
 
 /**

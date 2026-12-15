@@ -123,6 +123,18 @@ interface UnifiedMusicSource : ExtendedMusicSource {
     suspend fun getLyrics(mediaId: String): MusicResult<TrackLyrics> =
         cp.player.core.BackendResult.Unsupported("Lyrics not supported")
 
+    /** Provider style/genre tag catalog, flat list with optional parent links. */
+    suspend fun getStyleTags(): MusicResult<List<StyleTag>> =
+        cp.player.core.BackendResult.Unsupported("Style tags not supported")
+
+    /** Page tracks under one style tag; [cursor] is the opaque [StyleTracksPage.nextCursor]. */
+    suspend fun getStyleTracks(tagId: String, limit: Int = 30, cursor: String? = null): MusicResult<StyleTracksPage> =
+        cp.player.core.BackendResult.Unsupported("Style tracks not supported")
+
+    /** Style/mood tags for one track; empty list means no known tags, not a failure. */
+    suspend fun getTrackTags(mediaId: String): MusicResult<List<TrackTag>> =
+        cp.player.core.BackendResult.Unsupported("Track tags not supported")
+
     /** Metadata only; use getPlaylistTracks for the independently paginated contents. */
     suspend fun getPlaylistDetail(mediaId: String): MusicResult<PlaylistDetail> =
         cp.player.core.BackendResult.Unsupported("Playlists not supported")

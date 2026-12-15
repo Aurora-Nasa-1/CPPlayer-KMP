@@ -1876,6 +1876,66 @@ export interface ResourceMessageRequest {
   readonly text: string;
 }
 
+/** One song style/genre tag; top-level groups and child tags share this record and are distinguished by level and parentId. */
+export interface StyleTag {
+  /** Opaque, case-sensitive provider-local identity; preserve leading zeros and punctuation. */
+  readonly id: string;
+  /** Display name of the style group or child tag. */
+  readonly name: string;
+  /** Optional English display name used for alias matching; null when unknown. */
+  readonly englishName?: string | null;
+  /** Parent group tag identity for child tags; null for top-level groups. */
+  readonly parentId?: string | null;
+  /** 1 for a top-level group, 2 for a child tag; other provider-defined levels remain possible. */
+  readonly level: number;
+}
+
+/** The provider's song style tag catalog in display order. */
+export interface StyleTagPage {
+  /** Ordered result items. Preserve upstream order; unknown pagination metadata stays null. */
+  readonly items?: StyleTag[];
+}
+
+/** Style tag identity, bounded page size and optional opaque continuation cursor. */
+export interface StyleTracksRequest {
+  /** Opaque style tag identity returned by getStyleTags; never a CPMediaId. */
+  readonly tagId: string;
+  /** Requested item bound, 1..500; a response must not exceed it. */
+  readonly limit: number;
+  /** Opaque continuation cursor from StyleTrackPage.nextCursor; null starts at the first page. */
+  readonly cursor?: string | null;
+}
+
+/** A page of tracks belonging to one style tag, with optional total and opaque next cursor. */
+export interface StyleTrackPage {
+  /** Ordered result items. Preserve upstream order; unknown pagination metadata stays null. */
+  readonly items?: Track[];
+  /** Known total count, not current-page length; null means unknown. */
+  readonly total?: number | null;
+  /** Known continuation state; null means unknown, not false. */
+  readonly hasMore?: boolean | null;
+  /** Opaque cursor for the next request; null when hasMore is false or unknown. */
+  readonly nextCursor?: string | null;
+}
+
+/** One style or mood tag attached to a track, with an optional provider-local tag identity. */
+export interface TrackTag {
+  /** Display name of the tag, such as a style pair or mood keyword. */
+  readonly name: string;
+  /** Tag family: style, mood or other provider-defined category. */
+  readonly category: string;
+  /** Opaque provider-local style or mood tag identity; never a CPMediaId. */
+  readonly tagId?: string | null;
+}
+
+/** Tags attached to the requested track; an empty list means no tags are known, not an error. */
+export interface TrackTags {
+  /** Must equal the requested track ID. */
+  readonly id: string;
+  /** Ordered style and mood tags for this track; empty means no known tags, not a failure. */
+  readonly tags?: TrackTag[];
+}
+
 /** Known capability names for this SDK version; unknown strings remain forward compatible. */
 export type KnownCapability =
   | "tracks.search"
@@ -2045,7 +2105,10 @@ export type KnownCapability =
   | "tracks.exchangeLicense"
   | "social.events.search"
   | "social.events.publish"
-  | "provider.diagnose";
+  | "provider.diagnose"
+  | "styles.tags"
+  | "styles.tracks"
+  | "tracks.tags";
 
 export interface Tracks {
   /** Search audio tracks using item-offset pagination. Capability: tracks.search. Tag: 2. Undeclared or unimplemented capabilities fail with Unsupported. */
@@ -2060,6 +2123,8 @@ export interface Tracks {
   resolveDrm(request: DrmResolveRequest, context: Context): Promise<ResolvedMedia>;
   /** Exchange one host CDM challenge for a provider license. Treat challenge and license bytes as sensitive and never log or persist them. Capability: tracks.exchangeLicense. Tag: 169. Undeclared or unimplemented capabilities fail with Unsupported. */
   exchangeLicense(request: LicenseRequest, context: Context): Promise<LicenseResponse>;
+  /** Get style and mood tags for the track identified by request.id; an empty list means the provider has no tags for it, not an error. Capability: tracks.tags. Tag: 176. Undeclared or unimplemented capabilities fail with Unsupported. */
+  getTrackTags(request: IdRequest, context: Context): Promise<TrackTags>;
 }
 
 export interface LyricsProvider {
@@ -2479,6 +2544,13 @@ export interface Diagnostics {
   diagnose(request: DiagnoseRequest, context: Context): Promise<ProviderDiagnostics>;
 }
 
+export interface Styles {
+  /** Get the provider's song style/genre tag catalog, including parent groups and child tags when the provider exposes them. Capability: styles.tags. Tag: 174. Undeclared or unimplemented capabilities fail with Unsupported. */
+  getStyleTags(request: Bytes, context: Context): Promise<StyleTagPage>;
+  /** Page tracks belonging to the style tag identified by request.tagId, preserving the provider's continuation cursor. Capability: styles.tracks. Tag: 175. Undeclared or unimplemented capabilities fail with Unsupported. */
+  getStyleTracks(request: StyleTracksRequest, context: Context): Promise<StyleTrackPage>;
+}
+
 /** Immutable current-session context; do not retain across account/credential changes. */
 export interface Context {
   /** Stable provider identity; not a resource or upstream user ID. */
@@ -2530,7 +2602,7 @@ export interface Context {
   reportProblem?(issue: DiagnosticIssue): void;
 }
 /** Implement declared methods only. The host owns engine lifetime; no JS close callback is provided. */
-export interface Provider extends Partial<Tracks>, Partial<LyricsProvider>, Partial<Playlists>, Partial<Albums>, Partial<Artists>, Partial<Recommendations>, Partial<Discovery>, Partial<Accounts>, Partial<PlaylistMutations>, Partial<LibraryMutations>, Partial<Comments>, Partial<AlbumMutations>, Partial<Scrobbling>, Partial<Authentication>, Partial<SocialOperations>, Partial<Messaging>, Partial<ListenTogether>, Partial<Videos>, Partial<Dj>, Partial<CatalogOperations>, Partial<AccountOperations>, Partial<ExtendedSearch>, Partial<Pagination>, Partial<Notifications>, Partial<PlaylistManagement>, Partial<Uploads>, Partial<VideoBrowsing>, Partial<DjBrowsing>, Partial<RecentLibrary>, Partial<AccountBindings>, Partial<MediaQualities>, Partial<Diagnostics> {
+export interface Provider extends Partial<Tracks>, Partial<LyricsProvider>, Partial<Playlists>, Partial<Albums>, Partial<Artists>, Partial<Recommendations>, Partial<Discovery>, Partial<Accounts>, Partial<PlaylistMutations>, Partial<LibraryMutations>, Partial<Comments>, Partial<AlbumMutations>, Partial<Scrobbling>, Partial<Authentication>, Partial<SocialOperations>, Partial<Messaging>, Partial<ListenTogether>, Partial<Videos>, Partial<Dj>, Partial<CatalogOperations>, Partial<AccountOperations>, Partial<ExtendedSearch>, Partial<Pagination>, Partial<Notifications>, Partial<PlaylistManagement>, Partial<Uploads>, Partial<VideoBrowsing>, Partial<DjBrowsing>, Partial<RecentLibrary>, Partial<AccountBindings>, Partial<MediaQualities>, Partial<Diagnostics>, Partial<Styles> {
   /** Exact runtime method capabilities, at most 256, fixed within one account session. */
   readonly capabilities: readonly string[];
 }

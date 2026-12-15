@@ -27,6 +27,7 @@ export default {
     "DjRankingRequest": { "kind": "new", "limit": 30, "offset": 0 },
     "RecommendationsRequest": { "limit": 30, "mode": "daily" },
     "FmModeRequest": { "mode": "DEFAULT", "subMode": "", "limit": 3 },
+    "StyleTracksRequest": { "limit": 30 },
     "DiagnoseRequest": { "probeUpstream": false }
   },
   "records": {
@@ -199,7 +200,13 @@ export default {
     "MediaQualityRequest": { "id": "string", "type": "string" },
     "QualityOption": { "id": "string", "label": "string", "bitrate": "int?", "sizeBytes": "long?", "available": "bool" },
     "QualityPage": { "items": "QualityOption[]" },
-    "ResourceMessageRequest": { "userIds": "string[]", "id": "string", "type": "string", "text": "string" }
+    "ResourceMessageRequest": { "userIds": "string[]", "id": "string", "type": "string", "text": "string" },
+    "StyleTag": { "id": "string", "name": "string", "englishName": "string?", "parentId": "string?", "level": "int" },
+    "StyleTagPage": { "items": "StyleTag[]" },
+    "StyleTracksRequest": { "tagId": "string", "limit": "int", "cursor": "string?" },
+    "StyleTrackPage": { "items": "Track[]", "total": "long?", "hasMore": "bool?", "nextCursor": "string?" },
+    "TrackTag": { "name": "string", "category": "string", "tagId": "string?" },
+    "TrackTags": { "id": "string", "tags": "TrackTag[]" }
   },
   "failures": {
     "categories": {
@@ -407,6 +414,9 @@ export default {
     "exchangeLicense": { "tag": 169, "request": "LicenseRequest", "response": "LicenseResponse", "group": "Tracks", "capability": "tracks.exchangeLicense", "extended": true },
     "searchEvents": { "tag": 171, "request": "EventSearchRequest", "response": "EventPage", "group": "SocialOperations", "capability": "social.events.search", "extended": true },
     "publishEvent": { "tag": 172, "request": "PublishEventRequest", "response": "MutationResult", "group": "SocialOperations", "capability": "social.events.publish", "extended": true },
-    "diagnose": { "tag": 173, "request": "DiagnoseRequest", "response": "ProviderDiagnostics", "group": "Diagnostics", "capability": "provider.diagnose", "extended": true }
+    "diagnose": { "tag": 173, "request": "DiagnoseRequest", "response": "ProviderDiagnostics", "group": "Diagnostics", "capability": "provider.diagnose", "extended": true },
+    "getStyleTags": { "tag": 174, "request": "Bytes", "response": "StyleTagPage", "group": "Styles", "capability": "styles.tags", "extended": true },
+    "getStyleTracks": { "tag": 175, "request": "StyleTracksRequest", "response": "StyleTrackPage", "group": "Styles", "capability": "styles.tracks", "extended": true },
+    "getTrackTags": { "tag": 176, "request": "IdRequest", "response": "TrackTags", "group": "Tracks", "capability": "tracks.tags", "extended": true }
   }
 };

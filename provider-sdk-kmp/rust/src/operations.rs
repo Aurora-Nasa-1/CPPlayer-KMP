@@ -181,6 +181,9 @@ pub mod tags {
     pub const SEARCH_EVENTS: i32 = 171;
     pub const PUBLISH_EVENT: i32 = 172;
     pub const DIAGNOSE: i32 = 173;
+    pub const GET_STYLE_TAGS: i32 = 174;
+    pub const GET_STYLE_TRACKS: i32 = 175;
+    pub const GET_TRACK_TAGS: i32 = 176;
 }
 
 pub mod Capability {
@@ -352,6 +355,9 @@ pub mod Capability {
     pub const SEARCH_EVENTS: &'static str = "social.events.search";
     pub const PUBLISH_EVENT: &'static str = "social.events.publish";
     pub const DIAGNOSE: &'static str = "provider.diagnose";
+    pub const GET_STYLE_TAGS: &'static str = "styles.tags";
+    pub const GET_STYLE_TRACKS: &'static str = "styles.tracks";
+    pub const GET_TRACK_TAGS: &'static str = "tracks.tags";
 }
 
 /// Every capability name this contract version defines. Declaring a capability
@@ -525,6 +531,9 @@ pub const ALL_CAPABILITIES: &[&str] = &[
     "social.events.search",
     "social.events.publish",
     "provider.diagnose",
+    "styles.tags",
+    "styles.tracks",
+    "tracks.tags",
 ];
 
 pub fn all_capabilities() -> Vec<&'static str> {
@@ -1549,6 +1558,24 @@ pub trait MusicProvider: Send {
 
     /// Run provider-side self-checks and return sanitized status, actionable issues and safe metadata. Capability: `provider.diagnose`. Tag: 173.
     fn diagnose(&mut self, request: DiagnoseRequest, context: &ProviderContext) -> ProviderResult<ProviderDiagnostics> {
+        let _ = (request, context);
+        unsupported()
+    }
+
+    /// Get the provider's song style/genre tag catalog, including parent groups and child tags when the provider exposes them. Capability: `styles.tags`. Tag: 174.
+    fn get_style_tags(&mut self, request: Bytes, context: &ProviderContext) -> ProviderResult<StyleTagPage> {
+        let _ = (request, context);
+        unsupported()
+    }
+
+    /// Page tracks belonging to the style tag identified by request.tagId, preserving the provider's continuation cursor. Capability: `styles.tracks`. Tag: 175.
+    fn get_style_tracks(&mut self, request: StyleTracksRequest, context: &ProviderContext) -> ProviderResult<StyleTrackPage> {
+        let _ = (request, context);
+        unsupported()
+    }
+
+    /// Get style and mood tags for the track identified by request.id; an empty list means the provider has no tags for it, not an error. Capability: `tracks.tags`. Tag: 176.
+    fn get_track_tags(&mut self, request: IdRequest, context: &ProviderContext) -> ProviderResult<TrackTags> {
         let _ = (request, context);
         unsupported()
     }
@@ -2943,6 +2970,30 @@ pub fn dispatch(
             }
             let value = provider.diagnose(request, context)?;
             encode(&value, ProviderDiagnostics::write)
+        }
+        174 => {
+            let request = decode(&mut r, Bytes::read)?;
+            if !supported(provider, context, "styles.tags") {
+                return unsupported();
+            }
+            let value = provider.get_style_tags(request, context)?;
+            encode(&value, StyleTagPage::write)
+        }
+        175 => {
+            let request = decode(&mut r, StyleTracksRequest::read)?;
+            if !supported(provider, context, "styles.tracks") {
+                return unsupported();
+            }
+            let value = provider.get_style_tracks(request, context)?;
+            encode(&value, StyleTrackPage::write)
+        }
+        176 => {
+            let request = decode(&mut r, IdRequest::read)?;
+            if !supported(provider, context, "tracks.tags") {
+                return unsupported();
+            }
+            let value = provider.get_track_tags(request, context)?;
+            encode(&value, TrackTags::write)
         }
         _ => Err(Failure::new(FailureCategory::Unsupported, format!("Unknown operation {operation}"))),
     };

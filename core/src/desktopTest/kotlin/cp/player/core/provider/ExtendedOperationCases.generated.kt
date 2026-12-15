@@ -136,6 +136,9 @@ internal fun extendedOperationCases(): List<ExtendedOperationCase> = listOf(
     extendedCase171(),
     extendedCase172(),
     extendedCase173(),
+    extendedCase174(),
+    extendedCase175(),
+    extendedCase176(),
 )
 
 private fun extendedCase61(): ExtendedOperationCase {
@@ -2823,5 +2826,77 @@ private fun extendedCase173(): ExtendedOperationCase {
                     extendedValues(response.values()) == extendedValues(responseRoundTrip.values())
             },
             { actual -> actual is DiagnoseRequest && extendedValues(actual.values()) == extendedValues(request.values()) },
+        )
+}
+
+private fun extendedCase174(): ExtendedOperationCase {
+        val request = Bytes(value = byteArrayOf())
+        val response = StyleTagPage(items = listOf(StyleTag(id = "Opaque-A", name = "name", englishName = null, parentId = null, level = 1)))
+        return ExtendedOperationCase("getStyleTags", "styles.tags", 174, request, request.values(), response, response.values(),
+            { it.getStyleTags(request).values() },
+            { source -> when (val result = source.getStyleTags(request)) {
+                is BackendResult.Success -> BackendResult.Success(result.data.values())
+                is BackendResult.Error -> result
+                is BackendResult.Unsupported -> result
+            } },
+            {
+                val requestReader = WireReader(WireWriter().also(request::write).finish())
+                val requestRoundTrip = Bytes.read(requestReader)
+                requestReader.finish()
+                val responseReader = WireReader(WireWriter().also(response::write).finish())
+                val responseRoundTrip = StyleTagPage.read(responseReader)
+                responseReader.finish()
+                extendedValues(request.values()) == extendedValues(requestRoundTrip.values()) &&
+                    extendedValues(response.values()) == extendedValues(responseRoundTrip.values())
+            },
+            { actual -> actual is Bytes && extendedValues(actual.values()) == extendedValues(request.values()) },
+        )
+}
+
+private fun extendedCase175(): ExtendedOperationCase {
+        val request = StyleTracksRequest(tagId = "Opaque-A", limit = 30, cursor = "cursor")
+        val response = StyleTrackPage(items = listOf(Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null)), total = 1L, hasMore = true, nextCursor = "nextCursor")
+        return ExtendedOperationCase("getStyleTracks", "styles.tracks", 175, request, request.values(), response, response.values(),
+            { it.getStyleTracks(request).values() },
+            { source -> when (val result = source.getStyleTracks(request)) {
+                is BackendResult.Success -> BackendResult.Success(result.data.values())
+                is BackendResult.Error -> result
+                is BackendResult.Unsupported -> result
+            } },
+            {
+                val requestReader = WireReader(WireWriter().also(request::write).finish())
+                val requestRoundTrip = StyleTracksRequest.read(requestReader)
+                requestReader.finish()
+                val responseReader = WireReader(WireWriter().also(response::write).finish())
+                val responseRoundTrip = StyleTrackPage.read(responseReader)
+                responseReader.finish()
+                extendedValues(request.values()) == extendedValues(requestRoundTrip.values()) &&
+                    extendedValues(response.values()) == extendedValues(responseRoundTrip.values())
+            },
+            { actual -> actual is StyleTracksRequest && extendedValues(actual.values()) == extendedValues(request.values()) },
+        )
+}
+
+private fun extendedCase176(): ExtendedOperationCase {
+        val request = IdRequest(id = "Opaque-A")
+        val response = TrackTags(id = "Opaque-A", tags = listOf(TrackTag(name = "name", category = "category", tagId = null)))
+        return ExtendedOperationCase("getTrackTags", "tracks.tags", 176, request, request.values(), response, response.values(),
+            { it.getTrackTags(request).values() },
+            { source -> when (val result = source.getTrackTags(request)) {
+                is BackendResult.Success -> BackendResult.Success(result.data.values())
+                is BackendResult.Error -> result
+                is BackendResult.Unsupported -> result
+            } },
+            {
+                val requestReader = WireReader(WireWriter().also(request::write).finish())
+                val requestRoundTrip = IdRequest.read(requestReader)
+                requestReader.finish()
+                val responseReader = WireReader(WireWriter().also(response::write).finish())
+                val responseRoundTrip = TrackTags.read(responseReader)
+                responseReader.finish()
+                extendedValues(request.values()) == extendedValues(requestRoundTrip.values()) &&
+                    extendedValues(response.values()) == extendedValues(responseRoundTrip.values())
+            },
+            { actual -> actual is IdRequest && extendedValues(actual.values()) == extendedValues(request.values()) },
         )
 }

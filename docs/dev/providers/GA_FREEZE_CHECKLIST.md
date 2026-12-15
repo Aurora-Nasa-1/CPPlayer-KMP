@@ -23,8 +23,8 @@
 | 编号 | 冻结面 | 现状 | 证据 |
 |---|---|---|---|
 | K1 | Wire 字节布局：小端、定长、无字段名、**位置式** | 已冻结 | `NATIVE.md §3.1` |
-| K2 | 操作 tag 表：`1` = CAPABILITIES，`2..169` 业务（排除 `6..9`），已用到 `173` | 已冻结；tag 显式分配，插入新操作不漂移 | `schema.mjs:199+` |
-| K3 | 能力名集合：`Capability` 56 个核心名 + `ExtendedCapability` 全部 168 个（修订 2 起为全集，含前 56 个） | 已冻结；新增只能追加 | `MusicProvider.kt`、`ExtendedOperations.generated.kt` |
+| K2 | 操作 tag 表：`1` = CAPABILITIES，`2..169` 业务（排除 `6..9`），已用到 `176` | 已冻结；tag 显式分配，插入新操作不漂移 | `schema.mjs:199+` |
+| K3 | 能力名集合：`Capability` 56 个核心名 + `ExtendedCapability` 全部 171 个（修订 2 起为全集，含前 56 个） | 已冻结；新增只能追加 | `MusicProvider.kt`、`ExtendedOperations.generated.kt` |
 | K4 | 失败词表：8 个 category、11 个 `FailureReason`、6 个 `RecoveryAction` | 已冻结；**唯一真源是 `schema.mjs` 的 `failures`**，生成 `Failures.generated.kt`，字段文档自动附允许值 | `Failures.generated.kt`、`documentation.mjs` |
 | K5 | 限额常量：报文 4 MiB、任何 List 500 项、能力 256 项、单账号会话 8 并发、宿主截止 15 秒 | 已冻结 | `Wire.kt:64-65`、`MusicProvider.kt:5`、`JniMusicProvider.kt:220`、`GUIDE.md §7` |
 | K6 | 响应封套：`0` 成功 / `1` 旧 `Failure` / `2` `Problem` | 已冻结；新库仅在 `Problem` 至少带一个可选字段时发 `2` | `NATIVE.md §3.2` |
@@ -179,7 +179,7 @@
 |---|---|---|
 | 契约漂移 | `node provider-contract/generate.mjs --check` | 生成物与 `schema.mjs` / `documentation.mjs` 一致 |
 | Rust / 头文件 | `node provider-contract/rust.mjs --check` | DTO、`provider.h`、wire 向量一致 |
-| 跨面签名 | `node --test provider-contract/documentation.test.mjs` | 168 个方法 + 162 个 DTO 全覆盖，且 L1/L2/L3 签名一致 |
+| 跨面签名 | `node --test provider-contract/documentation.test.mjs` | 171 个方法 + 176 个 DTO 全覆盖，且 L1/L2/L3 签名一致 |
 | JS 类型 | `npm ci --prefix provider-sdk-kmp/js --ignore-scripts; npm run --prefix provider-sdk-kmp/js check:types` | `tsc --strict` 通过 |
 | 打包 | `node provider-contract/pack.mjs <音源目录> -o dist/x.zip` | 清单、UTF-8、体积、原生魔数全过 |
 | 链路冒烟 | `.\gradlew.bat :core:providerConformance -PproviderPackage=dist/x.zip -PproviderArgs="--json"` | 失败 / 错误 / 跳过全为 0 |

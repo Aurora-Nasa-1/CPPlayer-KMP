@@ -227,6 +227,12 @@ interface ExtendedOperations {
     suspend fun publishEvent(request: PublishEventRequest): MutationResult = unsupported()
     /** Run provider-side self-checks and return sanitized status, actionable issues and safe metadata. Capability: provider.diagnose. Tag: 173. Undeclared or unimplemented capabilities fail with Unsupported. */
     suspend fun diagnose(request: DiagnoseRequest): ProviderDiagnostics = unsupported()
+    /** Get the provider's song style/genre tag catalog, including parent groups and child tags when the provider exposes them. Capability: styles.tags. Tag: 174. Undeclared or unimplemented capabilities fail with Unsupported. */
+    suspend fun getStyleTags(request: Bytes): StyleTagPage = unsupported()
+    /** Page tracks belonging to the style tag identified by request.tagId, preserving the provider's continuation cursor. Capability: styles.tracks. Tag: 175. Undeclared or unimplemented capabilities fail with Unsupported. */
+    suspend fun getStyleTracks(request: StyleTracksRequest): StyleTrackPage = unsupported()
+    /** Get style and mood tags for the track identified by request.id; an empty list means the provider has no tags for it, not an error. Capability: tracks.tags. Tag: 176. Undeclared or unimplemented capabilities fail with Unsupported. */
+    suspend fun getTrackTags(request: IdRequest): TrackTags = unsupported()
 }
 
 object ExtendedCapability {
@@ -398,4 +404,7 @@ object ExtendedCapability {
     const val SEARCHEVENTS = "social.events.search"
     const val PUBLISHEVENT = "social.events.publish"
     const val DIAGNOSE = "provider.diagnose"
+    const val GETSTYLETAGS = "styles.tags"
+    const val GETSTYLETRACKS = "styles.tracks"
+    const val GETTRACKTAGS = "tracks.tags"
 }

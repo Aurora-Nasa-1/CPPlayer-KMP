@@ -229,4 +229,10 @@ abstract class ExtendedJsProviderMethods : MusicProvider {
         extendedBusiness("publishEvent", request.values(), MutationResult::fromValues)
     override suspend fun diagnose(request: DiagnoseRequest): ProviderDiagnostics =
         extendedBusiness("diagnose", request.values(), ProviderDiagnostics::fromValues)
+    override suspend fun getStyleTags(request: Bytes): StyleTagPage =
+        extendedBusiness("getStyleTags", request.values(), StyleTagPage::fromValues)
+    override suspend fun getStyleTracks(request: StyleTracksRequest): StyleTrackPage =
+        extendedBusiness("getStyleTracks", request.values(), StyleTrackPage::fromValues)
+    override suspend fun getTrackTags(request: IdRequest): TrackTags =
+        extendedBusiness("getTrackTags", request.values(), TrackTags::fromValues)
 }

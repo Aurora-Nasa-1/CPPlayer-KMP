@@ -279,6 +279,8 @@ data class SongDetailInfo(
     val mvId: Long? = null,
     val maxBitrate: Int? = null,
     val fee: Int? = null,
+    /** Provider-reported style/mood tags; empty when the provider has none or does not support tags. */
+    val tags: List<TrackTag> = emptyList(),
 )
 
 /**
@@ -354,4 +356,43 @@ data class ProfileBundle(
 
     /** 实际可拉专辑/热门歌曲的 artistId resourceId。 */
     val resolvedArtistResourceId: String get() = artistResourceId?.takeIf { it.isNotBlank() } ?: resourceId
+}
+
+/**
+ * 曲风 / 风格标签（provider 目录，带可选父子层级）。
+ *
+ * [id] 是 provider 本地的不透明标识，只用于 [getStyleTracks] 请求，**不是** CPMediaId；
+ * [parentId] 非空表示这是某个顶层分组下的子标签（如「流行」→「K-Pop」）。
+ */
+data class StyleTag(
+    val id: String,
+    val name: String,
+    val englishName: String? = null,
+    val parentId: String? = null,
+    val level: Int = 1,
+) : cp.player.core.util.JavaSerializable
+
+/** 某风格标签下的曲目分页；[nextCursor] 原样回传给下一次请求。 */
+data class StyleTracksPage(
+    val tracks: List<TrackSummary>,
+    val total: Long? = null,
+    val hasMore: Boolean = false,
+    val nextCursor: String? = null,
+)
+
+/**
+ * 曲目标签（风格 / 情绪等）。
+ *
+ * [category] 取 [CATEGORY_STYLE] / [CATEGORY_MOOD] 或 provider 自定义值；[tagId] 可回链到
+ * [StyleTag]（不保证存在）。
+ */
+data class TrackTag(
+    val name: String,
+    val category: String,
+    val tagId: String? = null,
+) : cp.player.core.util.JavaSerializable {
+    companion object {
+        const val CATEGORY_STYLE = "style"
+        const val CATEGORY_MOOD = "mood"
+    }
 }

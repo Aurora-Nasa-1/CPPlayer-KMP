@@ -128,6 +128,10 @@ internal fun validateExtendedRequest(request: Any) {
             require(Regex("\\d{4}-\\d{2}-\\d{2}").matches(request.date))
         }
         is TrackAvailabilityRequest -> request.values().also { require(request.bitrate > 0) }
+        is StyleTracksRequest -> request.values().also {
+            require(request.tagId.isNotBlank() && request.tagId.length <= 128)
+            request.cursor?.let { require(it.length <= 4096) }
+        }
         is DrmResolveRequest -> request.values().also {
             validateId(request.id)
             require(request.quality.isNotBlank() && request.quality.length <= 128)

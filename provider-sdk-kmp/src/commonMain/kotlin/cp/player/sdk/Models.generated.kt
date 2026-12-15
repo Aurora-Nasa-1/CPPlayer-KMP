@@ -7667,6 +7667,258 @@ data class ResourceMessageRequest(
     }
 }
 
+/** One song style/genre tag; top-level groups and child tags share this record and are distinguished by level and parentId. */
+data class StyleTag(
+    /** Opaque, case-sensitive provider-local identity; preserve leading zeros and punctuation. */
+    val id: String,
+    /** Display name of the style group or child tag. */
+    val name: String,
+    /** Optional English display name used for alias matching; null when unknown. */
+    val englishName: String? = null,
+    /** Parent group tag identity for child tags; null for top-level groups. */
+    val parentId: String? = null,
+    /** 1 for a top-level group, 2 for a child tag; other provider-defined levels remain possible. */
+    val level: Int,
+) {
+    fun write(w: WireWriter) { with(w) {
+        string(this@StyleTag.id)
+        string(this@StyleTag.name)
+        optional(this@StyleTag.englishName) { v -> string(v) }
+        optional(this@StyleTag.parentId) { v -> string(v) }
+        int(this@StyleTag.level)
+    } }
+    fun values(): Map<String, Any?> = mapOf(
+        "id" to id,
+        "name" to name,
+        "englishName" to englishName?.let { it },
+        "parentId" to parentId?.let { it },
+        "level" to level,
+    )
+    companion object {
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): StyleTag = with(r) { StyleTag(
+            required { string() },
+            required { string() },
+            required { optional { string() } },
+            required { optional { string() } },
+            required { int() },
+        ) }
+        fun fromValues(v: Map<String, Any?>): StyleTag = StyleTag(
+            valueString(v["id"]),
+            valueString(v["name"]),
+            v["englishName"]?.let { valueString(it) },
+            v["parentId"]?.let { valueString(it) },
+            valueInt(v["level"]),
+        )
+    }
+}
+
+/** The provider's song style tag catalog in display order. */
+data class StyleTagPage(
+    /** Ordered result items. Preserve upstream order; unknown pagination metadata stays null. */
+    val items: List<StyleTag> = emptyList(),
+) {
+    fun write(w: WireWriter) { with(w) {
+        list(this@StyleTagPage.items) { v -> v.write(this) }
+    } }
+    fun values(): Map<String, Any?> = mapOf(
+        "items" to items.map { it.values() },
+    )
+    companion object {
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): StyleTagPage = with(r) { StyleTagPage(
+            if (tolerant) trailing(emptyList()) { list { StyleTag.read(this) } } else required { list { StyleTag.read(this) } },
+        ) }
+        fun fromValues(v: Map<String, Any?>): StyleTagPage = StyleTagPage(
+            valueList(v["items"] ?: emptyList<Any?>()).map { StyleTag.fromValues(valueObject(it)) },
+        )
+    }
+}
+
+/** Style tag identity, bounded page size and optional opaque continuation cursor. */
+data class StyleTracksRequest(
+    /** Opaque style tag identity returned by getStyleTags; never a CPMediaId. */
+    val tagId: String,
+    /** Requested item bound, 1..500; a response must not exceed it. */
+    val limit: Int = 30,
+    /** Opaque continuation cursor from StyleTrackPage.nextCursor; null starts at the first page. */
+    val cursor: String? = null,
+) {
+    fun write(w: WireWriter) { with(w) {
+        string(this@StyleTracksRequest.tagId)
+        int(this@StyleTracksRequest.limit)
+        optional(this@StyleTracksRequest.cursor) { v -> string(v) }
+    } }
+    fun values(): Map<String, Any?> = mapOf(
+        "tagId" to tagId,
+        "limit" to limit,
+        "cursor" to cursor?.let { it },
+    )
+    companion object {
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): StyleTracksRequest = with(r) { StyleTracksRequest(
+            required { string() },
+            if (tolerant) trailing(30) { int() } else required { int() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+        ) }
+        fun fromValues(v: Map<String, Any?>): StyleTracksRequest = StyleTracksRequest(
+            valueString(v["tagId"]),
+            valueInt(v["limit"]),
+            v["cursor"]?.let { valueString(it) },
+        )
+    }
+}
+
+/** A page of tracks belonging to one style tag, with optional total and opaque next cursor. */
+data class StyleTrackPage(
+    /** Ordered result items. Preserve upstream order; unknown pagination metadata stays null. */
+    val items: List<Track> = emptyList(),
+    /** Known total count, not current-page length; null means unknown. */
+    val total: Long? = null,
+    /** Known continuation state; null means unknown, not false. */
+    val hasMore: Boolean? = null,
+    /** Opaque cursor for the next request; null when hasMore is false or unknown. */
+    val nextCursor: String? = null,
+) {
+    fun write(w: WireWriter) { with(w) {
+        list(this@StyleTrackPage.items) { v -> v.write(this) }
+        optional(this@StyleTrackPage.total) { v -> long(v) }
+        optional(this@StyleTrackPage.hasMore) { v -> bool(v) }
+        optional(this@StyleTrackPage.nextCursor) { v -> string(v) }
+    } }
+    fun values(): Map<String, Any?> = mapOf(
+        "items" to items.map { it.values() },
+        "total" to total?.let { it },
+        "hasMore" to hasMore?.let { it },
+        "nextCursor" to nextCursor?.let { it },
+    )
+    companion object {
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): StyleTrackPage = with(r) { StyleTrackPage(
+            if (tolerant) trailing(emptyList()) { list { Track.read(this) } } else required { list { Track.read(this) } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { bool() } } else required { optional { bool() } },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+        ) }
+        fun fromValues(v: Map<String, Any?>): StyleTrackPage = StyleTrackPage(
+            valueList(v["items"] ?: emptyList<Any?>()).map { Track.fromValues(valueObject(it)) },
+            v["total"]?.let { valueLong(it) },
+            v["hasMore"]?.let { valueBool(it) },
+            v["nextCursor"]?.let { valueString(it) },
+        )
+    }
+}
+
+/** One style or mood tag attached to a track, with an optional provider-local tag identity. */
+data class TrackTag(
+    /** Display name of the tag, such as a style pair or mood keyword. */
+    val name: String,
+    /** Tag family: style, mood or other provider-defined category. */
+    val category: String,
+    /** Opaque provider-local style or mood tag identity; never a CPMediaId. */
+    val tagId: String? = null,
+) {
+    fun write(w: WireWriter) { with(w) {
+        string(this@TrackTag.name)
+        string(this@TrackTag.category)
+        optional(this@TrackTag.tagId) { v -> string(v) }
+    } }
+    fun values(): Map<String, Any?> = mapOf(
+        "name" to name,
+        "category" to category,
+        "tagId" to tagId?.let { it },
+    )
+    companion object {
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): TrackTag = with(r) { TrackTag(
+            required { string() },
+            required { string() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+        ) }
+        fun fromValues(v: Map<String, Any?>): TrackTag = TrackTag(
+            valueString(v["name"]),
+            valueString(v["category"]),
+            v["tagId"]?.let { valueString(it) },
+        )
+    }
+}
+
+/** Tags attached to the requested track; an empty list means no tags are known, not an error. */
+data class TrackTags(
+    /** Must equal the requested track ID. */
+    val id: String,
+    /** Ordered style and mood tags for this track; empty means no known tags, not a failure. */
+    val tags: List<TrackTag> = emptyList(),
+) {
+    fun write(w: WireWriter) { with(w) {
+        string(this@TrackTags.id)
+        list(this@TrackTags.tags) { v -> v.write(this) }
+    } }
+    fun values(): Map<String, Any?> = mapOf(
+        "id" to id,
+        "tags" to tags.map { it.values() },
+    )
+    companion object {
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): TrackTags = with(r) { TrackTags(
+            required { string() },
+            if (tolerant) trailing(emptyList()) { list { TrackTag.read(this) } } else required { list { TrackTag.read(this) } },
+        ) }
+        fun fromValues(v: Map<String, Any?>): TrackTags = TrackTags(
+            valueString(v["id"]),
+            valueList(v["tags"] ?: emptyList<Any?>()).map { TrackTag.fromValues(valueObject(it)) },
+        )
+    }
+}
+
 object ProviderProtocol {
     const val VERSION = 1
     const val CAPABILITIES = 1
@@ -7842,4 +8094,7 @@ object ProviderProtocol {
     const val SEARCHEVENTS = 171
     const val PUBLISHEVENT = 172
     const val DIAGNOSE = 173
+    const val GETSTYLETAGS = 174
+    const val GETSTYLETRACKS = 175
+    const val GETTRACKTAGS = 176
 }

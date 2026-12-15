@@ -5166,3 +5166,171 @@ impl ResourceMessageRequest {
     }
 }
 
+/// One song style/genre tag; top-level groups and child tags share this record and are distinguished by level and parentId.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct StyleTag {
+    /// Opaque, case-sensitive provider-local identity; preserve leading zeros and punctuation.
+    pub id: String,
+    /// Display name of the style group or child tag.
+    pub name: String,
+    /// Optional English display name used for alias matching; null when unknown.
+    pub english_name: Option<String>,
+    /// Parent group tag identity for child tags; null for top-level groups.
+    pub parent_id: Option<String>,
+    /// 1 for a top-level group, 2 for a child tag; other provider-defined levels remain possible.
+    pub level: i32,
+}
+
+impl StyleTag {
+    pub fn write(&self, w: &mut WireWriter) -> Result<(), WireError> {
+        w.string(&self.id)?;
+        w.string(&self.name)?;
+        w.optional(self.english_name.as_deref(), |w, value| w.string(value))?;
+        w.optional(self.parent_id.as_deref(), |w, value| w.string(value))?;
+        w.int(*&self.level)?;
+        Ok(())
+    }
+
+    pub fn read(r: &mut WireReader<'_>) -> Result<Self, WireError> {
+        Ok(Self {
+            id: r.string()?,
+            name: r.string()?,
+            english_name: r.optional(|r| r.string())?,
+            parent_id: r.optional(|r| r.string())?,
+            level: r.int()?,
+        })
+    }
+}
+
+/// The provider's song style tag catalog in display order.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct StyleTagPage {
+    /// Ordered result items. Preserve upstream order; unknown pagination metadata stays null.
+    pub items: Vec<StyleTag>,
+}
+
+impl StyleTagPage {
+    pub fn write(&self, w: &mut WireWriter) -> Result<(), WireError> {
+        w.list(&self.items, |w, item| (item).write(w))?;
+        Ok(())
+    }
+
+    pub fn read(r: &mut WireReader<'_>) -> Result<Self, WireError> {
+        Ok(Self {
+            items: r.list(|r| StyleTag::read(r))?,
+        })
+    }
+}
+
+/// Style tag identity, bounded page size and optional opaque continuation cursor.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct StyleTracksRequest {
+    /// Opaque style tag identity returned by getStyleTags; never a CPMediaId.
+    pub tag_id: String,
+    /// Requested item bound, 1..500; a response must not exceed it.
+    pub limit: i32,
+    /// Opaque continuation cursor from StyleTrackPage.nextCursor; null starts at the first page.
+    pub cursor: Option<String>,
+}
+
+impl StyleTracksRequest {
+    pub fn write(&self, w: &mut WireWriter) -> Result<(), WireError> {
+        w.string(&self.tag_id)?;
+        w.int(*&self.limit)?;
+        w.optional(self.cursor.as_deref(), |w, value| w.string(value))?;
+        Ok(())
+    }
+
+    pub fn read(r: &mut WireReader<'_>) -> Result<Self, WireError> {
+        Ok(Self {
+            tag_id: r.string()?,
+            limit: r.int()?,
+            cursor: r.optional(|r| r.string())?,
+        })
+    }
+}
+
+/// A page of tracks belonging to one style tag, with optional total and opaque next cursor.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct StyleTrackPage {
+    /// Ordered result items. Preserve upstream order; unknown pagination metadata stays null.
+    pub items: Vec<Track>,
+    /// Known total count, not current-page length; null means unknown.
+    pub total: Option<i64>,
+    /// Known continuation state; null means unknown, not false.
+    pub has_more: Option<bool>,
+    /// Opaque cursor for the next request; null when hasMore is false or unknown.
+    pub next_cursor: Option<String>,
+}
+
+impl StyleTrackPage {
+    pub fn write(&self, w: &mut WireWriter) -> Result<(), WireError> {
+        w.list(&self.items, |w, item| (item).write(w))?;
+        w.optional(self.total.as_ref(), |w, value| w.long(*value))?;
+        w.optional(self.has_more.as_ref(), |w, value| w.bool(*value))?;
+        w.optional(self.next_cursor.as_deref(), |w, value| w.string(value))?;
+        Ok(())
+    }
+
+    pub fn read(r: &mut WireReader<'_>) -> Result<Self, WireError> {
+        Ok(Self {
+            items: r.list(|r| Track::read(r))?,
+            total: r.optional(|r| r.long())?,
+            has_more: r.optional(|r| r.bool())?,
+            next_cursor: r.optional(|r| r.string())?,
+        })
+    }
+}
+
+/// One style or mood tag attached to a track, with an optional provider-local tag identity.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TrackTag {
+    /// Display name of the tag, such as a style pair or mood keyword.
+    pub name: String,
+    /// Tag family: style, mood or other provider-defined category.
+    pub category: String,
+    /// Opaque provider-local style or mood tag identity; never a CPMediaId.
+    pub tag_id: Option<String>,
+}
+
+impl TrackTag {
+    pub fn write(&self, w: &mut WireWriter) -> Result<(), WireError> {
+        w.string(&self.name)?;
+        w.string(&self.category)?;
+        w.optional(self.tag_id.as_deref(), |w, value| w.string(value))?;
+        Ok(())
+    }
+
+    pub fn read(r: &mut WireReader<'_>) -> Result<Self, WireError> {
+        Ok(Self {
+            name: r.string()?,
+            category: r.string()?,
+            tag_id: r.optional(|r| r.string())?,
+        })
+    }
+}
+
+/// Tags attached to the requested track; an empty list means no tags are known, not an error.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TrackTags {
+    /// Must equal the requested track ID.
+    pub id: String,
+    /// Ordered style and mood tags for this track; empty means no known tags, not a failure.
+    pub tags: Vec<TrackTag>,
+}
+
+impl TrackTags {
+    pub fn write(&self, w: &mut WireWriter) -> Result<(), WireError> {
+        w.string(&self.id)?;
+        w.list(&self.tags, |w, item| (item).write(w))?;
+        Ok(())
+    }
+
+    pub fn read(r: &mut WireReader<'_>) -> Result<Self, WireError> {
+        Ok(Self {
+            id: r.string()?,
+            tags: r.list(|r| TrackTag::read(r))?,
+        })
+    }
+}
+

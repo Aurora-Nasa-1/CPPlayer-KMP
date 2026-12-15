@@ -229,4 +229,10 @@ abstract class ExtendedJniProviderMethods : MusicProvider {
         dispatch(ProviderProtocol.PUBLISHEVENT, request) as MutationResult
     override suspend fun diagnose(request: DiagnoseRequest): ProviderDiagnostics =
         dispatch(ProviderProtocol.DIAGNOSE, request) as ProviderDiagnostics
+    override suspend fun getStyleTags(request: Bytes): StyleTagPage =
+        dispatch(ProviderProtocol.GETSTYLETAGS, request) as StyleTagPage
+    override suspend fun getStyleTracks(request: StyleTracksRequest): StyleTrackPage =
+        dispatch(ProviderProtocol.GETSTYLETRACKS, request) as StyleTrackPage
+    override suspend fun getTrackTags(request: IdRequest): TrackTags =
+        dispatch(ProviderProtocol.GETTRACKTAGS, request) as TrackTags
 }

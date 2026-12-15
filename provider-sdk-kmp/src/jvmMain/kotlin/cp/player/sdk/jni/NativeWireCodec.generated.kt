@@ -181,6 +181,9 @@ object NativeWireCodec {
             ProviderProtocol.SEARCHEVENTS -> (request as EventSearchRequest).write(writer)
             ProviderProtocol.PUBLISHEVENT -> (request as PublishEventRequest).write(writer)
             ProviderProtocol.DIAGNOSE -> (request as DiagnoseRequest).write(writer)
+            ProviderProtocol.GETSTYLETAGS -> (request as Bytes).write(writer)
+            ProviderProtocol.GETSTYLETRACKS -> (request as StyleTracksRequest).write(writer)
+            ProviderProtocol.GETTRACKTAGS -> (request as IdRequest).write(writer)
             else -> error("Unknown native SDK operation: $operation")
         }
         return writer.finish()
@@ -406,6 +409,9 @@ object NativeWireCodec {
             ProviderProtocol.SEARCHEVENTS -> EventPage.read(reader, tolerant = true)
             ProviderProtocol.PUBLISHEVENT -> MutationResult.read(reader, tolerant = true)
             ProviderProtocol.DIAGNOSE -> ProviderDiagnostics.read(reader, tolerant = true)
+            ProviderProtocol.GETSTYLETAGS -> StyleTagPage.read(reader, tolerant = true)
+            ProviderProtocol.GETSTYLETRACKS -> StyleTrackPage.read(reader, tolerant = true)
+            ProviderProtocol.GETTRACKTAGS -> TrackTags.read(reader, tolerant = true)
             else -> error("Unknown native SDK operation: $operation")
         }
         reader.finish()

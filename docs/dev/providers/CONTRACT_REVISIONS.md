@@ -18,7 +18,7 @@
 
 | 修订 | 内容 | 作者要做什么 |
 |---|---|---|
-| **1** | GA 基线：168 个业务操作、162 个 DTO、56 核心 + 112 扩展能力名、8 / 11 / 6 个失败词表项；`records-baseline.json` 的冻结字段集 | 无需声明（缺省即 1） |
+| **1** | GA 基线（当前累计 171 个业务操作、176 个 DTO）：56 核心 + 112 扩展能力名、8 / 11 / 6 个失败词表项；`records-baseline.json` 的冻结字段集（后续仅追加曲风标签 3 个操作与 6 个 DTO） | 无需声明（缺省即 1） |
 | **2** | `Track` 追加 `albumId`（可空，宿主映射到 `TrackSummary.albumResourceId`）；默认 `getMany` 改为有界并发（`parallelGetMany`，4 路）；`ExtendedCapability` 补齐为全部 168 个能力名（`Capability` 保留为 56 个核心名的便捷子集） | 声明 `"contractRevision": 2`；若用 `albumId`，同时声明相应 `minAppVersion`。**必须重建 JAR 适配器**：`Track` 构造器是 7 参（旧 6 参由次级构造器保留），但 `copy()` 已变。**原生包也必须重编**：`Track` 嵌在 `TrackPage.items` 等列表里，没有根级容忍窗口，6 字段的旧包会得到 `Truncated wire value`。`get` 覆写必须能承受并发调用 |
 
 ## 3. 什么时候必须进位

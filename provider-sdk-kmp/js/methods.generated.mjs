@@ -167,5 +167,8 @@ export const providerMethods = Object.freeze({
   "tracks.exchangeLicense": "exchangeLicense",
   "social.events.search": "searchEvents",
   "social.events.publish": "publishEvent",
-  "provider.diagnose": "diagnose"
+  "provider.diagnose": "diagnose",
+  "styles.tags": "getStyleTags",
+  "styles.tracks": "getStyleTracks",
+  "tracks.tags": "getTrackTags"
 });

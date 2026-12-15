@@ -18,6 +18,9 @@ import cp.player.core.provider.typed.searchUsers
 import cp.player.core.provider.typed.searchDjRadios
 import cp.player.core.provider.typed.getLikeListPage
 import cp.player.core.provider.typed.getCommentPage
+import cp.player.core.provider.typed.getStyleTags
+import cp.player.core.provider.typed.getStyleTracks
+import cp.player.core.provider.typed.getTrackTags
 import cp.player.core.monitor.HealthMonitor
 import cp.player.core.playback.supportedDrmKeySystems
 import cp.player.core.util.PlatformSupport
@@ -902,6 +905,47 @@ class UnifiedMusicSourceImpl private constructor(
         BackendResult.Success(CatalogPage(page.items.map { it.toDomain() }, page.total, page.hasMore))
     }
 
+    override suspend fun getStyleTags(): MusicResult<List<StyleTag>> = boundary("getStyleTags") {
+        val host = sdkHost() ?: return@boundary BackendResult.Error("No active SDK provider")
+        val page = host.getStyleTags(Bytes(ByteArray(0)))
+        BackendResult.Success(page.items.map { it.toDomain() })
+    }
+
+    override suspend fun getStyleTracks(tagId: String, limit: Int, cursor: String?): MusicResult<StyleTracksPage> =
+        boundary("getStyleTracks") {
+            require(tagId.isNotBlank()) { "Style tag ID is required" }
+            require(limit in 1..MAX_ITEMS) { "Invalid style track limit" }
+            val host = sdkHost() ?: return@boundary BackendResult.Error("No active SDK provider")
+            val page = host.getStyleTracks(
+                StyleTracksRequest(
+                    tagId = tagId.trim(),
+                    limit = limit,
+                    cursor = cursor?.trim()?.takeIf(String::isNotEmpty),
+                )
+            )
+            val providerId = host.context.session.providerId
+            BackendResult.Success(
+                StyleTracksPage(
+                    tracks = page.items.map { it.toDomain(providerId) },
+                    total = page.total,
+                    hasMore = page.hasMore ?: (page.nextCursor != null),
+                    nextCursor = page.nextCursor?.takeIf(String::isNotBlank),
+                )
+            )
+        }
+
+    override suspend fun getTrackTags(mediaId: String): MusicResult<List<TrackTag>> = boundary("getTrackTags") {
+        val id = parse(mediaId)
+        if (id.providerId == "local") {
+            return@boundary BackendResult.Unsupported("Local tracks have no provider tags")
+        }
+        val host = sdkHost() ?: return@boundary BackendResult.Error("No active SDK provider")
+        if (id.providerId != host.context.session.providerId) {
+            return@boundary BackendResult.Unsupported("Cross-provider requests are not supported")
+        }
+        BackendResult.Success(host.getTrackTags(IdRequest(id.resourceId)).tags.map { it.toDomain() })
+    }
+
     override suspend fun getUserPlaylists(providerId: String, uid: Long): MusicResult<List<PlaylistSummary>> =
         when (val result = getUserPlaylistPage(CPMediaId(providerId, "user", uid.toString()).toString())) {
             is BackendResult.Success -> BackendResult.Success(result.data.items)
@@ -921,6 +965,18 @@ internal fun Album.toDomain() = AlbumSummary(
     artistResourceId = artists.firstOrNull()?.id,
 )
 internal fun CatalogArtist.toSummary() = ArtistSummary(id.toLongOrNull() ?: 0L, name, avatarUrl, id)
+internal fun cp.player.sdk.StyleTag.toDomain() = StyleTag(
+    id = id,
+    name = name,
+    englishName = englishName?.trim()?.takeIf(String::isNotEmpty),
+    parentId = parentId?.trim()?.takeIf(String::isNotEmpty),
+    level = level,
+)
+internal fun cp.player.sdk.TrackTag.toDomain() = TrackTag(
+    name = name,
+    category = category,
+    tagId = tagId?.trim()?.takeIf(String::isNotEmpty),
+)
 
 internal fun Track.toDomain(providerId: String): TrackSummary = TrackSummary(
     id = CPMediaId(providerId, "song", id).toString(),

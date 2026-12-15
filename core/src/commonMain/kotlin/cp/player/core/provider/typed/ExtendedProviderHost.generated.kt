@@ -1261,3 +1261,38 @@ suspend fun ProviderHost.diagnose(request: DiagnoseRequest): ProviderDiagnostics
         }
     }
 }
+
+suspend fun ProviderHost.getStyleTags(request: Bytes): StyleTagPage {
+    val snapshot = Bytes.fromValues(request.values())
+    validateExtendedRequest(snapshot)
+    snapshot.write(WireWriter())
+    return callExtended(ExtendedCapability.GETSTYLETAGS) { provider ->
+        provider.getStyleTags(snapshot).also {
+            validateExtendedResult(it.values(), snapshot.values())
+            it.write(WireWriter())
+        }
+    }
+}
+
+suspend fun ProviderHost.getStyleTracks(request: StyleTracksRequest): StyleTrackPage {
+    validateExtendedRequest(request)
+    request.write(WireWriter())
+    return callExtended(ExtendedCapability.GETSTYLETRACKS) { provider ->
+        provider.getStyleTracks(request).also {
+            validateExtendedResult(it.values(), request.values())
+            it.write(WireWriter())
+        }
+    }
+}
+
+suspend fun ProviderHost.getTrackTags(request: IdRequest): TrackTags {
+    validateExtendedRequest(request)
+    request.write(WireWriter())
+    return callExtended(ExtendedCapability.GETTRACKTAGS) { provider ->
+        provider.getTrackTags(request).also {
+            validateExtendedResult(it.values(), request.values())
+            require(it.id == request.id)
+            it.write(WireWriter())
+        }
+    }
+}

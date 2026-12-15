@@ -343,6 +343,15 @@ interface ExtendedMusicSource {
     /** Run provider-side self-checks and return sanitized status, actionable issues and safe metadata. Capability: provider.diagnose. Tag: 173. Undeclared or unimplemented capabilities fail with Unsupported. */
     suspend fun diagnose(request: cp.player.sdk.DiagnoseRequest): BackendResult<cp.player.sdk.ProviderDiagnostics> =
         BackendResult.Unsupported("provider.diagnose is not supported")
+    /** Get the provider's song style/genre tag catalog, including parent groups and child tags when the provider exposes them. Capability: styles.tags. Tag: 174. Undeclared or unimplemented capabilities fail with Unsupported. */
+    suspend fun getStyleTags(request: cp.player.sdk.Bytes): BackendResult<cp.player.sdk.StyleTagPage> =
+        BackendResult.Unsupported("styles.tags is not supported")
+    /** Page tracks belonging to the style tag identified by request.tagId, preserving the provider's continuation cursor. Capability: styles.tracks. Tag: 175. Undeclared or unimplemented capabilities fail with Unsupported. */
+    suspend fun getStyleTracks(request: cp.player.sdk.StyleTracksRequest): BackendResult<cp.player.sdk.StyleTrackPage> =
+        BackendResult.Unsupported("styles.tracks is not supported")
+    /** Get style and mood tags for the track identified by request.id; an empty list means the provider has no tags for it, not an error. Capability: tracks.tags. Tag: 176. Undeclared or unimplemented capabilities fail with Unsupported. */
+    suspend fun getTrackTags(request: cp.player.sdk.IdRequest): BackendResult<cp.player.sdk.TrackTags> =
+        BackendResult.Unsupported("tracks.tags is not supported")
 }
 
 abstract class ExtendedMusicSourceBase : ExtendedMusicSource {
@@ -571,4 +580,10 @@ abstract class ExtendedMusicSourceBase : ExtendedMusicSource {
         extendedOperation { it.publishEvent(request) }
     override suspend fun diagnose(request: cp.player.sdk.DiagnoseRequest): BackendResult<cp.player.sdk.ProviderDiagnostics> =
         extendedOperation { it.diagnose(request) }
+    override suspend fun getStyleTags(request: cp.player.sdk.Bytes): BackendResult<cp.player.sdk.StyleTagPage> =
+        extendedOperation { it.getStyleTags(request) }
+    override suspend fun getStyleTracks(request: cp.player.sdk.StyleTracksRequest): BackendResult<cp.player.sdk.StyleTrackPage> =
+        extendedOperation { it.getStyleTracks(request) }
+    override suspend fun getTrackTags(request: cp.player.sdk.IdRequest): BackendResult<cp.player.sdk.TrackTags> =
+        extendedOperation { it.getTrackTags(request) }
 }
