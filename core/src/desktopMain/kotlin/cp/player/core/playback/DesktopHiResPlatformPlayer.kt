@@ -184,6 +184,13 @@ class DesktopHiResPlatformPlayer(
     /** 本曲是否已成功把下一首排进引擎队列（原生换源后清掉，等下一条 preload 再置位）。 */
     @Volatile private var hasQueuedNext = false
 
+    /**
+     * 刚执行完 [load]、引擎还没真正切到新源：此间轮询到的进度仍属于上一首。
+     * 为真且仍处于 Buffering（且没有待定 seek）时丢弃进度事件，避免把刚清零的进度条
+     * 又写回上一首断开的时间；引擎上报 Playing 或原生换源后解除。
+     */
+    @Volatile private var awaitingFreshProgress = false
+
     @Volatile private var lastCrossfadeConfig: Pair<Boolean, Long>? = null
     @Volatile private var lastPlaybackSpeed: Float? = null
     @Volatile private var lastAudioEffectConfig: AudioEffectConfig? = null
@@ -310,10 +317,19 @@ class DesktopHiResPlatformPlayer(
         ) {
             return
         }
+        if (newState == PlatformPlaybackState.Playing) awaitingFreshProgress = false
         _state.value = newState
     }
 
     private fun handleProgress(event: DesktopAudioEvent.Progress) {
+        // 换曲后引擎尚未切到新源（load 到 PlayPrepared 生效之间）轮询到的仍是上一首的进度；
+        // 有等待落地的 seek 时交给 seekTracker 处理乐观值，其余一律丢弃。
+        if (awaitingFreshProgress &&
+            _state.value == PlatformPlaybackState.Buffering &&
+            seekTracker.targetMs == null
+        ) {
+            return
+        }
         val actualPosMs = (event.positionSecs * 1000.0).toLong()
         val durMs = (event.durationSecs * 1000.0).toLong()
 
@@ -366,6 +382,7 @@ class DesktopHiResPlatformPlayer(
         seekTracker.cancel()
         // 排队的下一首已被引擎提升为当前曲：总长与排队标记都属于上一首，必须作废。
         queueEpoch.incrementAndGet()
+        awaitingFreshProgress = false
         lastQueuedNext = null
         hasQueuedNext = false
         engineKnownDurationMs = 0L
@@ -404,6 +421,8 @@ class DesktopHiResPlatformPlayer(
         currentMediaId = metadata?.id
         lastLoadRequest = LoadRequest(url, startPositionMs, headers, metadata)
         seekTracker.cancel()
+        lastReportedEnginePositionMs = startPositionMs
+        awaitingFreshProgress = true
         _durationMs.value = metadata?.durationMs ?: 0L
         _positionMs.value = startPositionMs
         _state.value = PlatformPlaybackState.Buffering
@@ -599,6 +618,7 @@ class DesktopHiResPlatformPlayer(
 
     override fun stop() {
         seekTracker.cancel()
+        awaitingFreshProgress = false
         queueEpoch.incrementAndGet()
         lastQueuedNext = null
         queuedMediaIds.clear()
@@ -615,6 +635,7 @@ class DesktopHiResPlatformPlayer(
         effectJob?.cancel()
         effectJob = null
         seekTracker.cancel()
+        awaitingFreshProgress = false
         queueEpoch.incrementAndGet()
         lastQueuedNext = null
         queuedMediaIds.clear()

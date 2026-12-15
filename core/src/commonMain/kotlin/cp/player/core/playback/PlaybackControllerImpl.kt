@@ -342,7 +342,10 @@ class PlaybackControllerImpl(
         }.launchIn(scope)
 
         platform.durationMs.onEach { dur ->
-            if (dur > 0L) updateState { it.copy(durationMs = dur) }
+            if (dur <= 0L) return@onEach
+            // 换曲装载窗口里引擎上报的仍是上一首的总长，不得覆盖当前曲的时长。
+            if (mediaLoader.shouldIgnoreEnginePosition(queueManager.currentEntry?.mediaId)) return@onEach
+            updateState { it.copy(durationMs = dur) }
         }.launchIn(scope)
 
         platform.formatInfo.onEach { info ->

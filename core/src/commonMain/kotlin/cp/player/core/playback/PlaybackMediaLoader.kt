@@ -136,7 +136,10 @@ internal class PlaybackMediaLoader(
 
     fun shouldIgnoreEnginePosition(currentMediaId: String?): Boolean {
         if (deferredSeek != null) return true
-        if (!engineReady && restoredResume?.first == currentMediaId) return true
+        // 引擎尚未装载当前曲：此刻上报的位置 / 时长仍属于上一首。换曲窗口里若采纳，
+        // 会把刚复位的进度条又拖回上一首断开的时间（FM 队列条目懒解析，窗口更长）。
+        if (!engineReady) return true
+        if (restoredResume?.first == currentMediaId) return true
         return false
     }
 
@@ -536,6 +539,14 @@ internal class PlaybackMediaLoader(
         scrobbler.setActiveTrack(entry.mediaId, entry.summary, getSourceId() ?: entry.summary?.album ?: "0")
         val previousMediaId = playingMediaId
         playingMediaId = entry.mediaId
+        // 换曲立即复位进度：新曲的详情 / 播放地址可能还要异步解析（FM 自动补充的队列条目
+        // 是懒解析的），若不先清零，进度条会继续沿用上一首的秒数，看起来像从上一首断开的
+        // 位置接着播。同曲重载（重试 / 恢复会话）保留当前位置，不走清零。
+        val samePlayback = (previousMediaId != null && previousMediaId == entry.mediaId) ||
+            restoredResume?.first == entry.mediaId
+        if (!samePlayback) {
+            updateState { it.copy(positionMs = 0L, activeLyricIndex = -1) }
+        }
         val gen = ++loadGeneration
         loadJob = scope.launch {
             fun emit(u: PlaybackUiState) { if (loadGeneration == gen) updateState { u } }

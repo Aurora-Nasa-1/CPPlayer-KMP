@@ -94,6 +94,7 @@ class AndroidAudioLifecycleManager(
     private var isReceiverRegistered = false
     @Volatile
     private var registeredDeviceName: String? = null
+    @Volatile
     private var usbConnection: UsbDeviceConnection? = null
     private var pendingUsbDevice: String? = null
     private var pendingUsbRequestAtMs: Long = 0L
@@ -245,6 +246,12 @@ class AndroidAudioLifecycleManager(
         permissionRequestedDevices.clear()
     }
 
+    /**
+     * USB 音频设备拔出/释放时的清理。
+     *
+     * ⚠️ 内部可能同步等待 native 会话停止（最长 1.5s），**不要在主线程调用**；
+     * 宿主应在 `RustEngine.engineDispatcher` 上调度。
+     */
     @Synchronized
     fun onUsbAudioDetached(deviceName: String?) {
         if (deviceName != null) {

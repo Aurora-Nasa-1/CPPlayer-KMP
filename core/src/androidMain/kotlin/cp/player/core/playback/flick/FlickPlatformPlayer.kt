@@ -2,6 +2,7 @@ package cp.player.core.playback.flick
 
 import android.content.Context
 import android.hardware.usb.UsbDevice
+import android.os.PowerManager
 import android.util.Log
 import cp.player.core.license.VipLicenseManager
 import cp.player.core.playback.AudioEffectCapabilities
@@ -127,6 +128,13 @@ internal class FlickPlatformPlayer(
     /** 本曲是否已成功把下一首排进引擎队列（原生换源后清掉，等下一条 preload 再置位）。 */
     @Volatile private var hasQueuedNext = false
 
+    /**
+     * 刚执行完 [load]、引擎还没真正切到新源：此间轮询到的进度仍属于上一首。
+     * 为真且仍处于 Buffering（且没有待定 seek）时丢弃进度事件，避免把刚清零的进度条
+     * 又写回上一首断开的时间；引擎上报 Playing 或原生换源后解除。
+     */
+    @Volatile private var awaitingFreshProgress = false
+
     private val _nativeTrackTransitions = MutableStateFlow<NativeTrackTransition?>(null)
     override val nativeTrackTransitions: StateFlow<NativeTrackTransition?> = _nativeTrackTransitions.asStateFlow()
     private val _nativeCrossfadeStartedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
@@ -218,6 +226,44 @@ internal class FlickPlatformPlayer(
     @Volatile private var preparedUsbChannels = 0
     @Volatile private var preparedUsbDop = false
     @Volatile private var preparedUsbNativeDsd = false
+
+    /**
+     * 播放期 CPU 唤醒锁。
+     *
+     * UAC2 直通走 libusb，不经过 AudioTrack / AudioFlinger，系统不会替我们持音频唤醒锁；
+     * 熄屏后 CPU 一旦休眠，USB 等时传输超时会被原生侧当成致命错误（直接停播）。
+     * 与 Media3 路径的 `ExoPlayer.setWakeMode(C.WAKE_MODE_NETWORK)` 对齐：仅在
+     * Playing / Buffering 期间持有，暂停 / 停止 / 播完 / 出错 / 释放时立刻归还。
+     */
+    private val playbackWakeLock: PowerManager.WakeLock? = runCatching {
+        val pm = (context.applicationContext ?: context)
+            .getSystemService(Context.POWER_SERVICE) as? PowerManager
+        pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "cpplayer:flick-playback")?.apply {
+            setReferenceCounted(false)
+        }
+    }.getOrNull()
+
+    private fun acquirePlaybackWakeLock() {
+        val lock = playbackWakeLock ?: return
+        synchronized(lock) {
+            if (!lock.isHeld) {
+                runCatching { lock.acquire() }.onFailure {
+                    Log.w(TAG, "Unable to acquire playback wake lock", it)
+                }
+            }
+        }
+    }
+
+    private fun releasePlaybackWakeLock() {
+        val lock = playbackWakeLock ?: return
+        synchronized(lock) {
+            if (lock.isHeld) {
+                runCatching { lock.release() }.onFailure {
+                    Log.w(TAG, "Unable to release playback wake lock", it)
+                }
+            }
+        }
+    }
 
     private val formatCacheLock = Any()
     private val trackFormatCache = object : LinkedHashMap<String, AudioFormatInfo>(32, 0.75f, true) {
@@ -382,10 +428,24 @@ internal class FlickPlatformPlayer(
         ) {
             return
         }
+        if (newState == PlatformPlaybackState.Playing) awaitingFreshProgress = false
         _state.value = newState
+        val playbackActive = (
+            newState == PlatformPlaybackState.Playing ||
+                newState == PlatformPlaybackState.Buffering
+            ) && !needsReloadOnPlay
+        if (playbackActive) acquirePlaybackWakeLock() else releasePlaybackWakeLock()
     }
 
     private fun handleProgress(event: AudioEvent.Progress) {
+        // 换曲后引擎尚未切到新源（load 到引擎处理 PlayPrepared 之间）轮询到的仍是上一首的进度；
+        // 有等待落地的 seek 时交给 seekTracker 处理乐观值，其余一律丢弃。
+        if (awaitingFreshProgress &&
+            _state.value == PlatformPlaybackState.Buffering &&
+            seekTracker.targetMs == null
+        ) {
+            return
+        }
         val direct = RustEngine.isRustDirectUsbSessionActive()
         if (direct != usbDirectActive) {
             usbDirectActive = direct
@@ -468,6 +528,7 @@ internal class FlickPlatformPlayer(
     }
 
     private fun handleTrackEnded() {
+        releasePlaybackWakeLock()
         _state.value = PlatformPlaybackState.Ended
         // 若队列已播到末尾且短时间内没有下一首 load() 进来，主动释放 USB 独占，避免空闲占着声卡。
         scheduleSettledEndUsbRelease()
@@ -498,6 +559,7 @@ internal class FlickPlatformPlayer(
         seekTracker.cancel()
         // 排队的下一首已被引擎提升为当前曲：这个标记随之作废，等新的 preload 再置位。
         queueEpoch.incrementAndGet()
+        awaitingFreshProgress = false
         lastQueuedNext = null
         hasQueuedNext = false
         engineKnownDurationMs = 0L
@@ -519,6 +581,7 @@ internal class FlickPlatformPlayer(
             return
         }
         Log.e(TAG, "Rust engine playback error: $message")
+        releasePlaybackWakeLock()
         scope.launch(RustEngine.engineDispatcher) {
             releaseUsbAndShutdownLocked()
         }
@@ -546,6 +609,7 @@ internal class FlickPlatformPlayer(
         usbRouteRebindAttempted = false
         preparedUsbRate = 0
         lastReportedEnginePositionMs = startPositionMs
+        awaitingFreshProgress = true
         val req = LoadRequest(url, startPositionMs, headers, metadata)
         lastLoadRequest = req
 
@@ -556,10 +620,12 @@ internal class FlickPlatformPlayer(
         if (!lifecycleManager.requestAudioFocus()) {
             Log.w(TAG, "Cannot start playback on load: Audio focus denied by Android system")
             needsReloadOnPlay = true
+            releasePlaybackWakeLock()
             _state.value = PlatformPlaybackState.Error("音频焦点被其他应用占用，无法开始播放")
             return
         }
         _state.value = PlatformPlaybackState.Buffering
+        acquirePlaybackWakeLock()
 
         withContext(RustEngine.engineDispatcher) {
             if (!isReleased) {
@@ -574,6 +640,7 @@ internal class FlickPlatformPlayer(
     ) {
         if (isReleased) return
         if (!RustEngine.ensureInitialized(context)) {
+            releasePlaybackWakeLock()
             _state.value = PlatformPlaybackState.Error("Hi-Res Engine native library not available")
             return
         }
@@ -643,6 +710,7 @@ internal class FlickPlatformPlayer(
             if (acquiredUsb || lifecycleManager.hasUsbExclusiveActive()) {
                 releaseUsbAndShutdownLocked()
             }
+            releasePlaybackWakeLock()
             _state.value = PlatformPlaybackState.Error("Failed to open source in Hi-Res engine: ${req.url}")
         } else {
             replayEngineStateLocked()
@@ -697,11 +765,13 @@ internal class FlickPlatformPlayer(
         settledEndReleaseJob?.cancel()
         if (!lifecycleManager.requestAudioFocus()) {
             Log.w(TAG, "Cannot start playback: Audio focus denied by Android system")
+            releasePlaybackWakeLock()
             _state.value = PlatformPlaybackState.Error("音频焦点被其他应用占用，无法开始播放")
             return
         }
         val usbExclusive = isUsbExclusiveEnabled()
         val req = lastLoadRequest
+        if (req != null) acquirePlaybackWakeLock()
         val shouldReload = needsReloadOnPlay ||
             audioRouteDirtyWhilePaused ||
             !RustEngine.isEngineInitialized ||
@@ -762,6 +832,7 @@ internal class FlickPlatformPlayer(
         lastLoadRequest = lastLoadRequest?.copy(startPositionMs = resumePos)
         _positionMs.value = resumePos
         _state.value = PlatformPlaybackState.Paused
+        releasePlaybackWakeLock()
 
         val tearDown = releaseUsb || forceShutdownOnRouteChange
         if (tearDown) {
@@ -779,18 +850,25 @@ internal class FlickPlatformPlayer(
     internal fun onUsbAudioDisconnected(shouldPause: Boolean, deviceName: String? = null) {
         audioRouteDirtyWhilePaused = true
         usbRouteRebindAttempted = false
-        lifecycleManager.onUsbAudioDetached(deviceName)
         val activePlayback = shouldPause ||
             _state.value == PlatformPlaybackState.Playing ||
             _state.value == PlatformPlaybackState.Buffering
+        // USB 拔出的广播 / AudioDeviceCallback 都在主线程；onUsbAudioDetached 内的
+        // releaseUsbDevice() 可能同步等待 native UAC2 会话停止（最长 1.5s）。放到引擎线程串行执行，
+        // 避免卡住主线程（进而拖慢 UI 与依赖主线程恢复的 provider 响应）。
+        val detachBookkeeping: () -> Unit = { lifecycleManager.onUsbAudioDetached(deviceName) }
         if (activePlayback) {
             lifecycleManager.abandonAudioFocus()
             pauseInternal(releaseUsb = true, forceShutdownOnRouteChange = true)
+            scope.launch(RustEngine.engineDispatcher) { detachBookkeeping() }
         } else if (lifecycleManager.hasUsbExclusiveActive() || usbDirectActive) {
             needsReloadOnPlay = true
             scope.launch(RustEngine.engineDispatcher) {
+                detachBookkeeping()
                 releaseUsbAndShutdownLocked()
             }
+        } else {
+            scope.launch(RustEngine.engineDispatcher) { detachBookkeeping() }
         }
     }
 
@@ -868,6 +946,7 @@ internal class FlickPlatformPlayer(
         if (isReleased) return
         val current = _state.value
         if (current == PlatformPlaybackState.Playing || current == PlatformPlaybackState.Buffering) return
+        releasePlaybackWakeLock()
         if (current == PlatformPlaybackState.Paused) {
             val pos = currentResumePositionMs(0L)
             lastLoadRequest = lastLoadRequest?.copy(startPositionMs = pos)
@@ -894,6 +973,7 @@ internal class FlickPlatformPlayer(
     override fun stop() {
         settledEndReleaseJob?.cancel()
         seekTracker.cancel()
+        awaitingFreshProgress = false
         queueEpoch.incrementAndGet()
         lastQueuedNext = null
         queuedMediaIds.clear()
@@ -904,6 +984,7 @@ internal class FlickPlatformPlayer(
         needsReloadOnPlay = true
         _positionMs.value = 0L
         _state.value = PlatformPlaybackState.Idle
+        releasePlaybackWakeLock()
         scope.launch(RustEngine.engineDispatcher) {
             RustEngine.stop()
             if (isUsbExclusiveEnabled() || usbDirectActive || lifecycleManager.hasUsbExclusiveActive()) {
@@ -918,11 +999,13 @@ internal class FlickPlatformPlayer(
         scope.cancel()
         eventJob = null
         seekTracker.cancel()
+        awaitingFreshProgress = false
         queueEpoch.incrementAndGet()
         lastQueuedNext = null
         queuedMediaIds.clear()
         hasQueuedNext = false
         usbDirectActive = false
+        releasePlaybackWakeLock()
         lifecycleManager.stopListening()
         RustEngine.stopEngine()
         RustEngine.setVipLicense("")
