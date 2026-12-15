@@ -1,6 +1,7 @@
 # 发布流程
 
 > 版本号规则、tag 与通道、CI、桌面打包、更新链。适用读者：维护者。
+> 客户端完整性校验（云端 `app-integrity.json` SHA-256 清单、自定义更新源、分支上游接口）见 [UPDATE_INTEGRITY](UPDATE_INTEGRITY.md)。
 
 ## 1. 一条命令
 

@@ -4,10 +4,10 @@ import cp.player.core.flags.FeatureFlags
 import cp.player.core.flags.RemoteConfigManager
 
 object AppVersion {
-    const val REPO_OWNER = "Aurora-Nasa-1"
-    const val REPO_NAME = "CPPlayer-KMP"
-    const val RELEASES_API = "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases"
-    const val RELEASES_PAGE = "https://github.com/$REPO_OWNER/$REPO_NAME/releases"
+    const val REPO_OWNER = AppUpstream.OWNER
+    const val REPO_NAME = AppUpstream.REPO
+    const val RELEASES_API = "${AppUpstream.API_BASE}/repos/$REPO_OWNER/$REPO_NAME/releases"
+    const val RELEASES_PAGE = "${AppUpstream.WEB_BASE}/$REPO_OWNER/$REPO_NAME/releases"
 
     var versionName: String = "1.0.0"
         internal set

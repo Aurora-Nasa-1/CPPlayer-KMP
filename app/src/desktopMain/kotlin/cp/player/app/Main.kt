@@ -176,6 +176,21 @@ fun main(args: Array<String> = emptyArray()) {
     // 超时直接杀掉 ⇒ 安装器报「安装未完成」。见 VelopackHooks.kt。
     exitIfVelopackHook(args)
 
+    // 发布流水线 / 本地校验脚本用：不启动 UI，只输出当前构建产物的客户端 SHA-256。
+    // 必须在任何预热 / Compose 初始化之前退出，保证输出只有哈希本身、且可在无显示环境运行。
+    if (args.contains("--print-client-sha256")) {
+        val hash = cp.player.app.integrity.computeLocalClientSha256()
+        if (hash.isNullOrBlank()) {
+            System.err.println("[CPPlayer] 无法计算当前客户端 SHA-256")
+            System.out.flush()
+            System.err.flush()
+            kotlin.system.exitProcess(1)
+        }
+        println(hash)
+        System.out.flush()
+        kotlin.system.exitProcess(0)
+    }
+
     // JVM 启动后即刻派发多核并行加载：
     // 1. JNI 原生音频库提前完成动态库查找与 dlopen 加载
     DesktopHiResEngine.preloadAsync()

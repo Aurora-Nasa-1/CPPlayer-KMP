@@ -69,6 +69,7 @@ import cp.player.app.ui.theme.cpSheetInnerSurface
 import cp.player.app.ui.theme.cpSheetSurface
 import cp.player.app.ui.util.formatBytes
 import cp.player.app.update.AppUpdateChecker
+import cp.player.app.update.ClientIntegrityManager
 
 /** 软件更新弹窗：沿用 Kazumi 的信息顺序，用主题色区分安装包与主要操作。 */
 @Composable
@@ -131,6 +132,14 @@ fun AppUpdateDialog(
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.onSurfaceVariant,
                             maxLines = Int.MAX_VALUE,
+                        )
+                    }
+                    if (ClientIntegrityManager.isUnofficialLabelVisible()) {
+                        CpText(
+                            text = cpStrings().about.unofficialVersion,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
                         )
                     }
                 }

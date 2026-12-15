@@ -60,13 +60,19 @@ fun AppUpdateHost() {
                 )
             }
         }
+        // 客户端完整性校验必须先于自动检查更新：哈希不匹配会关闭自动更新并锁存，
+        // 此时直接跳过本次自动检查，避免向不可信客户端继续拉取更新信息。
+        val integrity = ClientIntegrityManager.verify()
+        if (integrity.status == IntegrityStatus.MISMATCH) {
+            return@LaunchedEffect
+        }
         val status = AppUpdateChecker.checkStatus()
         updateResult = status.update
         announcement = status.announcement?.takeIf {
             noticeStorage.getString("seen_announcement_id") != it.id
         }
-        // Kazumi: 自动检查受「自动更新」开关控制；手动检查不经过这里。
-        val autoUpdateEnabled = updateSettings.getString("auto_update_enabled", "true") != "false"
+        // Kazumi: 自动检查受「自动更新」开关与完整性锁存共同控制；手动检查不经过这里。
+        val autoUpdateEnabled = AppUpdateSettings.isAutoUpdateEnabled(updateSettings)
         showDialog = status.update != null && autoUpdateEnabled
         showAnnouncement = status.update == null && announcement != null
     }
@@ -140,7 +146,7 @@ fun AppUpdateHost() {
             onDownloadAsset = { requestDownload(it) },
             isAutoCheck = true,
             onDisableAutoUpdate = {
-                updateSettings.putString("auto_update_enabled", "false")
+                AppUpdateSettings.setAutoUpdateEnabled(false, updateSettings)
                 markAnnouncementSeen()
                 showDialog = false
             },

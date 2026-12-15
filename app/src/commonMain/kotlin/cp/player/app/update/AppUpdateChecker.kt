@@ -1,6 +1,7 @@
 package cp.player.app.update
 
 import cp.player.app.version.AppVersion
+import cp.player.app.version.UpstreamRepository
 import cp.player.app.platform.desktopPlatform
 import cp.player.app.platform.isAndroidPlatform
 import cp.player.core.flags.RemoteConfigEvaluator
@@ -112,7 +113,6 @@ object AppUpdateChecker {
 
     private const val RELEASE_PAGE_SIZE = 100
     private const val MAX_RELEASE_PAGES = 5
-    private const val RELEASES_CACHE_NAMESPACE = "app_update_releases_cache"
     private const val KEY_RELEASES_ETAG = "releases_p1_etag"
     private const val KEY_RELEASES_JSON = "releases_json"
 
@@ -123,10 +123,6 @@ object AppUpdateChecker {
             install(ContentNegotiation) { json(this@AppUpdateChecker.json) }
         }
     }
-
-    /** Public, independently editable remote announcements and migration policy. */
-    private const val REMOTE_MANIFEST_URL =
-        "https://raw.githubusercontent.com/${AppVersion.REPO_OWNER}/${AppVersion.REPO_NAME}/main/app-update.json"
 
     /** 正式版 tag：`v1.2.3` / `v1.2.3-beta.1`。 */
     private val stableTag = Regex("^v\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$")
@@ -178,8 +174,9 @@ object AppUpdateChecker {
         val remoteDoc = remoteState?.document
         val remoteEval = remoteState?.evaluated
         val remoteContext = RemoteConfigManager.currentContext()
+        val repository = AppUpdateSource.activeRepository()
 
-        val legacyManifest = fetchRemoteManifest()
+        val legacyManifest = fetchRemoteManifest(repository)
         val mergedAnnouncements = buildList {
             remoteEval?.announcements?.forEach { ann ->
                 add(
@@ -214,7 +211,7 @@ object AppUpdateChecker {
 
         val announcement = mergedAnnouncements
             .firstOrNull { it.isVisibleFor(AppVersion.versionName) }
-        val fetched = fetchReleases()
+        val fetched = fetchReleases(repository)
 
         val releases = fetched.filter { it.isCandidate() }
         val rolloutGatedReleases = if (respectRollout && remoteDoc?.appUpdateRollout != null) {
@@ -273,10 +270,13 @@ object AppUpdateChecker {
         return UpdateStatus(update = update, announcement = announcement)
     }
 
-    private suspend fun fetchReleases(): List<GitHubRelease> {
-        val cacheStorage = runCatching { defaultSettingsStorage(RELEASES_CACHE_NAMESPACE) }.getOrNull()
-        val cachedEtag = cacheStorage?.getString(KEY_RELEASES_ETAG)?.takeIf { it.isNotBlank() }
-        val cachedList = cacheStorage?.getString(KEY_RELEASES_JSON)?.let { raw ->
+    private suspend fun fetchReleases(repository: UpstreamRepository): List<GitHubRelease> {
+        val cacheStorage = runCatching { defaultSettingsStorage(AppUpdateSettings.RELEASES_CACHE_NAMESPACE) }.getOrNull()
+        val cacheSuffix = AppUpdateSource.cacheKeySuffix(repository)
+        val etagKey = "${KEY_RELEASES_ETAG}_$cacheSuffix"
+        val jsonKey = "${KEY_RELEASES_JSON}_$cacheSuffix"
+        val cachedEtag = cacheStorage?.getString(etagKey)?.takeIf { it.isNotBlank() }
+        val cachedList = cacheStorage?.getString(jsonKey)?.let { raw ->
             runCatching { json.decodeFromString<List<GitHubRelease>>(raw) }.getOrNull()
         }
 
@@ -284,7 +284,7 @@ object AppUpdateChecker {
         var page1Etag: String? = null
         for (page in 1..MAX_RELEASE_PAGES) {
             val outcome = runCatchingExceptCancellation {
-                val response = client.get(AppVersion.RELEASES_API) {
+                val response = client.get(repository.releasesApiUrl) {
                     header("Accept", "application/vnd.github.v3+json")
                     header("User-Agent", "CPPlayer/${AppVersion.versionName}")
                     if (page == 1 && cachedEtag != null && cachedList != null) {
@@ -309,9 +309,9 @@ object AppUpdateChecker {
         }
         if (all.isNotEmpty() && cacheStorage != null) {
             runCatching {
-                cacheStorage.putString(KEY_RELEASES_JSON, json.encodeToString(all))
+                cacheStorage.putString(jsonKey, json.encodeToString(all))
                 if (!page1Etag.isNullOrBlank()) {
-                    cacheStorage.putString(KEY_RELEASES_ETAG, page1Etag)
+                    cacheStorage.putString(etagKey, page1Etag)
                 }
             }
             return all
@@ -319,13 +319,14 @@ object AppUpdateChecker {
         return cachedList ?: all
     }
 
-    private suspend fun fetchRemoteManifest(): RemoteUpdateManifest? = runCatchingExceptCancellation {
-        val response = client.get(REMOTE_MANIFEST_URL) {
-            header("Accept", "application/vnd.github.raw+json")
-            header("User-Agent", "CPPlayer/${AppVersion.versionName}")
-        }
-        if (response.status.isSuccess()) response.body<RemoteUpdateManifest>() else null
-    }.getOrNull()
+    private suspend fun fetchRemoteManifest(repository: UpstreamRepository): RemoteUpdateManifest? =
+        runCatchingExceptCancellation {
+            val response = client.get(repository.updateManifestUrl) {
+                header("Accept", "application/vnd.github.raw+json")
+                header("User-Agent", "CPPlayer/${AppVersion.versionName}")
+            }
+            if (response.status.isSuccess()) response.body<RemoteUpdateManifest>() else null
+        }.getOrNull()
 
     private fun RemoteAnnouncement.isVisibleFor(currentVersion: String): Boolean {
         if (id.isBlank() || title.isBlank() || message.isBlank()) return false
