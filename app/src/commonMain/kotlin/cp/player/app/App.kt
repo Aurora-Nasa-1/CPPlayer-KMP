@@ -816,11 +816,13 @@ internal fun shouldShowGlobalMiniPlayer(
     val hidesOnRootRoute = route is AppRoute.Player ||
         route is AppRoute.Chat ||
         route is AppRoute.VideoPlayer ||
-        route is AppRoute.Onboarding
+        route is AppRoute.Onboarding ||
+        route is AppRoute.AnnualReport
     val hidesOnContentRoute = contentTopRoute is AppRoute.Player ||
         contentTopRoute is AppRoute.Chat ||
         contentTopRoute is AppRoute.VideoPlayer ||
-        contentTopRoute is AppRoute.Onboarding
+        contentTopRoute is AppRoute.Onboarding ||
+        contentTopRoute is AppRoute.AnnualReport
     return startDestination is AppStartDestination.Main &&
         !playerExpanded &&
         !hidesOnRootRoute &&

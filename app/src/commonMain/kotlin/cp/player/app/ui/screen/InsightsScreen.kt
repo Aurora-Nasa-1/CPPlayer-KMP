@@ -1,14 +1,21 @@
 package cp.player.app.ui.screen
 
 import cp.player.app.ui.component.CpAutoSizeText
+import cp.player.app.ui.component.CpMorphShape
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.TopBarAction
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -183,9 +190,23 @@ private fun InsightsContent(initialTab: Int, onBack: () -> Unit) {
     var recentShowInfo by remember { mutableStateOf<cp.player.core.music.TrackSummary?>(null) }
     val likedIds by AppModel.playback.likedIds.collectAsState()
     val localFavoritePaths by AppModel.localMedia.favorites.paths.collectAsState()
+    val availableYears by AppModel.availableReportYearsFlow.collectAsState()
+    val targetAnnualYear = remember(availableYears) { AppModel.defaultAnnualReportYear() }
+    val annualReport = remember(records, targetAnnualYear) {
+        cp.player.core.insights.AnnualReportEngine.generate(records, targetAnnualYear)
+    }
     val confirm = rememberConfirmState()
 
-    CpRouteScaffold(title = s.insights.screenTitle, onBack = onBack) { pageModifier ->
+    CpRouteScaffold(
+        title = s.insights.screenTitle,
+        onBack = onBack,
+        topBarActions = listOf(
+            TopBarAction(
+                icon = { Icon(Icons.Filled.Tune, contentDescription = s.insights.insightsSettingsTitle) },
+                onClick = { navigator.push(AppRoute.InsightsSettings) },
+            ),
+        ),
+    ) { pageModifier ->
         val smartScroll = rememberSmartLazyListState(
             routeKey = "insights",
             subKey = "tab:$tab",
@@ -238,6 +259,9 @@ private fun InsightsContent(initialTab: Int, onBack: () -> Unit) {
                         records = records,
                         selectedDay = selectedDay,
                         scrobbleState = scrobbleState,
+                        annualReport = annualReport,
+                        availableYears = availableYears,
+                        onOpenAnnual = { year -> navigator.pushRoot(AppRoute.AnnualReport(year)) },
                         onOpenScrobble = { navigator.push(AppRoute.ScrobbleSettings) },
                         onSelectDay = { selectedDay = if (selectedDay == it) null else it },
                         onToggleGreen = { AppModel.setHeatmapGreen(!green) },
@@ -520,11 +544,27 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewTab(
     records: List<cp.player.core.insights.PlayRecord>,
     selectedDay: String?,
     scrobbleState: cp.player.core.scrobble.ScrobbleHubState,
+    annualReport: cp.player.core.insights.AnnualReportData,
+    availableYears: List<Int>,
+    onOpenAnnual: (Int) -> Unit,
     onOpenScrobble: () -> Unit,
     onSelectDay: (String) -> Unit,
     onToggleGreen: () -> Unit,
     onClear: () -> Unit,
 ) {
+    // M3E 年度总结高光入口卡（全年常驻可进，支持切换可用年份）
+    if (records.isNotEmpty()) {
+        item {
+            AnnualEntryHeroCard(
+                report = annualReport,
+                availableYears = availableYears,
+                strings = strings,
+                onOpenAnnual = onOpenAnnual,
+            )
+        }
+        item { Spacer(Modifier.height(12.dp)) }
+    }
+
     // 外部服务打卡同步状态卡片（Last.fm 等）
     item {
         Surface(
@@ -702,6 +742,113 @@ private fun androidx.compose.foundation.lazy.LazyListScope.overviewTab(
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 TextButton(onClick = onClear) { CpText(strings.insights.clearTitle) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AnnualEntryHeroCard(
+    report: cp.player.core.insights.AnnualReportData,
+    availableYears: List<Int>,
+    strings: CpStrings,
+    onOpenAnnual: (Int) -> Unit,
+) {
+    val ins = strings.insights
+    val durationText = formatDurationShort(report.totalMs, strings)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.extraLarge)
+            .clickable { onOpenAnnual(report.year) },
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CpMorphShape(MaterialShapes.Sunny))
+                        .background(MaterialTheme.colorScheme.tertiary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onTertiary,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    CpText(
+                        text = "${report.year} · ${ins.annualEntryBadge}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
+                    )
+                    CpText(
+                        text = ins.annualBannerTitle(report.year),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        maxLines = 1,
+                    )
+                    CpText(
+                        text = ins.annualEntrySubtitle(report.year, durationText),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                        maxLines = 2,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    availableYears.take(3).forEach { y ->
+                        Surface(
+                            shape = CircleShape,
+                            color = if (y == report.year) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.12f)
+                            },
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { onOpenAnnual(y) },
+                        ) {
+                            CpText(
+                                text = y.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (y == report.year) {
+                                    MaterialTheme.colorScheme.onTertiary
+                                } else {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                },
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                }
+                Button(
+                    onClick = { onOpenAnnual(report.year) },
+                    shape = CircleShape,
+                ) {
+                    CpText(ins.annualEntryAction, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }

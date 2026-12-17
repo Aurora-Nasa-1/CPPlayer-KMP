@@ -17,6 +17,8 @@ internal object DesktopFileDialog {
     private const val ZIP_FILTER_SPEC = "*.zip"
     private const val IMAGE_FILTER_NAME = "图片文件 (*.png;*.jpg;*.jpeg;*.webp;*.bmp)"
     private const val IMAGE_FILTER_SPEC = "*.png;*.jpg;*.jpeg;*.webp;*.bmp"
+    private const val TEXT_FILTER_NAME = "听歌记录 (*.jsonl;*.json;*.txt)"
+    private const val TEXT_FILTER_SPEC = "*.jsonl;*.json;*.txt"
 
     fun openZip(title: String): String? =
         if (Win32CommonItemDialog.isSupported()) {
@@ -37,6 +39,20 @@ internal object DesktopFileDialog {
             Win32CommonItemDialog.saveFile(title, defaultName, ZIP_FILTER_NAME, ZIP_FILTER_SPEC)
         } else {
             external(ExternalKind.SAVE_FILE, title, defaultName, ZIP_FILTER_NAME, ZIP_FILTER_SPEC)
+        }
+
+    fun openTextFile(title: String): String? =
+        if (Win32CommonItemDialog.isSupported()) {
+            Win32CommonItemDialog.openFile(title, TEXT_FILTER_NAME, TEXT_FILTER_SPEC)
+        } else {
+            external(ExternalKind.OPEN_FILE, title, null, TEXT_FILTER_NAME, TEXT_FILTER_SPEC)
+        }
+
+    fun saveTextFile(title: String, defaultName: String): String? =
+        if (Win32CommonItemDialog.isSupported()) {
+            Win32CommonItemDialog.saveFile(title, defaultName, TEXT_FILTER_NAME, TEXT_FILTER_SPEC)
+        } else {
+            external(ExternalKind.SAVE_FILE, title, defaultName, TEXT_FILTER_NAME, TEXT_FILTER_SPEC)
         }
 
     fun saveImage(title: String, defaultName: String, extension: String): String? {

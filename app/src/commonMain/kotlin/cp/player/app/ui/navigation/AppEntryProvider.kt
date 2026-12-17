@@ -14,6 +14,7 @@ import cp.player.app.ui.screen.AccountScreen
 import cp.player.app.ui.screen.AiSettingsScreen
 import cp.player.app.ui.screen.AlbumDetailScreen
 import cp.player.app.ui.screen.AlbumWallScreen
+import cp.player.app.ui.screen.AnnualReportScreen
 import cp.player.app.ui.screen.AppearanceSettingsScreen
 import cp.player.app.ui.screen.AudioEffectSettingsScreen
 import cp.player.app.ui.screen.AudioEngineSettingsScreen
@@ -29,6 +30,7 @@ import cp.player.app.ui.screen.HomeGeneratedPlaylistScreen
 import cp.player.app.ui.screen.HomeScreen
 import cp.player.app.ui.screen.ImportPlaylistScreen
 import cp.player.app.ui.screen.InsightsScreen
+import cp.player.app.ui.screen.InsightsSettingsScreen
 import cp.player.app.ui.screen.LibraryScreen
 import cp.player.app.ui.screen.LibrarySearchScreen
 import cp.player.app.ui.screen.ListenTogetherScreen
@@ -175,6 +177,8 @@ private fun RenderAppRoute(
         is AppRoute.Insights -> InsightsScreen(
             if (route.recent) InsightsScreen.TAB_RECENT else InsightsScreen.TAB_OVERVIEW,
         ).Content()
+        AppRoute.InsightsSettings -> InsightsSettingsScreen().Content()
+        is AppRoute.AnnualReport -> AnnualReportScreen(route.year).Content()
         is AppRoute.Downloads -> DownloadsScreen(if (hasOuterChrome) (embedded || route.embedded) else false).Content()
         is AppRoute.LocalLibrary -> LocalLibraryScreen(if (hasOuterChrome) (embedded || route.embedded) else false, route.initialTab).Content()
         is AppRoute.AlbumWall -> AlbumWallScreen(route.initialSource).Content()

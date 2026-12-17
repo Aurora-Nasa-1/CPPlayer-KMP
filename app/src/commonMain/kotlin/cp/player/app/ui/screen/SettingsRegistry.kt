@@ -8,6 +8,7 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Language
@@ -1370,6 +1371,42 @@ private fun connectivityEntries(): List<SettingsEntry> = listOf(
             ),
         ),
         screen = { _ -> ScrobbleSettingsScreen() },
+    ),
+    SettingsEntry(
+        id = "insights_settings",
+        group = SettingsGroup.ACCOUNT_PROVIDER,
+        titleOf = { it.insights.insightsSettingsTitle },
+        subtitleOf = { it.insights.insightsSettingsSubtitle },
+        icon = Icons.Filled.History,
+        accent = SettingsAccent.SECONDARY,
+        keywords = listOf(
+            "听歌记录", "历史", "无痕", "年度总结", "年度报告", "时机", "导出", "导入", "备份",
+            "insights", "history", "incognito", "annual", "wrapped", "recap", "export", "import",
+        ),
+        subItems = listOf(
+            SettingsSubItem(
+                id = "insights_recording",
+                titleOf = { it.insights.recordingEnabledTitle },
+                subtitleOf = { it.insights.incognitoTitle },
+                keywords = listOf("听歌记录", "无痕", "门槛", "recording", "incognito"),
+                sectionOf = { it.insights.sectionRecording },
+            ),
+            SettingsSubItem(
+                id = "insights_annual_timing",
+                titleOf = { it.insights.annualTimingModeTitle },
+                subtitleOf = { it.insights.annualPreviewNowTitle },
+                keywords = listOf("年度总结", "时机", "年末", "预览", "annual", "wrapped", "timing"),
+                sectionOf = { it.insights.sectionAnnualTiming },
+            ),
+            SettingsSubItem(
+                id = "insights_backup",
+                titleOf = { it.insights.exportHistoryTitle },
+                subtitleOf = { it.insights.importHistoryTitle },
+                keywords = listOf("导出", "导入", "jsonl", "清空", "export", "import", "backup"),
+                sectionOf = { it.insights.sectionBackup },
+            ),
+        ),
+        screen = { _ -> InsightsSettingsScreen() },
     ),
 )
 

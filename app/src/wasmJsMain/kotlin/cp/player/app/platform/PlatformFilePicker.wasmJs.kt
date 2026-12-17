@@ -22,6 +22,20 @@ actual fun rememberImagePicker(onPicked: (imagePath: String?) -> Unit): () -> Un
     onPicked(null)
 }
 
+@Composable
+actual fun rememberTextFilePicker(onLoaded: (content: String?) -> Unit): () -> Unit = {
+    onLoaded(null)
+}
+
+@Composable
+actual fun rememberTextFileSaver(
+    fileName: String,
+    provideContent: () -> String,
+    onFinished: (saved: Boolean) -> Unit,
+): () -> Unit = {
+    onFinished(false)
+}
+
 actual fun deleteManagedCustomBackgroundFile(path: String?) = Unit
 
 actual fun sendPlatformToast(message: String) {

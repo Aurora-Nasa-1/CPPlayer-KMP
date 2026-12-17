@@ -134,6 +134,65 @@ actual fun rememberImagePicker(onPicked: (imagePath: String?) -> Unit): () -> Un
     return { launcher.launch("image/*") }
 }
 
+@Composable
+actual fun rememberTextFilePicker(onLoaded: (content: String?) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val currentOnLoaded = rememberUpdatedState(onLoaded)
+    val scope = rememberCoroutineScope()
+
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) {
+            currentOnLoaded.value(null)
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                        it.readText()
+                    }
+                }.getOrNull()
+            }
+            currentOnLoaded.value(text)
+        }
+    }
+
+    return { launcher.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*")) }
+}
+
+@Composable
+actual fun rememberTextFileSaver(
+    fileName: String,
+    provideContent: () -> String,
+    onFinished: (saved: Boolean) -> Unit,
+): () -> Unit {
+    val context = LocalContext.current
+    val currentProvide = rememberUpdatedState(provideContent)
+    val currentOnFinished = rememberUpdatedState(onFinished)
+    val scope = rememberCoroutineScope()
+
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-ndjson")) { uri ->
+        if (uri == null) {
+            currentOnFinished.value(false)
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val content = currentProvide.value()
+                    context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
+                        writer.write(content)
+                    } ?: error("无法写入所选位置")
+                    true
+                }.getOrDefault(false)
+            }
+            currentOnFinished.value(ok)
+        }
+    }
+
+    return { launcher.launch(fileName) }
+}
+
 actual fun deleteManagedCustomBackgroundFile(path: String?) {
     val ctx = appContext ?: return
     val target = path?.let(::File) ?: return

@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
@@ -3651,6 +3652,7 @@ object AppModel {
                 }
                 if (changed) {
                     mergedList?.let { saveRecentTracks(it) }
+                    _coverEnrichTrigger.tryEmit(null)
                 }
             }
         }
@@ -3683,6 +3685,18 @@ object AppModel {
     val listeningRecordsFlow: StateFlow<List<cp.player.core.insights.PlayRecord>> =
         _listeningRecords.asStateFlow()
 
+    private val listeningMetaMutex = kotlinx.coroutines.sync.Mutex()
+    private val listeningTrackMetaCache = HashMap<String, cp.player.core.insights.InsightsTrackMeta>()
+    private val attemptedCoverLookupKeys = HashSet<String>()
+
+    @Volatile
+    private var listeningMetaSnapshot: Map<String, cp.player.core.insights.InsightsTrackMeta> = emptyMap()
+
+    @Volatile
+    private var listeningCoverEnricherStarted = false
+
+    private val _coverEnrichTrigger = MutableSharedFlow<Int?>(extraBufferCapacity = 8)
+
     private val _insightsSummary = MutableStateFlow(cp.player.core.insights.InsightsSummary())
 
     /** 概览 / 习惯两个 tab 的全部派生指标。 */
@@ -3702,6 +3716,51 @@ object AppModel {
     private const val KEY_DEVICE_ID = "device_id"
     private const val KEY_AGGRESSIVE_STANDBY = "standby_aggressive"
     private const val KEY_HEATMAP_GREEN = "insights_heatmap_green"
+    private const val KEY_LISTENING_RECORDING_ENABLED = "insights_recording_enabled"
+    private const val KEY_LISTENING_INCOGNITO = "insights_incognito"
+    private const val KEY_LISTENING_MIN_RECORD_SEC = "insights_min_record_sec"
+    private const val KEY_ANNUAL_PROMPT_MODE = "insights_annual_prompt_mode"
+    private const val KEY_ANNUAL_PROMPTED_YEAR = "insights_annual_prompted_year"
+    private const val KEY_ANNUAL_DISMISSED_BANNER_YEAR = "insights_annual_dismissed_banner_year"
+
+    private val _listeningRecordingEnabled = MutableStateFlow(
+        settings.getString(KEY_LISTENING_RECORDING_ENABLED)?.toBooleanStrictOrNull() ?: true,
+    )
+    val listeningRecordingEnabledFlow: StateFlow<Boolean> = _listeningRecordingEnabled.asStateFlow()
+
+    private val _listeningIncognito = MutableStateFlow(
+        settings.getString(KEY_LISTENING_INCOGNITO)?.toBooleanStrictOrNull() ?: false,
+    )
+    val listeningIncognitoFlow: StateFlow<Boolean> = _listeningIncognito.asStateFlow()
+
+    private val _listeningMinRecordSeconds = MutableStateFlow(
+        settings.getString(KEY_LISTENING_MIN_RECORD_SEC)?.toIntOrNull()?.coerceIn(1, 60) ?: 5,
+    )
+    val listeningMinRecordSecondsFlow: StateFlow<Int> = _listeningMinRecordSeconds.asStateFlow()
+
+    private val _annualPromptMode = MutableStateFlow(
+        cp.player.core.insights.AnnualPromptMode.fromStorage(
+            settings.getString(KEY_ANNUAL_PROMPT_MODE),
+        ),
+    )
+    val annualPromptModeFlow: StateFlow<cp.player.core.insights.AnnualPromptMode> =
+        _annualPromptMode.asStateFlow()
+
+    private val _annualPromptedYear = MutableStateFlow(
+        settings.getString(KEY_ANNUAL_PROMPTED_YEAR)?.toIntOrNull(),
+    )
+    private val _annualDismissedBannerYear = MutableStateFlow(
+        settings.getString(KEY_ANNUAL_DISMISSED_BANNER_YEAR)?.toIntOrNull(),
+    )
+
+    private val _availableReportYears = MutableStateFlow<List<Int>>(emptyList())
+    val availableReportYearsFlow: StateFlow<List<Int>> = _availableReportYears.asStateFlow()
+
+    private val _annualHomeBannerYear = MutableStateFlow<Int?>(null)
+    val annualHomeBannerYearFlow: StateFlow<Int?> = _annualHomeBannerYear.asStateFlow()
+
+    private val _annualPendingPopupYear = MutableStateFlow<Int?>(null)
+    val annualPendingPopupYearFlow: StateFlow<Int?> = _annualPendingPopupYear.asStateFlow()
 
     /**
      * 一次「在途」收听会话。
@@ -3713,9 +3772,15 @@ object AppModel {
     private class ListeningSession(
         val mediaId: String,
         val name: String,
-        val artist: String,
-        val album: String?,
+        var artist: String,
+        var album: String?,
+        var albumId: String?,
+        var coverUrl: String?,
+        var artists: List<String>,
         val provider: String,
+        val sourceType: String?,
+        var qualityLabel: String?,
+        var playbackSpeed: Float,
         val startedAt: Long,
         var durationMs: Long,
     ) {
@@ -3724,7 +3789,7 @@ object AppModel {
         /** 上次累加墙钟增量时的时刻。 */
         var lastTick: Long = startedAt
 
-        /** 引擎报告过的最新位置，用于判定「是否播到尾部」。 */
+        /** 引擎报告过的最新位置，用于判定「是否播到尾部」与单曲循环回绕。 */
         var lastPositionMs: Long = 0L
 
         /** 上次观测到的红心状态（用于联动外部平台喜爱同步）。 */
@@ -3747,10 +3812,30 @@ object AppModel {
         if (listeningRecorderStarted) return
         listeningRecorderStarted = true
         modelScope.launch(cp.player.core.util.PlatformDispatchers.IO) {
-            // 先把历史读进内存，让习惯页首帧就有数（否则要先播一首才看得到东西）。
-            runCatching { insightsStore.loadAll() }
-                .onSuccess { _listeningRecords.value = it.records }
+            // 先把历史与曲目元数据缓存读进内存，让习惯页与年度总结首帧就有封面与统计。
+            val loaded = runCatching { insightsStore.loadAll().records }.getOrNull()
+            if (loaded != null) {
+                val diskMeta = runCatching { insightsStore.loadTrackMetaCache() }.getOrDefault(emptyMap())
+                val enriched = listeningMetaMutex.withLock {
+                    listeningTrackMetaCache.clear()
+                    listeningTrackMetaCache.putAll(diskMeta)
+                    val localMeta = collectListeningLocalMetaLocked(loaded)
+                    val dirty = cp.player.app.insights.ListeningCoverEnricher.mergeMeta(
+                        listeningTrackMetaCache,
+                        localMeta,
+                    )
+                    val snapshot = listeningTrackMetaCache.toMap()
+                    listeningMetaSnapshot = snapshot
+                    if (dirty) {
+                        runCatching { insightsStore.saveTrackMetaCache(snapshot) }
+                    }
+                    cp.player.core.insights.Insights.applyTrackMeta(loaded, snapshot)
+                }
+                _listeningRecords.value = enriched
+            }
             recomputeInsights()
+            startListeningCoverEnricher()
+            _coverEnrichTrigger.tryEmit(null)
 
             // 启动时尝试同步一次离线打卡待办队列
             runCatching { scrobbleHub.flushPendingQueue() }
@@ -3778,17 +3863,27 @@ object AppModel {
         current: ListeningSession?,
         st: cp.player.core.playback.PlaybackUiState,
     ): ListeningSession? {
+        val recordingAllowed = _listeningRecordingEnabled.value && !_listeningIncognito.value
         val track = st.currentTrack
         val now = cp.player.core.util.currentTimeMillis()
 
-        if (track == null) {
-            current?.let { closeSession(it) }
+        if (track == null || !recordingAllowed) {
+            current?.let { closeSession(it, reachedTail = false) }
             return null
         }
 
         var session = current
-        if (session == null || session.mediaId != track.id) {
-            current?.let { closeSession(it, reachedTailOf(st)) }
+        val loopRestarted = session != null &&
+            session.mediaId == track.id &&
+            st.isPlaying &&
+            cp.player.core.insights.Insights.detectLoopRestart(
+                lastPositionMs = session.lastPositionMs,
+                currentPositionMs = st.positionMs,
+                durationMs = session.durationMs,
+            )
+
+        if (session == null || session.mediaId != track.id || loopRestarted) {
+            current?.let { closeSession(it, reachedTail = loopRestarted || reachedTailOf(st)) }
             val isLocal = (providerIdOf(track.id) == "local")
             val dur = track.durationMs.takeIf { it > 0 } ?: st.durationMs
             session = ListeningSession(
@@ -3796,7 +3891,13 @@ object AppModel {
                 name = track.name,
                 artist = track.artist,
                 album = track.album,
+                albumId = track.albumResourceId,
+                coverUrl = track.coverUrl,
+                artists = track.artists.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct(),
                 provider = providerIdOf(track.id),
+                sourceType = normalizeSourceType(st.sourceId, isLocal),
+                qualityLabel = st.sourceQualityLabel?.takeIf { it.isNotBlank() } ?: st.qualityLevel,
+                playbackSpeed = st.playbackSpeed.takeIf { it > 0f } ?: 1f,
                 startedAt = now,
                 durationMs = dur,
             )
@@ -3809,6 +3910,26 @@ object AppModel {
                 durationMs = dur,
                 isLocal = isLocal,
             )
+        } else {
+            // 曲目详情或封面可能在起播后数百毫秒才回填，随播放状态补齐。
+            if (session.coverUrl.isNullOrBlank() && !track.coverUrl.isNullOrBlank()) {
+                session.coverUrl = track.coverUrl
+            }
+            if (session.album.isNullOrBlank() && !track.album.isNullOrBlank()) {
+                session.album = track.album
+            }
+            if (session.albumId.isNullOrBlank() && !track.albumResourceId.isNullOrBlank()) {
+                session.albumId = track.albumResourceId
+            }
+            if (session.artists.isEmpty() && track.artists.isNotEmpty()) {
+                session.artists = track.artists.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct()
+            }
+            if (session.artist.isBlank() && track.artist.isNotBlank()) {
+                session.artist = track.artist
+            }
+            val latestQuality = st.sourceQualityLabel?.takeIf { it.isNotBlank() } ?: st.qualityLevel
+            if (!latestQuality.isNullOrBlank()) session.qualityLabel = latestQuality
+            if (st.playbackSpeed > 0f) session.playbackSpeed = st.playbackSpeed
         }
 
         if (st.isPlaying) {
@@ -3860,20 +3981,36 @@ object AppModel {
             ?.takeIf { it.isNotBlank() }
             ?: activeProviderId().orEmpty()
 
+    private fun normalizeSourceType(sourceId: String?, isLocal: Boolean): String {
+        if (isLocal) return "local"
+        val raw = sourceId?.trim().orEmpty()
+        return when {
+            raw.startsWith("personal_fm") -> "personal_fm"
+            raw.startsWith("daily") || raw.contains("daily") -> "daily"
+            raw.startsWith("playlist") -> "playlist"
+            raw.startsWith("album") -> "album"
+            raw.startsWith("search") -> "search"
+            raw.startsWith("listen_together") -> "listen_together"
+            raw.isNotEmpty() -> raw.substringBefore(':')
+            else -> "library"
+        }
+    }
+
     /** 关闭会话并落盘。多条路径都可能关同一个会话（换曲 / 清空 / 取消），本方法只被调用一次。 */
     private fun closeSession(session: ListeningSession, reachedTail: Boolean = false) {
         // 通知外部打卡服务（保底检查或清除会话）
         scrobbleHub.onTrackEnded(reachedEnd = reachedTail)
 
-        // 一秒以下不收：误触播放、拖动进度条时的瞬间起播不该污染统计与「连续天数」。
-        if (session.playedMs < 1_000L) return
+        // 低于用户配置的有效门槛不收：过滤误触播放与快速切歌。
+        val minMs = (_listeningMinRecordSeconds.value * 1000L).coerceAtLeast(1_000L)
+        if (session.playedMs < minMs) return
 
         val (completed, skipped) = cp.player.core.insights.Insights.classify(
             playedMs = session.playedMs,
             durationMs = session.durationMs,
             reachedTail = reachedTail,
         )
-        val record = cp.player.core.insights.PlayRecord(
+        val rawRecord = cp.player.core.insights.PlayRecord(
             id = newRecordId(session.startedAt),
             mediaId = session.mediaId,
             name = session.name,
@@ -3885,11 +4022,173 @@ object AppModel {
             completed = completed,
             skipped = skipped,
             deviceId = deviceId(),
+            album = session.album,
+            albumId = session.albumId,
+            coverUrl = session.coverUrl,
+            artists = session.artists,
+            sourceType = session.sourceType,
+            qualityLabel = session.qualityLabel,
+            playbackSpeed = session.playbackSpeed,
+            endedAt = cp.player.core.util.currentTimeMillis(),
         )
+        val cachedMeta = listeningMetaSnapshot[rawRecord.mediaId]
+        val record = if (cachedMeta != null) {
+            cp.player.core.insights.Insights.applyTrackMeta(rawRecord, cachedMeta)
+        } else {
+            rawRecord
+        }
         val written = runCatching { insightsStore.append(record) }.getOrDefault(false)
         _insightsWriteError.value = if (written) null else "听歌记录写入失败，这次收听可能没有计入统计"
-        _listeningRecords.value = _listeningRecords.value + record
+        _listeningRecords.update { it + record }
         recomputeInsights()
+        val observedMeta = cp.player.core.insights.Insights.extractTrackMeta(record)
+        if (observedMeta != null || record.coverUrl.isNullOrBlank()) {
+            _coverEnrichTrigger.tryEmit(null)
+        }
+    }
+
+    /**
+     * 触发一次听歌历史封面与专辑元数据补齐（可用于进入年度总结页或切换年份时优先拉取）。
+     */
+    fun ensureListeningCoversEnriched(priorityYear: Int? = null) {
+        startListeningCoverEnricher()
+        _coverEnrichTrigger.tryEmit(priorityYear)
+    }
+
+    private fun startListeningCoverEnricher() {
+        if (listeningCoverEnricherStarted) return
+        listeningCoverEnricherStarted = true
+        modelScope.launch(cp.player.core.util.PlatformDispatchers.IO) {
+            kotlinx.coroutines.flow.merge(
+                activeProviderFlow.map { null as Int? },
+                sdkSessionChanges.map { null as Int? },
+                _coverEnrichTrigger,
+            ).collectLatest { priorityYear ->
+                runCatchingExceptCancellation {
+                    enrichListeningCoversPass(priorityYear)
+                }
+            }
+        }
+    }
+
+    private fun collectListeningLocalMetaLocked(
+        records: List<cp.player.core.insights.PlayRecord>,
+    ): Map<String, cp.player.core.insights.InsightsTrackMeta> {
+        val downloads = runCatching { backend.downloadManager.tasksFlow.value }.getOrDefault(emptyList())
+        val localItems = runCatching { localMedia.items().value }.getOrDefault(emptyList())
+        return cp.player.app.insights.ListeningCoverEnricher.collectLocalMeta(
+            records = records,
+            recentTracks = _recentTracks.value,
+            localItems = localItems,
+            downloads = downloads,
+            localFileExists = { path -> cp.player.core.util.PlatformSupport.exists(path) },
+        )
+    }
+
+    private suspend fun enrichListeningCoversPass(priorityYear: Int?) {
+        val currentRecords = _listeningRecords.value
+        if (currentRecords.isEmpty()) return
+
+        // 1. 先从本地曲库 / 下载 / 最近播放 / 已有新记录里免费补齐，不走网络
+        val localSnapshot = listeningMetaMutex.withLock {
+            if (listeningTrackMetaCache.isEmpty()) {
+                listeningTrackMetaCache.putAll(
+                    runCatching { insightsStore.loadTrackMetaCache() }.getOrDefault(emptyMap()),
+                )
+            }
+            val localMeta = collectListeningLocalMetaLocked(currentRecords)
+            val dirty = cp.player.app.insights.ListeningCoverEnricher.mergeMeta(
+                listeningTrackMetaCache,
+                localMeta,
+            )
+            val snap = listeningTrackMetaCache.toMap()
+            listeningMetaSnapshot = snap
+            if (dirty) {
+                runCatching { insightsStore.saveTrackMetaCache(snap) }
+            }
+            snap
+        }
+        var appliedAny = false
+        _listeningRecords.update { list ->
+            val next = cp.player.core.insights.Insights.applyTrackMeta(list, localSnapshot)
+            if (next !== list) appliedAny = true
+            next
+        }
+        if (appliedAny) recomputeInsights()
+
+        // 2. 再按当前活跃音源批量补齐仍然缺少封面的历史云端曲目（高权重曲目优先，首批即覆盖年度总结主角）
+        val providerId = activeProviderId().takeIf { it.isNotBlank() && it != "local" } ?: return
+        val sessionRev = sdkSessionChanges.value
+        val sessionPrefix = "$providerId:$sessionRev:"
+        val attemptedForSession = listeningMetaMutex.withLock {
+            attemptedCoverLookupKeys
+                .asSequence()
+                .filter { it.startsWith(sessionPrefix) }
+                .map { it.removePrefix(sessionPrefix) }
+                .toHashSet()
+        }
+
+        val latestRecords = _listeningRecords.value
+        val targets = cp.player.app.insights.ListeningCoverEnricher.planRemoteLookupTargets(
+            records = latestRecords,
+            activeProviderId = providerId,
+            priorityYear = priorityYear ?: defaultAnnualReportYear(),
+            alreadyAttemptedQueryIds = attemptedForSession,
+        )
+        if (targets.isEmpty()) return
+
+        var cacheDirty = false
+        try {
+            for (batch in targets.chunked(cp.player.app.insights.ListeningCoverEnricher.FETCH_BATCH_SIZE)) {
+                currentCoroutineContext().ensureActive()
+                if (activeProviderId() != providerId || sdkSessionChanges.value != sessionRev) break
+
+                val result = runCatchingExceptCancellation {
+                    backend.unifiedSource.getTrackDetails(batch.map { it.queryMediaId })
+                }.getOrNull() ?: continue
+
+                when (result) {
+                    is BackendResult.Success -> {
+                        val resolved = cp.player.app.insights.ListeningCoverEnricher.mapFetchedTracksToRecordMeta(
+                            targets = batch,
+                            tracks = result.data,
+                            activeProviderId = providerId,
+                        )
+                        val snapshot = listeningMetaMutex.withLock {
+                            batch.forEach { attemptedCoverLookupKeys.add("$sessionPrefix${it.queryMediaId}") }
+                            if (cp.player.app.insights.ListeningCoverEnricher.mergeMeta(listeningTrackMetaCache, resolved)) {
+                                cacheDirty = true
+                            }
+                            listeningTrackMetaCache.toMap().also { listeningMetaSnapshot = it }
+                        }
+                        if (resolved.isNotEmpty()) {
+                            var updated = false
+                            _listeningRecords.update { list ->
+                                val next = cp.player.core.insights.Insights.applyTrackMeta(list, snapshot)
+                                if (next !== list) updated = true
+                                next
+                            }
+                            if (updated) recomputeInsights()
+                        }
+                    }
+                    is BackendResult.Unsupported -> {
+                        listeningMetaMutex.withLock {
+                            batch.forEach { attemptedCoverLookupKeys.add("$sessionPrefix${it.queryMediaId}") }
+                        }
+                    }
+                    is BackendResult.Error -> {
+                        // 临时网络或未就绪错误不拉黑，允许后续再次打开年度总结时重试
+                    }
+                }
+            }
+        } finally {
+            if (cacheDirty) {
+                withContext(NonCancellable) {
+                    val finalSnapshot = listeningMetaMutex.withLock { listeningTrackMetaCache.toMap() }
+                    runCatching { insightsStore.saveTrackMetaCache(finalSnapshot) }
+                }
+            }
+        }
     }
 
     /**
@@ -3909,10 +4208,127 @@ object AppModel {
         val today = todayKey()
         _dailyInsights.value = cp.player.core.insights.Insights.aggregate(records)
         _insightsSummary.value = cp.player.core.insights.Insights.summarize(records, today)
+        _availableReportYears.value = cp.player.core.insights.Insights.availableYears(records)
+        recomputeAnnualTriggers()
+    }
+
+    /** 刷新当前年度总结的首页横幅与一次性弹窗时机状态。 */
+    fun recomputeAnnualTriggers() {
+        val now = cp.player.core.util.currentTimeMillis()
+        val dt = cp.player.core.util.localDateTimeOf(now)
+        val targetYear = cp.player.core.insights.AnnualReportEngine.targetReportYear(
+            year = dt.year,
+            month = dt.month,
+            day = dt.day,
+        )
+        val report = annualReportFor(targetYear)
+        val (showBanner, showPopup) = cp.player.core.insights.AnnualReportEngine.evaluateTrigger(
+            mode = _annualPromptMode.value,
+            nowMillis = now,
+            report = report,
+            promptedYear = _annualPromptedYear.value,
+            dismissedBannerYear = _annualDismissedBannerYear.value,
+        )
+        _annualHomeBannerYear.value = if (showBanner) report.year else null
+        _annualPendingPopupYear.value = if (showPopup) report.year else null
+    }
+
+    /** 生成指定年份的年度总结数据（纯计算，随内存记录自动最新）。 */
+    fun annualReportFor(year: Int): cp.player.core.insights.AnnualReportData =
+        cp.player.core.insights.AnnualReportEngine.generate(_listeningRecords.value, year)
+
+    /** 默认目标年度（年末/元旦前两周指向上一年或本年）。 */
+    fun defaultAnnualReportYear(): Int {
+        val dt = cp.player.core.util.localDateTimeOf(cp.player.core.util.currentTimeMillis())
+        val target = cp.player.core.insights.AnnualReportEngine.targetReportYear(dt.year, dt.month, dt.day)
+        val years = _availableReportYears.value
+        return when {
+            target in years -> target
+            years.isNotEmpty() -> years.first()
+            else -> target
+        }
+    }
+
+    fun setListeningRecordingEnabled(enabled: Boolean) {
+        settings.putString(KEY_LISTENING_RECORDING_ENABLED, enabled.toString())
+        _listeningRecordingEnabled.value = enabled
+    }
+
+    fun setListeningIncognito(enabled: Boolean) {
+        settings.putString(KEY_LISTENING_INCOGNITO, enabled.toString())
+        _listeningIncognito.value = enabled
+    }
+
+    fun setListeningMinRecordSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(1, 60)
+        settings.putString(KEY_LISTENING_MIN_RECORD_SEC, clamped.toString())
+        _listeningMinRecordSeconds.value = clamped
+    }
+
+    fun setAnnualPromptMode(mode: cp.player.core.insights.AnnualPromptMode) {
+        settings.putString(KEY_ANNUAL_PROMPT_MODE, mode.storageKey)
+        _annualPromptMode.value = mode
+        recomputeAnnualTriggers()
+    }
+
+    fun markAnnualPrompted(year: Int) {
+        settings.putString(KEY_ANNUAL_PROMPTED_YEAR, year.toString())
+        _annualPromptedYear.value = year
+        recomputeAnnualTriggers()
+    }
+
+    fun dismissAnnualBanner(year: Int) {
+        settings.putString(KEY_ANNUAL_DISMISSED_BANNER_YEAR, year.toString())
+        _annualDismissedBannerYear.value = year
+        recomputeAnnualTriggers()
+    }
+
+    /** 重置年度弹窗与横幅关闭标记，允许立即再次体验开场提示时机。 */
+    fun resetAnnualPromptTiming() {
+        settings.remove(KEY_ANNUAL_PROMPTED_YEAR)
+        settings.remove(KEY_ANNUAL_DISMISSED_BANNER_YEAR)
+        _annualPromptedYear.value = null
+        _annualDismissedBannerYear.value = null
+        recomputeAnnualTriggers()
+    }
+
+    /** 导出全部听歌记录为 JSONL 文本。 */
+    fun exportListeningRecordsJsonl(): String =
+        insightsStore.exportJsonLines(_listeningRecords.value)
+
+    /** 导入 JSONL 听歌记录（按 id 去重合并并落盘），返回 `(新增条数, 跳过坏行数)`。 */
+    fun importListeningRecordsJsonl(content: String): Pair<Int, Int> {
+        val parsed = insightsStore.parseJsonLines(content)
+        val now = cp.player.core.util.currentTimeMillis()
+        val valid = cp.player.core.sync.SyncMerge.sanitize(parsed.records, now)
+        val missing = cp.player.core.sync.SyncMerge.missing(_listeningRecords.value, valid)
+        if (missing.isEmpty()) return 0 to parsed.skippedLines
+        val enrichedMissing = cp.player.core.insights.Insights.applyTrackMeta(missing, listeningMetaSnapshot)
+        val written = runCatching { insightsStore.appendAll(enrichedMissing) }.getOrDefault(0)
+        _listeningRecords.update { (it + enrichedMissing).sortedBy { r -> r.startedAt } }
+        recomputeInsights()
+        _coverEnrichTrigger.tryEmit(null)
+        return written to parsed.skippedLines
+    }
+
+    /** 按年份清理听歌记录（不可逆）。 */
+    fun clearListeningYear(year: Int): Boolean {
+        _listeningRecords.update { list ->
+            list.filterNot { cp.player.core.insights.Insights.yearOf(it.startedAt) == year }
+        }
+        recomputeInsights()
+        return runCatching { insightsStore.clearYear(year) }.getOrDefault(false)
     }
 
     /** 清空全部听歌记录（不可逆）。UI 必须先经二次确认。 */
     fun clearListeningRecords(): Boolean {
+        listeningMetaSnapshot = emptyMap()
+        modelScope.launch(cp.player.core.util.PlatformDispatchers.IO) {
+            listeningMetaMutex.withLock {
+                listeningTrackMetaCache.clear()
+                attemptedCoverLookupKeys.clear()
+            }
+        }
         _listeningRecords.value = emptyList()
         recomputeInsights()
         return runCatching { insightsStore.clear() }.getOrDefault(false)
@@ -4373,13 +4789,15 @@ object AppModel {
 
         val incoming = collected.take(SYNC_MAX_INGEST)
         if (incoming.isNotEmpty()) {
+            val enrichedIncoming = cp.player.core.insights.Insights.applyTrackMeta(incoming, listeningMetaSnapshot)
             var ok = 0
-            incoming.forEach { r ->
+            enrichedIncoming.forEach { r ->
                 if (runCatching { insightsStore.append(r) }.getOrDefault(false)) ok++
             }
             received = ok
-            _listeningRecords.value = _listeningRecords.value + incoming
+            _listeningRecords.update { it + enrichedIncoming }
             recomputeInsights()
+            _coverEnrichTrigger.tryEmit(null)
         }
 
         _lanSyncState.value = _lanSyncState.value.copy(
@@ -4402,13 +4820,15 @@ object AppModel {
             .take(SYNC_MAX_INGEST)
         if (missing.isEmpty()) return 0
 
+        val enrichedMissing = cp.player.core.insights.Insights.applyTrackMeta(missing, listeningMetaSnapshot)
         var accepted = 0
-        missing.forEach { r ->
+        enrichedMissing.forEach { r ->
             if (runCatching { insightsStore.append(r) }.getOrDefault(false)) accepted++
         }
-        _insightsWriteError.value = if (accepted == missing.size) null else "部分听歌记录写入失败"
-        _listeningRecords.value = _listeningRecords.value + missing
+        _insightsWriteError.value = if (accepted == enrichedMissing.size) null else "部分听歌记录写入失败"
+        _listeningRecords.update { it + enrichedMissing }
         recomputeInsights()
+        _coverEnrichTrigger.tryEmit(null)
         return accepted
     }
 

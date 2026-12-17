@@ -64,4 +64,53 @@ actual fun rememberImagePicker(onPicked: (imagePath: String?) -> Unit): () -> Un
         }
     }
 
+@Composable
+actual fun rememberTextFilePicker(onLoaded: (content: String?) -> Unit): () -> Unit {
+    val scope = rememberCoroutineScope()
+    return remember(onLoaded) {
+        {
+            val picked = DesktopFileDialog.openTextFile("导入听歌记录")
+            if (picked == null) {
+                onLoaded(null)
+            } else {
+                scope.launch(Dispatchers.IO) {
+                    val content = cp.player.core.util.PlatformSupport.readTextFile(picked)
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onLoaded(content)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+actual fun rememberTextFileSaver(
+    fileName: String,
+    provideContent: () -> String,
+    onFinished: (saved: Boolean) -> Unit,
+): () -> Unit {
+    val scope = rememberCoroutineScope()
+    return remember(fileName, provideContent, onFinished) {
+        {
+            val picked = DesktopFileDialog.saveTextFile("导出听歌记录", fileName)
+            if (picked == null) {
+                onFinished(false)
+            } else {
+                val chosen = if (picked.lowercase().endsWith(".jsonl") || picked.lowercase().endsWith(".json")) {
+                    picked
+                } else {
+                    "$picked.jsonl"
+                }
+                scope.launch(Dispatchers.IO) {
+                    val ok = cp.player.core.util.PlatformSupport.writeTextFile(chosen, provideContent())
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onFinished(ok)
+                    }
+                }
+            }
+        }
+    }
+}
+
 actual fun deleteManagedCustomBackgroundFile(path: String?) = Unit

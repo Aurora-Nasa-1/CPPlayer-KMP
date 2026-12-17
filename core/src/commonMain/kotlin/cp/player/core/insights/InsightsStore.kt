@@ -71,28 +71,57 @@ class InsightsStore(private val directory: String) {
      * 单行解析失败即跳过 —— 见类说明的「坏行策略」。
      */
     fun loadAll(): LoadResult {
-        val files = monthFiles()
+        return loadFiles(monthFiles())
+    }
+
+    /** 仅读取指定年份的分片（按 `startedAt` 升序）。 */
+    fun loadYear(year: Int): LoadResult {
+        val prefix = "$FILE_PREFIX$year-"
+        val files = monthFiles().filter { fileNameOf(it).startsWith(prefix) }
+        return loadFiles(files)
+    }
+
+    private fun loadFiles(files: List<String>): LoadResult {
         if (files.isEmpty()) return LoadResult(emptyList(), 0)
 
         val records = ArrayList<PlayRecord>(256)
         var skipped = 0
         for (path in files) {
             val text = PlatformSupport.readTextFile(path) ?: continue
-            for (line in text.lineSequence()) {
-                val trimmed = line.trim()
-                if (trimmed.isEmpty()) continue
-                val record = runCatching { json.decodeFromString<PlayRecord>(trimmed) }.getOrNull()
-                if (record == null) {
-                    skipped++
-                } else {
-                    records.add(record)
-                }
-            }
+            val parsed = parseJsonLines(text)
+            records.addAll(parsed.records)
+            skipped += parsed.skippedLines
         }
         // 跨月的分片按文件名排序读出来是「近似有序」的，但月内与跨月都可能乱序
         // （用户改系统时间、同步进来的记录）。这里统一排序，让上层不必再关心顺序。
         records.sortBy { it.startedAt }
         return LoadResult(records, skipped)
+    }
+
+    /** 解析 JSONL 文本为 [LoadResult]，单行解析失败跳过并累计计数。 */
+    fun parseJsonLines(text: String): LoadResult {
+        if (text.isBlank()) return LoadResult(emptyList(), 0)
+        val records = ArrayList<PlayRecord>()
+        var skipped = 0
+        for (line in text.lineSequence()) {
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) continue
+            val record = runCatching { json.decodeFromString<PlayRecord>(trimmed) }.getOrNull()
+            if (record == null) {
+                skipped++
+            } else {
+                records.add(record)
+            }
+        }
+        return LoadResult(records, skipped)
+    }
+
+    /** 导出记录列表为标准 JSONL 文本，便于备份与跨设备迁移。 */
+    fun exportJsonLines(records: List<PlayRecord>): String = buildString {
+        records.sortedBy { it.startedAt }.forEach { record ->
+            val line = runCatching { json.encodeToString(record) }.getOrNull() ?: return@forEach
+            appendLine(line)
+        }
     }
 
     /**
@@ -104,6 +133,26 @@ class InsightsStore(private val directory: String) {
     fun append(record: PlayRecord): Boolean {
         val line = runCatching { json.encodeToString(record) }.getOrNull() ?: return false
         return PlatformSupport.appendTextFile(fileFor(record.startedAt), line)
+    }
+
+    /** 批量追加记录，返回成功写入的条数。 */
+    fun appendAll(records: List<PlayRecord>): Int {
+        var written = 0
+        for (r in records) {
+            if (append(r)) written++
+        }
+        return written
+    }
+
+    /** 清空指定年份的分片文件。 */
+    fun clearYear(year: Int): Boolean {
+        val prefix = "$FILE_PREFIX$year-"
+        val files = monthFiles().filter { fileNameOf(it).startsWith(prefix) }
+        var ok = true
+        for (path in files) {
+            if (!PlatformSupport.deleteRecursively(path)) ok = false
+        }
+        return ok
     }
 
     /**
@@ -118,11 +167,34 @@ class InsightsStore(private val directory: String) {
         for (path in files) {
             if (!PlatformSupport.deleteRecursively(path)) ok = false
         }
+        PlatformSupport.deleteRecursively(trackMetaCachePath())
         return ok
+    }
+
+    private fun trackMetaCachePath(): String = "$directory/$META_CACHE_FILE"
+
+    /** 读取曲目元数据补齐缓存（封面/专辑/歌手）；损坏或缺失时返回空映射。 */
+    fun loadTrackMetaCache(): Map<String, InsightsTrackMeta> {
+        val text = PlatformSupport.readTextFile(trackMetaCachePath()) ?: return emptyMap()
+        if (text.isBlank()) return emptyMap()
+        return runCatching {
+            json.decodeFromString<Map<String, InsightsTrackMeta>>(text)
+        }.getOrDefault(emptyMap())
+    }
+
+    /** 持久化曲目元数据补齐缓存（与追加型 JSONL 分离存放，避免重写历史日志）。 */
+    fun saveTrackMetaCache(cache: Map<String, InsightsTrackMeta>): Boolean {
+        val path = trackMetaCachePath()
+        if (cache.isEmpty()) {
+            return PlatformSupport.deleteRecursively(path)
+        }
+        val text = runCatching { json.encodeToString(cache) }.getOrNull() ?: return false
+        return PlatformSupport.writeTextFile(path, text)
     }
 
     companion object {
         const val FILE_PREFIX = "plays-"
+        const val META_CACHE_FILE = "track-meta-cache.json"
 
         /**
          * 默认存放目录。

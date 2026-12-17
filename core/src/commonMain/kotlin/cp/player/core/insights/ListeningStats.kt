@@ -39,7 +39,47 @@ data class PlayRecord(
     val skipped: Boolean = false,
     /** 产生这条记录的设备；本地单机阶段为空串，接入同步后填真实 deviceId。 */
     val deviceId: String = "",
+    /** 专辑名称（可选，向后兼容旧记录）。 */
+    val album: String? = null,
+    /** 专辑资源 id（可选）。 */
+    val albumId: String? = null,
+    /** 曲目封面 URL（可选，用于年度报告封面墙与动态取色）。 */
+    val coverUrl: String? = null,
+    /** 拆分的歌手名列表（可选；空时回退到 [artist]）。 */
+    val artists: List<String> = emptyList(),
+    /** 播放来源场景（如 `playlist` / `album` / `personal_fm` / `search` / `local`）。 */
+    val sourceType: String? = null,
+    /** 播放时音质展示标签（如 `Hi-Res` / `FLAC` / `SQ`）。 */
+    val qualityLabel: String? = null,
+    /** 播放倍速，默认 `1.0f`。 */
+    val playbackSpeed: Float = 1f,
+    /** 会话结束时刻（epoch ms），0 表示旧记录未记录。 */
+    val endedAt: Long = 0L,
 )
+
+/**
+ * 听歌记录的轻量曲目元数据快照（按 `mediaId` 索引，用于回填历史记录缺失的封面与专辑信息）。
+ */
+@Serializable
+data class InsightsTrackMeta(
+    val coverUrl: String? = null,
+    val album: String? = null,
+    val albumId: String? = null,
+    val artists: List<String> = emptyList(),
+) {
+    fun hasAnyField(): Boolean =
+        !coverUrl.isNullOrBlank() ||
+            !album.isNullOrBlank() ||
+            !albumId.isNullOrBlank() ||
+            artists.isNotEmpty()
+
+    fun mergeWith(other: InsightsTrackMeta): InsightsTrackMeta = InsightsTrackMeta(
+        coverUrl = coverUrl?.takeIf { it.isNotBlank() } ?: other.coverUrl?.takeIf { it.isNotBlank() },
+        album = album?.takeIf { it.isNotBlank() } ?: other.album?.takeIf { it.isNotBlank() },
+        albumId = albumId?.takeIf { it.isNotBlank() } ?: other.albumId?.takeIf { it.isNotBlank() },
+        artists = artists.ifEmpty { other.artists },
+    )
+}
 
 /**
  * 某一天的聚合结果。
@@ -65,6 +105,8 @@ data class RankItem(
     val label: String,
     val playedMs: Long,
     val count: Int,
+    val coverUrl: String? = null,
+    val subtitle: String? = null,
 )
 
 /**
@@ -146,6 +188,31 @@ object Insights {
 
     /** epoch 毫秒 → 本地小时（0–23）。 */
     fun hourOf(epochMillis: Long): Int = localDateTimeOf(epochMillis).hour
+
+    /** epoch 毫秒 → 本地年份。 */
+    fun yearOf(epochMillis: Long): Int = localDateTimeOf(epochMillis).year
+
+    /** 筛选指定本地年份的记录，按 `startedAt` 升序返回。 */
+    fun recordsInYear(records: List<PlayRecord>, year: Int): List<PlayRecord> =
+        records.filter { yearOf(it.startedAt) == year }.sortedBy { it.startedAt }
+
+    /** 提取记录中出现过的全部年份（降序）。 */
+    fun availableYears(records: List<PlayRecord>): List<Int> =
+        records.asSequence().map { yearOf(it.startedAt) }.distinct().sortedDescending().toList()
+
+    /**
+     * 判断同一首歌是否发生了「单曲循环播完后回绕到开头」：
+     * 避免单曲循环 N 遍被并成一条超长会话而失真。
+     */
+    fun detectLoopRestart(
+        lastPositionMs: Long,
+        currentPositionMs: Long,
+        durationMs: Long,
+    ): Boolean {
+        if (durationMs <= 15_000L) return false
+        val nearTailThreshold = maxOf((durationMs * 0.70).toLong(), durationMs - 15_000L)
+        return lastPositionMs >= nearTailThreshold && currentPositionMs in 0L..5_000L
+    }
 
     /**
      * 日期键 → 距 1970-01-01 的天数（Howard Hinnant 的 `days_from_civil`）。
@@ -365,8 +432,11 @@ object Insights {
         val weekdayBuckets = LongArray(DAYS_PER_WEEK)
         val artistMs = HashMap<String, Long>()
         val artistCount = HashMap<String, Int>()
+        val artistCover = HashMap<String, String>()
         val trackMs = HashMap<String, Long>()
         val trackLabel = HashMap<String, String>()
+        val trackArtist = HashMap<String, String>()
+        val trackCover = HashMap<String, String>()
         val trackCount = HashMap<String, Int>()
         val uniqueTracks = HashSet<String>()
         var completed = 0
@@ -379,12 +449,18 @@ object Insights {
             if (r.completed) completed++
             if (r.skipped) skipped++
             uniqueTracks.add(r.mediaId)
-            if (r.artist.isNotBlank()) {
-                artistMs[r.artist] = (artistMs[r.artist] ?: 0L) + r.playedMs
-                artistCount[r.artist] = (artistCount[r.artist] ?: 0) + 1
+            val artistKeys = effectiveArtists(r)
+            for (artistName in artistKeys) {
+                artistMs[artistName] = (artistMs[artistName] ?: 0L) + r.playedMs
+                artistCount[artistName] = (artistCount[artistName] ?: 0) + 1
+                if (!r.coverUrl.isNullOrBlank()) {
+                    artistCover[artistName] = r.coverUrl
+                }
             }
             trackMs[r.mediaId] = (trackMs[r.mediaId] ?: 0L) + r.playedMs
             trackLabel[r.mediaId] = r.name
+            if (r.artist.isNotBlank()) trackArtist[r.mediaId] = r.artist
+            if (!r.coverUrl.isNullOrBlank()) trackCover[r.mediaId] = r.coverUrl
             trackCount[r.mediaId] = (trackCount[r.mediaId] ?: 0) + 1
         }
         for (d in daily) newTracks += d.newTracks
@@ -406,12 +482,88 @@ object Insights {
             topArtists = artistMs.entries
                 .sortedByDescending { it.value }
                 .take(topN)
-                .map { RankItem(it.key, it.key, it.value, artistCount[it.key] ?: 0) },
+                .map {
+                    RankItem(
+                        key = it.key,
+                        label = it.key,
+                        playedMs = it.value,
+                        count = artistCount[it.key] ?: 0,
+                        coverUrl = artistCover[it.key],
+                    )
+                },
             topTracks = trackMs.entries
                 .sortedByDescending { it.value }
                 .take(topN)
-                .map { RankItem(it.key, trackLabel[it.key] ?: it.key, it.value, trackCount[it.key] ?: 0) },
+                .map {
+                    RankItem(
+                        key = it.key,
+                        label = trackLabel[it.key] ?: it.key,
+                        playedMs = it.value,
+                        count = trackCount[it.key] ?: 0,
+                        coverUrl = trackCover[it.key],
+                        subtitle = trackArtist[it.key],
+                    )
+                },
         )
+    }
+
+    internal fun effectiveArtists(record: PlayRecord): List<String> {
+        val cleaned = record.artists.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleaned.isNotEmpty()) return cleaned
+        return record.artist.trim().takeIf { it.isNotEmpty() }?.let(::listOf).orEmpty()
+    }
+
+    /** 从已有 [PlayRecord] 提取可用元数据（仅保留非空字段）。 */
+    fun extractTrackMeta(record: PlayRecord): InsightsTrackMeta? {
+        val meta = InsightsTrackMeta(
+            coverUrl = record.coverUrl?.trim()?.takeIf { it.isNotEmpty() },
+            album = record.album?.trim()?.takeIf { it.isNotEmpty() },
+            albumId = record.albumId?.trim()?.takeIf { it.isNotEmpty() },
+            artists = record.artists.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+        )
+        return meta.takeIf { it.hasAnyField() }
+    }
+
+    /**
+     * 使用缓存元数据回填单条 [PlayRecord] 的缺失字段；已有非空字段保持不变。
+     */
+    fun applyTrackMeta(record: PlayRecord, meta: InsightsTrackMeta): PlayRecord {
+        val nextCover = record.coverUrl?.takeIf { it.isNotBlank() }
+            ?: meta.coverUrl?.takeIf { it.isNotBlank() }
+        val nextAlbum = record.album?.takeIf { it.isNotBlank() }
+            ?: meta.album?.takeIf { it.isNotBlank() }
+        val nextAlbumId = record.albumId?.takeIf { it.isNotBlank() }
+            ?: meta.albumId?.takeIf { it.isNotBlank() }
+        val nextArtists = record.artists.ifEmpty { meta.artists }
+        if (nextCover == record.coverUrl &&
+            nextAlbum == record.album &&
+            nextAlbumId == record.albumId &&
+            nextArtists == record.artists
+        ) {
+            return record
+        }
+        return record.copy(
+            coverUrl = nextCover,
+            album = nextAlbum,
+            albumId = nextAlbumId,
+            artists = nextArtists,
+        )
+    }
+
+    /** 批量回填记录列表；无改动时保留原对象引用。 */
+    fun applyTrackMeta(
+        records: List<PlayRecord>,
+        metaByMediaId: Map<String, InsightsTrackMeta>,
+    ): List<PlayRecord> {
+        if (records.isEmpty() || metaByMediaId.isEmpty()) return records
+        var changed = false
+        val updated = records.map { r ->
+            val meta = metaByMediaId[r.mediaId] ?: return@map r
+            val next = applyTrackMeta(r, meta)
+            if (next !== r) changed = true
+            next
+        }
+        return if (changed) updated else records
     }
 
     /**

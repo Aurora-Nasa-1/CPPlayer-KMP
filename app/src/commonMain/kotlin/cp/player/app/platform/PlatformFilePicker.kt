@@ -41,6 +41,18 @@ expect fun rememberDirectoryPicker(onPicked: (dirPath: String?) -> Unit): () -> 
 @Composable
 expect fun rememberImagePicker(onPicked: (imagePath: String?) -> Unit): () -> Unit
 
+/** 平台文本/JSONL 文件选择器：读取选定文件内容并回调给 [onLoaded]（取消时传 null）。 */
+@Composable
+expect fun rememberTextFilePicker(onLoaded: (content: String?) -> Unit): () -> Unit
+
+/** 平台文本/JSONL 保存选择器：弹出保存对话框，写入 [provideContent] 返回的内容并回调 [onFinished]。 */
+@Composable
+expect fun rememberTextFileSaver(
+    fileName: String,
+    provideContent: () -> String,
+    onFinished: (saved: Boolean) -> Unit,
+): () -> Unit
+
 /**
  * 清理平台托管的旧自定义背景缓存文件（如 Android 拷贝到私有目录的副本）；
  * 桌面端直接使用用户原始路径，不删除用户源文件。

@@ -97,6 +97,108 @@ interface InsightStrings {
     val sonicPersonaDusk: String
     val sonicPersonaIdle: String
 
+    // —— 听歌记录与年度总结设置 ——
+    val insightsSettingsTitle: String
+    val insightsSettingsSubtitle: String
+    val sectionRecording: String
+    val recordingEnabledTitle: String
+    val recordingEnabledNote: String
+    val incognitoTitle: String
+    val incognitoNote: String
+    val minDurationTitle: String
+    val minDurationNote: String
+    fun secondsLabel(seconds: Int): String
+    val sectionAnnualTiming: String
+    val annualTimingModeTitle: String
+    val annualTimingModeNote: String
+    val annualModeWindow: String
+    val annualModeAlways: String
+    val annualModeManual: String
+    val annualPreviewNowTitle: String
+    val annualPreviewNowNote: String
+    val annualResetPromptTitle: String
+    val annualResetPromptNote: String
+    val annualResetPromptDone: String
+    val sectionBackup: String
+    val exportHistoryTitle: String
+    val exportHistoryNote: String
+    fun exportHistorySuccess(count: Int): String
+    val exportHistoryFailed: String
+    val importHistoryTitle: String
+    val importHistoryNote: String
+    fun importHistorySuccess(added: Int, skipped: Int): String
+    val importHistoryFailed: String
+    fun clearYearTitle(year: Int): String
+    fun clearYearConfirmMessage(year: Int): String
+
+    // —— 年度总结入口、横幅与开场时机 ——
+    val annualEntryBadge: String
+    val annualEntryAction: String
+    fun annualEntrySubtitle(year: Int, duration: String): String
+    fun annualBannerTitle(year: Int): String
+    fun annualBannerSubtitle(duration: String, tracks: Int): String
+    val annualBannerAction: String
+    val annualBannerDismiss: String
+    fun annualDialogTitle(year: Int): String
+    fun annualDialogBody(duration: String, topArtist: String?): String
+    val annualDialogOpen: String
+    val annualDialogLater: String
+
+    // —— M3E 年度总结沉浸故事页 ——
+    fun annualScreenTitle(year: Int): String
+    fun annualNoDataTitle(year: Int): String
+    val annualNoDataNote: String
+    val annualChapterNames: List<String>
+    val annualBgmOn: String
+    val annualBgmOff: String
+    fun annualNowAuditioning(name: String): String
+    val annualPrologueTag: String
+    fun annualPrologueHeadline(year: Int): String
+    val annualFirstTrackLabel: String
+    val annualLatestTrackLabel: String
+    val annualVolumeTag: String
+    fun annualVolumeHeadline(hoursText: String): String
+    fun annualVolumeMovieEquivalent(movies: Int): String
+    fun annualActiveDays(days: Int): String
+    fun annualDiscoveries(count: Int): String
+    fun annualArtistsCount(count: Int): String
+    fun annualAlbumsCount(count: Int): String
+    fun annualLosslessShare(percent: Int): String
+    val annualAnthemTag: String
+    fun annualAnthemRepeats(count: Int): String
+    fun annualAnthemStreak(count: Int): String
+    fun annualAnthemPeakDay(dateKey: String, count: Int): String
+    val annualMuseTag: String
+    fun annualMuseShare(percent: Int): String
+    fun annualMuseSignatureTrack(name: String): String
+    val annualTopAlbumsTitle: String
+    val annualRhythmTag: String
+    fun annualPeakMonthLabel(month: Int, duration: String): String
+    fun annualPeakDayTitle(dateKey: String): String
+    fun annualStreakWindow(days: Int, start: String, end: String): String
+    fun annualMonthShort(month: Int): String
+    val annualHabitsTag: String
+    val annualSourceBreakdownTitle: String
+    fun annualSourceName(sourceType: String): String
+    val annualLatestNightTitle: String
+    fun annualLatestNightTime(dateKey: String, hhmm: String): String
+    val annualPersonaTag: String
+    fun annualPersonaTitle(id: cp.player.core.insights.ListeningPersonaId): String
+    fun annualPersonaQuote(id: cp.player.core.insights.ListeningPersonaId): String
+    val annualRadarLabels: List<String>
+    val annualFinaleTag: String
+    fun annualFinaleHeadline(year: Int): String
+    val annualSavePlaylist: String
+    fun annualPlaylistSaved(name: String): String
+    val annualPlayTopTracks: String
+    val annualExportPoster: String
+    val annualExportStoryCard: String
+    val annualPosterSaved: String
+    val annualPosterFailed: String
+    val annualShareSummary: String
+    fun annualShareBody(year: Int, duration: String, topTrack: String?, topArtist: String?): String
+    fun annualPlaylistTitle(year: Int): String
+
     // —— 诊断页 ——
     /**
      * ⚠️ **这一组只收「用户读得懂」的标题与说明**：接口名、耗时、等级码
@@ -253,6 +355,140 @@ object InsightStringsZh : InsightStrings {
     override val sonicPersonaDusk = "黄昏拾音人"
     override val sonicPersonaIdle = "静待第一声"
 
+    override val insightsSettingsTitle = "听歌记录与年度总结"
+    override val insightsSettingsSubtitle = "采集开关、无痕模式、过滤门槛、导出备份与年度弹出时机"
+    override val sectionRecording = "听歌记录采集"
+    override val recordingEnabledTitle = "记录本地听歌历史"
+    override val recordingEnabledNote = "按月追加保存在本地，用于听歌日历、声音年轮与年度总结"
+    override val incognitoTitle = "无痕收听模式"
+    override val incognitoNote = "开启后暂停记录听歌时长，也不会同步至外部打卡平台"
+    override val minDurationTitle = "最低有效收听门槛"
+    override val minDurationNote = "单次播放低于该时长将忽略，避免快速切歌刷榜"
+    override fun secondsLabel(seconds: Int) = "$seconds 秒"
+    override val sectionAnnualTiming = "年度总结展示时机"
+    override val annualTimingModeTitle = "首页横幅与提示时机"
+    override val annualTimingModeNote = "控制何时主动展示年度总结提醒；无论如何设置，随时都可从「听歌报告」进入"
+    override val annualModeWindow = "年末与新年季（12月15日–1月15日）"
+    override val annualModeAlways = "全年首页常驻横幅"
+    override val annualModeManual = "仅手动进入（关闭主动提醒）"
+    override val annualPreviewNowTitle = "立即体验年度总结"
+    override val annualPreviewNowNote = "不受日期限制，直接打开当年（或最近有记录年份）的年度总结"
+    override val annualResetPromptTitle = "重置本年度提醒状态"
+    override val annualResetPromptNote = "清除「当年已提示 / 已关闭横幅」标记，立即在黄金窗口重新触发"
+    override val annualResetPromptDone = "已重置年度总结提醒状态"
+    override val sectionBackup = "记录备份与清理"
+    override val exportHistoryTitle = "导出完整听歌记录 (.jsonl)"
+    override val exportHistoryNote = "将全部播放历史导出为可阅读、可跨设备导入合并的 JSONL 文件"
+    override fun exportHistorySuccess(count: Int) = "已导出 $count 条听歌记录"
+    override val exportHistoryFailed = "导出听歌记录失败"
+    override val importHistoryTitle = "导入并合并听歌记录 (.jsonl)"
+    override val importHistoryNote = "按记录唯一标识自动去重，不覆盖本机已有历史"
+    override fun importHistorySuccess(added: Int, skipped: Int) =
+        if (skipped > 0) "已合并导入 $added 条记录（跳过 $skipped 行异常数据）" else "已合并导入 $added 条新记录"
+    override val importHistoryFailed = "导入听歌记录失败"
+    override fun clearYearTitle(year: Int) = "仅清空 $year 年记录"
+    override fun clearYearConfirmMessage(year: Int) = "将删除 $year 年的全部收听历史与统计，其他年份不受影响。"
+
+    override val annualEntryBadge = "年度总结"
+    override val annualEntryAction = "打开年度回顾"
+    override fun annualEntrySubtitle(year: Int, duration: String) = "$year 年已陪伴你 $duration · 点击进入 M3E 沉浸故事"
+    override fun annualBannerTitle(year: Int) = "你的 $year 年度听歌总结已就绪"
+    override fun annualBannerSubtitle(duration: String, tracks: Int) = "这一年聆听 $duration · 邂逅 $tracks 首旋律，点击开启回顾"
+    override val annualBannerAction = "立即开启"
+    override val annualBannerDismiss = "暂不提示"
+    override fun annualDialogTitle(year: Int) = "$year 声音年鉴已装订完成"
+    override fun annualDialogBody(duration: String, topArtist: String?) =
+        if (!topArtist.isNullOrBlank()) {
+            "这一年你一共听了 $duration，$topArtist 是最常陪在你耳边的声音。要现在开启年度回顾吗？"
+        } else {
+            "这一年你一共听了 $duration。所有旋律与高光时刻都已整理妥当，要现在开启年度回顾吗？"
+        }
+    override val annualDialogOpen = "开启年度回顾"
+    override val annualDialogLater = "稍后查看"
+
+    override fun annualScreenTitle(year: Int) = "$year 年度听歌总结"
+    override fun annualNoDataTitle(year: Int) = "$year 年还没有足够的听歌记录"
+    override val annualNoDataNote = "至少累积 10 次收听或 30 分钟聆听后，这里就会为你生成专属的年度声音故事。"
+    override val annualChapterNames = listOf("序幕", "体量", "单曲", "歌手", "节律", "癖好", "人格", "终章")
+    override val annualBgmOn = "章节配乐中"
+    override val annualBgmOff = "开启配乐"
+    override fun annualNowAuditioning(name: String) = "正在试听 · $name"
+    override val annualPrologueTag = "PROLOGUE · 年度初见"
+    override fun annualPrologueHeadline(year: Int) = "$year 年的声浪，从这里被点亮"
+    override val annualFirstTrackLabel = "年度第一首响起的歌"
+    override val annualLatestTrackLabel = "最近一次停留在耳边的歌"
+    override val annualVolumeTag = "VOLUME · 时间的重量"
+    override fun annualVolumeHeadline(hoursText: String) = "这一年你用耳朵走过了 $hoursText"
+    override fun annualVolumeMovieEquivalent(movies: Int) = "相当于连看约 $movies 场沉浸电影"
+    override fun annualActiveDays(days: Int) = "$days 个听歌日"
+    override fun annualDiscoveries(count: Int) = "$count 首新邂逅"
+    override fun annualArtistsCount(count: Int) = "$count 位音乐人"
+    override fun annualAlbumsCount(count: Int) = "$count 张专辑"
+    override fun annualLosslessShare(percent: Int) = "无损 / Hi-Res 占比 $percent%"
+    override val annualAnthemTag = "ANTHEM · 循环执念"
+    override fun annualAnthemRepeats(count: Int) = "全年共播放 $count 遍"
+    override fun annualAnthemStreak(count: Int) = "最高连续单曲循环 $count 遍"
+    override fun annualAnthemPeakDay(dateKey: String, count: Int) = "$dateKey 单日循环了 $count 遍"
+    override val annualMuseTag = "MUSE · 年度挚爱歌手"
+    override fun annualMuseShare(percent: Int) = "占据了你全年 $percent% 的聆听时光"
+    override fun annualMuseSignatureTrack(name: String) = "最常播代表作《$name》"
+    override val annualTopAlbumsTitle = "年度常驻专辑"
+    override val annualRhythmTag = "RHYTHM · 昼夜与四季"
+    override fun annualPeakMonthLabel(month: Int, duration: String) = "${month}月听歌最浓 · $duration"
+    override fun annualPeakDayTitle(dateKey: String) = "年度巅峰听歌日 · $dateKey"
+    override fun annualStreakWindow(days: Int, start: String, end: String) = "最长连续 $days 天（$start ~ $end）"
+    override fun annualMonthShort(month: Int) = "${month}月"
+    override val annualHabitsTag = "HABITS · 你的收听癖好"
+    override val annualSourceBreakdownTitle = "旋律从哪里来"
+    override fun annualSourceName(sourceType: String) = when (sourceType) {
+        "personal_fm" -> "私人漫游 FM"
+        "daily" -> "每日推荐"
+        "playlist" -> "精选歌单"
+        "album" -> "专辑聆听"
+        "search" -> "主动搜索"
+        "listen_together" -> "一起听"
+        "local" -> "本地无损曲库"
+        else -> "曲库随心听"
+    }
+    override val annualLatestNightTitle = "最晚一次深夜戴上耳机"
+    override fun annualLatestNightTime(dateKey: String, hhmm: String) = "$dateKey · $hhmm"
+    override val annualPersonaTag = "PERSONA · 年度声音人格"
+    override fun annualPersonaTitle(id: cp.player.core.insights.ListeningPersonaId) = when (id) {
+        cp.player.core.insights.ListeningPersonaId.MIDNIGHT_WANDERER -> "深夜巡航浪漫派"
+        cp.player.core.insights.ListeningPersonaId.DAWN_CHORUS -> "晨光序曲唤醒者"
+        cp.player.core.insights.ListeningPersonaId.LOOP_ROMANTIC -> "单曲循环执念家"
+        cp.player.core.insights.ListeningPersonaId.TRACK_EXPLORER -> "无界新声猎手"
+        cp.player.core.insights.ListeningPersonaId.LOSSLESS_AUDIOPHILE -> "母带级声学信徒"
+        cp.player.core.insights.ListeningPersonaId.ALL_DAY_COMPANION -> "全天候节拍同行者"
+    }
+    override fun annualPersonaQuote(id: cp.player.core.insights.ListeningPersonaId) = when (id) {
+        cp.player.core.insights.ListeningPersonaId.MIDNIGHT_WANDERER -> "城市入睡之后，真正属于你的世界才在耳机里亮起。"
+        cp.player.core.insights.ListeningPersonaId.DAWN_CHORUS -> "第一缕光线落下前，你已经用旋律为今天定好了节奏。"
+        cp.player.core.insights.ListeningPersonaId.LOOP_ROMANTIC -> "遇到真正击中灵魂的那几分钟，你愿意反复停留一整晚。"
+        cp.player.core.insights.ListeningPersonaId.TRACK_EXPLORER -> "你不愿重复昨天的歌单，总在下一首未知里收获惊喜。"
+        cp.player.core.insights.ListeningPersonaId.LOSSLESS_AUDIOPHILE -> "呼吸、泛音与空间空气感，每一丝细节都值得被认真听见。"
+        cp.player.core.insights.ListeningPersonaId.ALL_DAY_COMPANION -> "无论晴雨与忙碌间隙，音乐始终是你最稳妥的生活背景。"
+    }
+    override val annualRadarLabels = listOf("夜行深度", "探索广度", "专一执念", "沉浸完整")
+    override val annualFinaleTag = "FINALE · 封存这一年"
+    override fun annualFinaleHeadline(year: Int) = "把 $year 的回响，存进下一年"
+    override val annualSavePlaylist = "收藏为年度歌单"
+    override fun annualPlaylistSaved(name: String) = "已创建本地歌单「$name」"
+    override val annualPlayTopTracks = "连播年度 Top 曲目"
+    override val annualExportPoster = "导出长图海报"
+    override val annualExportStoryCard = "导出 1080×1920 故事卡"
+    override val annualPosterSaved = "年度海报已保存"
+    override val annualPosterFailed = "年度海报保存失败"
+    override val annualShareSummary = "分享文字总结"
+    override fun annualShareBody(year: Int, duration: String, topTrack: String?, topArtist: String?): String =
+        buildString {
+            append("我的 $year 年度听歌报告：累计聆听 $duration")
+            if (!topArtist.isNullOrBlank()) append("，年度歌手是 $topArtist")
+            if (!topTrack.isNullOrBlank()) append("，年度单曲是《$topTrack》")
+            append("。— 来自 CPPlayer")
+        }
+    override fun annualPlaylistTitle(year: Int) = "$year 年度高频旋律"
+
     override val healthClear = "清空"
     override val healthClearConfirmTitle = "清空诊断记录"
     override fun healthClearConfirmMessage(count: Int) = "确定清空全部 $count 条调用记录吗？"
@@ -386,6 +622,140 @@ object InsightStringsEn : InsightStrings {
     override val sonicPersonaNoon = "Daylight Flow"
     override val sonicPersonaDusk = "Golden Hour"
     override val sonicPersonaIdle = "Awaiting First Note"
+
+    override val insightsSettingsTitle = "Listening History & Annual Recap"
+    override val insightsSettingsSubtitle = "Recording toggle, incognito mode, thresholds, export & recap timing"
+    override val sectionRecording = "Recording"
+    override val recordingEnabledTitle = "Record listening history"
+    override val recordingEnabledNote = "Saved locally in monthly JSONL shards for calendar, Sonic Ring & annual recap"
+    override val incognitoTitle = "Incognito listening"
+    override val incognitoNote = "Pause local history logging and external scrobbling while enabled"
+    override val minDurationTitle = "Minimum valid play duration"
+    override val minDurationNote = "Plays shorter than this threshold are ignored to filter rapid skips"
+    override fun secondsLabel(seconds: Int) = "${seconds}s"
+    override val sectionAnnualTiming = "Annual Recap Timing"
+    override val annualTimingModeTitle = "Home banner & prompt schedule"
+    override val annualTimingModeNote = "Controls when the app surfaces your recap automatically; manual access is always available"
+    override val annualModeWindow = "Year-end window (Dec 15 – Jan 15)"
+    override val annualModeAlways = "Always show home banner"
+    override val annualModeManual = "Manual only (no auto prompts)"
+    override val annualPreviewNowTitle = "Open Annual Recap now"
+    override val annualPreviewNowNote = "Launch the recap experience immediately regardless of date"
+    override val annualResetPromptTitle = "Reset annual prompt state"
+    override val annualResetPromptNote = "Clear the dismissed/prompted flag for the active recap year"
+    override val annualResetPromptDone = "Annual prompt timing reset"
+    override val sectionBackup = "Backup & Cleanup"
+    override val exportHistoryTitle = "Export listening history (.jsonl)"
+    override val exportHistoryNote = "Save all play records to a portable JSONL file"
+    override fun exportHistorySuccess(count: Int) = "Exported $count listening records"
+    override val exportHistoryFailed = "Failed to export listening history"
+    override val importHistoryTitle = "Import & merge history (.jsonl)"
+    override val importHistoryNote = "Deduplicates by record ID without overwriting local records"
+    override fun importHistorySuccess(added: Int, skipped: Int) =
+        if (skipped > 0) "Merged $added records ($skipped malformed lines skipped)" else "Merged $added new records"
+    override val importHistoryFailed = "Failed to import listening history"
+    override fun clearYearTitle(year: Int) = "Clear $year records only"
+    override fun clearYearConfirmMessage(year: Int) = "Delete all listening history for $year. Other years remain untouched."
+
+    override val annualEntryBadge = "Year Recap"
+    override val annualEntryAction = "Open Recap"
+    override fun annualEntrySubtitle(year: Int, duration: String) = "$duration together in $year · Tap for M3E interactive story"
+    override fun annualBannerTitle(year: Int) = "Your $year Year in Music is ready"
+    override fun annualBannerSubtitle(duration: String, tracks: Int) = "$duration listened across $tracks tracks — tap to relive it"
+    override val annualBannerAction = "Explore"
+    override val annualBannerDismiss = "Dismiss"
+    override fun annualDialogTitle(year: Int) = "Your $year Sonic Chronicle is ready"
+    override fun annualDialogBody(duration: String, topArtist: String?) =
+        if (!topArtist.isNullOrBlank()) {
+            "You spent $duration in music this year, with $topArtist leading the soundtrack. Ready to unwrap your recap?"
+        } else {
+            "You spent $duration in music this year. Every highlight and rhythm is ready to unwrap."
+        }
+    override val annualDialogOpen = "Unwrap Recap"
+    override val annualDialogLater = "Later"
+
+    override fun annualScreenTitle(year: Int) = "$year Year in Music"
+    override fun annualNoDataTitle(year: Int) = "Not enough listening data for $year yet"
+    override val annualNoDataNote = "Listen to at least 10 plays or 30 minutes to unlock your expressive annual story."
+    override val annualChapterNames = listOf("Prologue", "Volume", "Anthem", "Muse", "Rhythm", "Habits", "Persona", "Finale")
+    override val annualBgmOn = "Soundtrack on"
+    override val annualBgmOff = "Soundtrack"
+    override fun annualNowAuditioning(name: String) = "Now playing · $name"
+    override val annualPrologueTag = "PROLOGUE · FIRST SPARK"
+    override fun annualPrologueHeadline(year: Int) = "How $year first began to sound"
+    override val annualFirstTrackLabel = "First song played this year"
+    override val annualLatestTrackLabel = "Most recent note on your ear"
+    override val annualVolumeTag = "VOLUME · TIME IN SOUND"
+    override fun annualVolumeHeadline(hoursText: String) = "$hoursText spent inside music"
+    override fun annualVolumeMovieEquivalent(movies: Int) = "Roughly $movies feature films back-to-back"
+    override fun annualActiveDays(days: Int) = "$days active days"
+    override fun annualDiscoveries(count: Int) = "$count discoveries"
+    override fun annualArtistsCount(count: Int) = "$count artists"
+    override fun annualAlbumsCount(count: Int) = "$count albums"
+    override fun annualLosslessShare(percent: Int) = "$percent% Lossless / Hi-Res"
+    override val annualAnthemTag = "ANTHEM · ON REPEAT"
+    override fun annualAnthemRepeats(count: Int) = "Played $count times this year"
+    override fun annualAnthemStreak(count: Int) = "Longest streak: $count loops in a row"
+    override fun annualAnthemPeakDay(dateKey: String, count: Int) = "$count plays on $dateKey alone"
+    override val annualMuseTag = "MUSE · TOP ARTIST"
+    override fun annualMuseShare(percent: Int) = "Held $percent% of your entire year"
+    override fun annualMuseSignatureTrack(name: String) = "Signature track: $name"
+    override val annualTopAlbumsTitle = "Top Albums"
+    override val annualRhythmTag = "RHYTHM · SEASONS & HOURS"
+    override fun annualPeakMonthLabel(month: Int, duration: String) = "Peak month: ${MONTH_ABBR.getOrElse(month - 1) { month.toString() }} · $duration"
+    override fun annualPeakDayTitle(dateKey: String) = "Loudest day · $dateKey"
+    override fun annualStreakWindow(days: Int, start: String, end: String) = "Longest $days-day streak ($start – $end)"
+    override fun annualMonthShort(month: Int) = MONTH_ABBR.getOrElse(month - 1) { month.toString() }
+    override val annualHabitsTag = "HABITS · LISTENING DNA"
+    override val annualSourceBreakdownTitle = "Where the music came from"
+    override fun annualSourceName(sourceType: String) = when (sourceType) {
+        "personal_fm" -> "Personal FM"
+        "daily" -> "Daily Picks"
+        "playlist" -> "Playlists"
+        "album" -> "Albums"
+        "search" -> "Search"
+        "listen_together" -> "Listen Together"
+        "local" -> "Local Library"
+        else -> "Library"
+    }
+    override val annualLatestNightTitle = "Latest late-night session"
+    override fun annualLatestNightTime(dateKey: String, hhmm: String) = "$dateKey · $hhmm"
+    override val annualPersonaTag = "PERSONA · SONIC IDENTITY"
+    override fun annualPersonaTitle(id: cp.player.core.insights.ListeningPersonaId) = when (id) {
+        cp.player.core.insights.ListeningPersonaId.MIDNIGHT_WANDERER -> "Midnight Wanderer"
+        cp.player.core.insights.ListeningPersonaId.DAWN_CHORUS -> "Dawn Chorus"
+        cp.player.core.insights.ListeningPersonaId.LOOP_ROMANTIC -> "Loop Romantic"
+        cp.player.core.insights.ListeningPersonaId.TRACK_EXPLORER -> "Sonic Explorer"
+        cp.player.core.insights.ListeningPersonaId.LOSSLESS_AUDIOPHILE -> "Hi-Res Purist"
+        cp.player.core.insights.ListeningPersonaId.ALL_DAY_COMPANION -> "All-Day Companion"
+    }
+    override fun annualPersonaQuote(id: cp.player.core.insights.ListeningPersonaId) = when (id) {
+        cp.player.core.insights.ListeningPersonaId.MIDNIGHT_WANDERER -> "When the city goes quiet, your headphones turn into a universe."
+        cp.player.core.insights.ListeningPersonaId.DAWN_CHORUS -> "Before the morning rush begins, you already set the tempo."
+        cp.player.core.insights.ListeningPersonaId.LOOP_ROMANTIC -> "When a song hits the nerve, you stay in those four minutes all night."
+        cp.player.core.insights.ListeningPersonaId.TRACK_EXPLORER -> "Always chasing the next unfamiliar melody instead of replaying yesterday."
+        cp.player.core.insights.ListeningPersonaId.LOSSLESS_AUDIOPHILE -> "Every breath, overtone, and room decay matters to your ears."
+        cp.player.core.insights.ListeningPersonaId.ALL_DAY_COMPANION -> "Through busy hours and quiet pauses, music stayed beside you."
+    }
+    override val annualRadarLabels = listOf("Nocturnal", "Exploration", "Loyalty", "Immersion")
+    override val annualFinaleTag = "FINALE · KEEP THE ECHO"
+    override fun annualFinaleHeadline(year: Int) = "Carry $year forward"
+    override val annualSavePlaylist = "Save as Local Playlist"
+    override fun annualPlaylistSaved(name: String) = "Saved local playlist “$name”"
+    override val annualPlayTopTracks = "Play Top Tracks"
+    override val annualExportPoster = "Export Summary Poster"
+    override val annualExportStoryCard = "Export 1080×1920 Card"
+    override val annualPosterSaved = "Annual poster saved"
+    override val annualPosterFailed = "Failed to save annual poster"
+    override val annualShareSummary = "Share Text Recap"
+    override fun annualShareBody(year: Int, duration: String, topTrack: String?, topArtist: String?): String =
+        buildString {
+            append("My $year in Music: $duration listened")
+            if (!topArtist.isNullOrBlank()) append(", top artist $topArtist")
+            if (!topTrack.isNullOrBlank()) append(", #1 track “$topTrack”")
+            append(". — CPPlayer")
+        }
+    override fun annualPlaylistTitle(year: Int) = "$year Top Replay"
 
     override val healthClear = "Clear"
     override val healthClearConfirmTitle = "Clear diagnostics log"

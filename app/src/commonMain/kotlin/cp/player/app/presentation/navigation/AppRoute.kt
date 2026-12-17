@@ -66,6 +66,12 @@ sealed interface AppRoute {
     /** 统计 / 最近播放总览 */
     data class Insights(val recent: Boolean = false) : AppRoute
 
+    /** 听歌记录与年度总结时机设置 */
+    data object InsightsSettings : AppRoute
+
+    /** 年度听歌总结（M3E 沉浸故事页） */
+    data class AnnualReport(val year: Int? = null) : AppRoute
+
     /** 下载管理 */
     data class Downloads(val embedded: Boolean = false) : AppRoute
 

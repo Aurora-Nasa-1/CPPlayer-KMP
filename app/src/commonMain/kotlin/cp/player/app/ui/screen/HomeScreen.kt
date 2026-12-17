@@ -4,6 +4,7 @@ import cp.player.app.ui.component.CpText
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -31,9 +32,13 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
@@ -77,7 +82,10 @@ import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.BentoCard
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpLoadingIndicator
+import cp.player.app.ui.component.CpMorphShape
+import cp.player.app.ui.component.CpAlertDialog
 import cp.player.app.ui.component.CpRefreshablePage
+import cp.player.app.ui.component.formatDurationShort
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpToggleChip
 import cp.player.app.ui.component.LazyScrollColumn
@@ -141,6 +149,7 @@ class HomeScreen : RoutePage {
  * 桌面首屏优先展示每日歌曲与播放状态，最近播放直接铺成栅格；
  * 焦点图置于发现歌单之后。移动端保留原有纵向布局。
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun HomeScreenContent(model: HomeScreenModel) {
     val strings = cpStrings()
@@ -363,7 +372,15 @@ private fun HomeScreenContent(model: HomeScreenModel) {
         onTogglePlayPause = { AppModel.playback.togglePlayPause() },
         onOpenSearch = { navigator.push(AppRoute.Search()) },
         onOpenLocalLibrary = { navigator.push(AppRoute.LocalLibrary()) },
+        onOpenAnnualReport = { year -> navigator.pushRoot(AppRoute.AnnualReport(year)) },
+        onDismissAnnualBanner = { year -> AppModel.dismissAnnualBanner(year) },
     )
+    val annualHomeBannerYear by AppModel.annualHomeBannerYearFlow.collectAsState()
+    val annualPendingPopupYear by AppModel.annualPendingPopupYearFlow.collectAsState()
+    val listeningRecords by AppModel.listeningRecordsFlow.collectAsState()
+    val annualBannerReport = remember(annualHomeBannerYear, listeningRecords) {
+        annualHomeBannerYear?.let { AppModel.annualReportFor(it) }
+    }
 
     // 宽屏（Medium ≥600dp）统一走桌面首页：平板与桌面共用同一套版式，
     // 桌面内部按可用宽度分 compact / 常规两档（见 DesktopHomeLayout）。
@@ -398,12 +415,14 @@ private fun HomeScreenContent(model: HomeScreenModel) {
                         currentTrackId = currentTrackId,
                         isPlaying = isPlaying,
                         nowPlayingState = nowPlayingState,
+                        annualBannerReport = annualBannerReport,
                         actions = actions,
                     )
                 } else {
                     MobileHomeLayout(
                         state = state,
                         recentTracks = recentTracks,
+                        annualBannerReport = annualBannerReport,
                         actions = actions,
                     )
                 }
@@ -420,6 +439,55 @@ private fun HomeScreenContent(model: HomeScreenModel) {
     }
 
     if (loading) return
+
+    annualPendingPopupYear?.let { popupYear ->
+        val popupReport = remember(popupYear, listeningRecords) { AppModel.annualReportFor(popupYear) }
+        if (popupReport.hasEnoughData) {
+            CpAlertDialog(
+                onDismissRequest = { AppModel.markAnnualPrompted(popupYear) },
+                icon = {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CpMorphShape(MaterialShapes.Sunny))
+                            .background(MaterialTheme.colorScheme.tertiaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                    }
+                },
+                title = { CpText(strings.insights.annualDialogTitle(popupYear)) },
+                text = {
+                    CpText(
+                        strings.insights.annualDialogBody(
+                            formatDurationShort(popupReport.totalMs, strings),
+                            popupReport.topArtists.firstOrNull()?.name,
+                        ),
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            AppModel.markAnnualPrompted(popupYear)
+                            navigator.pushRoot(AppRoute.AnnualReport(popupYear))
+                        },
+                        shape = CircleShape,
+                    ) {
+                        CpText(strings.insights.annualDialogOpen)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { AppModel.markAnnualPrompted(popupYear) }) {
+                        CpText(strings.insights.annualDialogLater)
+                    }
+                },
+            )
+        }
+    }
 
     selectedTrack?.let { track ->
         // 最近播放记录里保存的是完整 mediaId（如 netease://song/123），收藏集合是裸 id，需解析后再比较
@@ -524,6 +592,10 @@ internal class HomeActions(
     val onOpenSearch: () -> Unit = {},
     /** 打开本地音乐曲库。 */
     val onOpenLocalLibrary: () -> Unit = {},
+    /** 打开年度听歌总结。 */
+    val onOpenAnnualReport: (Int) -> Unit = {},
+    /** 忽略当年首页年度总结横幅。 */
+    val onDismissAnnualBanner: (Int) -> Unit = {},
 )
 
 /**
@@ -562,6 +634,7 @@ internal fun DesktopHomeLayout(
     isPlaying: Boolean,
     nowPlayingState: androidx.compose.runtime.State<NowPlayingSnapshot>,
     actions: HomeActions,
+    annualBannerReport: cp.player.core.insights.AnnualReportData? = null,
 ) {
     val s = cpStrings()
     val home = s.home
@@ -614,6 +687,15 @@ internal fun DesktopHomeLayout(
                     onOpenAlbumWall = actions.onOpenAlbumWall,
                     onOpenSearch = actions.onOpenSearch,
                 )
+
+                annualBannerReport?.let { report ->
+                    HomeAnnualRecapBanner(
+                        report = report,
+                        onOpen = { actions.onOpenAnnualReport(report.year) },
+                        onDismiss = { actions.onDismissAnnualBanner(report.year) },
+                        compact = contentWidth < 540f,
+                    )
+                }
 
                 if (state.dailySongs.isNotEmpty()) {
                     DesktopDailyHero(
@@ -769,11 +851,13 @@ internal fun MobileHomeLayout(
     state: HomeUiState,
     recentTracks: List<TrackSummary>,
     actions: HomeActions,
+    annualBannerReport: cp.player.core.insights.AnnualReportData? = null,
 ) {
     val s = cpStrings()
     val home = s.home
     val mobileSectionKeys = remember(
         state.dailySongs.isNotEmpty(),
+        annualBannerReport != null,
         recentTracks.isNotEmpty(),
         state.banners.isNotEmpty(),
         state.visiblePlaylists.isNotEmpty() || state.playlistSourceLoading,
@@ -786,6 +870,7 @@ internal fun MobileHomeLayout(
             add("hero")
             if (state.dailySongs.isNotEmpty()) add("daily")
             add("quick_explore")
+            if (annualBannerReport != null) add("annual_recap")
             if (state.visiblePlaylists.isNotEmpty() || state.playlistSourceLoading) {
                 add("discovery")
                 add("discovery_row")
@@ -863,6 +948,16 @@ internal fun MobileHomeLayout(
                 actions = actions,
                 dailyAvailable = state.dailySongs.isNotEmpty(),
             )
+        }
+        annualBannerReport?.let { report ->
+            item {
+                HomeAnnualRecapBanner(
+                    report = report,
+                    onOpen = { actions.onOpenAnnualReport(report.year) },
+                    onDismiss = { actions.onDismissAnnualBanner(report.year) },
+                    compact = true,
+                )
+            }
         }
         if (state.visiblePlaylists.isNotEmpty() || state.playlistSourceLoading) {
             item {
@@ -1625,6 +1720,126 @@ private fun NewSongGrid(
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun HomeAnnualRecapBanner(
+    report: cp.player.core.insights.AnnualReportData,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    compact: Boolean = false,
+) {
+    val s = cpStrings()
+    val ins = s.insights
+    val durationText = formatDurationShort(report.totalMs, s)
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.extraLarge)
+            .clickable(onClick = onOpen),
+    ) {
+        if (compact) {
+            // 窄屏将操作按钮折到下方独立行，避免把左侧标题/副标题挤成几字一行
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CpMorphShape(MaterialShapes.Sunny))
+                            .background(MaterialTheme.colorScheme.tertiary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        CpText(
+                            text = ins.annualBannerTitle(report.year),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            maxLines = 2,
+                        )
+                        CpText(
+                            text = ins.annualBannerSubtitle(durationText, report.uniqueTrackCount),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                            maxLines = 3,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        CpText(ins.annualBannerDismiss)
+                    }
+                    Button(onClick = onOpen, shape = CircleShape) {
+                        CpText(ins.annualBannerAction, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CpMorphShape(MaterialShapes.Sunny))
+                        .background(MaterialTheme.colorScheme.tertiary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onTertiary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    CpText(
+                        text = ins.annualBannerTitle(report.year),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        maxLines = 1,
+                    )
+                    CpText(
+                        text = ins.annualBannerSubtitle(durationText, report.uniqueTrackCount),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                        maxLines = 2,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onDismiss) {
+                        CpText(ins.annualBannerDismiss)
+                    }
+                    Button(onClick = onOpen, shape = CircleShape) {
+                        CpText(ins.annualBannerAction, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
