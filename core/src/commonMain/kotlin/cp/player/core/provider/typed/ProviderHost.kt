@@ -145,6 +145,7 @@ class ProviderHost(
         op: String,
         key: Any,
         ttlMs: Long,
+        shouldCache: (T) -> Boolean = { true },
         block: suspend () -> T,
     ): T {
         fence()
@@ -176,7 +177,7 @@ class ProviderHost(
                     try {
                         val value = call { block() }
                         cp.player.core.util.platformSynchronized(cacheLock) {
-                            if (ttlMs > 0 && inflightReads[cacheKey] === created && sessionJob.isActive && isCurrent()) {
+                            if (ttlMs > 0 && shouldCache(value) && inflightReads[cacheKey] === created && sessionJob.isActive && isCurrent()) {
                                 readCache[cacheKey] = CachedReadEntry(value, currentTimeMillis(), ttlMs, staleGraceMs)
                                 readCache.trimTo(MAX_READ_CACHE_ENTRIES)
                             }
@@ -407,7 +408,12 @@ class ProviderHost(
 
     suspend fun getUserPlaylists(request: PagedIdRequest): PlaylistPage {
         validatePagedId(request)
-        return cachedRead("userPlaylists", "${request.id}|${request.limit}|${request.offset}", SHORT_TTL_MS) {
+        return cachedRead(
+            "userPlaylists",
+            "${request.id}|${request.limit}|${request.offset}",
+            SHORT_TTL_MS,
+            shouldCache = { it.items.isNotEmpty() },
+        ) {
             requireCapability(Capability.USER_PLAYLISTS)
             adapter.getUserPlaylists(request).also {
                 validatePage(it.items, request.limit, it.total, ::validatePlaylist)
@@ -486,7 +492,12 @@ class ProviderHost(
 
     suspend fun getRecommendedSongs(request: RecommendationsRequest): TrackPage {
         require(request.limit in 1..MAX_ITEMS)
-        return cachedRead("recSongs", "${request.limit}|${request.mode}", MEDIUM_TTL_MS) {
+        return cachedRead(
+            "recSongs",
+            "${request.limit}|${request.mode}",
+            MEDIUM_TTL_MS,
+            shouldCache = { it.items.isNotEmpty() },
+        ) {
             requireCapability(Capability.RECOMMENDED_SONGS)
             adapter.getRecommendedSongs(request).also {
                 validatePage(it.items, request.limit, it.total, ::validateTrack)
@@ -497,7 +508,12 @@ class ProviderHost(
 
     suspend fun getRecommendedPlaylists(request: RecommendationsRequest): PlaylistPage {
         require(request.limit in 1..MAX_ITEMS)
-        return cachedRead("recPlaylists", "${request.limit}|${request.mode}", MEDIUM_TTL_MS) {
+        return cachedRead(
+            "recPlaylists",
+            "${request.limit}|${request.mode}",
+            MEDIUM_TTL_MS,
+            shouldCache = { it.items.isNotEmpty() },
+        ) {
             requireCapability(Capability.RECOMMENDED_PLAYLISTS)
             adapter.getRecommendedPlaylists(request).also {
                 validatePage(it.items, request.limit, it.total, ::validatePlaylist)
@@ -508,7 +524,12 @@ class ProviderHost(
 
     suspend fun getPersonalizedPlaylists(request: RecommendationsRequest): PlaylistPage {
         require(request.limit in 1..MAX_ITEMS)
-        return cachedRead("persPlaylists", "${request.limit}|${request.mode}", MEDIUM_TTL_MS) {
+        return cachedRead(
+            "persPlaylists",
+            "${request.limit}|${request.mode}",
+            MEDIUM_TTL_MS,
+            shouldCache = { it.items.isNotEmpty() },
+        ) {
             requireCapability(Capability.PERSONALIZED_PLAYLISTS)
             adapter.getPersonalizedPlaylists(request).also {
                 validatePage(it.items, request.limit, it.total, ::validatePlaylist)
@@ -519,7 +540,12 @@ class ProviderHost(
 
     suspend fun getTopPlaylists(request: PlaylistBrowseRequest): PlaylistPage {
         validatePlaylistBrowse(request)
-        return cachedRead("topPlaylists", "${request.category}|${request.order}|${request.limit}", MEDIUM_TTL_MS) {
+        return cachedRead(
+            "topPlaylists",
+            "${request.category}|${request.order}|${request.limit}",
+            MEDIUM_TTL_MS,
+            shouldCache = { it.items.isNotEmpty() },
+        ) {
             requireCapability(Capability.TOP_PLAYLISTS)
             adapter.getTopPlaylists(request).also {
                 validatePage(it.items, request.limit, it.total, ::validatePlaylist)
@@ -530,7 +556,12 @@ class ProviderHost(
 
     suspend fun getHighqualityPlaylists(request: PlaylistBrowseRequest): PlaylistPage {
         validatePlaylistBrowse(request)
-        return cachedRead("hqPlaylists", "${request.category}|${request.order}|${request.limit}", MEDIUM_TTL_MS) {
+        return cachedRead(
+            "hqPlaylists",
+            "${request.category}|${request.order}|${request.limit}",
+            MEDIUM_TTL_MS,
+            shouldCache = { it.items.isNotEmpty() },
+        ) {
             requireCapability(Capability.HIGHQUALITY_PLAYLISTS)
             adapter.getHighqualityPlaylists(request).also {
                 validatePage(it.items, request.limit, it.total, ::validatePlaylist)
@@ -541,7 +572,12 @@ class ProviderHost(
 
     suspend fun getPersonalizedNewSongs(request: RecommendationsRequest): TrackPage {
         require(request.limit in 1..MAX_ITEMS)
-        return cachedRead("persNewSongs", "${request.limit}|${request.mode}", MEDIUM_TTL_MS) {
+        return cachedRead(
+            "persNewSongs",
+            "${request.limit}|${request.mode}",
+            MEDIUM_TTL_MS,
+            shouldCache = { it.items.isNotEmpty() },
+        ) {
             requireCapability(Capability.RECOMMENDATION_NEW_SONGS)
             adapter.getPersonalizedNewSongs(request).also {
                 validatePage(it.items, request.limit, it.total, ::validateTrack)
@@ -550,7 +586,12 @@ class ProviderHost(
         }
     }
 
-    suspend fun getBanners(): List<Banner> = cachedRead("banners", "all", MEDIUM_TTL_MS) {
+    suspend fun getBanners(): List<Banner> = cachedRead(
+        "banners",
+        "all",
+        MEDIUM_TTL_MS,
+        shouldCache = { it.isNotEmpty() },
+    ) {
         requireCapability(Capability.DISCOVERY_BANNERS)
         adapter.getBanners(Bytes(byteArrayOf())).also { page ->
             require(page.items.size <= MAX_ITEMS)
@@ -564,7 +605,12 @@ class ProviderHost(
         }.items
     }
 
-    suspend fun getRankings(): List<Ranking> = cachedRead("rankings", "all", MEDIUM_TTL_MS) {
+    suspend fun getRankings(): List<Ranking> = cachedRead(
+        "rankings",
+        "all",
+        MEDIUM_TTL_MS,
+        shouldCache = { it.isNotEmpty() },
+    ) {
         requireCapability(Capability.DISCOVERY_RANKINGS)
         adapter.getRankings(Bytes(byteArrayOf())).also { page ->
             require(page.items.size <= MAX_ITEMS)
@@ -577,7 +623,12 @@ class ProviderHost(
         }.items
     }
 
-    suspend fun getHotSearches(): List<Keyword> = cachedRead("hotSearches", "all", MEDIUM_TTL_MS) {
+    suspend fun getHotSearches(): List<Keyword> = cachedRead(
+        "hotSearches",
+        "all",
+        MEDIUM_TTL_MS,
+        shouldCache = { it.isNotEmpty() },
+    ) {
         requireCapability(Capability.HOT_SEARCHES)
         adapter.getHotSearches(Bytes(byteArrayOf())).also { page ->
             require(page.items.size <= MAX_ITEMS)
@@ -603,7 +654,12 @@ class ProviderHost(
 
     suspend fun getNewAlbums(request: AlbumBrowseRequest): AlbumPage {
         require(request.area.length in 1..32 && request.limit in 1..MAX_ITEMS)
-        return cachedRead("newAlbums", "${request.area}|${request.limit}", MEDIUM_TTL_MS) {
+        return cachedRead(
+            "newAlbums",
+            "${request.area}|${request.limit}",
+            MEDIUM_TTL_MS,
+            shouldCache = { it.items.isNotEmpty() },
+        ) {
             requireCapability(Capability.DISCOVERY_NEW_ALBUMS)
             adapter.getNewAlbums(request).also {
                 validatePage(it.items, request.limit, it.total, ::validateAlbum)
@@ -614,7 +670,12 @@ class ProviderHost(
 
     suspend fun getTopSongs(request: TopSongsRequest): TrackPage {
         require(request.region in setOf(0, 7, 8, 16, 96) && request.limit in 1..MAX_ITEMS)
-        return cachedRead("topSongs", "${request.region}|${request.limit}", MEDIUM_TTL_MS) {
+        return cachedRead(
+            "topSongs",
+            "${request.region}|${request.limit}",
+            MEDIUM_TTL_MS,
+            shouldCache = { it.items.isNotEmpty() },
+        ) {
             requireCapability(Capability.DISCOVERY_TOP_SONGS)
             adapter.getTopSongs(request).also {
                 validatePage(it.items, request.limit, it.total, ::validateTrack)
@@ -625,7 +686,12 @@ class ProviderHost(
 
     suspend fun getHotArtists(request: RecommendationsRequest): ArtistPage {
         require(request.limit in 1..MAX_ITEMS)
-        return cachedRead("hotArtists", "${request.limit}|${request.mode}", MEDIUM_TTL_MS) {
+        return cachedRead(
+            "hotArtists",
+            "${request.limit}|${request.mode}",
+            MEDIUM_TTL_MS,
+            shouldCache = { it.items.isNotEmpty() },
+        ) {
             requireCapability(Capability.DISCOVERY_HOT_ARTISTS)
             adapter.getHotArtists(request).also {
                 validatePage(it.items, request.limit, it.total, ::validateCatalogArtist)

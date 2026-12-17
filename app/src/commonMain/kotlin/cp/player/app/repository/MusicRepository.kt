@@ -203,7 +203,14 @@ class MusicRepository(
     ): MusicResult<T> {
         val key = readCacheKey(resource)
         val guardedRefresh: ((MusicResult<T>) -> Unit)? = onRefresh?.let { callback ->
-            { refreshed -> if (readCacheKey(resource) == key) callback(refreshed) }
+            { refreshed ->
+                if (readCacheKey(resource) == key) {
+                    // 后台换新返回空结果 / 失败时不要把已经上屏的有效列表冲掉：
+                    // 空列表按 shouldCache 判定为「不入缓存」，同样不应作为刷新结果下发。
+                    val data = refreshed.getOrNull()
+                    if (data == null || shouldCache(data)) callback(refreshed)
+                }
+            }
         }
         return cache.get(
             key = key,

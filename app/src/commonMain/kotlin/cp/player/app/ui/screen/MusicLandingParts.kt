@@ -130,6 +130,8 @@ internal fun homeTimeGreeting(): String {
  *
  * @param songs 日推曲目。为空时（本地模式 / 未登录）仍渲染封面占位与标题，
  *   随机按钮置灰 —— 首屏不会因为没数据塌成一块空白。
+ * @param dailyLoaded 日推首轮请求是否已落定；未落定前不显示「0 首」，
+ *   避免其他区块先回来时首屏闪现 0 首。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -137,6 +139,7 @@ internal fun MobileEditorialHero(
     songs: List<TrackSummary>,
     actions: HomeActions,
     modifier: Modifier = Modifier,
+    dailyLoaded: Boolean = true,
 ) {
     val home = cpStrings().home
     val lead = songs.firstOrNull()
@@ -224,13 +227,13 @@ internal fun MobileEditorialHero(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     CpText(
-                        text = home.trackCount(songs.size),
+                        text = if (dailyLoaded) home.trackCount(songs.size) else "…",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     CpText(
-                        text = formatTimeMs(totalMs),
+                        text = if (dailyLoaded) formatTimeMs(totalMs) else "--:--",
                         style = CpTypography.timecode(MaterialTheme.typography.labelSmall),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

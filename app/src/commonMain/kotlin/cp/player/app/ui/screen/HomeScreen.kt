@@ -838,6 +838,7 @@ internal fun MobileHomeLayout(
                 songs = state.dailySongs,
                 actions = actions,
                 modifier = Modifier.fillMaxWidth().fillParentMaxHeight(0.92f),
+                dailyLoaded = state.dailyLoaded,
             )
         }
         if (state.dailySongs.isNotEmpty()) {

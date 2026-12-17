@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,8 +53,16 @@ enum class NewSongRegion(val type: Int) {
     Korean(16),
 }
 
+private const val HOME_SECTION_RETRY_DELAY_MS = 600L
+
 data class HomeUiState(
     val dailySongs: List<TrackSummary> = emptyList(),
+    /**
+     * 日推首轮请求是否已经落定（拿到结果或已重试完仍为空 / 失败）。
+     * UI 用它区分「还没拉完」与「确实 0 首」：加载完成前不显示 0 首，
+     * 避免其他区块先回来时首页闪现 0 首日推。
+     */
+    val dailyLoaded: Boolean = false,
     val banners: List<BannerItem> = emptyList(),
     val rankings: List<RankingSummary> = emptyList(),
     val newAlbums: List<AlbumSummary> = emptyList(),
@@ -606,7 +615,11 @@ class HomePresenter(
     }
 
     private suspend fun loadDiscoveryHome(gen: Int): HomeUiState {
-        if (AppModel.activeProvider() == null) return HomeUiState(loading = false)
+        if (AppModel.activeProvider() == null) {
+            // 本地模式没有在线日推：标记首轮已落定，UI 不长期停在「加载中」占位。
+            _state.update { if (it.dailyLoaded) it else it.copy(dailyLoaded = true) }
+            return HomeUiState(loading = false)
+        }
         val sourceGen = AppModel.sourceGeneration.value
         val accountGen = AppModel.accountGeneration.value
 
@@ -614,109 +627,148 @@ class HomePresenter(
             // Each request publishes its section as soon as it completes. A slow banner or artist
             // endpoint can no longer keep already cached daily songs hidden behind the skeleton.
             val daily = async {
-                val result = safe {
-                    AppModel.musicRepository.getRecommendedSongs(onRefresh = { refreshed ->
-                        applyCachedRefresh(gen, sourceGen, accountGen, refreshed) { state, items ->
-                            state.copy(dailySongs = items)
-                        }
-                    })
+                val fetch: suspend () -> MusicResult<List<TrackSummary>> = {
+                    safe {
+                        AppModel.musicRepository.getRecommendedSongs(onRefresh = { refreshed ->
+                            applyCachedRefresh(gen, sourceGen, accountGen, refreshed) { state, items ->
+                                if (items.isEmpty()) state else state.copy(dailySongs = items, dailyLoaded = true)
+                            }
+                        })
+                    }
                 }
+                val result = fetchWithRetry(gen, sourceGen, accountGen, fetch)
                 applyLoadResult(gen, sourceGen, accountGen, result) { state, loaded ->
-                    state.copy(dailySongs = loaded.dataOrEmpty())
+                    val items = loaded.nonEmptyDataOrNull()
+                    state.copy(
+                        dailyLoaded = true,
+                        dailySongs = items ?: state.dailySongs,
+                    )
                 }
                 result
             }
             val recommended = async {
-                val result = safe {
-                    AppModel.musicRepository.getRecommendedPlaylists(onRefresh = { refreshed ->
-                        applyCachedRefresh(gen, sourceGen, accountGen, refreshed) { state, items ->
-                            state.copy(recommendedPlaylists = items)
-                        }
-                    })
+                val fetch: suspend () -> MusicResult<List<PlaylistSummary>> = {
+                    safe {
+                        AppModel.musicRepository.getRecommendedPlaylists(onRefresh = { refreshed ->
+                            applyCachedRefresh(gen, sourceGen, accountGen, refreshed) { state, items ->
+                                if (items.isEmpty()) state else state.copy(recommendedPlaylists = items)
+                            }
+                        })
+                    }
                 }
+                val result = fetchWithRetry(gen, sourceGen, accountGen, fetch)
                 applyLoadResult(gen, sourceGen, accountGen, result) { state, loaded ->
-                    state.copy(recommendedPlaylists = loaded.dataOrEmpty())
+                    val items = loaded.nonEmptyDataOrNull()
+                    if (items == null) state else state.copy(recommendedPlaylists = items)
                 }
                 result
             }
             val personalized = async {
-                val result = safe {
-                    AppModel.musicRepository.getPersonalizedPlaylists(30, onRefresh = { refreshed ->
-                        applyCachedRefresh(gen, sourceGen, accountGen, refreshed) { state, items ->
-                            state.copy(personalizedPlaylists = items)
-                        }
-                    })
+                val fetch: suspend () -> MusicResult<List<PlaylistSummary>> = {
+                    safe {
+                        AppModel.musicRepository.getPersonalizedPlaylists(30, onRefresh = { refreshed ->
+                            applyCachedRefresh(gen, sourceGen, accountGen, refreshed) { state, items ->
+                                if (items.isEmpty()) state else state.copy(personalizedPlaylists = items)
+                            }
+                        })
+                    }
                 }
+                val result = fetchWithRetry(gen, sourceGen, accountGen, fetch)
                 applyLoadResult(gen, sourceGen, accountGen, result) { state, loaded ->
-                    state.copy(personalizedPlaylists = loaded.dataOrEmpty())
+                    val items = loaded.nonEmptyDataOrNull()
+                    if (items == null) state else state.copy(personalizedPlaylists = items)
                 }
                 result
             }
             val banners = async {
-                val result = safe {
-                    AppModel.musicRepository.getBanners(onRefresh = { refreshed ->
-                        applyCachedRefresh(gen, sourceGen, accountGen, refreshed) { state, items ->
-                            state.copy(banners = items)
-                        }
-                    })
+                val fetch: suspend () -> MusicResult<List<BannerItem>> = {
+                    safe {
+                        AppModel.musicRepository.getBanners(onRefresh = { refreshed ->
+                            applyCachedRefresh(gen, sourceGen, accountGen, refreshed) { state, items ->
+                                if (items.isEmpty()) state else state.copy(banners = items)
+                            }
+                        })
+                    }
                 }
+                val result = fetchWithRetry(gen, sourceGen, accountGen, fetch)
                 applyLoadResult(gen, sourceGen, accountGen, result) { state, loaded ->
-                    state.copy(banners = loaded.dataOrEmpty())
+                    val items = loaded.nonEmptyDataOrNull()
+                    if (items == null) state else state.copy(banners = items)
                 }
                 result
             }
             val rankings = async {
-                val result = safe {
-                    AppModel.musicRepository.getRankings(onRefresh = { refreshed ->
-                        applyCachedRefresh(gen, sourceGen, accountGen, refreshed) { state, items ->
-                            state.copy(rankings = items)
-                        }
-                    })
+                val fetch: suspend () -> MusicResult<List<RankingSummary>> = {
+                    safe {
+                        AppModel.musicRepository.getRankings(onRefresh = { refreshed ->
+                            applyCachedRefresh(gen, sourceGen, accountGen, refreshed) { state, items ->
+                                if (items.isEmpty()) state else state.copy(rankings = items)
+                            }
+                        })
+                    }
                 }
+                val result = fetchWithRetry(gen, sourceGen, accountGen, fetch)
                 applyLoadResult(gen, sourceGen, accountGen, result) { state, loaded ->
-                    state.copy(rankings = loaded.dataOrEmpty())
+                    val items = loaded.nonEmptyDataOrNull()
+                    if (items == null) state else state.copy(rankings = items)
                 }
                 result
             }
             val albums = async {
-                val result = safe {
-                    AppModel.musicRepository.getNewAlbums(limit = 24, onRefresh = { refreshed ->
-                        applyCachedRefresh(gen, sourceGen, accountGen, refreshed) { state, items ->
-                            state.copy(newAlbums = items)
-                        }
-                    })
+                val fetch: suspend () -> MusicResult<List<AlbumSummary>> = {
+                    safe {
+                        AppModel.musicRepository.getNewAlbums(limit = 24, onRefresh = { refreshed ->
+                            applyCachedRefresh(gen, sourceGen, accountGen, refreshed) { state, items ->
+                                if (items.isEmpty()) state else state.copy(newAlbums = items)
+                            }
+                        })
+                    }
                 }
+                val result = fetchWithRetry(gen, sourceGen, accountGen, fetch)
                 applyLoadResult(gen, sourceGen, accountGen, result) { state, loaded ->
-                    state.copy(newAlbums = loaded.dataOrEmpty())
+                    val items = loaded.nonEmptyDataOrNull()
+                    if (items == null) state else state.copy(newAlbums = items)
                 }
                 result
             }
             val artists = async {
-                val result = safe {
-                    AppModel.musicRepository.getHotArtists(limit = 18, onRefresh = { refreshed ->
-                        applyCachedRefresh(gen, sourceGen, accountGen, refreshed) { state, items ->
-                            state.copy(hotArtists = items)
-                        }
-                    })
+                val fetch: suspend () -> MusicResult<List<ArtistSummary>> = {
+                    safe {
+                        AppModel.musicRepository.getHotArtists(limit = 18, onRefresh = { refreshed ->
+                            applyCachedRefresh(gen, sourceGen, accountGen, refreshed) { state, items ->
+                                if (items.isEmpty()) state else state.copy(hotArtists = items)
+                            }
+                        })
+                    }
                 }
+                val result = fetchWithRetry(gen, sourceGen, accountGen, fetch)
                 applyLoadResult(gen, sourceGen, accountGen, result) { state, loaded ->
-                    state.copy(hotArtists = loaded.dataOrEmpty())
+                    val items = loaded.nonEmptyDataOrNull()
+                    if (items == null) state else state.copy(hotArtists = items)
                 }
                 result
             }
             val newSongs = async {
-                val result = safe {
-                    AppModel.musicRepository.getNewSongsByRegion(
-                        NewSongRegion.All.type, limit = 20, onRefresh = { refreshed ->
-                            applyCachedRefresh(gen, sourceGen, accountGen, refreshed) { state, items ->
-                                if (state.newSongRegion == NewSongRegion.All) state.copy(newSongs = items) else state
-                            }
-                        },
-                    )
+                val fetch: suspend () -> MusicResult<List<TrackSummary>> = {
+                    safe {
+                        AppModel.musicRepository.getNewSongsByRegion(
+                            NewSongRegion.All.type, limit = 20, onRefresh = { refreshed ->
+                                applyCachedRefresh(gen, sourceGen, accountGen, refreshed) { state, items ->
+                                    if (state.newSongRegion == NewSongRegion.All && items.isNotEmpty()) {
+                                        state.copy(newSongs = items)
+                                    } else {
+                                        state
+                                    }
+                                }
+                            },
+                        )
+                    }
                 }
+                val result = fetchWithRetry(gen, sourceGen, accountGen, fetch)
                 applyLoadResult(gen, sourceGen, accountGen, result) { state, loaded ->
-                    if (state.newSongRegion == NewSongRegion.All) {
-                        state.copy(newSongs = loaded.dataOrEmpty())
+                    val items = loaded.nonEmptyDataOrNull()
+                    if (state.newSongRegion == NewSongRegion.All && items != null) {
+                        state.copy(newSongs = items)
                     } else {
                         state
                     }
@@ -724,13 +776,16 @@ class HomePresenter(
                 result
             }
             val user = async {
-                val result = safe {
-                    AppModel.musicRepository.getCurrentUserPlaylists(onRefresh = { refreshed ->
-                        applyCachedRefresh(gen, sourceGen, accountGen, refreshed) { state, items ->
-                            state.copy(userPlaylists = items, likedPlaylist = pickLikedPlaylist(items))
-                        }
-                    })
+                val fetch: suspend () -> MusicResult<List<PlaylistSummary>> = {
+                    safe {
+                        AppModel.musicRepository.getCurrentUserPlaylists(onRefresh = { refreshed ->
+                            applyCachedRefresh(gen, sourceGen, accountGen, refreshed) { state, items ->
+                                state.copy(userPlaylists = items, likedPlaylist = pickLikedPlaylist(items))
+                            }
+                        })
+                    }
                 }
+                val result = fetchWithRetry(gen, sourceGen, accountGen, fetch)
                 applyLoadResult(gen, sourceGen, accountGen, result) { state, loaded ->
                     val items = (loaded as? BackendResult.Success<List<PlaylistSummary>>)?.data
                     if (items == null) state else state.copy(userPlaylists = items, likedPlaylist = pickLikedPlaylist(items))
@@ -751,8 +806,27 @@ class HomePresenter(
 
             // 有任何区块可展示时不把单项失败升级成整页错误；否则保留日推/用户歌单的首要失败提示。
             val error = if (hasAnyCachedContent) null else (dailyResult.errorOrNull() ?: userResult.errorOrNull())
+            // 保留当轮已上屏的区块：并发分支写回后 `_state` 才是完整快照，不要用
+            // 进入函数前的旧副本整体覆盖，否则会出现「只加载了一部分」的页面。
             _state.value.copy(error = error)
         }
+    }
+
+    /**
+     * 首页各区块的一次重试：空列表（上游瞬时未就绪 / 会话恢复竞态）与可重试错误重试一次；
+     * 能力不支持、鉴权失败、明确不可重试的错误不重试。
+     */
+    private suspend fun <T> fetchWithRetry(
+        gen: Int,
+        sourceGen: Int,
+        accountGen: Int,
+        fetch: suspend () -> MusicResult<T>,
+    ): MusicResult<T> {
+        val first = fetch()
+        if (!first.shouldRetryHomeRequest() || !isRefreshCurrent(gen, sourceGen, accountGen)) return first
+        delay(HOME_SECTION_RETRY_DELAY_MS)
+        if (!isRefreshCurrent(gen, sourceGen, accountGen)) return first
+        return fetch()
     }
 
     private fun isRefreshCurrent(gen: Int, sourceGen: Int, accountGen: Int): Boolean =
@@ -778,6 +852,8 @@ class HomePresenter(
         transform: (HomeUiState, T) -> HomeUiState,
     ) {
         val data = (result as? BackendResult.Success)?.data ?: return
+        // 后台换新拿到空列表时保留当前已展示的数据：瞬时空响应不能把首页区块清空。
+        if (data is Collection<*> && data.isEmpty()) return
         if (isRefreshCurrent(gen, sourceGen, accountGen)) {
             _state.update { transform(it, data) }
         }
@@ -803,8 +879,19 @@ class HomePresenter(
     private suspend fun <T> safe(block: suspend () -> MusicResult<T>): MusicResult<T> =
         runCatchingExceptCancellation { block() }.getOrElse { BackendResult.Error(it.message ?: "", cause = it) }
 
-    private fun <T> MusicResult<List<T>>.dataOrEmpty(): List<T> =
-        (this as? BackendResult.Success)?.data.orEmpty()
+    private fun <T> MusicResult<List<T>>.nonEmptyDataOrNull(): List<T>? =
+        (this as? BackendResult.Success)?.data?.takeIf { it.isNotEmpty() }
+
+    /**
+     * 首页请求是否值得再拉一次：空列表（上游瞬时未就绪 / 会话恢复竞态）与可重试错误重试一次；
+     * 能力不支持、鉴权失败、明确不可重试的错误不重试。
+     */
+    private fun MusicResult<*>.shouldRetryHomeRequest(): Boolean = when (this) {
+        is BackendResult.Success -> (data as? Collection<*>)?.isEmpty() == true
+        is BackendResult.Error -> retryable != false &&
+            category !in setOf("Unsupported", "Authentication", "NotFound")
+        is BackendResult.Unsupported -> false
+    }
 
     private fun MusicResult<*>.errorOrNull(): String? = when (this) {
         is BackendResult.Error -> message
