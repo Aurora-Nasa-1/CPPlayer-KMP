@@ -31,7 +31,6 @@ import cp.player.app.platform.setMediaPermissionRequester
 import cp.player.app.platform.setNotificationPermissionRequester
 import cp.player.app.platform.setPlatformBackDispatcher
 import cp.player.app.ui.util.PageScrollRegistry
-import cp.player.app.version.AppVersion
 import cp.player.core.playback.flick.FlickEngineManager
 
 class MainActivity : ComponentActivity() {
@@ -54,21 +53,9 @@ class MainActivity : ComponentActivity() {
         // 私信通知的权限入口同理：用户在消息页开启某个联系人的推送、但系统通知被关掉时，
         // app 层经此再弹一次授权框（启动时那次用户可能拒过）。
         setNotificationPermissionRequester { requestNotificationPermissionIfNeeded() }
-        (application as CPPlayerApplication).backend
-        val pkgInfo = runCatching { packageManager.getPackageInfo(packageName, 0) }.getOrNull()
-        AppVersion.init(
-            versionName = pkgInfo?.versionName ?: BuildConfig.VERSION_NAME,
-            versionCode = pkgInfo?.let {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    it.longVersionCode.toInt()
-                } else {
-                    @Suppress("DEPRECATION")
-                    it.versionCode
-                }
-            } ?: BuildConfig.VERSION_CODE,
-            gitSha = BuildConfig.GIT_SHA,
-            releaseChannel = BuildConfig.RELEASE_CHANNEL,
-        )
+        val app = application as CPPlayerApplication
+        app.ensureAppVersionInitialized()
+        app.backend
         AppModel.markInitialized()
         // 让媒体会话服务随应用启动而创建，通知栏/锁屏/耳机控制才有宿主。
         // ⚠️ 这里必须用 startService 而不是 startForegroundService：

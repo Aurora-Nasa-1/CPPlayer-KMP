@@ -191,8 +191,10 @@ object SharedMedia3Player {
 
     /** 释放播放器与缓存。由 [Media3PlatformPlayer.release] 调用，避免留下已释放的单例。 */
     @Synchronized
-    fun release() {
-        instance?.release()
+    fun release(expected: ExoPlayer? = null) {
+        val current = instance
+        if (expected != null && current !== expected) return
+        current?.release()
         instance = null
         runCatching { mediaCache?.release() }
         mediaCache = null
@@ -258,11 +260,15 @@ internal class Media3PlatformPlayer(
 
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
+    @Volatile
+    private var isReleased = false
+
     private val focusController = AndroidAudioFocusController(
         context = context,
         storage = storage,
         mainHandler = mainHandler,
         isActivelyPlaying = {
+            if (isReleased) return@AndroidAudioFocusController false
             var active = false
             runOnMainThread {
                 val playWhenReady = runCatching { player.playWhenReady }.getOrDefault(false)
@@ -274,27 +280,46 @@ internal class Media3PlatformPlayer(
             active
         },
         onPauseByFocus = { _ ->
-            runOnMainThread {
-                player.pause()
+            postToMainThread {
+                if (!isReleased) {
+                    player.pause()
+                }
             }
         },
         onResumeByFocus = {
-            play()
+            if (!isReleased) {
+                play()
+            }
         },
         onDuckGainChanged = { gain ->
-            runOnMainThread {
-                player.volume = (lastRequestedVolume * gain).coerceIn(0f, 1f)
+            postToMainThread {
+                if (!isReleased) {
+                    player.volume = (lastRequestedVolume * gain).coerceIn(0f, 1f)
+                }
             }
         },
     )
+
+    /** 仅用于无需同步等待返回值的播放器操作，避免持锁线程向主线程阻塞等待造成 AB-BA 死锁。 */
+    private fun postToMainThread(block: () -> Unit) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+
     private fun runOnMainThread(block: () -> Unit) {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             block()
         } else {
             val latch = java.util.concurrent.CountDownLatch(1)
             mainHandler.post {
-                block()
-                latch.countDown()
+                try {
+                    block()
+                } finally {
+                    latch.countDown()
+                }
             }
             latch.await()
         }
@@ -454,7 +479,11 @@ internal class Media3PlatformPlayer(
     }
 
     init {
-        runOnMainThread { player.addListener(listener) }
+        postToMainThread {
+            if (!isReleased) {
+                player.addListener(listener)
+            }
+        }
         startPolling()
     }
 
@@ -757,11 +786,12 @@ internal class Media3PlatformPlayer(
     }
 
     override fun play() {
-        runOnMainThread {
+        postToMainThread {
+            if (isReleased) return@postToMainThread
             if (!focusController.requestAudioFocus()) {
                 player.pause()
                 _state.value = PlatformPlaybackState.Error("音频焦点被其他应用占用，无法开始播放")
-                return@runOnMainThread
+                return@postToMainThread
             }
             player.volume = (lastRequestedVolume * focusController.currentDuckGain).coerceIn(0f, 1f)
             player.play()
@@ -770,7 +800,8 @@ internal class Media3PlatformPlayer(
 
     override fun pause() {
         focusController.onUserPauseOrStop()
-        runOnMainThread {
+        postToMainThread {
+            if (isReleased) return@postToMainThread
             player.volume = lastRequestedVolume
             player.pause()
         }
@@ -812,7 +843,8 @@ internal class Media3PlatformPlayer(
         // 停止后引擎位置无意义，残留的待定 seek 只会让进度条停在旧目标上。
         pendingSeek.cancel()
         focusController.onUserPauseOrStop()
-        runOnMainThread {
+        postToMainThread {
+            if (isReleased) return@postToMainThread
             player.volume = lastRequestedVolume
             player.stop()
         }
@@ -820,6 +852,7 @@ internal class Media3PlatformPlayer(
     }
 
     override fun release() {
+        isReleased = true
         pollJob?.cancel()
         pollJob = null
         pendingSeek.cancel()
@@ -831,11 +864,12 @@ internal class Media3PlatformPlayer(
         audioEffectChain = null
         pendingAudioEffect = null
         observedSessionId = 0
-        runOnMainThread {
-            runCatching { player.removeListener(listener) }
+        val targetPlayer = player
+        postToMainThread {
+            runCatching { targetPlayer.removeListener(listener) }
             // 走单例的统一释放：既释放 ExoPlayer 也清掉缓存句柄，
             // 避免 SharedMedia3Player.instance 指向一个已释放的播放器。
-            SharedMedia3Player.release()
+            SharedMedia3Player.release(targetPlayer)
         }
         activeDrm = null
         runCatching { drmSessionManager?.release() }
@@ -847,7 +881,11 @@ internal class Media3PlatformPlayer(
     override fun setVolume(volume: Float) {
         val v = volume.coerceIn(0f, 1f)
         lastRequestedVolume = v
-        runOnMainThread { player.volume = (v * focusController.currentDuckGain).coerceIn(0f, 1f) }
+        postToMainThread {
+            if (!isReleased) {
+                player.volume = (v * focusController.currentDuckGain).coerceIn(0f, 1f)
+            }
+        }
     }
 
     override fun reloadAudioFocusPolicy() {

@@ -1,11 +1,13 @@
 package cp.player.app
 
 import android.app.Application
+import android.os.Build
 import cp.player.app.monitoring.AppMonitoring
 import cp.player.app.platform.installAndroidImageCacheLimit
 import cp.player.core.MusicBackend
 import cp.player.app.platform.lyricpush.HiddenApiExemptions
 import cp.player.app.platform.lyricpush.createAndroidLyricPusher
+import cp.player.app.version.AppVersion
 import cp.player.app.widget.AndroidWidgetBridge
 import cp.player.app.widget.NowPlayingWidgetCoordinator
 import cp.player.core.provider.typed.QuickJsWarmup
@@ -25,8 +27,34 @@ class CPPlayerApplication : Application() {
         )
     }
 
+    @Volatile
+    private var appVersionInitialized = false
+
+    internal fun ensureAppVersionInitialized() {
+        if (appVersionInitialized) return
+        synchronized(this) {
+            if (appVersionInitialized) return
+            val pkgInfo = runCatching { packageManager.getPackageInfo(packageName, 0) }.getOrNull()
+            AppVersion.init(
+                versionName = pkgInfo?.versionName ?: BuildConfig.VERSION_NAME,
+                versionCode = pkgInfo?.let {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        it.longVersionCode.toInt()
+                    } else {
+                        @Suppress("DEPRECATION")
+                        it.versionCode
+                    }
+                } ?: BuildConfig.VERSION_CODE,
+                gitSha = BuildConfig.GIT_SHA,
+                releaseChannel = BuildConfig.RELEASE_CHANNEL,
+            )
+            appVersionInitialized = true
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        ensureAppVersionInitialized()
         AppMonitoring.init(this)
         // 隐藏 API 豁免是**进程级、非永久**的，必须在主进程入口装一次
         // （ROM 更新 / 进程重建 / Shizuku binder 重建都会让它失效；防火墙调用前还会再装一次）。

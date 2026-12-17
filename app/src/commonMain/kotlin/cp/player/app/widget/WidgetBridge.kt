@@ -1,7 +1,10 @@
 package cp.player.app.widget
 
 import cp.player.app.AppModel
+import cp.player.core.playback.PlaybackController
 import cp.player.core.playback.PlaybackUiState
+import cp.player.core.util.platformSynchronized
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -10,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 平台侧小组件宿主桥接。
@@ -40,6 +44,8 @@ object NowPlayingWidgetCoordinator {
     private val _snapshotFlow = MutableStateFlow(WidgetPlaybackSnapshot())
     val snapshotFlow: StateFlow<WidgetPlaybackSnapshot> = _snapshotFlow.asStateFlow()
 
+    private val startLock = Any()
+
     @Volatile
     private var started = false
 
@@ -47,10 +53,17 @@ object NowPlayingWidgetCoordinator {
     private var lastStructuralSignature: Any? = null
 
     fun start() {
-        if (started) return
-        started = true
+        val shouldStart = platformSynchronized(startLock) {
+            if (started) {
+                false
+            } else {
+                started = true
+                true
+            }
+        }
+        if (!shouldStart) return
         scope.launch {
-            val playback = runCatching { AppModel.playback }.getOrNull() ?: return@launch
+            val playback = resolvePlaybackController() ?: return@launch
             val themeTupleFlow = combine(
                 AppModel.colorSourceFlow,
                 AppModel.coverSeedFlow,
@@ -99,6 +112,21 @@ object NowPlayingWidgetCoordinator {
 
     @Volatile
     private var lastPushMark: kotlin.time.TimeSource.Monotonic.ValueTimeMark? = null
+
+    /**
+     * 在主线程初始化/获取 [AppModel.playback]：Android 端 ExoPlayer/Media3 应在主线程构造与绑定，
+     * 避免与 `Dispatchers.Default` 竞争 `playbackController` 懒加载锁并向主线程派发等待导致死锁黑屏。
+     * 无主调度器的纯单测环境自动回退到直接读取。
+     */
+    private suspend fun resolvePlaybackController(): PlaybackController? = try {
+        withContext(Dispatchers.Main.immediate) {
+            runCatching { AppModel.playback }.getOrNull()
+        }
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Throwable) {
+        runCatching { AppModel.playback }.getOrNull()
+    }
 
     fun refreshNow() {
         PlatformWidgetHost.pushSnapshot(_snapshotFlow.value)
