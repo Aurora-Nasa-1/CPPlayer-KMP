@@ -20,12 +20,12 @@ import kotlin.math.roundToLong
  * |---|---|---|---|
  * | 汉语 | 声母按发音部位分 8 档（送气塞音最长、零声母 0） | 无（韵尾已含在韵母里） | 韵母开合 × 声调 × 虚词弱化 |
  * | 日语 | 0（清音起音极短） | 0 | **拍数**（涙=3 拍、木=1 拍）；促音整拍空槽 |
- * | 英语 | 0 | 词尾辅音 25~45ms | 音节重音比（首音节 1.0，其余 0.72） |
+ * | 英语 | 0 | CMUdict 尾音收势 0~45ms | CMUdict 音节重读位置（主重读 1.0 / 次重读 0.8 / 弱读 0.58） |
  */
 internal object KaraokeArticulation {
 
     /** 汉语声母类 → 辅音耗时基准（ms，正常语速）。索引与 [PinyinTimingTable.initialClass] 对齐。 */
-    private val ZH_ONSET_MS = longArrayOf(
+    internal val ZH_ONSET_MS = longArrayOf(
         0L,   // 0 零声母：啊/爱/我（y/w 起头）
         45L,  // 1 不送气塞音：b d g
         85L,  // 2 送气塞音：p t k
@@ -37,7 +37,7 @@ internal object KaraokeArticulation {
     )
 
     /** 汉语韵母类 → 弹性权重基准。索引与 [PinyinTimingTable.finalClass] 对齐。 */
-    private val ZH_FINAL_WEIGHT = floatArrayOf(
+    internal val ZH_FINAL_WEIGHT = floatArrayOf(
         1.30f, // 0 大开：a ia ua
         1.15f, // 1 中：o uo e ie
         0.80f, // 2 闭前：i ü
@@ -61,11 +61,10 @@ internal object KaraokeArticulation {
         '为', '从', '向', '对', '会', '要', '能', '很', '更', '最',
     )
 
-    /** 行末字的延音系数（乐句收束时的自然拉长）。调用方可按歌曲速度覆盖。 */
-    private const val LINE_END_LIFT = 1.55f
-
     /** 英语词尾辅音的收势上限（ms）。 */
     private const val MAX_CODA_MS = 45L
+
+    fun isChineseWeakWord(ch: Char): Boolean = ch in ZH_WEAK
 
     fun languageOf(text: String): KaraokeLanguage = when {
         text.any { PhoneticPriors.isJapaneseKana(it) } -> KaraokeLanguage.JA
@@ -76,16 +75,17 @@ internal object KaraokeArticulation {
     /**
      * 把 token 流展开成可上时间轴的段。
      *
+     * 末字延长音统一由 [SmartKaraokeLrcSynthesizer] 的 `endLiftMs` 控制，这里不再叠加乘数，
+     * 避免被算两次。
+     *
      * @param rate 语速系数（1.0 = 正常，越大越快）：只压缩辅音与气口，不动元音权重。
-     * @param lineEndLift 行末字的延音倍数。慢歌给 1.75（尾音拖得更长），快歌给 1.35（收得干脆）——
-     *   三种语言共用同一套规则，只是系数随 [cp.player.core.lyrics.SmartKaraokeLrcSynthesizer]
-     *   估出来的全曲语速变。
      */
     fun articulate(
         tokens: List<LyricToken>,
         language: KaraokeLanguage,
         rate: Float,
-        lineEndLift: Float = LINE_END_LIFT,
+        zhOnsetMs: LongArray = ZH_ONSET_MS,
+        zhFinalWeight: FloatArray = ZH_FINAL_WEIGHT,
     ): List<ArticulatedToken> {
         val out = mutableListOf<ArticulatedToken>()
 
@@ -99,36 +99,39 @@ internal object KaraokeArticulation {
                     out += ArticulatedToken(token.text, 0L, 0L, 1f, pause, silent = true)
                 token.kind == TokenKind.LATIN ->
                     // 行内夹杂的英文词：按音节切开，词尾辅音留收势
-                    out += englishWord(token.text, pause)
+                    out += englishWord(token.text, pause, rate)
                 language == KaraokeLanguage.JA && token.kind == TokenKind.HAN ->
                     out += ArticulatedToken(token.text, 0L, 0L, japaneseKanjiWeight(tokens, idx), pause)
                 language == KaraokeLanguage.JA ->
                     // 假名 / 长音符：一拍，不改暗区
                     out += ArticulatedToken(token.text, 0L, 0L, 1f, pause)
                 language == KaraokeLanguage.ZH && token.kind == TokenKind.HAN ->
-                    out += chineseHan(token.text, pause, rate)
+                    out += chineseHan(token.text, pause, rate, zhOnsetMs, zhFinalWeight)
                 else ->
                     out += ArticulatedToken(token.text, 0L, 0L, 1f, pause)
             }
-        }
-
-        // 行末延音：三种语言统一在这里加，避免各分支各自实现导致行为漂移
-        val lastVoiced = out.indexOfLast { it.weight > 0f && !it.silent }
-        if (lastVoiced >= 0 && lineEndLift != 1f) {
-            val tail = out[lastVoiced]
-            out[lastVoiced] = tail.copy(weight = tail.weight * lineEndLift)
         }
         return out
     }
 
     // ============ 汉语 ============
 
-    private fun chineseHan(token: String, pause: Long, rate: Float = 1f): ArticulatedToken {
+    private fun chineseHan(
+        token: String,
+        pause: Long,
+        rate: Float = 1f,
+        zhOnsetMs: LongArray = ZH_ONSET_MS,
+        zhFinalWeight: FloatArray = ZH_FINAL_WEIGHT,
+    ): ArticulatedToken {
         val ch = token.first()
-        val rawOnset = ZH_ONSET_MS[PinyinTimingTable.initialClass(ch)]
-        // 快歌（rate > 1.0）压缩辅音起音，避免暗区挤占过多元音发音窗口
-        val onset = if (rate > 1.0f) (rawOnset / rate).roundToLong().coerceAtLeast(15L) else rawOnset
-        var weight = ZH_FINAL_WEIGHT[PinyinTimingTable.finalClass(ch)]
+        val rawOnset = zhOnsetMs[PinyinTimingTable.initialClass(ch)]
+        // 快歌（rate > 1.0）压缩辅音起音，避免暗区挤占过多元音发音窗口；零声母保持 0ms
+        val onset = when {
+            rawOnset <= 0L -> 0L
+            rate > 1.0f -> (rawOnset / rate).roundToLong().coerceAtLeast(15L)
+            else -> rawOnset
+        }
+        var weight = zhFinalWeight[PinyinTimingTable.finalClass(ch)]
         // 三声最长（低平调可拖），四声略短（降调收得快），轻声最弱
         weight *= when (PinyinTimingTable.tone(ch)) {
             3 -> 1.10f
@@ -142,9 +145,11 @@ internal object KaraokeArticulation {
 
     // ============ 日语 ============
 
+    private val JA_PARTICLE_KANA = setOf('が', 'の', 'を', 'に', 'へ', 'と', 'で', 'は', 'も', 'や', 'か')
+
     /**
      * 汉字拍数：后接假名 / 孤字 ⇒ 训读，汉字连写 ⇒ 音读（见 [KanjiMoraTable.moraFor]）。
-     * 最长的「長音」与「促音」由 tokenizer 单独成 token，不走这里。
+     * 若紧跟的假名是动词/形容词送假名（非助词），扣减 1 拍避免把已拆出的送假名重复算给汉字。
      */
     private fun japaneseKanjiWeight(tokens: List<LyricToken>, idx: Int): Float {
         val token = tokens[idx]
@@ -155,7 +160,13 @@ internal object KaraokeArticulation {
         val prev = tokens.getOrNull(idx - 1)?.text?.lastOrNull()
         val followedByKana = next != null && PhoneticPriors.isJapaneseKana(next)
         val inRun = (prev != null && isKanji(prev)) || (next != null && isKanji(next))
-        return KanjiMoraTable.moraFor(ch, followedByKana, inRun).toFloat()
+        val mora = KanjiMoraTable.moraFor(ch, followedByKana, inRun)
+        val adjusted = if (followedByKana && next != null && next !in JA_PARTICLE_KANA && mora >= 3) {
+            mora - 1
+        } else {
+            mora
+        }
+        return adjusted.toFloat()
     }
 
     private fun isKanji(c: Char): Boolean = c in '\u4E00'..'\u9FFF' || c in '\u3400'..'\u4DBF'
@@ -169,20 +180,37 @@ internal object KaraokeArticulation {
      * 在每个核之后切开，再把纯辅音碎片并回前一段（`forever` → `fo|re|ver`）。
      * **切分结果拼回去必须等于原文**，否则整体退化成一段。
      */
-    private fun englishWord(raw: String, pause: Long): List<ArticulatedToken> {
+    private fun englishWord(raw: String, pause: Long, rate: Float): List<ArticulatedToken> {
         val lexical = raw.trim()
         val trailing = raw.substring(lexical.length)
         // 词典命中用词典权重（重读/弱读差一倍以上），否则退回音节数估算
         val total = PhoneticPriors.lexiconWeight(lexical)
             ?: maxOf(PhoneticPriors.estimateEnglishSyllables(lexical).toFloat() * 1.05f, 1f)
+        val rawCoda = PhoneticPriors.englishCodaMs(lexical) ?: codaMs(lexical)
+        val coda = when {
+            rawCoda <= 0L -> 0L
+            rate > 1.0f -> (rawCoda / rate).roundToLong().coerceAtLeast(10L)
+            else -> rawCoda
+        }
         val pieces = splitEnglishPieces(lexical)
         if (pieces.size <= 1) {
-            return listOf(ArticulatedToken(lexical + trailing, 0L, codaMs(lexical), total, pause))
+            return listOf(ArticulatedToken(lexical + trailing, 0L, coda, total, pause))
         }
-        // 词总权重由音节数给出，再按「首音节重读」分配
-        val ratios = List(pieces.size) { if (it == 0) 1f else 0.72f }
+        // 优先使用 CMUdict 重读位置分配音节占比；未命中时回退首音节重读
+        val stresses = PhoneticPriors.englishStressPattern(lexical)
+        val ratios = if (stresses != null && stresses.isNotEmpty()) {
+            List(pieces.size) { i ->
+                val stressIdx = (i * stresses.size) / pieces.size
+                when (stresses.getOrElse(stressIdx) { 0 }) {
+                    1 -> 1.00f
+                    2 -> 0.80f
+                    else -> 0.58f
+                }
+            }
+        } else {
+            List(pieces.size) { if (it == 0) 1.00f else 0.72f }
+        }
         val ratioSum = ratios.sum()
-        val coda = codaMs(lexical)
         return pieces.mapIndexed { i, piece ->
             val last = i == pieces.lastIndex
             ArticulatedToken(
@@ -195,7 +223,7 @@ internal object KaraokeArticulation {
         }
     }
 
-    /** 词尾辅音（收势）：以辅音结尾的词，最后一段字形提前停笔。 */
+    /** 词尾辅音（收势）：未命中 CMUdict 时的拼写兜底。 */
     private fun codaMs(raw: String): Long {
         val letters = raw.trim().lowercase().filter { it in 'a'..'z' }
         if (letters.isEmpty()) return 0L
@@ -208,6 +236,9 @@ internal object KaraokeArticulation {
         val tail = raw.substring(body.length)
         if (body.length <= 2) return listOf(raw)
         val isVowel = { c: Char -> c.lowercaseChar() in "aeiou" }
+        val lower = body.lowercase()
+        // 元音或 y 接 -ing（going / being / crying / flying）：避免把 -ing 的 i 并入前一个元音核
+        val ingBoundary = if (lower.endsWith("ing") && body.length >= 4) body.length - 3 else body.length
         val nuclei = mutableListOf<IntRange>()
         var i = 0
         while (i < body.length) {
@@ -219,18 +250,35 @@ internal object KaraokeArticulation {
                 continue
             }
             var j = i
-            while (j + 1 < body.length && isVowel(body[j + 1])) j++
+            val limit = if (i < ingBoundary) ingBoundary else body.length
+            while (j + 1 < limit && isVowel(body[j + 1])) j++
             nuclei += i..j
             i = j + 1
         }
-        // 词尾不发音的 e（are / time / love）不是一个音节
+        // 词尾不发音的 e / -ed / -es 不单独成音节（are / time / love / walked / loves）
         if (nuclei.size > 1) {
             val lastNucleus = nuclei.last()
-            if (lastNucleus.first == lastNucleus.last &&
-                body[lastNucleus.first].lowercaseChar() == 'e' &&
-                lastNucleus.last == body.lastIndex
-            ) {
-                nuclei.removeAt(nuclei.lastIndex)
+            val singleE = lastNucleus.first == lastNucleus.last &&
+                body[lastNucleus.first].lowercaseChar() == 'e'
+            if (singleE && lastNucleus.last == body.lastIndex) {
+                val lower = body.lowercase()
+                val syllabicLe = lower.endsWith("le") && lower.length >= 3 && lower[lower.length - 3] !in "aeiouy"
+                if (!syllabicLe) {
+                    nuclei.removeAt(nuclei.lastIndex)
+                }
+            } else if (singleE && lastNucleus.last == body.lastIndex - 1 && body.length >= 4) {
+                val lower = body.lowercase()
+                val tailChar = lower.last()
+                val prev = lower[lower.length - 3]
+                val beforePrev = lower[lower.length - 4]
+                val silentEd = tailChar == 'd' && prev !in "aeiouytd" && !(prev == 'l' && beforePrev !in "aeiouy")
+                val sibilant = prev in "sxz" ||
+                    lower.endsWith("shes") || lower.endsWith("ches") ||
+                    lower.endsWith("ces") || lower.endsWith("ges")
+                val silentEs = tailChar == 's' && prev !in "aeiouy" && !sibilant && !(prev == 'l' && beforePrev !in "aeiouy")
+                if (silentEd || silentEs) {
+                    nuclei.removeAt(nuclei.lastIndex)
+                }
             }
         }
         if (nuclei.size <= 1) return listOf(raw)

@@ -194,6 +194,11 @@ tasks.named<Test>("desktopTest") {
     // `--enable-native-access`：C ABI 原生音源走 FFM（SymbolLookup.libraryLookup），
     // 不显式开启会在每个用例里打 restricted-method 警告，将来版本会直接拒绝。
     jvmArgs("--enable-preview", "--enable-native-access=ALL-UNNAMED")
+    providers.gradleProperty("karaokeEvalDir").orElse(
+        providers.systemProperty("karaoke.eval.dir")
+    ).orNull?.let {
+        systemProperty("karaoke.eval.dir", it)
+    }
 }
 
 // Developer smoke test for an already-built provider ZIP. This runs the real

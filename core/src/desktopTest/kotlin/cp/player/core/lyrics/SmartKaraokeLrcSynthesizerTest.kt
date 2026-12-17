@@ -159,7 +159,10 @@ class SmartKaraokeLrcSynthesizerTest {
         assertEquals(listOf("beau", "ti", "ful"), KaraokeArticulation.splitEnglishPieces("beautiful"))
         assertEquals(listOf("are"), KaraokeArticulation.splitEnglishPieces("are"), "词尾不发音的 e 不单独成音节")
         assertEquals(listOf("sky"), KaraokeArticulation.splitEnglishPieces("sky"))
-        for (word in listOf("forever", "beautiful", "baby", "together", "way")) {
+        assertEquals(listOf("go", "ing"), KaraokeArticulation.splitEnglishPieces("going"))
+        assertEquals(listOf("cry", "ing"), KaraokeArticulation.splitEnglishPieces("crying"))
+        assertEquals(listOf("see", "ing"), KaraokeArticulation.splitEnglishPieces("seeing"))
+        for (word in listOf("forever", "beautiful", "baby", "together", "way", "going", "crying", "seeing")) {
             assertEquals(word, KaraokeArticulation.splitEnglishPieces(word).joinToString(""), "切分拼回必须等于原文")
         }
     }
@@ -307,6 +310,131 @@ class SmartKaraokeLrcSynthesizerTest {
         val durations = result.map { it.endTime - it.beginTime }
         assertTrue(durations.distinct().size > 2, "证据稀疏也应保留韵母、虚词与句尾节奏差异：$durations")
         assertTrue(durations[0] > durations[1], "开口韵光应长于闭口韵雨：$durations")
+    }
+
+    // ============ 改进项专项回归（P1~P7） ============
+
+    @Test
+    fun `P1 - singUnits counts English syllables and suffixes accurately`() {
+        fun units(text: String): Int = SmartKaraokeLrcSynthesizer.tokenize(text).sumOf {
+            SmartKaraokeLrcSynthesizer.singUnits(it)
+        }
+        assertEquals(3, units("beautiful"))
+        assertEquals(3, units("forever"))
+        assertEquals(1, units("walked"), "不发音的 -ed 后缀不应多算音节")
+        assertEquals(1, units("loves"), "不发音的 -es 后缀不应多算音节")
+        assertEquals(2, units("watches"), "咝音后的 -es 应算作独立音节")
+        assertEquals(3, units("creation"), "-tion 前的 ia 应拆分音节")
+        assertEquals(6, units("我爱你 forever"))
+    }
+
+    @Test
+    fun `P2 - chinese onset gap and English CMUdict stress actually affect word durations`() {
+        // 「他」(tā, 送气塞音 onset=85ms) 与 「阿」(ā, 零声母 onset=0ms) 同韵同调，仅声母暗区不同
+        val zhWords = SmartKaraokeLrcSynthesizer.synthesize(
+            listOf(
+                SyncedLyricLine(time = 1_000L, text = "他阿的歌"),
+                SyncedLyricLine(time = 4_000L, text = "下一句"),
+            ),
+        )[0].words
+        val taDur = zhWords[0].endTime - zhWords[0].beginTime
+        val aDur = zhWords[1].endTime - zhWords[1].beginTime
+        assertTrue(taDur > aDur + 20L, "送气塞音字「他」($taDur ms) 应明显长于零声母「阿」($aDur ms)")
+
+        // CMUdict 重读位置：forever 重音在第二音节 -re-，不再错给首音节 fo
+        val enWords = SmartKaraokeLrcSynthesizer.synthesize(
+            listOf(
+                SyncedLyricLine(time = 1_000L, text = "forever"),
+                SyncedLyricLine(time = 4_000L, text = "next"),
+            ),
+        )[0].words
+        assertEquals(3, enWords.size)
+        val foDur = enWords[0].endTime - enWords[0].beginTime
+        val reDur = enWords[1].endTime - enWords[1].beginTime
+        assertTrue(reDur > foDur, "forever 主重音在第二音节 re($reDur ms) 应长于首音节 fo($foDur ms)")
+    }
+
+    @Test
+    fun `P3 - closed or weak line endings stay short even with large excess`() {
+        val openLine = SmartKaraokeLrcSynthesizer.synthesize(
+            listOf(
+                SyncedLyricLine(time = 1_000L, text = "风吹啊"),
+                SyncedLyricLine(time = 10_000L, text = "下一句"),
+            ),
+        )[0].words
+        val weakLine = SmartKaraokeLrcSynthesizer.synthesize(
+            listOf(
+                SyncedLyricLine(time = 1_000L, text = "风吹的"),
+                SyncedLyricLine(time = 10_000L, text = "下一句"),
+            ),
+        )[0].words
+        val openTail = openLine.last().let { it.endTime - it.beginTime }
+        val weakTail = weakLine.last().let { it.endTime - it.beginTime }
+        assertTrue(openTail > weakTail + 250L, "开口音「啊」($openTail ms) 拖音应显著长于虚词「的」($weakTail ms)")
+    }
+
+    @Test
+    fun `P4 - local sliding window tempo adapts across slow verse and fast chorus`() {
+        val lines = buildList {
+            var t = 1_000L
+            // 慢速主歌（5 字占 3200ms -> ~590ms/字）
+            repeat(5) {
+                add(SyncedLyricLine(time = t, text = "夜色慢慢落"))
+                t += 3_200L
+            }
+            // 长间奏分隔段落（12s）
+            t += 12_000L
+            // 快速副歌（10 字占 2200ms -> ~200ms/字），其中第 3 句后是长过门
+            add(SyncedLyricLine(time = t, text = "快跑向前别回头看我啊")); t += 2_200L
+            add(SyncedLyricLine(time = t, text = "风在耳边呼啸着掠过呀")); t += 2_200L
+            add(SyncedLyricLine(time = t, text = "抓住这一刻的光芒闪烁")); t += 10_000L
+            add(SyncedLyricLine(time = t, text = "不再退缩勇敢往前走吧")); t += 2_200L
+            add(SyncedLyricLine(time = t, text = "终点就在前方等我们呢"))
+        }
+        val result = SmartKaraokeLrcSynthesizer.synthesize(lines)
+        val fastInterlude = result[7]
+        val fastSung = fastInterlude.words.last().endTime - fastInterlude.time
+        // 若被慢主歌(590ms/字)污染会拖到 5900ms+；局部滑窗快语速下应紧凑得多
+        assertTrue(fastSung < 4_200L, "快速副歌段内的过门行不应被慢主歌拉慢（实际 ${fastSung}ms）")
+    }
+
+    @Test
+    fun `P6 - explicit line endTime less than next time constrains singing window`() {
+        val input = listOf(
+            SyncedLyricLine(time = 1_000L, endTime = 2_200L, text = "海风吹拂着脸庞"),
+            SyncedLyricLine(time = 9_000L, text = "下一句"),
+        )
+        val first = SmartKaraokeLrcSynthesizer.synthesize(input)[0]
+        val sung = first.words.last().endTime - 1_000L
+        assertTrue(sung in 1_000L..2_400L, "明确 endTime=2200 应把歌唱时长约束在 ~1200ms 附近（实际 ${sung}ms）")
+    }
+
+    @Test
+    fun `P7 - similar line cluster transfers real word rhythm and tilde uses CHOON`() {
+        val donorWords = listOf(
+            SyncedWord("I ", 1_000L, 1_200L),
+            SyncedWord("want ", 1_200L, 1_450L),
+            SyncedWord("it ", 1_450L, 1_650L),
+            SyncedWord("that ", 1_650L, 1_900L),
+            SyncedWord("way", 1_900L, 3_000L),
+        )
+        val lines = listOf(
+            SyncedLyricLine(time = 1_000L, text = "I want it that way", words = donorWords),
+            SyncedLyricLine(time = 4_000L, text = "tell me why"),
+            SyncedLyricLine(time = 6_500L, text = "I want it that way"),
+            SyncedLyricLine(time = 20_000L, text = "end"),
+        )
+        val result = SmartKaraokeLrcSynthesizer.synthesize(lines)
+        val borrowed = result[2].words
+        assertEquals(donorWords.size, borrowed.size, "相似行簇应复用真逐字分词结构")
+        val lastDur = borrowed.last().let { it.endTime - it.beginTime }
+        val firstDur = borrowed.first().let { it.endTime - it.beginTime }
+        assertTrue(lastDur > firstDur * 3, "应继承原唱末词重拖比例：last=$lastDur first=$firstDur")
+        assertTrue(borrowed.last().endTime < 10_000L, "即使后接长间奏，复用簇也不应被撑满 13.5 秒")
+
+        val tokens = SmartKaraokeLrcSynthesizer.tokenize("ずっ~と～")
+        assertEquals(TokenKind.CHOON, tokens[2].kind, "~ 应统一走 CHOON")
+        assertEquals(TokenKind.CHOON, tokens[4].kind, "～ 应统一走 CHOON")
     }
 
     // ============ 气口 / 切分守恒 ============

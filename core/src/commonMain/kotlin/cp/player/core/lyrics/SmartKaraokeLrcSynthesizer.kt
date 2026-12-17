@@ -1,9 +1,11 @@
 package cp.player.core.lyrics
 
 import cp.player.core.playback.SyncedLyricLine
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToLong
 
 /**
  * 行级歌词 → 逐字（Karaoke）时间戳的合成器。
@@ -12,17 +14,18 @@ import kotlin.math.min
  * 标准 LRC 只给了「这一行什么时候开始唱」，没给字界。合成器做三件事：
  * 1. **切**：把行文本切成歌唱 token（汉字 / 假名 / 英文词 / 促音 / 长音 / 标点），
  *    并按标点注入气口 —— 见 [tokenize]；
- * 2. **分**：算出每个 token 该占多少时间（暗区 + 弹性段 + 收势 + 气口）；
+ * 2. **分**：算出每个 token 的时值需求 `demand = onsetMs + releaseMs + weight × vowelUnit`；
  * 3. **配**：把这一行的时长**整数配平**地分下去，保证不越界、不重叠、不出现零长段。
  *
  * ## 与「真逐字」的关系
  * - 原生带 `words` 的行**一律原样保留**（逐行降级，不是整首放弃）；
- * - 同曲里若已有若干行带真逐字，用它们反解出「每个字平均多少毫秒」，
- *   再拿它给没有逐字的行**钳一个合理语速区间** —— 见 [calibrateMsPerToken]。
+ * - 重复段落（相似行簇）若存在真逐字行，按比例直接复用其节奏轮廓；
+ * - 否则优先使用同段落内邻近真逐字行做局部锚点（见 [calibrateLocalAnchor]），
+ *   结合去偏后的滑窗局部语速与全曲语速规划行时长。
  *
  * ## 呈现层不在本文件
  * 三种语言的咬音差异（声母暗区 / 拍等时 / 词尾收势）在 [KaraokeArticulation]；
- * 词表在 [PinyinTimingTable] 与 [KanjiMoraTable]（均由 `scripts/` 生成）。
+ * 词表在 [PinyinTimingTable]、[KanjiMoraTable] 与 [EnglishLexiconTable]（均由 `scripts/` 生成）。
  */
 object SmartKaraokeLrcSynthesizer {
 
@@ -38,83 +41,474 @@ object SmartKaraokeLrcSynthesizer {
     /** 末字延长音的上限（再长就不像拖音，像卡住了）。 */
     private const val MAX_TAIL_MS = 1_200L
 
+    /** 未能估算全曲典型行跨度时的兜底行长。 */
+    private const val DEFAULT_LAST_LINE_SPAN_MS = 3_800L
+
+    /** 离群间奏判据：跨度超过邻域中位数的该倍数时不进入语速样本。 */
+    private const val INTERLUDE_SPAN_RATIO = 1.8f
+
+    /**
+     * 可校准的合成参数集（由离线评估工具拟合默认值）。
+     */
+    internal data class SynthesisTuning(
+        val plannedWeight: Float = 0.45f,
+        val typicalWeight: Float = 0.90f,
+        val anchorWeight: Float = 1.15f,
+        val phraseBoundaryWeight: Float = 0.05f,
+        val clusterMedianWeight: Float = 0.80f,
+        val explicitEndWeight: Float = 4.50f,
+        val caesuraStandardMs: Long = CAESURA_STANDARD_MS,
+        val caesuraStrongMs: Long = CAESURA_STRONG_MS,
+        val caesuraCjkSpaceMs: Long = CAESURA_CJK_SPACE_MS,
+        val caesuraWordSpaceMs: Long = CAESURA_WORD_SPACE_MS,
+        val caesuraLongSpaceMs: Long = CAESURA_LONG_SPACE_MS,
+        val lineStartOffsetMs: Long = 50L,
+        val zhOnsetMs: LongArray = KaraokeArticulation.ZH_ONSET_MS,
+        val zhFinalWeight: FloatArray = KaraokeArticulation.ZH_FINAL_WEIGHT,
+    )
+
+    internal val DEFAULT_TUNING = SynthesisTuning()
+
     /**
      * 把整首行级歌词升级为逐字歌词。
      *
-     * 已经带 `words` 的行原样返回；空白行原样返回；其余按行独立合成。
+     * 已经带 `words` 的行原样返回；空白行原样返回；其余结合全曲与局部语速、段落边界、
+     * 相似行簇以及已有 `endTime` 合成。
      */
-    fun synthesize(lines: List<SyncedLyricLine>): List<SyncedLyricLine> {
+    fun synthesize(lines: List<SyncedLyricLine>): List<SyncedLyricLine> =
+        synthesize(lines, DEFAULT_TUNING)
+
+    internal fun synthesize(
+        lines: List<SyncedLyricLine>,
+        tuning: SynthesisTuning,
+    ): List<SyncedLyricLine> {
         if (lines.isEmpty()) return emptyList()
         // 快路径：整首都已经是逐字，什么都不用做
         if (lines.all { it.words.isNotEmpty() }) return lines
 
-        val density = globalDensity(lines)
-        val anchor = calibrateMsPerToken(lines)
-        val tempo = estimateSongTempo(lines)
+        val context = buildSongContext(lines, tuning)
 
         return lines.mapIndexed { index, line ->
             if (line.words.isNotEmpty()) line
-            else synthesizeLine(line, lines.getOrNull(index + 1), density, anchor, tempo)
+            else synthesizeLine(index, line, lines.getOrNull(index + 1), context, tuning)
         }
+    }
+
+    // ============ 音节单位 ============
+
+    /**
+     * 统计单个 token 的歌唱音节单位数：
+     * - 汉字 / 假名 / 长音符 / 促音 计 1 拍单位；
+     * - 英文词按音节估算（CMUdict 优先 + 后缀规则）；
+     * - 标点计 0。
+     */
+    internal fun singUnits(token: LyricToken): Int = when (token.kind) {
+        TokenKind.HAN, TokenKind.KANA, TokenKind.CHOON, TokenKind.SOKUON -> 1
+        TokenKind.LATIN -> PhoneticPriors.estimateEnglishSyllables(token.text)
+        TokenKind.PUNCT -> 0
+    }
+
+    private fun countWordUnits(words: List<SyncedLyricLine.SyncedWord>, tuning: SynthesisTuning): Int =
+        words.sumOf { w ->
+            val u = tokenize(w.text, tuning).sumOf { singUnits(it) }
+            if (u > 0) u else if (w.text.isNotBlank()) 1 else 0
+        }
+
+    // ============ 全曲与局部上下文 ============
+
+    private data class ClusterDonor(
+        val index: Int,
+        val line: SyncedLyricLine,
+        val exactTextMatch: Boolean,
+        val editDistance: Int,
+    )
+
+    private class SongContext(
+        val lines: List<SyncedLyricLine>,
+        val tokensPerLine: List<List<LyricToken>>,
+        val unitsPerLine: IntArray,
+        val density: Float,
+        val typicalLineSpanMs: Long,
+        val sectionIds: IntArray,
+        val sampleRates: Array<Float?>,
+        val globalTempo: SongTempo,
+        val realRates: Array<Float?>,
+        val globalAnchor: Float?,
+        val clusterIdOfLine: IntArray,
+        val clusterMedianSingMs: Map<Int, Long>,
+        val clusterDonors: List<ClusterDonor?>,
+    )
+
+    private fun buildSongContext(lines: List<SyncedLyricLine>, tuning: SynthesisTuning): SongContext {
+        val n = lines.size
+        val tokensPerLine = lines.map { line ->
+            if (line.text.isBlank()) emptyList() else tokenize(line.text, tuning)
+        }
+        val unitsPerLine = IntArray(n) { i ->
+            tokensPerLine[i].sumOf { singUnits(it) }
+        }
+        val density = globalDensity(lines, unitsPerLine)
+
+        // 1. 原始跨度与邻域跨度中位数（剔除间奏前必须有局部基线）
+        val rawSpans = LongArray(n) { i ->
+            val next = lines.getOrNull(i + 1)
+            if (next != null && next.time > lines[i].time) next.time - lines[i].time else -1L
+        }
+        val validRawSpans = rawSpans.filter { it in 400L..30_000L }
+        val globalMedianSpan = medianLong(validRawSpans) ?: DEFAULT_LAST_LINE_SPAN_MS
+
+        val localSpanMedians = LongArray(n) { i ->
+            val neighbors = mutableListOf<Long>()
+            for (j in max(0, i - 5)..min(n - 1, i + 5)) {
+                if (j != i && rawSpans[j] in 400L..30_000L && !lines[j].text.isBlank()) {
+                    neighbors += rawSpans[j]
+                }
+            }
+            if (neighbors.size >= 2) medianLong(neighbors)!!
+            else if (rawSpans[i] in 400L..30_000L) rawSpans[i]
+            else globalMedianSpan
+        }
+
+        val isInterludeSpan = BooleanArray(n) { i ->
+            val sp = rawSpans[i]
+            sp <= 0L || sp < 400L || sp > 30_000L || sp > (localSpanMedians[i] * INTERLUDE_SPAN_RATIO).toLong()
+        }
+
+        val nonInterludeSpans = (0 until n).mapNotNull { i ->
+            if (!isInterludeSpan[i] && !lines[i].text.isBlank() && unitsPerLine[i] > 0) rawSpans[i] else null
+        }
+        val typicalLineSpanMs = medianLong(nonInterludeSpans)
+            ?: medianLong(validRawSpans)
+            ?: DEFAULT_LAST_LINE_SPAN_MS
+
+        // 2. 段落分割：行间间隔异常大或空白行作为段落边界
+        val sectionIds = IntArray(n)
+        var currentSection = 0
+        for (i in 0 until n) {
+            sectionIds[i] = currentSection
+            if (i == n - 1) break
+            val cur = lines[i]
+            val next = lines[i + 1]
+            val localBase = localSpanMedians[i].coerceAtLeast(1_500L)
+            val explicitEnd = cur.endTime?.takeIf { it > cur.time && it < next.time }
+            val boundary = cur.text.isBlank() || next.text.isBlank() || if (explicitEnd != null) {
+                (next.time - explicitEnd) > max(3_000L, (localBase * 1.2f).toLong())
+            } else {
+                rawSpans[i] > max(6_500L, (localBase * 2.0f).toLong())
+            }
+            if (boundary) currentSection++
+        }
+
+        // 3. 去偏后的逐行单位耗时样本（扣除行末拖音等效拍数，避免把末字延音算进句中语速）
+        val sampleRates = Array<Float?>(n) { i ->
+            val units = unitsPerLine[i]
+            val next = lines.getOrNull(i + 1)
+            if (units < 2 || lines[i].text.isBlank() || next == null || next.time <= lines[i].time) {
+                return@Array null
+            }
+            val tokens = tokensPerLine[i]
+            val lang = KaraokeArticulation.languageOf(lines[i].text)
+            val tailUnits = endHoldProfile(tokens, lang, null).probability * 1.15f
+            val effectiveUnits = units + tailUnits
+            val explicitEnd = lines[i].endTime?.takeIf { it > lines[i].time && it < next.time }
+            if (explicitEnd != null) {
+                val singMs = (explicitEnd - lines[i].time).coerceAtLeast(200L)
+                singMs.toFloat() / effectiveUnits
+            } else if (!isInterludeSpan[i]) {
+                val span = rawSpans[i]
+                (span - breathFor(span, density)).coerceAtLeast(200L).toFloat() / effectiveUnits
+            } else {
+                null
+            }
+        }
+        val globalTempo = computeTempoFromSamples(sampleRates.filterNotNull())
+
+        // 4. 真逐字行单位耗时（同样扣除行末拖音等效拍数，与 sampleRates 保持同口径）
+        val realRates = Array<Float?>(n) { i ->
+            val words = lines[i].words
+            if (words.size < 2) return@Array null
+            val span = (words.last().endTime - words.first().beginTime).toFloat()
+            val units = countWordUnits(words, tuning)
+            if (span <= 0f || units < 2) return@Array null
+            val tokens = tokensPerLine[i]
+            val lang = KaraokeArticulation.languageOf(lines[i].text)
+            val tailUnits = if (tokens.isNotEmpty()) endHoldProfile(tokens, lang, null).probability * 1.15f else 0f
+            (span / (units + tailUnits)).coerceIn(120f, 900f)
+        }
+        val allRealRates = realRates.filterNotNull()
+        val globalAnchor = if (allRealRates.size >= 3) {
+            medianFloat(allRealRates)?.coerceIn(120f, 900f)
+        } else {
+            null
+        }
+
+        // 5. 相似行簇（文本归一化相同或极小编辑距离）
+        val normalized = Array(n) { i -> normalizeForCluster(lines[i].text) }
+        val clusterIdOfLine = IntArray(n) { -1 }
+        val clusterMembers = mutableListOf<MutableList<Int>>()
+        val clusterReps = mutableListOf<String>()
+
+        for (i in 0 until n) {
+            val norm = normalized[i]
+            if (!isClusterableText(norm)) continue
+            var matchedCluster = -1
+            for (cIdx in clusterReps.indices) {
+                if (areSimilarNormalized(norm, clusterReps[cIdx])) {
+                    matchedCluster = cIdx
+                    break
+                }
+            }
+            if (matchedCluster < 0) {
+                matchedCluster = clusterMembers.size
+                clusterReps += norm
+                clusterMembers += mutableListOf(i)
+            } else {
+                clusterMembers[matchedCluster] += i
+            }
+            clusterIdOfLine[i] = matchedCluster
+        }
+
+        val clusterMedianSingMs = HashMap<Int, Long>()
+        val clusterDonors = MutableList<ClusterDonor?>(n) { null }
+
+        for (cIdx in clusterMembers.indices) {
+            val members = clusterMembers[cIdx]
+            if (members.size < 2) continue
+
+            val wordDonors = members.filter { lines[it].words.isNotEmpty() }
+            if (wordDonors.isNotEmpty()) {
+                for (targetIdx in members) {
+                    if (lines[targetIdx].words.isNotEmpty()) continue
+                    val targetLine = lines[targetIdx]
+                    val targetNorm = normalized[targetIdx]
+                    val bestDonorIdx = wordDonors.minWithOrNull(
+                        compareBy<Int>(
+                            { if (lines[it].words.joinToString("") { w -> w.text } == targetLine.text) 0 else 1 },
+                            { if (normalized[it] == targetNorm) 0 else 1 },
+                            { levenshtein(normalized[it], targetNorm) },
+                            { abs(it - targetIdx) },
+                        ),
+                    )
+                    if (bestDonorIdx != null) {
+                        val donorLine = lines[bestDonorIdx]
+                        val dist = levenshtein(normalized[bestDonorIdx], targetNorm)
+                        clusterDonors[targetIdx] = ClusterDonor(
+                            index = bestDonorIdx,
+                            line = donorLine,
+                            exactTextMatch = donorLine.words.joinToString("") { it.text } == targetLine.text,
+                            editDistance = dist,
+                        )
+                    }
+                }
+            } else {
+                // 簇内无真逐字时：用簇内各行歌唱跨度的中位数降低单行噪声
+                val cleanSingSpans = members.mapNotNull { m ->
+                    val next = lines.getOrNull(m + 1) ?: return@mapNotNull null
+                    if (next.time <= lines[m].time) return@mapNotNull null
+                    val explicit = lines[m].endTime?.takeIf { it > lines[m].time && it < next.time }
+                    if (explicit != null) {
+                        (explicit - lines[m].time).coerceAtLeast(MIN_SINGING_MS)
+                    } else if (!isInterludeSpan[m]) {
+                        val sp = rawSpans[m]
+                        (sp - breathFor(sp, density)).coerceAtLeast(MIN_SINGING_MS)
+                    } else {
+                        null
+                    }
+                }
+                val singSpans = if (cleanSingSpans.isNotEmpty()) {
+                    cleanSingSpans
+                } else {
+                    members.mapNotNull { m ->
+                        val sp = rawSpans[m]
+                        if (sp >= 400L) (sp - breathFor(sp, density)).coerceAtLeast(MIN_SINGING_MS) else null
+                    }
+                }
+                medianLong(singSpans)?.let { clusterMedianSingMs[cIdx] = it }
+            }
+        }
+
+        return SongContext(
+            lines = lines,
+            tokensPerLine = tokensPerLine,
+            unitsPerLine = unitsPerLine,
+            density = density,
+            typicalLineSpanMs = typicalLineSpanMs,
+            sectionIds = sectionIds,
+            sampleRates = sampleRates,
+            globalTempo = globalTempo,
+            realRates = realRates,
+            globalAnchor = globalAnchor,
+            clusterIdOfLine = clusterIdOfLine,
+            clusterMedianSingMs = clusterMedianSingMs,
+            clusterDonors = clusterDonors,
+        )
+    }
+
+    /** 滑窗局部语速：取同段落前后各 5 行加权中位数，再与全曲值按 0.7 / 0.3 混合。 */
+    private fun localTempoFor(index: Int, context: SongContext): SongTempo {
+        val global = context.globalTempo
+        val sec = context.sectionIds[index]
+        val weighted = ArrayList<Pair<Float, Float>>(11)
+        val from = max(0, index - 5)
+        val to = min(context.sampleRates.lastIndex, index + 5)
+        for (j in from..to) {
+            if (context.sectionIds[j] != sec) continue
+            val rate = context.sampleRates[j] ?: continue
+            val dist = abs(j - index)
+            val w = 1f / (1f + 0.35f * dist)
+            weighted += rate to w
+        }
+        if (weighted.size < 2) return global
+        val localTyp = weightedQuantile(weighted, 0.50f)?.coerceIn(140f, 900f) ?: return global
+        val localUpper = weightedQuantile(weighted, 0.70f)
+        val gTyp = global.typicalMs
+        val gMax = global.maxMs
+        return if (gTyp != null && gMax != null) {
+            val blendedTyp = (0.70f * localTyp + 0.30f * gTyp).coerceIn(140f, 900f)
+            val blendedMax = if (localUpper != null) {
+                val localMax = (localUpper * 1.5f).coerceIn(300f, 900f)
+                (0.70f * localMax + 0.30f * gMax).coerceIn(300f, 900f)
+            } else {
+                gMax
+            }
+            SongTempo(blendedTyp, blendedMax)
+        } else if (weighted.size >= 4 && localUpper != null) {
+            SongTempo(localTyp, (localUpper * 1.5f).coerceIn(300f, 900f))
+        } else {
+            global
+        }
+    }
+
+    /** 局部真逐字锚点：优先同段落 ±6 行内的真逐字行，否则回退全曲中位数。 */
+    private fun localAnchorFor(index: Int, context: SongContext): Float? {
+        val lines = context.lines
+        val sec = context.sectionIds[index]
+        val weighted = ArrayList<Pair<Float, Float>>()
+        var maxWordsInAnchor = 0
+        val from = max(0, index - 6)
+        val to = min(lines.lastIndex, index + 6)
+        for (j in from..to) {
+            if (context.sectionIds[j] != sec) continue
+            val r = context.realRates[j] ?: continue
+            val w = 1f / (1f + 0.40f * abs(j - index))
+            weighted += r to w
+            maxWordsInAnchor = max(maxWordsInAnchor, lines[j].words.size)
+        }
+        if (weighted.size >= 2 || (weighted.size == 1 && maxWordsInAnchor >= 4)) {
+            return weightedQuantile(weighted, 0.50f)?.coerceIn(120f, 900f)
+        }
+        return context.globalAnchor
     }
 
     // ============ 单行 ============
 
     private fun synthesizeLine(
+        index: Int,
         line: SyncedLyricLine,
         next: SyncedLyricLine?,
-        density: Float,
-        anchorMsPerToken: Float?,
-        tempo: SongTempo,
+        context: SongContext,
+        tuning: SynthesisTuning,
     ): SyncedLyricLine {
         if (line.text.isBlank()) return line
-        val tokens = tokenize(line.text)
+        val tokens = context.tokensPerLine[index]
         if (tokens.none { it.isPronounced }) return line
 
         val start = line.time
-        val nextStart = next?.time?.takeIf { it > start } ?: (line.endTime ?: (start + 3_800L))
-        val span = max(300L, nextStart - start)
-        val syllableCount = tokens.count { it.isPronounced }
+        val nextStart = next?.time?.takeIf { it > start }
+        val explicitEnd = line.endTime?.takeIf { it > start && (nextStart == null || it < nextStart) }
+        val effectiveEnd = nextStart ?: explicitEnd ?: (start + context.typicalLineSpanMs)
+        val span = max(300L, effectiveEnd - start)
 
-        // 窗口上限：行尾永远要给下一行留出安全距离（短跨度时宁可挤，也不越界）
+        val unitCount = context.unitsPerLine[index].coerceAtLeast(1)
+        val tempo = localTempoFor(index, context)
+        val anchorMsPerUnit = localAnchorFor(index, context)
+        val donor = context.clusterDonors[index]
         val maxWindow = (span - SAFE_TAIL_MS).coerceAtLeast(120L)
+
+        // 若相似行簇里有完全同文本的真逐字行，直接按本行跨度缩放复用其字时间比例
+        if (donor != null && donor.exactTextMatch && donor.line.words.isNotEmpty()) {
+            return applyClusterDonorTiming(
+                line = line,
+                donorLine = donor.line,
+                span = span,
+                maxWindow = maxWindow,
+                nextStart = nextStart,
+                explicitEnd = explicitEnd,
+                density = context.density,
+            )
+        }
+
+        // 若有相似行（小编辑距离）真逐字行，可作为强速率锚点；若簇无真逐字，用簇内中位时长
+        val clusterId = context.clusterIdOfLine[index]
+        val clusterDurationHint = if (donor != null && donor.line.words.isNotEmpty()) {
+            val donorSpan = (donor.line.words.last().endTime - min(donor.line.time, donor.line.words.first().beginTime))
+                .coerceAtLeast(MIN_SINGING_MS)
+            val donorUnits = countWordUnits(donor.line.words, tuning).coerceAtLeast(1)
+            (donorSpan.toFloat() * unitCount / donorUnits).toLong()
+        } else if (clusterId >= 0) {
+            context.clusterMedianSingMs[clusterId]
+        } else {
+            null
+        }
+
+        val language = KaraokeArticulation.languageOf(line.text)
+        val endHold = endHoldProfile(tokens, language, tempo.typicalMs)
+        val tailUnits = endHold.probability * 1.15f
+
+        val explicitSingMs = explicitEnd?.let { (it - start).coerceAtLeast(MIN_SINGING_MS) }
         val durationEstimate = estimateLineDuration(
             span = span,
-            syllableCount = syllableCount,
-            density = density,
+            unitCount = unitCount,
+            tailUnits = tailUnits,
+            density = context.density,
             tempo = tempo,
-            anchorMsPerToken = anchorMsPerToken,
+            anchorMsPerUnit = anchorMsPerUnit,
             hasPhraseBoundary = tokens.any { it.pauseAfterMs > 0L },
+            clusterDurationMs = clusterDurationHint,
+            explicitEndDurationMs = explicitSingMs,
+            tuning = tuning,
         )
         val window = durationEstimate.durationMs.coerceIn(min(MIN_SINGING_MS, maxWindow), maxWindow)
+        // 纯 LRC 行首时间戳通常早于歌手开口 ~50~84ms；若已有精确 endTime（如 TTML 行级）则不额外右移
+        val startOffset = if (explicitEnd == null && tuning.lineStartOffsetMs > 0L &&
+            window > unitCount * 60L + tuning.lineStartOffsetMs
+        ) {
+            tuning.lineStartOffsetMs
+        } else {
+            0L
+        }
+        val singingBudget = (window - startOffset).coerceAtLeast(min(MIN_SINGING_MS, maxWindow))
 
-        // 【L1】句中长停顿/呼吸口识别与富余时间分配：
-        // 算出正常发音基准，多出的时间若有标点气口则优先充入行内停顿，让进度在停顿处驻留停留
+        // 【L1】句中长停顿/呼吸口识别与富余时间分配
         val typicalRate = tempo.typicalMs ?: 340f
-        val expectedSingMs = (syllableCount * typicalRate).toLong()
-        val totalExcess = (window - expectedSingMs).coerceAtLeast(0L)
+        val expectedSingMs = (unitCount * typicalRate).toLong()
+        val totalExcess = (singingBudget - expectedSingMs).coerceAtLeast(0L)
 
-        val expandablePauseTokens = tokens.count { it.pauseAfterMs >= CAESURA_STANDARD_MS }
+        val expandablePauseTokens = tokens.count { it.pauseAfterMs >= tuning.caesuraStandardMs }
         val extraPauseTotal = if (expandablePauseTokens > 0 && totalExcess > 100L) {
             (totalExcess * 0.55f).toLong().coerceIn(0L, expandablePauseTokens * 1000L)
         } else 0L
         val extraPauseEach = if (expandablePauseTokens > 0) extraPauseTotal / expandablePauseTokens else 0L
 
-        // 末字延长音分配（剩余富余时间的一半，上限 1200ms）
+        // 单一末字延长控制（不再与 articulate 的 lineEndLift 重复加成）
         val remainingExcess = totalExcess - extraPauseTotal
-        val tailMs = (remainingExcess * 0.5f).toLong().coerceIn(0L, MAX_TAIL_MS)
-        val coreWindow = (window - tailMs - extraPauseTotal).coerceAtLeast(syllableCount * 60L)
+        val tailCap = if (endHold.shortCapped) 100L else MAX_TAIL_MS
+        val endLiftMs = (remainingExcess * endHold.probability).toLong().coerceIn(0L, tailCap)
+        val coreWindow = (singingBudget - endLiftMs - extraPauseTotal).coerceAtLeast(unitCount * 60L)
 
-        // 语速系数：全曲典型音节耗时约为 360ms。
-        // msPerSyllable 越小，rate 越大（越大越快），用于压缩辅音暗区与微气口
-        val msPerSyllable = (coreWindow.toFloat() / syllableCount).coerceAtLeast(50f)
-        val rate = (360f / msPerSyllable).coerceIn(0.5f, 2.5f)
-        val language = KaraokeArticulation.languageOf(line.text)
-        var parts = KaraokeArticulation.articulate(tokens, language, rate, lineEndLiftOf(tempo))
+        val msPerUnit = (coreWindow.toFloat() / unitCount).coerceAtLeast(50f)
+        val rate = (360f / msPerUnit).coerceIn(0.5f, 2.5f)
+        var parts = KaraokeArticulation.articulate(
+            tokens = tokens,
+            language = language,
+            rate = rate,
+            zhOnsetMs = tuning.zhOnsetMs,
+            zhFinalWeight = tuning.zhFinalWeight,
+        )
 
         if (extraPauseEach > 0L) {
             parts = parts.map { part ->
-                if (part.pauseMs >= CAESURA_STANDARD_MS) part.copy(pauseMs = part.pauseMs + extraPauseEach) else part
+                if (part.pauseMs >= tuning.caesuraStandardMs) part.copy(pauseMs = part.pauseMs + extraPauseEach) else part
             }
         }
 
@@ -124,7 +518,7 @@ object SmartKaraokeLrcSynthesizer {
             MIN_VISIBLE_MS
         }
 
-        // ---- 预算：固定项（气口）先扣，剩下按权重分 ----
+        // ---- 预算：气口先扣；声母暗区 + 词尾收势 + 元音弹性共同组成时值需求 ----
         fun fixedMs() = parts.sumOf { it.pauseMs }
         val mins = parts.map { part ->
             if (part.silent || part.weight <= 0f) 0L else minVisible
@@ -139,17 +533,19 @@ object SmartKaraokeLrcSynthesizer {
             }
             elastic = coreWindow - fixedMs()
         }
-        val durations = apportion(elastic.coerceAtLeast(0L), parts.map { it.weight }, mins)
+
+        val demands = computeDemands(parts, elastic.coerceAtLeast(0L))
+        val durations = apportion(elastic.coerceAtLeast(0L), demands, mins)
 
         // ---- 落轴 ----
         val words = ArrayList<SyncedLyricLine.SyncedWord>(parts.size)
-        var cursor = start
+        var cursor = start + startOffset
+        var lastVoicedWordIndex = -1
         for (i in parts.indices) {
             val part = parts[i]
             val allocated = durations[i]
             when {
                 part.silent -> {
-                    // 促音：整拍静默。字形只占最后 1ms（渲染器不允许零长段），亮起即接下一字的辅音
                     cursor += allocated
                     if (part.text.isNotBlank()) {
                         val end = max(cursor, start)
@@ -159,16 +555,16 @@ object SmartKaraokeLrcSynthesizer {
                 }
 
                 part.weight > 0f -> {
-                    // 【L6】首字严格从 start 开始，消除起音迟钝；【L8】连续音节首尾相接，杜绝人工制造的字间空转死区
+                    // 【L6】首字从起音点开始，【L8】连续音节首尾相接，辅音重/收势长的字已通过 demand 多分到时间
                     val begin = cursor
                     val dur = allocated.coerceAtLeast(1L)
                     val end = begin + dur
                     words += SyncedLyricLine.SyncedWord(part.text, begin, end)
+                    lastVoicedWordIndex = words.lastIndex
                     cursor = end
                 }
 
                 else -> {
-                    // 行首标点这类没有时值的段：给 1ms 占位，保证文本不丢
                     cursor += allocated
                     if (part.text.isNotBlank()) {
                         val begin = max(cursor, beginOfLast(words, start))
@@ -176,99 +572,297 @@ object SmartKaraokeLrcSynthesizer {
                     }
                 }
             }
-            // 【L1】行内气口/停顿：拉开停顿区间，使高亮在此驻留停顿
             cursor += part.pauseMs
         }
 
-        // 末字延长音：把「本该留白前的那截」全部给最后一个有字的段，
-        // 视觉上就是那个字一直亮着被拖长，而不是整句均匀变慢。上限钳制在 2200ms 内，防止发呆卡顿。
-        if (tailMs > 0L && words.isNotEmpty()) {
-            val lastIndex = words.lastIndex
-            val last = words[lastIndex]
-            val lastBaseDur = last.endTime - last.beginTime
-            val effectiveTail = min(tailMs, (2_200L - lastBaseDur).coerceAtLeast(0L))
-            words[lastIndex] = last.copy(endTime = last.endTime + effectiveTail)
-        }
-
-        // 兜底钳制：末字绝不允许压到下一行头上。
-        if (words.isNotEmpty()) {
-            val limit = nextStart - 40L
-            val last = words.last()
-            if (last.endTime > limit && limit > start) {
-                if (last.beginTime >= limit) {
-                    val totalSpan = (limit - start).coerceAtLeast(words.size.toLong())
-                    var c = start
-                    val oldTotal = (last.endTime - start).coerceAtLeast(1L)
-                    for (i in words.indices) {
-                        val w = words[i]
-                        val wDur = maxOf(1L, (w.endTime - w.beginTime) * totalSpan / oldTotal)
-                        words[i] = w.copy(beginTime = c, endTime = c + wDur)
-                        c += wDur
-                    }
-                } else {
-                    words[words.lastIndex] = last.copy(endTime = max(last.beginTime + 1L, limit))
+        // 末字延长音：只加在最后一个有声字上，上限钳制在 2200ms 内，防止发呆卡顿
+        if (endLiftMs > 0L && lastVoicedWordIndex >= 0) {
+            val lastVoiced = words[lastVoicedWordIndex]
+            val lastBaseDur = lastVoiced.endTime - lastVoiced.beginTime
+            val effectiveTail = min(endLiftMs, (2_200L - lastBaseDur).coerceAtLeast(0L))
+            if (effectiveTail > 0L) {
+                words[lastVoicedWordIndex] = lastVoiced.copy(endTime = lastVoiced.endTime + effectiveTail)
+                for (j in (lastVoicedWordIndex + 1) until words.size) {
+                    val w = words[j]
+                    words[j] = w.copy(beginTime = w.beginTime + effectiveTail, endTime = w.endTime + effectiveTail)
                 }
             }
         }
 
-        // 与 AMLL 的 TTML 呈现一致：最后一个字扫完后，列表焦点提前移动到下一行，
-        // 但下一行逐字动画仍严格等到它自己的 start 才开始。
-        // 逐字扫光只到 words 末字，行焦点则在这里收尾 —— 两者都必须在间奏里结束，
-        // 否则长间奏会一直停留在上一行，不自动切到下一行。
+        // 兜底钳制：末字绝不允许压到下一行头上
+        if (nextStart != null && words.isNotEmpty()) {
+            clampWordsBefore(words, start, nextStart - 40L)
+        }
+
         val singingEnd = words.lastOrNull()?.endTime ?: line.endTime ?: (start + span)
         return line.copy(words = words, endTime = singingEnd)
+    }
+
+    /**
+     * 计算每个分段的「时值需求」：`demand_i = onsetMs_i + releaseMs_i + weight_i * vowelUnit`。
+     *
+     * 其中 `vowelUnit` 由可用弹性预算反推，使所有分段的 `demand` 之和恰好等于 [elastic]。
+     * 当极短跨度导致辅音基准和过大时，按比例缩放辅音部分以保留元音弹性区分度。
+     */
+    private fun computeDemands(parts: List<ArticulatedToken>, elastic: Long): List<Float> {
+        var weightSum = 0.0
+        var consonantSum = 0L
+        for (p in parts) {
+            if (p.weight > 0f) {
+                weightSum += p.weight
+                if (!p.silent) {
+                    consonantSum += (p.onsetMs + p.releaseMs).coerceAtLeast(0L)
+                }
+            }
+        }
+        if (weightSum <= 0.0 || elastic <= 0L) {
+            return List(parts.size) { 0f }
+        }
+        val maxConsonantBudget = elastic * 0.55f
+        val consonantScale = if (consonantSum > maxConsonantBudget && consonantSum > 0L) {
+            maxConsonantBudget / consonantSum.toFloat()
+        } else {
+            1f
+        }
+        val effectiveConsonant = consonantSum * consonantScale
+        val vowelUnit = ((elastic.toFloat() - effectiveConsonant) / weightSum.toFloat()).coerceAtLeast(0f)
+        return parts.map { p ->
+            if (p.weight <= 0f) {
+                0f
+            } else {
+                val cons = if (p.silent) 0f else (p.onsetMs + p.releaseMs).coerceAtLeast(0L) * consonantScale
+                cons + p.weight * vowelUnit
+            }
+        }
+    }
+
+    private fun applyClusterDonorTiming(
+        line: SyncedLyricLine,
+        donorLine: SyncedLyricLine,
+        span: Long,
+        maxWindow: Long,
+        nextStart: Long?,
+        explicitEnd: Long?,
+        density: Float,
+    ): SyncedLyricLine {
+        val start = line.time
+        val donorWords = donorLine.words
+        val donorStart = min(donorLine.time, donorWords.first().beginTime)
+        val donorEnd = donorWords.last().endTime
+        val donorSingSpan = (donorEnd - donorStart).coerceAtLeast(100L)
+
+        val targetSingSpan = when {
+            explicitEnd != null -> (explicitEnd - start).coerceIn(min(MIN_SINGING_MS, maxWindow), maxWindow)
+            nextStart != null -> {
+                val allow = (span - breathFor(span, density)).coerceIn(min(MIN_SINGING_MS, maxWindow), maxWindow)
+                if (allow > donorSingSpan * 1.45f) {
+                    min(allow, (donorSingSpan * 1.25f).toLong()).coerceIn(min(MIN_SINGING_MS, maxWindow), maxWindow)
+                } else {
+                    allow
+                }
+            }
+            else -> donorSingSpan.coerceIn(min(MIN_SINGING_MS, maxWindow), maxWindow)
+        }
+
+        val scaled = ArrayList<SyncedLyricLine.SyncedWord>(donorWords.size)
+        var cursor = start
+        for (w in donorWords) {
+            val relB = ((w.beginTime - donorStart).toDouble() / donorSingSpan).coerceIn(0.0, 1.0)
+            val relE = ((w.endTime - donorStart).toDouble() / donorSingSpan).coerceIn(relB, 1.0)
+            val b = max(cursor, start + (relB * targetSingSpan).roundToLong())
+            val e = max(b + 1L, start + (relE * targetSingSpan).roundToLong())
+            scaled += SyncedLyricLine.SyncedWord(w.text, b, e)
+            cursor = e
+        }
+        if (nextStart != null && scaled.isNotEmpty()) {
+            clampWordsBefore(scaled, start, nextStart - 40L)
+        }
+        val singingEnd = scaled.lastOrNull()?.endTime ?: line.endTime ?: (start + span)
+        return line.copy(words = scaled, endTime = singingEnd)
+    }
+
+    private fun clampWordsBefore(words: MutableList<SyncedLyricLine.SyncedWord>, start: Long, limit: Long) {
+        val last = words.last()
+        if (last.endTime > limit && limit > start) {
+            if (last.beginTime >= limit) {
+                val totalSpan = (limit - start).coerceAtLeast(words.size.toLong())
+                var c = start
+                val oldTotal = (last.endTime - start).coerceAtLeast(1L)
+                for (i in words.indices) {
+                    val w = words[i]
+                    val wDur = maxOf(1L, (w.endTime - w.beginTime) * totalSpan / oldTotal)
+                    words[i] = w.copy(beginTime = c, endTime = c + wDur)
+                    c += wDur
+                }
+            } else {
+                words[words.lastIndex] = last.copy(endTime = max(last.beginTime + 1L, limit))
+            }
+        }
     }
 
     private fun beginOfLast(words: List<SyncedLyricLine.SyncedWord>, fallback: Long): Long =
         words.lastOrNull()?.endTime ?: fallback
 
-    // ============ 时长规划 ============
+    // ============ 末字拖音概率 ============
 
-    /**
-     * 一行的时长规划结果。
-     *
-     * @param coreMs 按权重均匀分配的那部分
-     * @param singMs 整行实际占用（= coreMs + 末字延长）
-     */
-    private data class LinePlan(val coreMs: Long, val singMs: Long)
+    private data class EndHoldProfile(val probability: Float, val shortCapped: Boolean)
+
+    private val JA_OPEN_KANA = setOf(
+        'あ', 'か', 'が', 'さ', 'ざ', 'た', 'だ', 'な', 'は', 'ば', 'ぱ', 'ま', 'や', 'ら', 'わ', 'ぁ', 'ゃ',
+        'お', 'こ', 'ご', 'そ', 'ぞ', 'と', 'ど', 'の', 'ほ', 'ぼ', 'ぽ', 'も', 'よ', 'ろ', 'を', 'ぉ', 'ょ',
+        'ア', 'カ', 'ガ', 'サ', 'ザ', 'タ', 'ダ', 'ナ', 'ハ', 'バ', 'パ', 'マ', 'ヤ', 'ラ', 'ワ', 'ァ', 'ャ',
+        'オ', 'コ', 'ゴ', 'ソ', 'ゾ', 'ト', 'ド', 'ノ', 'ホ', 'ボ', 'ポ', 'モ', 'ヨ', 'ロ', 'ヲ', 'ォ', 'ョ',
+    )
+
+    private val JA_MID_KANA = setOf(
+        'え', 'け', 'げ', 'せ', 'ぜ', 'て', 'で', 'ね', 'へ', 'べ', 'ぺ', 'め', 'れ', 'ぇ',
+        'エ', 'ケ', 'ゲ', 'セ', 'ゼ', 'テ', 'デ', 'ネ', 'ヘ', 'ベ', 'ペ', 'メ', 'レ', 'ェ',
+    )
+
+    private val JA_CLOSED_KANA = setOf(
+        'い', 'き', 'ぎ', 'し', 'じ', 'ち', 'ぢ', 'に', 'ひ', 'び', 'ぴ', 'み', 'り', 'ぃ',
+        'う', 'く', 'ぐ', 'す', 'ず', 'つ', 'づ', 'ぬ', 'ふ', 'ぶ', 'ぷ', 'む', 'ゆ', 'る', 'ぅ', 'ゅ',
+        'イ', 'キ', 'ギ', 'シ', 'ジ', 'チ', 'ヂ', 'ニ', 'ヒ', 'ビ', 'ピ', 'ミ', 'リ', 'ィ',
+        'ウ', 'ク', 'グ', 'ス', 'ズ', 'ツ', 'ヅ', 'ヌ', 'フ', 'ブ', 'プ', 'ム', 'ユ', 'ル', 'ゥ', 'ュ',
+    )
+
+    private fun endHoldProfile(
+        tokens: List<LyricToken>,
+        language: KaraokeLanguage,
+        typicalMs: Float?,
+    ): EndHoldProfile {
+        val last = tokens.lastOrNull { it.isPronounced } ?: return EndHoldProfile(0f, true)
+        val hasElongationPunct = last.text.any { it == '…' || it == '~' || it == '～' }
+
+        var (prob, shortCapped) = when (last.kind) {
+            TokenKind.SOKUON -> 0.0f to true
+            TokenKind.CHOON -> 0.88f to false
+            TokenKind.HAN -> {
+                if (language != KaraokeLanguage.JA) {
+                    val ch = last.text.first()
+                    when {
+                        KaraokeArticulation.isChineseWeakWord(ch) || PinyinTimingTable.tone(ch) == 0 ->
+                            0.08f to true
+                        else -> when (PinyinTimingTable.finalClass(ch)) {
+                            0 -> 0.82f to false // a/ia/ua 开口韵
+                            7 -> 0.76f to false // ang/eng/ing/ong 开口鼻韵
+                            1 -> 0.62f to false // o/uo/e/ie 中元音
+                            4, 5 -> 0.52f to false // 双元音
+                            6 -> 0.42f to false // 前鼻音
+                            else -> 0.14f to true // i/ü/u 闭口音
+                        }
+                    }
+                } else {
+                    0.48f to false
+                }
+            }
+            TokenKind.KANA -> {
+                val k = last.text.lastOrNull { PhoneticPriors.isJapaneseKana(it) }
+                when (k) {
+                    'ん', 'ン' -> 0.38f to false
+                    in JA_OPEN_KANA -> 0.74f to false
+                    in JA_MID_KANA -> 0.52f to false
+                    in JA_CLOSED_KANA -> 0.16f to true
+                    else -> 0.45f to false
+                }
+            }
+            TokenKind.LATIN -> {
+                when {
+                    PhoneticPriors.isSustainEnglishWord(last.text) -> 0.86f to false
+                    PhoneticPriors.isWeakEnglishFunctionWord(last.text) -> 0.08f to true
+                    else -> {
+                        val cmuCoda = PhoneticPriors.englishCodaMs(last.text)
+                        if (cmuCoda != null) {
+                            when (cmuCoda) {
+                                0L -> 0.72f to false
+                                15L -> 0.56f to false
+                                30L -> 0.36f to false
+                                else -> 0.16f to true
+                            }
+                        } else {
+                            val clean = PhoneticPriors.cleanEnglishWord(last.text)
+                            val tail = clean.lastOrNull()
+                            when {
+                                tail == null -> 0.25f to false
+                                tail in "aeiouyw" -> 0.66f to false
+                                tail in "mnlr" -> 0.52f to false
+                                tail in "ptkcqx" -> 0.16f to true
+                                else -> 0.35f to false
+                            }
+                        }
+                    }
+                }
+            }
+            TokenKind.PUNCT -> 0.0f to true
+        }
+
+        if (!shortCapped) {
+            if (hasElongationPunct) prob = (prob + 0.12f).coerceAtMost(0.95f)
+            val tempoFactor = when {
+                typicalMs == null -> 1.0f
+                typicalMs >= 460f -> 1.10f
+                typicalMs <= 260f -> 0.80f
+                else -> 1.0f
+            }
+            prob = (prob * tempoFactor).coerceIn(0f, 0.95f)
+        }
+        return EndHoldProfile(prob, shortCapped)
+    }
+
+    // ============ 时长规划 ============
 
     private data class DurationSignal(val durationMs: Long, val weight: Float)
 
     private data class DurationEstimate(val durationMs: Long)
 
-    /**
-     * 融合行跨度、全曲语速、同曲真逐字锚点与乐句边界，得到歌唱时长。
-     *
-     * 权重代表该信号在当前歌曲里的可信度，不是固定平均：真逐字锚点最强；样本充分的
-     * 全曲语速次之；只有行起点时主要依赖跨度规划。
-     */
     private fun estimateLineDuration(
         span: Long,
-        syllableCount: Int,
+        unitCount: Int,
+        tailUnits: Float,
         density: Float,
         tempo: SongTempo,
-        anchorMsPerToken: Float?,
+        anchorMsPerUnit: Float?,
         hasPhraseBoundary: Boolean,
+        clusterDurationMs: Long?,
+        explicitEndDurationMs: Long?,
+        tuning: SynthesisTuning,
     ): DurationEstimate {
-        val planned = planLineDuration(span, syllableCount, density, tempo).singMs
-        val signals = mutableListOf(DurationSignal(planned, if (tempo.typicalMs != null) 0.55f else 0.35f))
+        val planned = planLineDuration(span, unitCount, density, tempo)
+        val signals = mutableListOf(
+            DurationSignal(
+                durationMs = planned,
+                weight = if (tempo.typicalMs != null) tuning.plannedWeight else tuning.plannedWeight * 0.65f,
+            ),
+        )
 
         tempo.typicalMs?.let { typical ->
             signals += DurationSignal(
-                durationMs = (syllableCount * typical).toLong(),
-                weight = 0.65f,
+                durationMs = ((unitCount + tailUnits) * typical).toLong(),
+                weight = tuning.typicalWeight,
             )
         }
-        anchorMsPerToken?.let { anchor ->
+        anchorMsPerUnit?.let { anchor ->
             signals += DurationSignal(
-                durationMs = (syllableCount * anchor).toLong(),
-                weight = 1f,
+                durationMs = ((unitCount + tailUnits) * anchor).toLong(),
+                weight = tuning.anchorWeight,
             )
         }
         if (hasPhraseBoundary) {
             signals += DurationSignal(
                 durationMs = (span - breathFor(span, density)).coerceAtLeast(MIN_SINGING_MS),
-                weight = 0.25f,
+                weight = tuning.phraseBoundaryWeight,
+            )
+        }
+        clusterDurationMs?.let { clusterMs ->
+            signals += DurationSignal(
+                durationMs = clusterMs.coerceAtLeast(MIN_SINGING_MS),
+                weight = tuning.clusterMedianWeight,
+            )
+        }
+        explicitEndDurationMs?.let { explicitMs ->
+            signals += DurationSignal(
+                durationMs = explicitMs.coerceAtLeast(MIN_SINGING_MS),
+                weight = tuning.explicitEndWeight,
             )
         }
 
@@ -277,48 +871,19 @@ object SmartKaraokeLrcSynthesizer {
         return DurationEstimate(durationMs = duration.toLong().coerceAtLeast(MIN_SINGING_MS))
     }
 
-    /**
-     * 这一行到底唱多久。
-     *
-     * ## 为什么不能直接用「下一行时间 − 这一行时间」
-     * 行跨度里混着三种东西：**唱的、换气的、伴奏的**。副歌前那段 8 秒过门会把
-     * 「三个字」的跨度撑到 8 秒 —— 按跨度均分，这三个字就变成每个两秒的慢动作。
-     *
-     * ## 为什么也不能拿「典型语速」去截（上一版的教训）
-     * 真实演唱的语速波动远比想象大：慢速乐句能到全曲典型值的 1.5~2 倍，
-     * 拿「典型 × 1.05 / 1.35」当上限，结果就是**每句都比真实唱提前结束** —— 高亮停了，
-     * 歌还在唱。截断阈值必须比「典型」高得多，高到只有**物理上不可能**是唱的跨度才会触发。
-     *
-     * ## 现在的模型：物理上限内尽量填满
-     * ```
-     * 上限 cap   = 音节数 × r_max        // r_max ≈ 全曲 70 分位语速 × 1.5，钳在 300~900ms
-     * 歌唱时长   = min(跨度 − 换气, cap)
-     * ```
-     * - 正常行 / 慢速行：跨度 ≤ cap ⇒ **唱满**（扣一点换气），不再提前结束；
-     * - 间奏 / 过门：跨度 > cap ⇒ 唱到 cap 为止，剩下的留白。
-     *
-     * 多出来的时间怎么分：一半让**整句匀速变慢**（真实演唱里整句拖慢很常见），
-     * 一半给**末字延长**（上限 1.2s）—— 全摊开是慢动作，全给末字像卡住。
-     */
     private fun planLineDuration(
         span: Long,
-        syllableCount: Int,
+        unitCount: Int,
         density: Float,
         tempo: SongTempo,
-    ): LinePlan {
-        val typical = tempo.typicalMs
-            ?: return legacySingingDuration(span, syllableCount, density).let { LinePlan(it, it) }
-        val maxRate = tempo.maxMs ?: return legacySingingDuration(span, syllableCount, density)
-            .let { LinePlan(it, it) }
-
+    ): Long {
+        if (tempo.typicalMs == null || tempo.maxMs == null) {
+            return legacySingingDuration(span, unitCount, density)
+        }
         val breath = breathFor(span, density)
         val allow = max(120L, span - breath)
-        val cap = (syllableCount * maxRate).toLong()
-        val singing = min(allow, cap).coerceAtLeast(min(MIN_SINGING_MS, allow))
-
-        val excess = singing - (syllableCount * typical).toLong()
-        val tail = (excess * 0.5f).toLong().coerceIn(0L, MAX_TAIL_MS)
-        return LinePlan(singing - tail, singing)
+        val cap = (unitCount * tempo.maxMs).toLong()
+        return min(allow, cap).coerceAtLeast(min(MIN_SINGING_MS, allow))
     }
 
     /** 行间换气：按跨度比例取，短行少喘、长行多喘，快歌（【L4】）适当压窄气口避免挤占歌唱。 */
@@ -329,32 +894,12 @@ object SmartKaraokeLrcSynthesizer {
         return (span * factor).toLong().coerceIn(minB, maxB)
     }
 
-    /**
-     * 慢歌末字拖得更长、快歌收得更干脆 —— 逐字渲染里最容易被听出「假」的地方。
-     */
-    private fun lineEndLiftOf(tempo: SongTempo): Float {
-        val rate = tempo.typicalMs ?: return 1.55f
-        return when {
-            rate >= 480f -> 1.75f
-            rate >= 300f -> 1.55f
-            else -> 1.35f
-        }
-    }
-
-    /**
-     * 只看跨度与音节数的分档启发式：**样本不足时**的兜底（[estimateSongTempo] 返回 null）。
-     *
-     * - 超短行（≤4 字）：防拖沓，尾字延音有上限，余下留白给伴奏；
-     * - 密集行（≥12 字）：高语速模式，气口压到 160~250ms；
-     * - 常规行（5~11 字）：唱满，只扣生理换气；
-     * - 超长跨度（>9s）：延展后截断，剩下的时间留白。
-     */
-    private fun legacySingingDuration(span: Long, syllableCount: Int, density: Float): Long {
-        if (syllableCount <= 4) {
-            val cap = max(2_200L, syllableCount * 700L + 1_200L)
+    private fun legacySingingDuration(span: Long, unitCount: Int, density: Float): Long {
+        if (unitCount <= 4) {
+            val cap = max(2_200L, unitCount * 700L + 1_200L)
             return min(max(400L, span - 400L), cap)
         }
-        if (syllableCount >= 12) {
+        if (unitCount >= 12) {
             val breath = if (span <= 3_500L) 160L else 250L
             return max(600L, span - breath)
         }
@@ -366,42 +911,20 @@ object SmartKaraokeLrcSynthesizer {
                     span <= 5_400L -> 360L
                     else -> 460L
                 }
-                // 越快气口越短
                 val fastFactor = (density - 3f).coerceIn(-1f, 1f) * 0.15f
                 val breath = (baseBreath * (1f - fastFactor)).toLong().coerceIn(200L, 550L)
                 max(500L, span - breath)
             }
             span <= 9_000L ->
-                if (syllableCount >= 8) span - 550L
-                else min(span - 800L, max(4_000L, syllableCount * 560L + 1_300L))
-            else -> min(span - 1_500L, max(4_500L, syllableCount * 600L + 1_600L))
+                if (unitCount >= 8) span - 550L
+                else min(span - 800L, max(4_000L, unitCount * 560L + 1_300L))
+            else -> min(span - 1_500L, max(4_500L, unitCount * 600L + 1_600L))
         }
     }
 
-    /**
-     * 全曲语速的两个统计量。
-     *
-     * 行跨度只可能被「额外的空白」抬高，绝不会被压低 —— 误差是**单侧**的，所以：
-     * - [typicalMs]（50 分位）代表「这句典型唱多快」，用来算末字延长的分摊；
-     * - [maxMs]（70 分位 × 1.5，钳 300~900ms）是**物理上限**：一个字再拖也就这个量级，
-     *   跨度超过 `音节数 × maxMs` 的部分只可能是伴奏，而不是唱得慢。
-     *   上一版拿「典型 × 1.05 / 1.35」当上限，等于假设歌手永远匀速 —— 结果每句都提前唱完。
-     *
-     * 少于 5 行样本时不下结论（两个字段都是 null，让 [legacySingingDuration] 兜底）：
-     * 两行歌词足够构造出任何离谱的「语速」。
-     */
-    private fun estimateSongTempo(lines: List<SyncedLyricLine>): SongTempo {
-        val perSyllable = ArrayList<Float>(lines.size)
-        for (index in lines.indices) {
-            val next = lines.getOrNull(index + 1) ?: continue
-            val span = next.time - lines[index].time
-            if (span < 400L || span > 30_000L) continue
-            val syllables = tokenize(lines[index].text).count { it.isPronounced }
-            if (syllables < 2) continue
-            perSyllable += (span - breathFor(span)).coerceAtLeast(200L).toFloat() / syllables
-        }
-        if (perSyllable.size < 5) return SongTempo(null, null)
-        val sorted = perSyllable.sorted()
+    private fun computeTempoFromSamples(samples: List<Float>): SongTempo {
+        if (samples.size < 5) return SongTempo(null, null)
+        val sorted = samples.sorted()
         val typical = sorted[(sorted.size * 0.50f).toInt().coerceIn(0, sorted.size - 1)]
         val upper = sorted[(sorted.size * 0.70f).toInt().coerceIn(0, sorted.size - 1)]
         return SongTempo(
@@ -410,26 +933,15 @@ object SmartKaraokeLrcSynthesizer {
         )
     }
 
-    /** 全曲语速；字段为 `null` 表示样本不足，不要拿它做判断。 */
+    /** 语速统计；字段为 `null` 表示样本不足，不要拿它做判断。 */
     private data class SongTempo(val typicalMs: Float?, val maxMs: Float?)
 
-    /**
-     * 把 [total] 毫秒**整数**分配给各权重，保证：
-     * ① 每段 ≥ 自己的 [mins]；② 总和**严格等于** total。
-     *
-     * 旧的 `max(35L, …)` 兜底正是「末字越过下一行」的根因：缩放后逐条抬到 35ms
-     * 会让总和超过窗口，而末尾断点仍按窗口长度写死，于是最后一个字反向穿过上一行。
-     * 这里改用最大余数法（Hamilton）：先扣保底，剩余按精确比例向下取整，
-     * 再把剩下的毫秒逐条发给小数部分最大的那几个 —— 总和恒等，不会溢出。
-     */
     private fun apportion(total: Long, weights: List<Float>, mins: List<Long>): LongArray {
         val n = weights.size
         val out = LongArray(n)
         if (n == 0) return out
         val reserved = mins.sum()
         if (total <= reserved) {
-            // 窗口比保底还短（超密集 rap / 极短跨度）：等比压低保底，保证总和仍然恒等，
-            // 而不是把每段抬到 80ms 把整行顶出下一行 —— 老代码就是这么越界的。
             val scale = if (reserved > 0L) total.toDouble() / reserved else 0.0
             var assigned = 0L
             for (i in 0 until n) {
@@ -484,34 +996,85 @@ object SmartKaraokeLrcSynthesizer {
         return out
     }
 
-    // ============ 全曲统计 ============
+    // ============ 全曲统计与相似行簇工具 ============
 
-    /** 全曲音节密度（音节/秒）：用来判断「这是快歌还是慢歌」。 */
-    private fun globalDensity(lines: List<SyncedLyricLine>): Float {
+    private fun globalDensity(lines: List<SyncedLyricLine>, unitsPerLine: IntArray): Float {
         if (lines.isEmpty()) return 2.5f
-        val total = lines.sumOf { line -> tokenize(line.text).count { it.isPronounced } }
+        val total = unitsPerLine.sum()
         val first = lines.first().time
         val last = lines.last().time.coerceAtLeast(first + 10_000L)
         return total.toFloat() / ((last - first) / 1000f).coerceAtLeast(1f)
     }
 
-    /**
-     * 从**同一首歌里已经带真逐字的行**反解「每个字平均多少毫秒」。
-     *
-     * 这是本合成器唯一会「看数据」的地方：真逐字行的字时长是歌手唱出来的，
-     * 拿它的中位数当锚点，比任何写死的常数都更能贴合这一首的速度。
-     * 少于 3 行样本时返回 null（不猜）。
-     */
-    private fun calibrateMsPerToken(lines: List<SyncedLyricLine>): Float? {
-        val samples = lines.mapNotNull { line ->
-            val words = line.words
-            if (words.size < 2) return@mapNotNull null
-            val span = (words.last().endTime - words.first().beginTime).toFloat()
-            if (span <= 0f) null else span / words.size
+    private fun medianLong(values: List<Long>): Long? {
+        if (values.isEmpty()) return null
+        val sorted = values.sorted()
+        return sorted[sorted.size / 2]
+    }
+
+    private fun medianFloat(values: List<Float>): Float? {
+        if (values.isEmpty()) return null
+        val sorted = values.sorted()
+        return sorted[sorted.size / 2]
+    }
+
+    private fun weightedQuantile(samples: List<Pair<Float, Float>>, quantile: Float): Float? {
+        if (samples.isEmpty()) return null
+        val sorted = samples.sortedBy { it.first }
+        val totalWeight = sorted.sumOf { it.second.toDouble() }
+        if (totalWeight <= 0.0) return sorted[sorted.size / 2].first
+        val target = totalWeight * quantile.coerceIn(0f, 1f)
+        var acc = 0.0
+        for ((value, weight) in sorted) {
+            acc += weight
+            if (acc >= target) return value
         }
-        if (samples.size < 3) return null
-        val sorted = samples.sorted()
-        return sorted[sorted.size / 2].coerceIn(120f, 900f)
+        return sorted.last().first
+    }
+
+    private fun normalizeForCluster(text: String): String = buildString(text.length) {
+        for (c in text) {
+            val lc = c.lowercaseChar()
+            if (lc.isLetterOrDigit() || isCjkLyricChar(lc)) {
+                append(lc)
+            }
+        }
+    }
+
+    private fun isClusterableText(norm: String): Boolean {
+        if (norm.length >= 4) return true
+        return norm.length >= 2 && norm.any { isCjkLyricChar(it) }
+    }
+
+    private fun areSimilarNormalized(a: String, b: String): Boolean {
+        if (a == b) return true
+        val maxLen = max(a.length, b.length)
+        if (maxLen < 6) return false
+        val maxDist = max(1, maxLen / 8)
+        if (abs(a.length - b.length) > maxDist) return false
+        return levenshtein(a, b) <= maxDist
+    }
+
+    private fun levenshtein(a: String, b: String): Int {
+        if (a == b) return 0
+        if (a.isEmpty()) return b.length
+        if (b.isEmpty()) return a.length
+        var prev = IntArray(b.length + 1) { it }
+        var curr = IntArray(b.length + 1)
+        for (i in a.indices) {
+            curr[0] = i + 1
+            for (j in b.indices) {
+                val cost = if (a[i] == b[j]) 0 else 1
+                curr[j + 1] = min(
+                    min(curr[j] + 1, prev[j + 1] + 1),
+                    prev[j] + cost,
+                )
+            }
+            val tmp = prev
+            prev = curr
+            curr = tmp
+        }
+        return prev[b.length]
     }
 
     // ============ 切分 ============
@@ -519,26 +1082,18 @@ object SmartKaraokeLrcSynthesizer {
     /** 标准行内气口（逗号/顿号/分号/冒号/斜杠/竖线）。 */
     private val CAESURA_STANDARD_PUNCT = setOf('，', ',', '、', '；', ';', '：', ':', '|', '/')
 
-    /** 强气口（省略号/破折号/长音符）。 */
-    private val CAESURA_STRONG_PUNCT = setOf('…', '—', '－', '-', '~', '～')
+    /** 强气口（省略号/破折号；波浪号 `~`/`～` 统一走 [TokenKind.CHOON]）。 */
+    private val CAESURA_STRONG_PUNCT = setOf('…', '—', '－', '-')
 
-    private const val CAESURA_STANDARD_MS = 150L
+    private const val CAESURA_STANDARD_MS = 180L
     private const val CAESURA_STRONG_MS = 240L
-    private const val CAESURA_CJK_SPACE_MS = 90L
-    private const val CAESURA_WORD_SPACE_MS = 35L
+    private const val CAESURA_CJK_SPACE_MS = 120L
+    private const val CAESURA_WORD_SPACE_MS = 20L
     private const val CAESURA_LONG_SPACE_MS = 170L
 
-    /**
-     * 把行文本切成歌唱 token。
-     *
-     * 三条硬约束：
-     * 1. **守恒**：`tokenize(s).joinToString("") { it.text } == s`
-     *    （空格、标点、行首空白一个都不能丢 —— 旧实现会吃掉行首空格与连续空格）；
-     * 2. 标点**不单独成段**，贴在上一字末尾（否则渲染时那一段没有字形），
-     *    但它携带的 [LyricToken.pauseAfterMs] 会变成字后的暗缝；
-     * 3. 促音 / 长音单独成 token：它们各占一拍，但一个是静默、一个是延音。
-     */
-    internal fun tokenize(text: String): List<LyricToken> {
+    internal fun tokenize(text: String): List<LyricToken> = tokenize(text, DEFAULT_TUNING)
+
+    private fun tokenize(text: String, tuning: SynthesisTuning): List<LyricToken> {
         val out = mutableListOf<LyricToken>()
         val pending = StringBuilder()
         var i = 0
@@ -580,9 +1135,9 @@ object SmartKaraokeLrcSynthesizer {
                         val nextChar = text.getOrNull(i)
                         val nextCjk = nextChar != null && isCjkLyricChar(nextChar)
                         val pauseMs = when {
-                            spaces.length >= 2 -> CAESURA_LONG_SPACE_MS + (spaces.length - 2) * 45L
-                            previousCjk || nextCjk -> CAESURA_CJK_SPACE_MS
-                            nextChar != null -> CAESURA_WORD_SPACE_MS
+                            spaces.length >= 2 -> tuning.caesuraLongSpaceMs + (spaces.length - 2) * 45L
+                            previousCjk || nextCjk -> tuning.caesuraCjkSpaceMs
+                            nextChar != null -> tuning.caesuraWordSpaceMs
                             else -> 0L
                         }
                         out += last.copy(
@@ -628,12 +1183,12 @@ object SmartKaraokeLrcSynthesizer {
                 }
 
                 c in CAESURA_STRONG_PUNCT -> {
-                    attachToPrevious(c, CAESURA_STRONG_MS)
+                    attachToPrevious(c, tuning.caesuraStrongMs)
                     i++
                 }
 
                 c in CAESURA_STANDARD_PUNCT -> {
-                    attachToPrevious(c, CAESURA_STANDARD_MS)
+                    attachToPrevious(c, tuning.caesuraStandardMs)
                     i++
                 }
 
@@ -666,7 +1221,7 @@ internal enum class TokenKind {
     /** 促音 っ / ッ：占一拍但静默 */
     SOKUON,
 
-    /** 长音符 ー / ～：占一拍且是延音 */
+    /** 长音符 ー / ~ / ～：占一拍且是延音 */
     CHOON,
 
     /** 标点等不发音的字符（贴在上一字末尾） */
