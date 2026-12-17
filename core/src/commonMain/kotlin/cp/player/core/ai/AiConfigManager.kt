@@ -1,12 +1,15 @@
 package cp.player.core.ai
 
+import cp.player.core.util.SecretCipher
 import cp.player.core.util.SettingsStorage
 import cp.player.core.util.createHttpClient
+import cp.player.core.util.defaultSecretCipher
 import cp.player.core.util.defaultSettingsStorage
+import cp.player.core.util.readSecret
+import cp.player.core.util.sealSecret
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
-import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsChannel
@@ -38,6 +41,7 @@ import kotlin.time.TimeSource
 class AiConfigManager(
     private val storage: SettingsStorage = defaultSettingsStorage(SETTINGS_NAMESPACE),
     private val httpClient: HttpClient = createHttpClient(),
+    private val cipher: SecretCipher = defaultSecretCipher(),
 ) {
     companion object {
         const val SETTINGS_NAMESPACE = "cp_ai_settings"
@@ -61,7 +65,9 @@ class AiConfigManager(
         private const val KEY_EMBEDDING_BASE_URI = "ai_embedding_base_uri"
         private const val KEY_EMBEDDING_API_KEY = "ai_embedding_api_key"
         private const val KEY_EMBEDDING_MODEL = "ai_embedding_model"
+        private const val KEY_EMBEDDING_DIMENSIONS = "ai_embedding_dimensions"
         private const val KEY_AI_SEARCH_MODEL = "ai_search_model"
+        private const val KEY_SONG_PROFILING_ENABLED = "ai_song_profiling_enabled"
         private const val KEY_LYRICS_TRANSLATION_ENABLED = "ai_lyrics_translation_enabled"
         private const val KEY_LYRICS_TRANSLATION_MODEL = "ai_lyrics_translation_model"
         private const val KEY_LYRICS_TRANSLATION_TARGET_LANG = "ai_lyrics_translation_target_lang"
@@ -71,8 +77,26 @@ class AiConfigManager(
         private const val KEY_QUEUE_CONTINUE_ENABLED = "ai_queue_continue_enabled"
         private const val KEY_QUEUE_CONTINUE_MODEL = "ai_queue_continue_model"
         private const val KEY_QUEUE_CONTINUE_AUTO = "ai_queue_continue_auto"
+        private const val KEY_ANNUAL_INSIGHTS_ENABLED = "ai_annual_insights_enabled"
+        private const val KEY_ANNUAL_INSIGHTS_MODEL = "ai_annual_insights_model"
+        private const val KEY_TOKEN_BUDGET = "ai_token_budget"
+
+        private val THINK_BLOCK_REGEX = Regex("(?is)<think>.*?</think>\\s*")
 
         val instance: AiConfigManager by lazy { AiConfigManager() }
+
+        /** 判断模型是否为推理型模型（o1/o3/o4/deepseek-reasoner/r1 等，通常不支持或忽略 temperature）。 */
+        fun isReasoningModel(model: String): Boolean {
+            val m = model.trim().lowercase()
+            if (m.isEmpty()) return false
+            return Regex("(^|[/:-])(o1|o3|o4)($|[-:])").containsMatchIn(m) ||
+                "reasoner" in m ||
+                Regex("(^|[/:-])r1($|[-:])").containsMatchIn(m)
+        }
+
+        /** 剥离推理模型输出的 `<think>...</think>` 思考过程，便于下游提取 JSON 或正文。 */
+        fun stripThinkingTags(raw: String): String =
+            THINK_BLOCK_REGEX.replace(raw, "").trim()
     }
 
     private val json = Json {
@@ -86,6 +110,36 @@ class AiConfigManager(
     val configFlow: StateFlow<AiConfig> = _configFlow.asStateFlow()
 
     val currentConfig: AiConfig get() = _configFlow.value
+
+    /** 用量记录（仅聚合计数）与预算守卫。 */
+    val usage: AiUsageTracker = AiUsageTracker(storage)
+
+    private fun guardBudget(config: AiConfig) {
+        if (usage.isOverBudget(config.tokenBudget)) {
+            throw AiException(
+                AiErrorKind.QUOTA, null,
+                "已达到近 30 天 AI 用量预算上限，请在 AI 设置中调高预算或清零统计后重试",
+            )
+        }
+    }
+
+    private fun recordUsage(label: String?, body: String?, estimateFrom: Array<String?>) {
+        val exact = body?.let { AiUsageTracker.parseUsageTokens(it) }
+        usage.record(label ?: "其他", exact ?: AiUsageTracker.estimateTokens(*estimateFrom), exact != null)
+    }
+    init {
+        migratePlaintextSecrets()
+    }
+
+    /** 一次性迁移：把历史明文 Key 就地加密（加密不可用时保持原样）。 */
+    private fun migratePlaintextSecrets() {
+        for (k in listOf(KEY_API_KEY, KEY_EMBEDDING_API_KEY)) {
+            val stored = storage.getString(k)
+            if (stored.isNullOrEmpty() || stored.startsWith(SecretCipher.PREFIX)) continue
+            val sealed = cipher.sealSecret(stored)
+            if (sealed != stored) storage.putString(k, sealed)
+        }
+    }
 
     /**
      * 从本地持久化存储加载配置。
@@ -103,7 +157,7 @@ class AiConfigManager(
             enabled = getBool(KEY_ENABLED, true),
             provider = provider,
             baseUri = storage.getString(KEY_BASE_URI) ?: provider.defaultBaseUri,
-            apiKey = storage.getString(KEY_API_KEY).orEmpty(),
+            apiKey = cipher.readSecret(storage.getString(KEY_API_KEY)),
             model = storage.getString(KEY_MODEL) ?: provider.defaultModel,
             temperature = storage.getString(KEY_TEMPERATURE)?.toFloatOrNull() ?: 0.7f,
             streamEnabled = getBool(KEY_STREAM, true),
@@ -116,9 +170,11 @@ class AiConfigManager(
             a2uiEnabled = getBool(KEY_A2UI_ENABLED, true),
             aiSearchEnabled = getBool(KEY_AI_SEARCH_ENABLED, true),
             embeddingBaseUri = storage.getString(KEY_EMBEDDING_BASE_URI).orEmpty(),
-            embeddingApiKey = storage.getString(KEY_EMBEDDING_API_KEY).orEmpty(),
+            embeddingApiKey = cipher.readSecret(storage.getString(KEY_EMBEDDING_API_KEY)),
             embeddingModel = storage.getString(KEY_EMBEDDING_MODEL).orEmpty(),
+            embeddingDimensions = storage.getString(KEY_EMBEDDING_DIMENSIONS)?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
             aiSearchModel = storage.getString(KEY_AI_SEARCH_MODEL).orEmpty(),
+            songProfilingEnabled = getBool(KEY_SONG_PROFILING_ENABLED, false),
             lyricsTranslationEnabled = getBool(KEY_LYRICS_TRANSLATION_ENABLED, true),
             lyricsTranslationModel = storage.getString(KEY_LYRICS_TRANSLATION_MODEL).orEmpty(),
             lyricsTranslationTargetLanguage = storage.getString(KEY_LYRICS_TRANSLATION_TARGET_LANG) ?: "auto",
@@ -128,6 +184,9 @@ class AiConfigManager(
             queueContinueEnabled = getBool(KEY_QUEUE_CONTINUE_ENABLED, true),
             queueContinueModel = storage.getString(KEY_QUEUE_CONTINUE_MODEL).orEmpty(),
             queueContinueAuto = getBool(KEY_QUEUE_CONTINUE_AUTO, false),
+            annualInsightsEnabled = getBool(KEY_ANNUAL_INSIGHTS_ENABLED, true),
+            annualInsightsModel = storage.getString(KEY_ANNUAL_INSIGHTS_MODEL).orEmpty(),
+            tokenBudget = storage.getString(KEY_TOKEN_BUDGET)?.toLongOrNull() ?: 0L,
         )
     }
 
@@ -138,7 +197,7 @@ class AiConfigManager(
         storage.putString(KEY_ENABLED, config.enabled.toString())
         storage.putString(KEY_PROVIDER, config.provider.name)
         storage.putString(KEY_BASE_URI, config.baseUri)
-        storage.putString(KEY_API_KEY, config.apiKey)
+        storage.putString(KEY_API_KEY, cipher.sealSecret(config.apiKey))
         storage.putString(KEY_MODEL, config.model)
         storage.putString(KEY_TEMPERATURE, config.temperature.toString())
         storage.putString(KEY_STREAM, config.streamEnabled.toString())
@@ -151,9 +210,11 @@ class AiConfigManager(
         storage.putString(KEY_A2UI_ENABLED, config.a2uiEnabled.toString())
         storage.putString(KEY_AI_SEARCH_ENABLED, config.aiSearchEnabled.toString())
         storage.putString(KEY_EMBEDDING_BASE_URI, config.embeddingBaseUri)
-        storage.putString(KEY_EMBEDDING_API_KEY, config.embeddingApiKey)
+        storage.putString(KEY_EMBEDDING_API_KEY, cipher.sealSecret(config.embeddingApiKey))
         storage.putString(KEY_EMBEDDING_MODEL, config.embeddingModel)
+        storage.putString(KEY_EMBEDDING_DIMENSIONS, config.embeddingDimensions.coerceAtLeast(0).toString())
         storage.putString(KEY_AI_SEARCH_MODEL, config.aiSearchModel)
+        storage.putString(KEY_SONG_PROFILING_ENABLED, config.songProfilingEnabled.toString())
         storage.putString(KEY_LYRICS_TRANSLATION_ENABLED, config.lyricsTranslationEnabled.toString())
         storage.putString(KEY_LYRICS_TRANSLATION_MODEL, config.lyricsTranslationModel)
         storage.putString(KEY_LYRICS_TRANSLATION_TARGET_LANG, config.lyricsTranslationTargetLanguage)
@@ -163,6 +224,9 @@ class AiConfigManager(
         storage.putString(KEY_QUEUE_CONTINUE_ENABLED, config.queueContinueEnabled.toString())
         storage.putString(KEY_QUEUE_CONTINUE_MODEL, config.queueContinueModel)
         storage.putString(KEY_QUEUE_CONTINUE_AUTO, config.queueContinueAuto.toString())
+        storage.putString(KEY_ANNUAL_INSIGHTS_ENABLED, config.annualInsightsEnabled.toString())
+        storage.putString(KEY_ANNUAL_INSIGHTS_MODEL, config.annualInsightsModel)
+        storage.putString(KEY_TOKEN_BUDGET, config.tokenBudget.toString())
         AiDebugLog.consoleLoggingEnabled = config.debugLogging
         _configFlow.value = config
     }
@@ -186,6 +250,60 @@ class AiConfigManager(
     }
 
     /**
+     * 对当前已保存的配置做「连通测试 + 能力探测」（填完 Key 后自动调用）。
+     * 测试通过且尚未配置向量化模型时，自动采用服务商列表里的 embedding 模型。
+     */
+    suspend fun verifyAndProbe(): Result<AiSetupResult> = runCatching {
+        val config = currentConfig
+        val latency = testConnection(config).getOrThrow()
+        val models = fetchAvailableModels(config).getOrDefault(emptyList())
+        val embeddingModel = models.firstOrNull { it.contains("embed", ignoreCase = true) }
+        val audioModel = models.firstOrNull { it.contains("audio", ignoreCase = true) }
+        var adopted: String? = null
+        if (config.embeddingModel.isBlank() && embeddingModel != null) {
+            updateConfig(currentConfig.copy(embeddingModel = embeddingModel))
+            adopted = embeddingModel
+        }
+        AiSetupResult(
+            latencyMs = latency,
+            availableModels = models,
+            autoEmbeddingModel = adopted,
+            audioCapableModel = audioModel,
+            supportsAudioInput = config.provider.supportsAudioInput && (audioModel != null || config.provider == AiProviderType.GEMINI),
+        )
+    }
+
+    /**
+     * 一步式配置：选择服务商预设 + 只填 API Key，其余字段用预设带出。
+     *
+     * 先用新配置测试连通性，**成功后才保存**；随后拉取模型列表，探测向量化 / 音频能力；
+     * 尚未配置向量化模型时自动采用服务商提供的 embedding 模型。
+     */
+    suspend fun quickSetup(provider: AiProviderType, apiKey: String): Result<AiSetupResult> = runCatching {
+        val candidate = currentConfig.copy(
+            provider = provider,
+            baseUri = provider.defaultBaseUri,
+            model = provider.defaultModel,
+            apiKey = apiKey.trim(),
+        )
+        val latency = testConnection(candidate).getOrThrow()
+        val models = fetchAvailableModels(candidate).getOrDefault(emptyList())
+        val embeddingModel = models.firstOrNull { it.contains("embed", ignoreCase = true) }
+        val audioModel = models.firstOrNull { it.contains("audio", ignoreCase = true) }
+        val saved = candidate.copy(
+            embeddingModel = candidate.embeddingModel.ifBlank { embeddingModel.orEmpty() },
+        )
+        updateConfig(saved)
+        AiSetupResult(
+            latencyMs = latency,
+            availableModels = models,
+            autoEmbeddingModel = embeddingModel?.takeIf { saved.embeddingModel == it },
+            audioCapableModel = audioModel,
+            supportsAudioInput = provider.supportsAudioInput && (audioModel != null || provider == AiProviderType.GEMINI),
+        )
+    }
+
+    /**
      * 测试与当前 Base URI 及 API Key 的连通性。
      *
      * @return 成功返回网络延迟 (ms)，失败返回对应异常。
@@ -200,7 +318,7 @@ class AiConfigManager(
         val response = runCatching {
             httpClient.get(modelsUrl) {
                 if (config.apiKey.isNotBlank()) {
-                    header("Authorization", "Bearer ${config.apiKey.trim()}")
+                    aiAuth(config.apiKey)
                 }
                 timeout {
                     requestTimeoutMillis = 8000
@@ -232,7 +350,7 @@ class AiConfigManager(
 
         val chatResponse = httpClient.post(chatUrl) {
             if (config.apiKey.isNotBlank()) {
-                header("Authorization", "Bearer ${config.apiKey.trim()}")
+                aiAuth(config.apiKey)
             }
             contentType(ContentType.Application.Json)
             setBody(probeBody)
@@ -299,7 +417,7 @@ class AiConfigManager(
             val modelsUrl = "$base/models"
             val response = httpClient.get(modelsUrl) {
                 if (config.apiKey.isNotBlank()) {
-                    header("Authorization", "Bearer ${config.apiKey.trim()}")
+                    aiAuth(config.apiKey)
                 }
                 timeout {
                     requestTimeoutMillis = 10000
@@ -371,30 +489,46 @@ class AiConfigManager(
     ): Result<List<List<Float>>> = runCatching {
         require(texts.isNotEmpty()) { "没有需要向量化的文本" }
         require(config.hasEmbeddingConfig()) { "请先在 AI 设置中配置向量化模型与接口" }
+        guardBudget(config)
         val model = config.effectiveEmbeddingModel()
+        val dims = config.effectiveEmbeddingDimensions()
         val base = config.effectiveEmbeddingBaseUri()
         val key = config.effectiveEmbeddingApiKey()
         val url = "$base/embeddings"
         val startedAt = TimeSource.Monotonic.markNow()
         val all = ArrayList<List<Float>>(texts.size)
         for (batch in texts.chunked(EMBEDDING_BATCH_SIZE)) {
-            val payload = buildJsonObject {
-                put("model", model)
-                put("input", buildJsonArray { batch.forEach { add(JsonPrimitive(it)) } })
-            }.toString()
-            val response = httpClient.post(url) {
-                if (key.isNotBlank()) header("Authorization", "Bearer $key")
-                contentType(ContentType.Application.Json)
-                setBody(payload)
-                timeout {
-                    requestTimeoutMillis = 30_000
-                    connectTimeoutMillis = 8_000
-                    socketTimeoutMillis = 30_000
+            suspend fun postEmbeddings(includeDimensions: Boolean): io.ktor.client.statement.HttpResponse {
+                val payload = buildJsonObject {
+                    put("model", model)
+                    put("input", buildJsonArray { batch.forEach { add(JsonPrimitive(it)) } })
+                    if (includeDimensions && dims > 0) {
+                        put("dimensions", dims)
+                    }
+                }.toString()
+                return httpClient.post(url) {
+                    aiAuth(key)
+                    contentType(ContentType.Application.Json)
+                    setBody(payload)
+                    timeout {
+                        requestTimeoutMillis = 30_000
+                        connectTimeoutMillis = 8_000
+                        socketTimeoutMillis = 30_000
+                    }
                 }
             }
-            val body = response.bodyAsText()
-            if (!response.status.isSuccess()) {
-                throw IllegalStateException("HTTP ${response.status.value}: ${body.take(200)}")
+
+            val body = aiRetry {
+                var response = postEmbeddings(includeDimensions = dims > 0)
+                var text = response.bodyAsText()
+                if (dims > 0 && (response.status == HttpStatusCode.BadRequest || response.status == HttpStatusCode.UnprocessableEntity)) {
+                    response = postEmbeddings(includeDimensions = false)
+                    text = response.bodyAsText()
+                }
+                if (!response.status.isSuccess()) {
+                    throw aiHttpError(response.status.value, text, response.headers["Retry-After"])
+                }
+                text
             }
             val data = json.parseToJsonElement(body).jsonObject["data"]?.jsonArray
                 ?: throw IllegalStateException("向量化响应缺少 data 字段")
@@ -411,6 +545,7 @@ class AiConfigManager(
             }
             all += ordered.map { it.second }
         }
+        usage.record("向量化", AiUsageTracker.estimateTokens(*texts.toTypedArray()), false)
         val elapsed = startedAt.elapsedNow().inWholeMilliseconds
         AiDebugLog.record(
             feature = "向量化",
@@ -449,11 +584,14 @@ class AiConfigManager(
 
         val result = runCatching {
             require(config.hasValidCredentials()) { "请先在设置中填写 API Key" }
+            guardBudget(config)
 
             val requestPayload = buildJsonObject {
                 put("model", effectiveModel)
                 put("stream", config.streamEnabled)
-                put("temperature", config.temperature)
+                if (!isReasoningModel(effectiveModel)) {
+                    put("temperature", config.temperature)
+                }
                 put("messages", buildJsonArray {
                     if (!systemPrompt.isNullOrBlank()) {
                         add(buildJsonObject {
@@ -471,42 +609,45 @@ class AiConfigManager(
             val fullResponse = StringBuilder()
 
             if (!config.streamEnabled) {
-                val response = httpClient.post(chatUrl) {
-                    if (config.apiKey.isNotBlank()) {
-                        header("Authorization", "Bearer ${config.apiKey.trim()}")
+                val text = aiRetry {
+                    val response = httpClient.post(chatUrl) {
+                        aiAuth(config.apiKey)
+                        contentType(ContentType.Application.Json)
+                        setBody(requestPayload)
                     }
-                    contentType(ContentType.Application.Json)
-                    setBody(requestPayload)
+                    val t = response.bodyAsText()
+                    if (!response.status.isSuccess()) {
+                        throw aiHttpError(response.status.value, t, response.headers["Retry-After"])
+                    }
+                    t
                 }
-                val text = response.bodyAsText()
                 rawBodyForLog.append(text)
-                if (!response.status.isSuccess()) {
-                    throw IllegalStateException("HTTP ${response.status.value}: ${text.take(200)}")
-                }
                 val parsed = json.parseToJsonElement(text).jsonObject
                 val content = parsed["choices"]?.jsonArray?.firstOrNull()?.jsonObject
                     ?.get("message")?.jsonObject
                     ?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty()
                 onChunk(content)
+                recordUsage(debugFeature, text, arrayOf(prompt, systemPrompt, content))
                 return@runCatching content
             }
 
-            val response = httpClient.post(chatUrl) {
-                if (config.apiKey.isNotBlank()) {
-                    header("Authorization", "Bearer ${config.apiKey.trim()}")
+            // 仅「建立连接 + 状态码检查」阶段重试；流一旦开始读取就不再重试，避免重复输出
+            val response = aiRetry {
+                val r = httpClient.post(chatUrl) {
+                    aiAuth(config.apiKey)
+                    contentType(ContentType.Application.Json)
+                    setBody(requestPayload)
+                    timeout {
+                        requestTimeoutMillis = 60000
+                        socketTimeoutMillis = 30000
+                    }
                 }
-                contentType(ContentType.Application.Json)
-                setBody(requestPayload)
-                timeout {
-                    requestTimeoutMillis = 60000
-                    socketTimeoutMillis = 30000
+                if (!r.status.isSuccess()) {
+                    val errBody = runCatching { r.bodyAsText() }.getOrDefault("")
+                    rawBodyForLog.append(errBody)
+                    throw aiHttpError(r.status.value, errBody, r.headers["Retry-After"])
                 }
-            }
-
-            if (!response.status.isSuccess()) {
-                val errBody = runCatching { response.bodyAsText() }.getOrDefault("")
-                rawBodyForLog.append(errBody)
-                throw IllegalStateException("HTTP ${response.status.value}: ${errBody.take(200)}")
+                r
             }
 
             val channel = response.bodyAsChannel()
@@ -533,6 +674,7 @@ class AiConfigManager(
 
             rawBodyForLog.clear()
             rawBodyForLog.append(fullResponse)
+            recordUsage(debugFeature, null, arrayOf(prompt, systemPrompt, fullResponse.toString()))
             fullResponse.toString()
         }
 
@@ -566,9 +708,90 @@ class AiConfigManager(
         return result
     }
 
+    internal fun buildOpenAiTextChatPayload(
+        model: String,
+        prompt: String,
+        systemPrompt: String?,
+        temperature: Float,
+        jsonMode: Boolean,
+        jsonSchema: JsonObject? = null,
+        schemaName: String = "response",
+        useJsonObjectFallback: Boolean = false,
+    ): JsonObject = buildJsonObject {
+        put("model", model)
+        put("stream", false)
+        if (!isReasoningModel(model)) {
+            put("temperature", temperature)
+        }
+        if (jsonMode) {
+            if (jsonSchema != null && !useJsonObjectFallback) {
+                put("response_format", buildJsonObject {
+                    put("type", "json_schema")
+                    put("json_schema", buildJsonObject {
+                        put("name", schemaName)
+                        put("strict", true)
+                        put("schema", jsonSchema)
+                    })
+                })
+            } else {
+                put("response_format", buildJsonObject {
+                    put("type", "json_object")
+                })
+            }
+        }
+        put("messages", buildJsonArray {
+            if (!systemPrompt.isNullOrBlank()) {
+                add(buildJsonObject {
+                    put("role", "system")
+                    put("content", systemPrompt)
+                })
+            }
+            add(buildJsonObject {
+                put("role", "user")
+                put("content", prompt)
+            })
+        })
+    }
+
+    internal fun buildGeminiNativeTextChatPayload(
+        prompt: String,
+        systemPrompt: String?,
+        temperature: Float,
+        jsonMode: Boolean,
+        jsonSchema: JsonObject? = null,
+        model: String = "",
+    ): JsonObject = buildJsonObject {
+        if (!systemPrompt.isNullOrBlank()) {
+            put("systemInstruction", buildJsonObject {
+                put("parts", buildJsonArray {
+                    add(buildJsonObject { put("text", systemPrompt) })
+                })
+            })
+        }
+        put("contents", buildJsonArray {
+            add(buildJsonObject {
+                put("role", "user")
+                put("parts", buildJsonArray {
+                    add(buildJsonObject { put("text", prompt) })
+                })
+            })
+        })
+        put("generationConfig", buildJsonObject {
+            if (!isReasoningModel(model)) {
+                put("temperature", temperature)
+            }
+            if (jsonMode) {
+                put("responseMimeType", "application/json")
+                if (jsonSchema != null) {
+                    put("responseSchema", jsonSchema)
+                }
+            }
+        })
+    }
+
     /**
      * 发起非流式文本对话请求（支持 OpenAI 兼容 `/chat/completions` 与原生 Gemini `generateContent`，
-     * 支持可选 `jsonMode` 与 400/422 自动回退，以及可控 temperature 与超时）。
+     * 支持可选严格 `jsonSchema` + 400/422 逐级回退至 `json_object` 与纯文本，并兼容推理模型）。
      */
     suspend fun requestTextChat(
         prompt: String,
@@ -576,6 +799,8 @@ class AiConfigManager(
         modelOverride: String? = null,
         temperatureOverride: Float? = null,
         jsonMode: Boolean = false,
+        jsonSchema: JsonObject? = null,
+        schemaName: String = "response",
         timeoutMs: Long = 60_000L,
         debugFeature: String? = null,
         config: AiConfig = currentConfig,
@@ -595,77 +820,65 @@ class AiConfigManager(
         val result = runCatching {
             require(config.hasValidCredentials()) { "请先在 AI 设置中配置接口与 API Key" }
             require(effectiveModel.isNotEmpty()) { "请先配置有效的模型标识" }
+            guardBudget(config)
 
             if (isGeminiNative) {
-                val url = "$endpointUrl?key=${config.apiKey.trim()}"
-                val payload = buildJsonObject {
-                    if (!systemPrompt.isNullOrBlank()) {
-                        put("systemInstruction", buildJsonObject {
-                            put("parts", buildJsonArray {
-                                add(buildJsonObject { put("text", systemPrompt) })
-                            })
-                        })
-                    }
-                    put("contents", buildJsonArray {
-                        add(buildJsonObject {
-                            put("role", "user")
-                            put("parts", buildJsonArray {
-                                add(buildJsonObject { put("text", prompt) })
-                            })
-                        })
-                    })
-                    put("generationConfig", buildJsonObject {
-                        put("temperature", temperature)
-                        if (jsonMode) {
-                            put("responseMimeType", "application/json")
+                val url = endpointUrl
+                suspend fun postGemini(schema: JsonObject?): io.ktor.client.statement.HttpResponse {
+                    val payload = buildGeminiNativeTextChatPayload(
+                        prompt = prompt,
+                        systemPrompt = systemPrompt,
+                        temperature = temperature,
+                        jsonMode = jsonMode,
+                        jsonSchema = schema,
+                        model = effectiveModel,
+                    ).toString()
+                    return httpClient.post(url) {
+                        aiAuth(config.apiKey, gemini = true)
+                        contentType(ContentType.Application.Json)
+                        setBody(payload)
+                        timeout {
+                            requestTimeoutMillis = timeoutMs
+                            connectTimeoutMillis = 15_000
+                            socketTimeoutMillis = timeoutMs
                         }
-                    })
-                }.toString()
-                val response = httpClient.post(url) {
-                    contentType(ContentType.Application.Json)
-                    setBody(payload)
-                    timeout {
-                        requestTimeoutMillis = timeoutMs
-                        connectTimeoutMillis = 15_000
-                        socketTimeoutMillis = timeoutMs
                     }
                 }
-                val bodyText = response.bodyAsText()
-                rawBodyForLog.append(bodyText)
-                if (!response.status.isSuccess()) {
-                    throw IllegalStateException("HTTP ${response.status.value}: ${bodyText.take(400)}")
+                val bodyText = aiRetry {
+                    var response = postGemini(schema = if (jsonMode) jsonSchema else null)
+                    var t = response.bodyAsText()
+                    if (jsonMode && jsonSchema != null &&
+                        (response.status == HttpStatusCode.BadRequest || response.status == HttpStatusCode.UnprocessableEntity)
+                    ) {
+                        response = postGemini(schema = null)
+                        t = response.bodyAsText()
+                    }
+                    if (!response.status.isSuccess()) {
+                        throw aiHttpError(response.status.value, t, response.headers["Retry-After"])
+                    }
+                    t
                 }
-                val content = extractGeminiNativeText(bodyText)
+                rawBodyForLog.append(bodyText)
+                val content = stripThinkingTags(extractGeminiNativeText(bodyText))
+                recordUsage(debugFeature, bodyText, arrayOf(prompt, systemPrompt, content))
                 rawBodyForLog.clear()
                 rawBodyForLog.append(content)
                 content
             } else {
-                suspend fun postOpenAi(withResponseFormat: Boolean): io.ktor.client.statement.HttpResponse {
-                    val payload = buildJsonObject {
-                        put("model", effectiveModel)
-                        put("stream", false)
-                        put("temperature", temperature)
-                        if (withResponseFormat) {
-                            put("response_format", buildJsonObject {
-                                put("type", "json_object")
-                            })
-                        }
-                        put("messages", buildJsonArray {
-                            if (!systemPrompt.isNullOrBlank()) {
-                                add(buildJsonObject {
-                                    put("role", "system")
-                                    put("content", systemPrompt)
-                                })
-                            }
-                            add(buildJsonObject {
-                                put("role", "user")
-                                put("content", prompt)
-                            })
-                        })
-                    }.toString()
+                suspend fun postOpenAi(useJsonMode: Boolean, useSchema: Boolean): io.ktor.client.statement.HttpResponse {
+                    val payload = buildOpenAiTextChatPayload(
+                        model = effectiveModel,
+                        prompt = prompt,
+                        systemPrompt = systemPrompt,
+                        temperature = temperature,
+                        jsonMode = useJsonMode,
+                        jsonSchema = if (useSchema) jsonSchema else null,
+                        schemaName = schemaName,
+                        useJsonObjectFallback = !useSchema,
+                    ).toString()
                     return httpClient.post(endpointUrl) {
                         if (config.apiKey.isNotBlank()) {
-                            header("Authorization", "Bearer ${config.apiKey.trim()}")
+                            aiAuth(config.apiKey)
                         }
                         contentType(ContentType.Application.Json)
                         setBody(payload)
@@ -677,17 +890,27 @@ class AiConfigManager(
                     }
                 }
 
-                var response = postOpenAi(withResponseFormat = jsonMode)
-                var bodyText = response.bodyAsText()
-                if (jsonMode && (response.status == HttpStatusCode.BadRequest || response.status == HttpStatusCode.UnprocessableEntity)) {
-                    response = postOpenAi(withResponseFormat = false)
-                    bodyText = response.bodyAsText()
+                val bodyText = aiRetry {
+                    var response = postOpenAi(useJsonMode = jsonMode, useSchema = jsonSchema != null)
+                    var text = response.bodyAsText()
+                    fun isFormatError() =
+                        response.status == HttpStatusCode.BadRequest || response.status == HttpStatusCode.UnprocessableEntity
+                    if (jsonMode && jsonSchema != null && isFormatError()) {
+                        response = postOpenAi(useJsonMode = true, useSchema = false)
+                        text = response.bodyAsText()
+                    }
+                    if (jsonMode && isFormatError()) {
+                        response = postOpenAi(useJsonMode = false, useSchema = false)
+                        text = response.bodyAsText()
+                    }
+                    if (!response.status.isSuccess()) {
+                        throw aiHttpError(response.status.value, text, response.headers["Retry-After"])
+                    }
+                    text
                 }
                 rawBodyForLog.append(bodyText)
-                if (!response.status.isSuccess()) {
-                    throw IllegalStateException("HTTP ${response.status.value}: ${bodyText.take(400)}")
-                }
-                val content = extractOpenAiChatText(bodyText)
+                val content = stripThinkingTags(extractOpenAiChatText(bodyText))
+                recordUsage(debugFeature, bodyText, arrayOf(prompt, systemPrompt, content))
                 rawBodyForLog.clear()
                 rawBodyForLog.append(content)
                 content
@@ -851,6 +1074,7 @@ class AiConfigManager(
     ): Result<String> = runCatching {
         require(config.hasValidCredentials()) { "请先在 AI 设置中配置接口与 API Key" }
         require(audioByteCount > 0L) { "音频数据为空" }
+        guardBudget(config)
         val effectiveModel = modelOverride?.trim()?.ifEmpty { null } ?: config.model.trim()
         require(effectiveModel.isNotEmpty()) { "请先配置有效的模型标识" }
         val temperature = (temperatureOverride ?: config.temperature).coerceIn(0f, 1f)
@@ -859,7 +1083,7 @@ class AiConfigManager(
         val sentinel = findUniqueSentinel(prompt, systemPrompt)
 
         if (isNativeGeminiEndpoint(config.provider, base)) {
-            val url = "$base/models/$effectiveModel:generateContent?key=${config.apiKey.trim()}"
+            val url = "$base/models/$effectiveModel:generateContent"
             val template = buildGeminiNativeAudioPayload(
                 prompt = prompt,
                 systemPrompt = systemPrompt,
@@ -870,6 +1094,7 @@ class AiConfigManager(
             ).toString()
             val (prefixBytes, suffixBytes) = splitPayloadAroundSentinel(template, sentinel)
             val response = httpClient.post(url) {
+                aiAuth(config.apiKey, gemini = true)
                 setBody(
                     createStreamingJsonAudioContent(
                         prefixBytes = prefixBytes,
@@ -887,9 +1112,9 @@ class AiConfigManager(
             }
             val bodyText = response.bodyAsText()
             if (!response.status.isSuccess()) {
-                throw IllegalStateException("HTTP ${response.status.value}: ${bodyText.take(400)}")
+                throw aiHttpError(response.status.value, bodyText, response.headers["Retry-After"])
             }
-            extractGeminiNativeText(bodyText)
+            extractGeminiNativeText(bodyText).also { recordUsage("逐字对齐", bodyText, arrayOf(prompt, it)) }
         } else {
             val chatUrl = "$base/chat/completions"
 
@@ -906,7 +1131,7 @@ class AiConfigManager(
                 val (prefixBytes, suffixBytes) = splitPayloadAroundSentinel(template, sentinel)
                 return httpClient.post(chatUrl) {
                     if (config.apiKey.isNotBlank()) {
-                        header("Authorization", "Bearer ${config.apiKey.trim()}")
+                        aiAuth(config.apiKey)
                     }
                     setBody(
                         createStreamingJsonAudioContent(
@@ -933,9 +1158,9 @@ class AiConfigManager(
                 bodyText = response.bodyAsText()
             }
             if (!response.status.isSuccess()) {
-                throw IllegalStateException("HTTP ${response.status.value}: ${bodyText.take(400)}")
+                throw aiHttpError(response.status.value, bodyText, response.headers["Retry-After"])
             }
-            extractOpenAiChatText(bodyText)
+            extractOpenAiChatText(bodyText).also { recordUsage("逐字对齐", bodyText, arrayOf(prompt, it)) }
         }
     }
 

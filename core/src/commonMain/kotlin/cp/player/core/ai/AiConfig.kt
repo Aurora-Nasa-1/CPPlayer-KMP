@@ -118,8 +118,12 @@ data class AiConfig(
     val embeddingApiKey: String = "",
     /** 向量化模型标识（如 text-embedding-3-small / bge-m3）；留空时不做向量语义匹配 */
     val embeddingModel: String = "",
+    /** 可选向量输出维度（如 512；0 表示使用模型默认维度，适合 text-embedding-3 等支持降维的模型） */
+    val embeddingDimensions: Int = 0,
     /** AI 搜索意图解析模型覆写；留空复用全局 [model] */
     val aiSearchModel: String = "",
+    /** 功能开关：是否启用后台「歌曲画像」生成（默认关闭，开启后会用 LLM 批量补全风格、情绪与场景标签） */
+    val songProfilingEnabled: Boolean = false,
     /** 功能开关：是否启用 AI 歌词翻译 */
     val lyricsTranslationEnabled: Boolean = true,
     /** 歌词翻译专用模型覆写（留空则复用全局 [model]） */
@@ -138,6 +142,12 @@ data class AiConfig(
     val queueContinueModel: String = "",
     /** 队列接近末尾时是否自动触发「接着听」续播（关闭时仍可在队列界面手动点击触发） */
     val queueContinueAuto: Boolean = false,
+    /** 功能开关：是否启用年度总结 AI 编年史旁白与歌词题记 */
+    val annualInsightsEnabled: Boolean = true,
+    /** 年度总结 AI 专用模型覆写（留空则复用全局 [model]） */
+    val annualInsightsModel: String = "",
+    /** 近 30 天 token 用量预算（0 = 不限制）；达到后所有 AI 功能暂停并提示 */
+    val tokenBudget: Long = 0L,
 ) {
     /** API Key 的脱敏显示（如 sk-****abcd） */
     fun maskedApiKey(): String {
@@ -168,6 +178,9 @@ data class AiConfig(
     /** 向量化模型标识（空白表示未配置向量化）。 */
     fun effectiveEmbeddingModel(): String = embeddingModel.trim()
 
+    /** 生效向量输出维度（0 表示不指定，沿用模型默认维度）。 */
+    fun effectiveEmbeddingDimensions(): Int = embeddingDimensions.coerceAtLeast(0)
+
     /** 向量化端点是否已配置到可发起请求的程度（无 Key 仅允许本机 / Ollama 端点）。 */
     fun hasEmbeddingConfig(): Boolean {
         if (effectiveEmbeddingModel().isEmpty()) return false
@@ -194,6 +207,7 @@ data class AiConfig(
             AiFeatureId.AI_SEARCH -> aiSearchEnabled
             AiFeatureId.LYRICS_TRANSLATION -> lyricsTranslationEnabled
             AiFeatureId.QUEUE_CONTINUE -> queueContinueEnabled
+            AiFeatureId.ANNUAL_INSIGHTS -> annualInsightsEnabled
         }
     }
 
@@ -206,6 +220,7 @@ data class AiConfig(
             AiFeatureId.AI_SEARCH -> aiSearchEnabled
             AiFeatureId.LYRICS_TRANSLATION -> lyricsTranslationEnabled
             AiFeatureId.QUEUE_CONTINUE -> queueContinueEnabled
+            AiFeatureId.ANNUAL_INSIGHTS -> annualInsightsEnabled
         }
         if (!selfEnabled) return AiFeatureStatus.DISABLED_BY_FEATURE
         if (!hasValidCredentials() || effectiveModelFor(feature).isBlank()) {
@@ -225,6 +240,7 @@ data class AiConfig(
         AiFeatureId.AI_SEARCH -> aiSearchModel.trim().ifEmpty { model.trim() }
         AiFeatureId.LYRICS_TRANSLATION -> lyricsTranslationModel.trim().ifEmpty { model.trim() }
         AiFeatureId.QUEUE_CONTINUE -> queueContinueModel.trim().ifEmpty { model.trim() }
+        AiFeatureId.ANNUAL_INSIGHTS -> annualInsightsModel.trim().ifEmpty { model.trim() }
     }
 
     /** 更新指定 AI 功能的开关状态并返回新配置 */
@@ -234,6 +250,7 @@ data class AiConfig(
         AiFeatureId.AI_SEARCH -> copy(aiSearchEnabled = featureEnabled)
         AiFeatureId.LYRICS_TRANSLATION -> copy(lyricsTranslationEnabled = featureEnabled)
         AiFeatureId.QUEUE_CONTINUE -> copy(queueContinueEnabled = featureEnabled)
+        AiFeatureId.ANNUAL_INSIGHTS -> copy(annualInsightsEnabled = featureEnabled)
     }
 }
 
@@ -254,4 +271,19 @@ data class GenerationTestResult(
     val totalLatencyMs: Long,
     /** 失败时的错误详情 */
     val errorMessage: String? = null,
+)
+
+
+/**
+ * [AiConfigManager.quickSetup] 的结果：连通延迟与探测到的能力。
+ */
+data class AiSetupResult(
+    val latencyMs: Long,
+    val availableModels: List<String>,
+    /** 自动采用的向量化模型（未自动采用时为 null） */
+    val autoEmbeddingModel: String?,
+    /** 服务商列表里探测到的音频输入模型 */
+    val audioCapableModel: String?,
+    /** 该服务商是否可能支持音频输入（逐字对齐依赖） */
+    val supportsAudioInput: Boolean,
 )

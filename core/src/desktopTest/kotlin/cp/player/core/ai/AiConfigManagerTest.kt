@@ -2,6 +2,9 @@ package cp.player.core.ai
 
 import cp.player.core.util.SettingsStorage
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -257,5 +260,84 @@ class AiConfigManagerTest {
         reloaded.setFeatureEnabled(AiFeatureId.LYRICS_TRANSLATION, false)
         assertFalse(reloaded.currentConfig.isFeatureEnabled(AiFeatureId.LYRICS_TRANSLATION))
         assertEquals(AiFeatureStatus.DISABLED_BY_FEATURE, reloaded.currentConfig.featureStatus(AiFeatureId.LYRICS_TRANSLATION))
+    }
+
+    @Test
+    fun testSongProfilingDefaultOffAndPersistence() {
+        val storage = InMemorySettingsStorage()
+        val manager = AiConfigManager(storage = storage)
+
+        assertFalse(manager.currentConfig.songProfilingEnabled)
+
+        manager.updateConfig(manager.currentConfig.copy(songProfilingEnabled = true, embeddingDimensions = 512))
+        val reloaded = AiConfigManager(storage = storage)
+        assertTrue(reloaded.currentConfig.songProfilingEnabled)
+        assertEquals(512, reloaded.currentConfig.embeddingDimensions)
+    }
+
+    @Test
+    fun testStructuredSchemaAndReasoningModelPayloads() {
+        val manager = AiConfigManager(storage = InMemorySettingsStorage())
+        val schema = buildJsonObject {
+            put("type", "object")
+        }
+
+        assertTrue(AiConfigManager.isReasoningModel("deepseek-reasoner"))
+        assertTrue(AiConfigManager.isReasoningModel("o3-mini"))
+        assertFalse(AiConfigManager.isReasoningModel("gpt-4o-mini"))
+        assertFalse(AiConfigManager.isReasoningModel("gemini-2.5-flash"))
+
+        val reasoningPayload = manager.buildOpenAiTextChatPayload(
+            model = "deepseek-reasoner",
+            prompt = "hi",
+            systemPrompt = "sys",
+            temperature = 0.7f,
+            jsonMode = true,
+            jsonSchema = schema,
+            schemaName = "intent",
+        )
+        assertFalse(reasoningPayload.containsKey("temperature"), "Reasoning models should omit temperature")
+        assertTrue(reasoningPayload.toString().contains("\"json_schema\""))
+
+        val geminiPayload = manager.buildGeminiNativeTextChatPayload(
+            prompt = "hi",
+            systemPrompt = "sys",
+            temperature = 0.2f,
+            jsonMode = true,
+            jsonSchema = schema,
+            model = "gemini-2.5-flash",
+        )
+        assertTrue(geminiPayload.toString().contains("\"responseSchema\""))
+
+        val cleaned = AiConfigManager.stripThinkingTags("<think>internal thought</think>\n{\"ok\":true}")
+        assertEquals("{\"ok\":true}", cleaned)
+    }
+
+    @Test
+    fun testAnnualInsightsConfigAndPersistence() {
+        val storage = InMemorySettingsStorage()
+        val manager = AiConfigManager(storage = storage)
+
+        assertTrue(manager.currentConfig.annualInsightsEnabled)
+        assertEquals("", manager.currentConfig.annualInsightsModel)
+        assertEquals(AiFeatureStatus.NOT_CONFIGURED, manager.currentConfig.featureStatus(AiFeatureId.ANNUAL_INSIGHTS))
+
+        manager.selectProviderPreset(AiProviderType.DEEPSEEK)
+        manager.updateConfig(
+            manager.currentConfig.copy(
+                apiKey = "sk-annual-12345678",
+                annualInsightsModel = "deepseek-chat",
+            ),
+        )
+        assertEquals(AiFeatureStatus.READY, manager.currentConfig.featureStatus(AiFeatureId.ANNUAL_INSIGHTS))
+        assertEquals("deepseek-chat", manager.currentConfig.effectiveModelFor(AiFeatureId.ANNUAL_INSIGHTS))
+
+        val reloaded = AiConfigManager(storage = storage)
+        assertTrue(reloaded.currentConfig.annualInsightsEnabled)
+        assertEquals("deepseek-chat", reloaded.currentConfig.annualInsightsModel)
+
+        reloaded.setFeatureEnabled(AiFeatureId.ANNUAL_INSIGHTS, false)
+        assertFalse(reloaded.currentConfig.isFeatureEnabled(AiFeatureId.ANNUAL_INSIGHTS))
+        assertEquals(AiFeatureStatus.DISABLED_BY_FEATURE, reloaded.currentConfig.featureStatus(AiFeatureId.ANNUAL_INSIGHTS))
     }
 }

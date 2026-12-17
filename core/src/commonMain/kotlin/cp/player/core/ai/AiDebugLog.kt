@@ -62,13 +62,13 @@ object AiDebugLog {
             timestampMs = currentTimeMillis(),
             feature = feature,
             model = model,
-            endpoint = endpoint,
+            endpoint = redactSecrets(endpoint),
             requestMeta = requestMeta.take(2_000),
             promptPreview = truncateWithNotice(promptPreview, MAX_PROMPT_CHARS),
-            rawResponse = truncateWithNotice(rawResponse, MAX_RESPONSE_CHARS),
+            rawResponse = truncateWithNotice(redactSecrets(rawResponse), MAX_RESPONSE_CHARS),
             success = success,
             elapsedMs = elapsedMs.coerceAtLeast(0L),
-            statusSummary = statusSummary.take(1_000),
+            statusSummary = redactSecrets(statusSummary).take(1_000),
         )
         platformSynchronized(lock) {
             entries.addFirst(entry)

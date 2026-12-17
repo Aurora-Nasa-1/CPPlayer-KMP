@@ -106,6 +106,12 @@ expect object PlatformSupport {
     /** 写文本文件（自动创建父目录）；返回是否成功 */
     fun writeTextFile(path: String, content: String): Boolean
 
+    /** 读取二进制文件；文件不存在或读取失败返回 null */
+    fun readBinaryFile(path: String): ByteArray?
+
+    /** 写二进制文件（自动创建父目录）；返回是否成功 */
+    fun writeBinaryFile(path: String, bytes: ByteArray): Boolean
+
     /**
      * 向文本文件**追加**一行（自动创建父目录与文件）；返回是否成功。
      *

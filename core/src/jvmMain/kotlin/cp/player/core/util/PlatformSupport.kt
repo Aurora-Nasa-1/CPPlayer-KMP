@@ -249,6 +249,20 @@ actual object PlatformSupport {
         false
     }
 
+    actual fun readBinaryFile(path: String): ByteArray? = runCatching {
+        val file = File(path)
+        if (file.isFile) file.readBytes() else null
+    }.getOrNull()
+
+    actual fun writeBinaryFile(path: String, bytes: ByteArray): Boolean = try {
+        val file = File(path)
+        file.parentFile?.mkdirs()
+        FileOutputStream(file).use { it.write(bytes) }
+        true
+    } catch (e: Exception) {
+        false
+    }
+
     /**
      * 追加一行。
      *
