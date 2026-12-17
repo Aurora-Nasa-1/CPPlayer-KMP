@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package cp.player.app.ui.component
 
 import androidx.compose.foundation.background
@@ -6,7 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,12 +24,18 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.toShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import cp.player.app.ui.theme.LocalIsDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -91,7 +99,6 @@ fun SimilarSongsPanel(
     val visibleTracks = tracks.takeIf { fetchedFor == seed }.orEmpty()
     val visibleError = errorMessage.takeIf { fetchedFor == seed }
     val visibleUnsupported = unsupported && fetchedFor == seed
-    val isDark = LocalIsDarkTheme.current
     val s = cpStrings()
     val toMediaId = { id: String -> AppModel.toMediaId(id) }
 
@@ -142,69 +149,49 @@ fun SimilarSongsPanel(
         loading = false
     }
 
+
     Column(modifier.fillMaxSize()) {
-        // 顶部通透呼吸感标题栏（无厚重边框，轻量通透）
+        // M3E 头部：大标题 + 副标题，右侧「播放全部」为带形变的主按钮。
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f, fill = false),
+            Surface(
+                shape = MaterialShapes.Cookie9Sided.toShape(),
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.size(48.dp),
             ) {
-                if (onBack != null) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = s.common.back,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                } else {
-                    Surface(
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Filled.AutoAwesome,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                }
-                Column {
-                    CpText(
-                        s.player.similarSongs,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                    )
-                    CpText(
-                        if (visibleTracks.isNotEmpty()) {
-                            s.player.similarCount(visibleTracks.size)
-                        } else {
-                            s.player.similarEmptyNote
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }
-
+            Column(Modifier.weight(1f)) {
+                CpText(
+                    s.player.similarSongs,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+                CpText(
+                    if (visibleTracks.isNotEmpty()) {
+                        s.player.similarCount(visibleTracks.size)
+                    } else {
+                        s.player.similarEmptyNote
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
             if (visibleTracks.isNotEmpty()) {
-                Surface(
+                Button(
                     onClick = {
                         scope.launch {
                             AppModel.playback.playQueue(
@@ -213,32 +200,27 @@ fun SimilarSongsPanel(
                             )
                         }
                     },
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = ButtonDefaults.ContentPadding,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            Icons.Filled.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                        CpText(
-                            s.library.playAll,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                    }
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    CpText(s.library.playAll, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (onBack != null) {
+                FilledTonalIconButton(
+                    onClick = onBack,
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = s.common.back,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }
-
-        Spacer(Modifier.height(4.dp))
 
         when {
             // 拉取中且还没有旧数据：整页 loading。
@@ -258,7 +240,11 @@ fun SimilarSongsPanel(
                     title = s.player.similarLoadFailed,
                     message = visibleError,
                 ) {
-                    Button(onClick = { refreshToken++ }, modifier = Modifier.padding(top = 16.dp)) {
+                    FilledTonalButton(
+                        onClick = { refreshToken++ },
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.padding(top = 16.dp),
+                    ) {
                         CpText(s.player.retry)
                     }
                 }
@@ -276,10 +262,21 @@ fun SimilarSongsPanel(
             else -> {
                 LazyScrollColumn(
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     itemsIndexed(visibleTracks, key = { _, item -> item.id }) { index, item ->
                         val playingSeed = item.id == seed
+                        // 容器分组：首尾大圆角、中间小圆角，形成连贯的分组卡片。
+                        val outer = 24.dp
+                        val inner = 6.dp
+                        val last = visibleTracks.lastIndex
+                        val shape = RoundedCornerShape(
+                            topStart = if (index == 0) outer else inner,
+                            topEnd = if (index == 0) outer else inner,
+                            bottomStart = if (index == last) outer else inner,
+                            bottomEnd = if (index == last) outer else inner,
+                        )
                         Surface(
                             onClick = {
                                 CoverFlight.play(item.id, item.coverUrl)
@@ -290,24 +287,24 @@ fun SimilarSongsPanel(
                                     )
                                 }
                             },
-                            shape = MaterialTheme.shapes.medium,
+                            shape = shape,
                             color = if (playingSeed) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.5f else 0.7f)
+                                MaterialTheme.colorScheme.secondaryContainer
                             } else {
-                                androidx.compose.ui.graphics.Color.Transparent
+                                MaterialTheme.colorScheme.surfaceContainerHigh
                             },
                         ) {
                             Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                                Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Box(modifier = Modifier.size(46.dp).aspectRatio(1f)) {
+                                Box(modifier = Modifier.size(SimilarArtworkSize)) {
                                     SimilarArtwork(item.coverUrl)
                                     if (playingSeed) {
                                         Box(
                                             modifier = Modifier
                                                 .matchParentSize()
-                                                .clip(MaterialTheme.shapes.medium)
+                                                .clip(MaterialTheme.shapes.large)
                                                 .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f)),
                                             contentAlignment = Alignment.Center,
                                         ) {
@@ -315,44 +312,48 @@ fun SimilarSongsPanel(
                                                 Icons.Filled.GraphicEq,
                                                 contentDescription = s.player.nowPlaying,
                                                 tint = androidx.compose.ui.graphics.Color.White,
-                                                modifier = Modifier.size(20.dp),
+                                                modifier = Modifier.size(24.dp),
                                             )
                                         }
                                     }
                                 }
 
-                                Spacer(Modifier.width(12.dp))
+                                Spacer(Modifier.width(16.dp))
 
                                 Column(Modifier.weight(1f)) {
                                     CpText(
                                         item.name,
                                         maxLines = 1,
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        style = MaterialTheme.typography.titleMedium,
                                         fontWeight = if (playingSeed) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (playingSeed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        color = if (playingSeed) {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
                                     )
                                     Spacer(Modifier.height(2.dp))
                                     CpText(
                                         item.artist,
                                         maxLines = 1,
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
 
-                                IconButton(
+                                FilledTonalIconButton(
                                     onClick = {
                                         scope.launch {
                                             AppModel.playback.addNextToQueue(toMediaId(item.id))
                                         }
                                     },
-                                    modifier = Modifier.size(36.dp),
+                                    shapes = IconButtonDefaults.shapes(),
+                                    modifier = Modifier.size(40.dp),
                                 ) {
                                     Icon(
                                         Icons.AutoMirrored.Filled.QueueMusic,
                                         contentDescription = s.contextMenu.playNext,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
@@ -364,25 +365,27 @@ fun SimilarSongsPanel(
     }
 }
 
+private val SimilarArtworkSize = 56.dp
+
 @Composable
 private fun SimilarArtwork(url: String?) {
     if (!url.isNullOrBlank()) {
         AsyncImage(
-            model = rememberCoverImageRequest(url, targetSizeDp = 46.dp),
+            model = rememberCoverImageRequest(url, targetSizeDp = SimilarArtworkSize),
             contentDescription = null,
-            modifier = Modifier.size(46.dp).aspectRatio(1f).clip(MaterialTheme.shapes.medium),
+            modifier = Modifier.size(SimilarArtworkSize).clip(MaterialTheme.shapes.large),
             contentScale = ContentScale.Crop,
         )
     } else {
         CpCoverPlaceholder(
-            modifier = Modifier.size(46.dp),
-            corner = 12.dp,
+            modifier = Modifier.size(SimilarArtworkSize),
+            corner = 16.dp,
             animated = false,
         )
     }
 }
 
-/** 面板内的空态 / 错误态：图标 + 标题 + 说明 + 可选动作（如重试）。 */
+/** 面板内的空态 / 错误态：形变图标容器 + 标题 + 说明 + 可选动作（如重试）。 */
 @Composable
 private fun PanelMessage(
     title: String,
@@ -394,19 +397,28 @@ private fun PanelMessage(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(
-            Icons.Filled.MusicNote,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(32.dp),
+        Surface(
+            shape = MaterialShapes.Sunny.toShape(),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.size(80.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.MusicNote, contentDescription = null, modifier = Modifier.size(36.dp))
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        CpText(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(10.dp))
-        CpText(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         if (!message.isNullOrBlank()) {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             CpText(
                 message,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 maxLines = 3,
