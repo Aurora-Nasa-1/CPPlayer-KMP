@@ -3,12 +3,15 @@ package cp.player.app.presentation.librarysearch
 import cp.player.app.AppModel
 import cp.player.app.ai.AiSearchEngine
 import cp.player.app.ai.AiSearchResult
+import cp.player.app.ai.AiSearchTurn
+import cp.player.app.ai.toSearchTurn
 import cp.player.app.presentation.UiPresenter
 import cp.player.core.BackendResult
 import cp.player.core.music.PlaylistSummary
 import cp.player.core.music.StyleTag
 import cp.player.core.music.TrackSummary
 import cp.player.core.util.PlatformDispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +44,8 @@ data class LibrarySearchUiState(
     val aiSearching: Boolean = false,
     val aiError: String? = null,
     val aiIncludeOnline: Boolean = true,
+    val aiSubmittedQuery: String = "",
+    val aiTurns: List<AiSearchTurn> = emptyList(),
 )
 
 /**
@@ -61,6 +66,18 @@ interface LibrarySearchContract : UiPresenter<LibrarySearchUiState> {
     /** 执行 AI 语义搜索（歌单 / 缓存 / 本地 / 云盘 / 在线曲风）。 */
     fun searchAi(query: String, playlists: List<PlaylistSummary>, includeOnline: Boolean)
 
+    /** 基于当前多轮上下文继续追问。 */
+    fun followUpAi(query: String, playlists: List<PlaylistSummary>, includeOnline: Boolean)
+
+    /** 重置追问，回到最初第一轮描述重新检索。 */
+    fun resetAiFollowUps(playlists: List<PlaylistSummary>, includeOnline: Boolean)
+
+    /** 重试最近一次失败的 AI 搜索或追问。 */
+    fun retryAiSearch(playlists: List<PlaylistSummary>, includeOnline: Boolean)
+
+    /** 切换是否包含在线曲库；若已有活跃搜索，自动按原多轮上下文重算。 */
+    fun updateAiIncludeOnline(includeOnline: Boolean, playlists: List<PlaylistSummary>)
+
     fun setAiIncludeOnline(includeOnline: Boolean)
 
     /** 清空 AI 搜索结果与加载态。 */
@@ -75,6 +92,9 @@ interface LibrarySearchContract : UiPresenter<LibrarySearchUiState> {
  */
 class LibrarySearchPresenter(
     override val scope: CoroutineScope,
+    private val aiSearcher: suspend (String, List<PlaylistSummary>, Boolean, List<AiSearchTurn>) -> AiSearchResult = { query, playlists, includeOnline, history ->
+        AiSearchEngine.shared.search(query, playlists, includeOnline = includeOnline, history = history)
+    },
 ) : LibrarySearchContract {
     companion object {
         private const val PAGE_SIZE = 300
@@ -84,7 +104,6 @@ class LibrarySearchPresenter(
 
     private val _state = MutableStateFlow(LibrarySearchUiState())
     override val state: StateFlow<LibrarySearchUiState> = _state.asStateFlow()
-    private val aiEngine = AiSearchEngine.shared
     private var searchJob: Job? = null
     private var tagJob: Job? = null
     private var aiJob: Job? = null
@@ -92,6 +111,8 @@ class LibrarySearchPresenter(
     private var tagGeneration = 0
     private var aiGeneration = 0
     private var tagNextCursor: String? = null
+    private var lastAiQuery: String = ""
+    private var lastAiHistory: List<AiSearchTurn> = emptyList()
 
     override fun search(query: String, playlists: List<PlaylistSummary>) {
         searchJob?.cancel()
@@ -260,27 +281,135 @@ class LibrarySearchPresenter(
     }
 
     override fun searchAi(query: String, playlists: List<PlaylistSummary>, includeOnline: Boolean) {
-        aiJob?.cancel()
-        val gen = ++aiGeneration
         val keyword = query.trim()
         if (keyword.isEmpty()) {
+            aiJob?.cancel()
+            aiJob = null
+            aiGeneration++
+            lastAiQuery = ""
+            lastAiHistory = emptyList()
             _state.update {
-                it.copy(aiResult = null, aiSearching = false, aiError = null, aiIncludeOnline = includeOnline)
+                it.copy(
+                    aiResult = null,
+                    aiSearching = false,
+                    aiError = null,
+                    aiIncludeOnline = includeOnline,
+                    aiSubmittedQuery = "",
+                    aiTurns = emptyList(),
+                )
             }
             return
         }
-        _state.update { it.copy(aiSearching = true, aiError = null, aiIncludeOnline = includeOnline) }
+        runAiSearch(
+            queryText = keyword,
+            playlists = playlists,
+            includeOnline = includeOnline,
+            history = emptyList(),
+            submittedQuery = keyword,
+        )
+    }
+
+    override fun followUpAi(query: String, playlists: List<PlaylistSummary>, includeOnline: Boolean) {
+        val followUp = query.trim()
+        if (followUp.isEmpty()) return
+        val history = _state.value.aiTurns
+        if (history.isEmpty()) {
+            searchAi(followUp, playlists, includeOnline)
+            return
+        }
+        val submitted = _state.value.aiSubmittedQuery.ifBlank { history.first().query }
+        runAiSearch(
+            queryText = followUp,
+            playlists = playlists,
+            includeOnline = includeOnline,
+            history = history,
+            submittedQuery = submitted,
+        )
+    }
+
+    override fun resetAiFollowUps(playlists: List<PlaylistSummary>, includeOnline: Boolean) {
+        val initial = _state.value.aiTurns.firstOrNull()?.query?.trim().orEmpty()
+        if (initial.isNotEmpty()) {
+            searchAi(initial, playlists, includeOnline)
+        } else {
+            clearAiSearch()
+        }
+    }
+
+    override fun retryAiSearch(playlists: List<PlaylistSummary>, includeOnline: Boolean) {
+        val target = lastAiQuery.ifBlank { _state.value.aiSubmittedQuery }
+        if (target.isEmpty()) return
+        val history = lastAiHistory
+        val submitted = _state.value.aiSubmittedQuery.ifBlank { history.firstOrNull()?.query ?: target }
+        runAiSearch(
+            queryText = target,
+            playlists = playlists,
+            includeOnline = includeOnline,
+            history = history,
+            submittedQuery = submitted,
+        )
+    }
+
+    override fun updateAiIncludeOnline(includeOnline: Boolean, playlists: List<PlaylistSummary>) {
+        _state.update { it.copy(aiIncludeOnline = includeOnline) }
+        val current = _state.value
+        val turns = current.aiTurns
+        if (turns.size > 1) {
+            runAiSearch(
+                queryText = turns.last().query,
+                playlists = playlists,
+                includeOnline = includeOnline,
+                history = turns.dropLast(1),
+                submittedQuery = current.aiSubmittedQuery.ifBlank { turns.first().query },
+            )
+        } else if (current.aiSubmittedQuery.isNotEmpty()) {
+            searchAi(current.aiSubmittedQuery, playlists, includeOnline)
+        }
+    }
+
+    private fun runAiSearch(
+        queryText: String,
+        playlists: List<PlaylistSummary>,
+        includeOnline: Boolean,
+        history: List<AiSearchTurn>,
+        submittedQuery: String,
+    ) {
+        aiJob?.cancel()
+        val gen = ++aiGeneration
+        lastAiQuery = queryText
+        lastAiHistory = history
+        _state.update {
+            it.copy(
+                aiResult = null,
+                aiSearching = true,
+                aiError = null,
+                aiIncludeOnline = includeOnline,
+                aiSubmittedQuery = submittedQuery,
+                aiTurns = history,
+            )
+        }
         aiJob = scope.launch {
             val result = withContext(PlatformDispatchers.IO) {
-                runCatching {
-                    aiEngine.search(keyword, playlists, includeOnline = includeOnline)
-                }.getOrNull()
+                try {
+                    aiSearcher(queryText, playlists, includeOnline, history)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Throwable) {
+                    null
+                }
             }
             if (gen != aiGeneration) return@launch
             if (result == null) {
                 _state.update { it.copy(aiSearching = false, aiError = "AI search failed") }
             } else {
-                _state.update { it.copy(aiSearching = false, aiResult = result, aiError = null) }
+                _state.update {
+                    it.copy(
+                        aiSearching = false,
+                        aiResult = result,
+                        aiError = null,
+                        aiTurns = history + result.toSearchTurn(queryText),
+                    )
+                }
             }
         }
     }
@@ -291,8 +420,28 @@ class LibrarySearchPresenter(
 
     override fun clearAiSearch() {
         aiJob?.cancel()
+        aiJob = null
         aiGeneration++
-        _state.update { it.copy(aiResult = null, aiSearching = false, aiError = null) }
+        lastAiQuery = ""
+        lastAiHistory = emptyList()
+        _state.update { current ->
+            if (current.aiResult == null &&
+                !current.aiSearching &&
+                current.aiError == null &&
+                current.aiSubmittedQuery.isEmpty() &&
+                current.aiTurns.isEmpty()
+            ) {
+                current
+            } else {
+                current.copy(
+                    aiResult = null,
+                    aiSearching = false,
+                    aiError = null,
+                    aiSubmittedQuery = "",
+                    aiTurns = emptyList(),
+                )
+            }
+        }
     }
 
     private fun TrackSummary.matches(keyword: String): Boolean =

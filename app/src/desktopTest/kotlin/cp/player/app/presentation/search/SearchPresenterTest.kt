@@ -1,5 +1,10 @@
 package cp.player.app.presentation.search
 
+import cp.player.app.ai.AiSearchHit
+import cp.player.app.ai.AiSearchIntent
+import cp.player.app.ai.AiSearchResult
+import cp.player.app.ai.AiSearchSource
+import cp.player.app.ai.AiSearchTurn
 import cp.player.app.presentation.FakeSettingsStorage
 import cp.player.app.repository.HotSearch
 import cp.player.app.repository.MusicRepository
@@ -106,6 +111,77 @@ class SearchPresenterTest {
             assertEquals(emptyList(), presenter.state.value.suggestions)
         } finally {
             if (!searchGate.isCompleted) searchGate.complete(Unit)
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `typing in AI mode does not call AI or suggestions until explicitly submitted`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val aiCalls = mutableListOf<Pair<String, List<AiSearchTurn>>>()
+        val suggestionCalls = AtomicInteger()
+        val presenter = SearchPresenter(
+            scope = scope,
+            settingsProvider = { FakeSettingsStorage() },
+            repositoryProvider = { error("测试不应访问真实仓库") },
+            activeProviderProvider = { null },
+            localItemsProvider = { emptyList() },
+            suggestionsLoader = {
+                suggestionCalls.incrementAndGet()
+                listOf("不应触发")
+            },
+            hotSearchesLoader = { emptyList() },
+            aiSearcher = { query, _, _, history ->
+                aiCalls += query to history
+                AiSearchResult(
+                    query = query,
+                    hits = listOf(
+                        AiSearchHit(
+                            track = TrackSummary("local://audio/1", "双截棍", "周杰伦", null, null, 1000L),
+                            source = AiSearchSource.LOCAL,
+                        ),
+                    ),
+                    intent = AiSearchIntent(artists = listOf("周杰伦"), searchKeyword = "周杰伦"),
+                )
+            },
+        )
+
+        try {
+            presenter.setAiMode(true)
+            presenter.setQuery("周")
+            presenter.setQuery("周杰")
+            presenter.setQuery("周杰伦的快歌")
+            delay(600)
+            assertEquals(0, aiCalls.size)
+            assertEquals(0, suggestionCalls.get())
+
+            presenter.searchAi()
+            withTimeout(2_000) {
+                while (presenter.state.value.aiResult == null) delay(1)
+            }
+            assertEquals(1, aiCalls.size)
+            assertEquals("周杰伦的快歌", aiCalls[0].first)
+            assertEquals(0, aiCalls[0].second.size)
+            assertEquals(1, presenter.state.value.aiTurns.size)
+
+            presenter.followUpAi("节奏再快一点")
+            withTimeout(2_000) {
+                while (presenter.state.value.aiTurns.size < 2) delay(1)
+            }
+            assertEquals(2, aiCalls.size)
+            assertEquals("节奏再快一点", aiCalls[1].first)
+            assertEquals(1, aiCalls[1].second.size)
+            assertEquals("周杰伦的快歌", aiCalls[1].second.first().query)
+            assertEquals("周杰伦的快歌", presenter.state.value.query)
+
+            presenter.resetAiFollowUps()
+            withTimeout(2_000) {
+                while (presenter.state.value.aiSearching || presenter.state.value.aiTurns.size != 1) delay(1)
+            }
+            assertEquals(3, aiCalls.size)
+            assertEquals("周杰伦的快歌", aiCalls[2].first)
+            assertEquals(0, aiCalls[2].second.size)
+        } finally {
             scope.cancel()
         }
     }

@@ -62,6 +62,18 @@ class SearchScreenModel(initialQuery: String = "") : ViewModel() {
         presenter.searchAi(query)
     }
 
+    fun followUpAi(query: String) {
+        presenter.followUpAi(query)
+    }
+
+    fun resetAiFollowUps() {
+        presenter.resetAiFollowUps()
+    }
+
+    fun retryAiSearch() {
+        presenter.retryAiSearch()
+    }
+
     fun clearAiSearch() {
         presenter.clearAiSearch()
     }

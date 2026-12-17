@@ -148,6 +148,7 @@ fun App(
         AppModel.startRecentTracksEnrich()
         AppModel.startCoverColorTracking()
         AppModel.startFmAutoLoader()
+        AppModel.startQueueContinueWatcher()
     }
 
     // 网络类型变化（WiFi ↔ 蜂窝/热点）：按当前网络重选音质档位并同步给播放控制器。

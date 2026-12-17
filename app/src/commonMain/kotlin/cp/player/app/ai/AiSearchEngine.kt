@@ -21,6 +21,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -99,6 +100,11 @@ class AiSearchEngine {
 
         private val QUERY_SPLIT = Regex("[\\s,，、;；/|·+]+")
         private val UNKNOWN_ARTIST_NAMES = setOf("unknown", "未知", "未知歌手", "various artists", "va")
+        private val FRESH_BATCH_HINTS = listOf(
+            "换一批", "换几首", "再来一批", "换点别的", "换一些", "换一换", "换歌",
+            "other", "another batch", "different", "something else",
+        )
+        private const val MAX_HISTORY_TURNS = 4
     }
 
     private data class TimedValue<T>(val value: T, val atMs: Long)
@@ -140,19 +146,22 @@ class AiSearchEngine {
      * @param playlists 当前曲库歌单（用于歌单内歌曲候选）
      * @param config AI 配置（LLM 与向量化端点）
      * @param includeOnline 是否同时检索在线曲库（曲风标签曲目与关键词在线搜索）
+     * @param history 多轮追问的历史上下文轮次
      */
     suspend fun search(
         query: String,
         playlists: List<PlaylistSummary>,
         config: AiConfig = AiConfigManager.instance.currentConfig,
         includeOnline: Boolean = true,
+        history: List<AiSearchTurn> = emptyList(),
     ): AiSearchResult {
         val normalizedQuery = query.trim()
         if (normalizedQuery.isEmpty()) return AiSearchResult(query = query)
 
         val llmReady = config.isFeatureReady(AiFeatureId.AI_SEARCH)
         val embeddingReady = config.isFeatureEnabled(AiFeatureId.AI_SEARCH) && config.hasEmbeddingConfig()
-        val cacheKey = buildResultKey(normalizedQuery, playlists, config, includeOnline)
+        val trimmedHistory = history.takeLast(MAX_HISTORY_TURNS)
+        val cacheKey = buildResultKey(normalizedQuery, playlists, config, includeOnline, trimmedHistory)
         val cached = platformSynchronized(lock) {
             val entry = resultCache[cacheKey]
             if (entry != null && currentTimeMillis() - entry.atMs < RESULT_CACHE_TTL_MS) entry.value else null
@@ -160,7 +169,7 @@ class AiSearchEngine {
         if (cached != null) return cached.copy(fromCache = true)
 
         val result = withContext(PlatformDispatchers.IO) {
-            performSearch(normalizedQuery, playlists, config, includeOnline, llmReady, embeddingReady)
+            performSearch(normalizedQuery, playlists, config, includeOnline, llmReady, embeddingReady, trimmedHistory)
         }
         platformSynchronized(lock) {
             resultCache.remove(cacheKey)
@@ -179,6 +188,7 @@ class AiSearchEngine {
         includeOnline: Boolean,
         llmReady: Boolean,
         embeddingReady: Boolean,
+        history: List<AiSearchTurn>,
     ): AiSearchResult {
         val repo = AppModel.musicRepository
         val catalog = runCatching { repo.getStyleTags() }
@@ -187,26 +197,43 @@ class AiSearchEngine {
             .orEmpty()
 
         var usedLlm = false
-        var intent = parseIntentLocally(query, catalog)
+        val rawLocalIntent = parseIntentLocally(query, catalog)
+        var intent = if (history.isEmpty()) {
+            rawLocalIntent
+        } else {
+            mergeFollowUpLocally(query, rawLocalIntent, history)
+        }
         if (llmReady) {
             val llmIntent = runCatching {
-                withTimeoutOrNull(LLM_TIMEOUT_MS) { parseIntentWithLlm(query, catalog, config) }
+                withTimeoutOrNull(LLM_TIMEOUT_MS) { parseIntentWithLlm(query, catalog, config, history) }
             }.getOrNull()
             if (llmIntent != null) {
-                intent = mergeIntent(llmIntent, intent)
+                intent = if (history.isEmpty()) {
+                    mergeIntent(llmIntent, rawLocalIntent)
+                } else {
+                    finalizeFollowUpLlmIntent(llmIntent, query, history)
+                }
                 usedLlm = true
             }
         }
 
+        val effectiveQuery = intent.refinedQuery.ifBlank {
+            if (history.isEmpty()) query else (history.map { it.query } + query).joinToString(" ").trim()
+        }
         val matchedStyleTags = resolveStyleTags(intent, catalog)
         val candidates = gatherCandidates(repo, playlists, intent, matchedStyleTags, includeOnline).toMutableList()
-        scoreLexically(candidates, intent, matchedStyleTags, query)
+        scoreLexically(candidates, intent, matchedStyleTags, effectiveQuery)
         val usedEmbedding = if (embeddingReady) {
-            applySemanticScores(candidates, intent, query, config)
+            applySemanticScores(candidates, intent, effectiveQuery, config)
         } else {
             false
         }
-        val hits = rankHits(candidates, usedEmbedding)
+        val excludedIds = if (intent.excludePrevious && history.isNotEmpty()) {
+            history.flatMapTo(HashSet()) { it.hitTrackIds }
+        } else {
+            emptySet()
+        }
+        val hits = rankHits(candidates, usedEmbedding, excludedIds)
         return AiSearchResult(
             query = query,
             hits = hits,
@@ -225,12 +252,17 @@ class AiSearchEngine {
         playlists: List<PlaylistSummary>,
         config: AiConfig,
         includeOnline: Boolean,
+        history: List<AiSearchTurn>,
     ): String {
         val playlistKey = playlists.map { it.resourceId }.sorted().joinToString(",")
+        val historyKey = history.joinToString("->") { turn ->
+            "${turn.query.lowercase()}:${turn.hitTrackIds.size}:${turn.hitTrackIds.firstOrNull().orEmpty()}"
+        }
         return listOf(
             AppModel.activeProviderId(),
             AppModel.userProfileFlow.value?.resourceId.orEmpty(),
             query.lowercase(),
+            stableHash64(historyKey),
             stableHash64(playlistKey),
             config.effectiveEmbeddingModel(),
             stableHash64("${config.effectiveEmbeddingBaseUri()}|${config.effectiveEmbeddingApiKey()}"),
@@ -245,21 +277,54 @@ class AiSearchEngine {
         query: String,
         catalog: List<StyleTag>,
         config: AiConfig,
+        history: List<AiSearchTurn>,
     ): AiSearchIntent? {
         val styleHint = catalog.map { it.name }.distinct().take(80).joinToString("、").take(600)
-        val systemPrompt = buildString {
-            appendLine("你是音乐搜索意图解析器。把用户的找歌描述解析为严格 JSON（不要 markdown 代码块，不要解释）：")
-            appendLine("""{"artists":["歌手名"],"styles":["风格或曲风"],"moods":["情绪或场景"],"keywords":["其他关键词"],"searchKeyword":"用于在线曲库搜索的精简关键词"}""")
-            append("规则：只输出 JSON；没有的字段给空数组或空串；风格尽量用常见中文名")
-            if (styleHint.isNotBlank()) append("（可参考：$styleHint）")
-            append("。")
+        val systemPrompt = if (history.isEmpty()) {
+            buildString {
+                appendLine("你是音乐搜索意图解析器。把用户的找歌描述解析为严格 JSON（不要 markdown 代码块，不要解释）：")
+                appendLine("""{"artists":["歌手名"],"styles":["风格或曲风"],"moods":["情绪或场景"],"keywords":["其他关键词"],"searchKeyword":"用于在线曲库搜索的精简关键词"}""")
+                append("规则：只输出 JSON；没有的字段给空数组或空串；风格尽量用常见中文名")
+                if (styleHint.isNotBlank()) append("（可参考：$styleHint）")
+                append("。")
+            }
+        } else {
+            buildString {
+                appendLine("你是支持多轮追问的音乐搜索意图解析器。结合历史检索上下文与当前追问，输出最新完整检索意图为严格 JSON（不要 markdown 代码块，不要解释）：")
+                appendLine("""{"artists":["歌手名"],"styles":["风格或曲风"],"moods":["情绪或场景"],"keywords":["其他关键词"],"searchKeyword":"用于在线曲库搜索的精简关键词","refinedQuery":"合并历史与追问后的完整找歌描述","excludePrevious":false}""")
+                appendLine("规则：1. 补充条件时保留历史有效条件并合并新条件；2. 修改或否定条件时替换或移除对应条件；3. 要求换一批/换几首时保留核心条件并设 excludePrevious=true；4. 只输出 JSON；没有的字段给空数组、空串或 false；风格尽量用常见中文名")
+                if (styleHint.isNotBlank()) append("（可参考：$styleHint）")
+                append("。")
+            }
+        }
+        val prompt = if (history.isEmpty()) {
+            query
+        } else {
+            buildString {
+                appendLine("历史检索：")
+                history.forEachIndexed { idx, turn ->
+                    append("${idx + 1}. 「${turn.query}」")
+                    val parts = listOfNotNull(
+                        turn.intent.artists.takeIf { it.isNotEmpty() }?.let { "歌手=${it.joinToString(",")}" },
+                        turn.intent.styles.takeIf { it.isNotEmpty() }?.let { "风格=${it.joinToString(",")}" },
+                        turn.intent.moods.takeIf { it.isNotEmpty() }?.let { "情绪=${it.joinToString(",")}" },
+                        turn.intent.keywords.takeIf { it.isNotEmpty() }?.let { "关键词=${it.joinToString(",")}" },
+                    )
+                    if (parts.isNotEmpty()) append("（${parts.joinToString("；")}）")
+                    if (idx == history.lastIndex && turn.hitSummary.isNotEmpty()) {
+                        append("｜上轮已展示：${turn.hitSummary.joinToString("，")}")
+                    }
+                    appendLine()
+                }
+                append("当前追问：").append(query)
+            }
         }
         val raw = AiConfigManager.instance.streamChat(
-            prompt = query,
+            prompt = prompt,
             systemPrompt = systemPrompt,
             onChunk = {},
             config = config,
-            debugFeature = "AI 搜索意图解析",
+            debugFeature = if (history.isEmpty()) "AI 搜索意图解析" else "AI 搜索追问解析",
             modelOverride = config.effectiveModelFor(AiFeatureId.AI_SEARCH),
         ).getOrNull()?.trim().orEmpty()
         if (raw.isEmpty()) return null
@@ -279,14 +344,79 @@ class AiSearchEngine {
         val searchKeyword = (obj["searchKeyword"] as? kotlinx.serialization.json.JsonPrimitive)
             ?.contentOrNull?.trim().orEmpty()
             .ifEmpty { (artists + styles + keywords).joinToString(" ").trim() }
+        val refinedQuery = (obj["refinedQuery"] as? kotlinx.serialization.json.JsonPrimitive)
+            ?.contentOrNull?.trim().orEmpty()
+        val excludePrevious = (obj["excludePrevious"] as? kotlinx.serialization.json.JsonPrimitive)
+            ?.booleanOrNull ?: false
         return AiSearchIntent(
             artists = artists,
             styles = styles,
             moods = moods,
             keywords = keywords,
             searchKeyword = searchKeyword,
+            refinedQuery = refinedQuery,
+            excludePrevious = excludePrevious,
             fromLlm = true,
         )
+    }
+
+    private fun finalizeFollowUpLlmIntent(
+        llm: AiSearchIntent,
+        query: String,
+        history: List<AiSearchTurn>,
+    ): AiSearchIntent {
+        val wantsFreshBatch = llm.excludePrevious || isFreshBatchFollowUp(query)
+        val fallbackRefined = (history.map { it.query } + query).joinToString(" ").trim()
+        return llm.copy(
+            refinedQuery = llm.refinedQuery.ifBlank { fallbackRefined },
+            excludePrevious = wantsFreshBatch,
+            fromLlm = true,
+        )
+    }
+
+    private fun mergeFollowUpLocally(
+        query: String,
+        local: AiSearchIntent,
+        history: List<AiSearchTurn>,
+    ): AiSearchIntent {
+        val prev = history.last().intent
+        val wantsFreshBatch = isFreshBatchFollowUp(query)
+        if (wantsFreshBatch && local.isEmpty) {
+            return prev.copy(
+                refinedQuery = prev.refinedQuery.ifBlank { history.last().query },
+                excludePrevious = true,
+                fromLlm = false,
+            )
+        }
+        val artists = (local.artists + prev.artists).distinct()
+        val styles = (local.styles + prev.styles).distinct()
+        val moods = (local.moods + prev.moods).distinct()
+        val keywords = (local.keywords + prev.keywords).distinct()
+        val searchKeyword = listOf(prev.searchKeyword, local.searchKeyword)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString(" ")
+            .trim()
+        val refinedQuery = (history.map { it.query } + query)
+            .filter { !isFreshBatchFollowUp(it) }
+            .ifEmpty { listOf(history.last().query) }
+            .joinToString(" ")
+            .trim()
+        return AiSearchIntent(
+            artists = artists,
+            styles = styles,
+            moods = moods,
+            keywords = keywords,
+            searchKeyword = searchKeyword,
+            refinedQuery = refinedQuery,
+            excludePrevious = wantsFreshBatch,
+            fromLlm = false,
+        )
+    }
+
+    private fun isFreshBatchFollowUp(query: String): Boolean {
+        val lower = query.trim().lowercase()
+        return FRESH_BATCH_HINTS.any { lower.contains(it) }
     }
 
     private fun extractJsonObject(raw: String): String? {
@@ -757,7 +887,11 @@ class AiSearchEngine {
         return dot / (sqrt(normA) * sqrt(normB))
     }
 
-    private fun rankHits(candidates: List<Candidate>, usedEmbedding: Boolean): List<AiSearchHit> {
+    private fun rankHits(
+        candidates: List<Candidate>,
+        usedEmbedding: Boolean,
+        excludedTrackIds: Set<String> = emptySet(),
+    ): List<AiSearchHit> {
         val scored = candidates.mapNotNull { candidate ->
             val lexical = candidate.lexicalScore
             val semantic = candidate.semanticSim
@@ -769,12 +903,17 @@ class AiSearchEngine {
                 score = lexical + semantic * 6.0 + sourceBias(candidate.source),
                 matchedTags = candidate.matchedTags.toList(),
             )
-        }
-        return scored.sortedWith(
+        }.sortedWith(
             compareByDescending<AiSearchHit> { it.score }
                 .thenBy { sourcePriority(it.source) }
                 .thenBy { it.track.name.length }
-        ).take(MAX_HITS)
+        )
+        if (excludedTrackIds.isEmpty()) return scored.take(MAX_HITS)
+        val fresh = scored.filter { hit ->
+            val key = hit.track.originalMediaId?.takeIf { it.isNotBlank() } ?: hit.track.id
+            key !in excludedTrackIds
+        }
+        return if (fresh.isNotEmpty()) fresh.take(MAX_HITS) else scored.take(MAX_HITS)
     }
 
     private fun sourcePriority(source: AiSearchSource): Int = when (source) {

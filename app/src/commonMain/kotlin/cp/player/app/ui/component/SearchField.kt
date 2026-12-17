@@ -45,6 +45,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.ExpandedFullScreenContainedSearchBar
@@ -145,6 +146,8 @@ fun CpNativeSearchBar(
     collapseSignal: Int = 0,
     active: Boolean = true,
     suppressFocusOnReturn: Boolean = false,
+    showSubmitButton: Boolean = false,
+    submitContentDescription: String? = null,
     expandedContent: @Composable ColumnScope.(collapse: () -> Unit) -> Unit,
 ) {
     val s = cpStrings()
@@ -243,19 +246,37 @@ fun CpNativeSearchBar(
                 }
             },
             trailingIcon = {
-                AnimatedVisibility(
-                    visible = textFieldState.text.isNotEmpty(),
-                    enter = fadeIn(CpMotion.effectsFast()) + scaleIn(CpMotion.spatialFast(), initialScale = 0.75f),
-                    exit = fadeOut(CpMotion.effectsFast()) + scaleOut(CpMotion.spatialFast(), targetScale = 0.75f),
-                ) {
-                    IconButton(onClick = {
-                        textFieldState.clearText()
-                        onQueryChange("")
-                    }) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = s.library.trackSearchClear,
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AnimatedVisibility(
+                        visible = textFieldState.text.isNotEmpty(),
+                        enter = fadeIn(CpMotion.effectsFast()) + scaleIn(CpMotion.spatialFast(), initialScale = 0.75f),
+                        exit = fadeOut(CpMotion.effectsFast()) + scaleOut(CpMotion.spatialFast(), targetScale = 0.75f),
+                    ) {
+                        IconButton(onClick = {
+                            textFieldState.clearText()
+                            onQueryChange("")
+                        }) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = s.library.trackSearchClear,
+                            )
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = showSubmitButton && textFieldState.text.isNotBlank(),
+                        enter = fadeIn(CpMotion.effectsFast()) + scaleIn(CpMotion.spatialFast(), initialScale = 0.75f),
+                        exit = fadeOut(CpMotion.effectsFast()) + scaleOut(CpMotion.spatialFast(), targetScale = 0.75f),
+                    ) {
+                        IconButton(onClick = {
+                            onSubmit(textFieldState.text.toString())
+                            collapse()
+                        }) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = submitContentDescription ?: s.library.searchFieldHint,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
             },
@@ -309,6 +330,8 @@ fun CpSearchField(
     focusedContainerColor: Color = containerColor,
     focusRequester: FocusRequester? = null,
     height: Dp = CpSearchFieldHeight,
+    showSubmitButton: Boolean = false,
+    submitContentDescription: String? = null,
     onNavigateSuggestion: ((Int) -> Boolean)? = null,
     onEscape: (() -> Boolean)? = null,
 ) {
@@ -435,6 +458,33 @@ fun CpSearchField(
                                 contentDescription = s.library.trackSearchClear,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(clearSize * 0.65f),
+                            )
+                        }
+                    }
+                }
+                AnimatedVisibility(
+                    visible = showSubmitButton && textFieldState.text.isNotBlank(),
+                    enter = fadeIn(CpMotion.effectsFast()) + scaleIn(CpMotion.spatialFast(), initialScale = 0.75f),
+                    exit = fadeOut(CpMotion.effectsFast()) + scaleOut(CpMotion.spatialFast(), targetScale = 0.75f),
+                ) {
+                    val actionSize = if (compact) 24.dp else 34.dp
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.width(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(actionSize)
+                                .clip(CpShapes.full)
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .clickable(onClickLabel = submitContentDescription ?: s.library.searchFieldHint) {
+                                    onSubmit()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = submitContentDescription ?: s.library.searchFieldHint,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(actionSize * 0.58f),
                             )
                         }
                     }

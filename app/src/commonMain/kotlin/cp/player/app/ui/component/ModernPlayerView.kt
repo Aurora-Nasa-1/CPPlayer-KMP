@@ -275,6 +275,9 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
     } else null
     val queueSlot: (@Composable (Modifier) -> Unit)? = if (!supportsComments) {
         { queueModifier ->
+            val aiConfig by cp.player.core.ai.AiConfigManager.instance.configFlow.collectAsState()
+            val queueContinuing by AppModel.queueContinueLoadingFlow.collectAsState()
+            val queueContinueEnabled = aiConfig.isFeatureEnabled(cp.player.core.ai.AiFeatureId.QUEUE_CONTINUE)
             QueueContent(
                 queue = state.queue,
                 currentIndex = state.currentIndex,
@@ -287,6 +290,10 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
                 repeatMode = state.repeatMode,
                 onShuffle = onShuffle,
                 onRepeat = onRepeat,
+                onContinueListening = if (queueContinueEnabled) ({ AppModel.continueListeningWithAi() }) else null,
+                isContinuingListening = queueContinuing,
+                autoContinueEnabled = aiConfig.queueContinueAuto,
+                onToggleAutoContinue = if (queueContinueEnabled) ({ AppModel.toggleQueueContinueAuto() }) else null,
                 modifier = queueModifier,
             )
         }
@@ -413,6 +420,9 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
         }
     }
     if (showQueue) {
+        val aiConfig by cp.player.core.ai.AiConfigManager.instance.configFlow.collectAsState()
+        val queueContinuing by AppModel.queueContinueLoadingFlow.collectAsState()
+        val queueContinueEnabled = aiConfig.isFeatureEnabled(cp.player.core.ai.AiFeatureId.QUEUE_CONTINUE)
         QueueBottomSheet(
             queue = state.queue,
             currentIndex = state.currentIndex,
@@ -425,6 +435,10 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
             repeatMode = state.repeatMode,
             onShuffle = onShuffle,
             onRepeat = onRepeat,
+            onContinueListening = if (queueContinueEnabled) ({ AppModel.continueListeningWithAi() }) else null,
+            isContinuingListening = queueContinuing,
+            autoContinueEnabled = aiConfig.queueContinueAuto,
+            onToggleAutoContinue = if (queueContinueEnabled) ({ AppModel.toggleQueueContinueAuto() }) else null,
         )
     }
     PlayerMoreSheets(

@@ -271,15 +271,24 @@ internal fun LandscapePlayerScreen(
                                     lineFontSize = if (tight) 20.sp else 24.sp,
                                     onChangeSource = { navigator.push(AppRoute.LyricsPluginSettings) },
                                 )
-                                LandscapePanel.Queue -> QueueContent(
-                                    queue = state.queue,
-                                    currentIndex = state.currentIndex,
-                                    onPlayAt = onPlayAt,
-                                    onRemove = onRemoveQueue,
-                                    onMove = onMove,
-                                    onClear = onClearQueue,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
+                                LandscapePanel.Queue -> {
+                                    val aiConfig by cp.player.core.ai.AiConfigManager.instance.configFlow.collectAsState()
+                                    val queueContinuing by cp.player.app.AppModel.queueContinueLoadingFlow.collectAsState()
+                                    val queueContinueEnabled = aiConfig.isFeatureEnabled(cp.player.core.ai.AiFeatureId.QUEUE_CONTINUE)
+                                    QueueContent(
+                                        queue = state.queue,
+                                        currentIndex = state.currentIndex,
+                                        onPlayAt = onPlayAt,
+                                        onRemove = onRemoveQueue,
+                                        onMove = onMove,
+                                        onClear = onClearQueue,
+                                        onContinueListening = if (queueContinueEnabled) ({ cp.player.app.AppModel.continueListeningWithAi() }) else null,
+                                        isContinuingListening = queueContinuing,
+                                        autoContinueEnabled = aiConfig.queueContinueAuto,
+                                        onToggleAutoContinue = if (queueContinueEnabled) ({ cp.player.app.AppModel.toggleQueueContinueAuto() }) else null,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
                                 LandscapePanel.Comments -> DesktopCommentContent(track.id)
                             }
                         }

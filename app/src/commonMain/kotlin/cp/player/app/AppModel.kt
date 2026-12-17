@@ -3369,6 +3369,12 @@ object AppModel {
 
     private var fmLoaderStarted = false
 
+    private val _queueContinueLoading = MutableStateFlow(false)
+    val queueContinueLoadingFlow: StateFlow<Boolean> = _queueContinueLoading.asStateFlow()
+
+    private var queueContinueWatcherStarted = false
+    private val queueContinueMutex = kotlinx.coroutines.sync.Mutex()
+
     internal fun personalFmSource(mode: String, subMode: String): String =
         "personal_fm:$mode:$subMode:${cp.player.core.util.currentTimeMillis()}"
 
@@ -3407,6 +3413,121 @@ object AppModel {
                     ) break
                     playback.addToQueue(toMediaId(song.id, provider))
                 }
+            }
+        }
+    }
+
+    /**
+     * 启动 AI 队列「接着听」队尾自动续播监听（幂等）。
+     * 当开启「队尾自动续播」且非循环/非私人 FM/非一起听、顺序播到队尾时自动追加续播曲目。
+     */
+    fun startQueueContinueWatcher() {
+        if (queueContinueWatcherStarted) return
+        queueContinueWatcherStarted = true
+        modelScope.launch {
+            var lastAttempt: Pair<String, Int>? = null
+            playback.state.collect { st ->
+                val config = cp.player.core.ai.AiConfigManager.instance.currentConfig
+                val inRoom = listenTogetherState.value.inRoom
+                if (!cp.player.app.ai.AiQueueContinueEngine.shouldAutoContinue(st, config, inRoom)) {
+                    if (st.queue.isEmpty() || !config.queueContinueAuto) {
+                        lastAttempt = null
+                    }
+                    return@collect
+                }
+                val currentId = st.queue.getOrNull(st.currentIndex)?.mediaId ?: return@collect
+                val attempt = currentId to st.queue.size
+                if (lastAttempt == attempt) return@collect
+                lastAttempt = attempt
+                modelScope.launch {
+                    continueListeningInternal(isAuto = true, autoPlayIfEmpty = false)
+                }
+            }
+        }
+    }
+
+    /** 手动触发一次 AI 队列「接着听」智能续播（队列为空时自动起播，非空时追加至队尾）。 */
+    fun continueListeningWithAi(autoPlayIfEmpty: Boolean = true) {
+        val config = cp.player.core.ai.AiConfigManager.instance.currentConfig
+        if (!config.isFeatureEnabled(cp.player.core.ai.AiFeatureId.QUEUE_CONTINUE)) {
+            cp.player.app.ui.util.UiEvents.notify(strings().ai.queueContinueDisabled)
+            return
+        }
+        modelScope.launch {
+            continueListeningInternal(isAuto = false, autoPlayIfEmpty = autoPlayIfEmpty)
+        }
+    }
+
+    /** 切换「队尾自动续播」开关并持久化。 */
+    fun toggleQueueContinueAuto() {
+        val manager = cp.player.core.ai.AiConfigManager.instance
+        val current = manager.currentConfig
+        manager.updateConfig(current.copy(queueContinueAuto = !current.queueContinueAuto))
+    }
+
+    private suspend fun continueListeningInternal(
+        isAuto: Boolean,
+        autoPlayIfEmpty: Boolean,
+    ) {
+        queueContinueMutex.withLock {
+            val config = cp.player.core.ai.AiConfigManager.instance.currentConfig
+            if (isAuto && !cp.player.app.ai.AiQueueContinueEngine.shouldAutoContinue(
+                    playback.state.value,
+                    config,
+                    listenTogetherState.value.inRoom,
+                )
+            ) {
+                return
+            }
+            _queueContinueLoading.value = true
+            try {
+                val snapshot = playback.state.value
+                val provider = activeProviderId()
+                val uid = cp.player.app.auth.AccountStore.activeUid(provider)
+                val result = runCatching {
+                    cp.player.app.ai.AiQueueContinueEngine.shared.generateContinuation(
+                        queue = snapshot.queue,
+                        currentIndex = snapshot.currentIndex,
+                        currentTrack = snapshot.currentTrack,
+                        config = config,
+                    )
+                }.getOrElse {
+                    if (!isAuto) {
+                        cp.player.app.ui.util.UiEvents.notify(strings().ai.queueContinueFailed)
+                    }
+                    return
+                }
+                if (result.mediaIds.isEmpty()) {
+                    if (!isAuto) {
+                        cp.player.app.ui.util.UiEvents.notify(strings().ai.queueContinueEmpty)
+                    }
+                    return
+                }
+                if (activeProviderId() != provider || cp.player.app.auth.AccountStore.activeUid(provider) != uid) {
+                    return
+                }
+                val latestQueueEmpty = playback.state.value.queue.isEmpty()
+                if (latestQueueEmpty) {
+                    if (autoPlayIfEmpty) {
+                        playback.playQueue(result.mediaIds, startIndex = 0, sourceId = "ai_continue")
+                    } else {
+                        return
+                    }
+                } else {
+                    for (mediaId in result.mediaIds) {
+                        if (activeProviderId() != provider ||
+                            cp.player.app.auth.AccountStore.activeUid(provider) != uid
+                        ) break
+                        playback.addToQueue(mediaId)
+                    }
+                }
+                if (!isAuto) {
+                    cp.player.app.ui.util.UiEvents.notify(
+                        strings().ai.queueContinueAddedToast(result.mediaIds.size, result.reason),
+                    )
+                }
+            } finally {
+                _queueContinueLoading.value = false
             }
         }
     }

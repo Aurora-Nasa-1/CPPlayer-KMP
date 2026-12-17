@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DragIndicator
@@ -37,7 +38,9 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -107,6 +110,10 @@ fun QueueBottomSheet(
     repeatMode: RepeatMode = RepeatMode.OFF,
     onShuffle: (() -> Unit)? = null,
     onRepeat: (() -> Unit)? = null,
+    onContinueListening: (() -> Unit)? = null,
+    isContinuingListening: Boolean = false,
+    autoContinueEnabled: Boolean = false,
+    onToggleAutoContinue: (() -> Unit)? = null,
 ) {
     if (LocalWindowChromeActive.current) {
         DesktopRightSideDrawer(onDismissRequest = onClose, width = 420.dp) {
@@ -122,6 +129,10 @@ fun QueueBottomSheet(
                 repeatMode = repeatMode,
                 onShuffle = onShuffle,
                 onRepeat = onRepeat,
+                onContinueListening = onContinueListening,
+                isContinuingListening = isContinuingListening,
+                autoContinueEnabled = autoContinueEnabled,
+                onToggleAutoContinue = onToggleAutoContinue,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
         }
@@ -142,6 +153,10 @@ fun QueueBottomSheet(
             repeatMode = repeatMode,
             onShuffle = onShuffle,
             onRepeat = onRepeat,
+            onContinueListening = onContinueListening,
+            isContinuingListening = isContinuingListening,
+            autoContinueEnabled = autoContinueEnabled,
+            onToggleAutoContinue = onToggleAutoContinue,
         )
     }
 }
@@ -165,6 +180,10 @@ fun QueueContent(
     repeatMode: RepeatMode = RepeatMode.OFF,
     onShuffle: (() -> Unit)? = null,
     onRepeat: (() -> Unit)? = null,
+    onContinueListening: (() -> Unit)? = null,
+    isContinuingListening: Boolean = false,
+    autoContinueEnabled: Boolean = false,
+    onToggleAutoContinue: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -268,13 +287,78 @@ fun QueueContent(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    CpText(
-                        if (searchQuery.isNotBlank()) "${filteredQueue.size} / ${queue.size}" else s.player.queueCount(queue.size),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CpText(
+                            if (searchQuery.isNotBlank()) "${filteredQueue.size} / ${queue.size}" else s.player.queueCount(queue.size),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (onToggleAutoContinue != null) {
+                            Surface(
+                                onClick = onToggleAutoContinue,
+                                shape = CircleShape,
+                                color = if (autoContinueEnabled) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    cpSheetInnerSurface()
+                                },
+                            ) {
+                                CpText(
+                                    text = s.ai.queueContinueAutoChip,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (autoContinueEnabled) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (onContinueListening != null) {
+                        Surface(
+                            onClick = { if (!isContinuingListening) onContinueListening() },
+                            enabled = !isContinuingListening,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                if (isContinuingListening) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = s.ai.queueContinueAction,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                                CpText(
+                                    text = if (isContinuingListening) s.ai.queueContinueLoading else s.ai.queueContinueAction,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                        }
+                    }
                     if (queue.isNotEmpty()) {
                         IconButton(
                             onClick = {
@@ -372,13 +456,41 @@ fun QueueContent(
                 // 与「搜索无命中」区分开：两种状态的下一步动作不同（等加歌 vs 改关键词）。
                 if (filteredQueue.isEmpty()) {
                     item {
-                        cp.player.app.ui.component.CpText(
-                            if (searchQuery.isBlank()) s.player.queueEmptyHint else s.player.queueNoMatchHint,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Column(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        )
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            cp.player.app.ui.component.CpText(
+                                if (searchQuery.isBlank()) s.player.queueEmptyHint else s.player.queueNoMatchHint,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
+                            if (searchQuery.isBlank() && onContinueListening != null) {
+                                FilledTonalButton(
+                                    onClick = { if (!isContinuingListening) onContinueListening() },
+                                    enabled = !isContinuingListening,
+                                ) {
+                                    if (isContinuingListening) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    CpText(
+                                        text = if (isContinuingListening) s.ai.queueContinueLoading else s.ai.queueContinueAction,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 val canDrag = searchQuery.isBlank() && queue.size > 1

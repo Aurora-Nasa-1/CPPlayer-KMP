@@ -54,6 +54,7 @@ import cp.player.app.AppModel
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.anim.CoverFlight
+import cp.player.app.ui.component.AiSearchFollowUpBar
 import cp.player.app.ui.component.AlbumItem
 import cp.player.app.ui.component.AlbumMenuActions
 import cp.player.app.ui.component.AlbumOptionsSheet
@@ -213,15 +214,12 @@ class SearchScreen(
                 cp.player.app.ui.util.DesktopShell.pendingSearchQuery = null
             }
         }
-        LaunchedEffect(state.query, state.aiMode) {
-            if (!state.aiMode) return@LaunchedEffect
-            val aiQuery = state.query.trim()
-            if (aiQuery.isEmpty()) {
-                model.clearAiSearch()
-                return@LaunchedEffect
+        val submitSearch: (String) -> Unit = { target ->
+            if (state.aiMode) {
+                model.searchAi(target)
+            } else {
+                model.search(target)
             }
-            kotlinx.coroutines.delay(450)
-            model.searchAi(aiQuery)
         }
         val likedIds by AppModel.playback.likedIds.collectAsState()
         var selectedTrack by androidx.compose.runtime.remember {
@@ -504,6 +502,7 @@ class SearchScreen(
             respondToActiveTabTap = !isRoutePage && state.result != null,
         )
         val suggestionsVisible = !useNativeFullScreenSearch &&
+            !state.aiMode &&
             fieldFocused &&
             state.query.isNotBlank() &&
             state.suggestions.isNotEmpty() &&
@@ -563,10 +562,13 @@ class SearchScreen(
                     CpNativeSearchBar(
                         query = state.query,
                         onQueryChange = model::setQuery,
-                        onSubmit = { submitted -> model.search(submitted) },
+                        onSubmit = { submitted -> submitSearch(submitted) },
+                        placeholder = if (state.aiMode) s.ai.aiSearchHint else null,
                         collapseSignal = collapseSignal,
                         active = if (isRoutePage) true else searchSurfaceActive,
                         suppressFocusOnReturn = resultSmartScroll.suppressAutoFocus || historySmartScroll.suppressAutoFocus,
+                        showSubmitButton = state.aiMode,
+                        submitContentDescription = s.ai.aiSearchAction,
                         modifier = Modifier.fillMaxWidth(),
                     ) { collapse ->
                         LazyScrollColumn(
@@ -578,7 +580,7 @@ class SearchScreen(
                             verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
                         ) {
                             when {
-                                state.query.isNotBlank() && state.suggestions.isNotEmpty() -> {
+                                !state.aiMode && state.query.isNotBlank() && state.suggestions.isNotEmpty() -> {
                                     items(state.suggestions.size) { index ->
                                         val suggestion = state.suggestions[index]
                                         Row(
@@ -587,7 +589,7 @@ class SearchScreen(
                                                 .clip(MaterialTheme.shapes.medium)
                                                 .clickable {
                                                     collapse()
-                                                    model.search(suggestion)
+                                                    submitSearch(suggestion)
                                                 }
                                                 .padding(horizontal = 12.dp, vertical = 14.dp),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -631,7 +633,7 @@ class SearchScreen(
                                                 expanded = historyExpanded,
                                                 onSearch = { keyword ->
                                                     collapse()
-                                                    model.search(keyword)
+                                                    submitSearch(keyword)
                                                 },
                                                 onExpand = { historyExpanded = true },
                                                 onCollapse = { historyExpanded = false },
@@ -644,7 +646,7 @@ class SearchScreen(
                                         HomeGenreExploreCards(
                                             onSelectGenre = { query ->
                                                 collapse()
-                                                model.search(query)
+                                                submitSearch(query)
                                             },
                                             compact = !LocalIsExpanded.current,
                                         )
@@ -660,7 +662,7 @@ class SearchScreen(
                                                     .clip(MaterialTheme.shapes.medium)
                                                     .clickable {
                                                         collapse()
-                                                        model.search(hot.keyword)
+                                                        submitSearch(hot.keyword)
                                                     }
                                                     .padding(horizontal = 8.dp, vertical = 10.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
@@ -693,10 +695,25 @@ class SearchScreen(
                                 }
                                 else -> {
                                     item {
-                                        ContentState(
-                                            title = "按搜索键查找结果",
-                                            message = "将从当前音源搜索「${state.query.trim()}」",
-                                        )
+                                        if (state.aiMode) {
+                                            ContentState(
+                                                title = s.ai.aiSearchModeAi,
+                                                message = s.ai.aiSearchReadyNote(state.query.trim()),
+                                                actionLabel = s.ai.aiSearchAction,
+                                                onAction = {
+                                                    val target = state.query.trim()
+                                                    if (target.isNotEmpty()) {
+                                                        collapse()
+                                                        model.searchAi(target)
+                                                    }
+                                                },
+                                            )
+                                        } else {
+                                            ContentState(
+                                                title = "按搜索键查找结果",
+                                                message = "将从当前音源搜索「${state.query.trim()}」",
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -727,19 +744,22 @@ class SearchScreen(
                         query = state.query,
                         onQueryChange = model::setQuery,
                         onSubmit = {
-                            val target = if (suggestionsVisible && highlightedSuggestionIndex in state.suggestions.indices) {
+                            val target = if (!state.aiMode && suggestionsVisible && highlightedSuggestionIndex in state.suggestions.indices) {
                                 state.suggestions[highlightedSuggestionIndex]
                             } else {
                                 state.query
                             }
                             focusManager.clearFocus()
-                            model.search(target)
+                            submitSearch(target)
                         },
                         onFocusChange = {
                             fieldFocused = it
                             if (!it) highlightedSuggestionIndex = -1
                         },
+                        placeholder = if (state.aiMode) s.ai.aiSearchHint else null,
                         focusRequester = searchFocusRequester,
+                        showSubmitButton = state.aiMode,
+                        submitContentDescription = s.ai.aiSearchAction,
                         onNavigateSuggestion = { delta ->
                             if (!suggestionsVisible) return@CpSearchField false
                             val size = state.suggestions.size
@@ -835,39 +855,64 @@ class SearchScreen(
                                     message = state.aiError,
                                     error = true,
                                     actionLabel = "重试",
-                                    onAction = { model.searchAi() },
+                                    onAction = { model.retryAiSearch() },
                                 )
                             }
                             aiResult == null -> StateSurface(
                                 Modifier.widthIn(max = CpSpacing.pageMaxWidth).padding(20.dp),
                             ) {
-                                ContentState(
-                                    title = "AI 语义搜索",
-                                    message = "用一句话描述想听的歌，比如「周杰伦的快歌」或「适合深夜的爵士」。空闲时已为你的歌单、本地音乐、云盘与每日推荐建好语义索引，也会结合在线结果。",
-                                )
+                                val trimmedAiQuery = state.query.trim()
+                                if (trimmedAiQuery.isNotEmpty()) {
+                                    ContentState(
+                                        title = "AI 语义搜索",
+                                        message = s.ai.aiSearchReadyNote(trimmedAiQuery),
+                                        actionLabel = s.ai.aiSearchAction,
+                                        onAction = {
+                                            focusManager.clearFocus()
+                                            model.searchAi(trimmedAiQuery)
+                                        },
+                                    )
+                                } else {
+                                    ContentState(
+                                        title = "AI 语义搜索",
+                                        message = "用一句话描述想听的歌，比如「周杰伦的快歌」或「适合深夜的爵士」。输入后按回车或点击搜索，空闲时已为你的歌单、本地音乐、云盘与每日推荐建好语义索引，也会结合在线结果。",
+                                    )
+                                }
                             }
                             else -> {
                                 val result = aiResult!!
-                                if (result.hits.isEmpty()) {
-                                    StateSurface(
-                                        Modifier.widthIn(max = CpSpacing.pageMaxWidth).padding(20.dp),
-                                    ) {
-                                        ContentState(
-                                            title = "没有找到语义匹配的歌曲",
-                                            message = "换个说法再试，或在曲库搜索页开启「包含在线结果」。",
+                                val queueIds = result.hits.map { toMediaId(it.track.id) }
+                                LazyScrollColumn(
+                                    Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
+                                    contentPadding = PaddingValues(
+                                        start = CpSpacing.pageHorizontal,
+                                        end = CpSpacing.pageHorizontal,
+                                        top = CpSpacing.listRowGap,
+                                        bottom = 32.dp,
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                                ) {
+                                    item {
+                                        AiSearchFollowUpBar(
+                                            turns = state.aiTurns,
+                                            isSearching = state.aiSearching,
+                                            onSubmitFollowUp = { followUp -> model.followUpAi(followUp) },
+                                            onResetFollowUp = { model.resetAiFollowUps() },
+                                            modifier = Modifier.padding(top = 4.dp),
                                         )
                                     }
-                                } else {
-                                    val queueIds = result.hits.map { toMediaId(it.track.id) }
-                                    LazyScrollColumn(
-                                        Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
-                                        contentPadding = PaddingValues(
-                                            start = CpSpacing.pageHorizontal,
-                                            end = CpSpacing.pageHorizontal,
-                                            bottom = 32.dp,
-                                        ),
-                                        verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
-                                    ) {
+                                    if (result.hits.isEmpty()) {
+                                        item {
+                                            StateSurface(
+                                                Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                            ) {
+                                                ContentState(
+                                                    title = "没有找到语义匹配的歌曲",
+                                                    message = "换个说法再试，或在上方继续追问调整条件。",
+                                                )
+                                            }
+                                        }
+                                    } else {
                                         item {
                                             SectionHeader(
                                                 title = "AI 语义搜索",

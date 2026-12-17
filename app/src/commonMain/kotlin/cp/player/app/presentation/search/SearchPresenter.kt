@@ -2,6 +2,8 @@ package cp.player.app.presentation.search
 
 import cp.player.app.ai.AiSearchEngine
 import cp.player.app.ai.AiSearchResult
+import cp.player.app.ai.AiSearchTurn
+import cp.player.app.ai.toSearchTurn
 import cp.player.app.AppModel
 import cp.player.app.presentation.UiPresenter
 import cp.player.app.repository.HotSearch
@@ -14,6 +16,7 @@ import cp.player.core.media.MediaType
 import cp.player.core.media.LocalMediaItem
 import cp.player.core.music.AlbumSummary
 import cp.player.core.music.ArtistSummary
+import cp.player.core.music.PlaylistSummary
 import cp.player.core.music.SearchResult
 import cp.player.core.music.TrackSummary
 import cp.player.core.provider.BackendProvider
@@ -45,6 +48,7 @@ data class SearchUiState(
     val aiResult: AiSearchResult? = null,
     val aiSearching: Boolean = false,
     val aiError: String? = null,
+    val aiTurns: List<AiSearchTurn> = emptyList(),
 )
 
 /**
@@ -64,6 +68,9 @@ class SearchPresenter(
     private val hotSearchesLoader: suspend () -> List<HotSearch> = {
         repositoryProvider().getHotSearches()
     },
+    private val aiSearcher: suspend (String, List<PlaylistSummary>, Boolean, List<AiSearchTurn>) -> AiSearchResult = { q, playlists, includeOnline, history ->
+        AiSearchEngine.shared.search(q, playlists, includeOnline = includeOnline, history = history)
+    },
 ) : UiPresenter<SearchUiState> {
 
     private val _state = MutableStateFlow(SearchUiState(query = initialQuery))
@@ -80,6 +87,8 @@ class SearchPresenter(
     private var hotSearchGeneration = 0
     @Volatile
     private var aiGeneration = 0
+    private var lastAiAttemptQuery: String = ""
+    private var lastAiAttemptHistory: List<AiSearchTurn> = emptyList()
 
     init {
         _state.value = _state.value.copy(searchHistory = readHistory())
@@ -102,7 +111,10 @@ class SearchPresenter(
             aiResult = null,
             aiSearching = false,
             aiError = null,
+            aiTurns = emptyList(),
         )
+        lastAiAttemptQuery = ""
+        lastAiAttemptHistory = emptyList()
         loadHotSearches()
     }
 
@@ -144,10 +156,40 @@ class SearchPresenter(
     }
 
     fun setQuery(query: String) {
+        val current = _state.value
         searchJob?.cancel()
         searchGeneration++
-        _state.value = _state.value.copy(query = query, error = null, result = null, loading = false)
         suggestionJob?.cancel()
+        if (current.aiMode) {
+            val queryChanged = query.trim() != current.query.trim()
+            if (query.isBlank() || queryChanged) {
+                aiJob?.cancel()
+                aiGeneration++
+                _state.value = current.copy(
+                    query = query,
+                    error = null,
+                    result = null,
+                    loading = false,
+                    suggestions = emptyList(),
+                    aiResult = null,
+                    aiSearching = false,
+                    aiError = null,
+                    aiTurns = emptyList(),
+                )
+                lastAiAttemptQuery = ""
+                lastAiAttemptHistory = emptyList()
+            } else {
+                _state.value = current.copy(
+                    query = query,
+                    error = null,
+                    result = null,
+                    loading = false,
+                    suggestions = emptyList(),
+                )
+            }
+            return
+        }
+        _state.value = current.copy(query = query, error = null, result = null, loading = false)
         if (query.isBlank()) {
             _state.value = _state.value.copy(suggestions = emptyList())
             return
@@ -172,8 +214,22 @@ class SearchPresenter(
     fun clear() {
         suggestionJob?.cancel()
         searchJob?.cancel()
+        aiJob?.cancel()
         searchGeneration++
-        _state.value = _state.value.copy(query = "", result = null, error = null, suggestions = emptyList(), loading = false)
+        aiGeneration++
+        _state.value = _state.value.copy(
+            query = "",
+            result = null,
+            error = null,
+            suggestions = emptyList(),
+            loading = false,
+            aiResult = null,
+            aiSearching = false,
+            aiError = null,
+            aiTurns = emptyList(),
+        )
+        lastAiAttemptQuery = ""
+        lastAiAttemptHistory = emptyList()
     }
 
     fun clearHistory() {
@@ -194,21 +250,43 @@ class SearchPresenter(
                 aiResult = null,
                 aiSearching = false,
                 aiError = null,
+                aiTurns = emptyList(),
             )
+            lastAiAttemptQuery = ""
+            lastAiAttemptHistory = emptyList()
         } else {
-            _state.value = _state.value.copy(aiMode = true, aiError = null)
+            suggestionJob?.cancel()
+            val current = _state.value
+            val hadSubmittedResult = current.result != null && current.query.isNotBlank()
+            _state.value = current.copy(
+                aiMode = true,
+                aiError = null,
+                suggestions = emptyList(),
+            )
+            if (hadSubmittedResult) {
+                searchAi(current.query)
+            }
         }
     }
 
     fun clearAiSearch() {
         aiJob?.cancel()
         aiGeneration++
-        _state.value = _state.value.copy(aiResult = null, aiSearching = false, aiError = null)
+        lastAiAttemptQuery = ""
+        lastAiAttemptHistory = emptyList()
+        _state.value = _state.value.copy(
+            aiResult = null,
+            aiSearching = false,
+            aiError = null,
+            aiTurns = emptyList(),
+        )
     }
 
     /**
      * 在线搜索页的 AI 语义搜索：复用 [AiSearchEngine] 的多来源混合检索 + 全局向量索引。
      *
+     * 仅在用户显式提交（按回车 / 点击搜索按钮 / 对已出结果的查询切换至 AI 模式）时触发，
+     * 避免输入过程中每打一个字就调用一次 AI。
      * 与关键词搜索一致的 job / generation / 音源切换保护：新查询取消旧请求，
      * 旧结果不得覆盖新查询；空查询直接清空。歌单优先读 SWR 缓存（无网络也能立即拿到），
      * 持久化全局索引本身已覆盖歌单 / 本地 / 云盘 / 日推，这里传入歌单仅用于实时候选补全。
@@ -216,26 +294,67 @@ class SearchPresenter(
     fun searchAi(query: String = _state.value.query) {
         val keyword = query.trim()
         if (keyword.isEmpty()) {
-            aiJob?.cancel()
-            aiGeneration++
-            _state.value = _state.value.copy(aiResult = null, aiSearching = false, aiError = null)
+            clearAiSearch()
             return
         }
+        runAiSearch(keyword = keyword, history = emptyList(), preserveQueryText = false)
+    }
+
+    /** 基于当前多轮上下文继续追问，不覆盖顶部主搜索框中的原始需求。 */
+    fun followUpAi(followUpQuery: String) {
+        val followUp = followUpQuery.trim()
+        if (followUp.isEmpty()) return
+        val history = _state.value.aiTurns
+        if (history.isEmpty()) {
+            searchAi(followUp)
+            return
+        }
+        runAiSearch(keyword = followUp, history = history, preserveQueryText = true)
+    }
+
+    /** 放弃后续追问，回到最初第一轮描述重新检索。 */
+    fun resetAiFollowUps() {
+        val first = _state.value.aiTurns.firstOrNull()?.query?.trim().orEmpty()
+        if (first.isNotEmpty()) {
+            searchAi(first)
+        } else {
+            clearAiSearch()
+        }
+    }
+
+    /** 重试最近一次失败的初始搜索或追问。 */
+    fun retryAiSearch() {
+        val target = lastAiAttemptQuery.ifBlank { _state.value.query.trim() }
+        if (target.isEmpty()) return
+        val history = lastAiAttemptHistory
+        runAiSearch(keyword = target, history = history, preserveQueryText = history.isNotEmpty())
+    }
+
+    private fun runAiSearch(
+        keyword: String,
+        history: List<AiSearchTurn>,
+        preserveQueryText: Boolean,
+    ) {
         aiJob?.cancel()
         val generation = ++aiGeneration
+        lastAiAttemptQuery = keyword
+        lastAiAttemptHistory = history
         val playlists = runCatching {
             repositoryProvider().peekCurrentUserPlaylists()?.value
         }.getOrNull().orEmpty()
         _state.value = _state.value.copy(
             aiMode = true,
-            query = keyword,
+            query = if (preserveQueryText) _state.value.query else keyword,
+            aiResult = null,
             aiSearching = true,
             aiError = null,
+            aiTurns = history,
+            suggestions = emptyList(),
         )
         val expectedProviderId = activeProviderProvider()?.id
         aiJob = scope.launch {
             val outcome = try {
-                AiSearchEngine.shared.search(keyword, playlists, includeOnline = true)
+                aiSearcher(keyword, playlists, true, history)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Throwable) {
@@ -254,6 +373,7 @@ class SearchPresenter(
                     aiSearching = false,
                     aiResult = outcome,
                     aiError = null,
+                    aiTurns = history + outcome.toSearchTurn(keyword),
                 )
             }
         }

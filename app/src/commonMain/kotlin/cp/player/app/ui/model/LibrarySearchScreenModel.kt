@@ -36,6 +36,18 @@ class LibrarySearchScreenModel : ViewModel(), LibrarySearchContract {
     override fun searchAi(query: String, playlists: List<PlaylistSummary>, includeOnline: Boolean) =
         presenter.searchAi(query, playlists, includeOnline)
 
+    override fun followUpAi(query: String, playlists: List<PlaylistSummary>, includeOnline: Boolean) =
+        presenter.followUpAi(query, playlists, includeOnline)
+
+    override fun resetAiFollowUps(playlists: List<PlaylistSummary>, includeOnline: Boolean) =
+        presenter.resetAiFollowUps(playlists, includeOnline)
+
+    override fun retryAiSearch(playlists: List<PlaylistSummary>, includeOnline: Boolean) =
+        presenter.retryAiSearch(playlists, includeOnline)
+
+    override fun updateAiIncludeOnline(includeOnline: Boolean, playlists: List<PlaylistSummary>) =
+        presenter.updateAiIncludeOnline(includeOnline, playlists)
+
     override fun setAiIncludeOnline(includeOnline: Boolean) =
         presenter.setAiIncludeOnline(includeOnline)
 

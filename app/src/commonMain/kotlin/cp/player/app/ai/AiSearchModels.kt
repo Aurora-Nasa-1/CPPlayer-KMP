@@ -43,11 +43,23 @@ data class AiSearchIntent(
     val keywords: List<String> = emptyList(),
     /** 给在线搜索用的精简关键词。 */
     val searchKeyword: String = "",
+    /** 结合多轮追问上下文合并后的完整找歌描述（用于词法与向量检索）。 */
+    val refinedQuery: String = "",
+    /** 追问要求「换一批」等排除上一轮曲目时置为 true。 */
+    val excludePrevious: Boolean = false,
     val fromLlm: Boolean = false,
 ) {
     val isEmpty: Boolean
         get() = artists.isEmpty() && styles.isEmpty() && moods.isEmpty() && keywords.isEmpty()
 }
+
+/** AI 搜索追问的一轮上下文记录。 */
+data class AiSearchTurn(
+    val query: String,
+    val intent: AiSearchIntent = AiSearchIntent(),
+    val hitTrackIds: Set<String> = emptySet(),
+    val hitSummary: List<String> = emptyList(),
+)
 
 /** 一次 AI 搜索的完整结果，包含降级状态与候选规模。 */
 data class AiSearchResult(
@@ -62,4 +74,16 @@ data class AiSearchResult(
     val candidateCount: Int = 0,
     val searchedAtMs: Long = 0L,
     val fromCache: Boolean = false,
+)
+
+/** 从单次 AI 搜索结果提取追问所需的紧凑上下文快照。 */
+fun AiSearchResult.toSearchTurn(queryOverride: String = query): AiSearchTurn = AiSearchTurn(
+    query = queryOverride.trim().ifEmpty { query.trim() },
+    intent = intent,
+    hitTrackIds = hits.take(24).mapTo(LinkedHashSet()) { hit ->
+        hit.track.originalMediaId?.takeIf { it.isNotBlank() } ?: hit.track.id
+    },
+    hitSummary = hits.take(8).map { hit ->
+        if (hit.track.artist.isBlank()) hit.track.name else "${hit.track.name} - ${hit.track.artist}"
+    },
 )

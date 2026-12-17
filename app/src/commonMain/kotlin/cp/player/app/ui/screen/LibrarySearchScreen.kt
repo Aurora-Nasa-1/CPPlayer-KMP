@@ -41,6 +41,7 @@ import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.component.AddToLocalPlaylistDialog
 import cp.player.app.ui.component.AddToPlaylistSheet
+import cp.player.app.ui.component.AiSearchFollowUpBar
 import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.CpConfirmHost
 import cp.player.app.ui.component.CpRouteScaffold
@@ -73,7 +74,6 @@ import cp.player.core.music.TrackSummary
 import cp.player.core.music.isRemote
 import cp.player.app.ui.component.CpToggleChip
 import cp.player.core.music.StyleTag
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -154,13 +154,10 @@ private fun LibrarySearchContent(
         if (aiMode) search.search("", libraryState.playlists)
         else search.search(keyword, libraryState.playlists)
     }
-    LaunchedEffect(keyword, aiMode, searchState.aiIncludeOnline, libraryState.playlists) {
+    LaunchedEffect(keyword, aiMode) {
         when {
             !aiMode || keyword.isEmpty() -> search.clearAiSearch()
-            else -> {
-                delay(450)
-                search.searchAi(keyword, libraryState.playlists, searchState.aiIncludeOnline)
-            }
+            keyword != searchState.aiSubmittedQuery -> search.clearAiSearch()
         }
     }
     val playlists = remember(libraryState.playlists, keyword) {
@@ -210,13 +207,20 @@ private fun LibrarySearchContent(
             CpSearchField(
                 query = query,
                 onQueryChange = { query = it },
-                onSubmit = { focusManager.clearFocus() },
+                onSubmit = {
+                    focusManager.clearFocus()
+                    if (aiMode && keyword.isNotEmpty()) {
+                        search.searchAi(keyword, libraryState.playlists, searchState.aiIncludeOnline)
+                    }
+                },
                 modifier = Modifier
                     .widthIn(max = CpSpacing.pageMaxWidth)
                     .fillMaxWidth()
                     .padding(horizontal = CpSpacing.pageHorizontal, vertical = 12.dp),
                 placeholder = if (aiMode) s.ai.aiSearchHint else s.library.searchLibraryHint,
                 focusRequester = focusRequester,
+                showSubmitButton = aiMode,
+                submitContentDescription = s.ai.aiSearchAction,
             )
 
             Row(
@@ -241,7 +245,13 @@ private fun LibrarySearchContent(
                 if (aiMode) {
                     CpToggleChip(
                         checked = searchState.aiIncludeOnline,
-                        onCheckedChange = { search.setAiIncludeOnline(it) },
+                        onCheckedChange = { includeOnline ->
+                            if (aiMode && keyword.isNotEmpty() && keyword == searchState.aiSubmittedQuery) {
+                                search.updateAiIncludeOnline(includeOnline, libraryState.playlists)
+                            } else {
+                                search.setAiIncludeOnline(includeOnline)
+                            }
+                        },
                         label = s.ai.aiSearchIncludeOnline,
                     )
                 }
@@ -322,10 +332,32 @@ private fun LibrarySearchContent(
                             }
                             searchState.aiError != null && result == null -> item {
                                 StateSurface {
-                                    ContentState(title = s.ai.aiSearchError, message = null)
+                                    ContentState(
+                                        title = s.ai.aiSearchError,
+                                        message = searchState.aiError,
+                                        error = true,
+                                        actionLabel = s.library.retry,
+                                        onAction = {
+                                            focusManager.clearFocus()
+                                            search.retryAiSearch(libraryState.playlists, searchState.aiIncludeOnline)
+                                        },
+                                    )
                                 }
                             }
                             result != null -> {
+                                item {
+                                    AiSearchFollowUpBar(
+                                        turns = searchState.aiTurns,
+                                        isSearching = searchState.aiSearching,
+                                        onSubmitFollowUp = { followUp ->
+                                            search.followUpAi(followUp, libraryState.playlists, searchState.aiIncludeOnline)
+                                        },
+                                        onResetFollowUp = {
+                                            search.resetAiFollowUps(libraryState.playlists, searchState.aiIncludeOnline)
+                                        },
+                                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                                    )
+                                }
                                 item {
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         CpText(
@@ -410,7 +442,12 @@ private fun LibrarySearchContent(
                                 StateSurface {
                                     ContentState(
                                         title = s.ai.aiSearchModeAi,
-                                        message = s.ai.aiSearchEmptyNote,
+                                        message = s.ai.aiSearchReadyNote(keyword),
+                                        actionLabel = s.ai.aiSearchAction,
+                                        onAction = {
+                                            focusManager.clearFocus()
+                                            search.searchAi(keyword, libraryState.playlists, searchState.aiIncludeOnline)
+                                        },
                                     )
                                 }
                             }
