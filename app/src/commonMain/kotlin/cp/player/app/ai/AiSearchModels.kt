@@ -33,6 +33,16 @@ data class AiSearchHit(
     val score: Double = 0.0,
     /** 命中的曲风 / 标签名称，用于界面说明命中原因。 */
     val matchedTags: List<String> = emptyList(),
+    /** 命中的歌手名（用于展示「歌手命中」）。 */
+    val matchedArtists: List<String> = emptyList(),
+    /** 命中的风格/流派名（用于展示「风格命中」）。 */
+    val matchedStyles: List<String> = emptyList(),
+    /** 命中的情绪/场景标签（用于展示「情绪/场景」）。 */
+    val matchedMoods: List<String> = emptyList(),
+    /** 命中的其他关键词/年代/语种/歌词片段。 */
+    val matchedKeywords: List<String> = emptyList(),
+    /** 向量语义相似度（0.0..1.0；未启用向量或未过阈值时为 null）。 */
+    val semanticSimilarity: Double? = null,
 )
 
 /** 查询意图：优先由 LLM 解析，失败或未配置时退回本地规则提取。 */
@@ -41,6 +51,14 @@ data class AiSearchIntent(
     val styles: List<String> = emptyList(),
     val moods: List<String> = emptyList(),
     val keywords: List<String> = emptyList(),
+    /** 需要排除的歌手、风格或关键词（如「不要说唱」「不要纯音乐」）。 */
+    val excludeTerms: List<String> = emptyList(),
+    /** 年代约束（如「90年代」「00年代」「2010s」「怀旧老歌」）。 */
+    val eras: List<String> = emptyList(),
+    /** 语种或人声约束（如「华语」「粤语」「英语」「日语」「韩语」「纯音乐」）。 */
+    val languages: List<String> = emptyList(),
+    /** 参考曲目名（如「类似夜曲的歌」抽取的「夜曲」，用于 Song-to-Song 相似向量检索）。 */
+    val referenceTracks: List<String> = emptyList(),
     /** 给在线搜索用的精简关键词。 */
     val searchKeyword: String = "",
     /** 结合多轮追问上下文合并后的完整找歌描述（用于词法与向量检索）。 */
@@ -50,7 +68,9 @@ data class AiSearchIntent(
     val fromLlm: Boolean = false,
 ) {
     val isEmpty: Boolean
-        get() = artists.isEmpty() && styles.isEmpty() && moods.isEmpty() && keywords.isEmpty()
+        get() = artists.isEmpty() && styles.isEmpty() && moods.isEmpty() &&
+            keywords.isEmpty() && excludeTerms.isEmpty() && eras.isEmpty() &&
+            languages.isEmpty() && referenceTracks.isEmpty()
 }
 
 /** AI 搜索追问的一轮上下文记录。 */

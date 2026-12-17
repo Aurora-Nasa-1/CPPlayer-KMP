@@ -94,6 +94,7 @@ class AiQueueContinueEngineTest {
     @Test
     fun `parseLlmPickResponse 解析合法与带代码块 JSON 并过滤越界下标`() {
         val raw = """
+            <think>先分析一下情绪衔接</think>
             ```json
             {"picks": [2, 0, 99, 2, -1], "reason": "深夜舒缓人声"}
             ```
@@ -101,5 +102,18 @@ class AiQueueContinueEngineTest {
         val (picks, reason) = AiQueueContinueEngine.parseLlmPickResponse(raw, candidateCount = 4)
         assertEquals(listOf(2, 0), picks)
         assertEquals("深夜舒缓人声", reason)
+    }
+
+    @Test
+    fun `buildPrompt 携带歌曲画像线索提升上下文信息密度`() {
+        val prompt = AiQueueContinueEngine.buildPrompt(
+            seeds = listOf(ContinueSeed("netease://song/1", "夜曲", "周杰伦", "十一月的萧邦", "00年代 · 抒情/R&B")),
+            candidates = listOf(
+                ContinueCandidate(track("2", "晴天", "周杰伦"), "netease://song/2", ContinueCandidateSource.PLAYLIST, "青春歌单", profileCue = "00年代 · 怀旧/雨天"),
+            ),
+            targetCount = 3,
+        )
+        assertTrue(prompt.contains("00年代 · 抒情/R&B"))
+        assertTrue(prompt.contains("00年代 · 怀旧/雨天"))
     }
 }

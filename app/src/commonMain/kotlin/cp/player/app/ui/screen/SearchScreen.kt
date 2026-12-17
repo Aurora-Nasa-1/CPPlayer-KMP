@@ -55,6 +55,9 @@ import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.component.AiSearchFollowUpBar
+import cp.player.app.ui.component.formatAiHitSemanticBadge
+import cp.player.app.ui.component.formatAiHitSupportingText
+import cp.player.app.ui.component.formatAiIntentSummary
 import cp.player.app.ui.component.AlbumItem
 import cp.player.app.ui.component.AlbumMenuActions
 import cp.player.app.ui.component.AlbumOptionsSheet
@@ -914,16 +917,27 @@ class SearchScreen(
                                         }
                                     } else {
                                         item {
-                                            SectionHeader(
-                                                title = "AI 语义搜索",
-                                                supportingText = buildString {
-                                                    append("${result.hits.size} 项")
-                                                    if (result.usedEmbedding) append(" · 语义匹配")
-                                                    if (result.usedLlm) append(" · 智能意图")
-                                                    if (result.fromCache) append(" · 缓存")
-                                                },
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
-                                            )
+                                            val intentSummary = formatAiIntentSummary(result.intent, s.ai)
+                                            Column {
+                                                SectionHeader(
+                                                    title = "AI 语义搜索",
+                                                    supportingText = buildString {
+                                                        append("${result.hits.size} 项")
+                                                        if (result.usedEmbedding) append(" · 语义匹配")
+                                                        if (result.usedLlm) append(" · 智能意图")
+                                                        if (result.fromCache) append(" · 缓存")
+                                                    },
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                                                )
+                                                if (intentSummary.isNotBlank()) {
+                                                    CpText(
+                                                        text = intentSummary,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
                                         }
                                         itemsIndexed(
                                             result.hits,
@@ -936,6 +950,8 @@ class SearchScreen(
                                                 track = track,
                                                 index = index,
                                                 total = result.hits.size,
+                                                supportingText = formatAiHitSupportingText(hit, s.ai),
+                                                supportingBadge = formatAiHitSemanticBadge(hit, s.ai),
                                                 modifier = Modifier.animateItem(),
                                                 onClick = {
                                                     CoverFlight.play(track.id, track.coverUrl)

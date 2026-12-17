@@ -124,10 +124,16 @@ interface AiStrings {
     val embeddingApiKeyNote: String
     val embeddingModelTitle: String
     val embeddingModelNote: String
+    val embeddingDimensionsTitle: String
+    val embeddingDimensionsNote: String
+    val embeddingDimensionsDefault: String
     val aiSearchModelTitle: String
     val aiSearchModelNote: String
+    val aiSearchProfilingTitle: String
+    val aiSearchProfilingNote: String
     val aiSearchClearCache: String
     fun aiSearchCacheNote(cachedCount: Int): String
+    fun aiSearchIndexCacheNote(cachedCount: Int, vectorCount: Int, profileCount: Int): String
     val aiSearchCacheCleared: String
     val aiSearchModeKeyword: String
     val aiSearchModeAi: String
@@ -152,7 +158,16 @@ interface AiStrings {
     val aiSearchIntentStyles: String
     val aiSearchIntentKeywords: String
     val aiSearchIntentMoods: String
+    val aiSearchIntentExcludes: String
+    val aiSearchIntentEras: String
+    val aiSearchIntentLanguages: String
+    val aiSearchIntentReferences: String
     val aiSearchMatchedTags: String
+    val aiSearchMatchArtist: String
+    val aiSearchMatchStyle: String
+    val aiSearchMatchMood: String
+    val aiSearchMatchKeyword: String
+    fun aiSearchSemanticSimilarity(percent: Int): String
     fun aiSearchSource(source: cp.player.app.ai.AiSearchSource): String
     val aiSearchFollowUpTitle: String
     val aiSearchFollowUpHint: String
@@ -175,6 +190,15 @@ interface AiStrings {
     val queueContinueEmpty: String
     val queueContinueFailed: String
     fun queueContinueAddedToast(count: Int, reason: String? = null): String
+
+    // —— AI 年度声音编年史 ——
+    val annualInsightsTitle: String
+    val annualInsightsNote: String
+    val annualInsightsModelTitle: String
+    val annualInsightsModelNote: String
+    val annualInsightsClearCache: String
+    fun annualInsightsCacheNote(cachedCount: Int): String
+    fun annualInsightsCacheCleared(removedCount: Int): String
 
     // —— 诊断 ——
     val sectionDiagnostics: String
@@ -432,11 +456,29 @@ object AiStringsZh : AiStrings {
     override val embeddingApiKeyNote = "留空复用上方全局 API Key；仅保存在本机私有存储"
     override val embeddingModelTitle = "向量化模型"
     override val embeddingModelNote = "如 text-embedding-3-small、bge-m3；留空则不启用向量语义匹配"
+    override val embeddingDimensionsTitle = "向量输出维度（可选）"
+    override val embeddingDimensionsNote = "支持降维的模型（如 text-embedding-3）可设为 512 减小索引体积并提速"
+    override val embeddingDimensionsDefault = "模型默认"
     override val aiSearchModelTitle = "AI 搜索 LLM 模型（可选）"
     override val aiSearchModelNote = "用于解析找歌意图；留空复用全局模型"
+    override val aiSearchProfilingTitle = "后台歌曲画像增强（可选）"
+    override val aiSearchProfilingNote =
+        "开启后在后台用 LLM 批量补全曲库的风格、情绪、场景、语种与年代并写入向量索引，会增加额外 Token 消耗（默认关闭）"
     override val aiSearchClearCache = "清除 AI 搜索缓存"
     override fun aiSearchCacheNote(cachedCount: Int) =
         if (cachedCount > 0) "已缓存 $cachedCount 条向量，清除后下次搜索会重新向量化" else "暂无向量缓存"
+    override fun aiSearchIndexCacheNote(cachedCount: Int, vectorCount: Int, profileCount: Int): String {
+        val parts = buildList {
+            if (vectorCount > 0) add("全库索引 $vectorCount 首")
+            if (profileCount > 0) add("歌曲画像 $profileCount 首")
+            if (cachedCount > 0) add("查询向量 $cachedCount 条")
+        }
+        return if (parts.isEmpty()) {
+            "暂无向量索引或画像缓存"
+        } else {
+            "${parts.joinToString(" · ")}，清除后将在下次检索或同步时重建"
+        }
+    }
     override val aiSearchCacheCleared = "已清除 AI 搜索缓存"
     override val aiSearchModeKeyword = "关键词"
     override val aiSearchModeAi = "AI 搜索"
@@ -473,7 +515,16 @@ object AiStringsZh : AiStrings {
     override val aiSearchIntentStyles = "风格"
     override val aiSearchIntentKeywords = "关键词"
     override val aiSearchIntentMoods = "情绪"
+    override val aiSearchIntentExcludes = "排除"
+    override val aiSearchIntentEras = "年代"
+    override val aiSearchIntentLanguages = "语种"
+    override val aiSearchIntentReferences = "相似参考"
     override val aiSearchMatchedTags = "命中标签"
+    override val aiSearchMatchArtist = "歌手命中"
+    override val aiSearchMatchStyle = "风格命中"
+    override val aiSearchMatchMood = "情绪/场景"
+    override val aiSearchMatchKeyword = "关键词命中"
+    override fun aiSearchSemanticSimilarity(percent: Int) = "语义相似度 $percent%"
     override fun aiSearchSource(source: cp.player.app.ai.AiSearchSource) = when (source) {
         cp.player.app.ai.AiSearchSource.PLAYLIST -> "歌单"
         cp.player.app.ai.AiSearchSource.CACHE -> "缓存"
@@ -506,6 +557,17 @@ object AiStringsZh : AiStrings {
     override fun queueContinueAddedToast(count: Int, reason: String?) =
         if (!reason.isNullOrBlank()) "已「接着听」续播 $count 首 · $reason"
         else "已「接着听」续播 $count 首歌曲"
+
+    override val annualInsightsTitle = "AI 年度声音编年史"
+    override val annualInsightsNote =
+        "在年度听歌总结中基于脱敏摘要与真实歌词生成编辑旁白与年度短笺；未配置或失败时自动切换为本地叙事"
+    override val annualInsightsModelTitle = "年度编年史专用模型（可选）"
+    override val annualInsightsModelNote = "留空复用全局默认模型"
+    override val annualInsightsClearCache = "清除年度乐评缓存"
+    override fun annualInsightsCacheNote(cachedCount: Int) =
+        if (cachedCount > 0) "已缓存 $cachedCount 份年度 AI 乐评（按年份与数据指纹本地存储）"
+        else "暂无本地缓存的年度 AI 乐评"
+    override fun annualInsightsCacheCleared(removedCount: Int) = "已清除 $removedCount 份年度 AI 乐评缓存"
 
     override val sectionDiagnostics = "诊断"
     override val debugLoggingTitle = "AI 调试模式（输出原文）"
@@ -766,12 +828,30 @@ object AiStringsEn : AiStrings {
     override val embeddingApiKeyNote = "Leave blank to reuse the global API key; stored only on this device"
     override val embeddingModelTitle = "Embedding model"
     override val embeddingModelNote = "e.g. text-embedding-3-small, bge-m3; leave blank to disable vector matching"
+    override val embeddingDimensionsTitle = "Embedding dimensions (optional)"
+    override val embeddingDimensionsNote = "Models supporting Matryoshka truncation (e.g. text-embedding-3) can use 512 for smaller index & faster search"
+    override val embeddingDimensionsDefault = "Model default"
     override val aiSearchModelTitle = "AI search LLM model (optional)"
     override val aiSearchModelNote = "Parses search intent; leave blank to reuse the global model"
+    override val aiSearchProfilingTitle = "Background song profiling (optional)"
+    override val aiSearchProfilingNote =
+        "Use LLM in the background to enrich tracks with style, mood, scene, language and era tags for vector search; consumes extra tokens (off by default)"
     override val aiSearchClearCache = "Clear AI search cache"
     override fun aiSearchCacheNote(cachedCount: Int) =
         if (cachedCount > 0) "$cachedCount embedding vectors cached; clearing will re-embed on next search"
         else "No embedding cache yet"
+    override fun aiSearchIndexCacheNote(cachedCount: Int, vectorCount: Int, profileCount: Int): String {
+        val parts = buildList {
+            if (vectorCount > 0) add("$vectorCount indexed tracks")
+            if (profileCount > 0) add("$profileCount song profiles")
+            if (cachedCount > 0) add("$cachedCount query vectors")
+        }
+        return if (parts.isEmpty()) {
+            "No vector index or song profile cache yet"
+        } else {
+            "${parts.joinToString(" · ")}; clearing rebuilds on next search/sync"
+        }
+    }
     override val aiSearchCacheCleared = "AI search cache cleared"
     override val aiSearchModeKeyword = "Keywords"
     override val aiSearchModeAi = "AI search"
@@ -810,7 +890,16 @@ object AiStringsEn : AiStrings {
     override val aiSearchIntentStyles = "Style"
     override val aiSearchIntentKeywords = "Keywords"
     override val aiSearchIntentMoods = "Mood"
+    override val aiSearchIntentExcludes = "Exclude"
+    override val aiSearchIntentEras = "Era"
+    override val aiSearchIntentLanguages = "Language"
+    override val aiSearchIntentReferences = "Similar to"
     override val aiSearchMatchedTags = "Matched tags"
+    override val aiSearchMatchArtist = "Artist"
+    override val aiSearchMatchStyle = "Style"
+    override val aiSearchMatchMood = "Mood"
+    override val aiSearchMatchKeyword = "Match"
+    override fun aiSearchSemanticSimilarity(percent: Int) = "Semantic $percent%"
     override fun aiSearchSource(source: cp.player.app.ai.AiSearchSource) = when (source) {
         cp.player.app.ai.AiSearchSource.PLAYLIST -> "Playlist"
         cp.player.app.ai.AiSearchSource.CACHE -> "Cache"
@@ -844,6 +933,18 @@ object AiStringsEn : AiStrings {
         val base = if (count == 1) "Added 1 continuation track" else "Added $count continuation tracks"
         return if (!reason.isNullOrBlank()) "$base · $reason" else base
     }
+
+    override val annualInsightsTitle = "AI Annual Sound Chronicle"
+    override val annualInsightsNote =
+        "Generates personalized chapter liner notes and verbatim lyric echoes from a compact anonymized annual digest; falls back seamlessly to local archive notes when unconfigured"
+    override val annualInsightsModelTitle = "Annual Chronicle model (optional)"
+    override val annualInsightsModelNote = "Leave blank to reuse the global default model"
+    override val annualInsightsClearCache = "Clear annual liner-notes cache"
+    override fun annualInsightsCacheNote(cachedCount: Int) =
+        if (cachedCount > 0) "$cachedCount cached annual notes stored locally by year and data digest"
+        else "No cached annual liner notes yet"
+    override fun annualInsightsCacheCleared(removedCount: Int) =
+        if (removedCount == 1) "Cleared 1 cached annual note" else "Cleared $removedCount cached annual notes"
 
     override val sectionDiagnostics = "Diagnostics"
     override val debugLoggingTitle = "AI debug mode (raw output)"

@@ -42,6 +42,9 @@ import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.component.AddToLocalPlaylistDialog
 import cp.player.app.ui.component.AddToPlaylistSheet
 import cp.player.app.ui.component.AiSearchFollowUpBar
+import cp.player.app.ui.component.formatAiHitSemanticBadge
+import cp.player.app.ui.component.formatAiHitSupportingText
+import cp.player.app.ui.component.formatAiIntentSummary
 import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.CpConfirmHost
 import cp.player.app.ui.component.CpRouteScaffold
@@ -371,20 +374,7 @@ private fun LibrarySearchContent(
                                             style = MaterialTheme.typography.labelLarge,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
-                                        val intentSummary = buildList {
-                                            if (result.intent.artists.isNotEmpty()) {
-                                                add("${s.ai.aiSearchIntentArtists}: ${result.intent.artists.joinToString("、")}")
-                                            }
-                                            if (result.intent.styles.isNotEmpty()) {
-                                                add("${s.ai.aiSearchIntentStyles}: ${result.intent.styles.joinToString("、")}")
-                                            }
-                                            if (result.intent.moods.isNotEmpty()) {
-                                                add("${s.ai.aiSearchIntentMoods}: ${result.intent.moods.joinToString("、")}")
-                                            }
-                                            if (result.intent.keywords.isNotEmpty()) {
-                                                add("${s.ai.aiSearchIntentKeywords}: ${result.intent.keywords.joinToString("、")}")
-                                            }
-                                        }.joinToString(" · ")
+                                        val intentSummary = formatAiIntentSummary(result.intent, s.ai)
                                         if (intentSummary.isNotBlank()) {
                                             CpText(
                                                 text = intentSummary,
@@ -418,21 +408,15 @@ private fun LibrarySearchContent(
                                             CoverFlight.play(hit.track.id, hit.track.coverUrl)
                                             scope.launch { AppModel.playback.playQueue(mediaIds, startIndex = index) }
                                         }
-                                        val supporting = buildString {
-                                            append(s.ai.aiSearchSource(hit.source))
-                                            hit.sourceDetail?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
-                                            if (hit.track.artist.isNotBlank()) append(" · ").append(hit.track.artist)
-                                            if (hit.matchedTags.isNotEmpty()) {
-                                                append(" · ").append(s.ai.aiSearchMatchedTags)
-                                                append(": ").append(hit.matchedTags.joinToString("/"))
-                                            }
-                                        }
+                                        val supporting = formatAiHitSupportingText(hit, s.ai)
+                                        val semanticBadge = formatAiHitSemanticBadge(hit, s.ai)
                                         SongItem(
                                             track = hit.track,
                                             actions = rememberTrackMenuActions(hit.track, onPlay = play),
                                             index = index,
                                             total = result.hits.size,
                                             supportingText = supporting,
+                                            supportingBadge = semanticBadge,
                                             onClick = play,
                                         )
                                     }

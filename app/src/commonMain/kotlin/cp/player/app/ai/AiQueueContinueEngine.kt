@@ -18,11 +18,16 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 /** 「接着听」候选曲目来源。 */
 enum class ContinueCandidateSource {
@@ -41,6 +46,7 @@ data class ContinueCandidate(
     val source: ContinueCandidateSource,
     val detail: String? = null,
     val score: Double = 0.0,
+    val profileCue: String? = null,
 )
 
 /** 种子曲目摘要（来自当前播放、队列尾段或最近播放）。 */
@@ -49,6 +55,7 @@ data class ContinueSeed(
     val title: String,
     val artist: String,
     val album: String? = null,
+    val profileCue: String? = null,
 )
 
 /** 一次「接着听」续播生成结果。 */
@@ -82,6 +89,22 @@ class AiQueueContinueEngine {
         private val json = Json {
             ignoreUnknownKeys = true
             isLenient = true
+        }
+
+        private val QUEUE_CONTINUE_SCHEMA: JsonObject = buildJsonObject {
+            put("type", "object")
+            put("properties", buildJsonObject {
+                put("picks", buildJsonObject {
+                    put("type", "array")
+                    put("items", buildJsonObject { put("type", "integer") })
+                })
+                put("reason", buildJsonObject { put("type", "string") })
+            })
+            put("required", buildJsonArray {
+                add(JsonPrimitive("picks"))
+                add(JsonPrimitive("reason"))
+            })
+            put("additionalProperties", false)
         }
 
         /** 判断当前播放状态是否满足自动「接着听」触发条件。 */
@@ -165,11 +188,12 @@ class AiQueueContinueEngine {
             return seeds.take(6)
         }
 
-        /** 本地启发式打分与多样性重排（无模型配置或失败时的降级策略）。 */
+        /** 本地启发式打分与多样性重排（可叠加向量库相似度，无模型配置或失败时的降级与预排策略）。 */
         fun scoreAndOrderFallback(
             candidates: List<ContinueCandidate>,
             seeds: List<ContinueSeed>,
             limit: Int,
+            vectorSimilarities: Map<String, Double> = emptyMap(),
         ): List<ContinueCandidate> {
             if (candidates.isEmpty() || limit <= 0) return emptyList()
             val seedArtists = seeds
@@ -195,6 +219,10 @@ class AiQueueContinueEngine {
                 // 避免连续全挑当前歌手：保留关联度的同时给同脉络其他艺人更高优先
                 if (isExactPrimaryArtist && candidate.source != ContinueCandidateSource.SIMILAR) {
                     bonus -= 0.25
+                }
+                val vecSim = vectorSimilarities[AiIndexKeys.of(candidate.track)] ?: 0.0
+                if (vecSim > 0.0) {
+                    bonus += vecSim.coerceIn(0.0, 1.0) * 1.4
                 }
                 // 轻微保留原顺序稳定性
                 val orderJitter = (candidates.size - idx).toDouble() / (candidates.size * 100.0)
@@ -223,10 +251,10 @@ class AiQueueContinueEngine {
             return picked
         }
 
-        /** 解析大模型返回的 JSON 选曲下标与一句话续播主题。 */
+        /** 解析大模型返回的 JSON 选曲下标与一句话续播主题（自动剥离 `<think>` 块与代码块）。 */
         fun parseLlmPickResponse(raw: String, candidateCount: Int): Pair<List<Int>, String?> {
             if (candidateCount <= 0) return emptyList<Int>() to null
-            val cleaned = stripJsonFence(raw)
+            val cleaned = stripJsonFence(AiConfigManager.stripThinkingTags(raw))
             val parsed = runCatching { json.parseToJsonElement(cleaned).jsonObject }.getOrNull()
                 ?: return emptyList<Int>() to null
 
@@ -256,7 +284,11 @@ class AiQueueContinueEngine {
             seeds.forEachIndexed { idx, seed ->
                 append(idx + 1).append(". ").append(seed.title)
                 if (seed.artist.isNotBlank()) append(" - ").append(seed.artist)
-                if (!seed.album.isNullOrBlank()) append("（专辑：").append(seed.album).append("）")
+                val meta = listOfNotNull(
+                    seed.album?.takeIf { it.isNotBlank() }?.let { "专辑：$it" },
+                    seed.profileCue?.takeIf { it.isNotBlank() },
+                )
+                if (meta.isNotEmpty()) append("（").append(meta.joinToString(" · ")).append("）")
                 appendLine()
             }
             appendLine()
@@ -265,7 +297,8 @@ class AiQueueContinueEngine {
                 append("[").append(idx).append("] ").append(c.track.name)
                 if (c.track.artist.isNotBlank()) append(" - ").append(c.track.artist)
                 val tag = c.detail?.takeIf { it.isNotBlank() } ?: sourceLabel(c.source)
-                append("（").append(tag).append("）")
+                val meta = listOfNotNull(tag, c.profileCue?.takeIf { it.isNotBlank() })
+                append("（").append(meta.joinToString(" · ")).append("）")
                 appendLine()
             }
             appendLine()
@@ -328,26 +361,61 @@ class AiQueueContinueEngine {
         val recent = AppModel.recentTracksFlow.value
         val seeds = buildContinuationSeeds(queue, currentIndex, currentTrack, recent)
         val excluded = buildExcludedIds(queue, currentTrack)
-        val gathered = gatherCandidates(seeds, excluded, recent)
+        generateFromSeeds(
+            rawSeeds = seeds,
+            excludedIds = excluded,
+            recentTracks = recent,
+            systemPrompt = "你是音乐播放队列的智能续播 DJ。只能从给定编号中挑选最适合接着听的曲目，兼顾曲风衔接与听感流畅，禁止编造编号外歌曲。",
+            debugFeature = "队列接着听",
+            featureId = AiFeatureId.QUEUE_CONTINUE,
+            config = config,
+            targetCount = targetCount,
+        )
+    }
+
+    /**
+     * 复用同一套真实曲库候选采集、向量相似度与多样性排序链路，
+     * 为「年度跨年续章歌单」等自定义种子场景生成可播曲目列表。
+     */
+    suspend fun generateFromSeeds(
+        rawSeeds: List<ContinueSeed>,
+        excludedIds: Set<String> = emptySet(),
+        recentTracks: List<TrackSummary> = AppModel.recentTracksFlow.value,
+        systemPrompt: String,
+        debugFeature: String,
+        featureId: AiFeatureId = AiFeatureId.QUEUE_CONTINUE,
+        config: AiConfig = AiConfigManager.instance.currentConfig,
+        targetCount: Int = DEFAULT_BATCH_SIZE,
+        fallbackExcludedIfTooFew: Boolean = false,
+    ): AiQueueContinueResult = withContext(PlatformDispatchers.IO) {
+        if (rawSeeds.isEmpty()) return@withContext AiQueueContinueResult()
+        val seeds = enrichSeeds(rawSeeds)
+        var gathered = enrichCandidates(gatherCandidates(seeds, excludedIds, recentTracks))
+        if (gathered.size < 5 && fallbackExcludedIfTooFew && excludedIds.isNotEmpty()) {
+            gathered = enrichCandidates(gatherCandidates(seeds, emptySet(), recentTracks))
+        }
         if (gathered.isEmpty()) {
             return@withContext AiQueueContinueResult()
         }
 
-        val fallbackOrdered = scoreAndOrderFallback(gathered, seeds, gathered.size)
+        val vectorSims = computeSeedVectorSimilarities(seeds, gathered)
+        val fallbackOrdered = scoreAndOrderFallback(gathered, seeds, gathered.size, vectorSims)
         val llmPool = fallbackOrdered.take(MAX_LLM_CANDIDATES)
-        val llmReady = config.isFeatureReady(AiFeatureId.QUEUE_CONTINUE)
+        val llmReady = config.isFeatureReady(featureId)
 
         if (llmReady && llmPool.size >= 2) {
             val prompt = buildPrompt(seeds, llmPool, targetCount)
             val rawResponse = withTimeoutOrNull(LLM_TIMEOUT_MS) {
                 AiConfigManager.instance.requestTextChat(
                     prompt = prompt,
-                    systemPrompt = "你是音乐播放队列的智能续播 DJ。只能从给定编号中挑选最适合接着听的曲目，兼顾曲风衔接与听感流畅，禁止编造编号外歌曲。",
-                    modelOverride = config.effectiveModelFor(AiFeatureId.QUEUE_CONTINUE),
+                    systemPrompt = systemPrompt,
+                    modelOverride = config.effectiveModelFor(featureId),
                     temperatureOverride = 0.5f,
                     jsonMode = true,
+                    jsonSchema = QUEUE_CONTINUE_SCHEMA,
+                    schemaName = "queue_continue_picks",
                     timeoutMs = LLM_TIMEOUT_MS,
-                    debugFeature = "队列接着听",
+                    debugFeature = debugFeature,
                     config = config,
                 ).getOrNull()
             }
@@ -481,6 +549,49 @@ class AiQueueContinueEngine {
             }
         }
         deduped.values.toList()
+    }
+
+    private fun enrichSeeds(seeds: List<ContinueSeed>): List<ContinueSeed> {
+        val store = SongProfileStore.shared
+        return seeds.map { seed ->
+            val rawKey = CPMediaId.toRawResourceId(seed.mediaId).ifBlank { seed.mediaId }
+            val cue = store.formatCompactCue(seed.mediaId) ?: store.formatCompactCue(rawKey)
+            if (cue != null) seed.copy(profileCue = cue) else seed
+        }
+    }
+
+    private fun enrichCandidates(candidates: List<ContinueCandidate>): List<ContinueCandidate> {
+        val store = SongProfileStore.shared
+        return candidates.map { c ->
+            val key = AiIndexKeys.of(c.track)
+            val cue = store.formatCompactCue(key) ?: store.formatCompactCue(c.mediaId)
+            if (cue != null) c.copy(profileCue = cue) else c
+        }
+    }
+
+    private fun computeSeedVectorSimilarities(
+        seeds: List<ContinueSeed>,
+        candidates: List<ContinueCandidate>,
+    ): Map<String, Double> {
+        val index = LibraryVectorIndex.shared
+        if (index.size() == 0) return emptyMap()
+        val seedVectors = seeds.take(3).mapNotNull { seed ->
+            val rawKey = CPMediaId.toRawResourceId(seed.mediaId).ifBlank { seed.mediaId }
+            index.vectorOf(seed.mediaId) ?: index.vectorOf(rawKey)
+        }
+        if (seedVectors.isEmpty()) return emptyMap()
+        val result = HashMap<String, Double>()
+        for (c in candidates) {
+            val key = AiIndexKeys.of(c.track)
+            val candVec = index.vectorOf(key) ?: index.vectorOf(c.mediaId) ?: continue
+            var maxSim = 0.0
+            for (sv in seedVectors) {
+                val s = AiVectorMath.dotProduct(sv, candVec)
+                if (s > maxSim) maxSim = s
+            }
+            if (maxSim > 0.0) result[key] = maxSim
+        }
+        return result
     }
 
     private fun localAudioTracks(): List<TrackSummary> {
