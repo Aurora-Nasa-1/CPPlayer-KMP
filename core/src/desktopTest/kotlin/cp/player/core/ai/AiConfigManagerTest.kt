@@ -140,6 +140,37 @@ class AiConfigManagerTest {
     }
 
     @Test
+    fun testQueueContinueConfigAndPersistence() {
+        val storage = InMemorySettingsStorage()
+        val manager = AiConfigManager(storage = storage)
+
+        assertTrue(manager.currentConfig.queueContinueEnabled)
+        assertFalse(manager.currentConfig.queueContinueAuto)
+        assertEquals("", manager.currentConfig.queueContinueModel)
+        assertEquals(AiFeatureStatus.NOT_CONFIGURED, manager.currentConfig.featureStatus(AiFeatureId.QUEUE_CONTINUE))
+
+        manager.selectProviderPreset(AiProviderType.OPENAI)
+        manager.updateConfig(
+            manager.currentConfig.copy(
+                apiKey = "sk-test-12345678",
+                queueContinueAuto = true,
+                queueContinueModel = "gpt-4o",
+            ),
+        )
+        assertEquals(AiFeatureStatus.READY, manager.currentConfig.featureStatus(AiFeatureId.QUEUE_CONTINUE))
+        assertEquals("gpt-4o", manager.currentConfig.effectiveModelFor(AiFeatureId.QUEUE_CONTINUE))
+
+        val reloaded = AiConfigManager(storage = storage)
+        assertTrue(reloaded.currentConfig.queueContinueEnabled)
+        assertTrue(reloaded.currentConfig.queueContinueAuto)
+        assertEquals("gpt-4o", reloaded.currentConfig.queueContinueModel)
+
+        reloaded.setFeatureEnabled(AiFeatureId.QUEUE_CONTINUE, false)
+        assertFalse(reloaded.currentConfig.isFeatureEnabled(AiFeatureId.QUEUE_CONTINUE))
+        assertEquals(AiFeatureStatus.DISABLED_BY_FEATURE, reloaded.currentConfig.featureStatus(AiFeatureId.QUEUE_CONTINUE))
+    }
+
+    @Test
     fun testMultimodalAudioPayloadBuilders() {
         val manager = AiConfigManager(storage = InMemorySettingsStorage())
 
@@ -194,5 +225,37 @@ class AiConfigManagerTest {
         assertEquals(1, AiDebugLog.entriesFlow.value.size)
         assertEquals("{\"ok\":true}", AiDebugLog.entriesFlow.value.first().rawResponse)
         AiDebugLog.clear()
+    }
+
+    @Test
+    fun testLyricsTranslationConfigPersistenceAndFeatureStatus() {
+        val storage = InMemorySettingsStorage()
+        val manager = AiConfigManager(storage = storage)
+
+        assertTrue(manager.currentConfig.lyricsTranslationEnabled)
+        assertFalse(manager.currentConfig.lyricsTranslationAutoTranslate)
+        assertEquals("auto", manager.currentConfig.lyricsTranslationTargetLanguage)
+        assertEquals(AiFeatureStatus.NOT_CONFIGURED, manager.currentConfig.featureStatus(AiFeatureId.LYRICS_TRANSLATION))
+
+        manager.selectProviderPreset(AiProviderType.DEEPSEEK)
+        manager.updateConfig(
+            manager.currentConfig.copy(
+                apiKey = "sk-test-12345678",
+                lyricsTranslationAutoTranslate = true,
+                lyricsTranslationTargetLanguage = "en",
+                lyricsTranslationModel = "deepseek-reasoner",
+            ),
+        )
+        assertEquals(AiFeatureStatus.READY, manager.currentConfig.featureStatus(AiFeatureId.LYRICS_TRANSLATION))
+        assertEquals("deepseek-reasoner", manager.currentConfig.effectiveModelFor(AiFeatureId.LYRICS_TRANSLATION))
+
+        val reloaded = AiConfigManager(storage = storage)
+        assertTrue(reloaded.currentConfig.lyricsTranslationAutoTranslate)
+        assertEquals("en", reloaded.currentConfig.lyricsTranslationTargetLanguage)
+        assertEquals("deepseek-reasoner", reloaded.currentConfig.lyricsTranslationModel)
+
+        reloaded.setFeatureEnabled(AiFeatureId.LYRICS_TRANSLATION, false)
+        assertFalse(reloaded.currentConfig.isFeatureEnabled(AiFeatureId.LYRICS_TRANSLATION))
+        assertEquals(AiFeatureStatus.DISABLED_BY_FEATURE, reloaded.currentConfig.featureStatus(AiFeatureId.LYRICS_TRANSLATION))
     }
 }

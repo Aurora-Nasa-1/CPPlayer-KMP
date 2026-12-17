@@ -135,6 +135,9 @@ import cp.player.app.ui.component.miniPlayerWheelVolume
 import cp.player.app.ui.component.rememberActiveProviderSupports
 import cp.player.app.ui.component.rememberPlayerModeBarSegments
 import cp.player.app.ui.component.rememberPlayerMoreSheetState
+import cp.player.app.ui.component.triggerAiLyricsTranslation
+import cp.player.core.ai.AiConfigManager
+import cp.player.core.ai.AiFeatureId
 import cp.player.app.ui.component.rememberResolvedCoverShapeIndex
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.theme.CpMotion
@@ -416,6 +419,7 @@ internal fun DesktopPlayerLayout(
     val supportsComments = rememberActiveProviderSupports(ProviderCapability.COMMENTS)
 
     val playerConfig by AppModel.mobilePlayerCustomConfigFlow.collectAsState()
+    val aiConfig by AiConfigManager.instance.configFlow.collectAsState()
     var showTranslation by remember(playerConfig.showTranslation) { mutableStateOf(playerConfig.showTranslation) }
     val toggleTranslation = {
         val next = !showTranslation
@@ -580,6 +584,15 @@ internal fun DesktopPlayerLayout(
                         onClick = toggleTranslation,
                     ),
                 )
+                if (aiConfig.isFeatureEnabled(AiFeatureId.LYRICS_TRANSLATION)) {
+                    add(
+                        CpContextMenuItem(
+                            label = s.ai.lyricsTranslationAction,
+                            icon = Icons.Rounded.AutoAwesome,
+                            onClick = { triggerAiLyricsTranslation(s.ai, s.player.songInfo == "歌曲信息") },
+                        ),
+                    )
+                }
                 if (cp.player.app.platform.isAndroidPlatform()) {
                     add(
                         CpContextMenuItem(
@@ -1045,6 +1058,16 @@ internal fun DesktopPlayerLayout(
                                         )
                                     },
                                 )
+                                if (aiConfig.isFeatureEnabled(AiFeatureId.LYRICS_TRANSLATION)) {
+                                    FloatingActionButtonMenuItem(
+                                        onClick = {
+                                            fabMenuExpanded = false
+                                            triggerAiLyricsTranslation(s.ai, s.player.songInfo == "歌曲信息")
+                                        },
+                                        icon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
+                                        text = { CpText(s.ai.lyricsTranslationAction) },
+                                    )
+                                }
                                 FloatingActionButtonMenuItem(
                                     onClick = {
                                         fabMenuExpanded = false

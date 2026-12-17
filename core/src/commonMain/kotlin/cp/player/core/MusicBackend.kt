@@ -320,6 +320,21 @@ class MusicBackend private constructor(
     /** 多模态 AI 逐字歌词高精度对齐服务（由 [AiConfigManager] 中心化配置驱动）。 */
     val aiKaraokeAlignment: cp.player.core.ai.AiKaraokeAlignmentService by aiKaraokeAlignmentLazy
 
+    private val aiLyricsTranslationLazy = lazy {
+        cp.player.core.ai.AiLyricsTranslationService(
+            context = context,
+            appLanguageProvider = {
+                when (settings.getString("app_language")?.trim()?.lowercase()) {
+                    "en" -> "en"
+                    else -> "zh-Hans"
+                }
+            },
+        )
+    }
+
+    /** AI 歌词翻译服务（由 [AiConfigManager] 中心化配置驱动）。 */
+    val aiLyricsTranslation: cp.player.core.ai.AiLyricsTranslationService by aiLyricsTranslationLazy
+
     /** 歌曲缓存（无损流落盘）的管理句柄：占用概览 + 条目列表 + 删除 / 清理。 */
     val songCache: StreamLocalizer by streamLocalizerLazy
 
@@ -413,6 +428,7 @@ class MusicBackend private constructor(
                 }
             },
             aiKaraokeAlignmentService = aiKaraokeAlignmentLazy.value,
+            aiLyricsTranslationService = aiLyricsTranslationLazy.value,
         )
     }
 

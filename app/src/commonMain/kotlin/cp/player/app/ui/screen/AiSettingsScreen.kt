@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +73,8 @@ import cp.player.core.ai.AiConfigManager
 import cp.player.core.ai.AiDebugEntry
 import cp.player.core.ai.AiDebugLog
 import cp.player.core.ai.AiFeatureId
+import cp.player.core.ai.AiLyricsTargetLanguage
+import cp.player.core.ai.AiLyricsTranslationProgress
 import cp.player.core.ai.AiProviderType
 import kotlinx.coroutines.launch
 
@@ -98,10 +102,15 @@ class AiSettingsScreen(private val targetSettingId: String? = null) : RoutePage 
         val a2uiEntryEnabled = rememberA2uiEntryEnabled()
         val alignmentService = remember { runCatching { MusicBackend.instance.aiKaraokeAlignment }.getOrNull() }
         val alignmentProgress = alignmentService?.statusFlow?.collectAsState()?.value ?: AiAlignmentProgress.Idle
+        val translationService = remember { runCatching { MusicBackend.instance.aiLyricsTranslation }.getOrNull() }
+        val translationProgress = translationService?.statusFlow?.collectAsState()?.value ?: AiLyricsTranslationProgress.Idle
         val debugEntries by AiDebugLog.entriesFlow.collectAsState()
         val clipboardManager = LocalClipboardManager.current
         var cachedAlignmentCount by remember(alignmentProgress) {
             mutableIntStateOf(runCatching { alignmentService?.cache?.countCachedEntries() ?: 0 }.getOrDefault(0))
+        }
+        var cachedTranslationCount by remember(translationProgress, config.lyricsTranslationEnabled) {
+            mutableIntStateOf(runCatching { translationService?.cache?.countCachedEntries() ?: 0 }.getOrDefault(0))
         }
         var cacheClearFeedback by remember { mutableStateOf<String?>(null) }
         var cachedEmbeddingCount by remember(config.aiSearchEnabled) {
@@ -357,6 +366,95 @@ class AiSettingsScreen(private val targetSettingId: String? = null) : RoutePage 
                     }
                     item { index, total ->
                         SettingsSwitchItem(
+                            title = s.ai.lyricsTranslationTitle,
+                            subtitle = s.ai.lyricsTranslationNote,
+                            icon = Icons.Rounded.Translate,
+                            checked = config.lyricsTranslationEnabled,
+                            onCheckedChange = { enabled ->
+                                confirmHaptic()
+                                manager.setFeatureEnabled(AiFeatureId.LYRICS_TRANSLATION, enabled)
+                            },
+                            index = index,
+                            total = total,
+                            modifier = Modifier.settingsSearchTarget("ai_lyrics_translation", targetSettingId),
+                        )
+                    }
+                    if (config.lyricsTranslationEnabled) {
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.ai.lyricsTranslationAutoTitle,
+                                subtitle = s.ai.lyricsTranslationAutoNote,
+                                checked = config.lyricsTranslationAutoTranslate,
+                                onCheckedChange = { auto ->
+                                    confirmHaptic()
+                                    manager.updateConfig(config.copy(lyricsTranslationAutoTranslate = auto))
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            val targetOptions = AiLyricsTargetLanguage.entries
+                            val selectedLang = AiLyricsTargetLanguage.fromCode(config.lyricsTranslationTargetLanguage)
+                            SettingsDropdownItem(
+                                title = s.ai.lyricsTranslationTargetLanguageTitle,
+                                subtitle = s.ai.lyricsTranslationTargetLanguageName(selectedLang),
+                                options = targetOptions.map(s.ai::lyricsTranslationTargetLanguageName),
+                                selectedIndex = targetOptions.indexOf(selectedLang).coerceAtLeast(0),
+                                onSelect = { idx ->
+                                    confirmHaptic()
+                                    val chosen = targetOptions[idx]
+                                    manager.updateConfig(config.copy(lyricsTranslationTargetLanguage = chosen.code))
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.ai.lyricsTranslationSkipExistingTitle,
+                                subtitle = s.ai.lyricsTranslationSkipExistingNote,
+                                checked = config.lyricsTranslationSkipExisting,
+                                onCheckedChange = { skip ->
+                                    confirmHaptic()
+                                    manager.updateConfig(config.copy(lyricsTranslationSkipExisting = skip))
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsTextInputItem(
+                                title = s.ai.lyricsTranslationModelTitle,
+                                value = config.lyricsTranslationModel,
+                                onCommit = { value ->
+                                    manager.updateConfig(config.copy(lyricsTranslationModel = value.trim()))
+                                },
+                                validate = { null },
+                                subtitle = s.ai.lyricsTranslationModelNote,
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsButtonItem(
+                                text = s.ai.lyricsTranslationClearCache,
+                                subtitle = s.ai.lyricsTranslationCacheNote(cachedTranslationCount),
+                                icon = Icons.Rounded.DeleteSweep,
+                                enabled = cachedTranslationCount > 0,
+                                index = index,
+                                total = total,
+                                onClick = {
+                                    confirmHaptic()
+                                    val removed = runCatching { translationService?.clearCache() ?: 0 }.getOrDefault(0)
+                                    cachedTranslationCount = 0
+                                    cacheClearFeedback = s.ai.lyricsTranslationCacheCleared(removed)
+                                },
+                            )
+                        }
+                    }
+                    item { index, total ->
+                        SettingsSwitchItem(
                             title = s.ai.aiSearchFeatureTitle,
                             subtitle = s.ai.aiSearchFeatureNote,
                             icon = Icons.Rounded.Search,
@@ -441,6 +539,49 @@ class AiSettingsScreen(private val targetSettingId: String? = null) : RoutePage 
                             )
                         }
                     }
+                    item { index, total ->
+                        SettingsSwitchItem(
+                            title = s.ai.queueContinueTitle,
+                            subtitle = s.ai.queueContinueNote,
+                            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                            checked = config.queueContinueEnabled,
+                            onCheckedChange = { enabled ->
+                                confirmHaptic()
+                                manager.setFeatureEnabled(AiFeatureId.QUEUE_CONTINUE, enabled)
+                            },
+                            index = index,
+                            total = total,
+                            modifier = Modifier.settingsSearchTarget("ai_queue_continue", targetSettingId),
+                        )
+                    }
+                    if (config.queueContinueEnabled) {
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.ai.queueContinueAutoTitle,
+                                subtitle = s.ai.queueContinueAutoNote,
+                                checked = config.queueContinueAuto,
+                                onCheckedChange = { auto ->
+                                    confirmHaptic()
+                                    manager.updateConfig(config.copy(queueContinueAuto = auto))
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsTextInputItem(
+                                title = s.ai.queueContinueModelTitle,
+                                value = config.queueContinueModel,
+                                onCommit = { value ->
+                                    manager.updateConfig(config.copy(queueContinueModel = value.trim()))
+                                },
+                                validate = { null },
+                                subtitle = s.ai.queueContinueModelNote,
+                                index = index,
+                                total = total,
+                            )
+                        }
+                    }
                 }
 
                 when (val progress = alignmentProgress) {
@@ -469,6 +610,37 @@ class AiSettingsScreen(private val targetSettingId: String? = null) : RoutePage 
                     )
                     is AiAlignmentProgress.Failed -> SettingsNote(
                         text = s.ai.karaokeAlignmentStatusFailed(progress.trackTitle, progress.reason),
+                        emphasis = SettingsNoteEmphasis.ERROR,
+                    )
+                }
+
+                when (val tProgress = translationProgress) {
+                    AiLyricsTranslationProgress.Idle -> Unit
+                    is AiLyricsTranslationProgress.Translating -> SettingsNote(
+                        text = s.ai.lyricsTranslationStatusTranslating(
+                            tProgress.trackTitle,
+                            tProgress.model,
+                            tProgress.targetLanguage,
+                        ),
+                        emphasis = SettingsNoteEmphasis.INFO,
+                    )
+                    is AiLyricsTranslationProgress.Succeeded -> SettingsNote(
+                        text = s.ai.lyricsTranslationStatusSucceeded(
+                            trackTitle = tProgress.trackTitle,
+                            model = tProgress.model,
+                            translatedLines = tProgress.translatedLines,
+                            totalLines = tProgress.totalLines,
+                            elapsedMs = tProgress.elapsedMs,
+                            fromCache = tProgress.fromCache,
+                        ),
+                        emphasis = SettingsNoteEmphasis.SUCCESS,
+                    )
+                    is AiLyricsTranslationProgress.Skipped -> SettingsNote(
+                        text = s.ai.lyricsTranslationStatusSkipped(tProgress.trackTitle, tProgress.reason),
+                        emphasis = SettingsNoteEmphasis.WARNING,
+                    )
+                    is AiLyricsTranslationProgress.Failed -> SettingsNote(
+                        text = s.ai.lyricsTranslationStatusFailed(tProgress.trackTitle, tProgress.reason),
                         emphasis = SettingsNoteEmphasis.ERROR,
                     )
                 }

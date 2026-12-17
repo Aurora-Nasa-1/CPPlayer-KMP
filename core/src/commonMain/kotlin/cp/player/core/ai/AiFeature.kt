@@ -34,6 +34,22 @@ enum class AiFeatureId(
         supportsModelOverride = true,
         defaultEnabled = true,
     ),
+
+    /** AI 歌词翻译：为外语或无译文歌词生成逐行对齐翻译 */
+    LYRICS_TRANSLATION(
+        key = "lyrics_translation",
+        requiresMultimodalAudio = false,
+        supportsModelOverride = true,
+        defaultEnabled = true,
+    ),
+
+    /** AI 队列「接着听」智能续播：根据当前队列与近期听歌脉络续接同调性曲目 */
+    QUEUE_CONTINUE(
+        key = "queue_continue",
+        requiresMultimodalAudio = false,
+        supportsModelOverride = true,
+        defaultEnabled = true,
+    ),
 }
 
 /**

@@ -3,6 +3,8 @@ package cp.player.core.playback
 import cp.player.core.ai.AiConfigManager
 import cp.player.core.ai.AiFeatureId
 import cp.player.core.ai.AiKaraokeAlignmentService
+import cp.player.core.ai.AiLyricsTranslationService
+import cp.player.core.ai.AiLyricsTranslator
 import cp.player.core.api.AmllTtmlClient
 import cp.player.core.api.LyricsSourceMode
 import cp.player.core.BackendResult
@@ -53,6 +55,7 @@ class PlaybackControllerImpl(
     private val downloadedFileResolver: (mediaId: String) -> String? = { null },
     private val downloadedTrackResolver: (mediaId: String) -> TrackSummary? = { null },
     private val aiKaraokeAlignmentService: AiKaraokeAlignmentService? = null,
+    private val aiLyricsTranslationService: AiLyricsTranslationService? = null,
 ) : PlaybackController {
 
     private val _state = MutableStateFlow(PlaybackUiState())
@@ -121,6 +124,7 @@ class PlaybackControllerImpl(
 
     private var lyricsJob: Job? = null
     private var aiLyricsJob: Job? = null
+    private var aiTranslationJob: Job? = null
     @Volatile private var lyricsMediaId: String? = null
 
     // ============ 收藏状态 ============
@@ -139,6 +143,7 @@ class PlaybackControllerImpl(
         restoreLastSession()
         observeForLyricPush()
         observeAiKaraokeConfig()
+        observeAiTranslationConfig()
     }
 
     private fun observeAiKaraokeConfig() {
@@ -159,9 +164,47 @@ class PlaybackControllerImpl(
             .launchIn(scope)
     }
 
+    private fun observeAiTranslationConfig() {
+        if (aiLyricsTranslationService == null) return
+        AiConfigManager.instance.configFlow
+            .map {
+                AiTranslationTriggerKey(
+                    enabled = it.enabled,
+                    translationEnabled = it.lyricsTranslationEnabled,
+                    autoTranslate = it.lyricsTranslationAutoTranslate,
+                    targetLanguage = it.lyricsTranslationTargetLanguage,
+                    model = it.lyricsTranslationModel.ifBlank { it.model },
+                    skipExisting = it.lyricsTranslationSkipExisting,
+                    hasCreds = it.hasValidCredentials(),
+                )
+            }
+            .distinctUntilChanged()
+            .drop(1)
+            .onEach { key ->
+                if (key.enabled && key.translationEnabled && key.autoTranslate && key.hasCreds) {
+                    val entry = queueManager.currentEntry ?: return@onEach
+                    val currentSuccess = _state.value.lyrics as? LyricsState.Success ?: return@onEach
+                    if (lyricsMediaId == entry.mediaId && currentSuccess.lines.isNotEmpty()) {
+                        launchAutoLyricsTranslation(entry.mediaId, entry.summary, currentSuccess.lines)
+                    }
+                }
+            }
+            .launchIn(scope)
+    }
+
     private data class AiKaraokeTriggerKey(
         val enabled: Boolean,
         val karaokeEnabled: Boolean,
+        val model: String,
+        val skipExisting: Boolean,
+        val hasCreds: Boolean,
+    )
+
+    private data class AiTranslationTriggerKey(
+        val enabled: Boolean,
+        val translationEnabled: Boolean,
+        val autoTranslate: Boolean,
+        val targetLanguage: String,
         val model: String,
         val skipExisting: Boolean,
         val hasCreds: Boolean,
@@ -660,12 +703,14 @@ class PlaybackControllerImpl(
         val mediaId = entry?.mediaId ?: run {
             lyricsJob?.cancel()
             aiLyricsJob?.cancel()
+            aiTranslationJob?.cancel()
             lyricsMediaId = null
             updateState { it.copy(lyrics = LyricsState.Idle, activeLyricIndex = -1) }
             return
         }
         lyricsJob?.cancel()
         aiLyricsJob?.cancel()
+        aiTranslationJob?.cancel()
         lyricsMediaId = mediaId
         lyricsJob = scope.launch {
             updateState { it.copy(lyrics = LyricsState.Loading, lyricsInfo = null, activeLyricIndex = -1) }
@@ -706,16 +751,19 @@ class PlaybackControllerImpl(
                     ) ?: return@launch
                     if (queueManager.currentEntry?.mediaId != mediaId) return@launch
                     if (lyricsMediaId != mediaId) return@launch
-                    val alignedState = LyricsState.Success(aligned)
-                    val baseInfo = loaded.rawInfo ?: loaded.info
-                    val baseFormat = baseInfo?.format?.trim().orEmpty()
+                    val existingLines = (_state.value.lyrics as? LyricsState.Success)?.lines
+                    val mergedAligned = if (existingLines != null) {
+                        AiLyricsTranslator.mergeTranslationsOnto(aligned, existingLines)
+                    } else {
+                        aligned
+                    }
+                    val alignedState = LyricsState.Success(mergedAligned)
+                    val baseInfo = _state.value.lyricsInfo ?: loaded.rawInfo ?: loaded.info
                     val updatedInfo = (baseInfo ?: cp.player.core.model.LyricsInfo(source = "AI")).copy(
-                        format = if (baseFormat.isNotEmpty() && !baseFormat.contains("AI", ignoreCase = true)) {
-                            "$baseFormat (AI 逐字)"
-                        } else {
-                            "AI 逐字"
-                        },
+                        format = appendAiFormatTag(baseInfo?.format.orEmpty(), "AI 逐字"),
                         hasWordLevel = true,
+                        hasTranslation = baseInfo?.hasTranslation == true ||
+                            mergedAligned.any { !it.translation.isNullOrBlank() },
                     )
                     val currentPos = _state.value.positionMs
                     updateState {
@@ -727,7 +775,105 @@ class PlaybackControllerImpl(
                     }
                 }
             }
+
+            val translationSourceLines = rawLines ?: (loaded.state as? LyricsState.Success)?.lines
+            if (aiLyricsTranslationService != null &&
+                !translationSourceLines.isNullOrEmpty() &&
+                aiConfig.isFeatureReady(AiFeatureId.LYRICS_TRANSLATION) &&
+                aiConfig.lyricsTranslationAutoTranslate
+            ) {
+                launchAutoLyricsTranslation(mediaId, entry.summary, translationSourceLines)
+            }
         }
+    }
+
+    override suspend fun translateCurrentLyricsWithAi(
+        force: Boolean,
+        targetLanguageOverride: String?,
+    ): Result<Int> {
+        val service = aiLyricsTranslationService
+            ?: return Result.failure(UnsupportedOperationException("当前播放器未装配 AI 歌词翻译服务"))
+        val entry = queueManager.currentEntry
+            ?: return Result.failure(IllegalStateException("当前没有正在播放的曲目"))
+        val mediaId = entry.mediaId
+        val currentLines = (_state.value.lyrics as? LyricsState.Success)?.lines
+            ?.takeIf { it.isNotEmpty() }
+            ?: return Result.failure(IllegalStateException("当前曲目暂无可翻译的歌词"))
+        if (force) {
+            aiTranslationJob?.cancel()
+        }
+        val outcome = service.translateLyricsOnDemand(
+            mediaId = mediaId,
+            summary = entry.summary,
+            lines = currentLines,
+            force = force,
+            targetLanguageOverride = targetLanguageOverride,
+        ).getOrElse { return Result.failure(it) }
+        if (queueManager.currentEntry?.mediaId != mediaId || lyricsMediaId != mediaId) {
+            return Result.failure(IllegalStateException("曲目已切换"))
+        }
+        applyAiTranslatedLines(mediaId, outcome.lines, overwriteExisting = force)
+        return Result.success(outcome.translatedCount)
+    }
+
+    private fun launchAutoLyricsTranslation(
+        mediaId: String,
+        summary: TrackSummary?,
+        sourceLines: List<SyncedLyricLine>,
+    ) {
+        val service = aiLyricsTranslationService ?: return
+        aiTranslationJob?.cancel()
+        aiTranslationJob = scope.launch {
+            val outcome = service.translateLyricsAutoIfReady(
+                mediaId = mediaId,
+                summary = summary,
+                lines = sourceLines,
+            ) ?: return@launch
+            if (outcome.translatedCount > 0) {
+                applyAiTranslatedLines(mediaId, outcome.lines, overwriteExisting = false)
+            }
+        }
+    }
+
+    private fun applyAiTranslatedLines(
+        mediaId: String,
+        translatedLines: List<SyncedLyricLine>,
+        overwriteExisting: Boolean,
+    ) {
+        if (queueManager.currentEntry?.mediaId != mediaId || lyricsMediaId != mediaId) return
+        val currentSuccess = _state.value.lyrics as? LyricsState.Success ?: return
+        val merged = AiLyricsTranslator.mergeTranslationsOnto(
+            targetLines = currentSuccess.lines,
+            translatedLines = translatedLines,
+            overwriteExisting = overwriteExisting,
+        )
+        val hasAnyTranslation = merged.any {
+            !it.translation.isNullOrBlank() || it.accompaniments.any { acc -> !acc.translation.isNullOrBlank() }
+        }
+        val baseInfo = _state.value.lyricsInfo
+        val updatedInfo = (baseInfo ?: cp.player.core.model.LyricsInfo(source = "AI")).copy(
+            format = appendAiFormatTag(baseInfo?.format.orEmpty(), "AI 翻译"),
+            hasTranslation = (baseInfo?.hasTranslation == true) || hasAnyTranslation,
+        )
+        val nextState = LyricsState.Success(merged)
+        val currentPos = _state.value.positionMs
+        updateState {
+            it.copy(
+                lyrics = nextState,
+                lyricsInfo = updatedInfo,
+                activeLyricIndex = computeLyricIndex(nextState, currentPos),
+            )
+        }
+    }
+
+    private fun appendAiFormatTag(baseFormat: String, tag: String): String {
+        val trimmed = baseFormat.trim()
+        if (trimmed.isEmpty()) return tag
+        if (trimmed.contains(tag, ignoreCase = true)) return trimmed
+        if (trimmed.endsWith(')')) {
+            return trimmed.dropLast(1) + " · $tag)"
+        }
+        return "$trimmed ($tag)"
     }
 
     // ============ 音量 / 音效 / 释放 ============
@@ -805,6 +951,7 @@ class PlaybackControllerImpl(
         scrobbler.cancel()
         lyricsJob?.cancel()
         aiLyricsJob?.cancel()
+        aiTranslationJob?.cancel()
         mediaLoader.cancelAll()
         sleepTimerJob?.cancel()
         favoritesManager.cancel()

@@ -152,6 +152,18 @@ interface PlaybackController {
      */
     suspend fun refreshLyrics()
 
+    /**
+     * 使用 AI 为当前播放曲目的歌词生成逐行翻译。
+     *
+     * @param force 为 `true` 时忽略自动翻译总开关、已有译文跳过和同语种跳过策略，强制执行本次翻译。
+     * @param targetLanguageOverride 可选目标语言代码覆盖（如 `"zh-Hans"` / `"en"`）。
+     * @return 成功时返回本次新写入译文的歌词行/伴唱数。
+     */
+    suspend fun translateCurrentLyricsWithAi(
+        force: Boolean = true,
+        targetLanguageOverride: String? = null,
+    ): Result<Int> = Result.failure(UnsupportedOperationException("当前播放器不支持 AI 歌词翻译"))
+
     // ============ 音效 ============
 
     /**

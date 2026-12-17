@@ -120,8 +120,24 @@ data class AiConfig(
     val embeddingModel: String = "",
     /** AI 搜索意图解析模型覆写；留空复用全局 [model] */
     val aiSearchModel: String = "",
+    /** 功能开关：是否启用 AI 歌词翻译 */
+    val lyricsTranslationEnabled: Boolean = true,
+    /** 歌词翻译专用模型覆写（留空则复用全局 [model]） */
+    val lyricsTranslationModel: String = "",
+    /** 歌词翻译目标语言（"auto" 表示跟随应用语言，或 "zh-Hans" / "zh-Hant" / "en" / "ja" / "ko"） */
+    val lyricsTranslationTargetLanguage: String = "auto",
+    /** 播放无译文歌词时是否自动触发 AI 翻译（关闭时仍可在播放器手动触发） */
+    val lyricsTranslationAutoTranslate: Boolean = false,
+    /** 歌词行已包含原生或插件译文时是否跳过 AI 翻译 */
+    val lyricsTranslationSkipExisting: Boolean = true,
     /** 调试开关：向控制台输出模型请求摘要与返回原文，并在界面内展示原文调试面板 */
     val debugLogging: Boolean = false,
+    /** 功能开关：是否启用 AI 队列「接着听」智能续播 */
+    val queueContinueEnabled: Boolean = true,
+    /** 队列「接着听」专用模型覆写（留空则复用全局 [model]） */
+    val queueContinueModel: String = "",
+    /** 队列接近末尾时是否自动触发「接着听」续播（关闭时仍可在队列界面手动点击触发） */
+    val queueContinueAuto: Boolean = false,
 ) {
     /** API Key 的脱敏显示（如 sk-****abcd） */
     fun maskedApiKey(): String {
@@ -176,6 +192,8 @@ data class AiConfig(
             AiFeatureId.KARAOKE_ALIGNMENT -> karaokeAlignmentEnabled
             AiFeatureId.A2UI_DJ_DESK -> a2uiEnabled
             AiFeatureId.AI_SEARCH -> aiSearchEnabled
+            AiFeatureId.LYRICS_TRANSLATION -> lyricsTranslationEnabled
+            AiFeatureId.QUEUE_CONTINUE -> queueContinueEnabled
         }
     }
 
@@ -186,6 +204,8 @@ data class AiConfig(
             AiFeatureId.KARAOKE_ALIGNMENT -> karaokeAlignmentEnabled
             AiFeatureId.A2UI_DJ_DESK -> a2uiEnabled
             AiFeatureId.AI_SEARCH -> aiSearchEnabled
+            AiFeatureId.LYRICS_TRANSLATION -> lyricsTranslationEnabled
+            AiFeatureId.QUEUE_CONTINUE -> queueContinueEnabled
         }
         if (!selfEnabled) return AiFeatureStatus.DISABLED_BY_FEATURE
         if (!hasValidCredentials() || effectiveModelFor(feature).isBlank()) {
@@ -203,6 +223,8 @@ data class AiConfig(
         AiFeatureId.KARAOKE_ALIGNMENT -> karaokeAlignmentModel.trim().ifEmpty { model.trim() }
         AiFeatureId.A2UI_DJ_DESK -> model.trim()
         AiFeatureId.AI_SEARCH -> aiSearchModel.trim().ifEmpty { model.trim() }
+        AiFeatureId.LYRICS_TRANSLATION -> lyricsTranslationModel.trim().ifEmpty { model.trim() }
+        AiFeatureId.QUEUE_CONTINUE -> queueContinueModel.trim().ifEmpty { model.trim() }
     }
 
     /** 更新指定 AI 功能的开关状态并返回新配置 */
@@ -210,6 +232,8 @@ data class AiConfig(
         AiFeatureId.KARAOKE_ALIGNMENT -> copy(karaokeAlignmentEnabled = featureEnabled)
         AiFeatureId.A2UI_DJ_DESK -> copy(a2uiEnabled = featureEnabled)
         AiFeatureId.AI_SEARCH -> copy(aiSearchEnabled = featureEnabled)
+        AiFeatureId.LYRICS_TRANSLATION -> copy(lyricsTranslationEnabled = featureEnabled)
+        AiFeatureId.QUEUE_CONTINUE -> copy(queueContinueEnabled = featureEnabled)
     }
 }
 

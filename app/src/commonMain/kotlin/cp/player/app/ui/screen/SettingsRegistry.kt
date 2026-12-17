@@ -982,7 +982,9 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
         accent = SettingsAccent.TERTIARY,
         keywords = listOf(
             "ai", "a2ui", "大模型", "api key", "base uri", "openai", "deepseek", "gemini", "ollama",
-            "多模态", "逐字歌词", "卡拉OK", "对齐", "karaoke", "alignment", "multimodal", "智能", "agent"
+            "多模态", "逐字歌词", "卡拉OK", "对齐", "karaoke", "alignment", "multimodal", "智能", "agent",
+            "歌词翻译", "翻译", "translate", "translation", "lyrics",
+            "接着听", "续播", "智能续播", "queue continue", "auto continue"
         ),
         subItems = listOfNotNull(
             SettingsSubItem(
@@ -997,6 +999,20 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                 titleOf = { it.ai.karaokeAlignmentTitle },
                 subtitleOf = { it.ai.karaokeAlignmentNote },
                 keywords = listOf("逐字", "卡拉OK", "多模态", "对齐", "歌词", "karaoke", "alignment", "multimodal", "ai"),
+                sectionOf = { it.ai.sectionFeatures },
+            ),
+            SettingsSubItem(
+                id = "ai_lyrics_translation",
+                titleOf = { it.ai.lyricsTranslationTitle },
+                subtitleOf = { it.ai.lyricsTranslationNote },
+                keywords = listOf("歌词翻译", "翻译", "外语", "译文", "lyrics", "translation", "translate", "ai"),
+                sectionOf = { it.ai.sectionFeatures },
+            ),
+            SettingsSubItem(
+                id = "ai_queue_continue",
+                titleOf = { it.ai.queueContinueTitle },
+                subtitleOf = { it.ai.queueContinueNote },
+                keywords = listOf("接着听", "续播", "智能续播", "队列", "queue", "continue", "auto", "ai"),
                 sectionOf = { it.ai.sectionFeatures },
             ),
             SettingsSubItem(

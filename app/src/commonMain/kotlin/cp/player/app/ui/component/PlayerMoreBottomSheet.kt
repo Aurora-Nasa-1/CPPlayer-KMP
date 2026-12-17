@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import cp.player.app.ui.theme.cpSheetInnerSurface
@@ -82,10 +83,16 @@ import cp.player.app.ui.util.UiEvents
 import cp.player.app.ui.util.LyricOffsetManager
 import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.rememberCoverImageRequest
+import cp.player.core.MusicBackend
+import cp.player.core.ai.AiConfigManager
+import cp.player.core.ai.AiFeatureId
+import cp.player.core.ai.AiFeatureStatus
+import cp.player.core.ai.AiLyricsTranslationProgress
 import cp.player.core.music.CPMediaId
 import cp.player.core.music.TrackSummary
 import cp.player.core.model.LyricsInfo
 import cp.player.core.playback.AudioFormatInfo
+import cp.player.core.playback.LyricsState
 import cp.player.core.playback.PlaybackUiState
 import kotlinx.coroutines.launch
 
@@ -108,6 +115,8 @@ fun PlayerMoreBottomSheet(
     onHandoff: () -> Unit,
     onOpenDjDesk: () -> Unit = {},
     onOpenLyricPoster: () -> Unit = {},
+    onTranslateLyricsWithAi: (() -> Unit)? = null,
+    lyricsTranslationBadge: String? = null,
     onOpenComments: (() -> Unit)? = null,
     /** 当前全局音质档位（落盘 level，不是展示名）—— 由 [PlayerMoreSheets] 从 AppModel 传入。 */
     qualityLevel: String = "",
@@ -141,6 +150,8 @@ fun PlayerMoreBottomSheet(
                 onOpenPlayerSettings = onOpenPlayerSettings,
                 onOpenDjDesk = onOpenDjDesk,
                 onOpenLyricPoster = onOpenLyricPoster,
+                onTranslateLyricsWithAi = onTranslateLyricsWithAi,
+                lyricsTranslationBadge = lyricsTranslationBadge,
                 onOpenComments = onOpenComments,
                 onClose = onDismiss,
             )
@@ -174,6 +185,8 @@ fun PlayerMoreBottomSheet(
                 onOpenPlayerSettings = onOpenPlayerSettings,
                 onOpenDjDesk = onOpenDjDesk,
                 onOpenLyricPoster = onOpenLyricPoster,
+                onTranslateLyricsWithAi = onTranslateLyricsWithAi,
+                lyricsTranslationBadge = lyricsTranslationBadge,
                 onOpenComments = onOpenComments,
                 onClose = null,
             )
@@ -206,6 +219,8 @@ fun PlayerMoreContent(
     onHandoff: () -> Unit,
     onOpenDjDesk: () -> Unit = {},
     onOpenLyricPoster: () -> Unit = {},
+    onTranslateLyricsWithAi: (() -> Unit)? = null,
+    lyricsTranslationBadge: String? = null,
     onOpenComments: (() -> Unit)? = null,
     qualityLevel: String = "",
     onSelectQuality: (String) -> Unit = {},
@@ -440,6 +455,23 @@ fun PlayerMoreContent(
                                         highlighted = true,
                                         showChevron = true,
                                         onClick = { feedback.run(s.ai.djDeskTitle, { onOpenDjDesk() }, true) },
+                                    ),
+                                )
+                            }
+                            if (onTranslateLyricsWithAi != null) {
+                                add(
+                                    MoreListEntry(
+                                        label = s.ai.lyricsTranslationAction,
+                                        badge = lyricsTranslationBadge ?: "AI",
+                                        icon = Icons.Rounded.Translate,
+                                        highlighted = lyricsTranslationBadge != null && lyricsTranslationBadge != "AI",
+                                        onClick = {
+                                            feedback.run(
+                                                s.ai.lyricsTranslationAction,
+                                                { onTranslateLyricsWithAi() },
+                                                true,
+                                            )
+                                        },
                                     ),
                                 )
                             }
@@ -989,6 +1021,23 @@ fun PlayerMoreSheets(
         // 所以在这里（组合期）取出根 Navigator，回调里用捕获的引用。
         val appNavigator = LocalAppNavigator.current
         val mobileConfig by AppModel.mobilePlayerCustomConfigFlow.collectAsState()
+        val aiConfig by AiConfigManager.instance.configFlow.collectAsState()
+        val translationService = remember { runCatching { MusicBackend.instance.aiLyricsTranslation }.getOrNull() }
+        val translationProgress = translationService?.statusFlow?.collectAsState()?.value ?: AiLyricsTranslationProgress.Idle
+        val isZh = s.player.songInfo == "歌曲信息"
+        val translationBadge = when {
+            translationProgress is AiLyricsTranslationProgress.Translating &&
+                translationProgress.mediaId == track.id -> s.ai.lyricsTranslationBadgeRunning
+            state.lyricsInfo?.format?.contains("AI 翻译", ignoreCase = true) == true ||
+                (translationProgress is AiLyricsTranslationProgress.Succeeded && translationProgress.mediaId == track.id) ->
+                s.ai.lyricsTranslationBadgeDone
+            else -> "AI"
+        }
+        val onTranslateAction = if (aiConfig.isFeatureEnabled(AiFeatureId.LYRICS_TRANSLATION)) {
+            { triggerAiLyricsTranslation(s.ai, isZh) }
+        } else {
+            null
+        }
         PlayerMoreBottomSheet(
             track = track,
             isDownloaded = AppModel.isDownloaded(track.id),
@@ -1030,6 +1079,8 @@ fun PlayerMoreSheets(
             },
             onOpenDjDesk = { sheets.showDjDesk = true },
             onOpenLyricPoster = { sheets.showLyricPoster = true },
+            onTranslateLyricsWithAi = onTranslateAction,
+            lyricsTranslationBadge = translationBadge,
             onOpenComments = onOpenComments,
         )
     }
@@ -1331,5 +1382,63 @@ fun SongInfoDialog(
         ) {
             sheetBody()
         }
+    }
+}
+
+/**
+ * 播放器内手动触发 AI 歌词翻译的共享动作（供「更多」抽屉与桌面播放页菜单复用）。
+ */
+internal fun triggerAiLyricsTranslation(
+    aiStrings: cp.player.app.i18n.AiStrings,
+    isZh: Boolean,
+) {
+    val config = AiConfigManager.instance.currentConfig
+    when (config.featureStatus(AiFeatureId.LYRICS_TRANSLATION)) {
+        AiFeatureStatus.DISABLED_BY_MASTER,
+        AiFeatureStatus.DISABLED_BY_FEATURE,
+        -> {
+            UiEvents.notify(aiStrings.lyricsTranslationDisabled)
+            return
+        }
+        AiFeatureStatus.NOT_CONFIGURED -> {
+            UiEvents.notify(aiStrings.lyricsTranslationNeedConfig)
+            return
+        }
+        AiFeatureStatus.READY -> Unit
+    }
+
+    val controller = AppModel.playback
+    val uiState = controller.state.value
+    val lines = (uiState.lyrics as? LyricsState.Success)?.lines
+    if (uiState.currentTrack == null || lines.isNullOrEmpty()) {
+        UiEvents.notify(aiStrings.lyricsTranslationNoLyrics)
+        return
+    }
+
+    val targetOverride = if (config.lyricsTranslationTargetLanguage.equals("auto", ignoreCase = true)) {
+        if (isZh) "zh-Hans" else "en"
+    } else {
+        null
+    }
+
+    UiEvents.notify(aiStrings.lyricsTranslationStarting)
+    AppModel.modelScope.launch {
+        val result = controller.translateCurrentLyricsWithAi(
+            force = true,
+            targetLanguageOverride = targetOverride,
+        )
+        result.fold(
+            onSuccess = { count ->
+                if (count > 0) {
+                    AppModel.updateMobilePlayerCustomConfig { it.copy(showTranslation = true) }
+                    UiEvents.notify(aiStrings.lyricsTranslationSuccessToast(count))
+                } else {
+                    UiEvents.notify(aiStrings.lyricsTranslationNoNewLinesToast)
+                }
+            },
+            onFailure = { err ->
+                UiEvents.notify(err.message ?: aiStrings.lyricsTranslationFailedToast)
+            },
+        )
     }
 }

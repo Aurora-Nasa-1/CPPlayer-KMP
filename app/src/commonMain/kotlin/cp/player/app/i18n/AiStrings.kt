@@ -1,5 +1,6 @@
 package cp.player.app.i18n
 
+import cp.player.core.ai.AiLyricsTargetLanguage
 import cp.player.core.ai.AiProviderType
 
 /**
@@ -78,6 +79,42 @@ interface AiStrings {
     val a2uiFeatureTitle: String
     val a2uiFeatureNote: String
 
+    // —— AI 歌词翻译 ——
+    val lyricsTranslationTitle: String
+    val lyricsTranslationNote: String
+    val lyricsTranslationAutoTitle: String
+    val lyricsTranslationAutoNote: String
+    val lyricsTranslationTargetLanguageTitle: String
+    fun lyricsTranslationTargetLanguageName(language: AiLyricsTargetLanguage): String
+    val lyricsTranslationSkipExistingTitle: String
+    val lyricsTranslationSkipExistingNote: String
+    val lyricsTranslationModelTitle: String
+    val lyricsTranslationModelNote: String
+    val lyricsTranslationClearCache: String
+    fun lyricsTranslationCacheNote(cachedCount: Int): String
+    fun lyricsTranslationCacheCleared(removedCount: Int): String
+    fun lyricsTranslationStatusTranslating(trackTitle: String, model: String, targetLang: String): String
+    fun lyricsTranslationStatusSucceeded(
+        trackTitle: String,
+        model: String,
+        translatedLines: Int,
+        totalLines: Int,
+        elapsedMs: Long,
+        fromCache: Boolean,
+    ): String
+    fun lyricsTranslationStatusSkipped(trackTitle: String, reason: String): String
+    fun lyricsTranslationStatusFailed(trackTitle: String, reason: String): String
+    val lyricsTranslationAction: String
+    val lyricsTranslationBadgeRunning: String
+    val lyricsTranslationBadgeDone: String
+    val lyricsTranslationStarting: String
+    fun lyricsTranslationSuccessToast(count: Int): String
+    val lyricsTranslationNoNewLinesToast: String
+    val lyricsTranslationNoLyrics: String
+    val lyricsTranslationNeedConfig: String
+    val lyricsTranslationDisabled: String
+    val lyricsTranslationFailedToast: String
+
     // —— AI 曲库搜索（设置项与检索页） ——
     val aiSearchFeatureTitle: String
     val aiSearchFeatureNote: String
@@ -96,6 +133,8 @@ interface AiStrings {
     val aiSearchModeAi: String
     val aiSearchHint: String
     val aiSearchEmptyNote: String
+    fun aiSearchReadyNote(query: String): String
+    val aiSearchAction: String
     val aiSearching: String
     val aiSearchNoResults: String
     val aiSearchError: String
@@ -115,6 +154,27 @@ interface AiStrings {
     val aiSearchIntentMoods: String
     val aiSearchMatchedTags: String
     fun aiSearchSource(source: cp.player.app.ai.AiSearchSource): String
+    val aiSearchFollowUpTitle: String
+    val aiSearchFollowUpHint: String
+    val aiSearchFollowUpSend: String
+    val aiSearchFollowUpReset: String
+    val aiSearchFollowUpPresets: List<String>
+    fun aiSearchFollowUpTurn(round: Int): String
+
+    // —— AI 队列「接着听」智能续播 ——
+    val queueContinueTitle: String
+    val queueContinueNote: String
+    val queueContinueAutoTitle: String
+    val queueContinueAutoNote: String
+    val queueContinueModelTitle: String
+    val queueContinueModelNote: String
+    val queueContinueAction: String
+    val queueContinueLoading: String
+    val queueContinueAutoChip: String
+    val queueContinueDisabled: String
+    val queueContinueEmpty: String
+    val queueContinueFailed: String
+    fun queueContinueAddedToast(count: Int, reason: String? = null): String
 
     // —— 诊断 ——
     val sectionDiagnostics: String
@@ -307,6 +367,62 @@ object AiStringsZh : AiStrings {
     override val a2uiFeatureTitle = "私人 DJ 台（A2UI）"
     override val a2uiFeatureNote = "在播放器更多操作中生成式编排相似推荐、解读与声场"
 
+    override val lyricsTranslationTitle = "AI 歌词翻译"
+    override val lyricsTranslationNote =
+        "使用中心化配置的模型为外语或无译文歌词生成逐行翻译，并本地缓存避免重复消耗 Token"
+    override val lyricsTranslationAutoTitle = "播放时自动翻译无译文歌词"
+    override val lyricsTranslationAutoNote =
+        "播放外语且缺少译文的歌曲时自动请求翻译；关闭时仍可在播放器内手动触发"
+    override val lyricsTranslationTargetLanguageTitle = "翻译目标语言"
+    override fun lyricsTranslationTargetLanguageName(language: AiLyricsTargetLanguage) = when (language) {
+        AiLyricsTargetLanguage.AUTO -> "跟随界面语言"
+        AiLyricsTargetLanguage.ZH_HANS -> "简体中文"
+        AiLyricsTargetLanguage.ZH_HANT -> "繁體中文"
+        AiLyricsTargetLanguage.EN -> "English"
+        AiLyricsTargetLanguage.JA -> "日本語"
+        AiLyricsTargetLanguage.KO -> "한국어"
+    }
+    override val lyricsTranslationSkipExistingTitle = "跳过已有翻译的歌词"
+    override val lyricsTranslationSkipExistingNote =
+        "自动翻译时保留歌曲自带或歌词插件已提供的译文"
+    override val lyricsTranslationModelTitle = "翻译专用模型（可选）"
+    override val lyricsTranslationModelNote =
+        "留空则复用上方全局模型，例如 deepseek-chat、gpt-4o-mini"
+    override val lyricsTranslationClearCache = "清除歌词翻译缓存"
+    override fun lyricsTranslationCacheNote(cachedCount: Int) =
+        if (cachedCount > 0) "已缓存 $cachedCount 首曲目的 AI 歌词翻译，重播免重复计费"
+        else "当前暂无本地歌词翻译缓存"
+    override fun lyricsTranslationCacheCleared(removedCount: Int) =
+        "已清除 $removedCount 条 AI 歌词翻译缓存"
+    override fun lyricsTranslationStatusTranslating(trackTitle: String, model: String, targetLang: String) =
+        "正在使用 $model 翻译《$trackTitle》（目标：$targetLang）…"
+    override fun lyricsTranslationStatusSucceeded(
+        trackTitle: String,
+        model: String,
+        translatedLines: Int,
+        totalLines: Int,
+        elapsedMs: Long,
+        fromCache: Boolean,
+    ) = if (fromCache) {
+        "已命中《$trackTitle》的翻译缓存（$translatedLines/$totalLines 行 · $model）"
+    } else {
+        "《$trackTitle》歌词翻译完成：$translatedLines/$totalLines 行 · $model · ${elapsedMs}ms"
+    }
+    override fun lyricsTranslationStatusSkipped(trackTitle: String, reason: String) =
+        "已跳过《$trackTitle》：$reason"
+    override fun lyricsTranslationStatusFailed(trackTitle: String, reason: String) =
+        "《$trackTitle》歌词翻译失败：$reason"
+    override val lyricsTranslationAction = "AI 翻译歌词"
+    override val lyricsTranslationBadgeRunning = "翻译中"
+    override val lyricsTranslationBadgeDone = "已译"
+    override val lyricsTranslationStarting = "正在使用 AI 翻译歌词…"
+    override fun lyricsTranslationSuccessToast(count: Int) = "AI 歌词翻译完成（共 $count 行）"
+    override val lyricsTranslationNoNewLinesToast = "当前歌词无需额外翻译"
+    override val lyricsTranslationNoLyrics = "当前曲目暂无可翻译的歌词"
+    override val lyricsTranslationNeedConfig = "请先在「设置 → AI 服务」配置接口与 API Key"
+    override val lyricsTranslationDisabled = "AI 歌词翻译已在设置中关闭"
+    override val lyricsTranslationFailedToast = "AI 歌词翻译失败"
+
     override val aiSearchFeatureTitle = "AI 曲库搜索"
     override val aiSearchFeatureNote =
         "用自然语言按歌手、风格或语义检索歌单、缓存、本地、云盘与在线曲库；未配置模型时自动降级为关键词与标签匹配"
@@ -325,7 +441,9 @@ object AiStringsZh : AiStrings {
     override val aiSearchModeKeyword = "关键词"
     override val aiSearchModeAi = "AI 搜索"
     override val aiSearchHint = "用一句话描述想听的歌，如「周杰伦 电音」"
-    override val aiSearchEmptyNote = "描述歌手、风格或场景，AI 会从歌单、缓存、本地、云盘与在线曲库中找歌"
+    override val aiSearchEmptyNote = "描述歌手、风格或场景后按回车或点击搜索，AI 会从歌单、缓存、本地、云盘与在线曲库中找歌"
+    override fun aiSearchReadyNote(query: String) = "按回车或点击下方按钮，开始 AI 检索「$query」"
+    override val aiSearchAction = "开始 AI 搜索"
     override val aiSearching = "AI 正在检索…"
     override val aiSearchNoResults = "没有找到匹配的歌曲"
     override val aiSearchError = "AI 搜索失败，请稍后重试"
@@ -364,6 +482,30 @@ object AiStringsZh : AiStrings {
         cp.player.app.ai.AiSearchSource.STYLE -> "曲风"
         cp.player.app.ai.AiSearchSource.ONLINE -> "在线"
     }
+    override val aiSearchFollowUpTitle = "继续追问"
+    override val aiSearchFollowUpHint = "补充条件，如「节奏快一点」「不要纯音乐」"
+    override val aiSearchFollowUpSend = "发送追问"
+    override val aiSearchFollowUpReset = "重置追问"
+    override val aiSearchFollowUpPresets = listOf("节奏快一点", "更安静舒缓", "纯音乐", "换一批")
+    override fun aiSearchFollowUpTurn(round: Int) = "第 $round 轮"
+
+    override val queueContinueTitle = "AI 队列「接着听」"
+    override val queueContinueNote =
+        "基于当前队列与近期听歌记录智能续播同调性曲目；未配置大模型时自动使用相似歌曲与曲库特征续接"
+    override val queueContinueAutoTitle = "队尾自动续播"
+    override val queueContinueAutoNote =
+        "顺序播放接近队列末尾时自动补充续播曲目（单曲/列表循环与私人 FM 除外）"
+    override val queueContinueModelTitle = "「接着听」专用模型（可选）"
+    override val queueContinueModelNote = "留空复用全局默认模型"
+    override val queueContinueAction = "接着听"
+    override val queueContinueLoading = "续播中"
+    override val queueContinueAutoChip = "自动续播"
+    override val queueContinueDisabled = "AI 队列「接着听」已在设置中关闭"
+    override val queueContinueEmpty = "暂无可续播的候选曲目，请先播放或收藏一些歌曲"
+    override val queueContinueFailed = "智能续播失败，请稍后重试"
+    override fun queueContinueAddedToast(count: Int, reason: String?) =
+        if (!reason.isNullOrBlank()) "已「接着听」续播 $count 首 · $reason"
+        else "已「接着听」续播 $count 首歌曲"
 
     override val sectionDiagnostics = "诊断"
     override val debugLoggingTitle = "AI 调试模式（输出原文）"
@@ -558,6 +700,63 @@ object AiStringsEn : AiStrings {
     override val a2uiFeatureTitle = "Private DJ desk (A2UI)"
     override val a2uiFeatureNote = "Generate track notes, recommendations and quick sound-field cards in the player sheet"
 
+    override val lyricsTranslationTitle = "AI lyrics translation"
+    override val lyricsTranslationNote =
+        "Translate foreign or untranslated lyrics line by line using your centralized model with local caching"
+    override val lyricsTranslationAutoTitle = "Auto-translate during playback"
+    override val lyricsTranslationAutoNote =
+        "Automatically translate foreign songs missing translations; manual translation in the player stays available when off"
+    override val lyricsTranslationTargetLanguageTitle = "Target language"
+    override fun lyricsTranslationTargetLanguageName(language: AiLyricsTargetLanguage) = when (language) {
+        AiLyricsTargetLanguage.AUTO -> "Follow app language"
+        AiLyricsTargetLanguage.ZH_HANS -> "Simplified Chinese (简体中文)"
+        AiLyricsTargetLanguage.ZH_HANT -> "Traditional Chinese (繁體中文)"
+        AiLyricsTargetLanguage.EN -> "English"
+        AiLyricsTargetLanguage.JA -> "Japanese (日本語)"
+        AiLyricsTargetLanguage.KO -> "Korean (한국어)"
+    }
+    override val lyricsTranslationSkipExistingTitle = "Skip lines with existing translation"
+    override val lyricsTranslationSkipExistingNote =
+        "Keep built-in or plugin-provided translations when auto-translating"
+    override val lyricsTranslationModelTitle = "Translation model override (optional)"
+    override val lyricsTranslationModelNote =
+        "Leave blank to reuse the global model above, e.g. deepseek-chat or gpt-4o-mini"
+    override val lyricsTranslationClearCache = "Clear lyrics translation cache"
+    override fun lyricsTranslationCacheNote(cachedCount: Int) =
+        if (cachedCount > 0) "$cachedCount track translations cached locally to avoid repeat token usage"
+        else "No cached AI lyrics translations yet"
+    override fun lyricsTranslationCacheCleared(removedCount: Int) =
+        "Cleared $removedCount cached AI lyrics translations"
+    override fun lyricsTranslationStatusTranslating(trackTitle: String, model: String, targetLang: String) =
+        "Translating \"$trackTitle\" with $model ($targetLang)..."
+    override fun lyricsTranslationStatusSucceeded(
+        trackTitle: String,
+        model: String,
+        translatedLines: Int,
+        totalLines: Int,
+        elapsedMs: Long,
+        fromCache: Boolean,
+    ) = if (fromCache) {
+        "Loaded cached translation for \"$trackTitle\" ($translatedLines/$totalLines lines · $model)"
+    } else {
+        "Translated \"$trackTitle\": $translatedLines/$totalLines lines · $model · ${elapsedMs}ms"
+    }
+    override fun lyricsTranslationStatusSkipped(trackTitle: String, reason: String) =
+        "Skipped \"$trackTitle\": $reason"
+    override fun lyricsTranslationStatusFailed(trackTitle: String, reason: String) =
+        "Translation failed for \"$trackTitle\": $reason"
+    override val lyricsTranslationAction = "Translate lyrics with AI"
+    override val lyricsTranslationBadgeRunning = "Translating"
+    override val lyricsTranslationBadgeDone = "Translated"
+    override val lyricsTranslationStarting = "Translating lyrics with AI…"
+    override fun lyricsTranslationSuccessToast(count: Int) =
+        if (count == 1) "Translated 1 lyric line with AI" else "Translated $count lyric lines with AI"
+    override val lyricsTranslationNoNewLinesToast = "No additional lyric lines needed translation"
+    override val lyricsTranslationNoLyrics = "No lyrics available to translate"
+    override val lyricsTranslationNeedConfig = "Configure your endpoint and API key in Settings → AI Services first"
+    override val lyricsTranslationDisabled = "AI lyrics translation is disabled in Settings"
+    override val lyricsTranslationFailedToast = "AI lyrics translation failed"
+
     override val aiSearchFeatureTitle = "AI library search"
     override val aiSearchFeatureNote =
         "Search playlists, cache, local files, cloud drive and online styles with natural language; falls back to keyword and tag matching when models are not configured"
@@ -578,7 +777,10 @@ object AiStringsEn : AiStrings {
     override val aiSearchModeAi = "AI search"
     override val aiSearchHint = "Describe what you want, e.g. \"Jay Chou electronic\""
     override val aiSearchEmptyNote =
-        "Describe an artist, style or mood; AI searches playlists, cache, local files, cloud drive and online styles"
+        "Describe an artist, style or mood, then press Enter or tap Search; AI searches playlists, cache, local files, cloud drive and online styles"
+    override fun aiSearchReadyNote(query: String) =
+        "Press Enter or tap below to run AI search for \"$query\""
+    override val aiSearchAction = "AI Search"
     override val aiSearching = "AI is searching…"
     override val aiSearchNoResults = "No matching songs"
     override val aiSearchError = "AI search failed. Please try again."
@@ -616,6 +818,31 @@ object AiStringsEn : AiStrings {
         cp.player.app.ai.AiSearchSource.CLOUD -> "Cloud"
         cp.player.app.ai.AiSearchSource.STYLE -> "Style"
         cp.player.app.ai.AiSearchSource.ONLINE -> "Online"
+    }
+    override val aiSearchFollowUpTitle = "Follow up"
+    override val aiSearchFollowUpHint = "Refine results, e.g. \"faster tempo\" or \"instrumental\""
+    override val aiSearchFollowUpSend = "Send follow-up"
+    override val aiSearchFollowUpReset = "Reset"
+    override val aiSearchFollowUpPresets = listOf("Faster tempo", "Calmer & softer", "Instrumental", "Show different ones")
+    override fun aiSearchFollowUpTurn(round: Int) = "Turn $round"
+
+    override val queueContinueTitle = "AI queue Continue Listening"
+    override val queueContinueNote =
+        "Smartly extend your queue from current tracks and recent listening; falls back to similar tracks and library cues when no LLM is configured"
+    override val queueContinueAutoTitle = "Auto-continue at end of queue"
+    override val queueContinueAutoNote =
+        "Automatically append continuation tracks near the end of the queue (skipped for repeat modes and Personal FM)"
+    override val queueContinueModelTitle = "Continue Listening model (optional)"
+    override val queueContinueModelNote = "Leave blank to reuse the global default model"
+    override val queueContinueAction = "Continue"
+    override val queueContinueLoading = "Adding…"
+    override val queueContinueAutoChip = "Auto"
+    override val queueContinueDisabled = "AI queue Continue Listening is disabled in Settings"
+    override val queueContinueEmpty = "No continuation tracks found yet. Play or like a few songs first."
+    override val queueContinueFailed = "Failed to build continuation tracks"
+    override fun queueContinueAddedToast(count: Int, reason: String?): String {
+        val base = if (count == 1) "Added 1 continuation track" else "Added $count continuation tracks"
+        return if (!reason.isNullOrBlank()) "$base · $reason" else base
     }
 
     override val sectionDiagnostics = "Diagnostics"
