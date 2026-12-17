@@ -99,6 +99,23 @@ interface PlatformMediaPlayer {
     suspend fun queueNext(mediaId: String, source: String, headers: Map<String, String>): Boolean =
         queueNext(source, headers)
 
+    /**
+     * 带曲目缓存信息的预取。
+     *
+     * 支持落盘缓存的引擎（Android Media3）必须用稳定的 [cacheKey] 作为磁盘缓存键，
+     * 并记录 [metadata]：否则预取并自动切到下一首时，缓存会以一次性鉴权 URL 为键
+     * 且没有曲目信息，管理页只能显示成「未知曲目」，重播也无法命中同一份缓存。
+     *
+     * 默认退回 [queueNext(mediaId, source, headers)]：不写歌曲缓存的引擎无需关心。
+     */
+    suspend fun queueNext(
+        mediaId: String,
+        source: String,
+        headers: Map<String, String>,
+        cacheKey: String?,
+        metadata: PlaybackMetadata?,
+    ): Boolean = queueNext(mediaId, source, headers)
+
     /** 引擎已完成双源切换；宿主只提交对应队列项，不得再次 load。 */
     val nativeTrackTransitions: StateFlow<NativeTrackTransition?> get() = NoNativeTrackTransitions
 

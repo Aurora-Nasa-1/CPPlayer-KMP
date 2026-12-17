@@ -146,17 +146,23 @@ object SharedMedia3Player {
     }
 
     fun recordMetadata(context: android.content.Context, key: String, metadata: PlaybackMetadata?) {
+        if (key.isBlank()) return
         val qualityKey = key.substringAfterLast('@', "")
         val level = if (qualityKey.isBlank() || qualityKey == key) null else qualityKey.substringBefore('#')
-        val mediaId = metadata?.id ?: if (level != null) key.substringBeforeLast('@') else null
-        getIndex(context).put(
+        val index = getIndex(context)
+        val existing = index.metaOf(key)
+        val mediaId = metadata?.id?.takeIf { it.isNotBlank() }
+            ?: existing?.mediaId
+            ?: if (level != null) key.substringBeforeLast('@') else null
+        index.put(
             key,
             StreamCacheMetaRecord(
                 mediaId = mediaId,
-                qualityLevel = level,
-                title = metadata?.title,
-                artist = metadata?.artist,
+                qualityLevel = level ?: existing?.qualityLevel,
+                title = metadata?.title?.takeIf { it.isNotBlank() } ?: existing?.title,
+                artist = metadata?.artist?.takeIf { it.isNotBlank() } ?: existing?.artist,
                 recordedAtMs = System.currentTimeMillis(),
+                namespaceHash = existing?.namespaceHash,
             )
         )
     }
@@ -676,6 +682,14 @@ internal class Media3PlatformPlayer(
         mediaId: String,
         source: String,
         headers: Map<String, String>,
+    ): Boolean = queueNext(mediaId, source, headers, cacheKey = null, metadata = null)
+
+    override suspend fun queueNext(
+        mediaId: String,
+        source: String,
+        headers: Map<String, String>,
+        cacheKey: String?,
+        metadata: PlaybackMetadata?,
     ): Boolean = withContext(Dispatchers.Main) {
         try {
             val isRemote = source.startsWith("http://", ignoreCase = true) ||
@@ -697,11 +711,28 @@ internal class Media3PlatformPlayer(
                 upstream
             }
 
+            val effectiveCacheKey = cacheKey?.takeIf { it.isNotBlank() }
+            val mediaMetadata = metadata?.let {
+                MediaMetadata.Builder()
+                    .setTitle(it.title)
+                    .setArtist(it.artist)
+                    .setAlbumTitle(it.album)
+                    .setArtworkUri(it.coverUrl?.let(Uri::parse))
+                    .build()
+            }
             val mediaItem = MediaItem.Builder()
                 .setUri(Uri.parse(source))
                 .setMediaId(mediaId)
-                .setMediaMetadata(MediaMetadata.Builder().build())
+                .apply {
+                    // 与 [load] 保持同一套稳定缓存键：预取落盘的下一首在自动切换后
+                    // 仍归属同一首歌，不会以一次性鉴权 URL 为键变成「未知曲目」。
+                    if (isRemote) effectiveCacheKey?.let(::setCustomCacheKey)
+                }
+                .setMediaMetadata(mediaMetadata ?: MediaMetadata.Builder().build())
                 .build()
+            if (isRemote && effectiveCacheKey != null) {
+                SharedMedia3Player.recordMetadata(appContext, effectiveCacheKey, metadata)
+            }
             val mediaSource = DefaultMediaSourceFactory(dataSource).createMediaSource(mediaItem)
 
             var currentIndex = player.currentMediaItemIndex.coerceAtLeast(0)

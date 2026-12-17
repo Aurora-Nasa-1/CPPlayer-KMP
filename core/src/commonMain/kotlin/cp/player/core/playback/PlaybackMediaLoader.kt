@@ -488,7 +488,22 @@ internal class PlaybackMediaLoader(
 
             if (platform.supportsGaplessQueue) {
                 val cached = downloadedNext ?: streamLocalizer.cachedPath(cacheKey)
-                val queued = platform.queueNext(nextMediaId, cached ?: songUrl.url, headers)
+                val queued = if (cached != null) {
+                    platform.queueNext(nextMediaId, cached, headers)
+                } else {
+                    // 远程预取必须带上稳定缓存键与展示元信息：Media3 会在排队阶段
+                    // 把下一首写进磁盘缓存，缺这两样就会落成「未知曲目」且无法复用。
+                    val preloadMetadata = PlaybackMetadata(
+                        id = nextMediaId,
+                        title = summary?.name.orEmpty(),
+                        artist = summary?.artist,
+                        album = summary?.album,
+                        coverUrl = summary?.coverUrl,
+                        durationMs = summary?.durationMs ?: 0L,
+                        cacheKey = cacheKey,
+                    )
+                    platform.queueNext(nextMediaId, songUrl.url, headers, cacheKey, preloadMetadata)
+                }
                 if (queued) {
                     preloadedKey = requestKey
                 }

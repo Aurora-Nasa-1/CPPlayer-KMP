@@ -69,7 +69,19 @@ class AndroidStreamLocalizer(private val context: Context) : StreamLocalizer {
         return runCatching {
             val c = cache
             val idx = index
-            val keys = c.keys.toSet()
+            val keys = c.keys.toMutableSet()
+            // 旧版无缝队列预取没有设置稳定缓存键：条目以一次性鉴权 URL 为键、也没有索引记录，
+            // 管理页只能显示成「未知曲目」。新版本所有远程播放都走 mediaId@音质 的稳定键，
+            // 这些裸 URL 条目永远不会再被命中，只会白占容量，列目录时顺手清掉。
+            for (key in keys.toList()) {
+                val rawUrl = key.startsWith("http://", ignoreCase = true) ||
+                    key.startsWith("https://", ignoreCase = true)
+                if (rawUrl && idx.metaOf(key)?.title.isNullOrBlank()) {
+                    c.removeResource(key)
+                    idx.remove(key)
+                    keys.remove(key)
+                }
+            }
             idx.retainOnly(keys)
             keys.mapNotNull { key ->
                 val spans = c.getCachedSpans(key)
