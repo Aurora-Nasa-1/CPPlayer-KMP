@@ -55,11 +55,11 @@ enum class FeatureFlag(
      * A2UI 私人 DJ 台与「AI 与 A2UI」设置入口总开关。
      *
      * 历史：原为 `A2uiFeature.kt` 中的裸常量 `A2UI_ENTRY_ENABLED = false`，现收口至统一注册表；
-     * 当前处于 [FlagStage.HOLD]，默认全渠道不挂载入口，可在 debug 构建的调试开关页开启验证。
+     * 当前处于 [FlagStage.ROLLOUT]，全渠道默认开启，同时保留远端熔断与 debug 调试关闭能力。
      */
     A2UI_ENTRY(
         key = "ff.a2ui.entry",
-        stage = FlagStage.HOLD,
+        stage = FlagStage.ROLLOUT,
         owner = "ui/a2ui",
         expiresInVersion = "1.21.0",
         mutableAtRuntime = true,

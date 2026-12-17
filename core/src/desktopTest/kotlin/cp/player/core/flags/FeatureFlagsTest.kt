@@ -76,27 +76,27 @@ class FeatureFlagsTest {
         val storage = InMemorySettingsStorage()
         FeatureFlags.configure(releaseChannel = "debug", isLocalRun = false, overrideStorage = storage)
 
-        assertFalse(FeatureFlags.isEnabled(FeatureFlag.A2UI_ENTRY))
-        assertTrue(FeatureFlags.setOverride(FeatureFlag.A2UI_ENTRY, true))
         assertTrue(FeatureFlags.isEnabled(FeatureFlag.A2UI_ENTRY))
-        assertTrue(FeatureFlags.observe(FeatureFlag.A2UI_ENTRY).value)
-        assertEquals("true", storage.getString(FeatureFlag.A2UI_ENTRY.key))
+        assertTrue(FeatureFlags.setOverride(FeatureFlag.A2UI_ENTRY, false))
+        assertFalse(FeatureFlags.isEnabled(FeatureFlag.A2UI_ENTRY))
+        assertFalse(FeatureFlags.observe(FeatureFlag.A2UI_ENTRY).value)
+        assertEquals("false", storage.getString(FeatureFlag.A2UI_ENTRY.key))
 
         // 切回 stable 渠道后，即使磁盘已有旧覆写，正式版也必须忽略。
         FeatureFlags.configure(releaseChannel = "stable", isLocalRun = false, overrideStorage = storage)
-        assertFalse(FeatureFlags.isEnabled(FeatureFlag.A2UI_ENTRY))
-        assertFalse(FeatureFlags.setOverride(FeatureFlag.A2UI_ENTRY, true))
+        assertTrue(FeatureFlags.isEnabled(FeatureFlag.A2UI_ENTRY))
+        assertFalse(FeatureFlags.setOverride(FeatureFlag.A2UI_ENTRY, false))
     }
 
     @Test
     fun `clearAllOverrides restores stage default`() {
         val storage = InMemorySettingsStorage()
         FeatureFlags.configure(releaseChannel = "debug", isLocalRun = true, overrideStorage = storage)
-        assertTrue(FeatureFlags.setOverride(FeatureFlag.A2UI_ENTRY, true))
-        assertTrue(FeatureFlags.isEnabled(FeatureFlag.A2UI_ENTRY))
+        assertTrue(FeatureFlags.setOverride(FeatureFlag.A2UI_ENTRY, false))
+        assertFalse(FeatureFlags.isEnabled(FeatureFlag.A2UI_ENTRY))
 
         FeatureFlags.clearAllOverrides()
-        assertFalse(FeatureFlags.isEnabled(FeatureFlag.A2UI_ENTRY))
+        assertTrue(FeatureFlags.isEnabled(FeatureFlag.A2UI_ENTRY))
         assertFalse(storage.contains(FeatureFlag.A2UI_ENTRY.key))
     }
 }
