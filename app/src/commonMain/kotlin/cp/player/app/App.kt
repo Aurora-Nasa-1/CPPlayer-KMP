@@ -457,7 +457,8 @@ fun App(
                         cp.player.app.ui.component.LocalIsExpanded.current &&
                         (cp.player.app.ui.component.isPlayerStageActive ||
                             playerOverlay.isExpanded ||
-                            (navigator.lastOrNull as? AppNavKey.Route)?.route is AppRoute.Player)
+                            (navigator.lastOrNull as? AppNavKey.Route)?.route is AppRoute.Player ||
+                            (navigator.lastOrNull as? AppNavKey.Route)?.route is AppRoute.AnnualReport)
                     val topInset by animateDpAsState(
                         targetValue = if (immersive) 0.dp else CpTitleBarHeight,
                         animationSpec = tween(

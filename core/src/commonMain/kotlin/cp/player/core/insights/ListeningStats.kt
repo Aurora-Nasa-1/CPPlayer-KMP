@@ -73,8 +73,15 @@ data class InsightsTrackMeta(
             !albumId.isNullOrBlank() ||
             artists.isNotEmpty()
 
-    fun mergeWith(other: InsightsTrackMeta): InsightsTrackMeta = InsightsTrackMeta(
-        coverUrl = coverUrl?.takeIf { it.isNotBlank() } ?: other.coverUrl?.takeIf { it.isNotBlank() },
+    fun mergeWith(
+        other: InsightsTrackMeta,
+        preferOtherCover: Boolean = false,
+    ): InsightsTrackMeta = InsightsTrackMeta(
+        coverUrl = if (preferOtherCover) {
+            other.coverUrl?.takeIf { it.isNotBlank() } ?: coverUrl?.takeIf { it.isNotBlank() }
+        } else {
+            coverUrl?.takeIf { it.isNotBlank() } ?: other.coverUrl?.takeIf { it.isNotBlank() }
+        },
         album = album?.takeIf { it.isNotBlank() } ?: other.album?.takeIf { it.isNotBlank() },
         albumId = albumId?.takeIf { it.isNotBlank() } ?: other.albumId?.takeIf { it.isNotBlank() },
         artists = artists.ifEmpty { other.artists },
@@ -525,11 +532,20 @@ object Insights {
     }
 
     /**
-     * 使用缓存元数据回填单条 [PlayRecord] 的缺失字段；已有非空字段保持不变。
+     * 使用缓存元数据回填单条 [PlayRecord] 的缺失字段；[preferMetaCover] 为 true 时用缓存封面覆盖旧链接。
      */
-    fun applyTrackMeta(record: PlayRecord, meta: InsightsTrackMeta): PlayRecord {
-        val nextCover = record.coverUrl?.takeIf { it.isNotBlank() }
-            ?: meta.coverUrl?.takeIf { it.isNotBlank() }
+    fun applyTrackMeta(
+        record: PlayRecord,
+        meta: InsightsTrackMeta,
+        preferMetaCover: Boolean = false,
+    ): PlayRecord {
+        val nextCover = if (preferMetaCover) {
+            meta.coverUrl?.takeIf { it.isNotBlank() }
+                ?: record.coverUrl?.takeIf { it.isNotBlank() }
+        } else {
+            record.coverUrl?.takeIf { it.isNotBlank() }
+                ?: meta.coverUrl?.takeIf { it.isNotBlank() }
+        }
         val nextAlbum = record.album?.takeIf { it.isNotBlank() }
             ?: meta.album?.takeIf { it.isNotBlank() }
         val nextAlbumId = record.albumId?.takeIf { it.isNotBlank() }
@@ -554,12 +570,13 @@ object Insights {
     fun applyTrackMeta(
         records: List<PlayRecord>,
         metaByMediaId: Map<String, InsightsTrackMeta>,
+        preferMetaCover: Boolean = false,
     ): List<PlayRecord> {
         if (records.isEmpty() || metaByMediaId.isEmpty()) return records
         var changed = false
         val updated = records.map { r ->
             val meta = metaByMediaId[r.mediaId] ?: return@map r
-            val next = applyTrackMeta(r, meta)
+            val next = applyTrackMeta(r, meta, preferMetaCover = preferMetaCover)
             if (next !== r) changed = true
             next
         }

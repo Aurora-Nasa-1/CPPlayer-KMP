@@ -335,6 +335,58 @@ class MusicBackend private constructor(
     /** AI 歌词翻译服务（由 [AiConfigManager] 中心化配置驱动）。 */
     val aiLyricsTranslation: cp.player.core.ai.AiLyricsTranslationService by aiLyricsTranslationLazy
 
+    /** 年度声音编年史 AI 叙事本地缓存。 */
+    val annualAiCache: cp.player.core.insights.AnnualAiCache by lazy {
+        cp.player.core.insights.AnnualAiCache {
+            "${PlatformSupport.dataDir(context)}/annual-ai-cache"
+        }
+    }
+
+    /**
+     * 为年度总结「真实歌词题记」安全读取指定曲目的干净歌词行（不触发播放副作用，带超时保护）。
+     * 优先读本地边车/内嵌歌词，再走统一歌词来源引擎（带 2.5s 超时保护）。
+     */
+    suspend fun loadCleanLyricsForInsights(
+        mediaId: String,
+        title: String,
+        artist: String,
+        album: String? = null,
+        durationMs: Long = 0L,
+        allowNetworkLookup: Boolean = true,
+    ): List<String> = withContext(PlatformDispatchers.IO) {
+        if (title.isBlank()) return@withContext emptyList()
+        val parsedId = runCatching { cp.player.core.music.CPMediaId.parse(mediaId) }.getOrNull()
+        val downloadedPath = resolveDownloadedAudioPath(mediaId)
+        val localPath = if (parsedId?.providerId == "local") parsedId.resourceId else downloadedPath
+        if (!localPath.isNullOrBlank()) {
+            cp.player.core.playback.SidecarLyricLoader.load(localPath)?.first?.let { lines ->
+                val clean = cp.player.core.insights.AnnualAiNarrativeEngine.extractCleanLyricLines(lines)
+                if (clean.isNotEmpty()) return@withContext clean
+            }
+            cp.player.core.playback.EmbeddedLyricLoader.load(localPath)?.first?.let { lines ->
+                val clean = cp.player.core.insights.AnnualAiNarrativeEngine.extractCleanLyricLines(lines)
+                if (clean.isNotEmpty()) return@withContext clean
+            }
+        }
+        if (!allowNetworkLookup || parsedId == null) return@withContext emptyList()
+        val lines = kotlinx.coroutines.withTimeoutOrNull(2_500L) {
+            val request = cp.player.core.lyrics.LyricsRequest(
+                mediaId = parsedId,
+                originalMediaId = null,
+                title = title,
+                artist = artist,
+                album = album.orEmpty(),
+                durationMs = durationMs,
+                isLocal = parsedId.providerId == "local",
+                localFilePath = downloadedPath,
+            )
+            runCatching {
+                cp.player.core.lyrics.LyricsEngine(lyricsSourceRegistry).resolve(request)?.lines
+            }.getOrNull()
+        }.orEmpty()
+        cp.player.core.insights.AnnualAiNarrativeEngine.extractCleanLyricLines(lines)
+    }
+
     /** 歌曲缓存（无损流落盘）的管理句柄：占用概览 + 条目列表 + 删除 / 清理。 */
     val songCache: StreamLocalizer by streamLocalizerLazy
 

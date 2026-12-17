@@ -266,7 +266,7 @@ object AnnualReportEngine {
         for (r in yearRecords) {
             val dt = localDateTimeOf(r.startedAt)
             val dateKey = Insights.dateKey(dt.year, dt.month, dt.day)
-            val cover = r.coverUrl?.takeIf { it.isNotBlank() } ?: fallbackCoverByMedia[r.mediaId]
+            val cover = fallbackCoverByMedia[r.mediaId] ?: r.coverUrl?.takeIf { it.isNotBlank() }
 
             totalMs += r.playedMs
             if (r.completed) completedCount++
@@ -304,7 +304,7 @@ object AnnualReportEngine {
             ta.playedMs += r.playedMs
             ta.playCount += 1
             if (r.completed) ta.completedCount += 1
-            if (ta.coverUrl.isNullOrBlank() && !cover.isNullOrBlank()) ta.coverUrl = cover
+            if (!cover.isNullOrBlank()) ta.coverUrl = cover
             if (ta.album.isNullOrBlank() && !r.album.isNullOrBlank()) ta.album = r.album
             if (currentRunCount > ta.maxConsecutivePlays) ta.maxConsecutivePlays = currentRunCount
             ta.dayCounts[dateKey] = (ta.dayCounts[dateKey] ?: 0) + 1
@@ -334,7 +334,7 @@ object AnnualReportEngine {
                 }
                 ala.playedMs += r.playedMs
                 ala.playCount += 1
-                if (ala.coverUrl.isNullOrBlank() && !cover.isNullOrBlank()) ala.coverUrl = cover
+                if (!cover.isNullOrBlank()) ala.coverUrl = cover
             }
 
             // 按日累计
@@ -519,7 +519,7 @@ object AnnualReportEngine {
 
     private fun PlayRecord.toMoment(fallbackCovers: Map<String, String>): AnnualMoment {
         val dt = localDateTimeOf(startedAt)
-        val cover = coverUrl?.takeIf { it.isNotBlank() } ?: fallbackCovers[mediaId]
+        val cover = fallbackCovers[mediaId] ?: coverUrl?.takeIf { it.isNotBlank() }
         return AnnualMoment(
             mediaId = mediaId,
             name = name,

@@ -3,11 +3,14 @@ package cp.player.app.ui.screen
 import cp.player.app.ui.component.CpAutoSizeText
 import cp.player.app.ui.component.CpMorphShape
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.MorphingShape
 import cp.player.app.ui.component.TopBarAction
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudSync
@@ -36,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -191,7 +195,13 @@ private fun InsightsContent(initialTab: Int, onBack: () -> Unit) {
     val likedIds by AppModel.playback.likedIds.collectAsState()
     val localFavoritePaths by AppModel.localMedia.favorites.paths.collectAsState()
     val availableYears by AppModel.availableReportYearsFlow.collectAsState()
+    val sdkSessionRev by AppModel.sdkSessionChanges.collectAsState()
     val targetAnnualYear = remember(availableYears) { AppModel.defaultAnnualReportYear() }
+    LaunchedEffect(targetAnnualYear, recentProvider, sdkSessionRev) {
+        if (records.isNotEmpty()) {
+            AppModel.ensureListeningCoversEnriched(targetAnnualYear)
+        }
+    }
     val annualReport = remember(records, targetAnnualYear) {
         cp.player.core.insights.AnnualReportEngine.generate(records, targetAnnualYear)
     }
@@ -757,6 +767,12 @@ private fun AnnualEntryHeroCard(
 ) {
     val ins = strings.insights
     val durationText = formatDurationShort(report.totalMs, strings)
+    val heroBrush = Brush.linearGradient(
+        colors = listOf(
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.tertiaryContainer,
+        ),
+    )
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -764,10 +780,13 @@ private fun AnnualEntryHeroCard(
             .clickable { onOpenAnnual(report.year) },
         shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.tertiaryContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .background(heroBrush)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -775,16 +794,20 @@ private fun AnnualEntryHeroCard(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CpMorphShape(MaterialShapes.Sunny))
-                        .background(MaterialTheme.colorScheme.tertiary),
+                    modifier = Modifier.size(60.dp),
                     contentAlignment = Alignment.Center,
                 ) {
+                    MorphingShape(
+                        from = MaterialShapes.Sunny,
+                        to = MaterialShapes.Cookie9Sided,
+                        periodMillis = 3200,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(60.dp),
+                    )
                     Icon(
                         imageVector = Icons.Filled.AutoAwesome,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onTertiary,
+                        tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(26.dp),
                     )
                 }
@@ -807,6 +830,14 @@ private fun AnnualEntryHeroCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
                         maxLines = 2,
+                    )
+                }
+                if (report.coverMosaic.isNotEmpty()) {
+                    AnnualCoverStack(
+                        covers = report.coverMosaic,
+                        tileSize = 42.dp,
+                        maxCount = 3,
+                        onCoverError = { url -> AppModel.reportBrokenListeningCover(null, url) },
                     )
                 }
             }

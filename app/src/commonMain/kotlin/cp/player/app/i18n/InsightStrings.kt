@@ -186,6 +186,9 @@ interface InsightStrings {
     fun annualPersonaTitle(id: cp.player.core.insights.ListeningPersonaId): String
     fun annualPersonaQuote(id: cp.player.core.insights.ListeningPersonaId): String
     val annualRadarLabels: List<String>
+    val annualRadarTitle: String
+    val annualHourlyStripTitle: String
+    fun annualChapterProgress(current: Int, total: Int): String
     val annualFinaleTag: String
     fun annualFinaleHeadline(year: Int): String
     val annualSavePlaylist: String
@@ -198,6 +201,31 @@ interface InsightStrings {
     val annualShareSummary: String
     fun annualShareBody(year: Int, duration: String, topTrack: String?, topArtist: String?): String
     fun annualPlaylistTitle(year: Int): String
+    val annualAiBadgeAi: String
+    val annualAiBadgeLocal: String
+    val annualAiRefreshing: String
+    val annualAiRefreshAction: String
+    val annualAiUpdatedToast: String
+    val annualAiRefreshSkippedToast: String
+    val annualAiHideNotes: String
+    val annualAiShowNotes: String
+    val annualLyricEchoTag: String
+    val annualAiLetterTitle: String
+    val annualAiSetupPromptTitle: String
+    val annualAiSetupPromptNote: String
+    val annualAiSetupAction: String
+    fun annualAiLensName(lens: cp.player.core.insights.AnnualNarrativeLens): String
+    val annualNextMixTitle: String
+    val annualNextMixSubtitle: String
+    fun annualNextMixPlaylistTitle(targetYear: Int): String
+    val annualNextMixGenerate: String
+    val annualNextMixGenerating: String
+    val annualNextMixPlay: String
+    val annualNextMixSave: String
+    val annualNextMixRefresh: String
+    val annualNextMixFailed: String
+    val annualPosterStyleClassic: String
+    val annualPosterStyleChronicle: String
 
     // —— 诊断页 ——
     /**
@@ -470,6 +498,9 @@ object InsightStringsZh : InsightStrings {
         cp.player.core.insights.ListeningPersonaId.ALL_DAY_COMPANION -> "无论晴雨与忙碌间隙，音乐始终是你最稳妥的生活背景。"
     }
     override val annualRadarLabels = listOf("夜行深度", "探索广度", "专一执念", "沉浸完整")
+    override val annualRadarTitle = "四维听歌雷达"
+    override val annualHourlyStripTitle = "24 小时昼夜声波"
+    override fun annualChapterProgress(current: Int, total: Int) = "第 $current / $total 章"
     override val annualFinaleTag = "FINALE · 封存这一年"
     override fun annualFinaleHeadline(year: Int) = "把 $year 的回响，存进下一年"
     override val annualSavePlaylist = "收藏为年度歌单"
@@ -488,6 +519,35 @@ object InsightStringsZh : InsightStrings {
             append("。— 来自 CPPlayer")
         }
     override fun annualPlaylistTitle(year: Int) = "$year 年度高频旋律"
+    override val annualAiBadgeAi = "AI 声音编年史"
+    override val annualAiBadgeLocal = "声音档案"
+    override val annualAiRefreshing = "正在润色…"
+    override val annualAiRefreshAction = "更新 AI 乐评"
+    override val annualAiUpdatedToast = "已更新年度 AI 乐评"
+    override val annualAiRefreshSkippedToast = "已保留当前解读，可稍后再试"
+    override val annualAiHideNotes = "只看客观数据"
+    override val annualAiShowNotes = "显示声音旁白"
+    override val annualLyricEchoTag = "LYRIC ECHO · 真实歌词题记"
+    override val annualAiLetterTitle = "写给这一年的声音短笺"
+    override val annualAiSetupPromptTitle = "接入你的 AI，解锁年度乐评与歌词共鸣"
+    override val annualAiSetupPromptNote = "仅发送脱敏年度摘要，支持 OpenAI / DeepSeek / Gemini / 本地 Ollama"
+    override val annualAiSetupAction = "配置 AI"
+    override fun annualAiLensName(lens: cp.player.core.insights.AnnualNarrativeLens) = when (lens) {
+        cp.player.core.insights.AnnualNarrativeLens.RADIO_DJ -> "电台 DJ"
+        cp.player.core.insights.AnnualNarrativeLens.SHARP_CRITIC -> "毒舌乐评"
+        cp.player.core.insights.AnnualNarrativeLens.ARCHIVIST -> "档案员"
+    }
+    override val annualNextMixTitle = "跨年续章歌单"
+    override val annualNextMixSubtitle = "顺着今年的听歌指纹，为你挑一打明年开篇继续听的新歌"
+    override fun annualNextMixPlaylistTitle(targetYear: Int) = "$targetYear 续章预热"
+    override val annualNextMixGenerate = "生成续章歌单"
+    override val annualNextMixGenerating = "正在策划续章…"
+    override val annualNextMixPlay = "播放续章"
+    override val annualNextMixSave = "存为歌单"
+    override val annualNextMixRefresh = "换一批"
+    override val annualNextMixFailed = "暂无可延续的曲目，先收藏或播放几首歌试试"
+    override val annualPosterStyleClassic = "数据年鉴"
+    override val annualPosterStyleChronicle = "歌词题记"
 
     override val healthClear = "清空"
     override val healthClearConfirmTitle = "清空诊断记录"
@@ -738,6 +798,9 @@ object InsightStringsEn : InsightStrings {
         cp.player.core.insights.ListeningPersonaId.ALL_DAY_COMPANION -> "Through busy hours and quiet pauses, music stayed beside you."
     }
     override val annualRadarLabels = listOf("Nocturnal", "Exploration", "Loyalty", "Immersion")
+    override val annualRadarTitle = "4-Axis Sonic Radar"
+    override val annualHourlyStripTitle = "24-Hour Circadian Pulse"
+    override fun annualChapterProgress(current: Int, total: Int) = "$current / $total"
     override val annualFinaleTag = "FINALE · KEEP THE ECHO"
     override fun annualFinaleHeadline(year: Int) = "Carry $year forward"
     override val annualSavePlaylist = "Save as Local Playlist"
@@ -756,6 +819,35 @@ object InsightStringsEn : InsightStrings {
             append(". — CPPlayer")
         }
     override fun annualPlaylistTitle(year: Int) = "$year Top Replay"
+    override val annualAiBadgeAi = "AI Liner Notes"
+    override val annualAiBadgeLocal = "Sonic Archive"
+    override val annualAiRefreshing = "Updating…"
+    override val annualAiRefreshAction = "Refresh AI notes"
+    override val annualAiUpdatedToast = "Annual AI liner notes updated"
+    override val annualAiRefreshSkippedToast = "Kept current notes for now"
+    override val annualAiHideNotes = "Hide liner notes"
+    override val annualAiShowNotes = "Show liner notes"
+    override val annualLyricEchoTag = "LYRIC ECHO · VERBATIM LYRIC"
+    override val annualAiLetterTitle = "A note on your year in sound"
+    override val annualAiSetupPromptTitle = "Connect AI for deeper liner notes"
+    override val annualAiSetupPromptNote = "Sends only a compact anonymized summary; works with OpenAI, DeepSeek, Gemini, or local Ollama"
+    override val annualAiSetupAction = "Configure AI"
+    override fun annualAiLensName(lens: cp.player.core.insights.AnnualNarrativeLens) = when (lens) {
+        cp.player.core.insights.AnnualNarrativeLens.RADIO_DJ -> "Radio DJ"
+        cp.player.core.insights.AnnualNarrativeLens.SHARP_CRITIC -> "Sharp Critic"
+        cp.player.core.insights.AnnualNarrativeLens.ARCHIVIST -> "Archivist"
+    }
+    override val annualNextMixTitle = "Next Chapter Mix"
+    override val annualNextMixSubtitle = "Fresh tracks curated from this year's sonic fingerprint to open the year ahead"
+    override fun annualNextMixPlaylistTitle(targetYear: Int) = "$targetYear Next Chapter"
+    override val annualNextMixGenerate = "Curate next year"
+    override val annualNextMixGenerating = "Curating mix…"
+    override val annualNextMixPlay = "Play mix"
+    override val annualNextMixSave = "Save mix"
+    override val annualNextMixRefresh = "Remix"
+    override val annualNextMixFailed = "No continuation tracks ready yet—play or favorite a few songs first"
+    override val annualPosterStyleClassic = "Data Recap"
+    override val annualPosterStyleChronicle = "Lyric Chronicle"
 
     override val healthClear = "Clear"
     override val healthClearConfirmTitle = "Clear diagnostics log"

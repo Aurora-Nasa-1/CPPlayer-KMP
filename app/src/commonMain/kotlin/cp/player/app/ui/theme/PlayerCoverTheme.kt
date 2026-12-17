@@ -55,6 +55,50 @@ internal fun FullPlayerCoverThemeHost(content: @Composable () -> Unit) {
     )
 }
 
+/**
+ * 通用局部种子色主题宿主（供年度总结等按章节动态换色的沉浸页复用，与播放器共用同一套平滑插值引擎）。
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun DynamicSeedThemeHost(
+    seedColor: Color?,
+    style: CpPaletteStyle = CpPaletteStyle.EXPRESSIVE,
+    animate: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val dark = LocalIsDarkTheme.current
+    val pureBlack = LocalPureBlack.current
+    val parentScheme = MaterialTheme.colorScheme
+
+    val generated = if (seedColor != null) {
+        rememberDynamicColorScheme(
+            seedColor = seedColor,
+            isDark = dark,
+            isAmoled = pureBlack,
+            specVersion = ColorSpec.SpecVersion.SPEC_2025,
+            style = style.materialPaletteStyle,
+        )
+    } else {
+        null
+    }
+
+    val target = remember(generated, parentScheme, dark, pureBlack) {
+        if (generated != null) generated.withAppSurfaceTokens(dark, pureBlack) else parentScheme
+    }
+    val animated = if (animate) rememberAnimatedCoverScheme(target) else target
+    val colorScheme = remember(animated, dark, pureBlack) {
+        if (dark && pureBlack) animated.withPureBlackSurfaces() else animated
+    }
+
+    MaterialExpressiveTheme(
+        colorScheme = colorScheme,
+        motionScheme = MaterialTheme.motionScheme,
+        typography = MaterialTheme.typography,
+        shapes = MaterialTheme.shapes,
+        content = content,
+    )
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PlayerCoverThemeHost(

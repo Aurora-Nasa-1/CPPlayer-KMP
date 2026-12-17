@@ -143,4 +143,63 @@ class ListeningCoverEnricherTest {
         assertEquals("Top Album", mapped["12345"]?.album)
         assertEquals("alb-123", mapped["12345"]?.albumId)
     }
+
+    @Test
+    fun `失效本地file路径与brokenCoverUrls会被清理并触发重新计划远端补齐`() {
+        assertTrue(
+            ListeningCoverEnricher.isLocalFileUriValid("file:///D:/My%20Music/cover.jpg") { path ->
+                path == "D:/My Music/cover.jpg"
+            },
+        )
+        assertEquals(
+            "file:///D:/Downloads/303.jpg",
+            ListeningCoverEnricher.toLocalFileUri("D:\\Downloads\\303.jpg"),
+        )
+
+        val cache = mutableMapOf(
+            "ncm://song/1" to cp.player.core.insights.InsightsTrackMeta(
+                coverUrl = "file:///D:/deleted/1.jpg",
+                album = "Album 1",
+            ),
+            "ncm://song/2" to cp.player.core.insights.InsightsTrackMeta(
+                coverUrl = "https://expired.cdn/2.jpg",
+                album = "Album 2",
+            ),
+        )
+        val dirty = ListeningCoverEnricher.sanitizeMetaCache(
+            cache = cache,
+            localFileExists = { false },
+            brokenCoverUrls = setOf("https://expired.cdn/2.jpg"),
+        )
+        assertTrue(dirty)
+        assertEquals(null, cache["ncm://song/1"]?.coverUrl)
+        assertEquals("Album 1", cache["ncm://song/1"]?.album)
+        assertEquals(null, cache["ncm://song/2"]?.coverUrl)
+
+        val records = listOf(
+            record("old", "ncm://song/10", at(2026, 2, 1), coverUrl = "https://expired.cdn/old.jpg"),
+            record("new", "ncm://song/10", at(2026, 5, 1), coverUrl = "https://fresh.cdn/new.jpg"),
+            record("deadLocal", "ncm://song/20", at(2026, 6, 1), coverUrl = "file:///D:/missing.jpg"),
+        )
+        val localMeta = ListeningCoverEnricher.collectLocalMeta(
+            records = records,
+            recentTracks = emptyList(),
+            localItems = emptyList(),
+            downloads = emptyList(),
+            localFileExists = { false },
+            brokenCoverUrls = setOf("https://expired.cdn/old.jpg"),
+        )
+        assertEquals("https://fresh.cdn/new.jpg", localMeta["ncm://song/10"]?.coverUrl)
+
+        val targets = ListeningCoverEnricher.planRemoteLookupTargets(
+            records = records,
+            activeProviderId = "ncm",
+            priorityYear = 2026,
+            alreadyAttemptedQueryIds = emptySet(),
+            localFileExists = { false },
+            brokenCoverUrls = setOf("https://expired.cdn/old.jpg"),
+            forceRefreshMediaIds = setOf("ncm://song/10"),
+        )
+        assertEquals(listOf("ncm://song/10", "ncm://song/20"), targets.map { it.queryMediaId })
+    }
 }

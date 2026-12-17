@@ -1,7 +1,9 @@
 package cp.player.app.ui.screen
 
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.MorphingShape
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -380,6 +382,9 @@ private fun HomeScreenContent(model: HomeScreenModel) {
     val listeningRecords by AppModel.listeningRecordsFlow.collectAsState()
     val annualBannerReport = remember(annualHomeBannerYear, listeningRecords) {
         annualHomeBannerYear?.let { AppModel.annualReportFor(it) }
+    }
+    LaunchedEffect(annualHomeBannerYear, provider) {
+        annualHomeBannerYear?.let { AppModel.ensureListeningCoversEnriched(it) }
     }
 
     // 宽屏（Medium ≥600dp）统一走桌面首页：平板与桌面共用同一套版式，
@@ -1737,9 +1742,16 @@ private fun HomeAnnualRecapBanner(
     val s = cpStrings()
     val ins = s.insights
     val durationText = formatDurationShort(report.totalMs, s)
+    val bannerBrush = Brush.linearGradient(
+        colors = listOf(
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.tertiaryContainer,
+        ),
+    )
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.tertiaryContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.extraLarge)
@@ -1748,7 +1760,9 @@ private fun HomeAnnualRecapBanner(
         if (compact) {
             // 窄屏将操作按钮折到下方独立行，避免把左侧标题/副标题挤成几字一行
             Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier
+                    .background(bannerBrush)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
@@ -1756,16 +1770,20 @@ private fun HomeAnnualRecapBanner(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CpMorphShape(MaterialShapes.Sunny))
-                            .background(MaterialTheme.colorScheme.tertiary),
+                        modifier = Modifier.size(48.dp),
                         contentAlignment = Alignment.Center,
                     ) {
+                        MorphingShape(
+                            from = MaterialShapes.Sunny,
+                            to = MaterialShapes.Cookie9Sided,
+                            periodMillis = 3200,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(48.dp),
+                        )
                         Icon(
                             imageVector = Icons.Filled.AutoAwesome,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onTertiary,
+                            tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -1787,9 +1805,18 @@ private fun HomeAnnualRecapBanner(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (report.coverMosaic.isNotEmpty()) {
+                        AnnualCoverStack(
+                            covers = report.coverMosaic,
+                            tileSize = 34.dp,
+                            maxCount = 3,
+                            onCoverError = { url -> AppModel.reportBrokenListeningCover(null, url) },
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
                     TextButton(onClick = onDismiss) {
                         CpText(ins.annualBannerDismiss)
                     }
@@ -1800,21 +1827,27 @@ private fun HomeAnnualRecapBanner(
             }
         } else {
             Row(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                modifier = Modifier
+                    .background(bannerBrush)
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CpMorphShape(MaterialShapes.Sunny))
-                        .background(MaterialTheme.colorScheme.tertiary),
+                    modifier = Modifier.size(52.dp),
                     contentAlignment = Alignment.Center,
                 ) {
+                    MorphingShape(
+                        from = MaterialShapes.Sunny,
+                        to = MaterialShapes.Cookie9Sided,
+                        periodMillis = 3200,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(52.dp),
+                    )
                     Icon(
                         imageVector = Icons.Filled.AutoAwesome,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onTertiary,
+                        tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -1831,6 +1864,14 @@ private fun HomeAnnualRecapBanner(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
                         maxLines = 2,
+                    )
+                }
+                if (report.coverMosaic.isNotEmpty()) {
+                    AnnualCoverStack(
+                        covers = report.coverMosaic,
+                        tileSize = 40.dp,
+                        maxCount = 3,
+                        onCoverError = { url -> AppModel.reportBrokenListeningCover(null, url) },
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {

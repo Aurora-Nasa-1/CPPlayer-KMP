@@ -260,4 +260,37 @@ class AnnualReportTest {
             PlatformSupport.deleteRecursively(dir)
         }
     }
+
+    @Test
+    fun `年度报告与preferMetaCover优先采用最新有效封面覆盖早期记录旧链`() {
+        val records = listOf(
+            richRecord(
+                id = "early",
+                mediaId = "ncm://song/99",
+                startedAt = at(2026, 1, 5, 9, 0),
+                playedMs = 300_000L,
+                album = "Same Album",
+                coverUrl = "https://img/old-expired.jpg",
+            ),
+            richRecord(
+                id = "later",
+                mediaId = "ncm://song/99",
+                startedAt = at(2026, 11, 5, 9, 0),
+                playedMs = 300_000L,
+                album = "Same Album",
+                coverUrl = "https://img/fresh-new.jpg",
+            ),
+        )
+        val report = AnnualReportEngine.generate(records, year = 2026)
+        assertEquals("https://img/fresh-new.jpg", report.firstPlay?.coverUrl)
+        assertEquals("https://img/fresh-new.jpg", report.topTracks.first().coverUrl)
+        assertEquals("https://img/fresh-new.jpg", report.topAlbums.first().coverUrl)
+
+        val refreshed = Insights.applyTrackMeta(
+            records.first(),
+            InsightsTrackMeta(coverUrl = "https://img/cache-refreshed.jpg"),
+            preferMetaCover = true,
+        )
+        assertEquals("https://img/cache-refreshed.jpg", refreshed.coverUrl)
+    }
 }

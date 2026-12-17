@@ -57,7 +57,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import cp.player.app.presentation.SocialAvailability
 import cp.player.app.presentation.SocialCapabilities
 import cp.player.app.presentation.SocialFeature
@@ -3688,6 +3688,9 @@ object AppModel {
     private val listeningMetaMutex = kotlinx.coroutines.sync.Mutex()
     private val listeningTrackMetaCache = HashMap<String, cp.player.core.insights.InsightsTrackMeta>()
     private val attemptedCoverLookupKeys = HashSet<String>()
+    private val brokenCoverUrls = HashSet<String>()
+    private val attemptedBrokenRefreshKeys = HashSet<String>()
+    private val forceRefreshMediaIds = HashSet<String>()
 
     @Volatile
     private var listeningMetaSnapshot: Map<String, cp.player.core.insights.InsightsTrackMeta> = emptyMap()
@@ -3722,6 +3725,8 @@ object AppModel {
     private const val KEY_ANNUAL_PROMPT_MODE = "insights_annual_prompt_mode"
     private const val KEY_ANNUAL_PROMPTED_YEAR = "insights_annual_prompted_year"
     private const val KEY_ANNUAL_DISMISSED_BANNER_YEAR = "insights_annual_dismissed_banner_year"
+    private const val KEY_ANNUAL_AI_NOTES_HIDDEN = "insights_annual_ai_notes_hidden"
+    private const val KEY_ANNUAL_NARRATIVE_LENS = "insights_annual_narrative_lens"
 
     private val _listeningRecordingEnabled = MutableStateFlow(
         settings.getString(KEY_LISTENING_RECORDING_ENABLED)?.toBooleanStrictOrNull() ?: true,
@@ -3761,6 +3766,19 @@ object AppModel {
 
     private val _annualPendingPopupYear = MutableStateFlow<Int?>(null)
     val annualPendingPopupYearFlow: StateFlow<Int?> = _annualPendingPopupYear.asStateFlow()
+
+    private val _annualAiNotesHidden = MutableStateFlow(
+        settings.getString(KEY_ANNUAL_AI_NOTES_HIDDEN)?.toBooleanStrictOrNull() ?: false,
+    )
+    val annualAiNotesHiddenFlow: StateFlow<Boolean> = _annualAiNotesHidden.asStateFlow()
+
+    private val _annualNarrativeLens = MutableStateFlow(
+        cp.player.core.insights.AnnualNarrativeLens.fromStorage(
+            settings.getString(KEY_ANNUAL_NARRATIVE_LENS),
+        ),
+    )
+    val annualNarrativeLensFlow: StateFlow<cp.player.core.insights.AnnualNarrativeLens> =
+        _annualNarrativeLens.asStateFlow()
 
     /**
      * 一次「在途」收听会话。
@@ -3815,21 +3833,35 @@ object AppModel {
             // 先把历史与曲目元数据缓存读进内存，让习惯页与年度总结首帧就有封面与统计。
             val loaded = runCatching { insightsStore.loadAll().records }.getOrNull()
             if (loaded != null) {
+                val localFileExists: (String) -> Boolean = { path ->
+                    cp.player.core.util.PlatformSupport.exists(path)
+                }
                 val diskMeta = runCatching { insightsStore.loadTrackMetaCache() }.getOrDefault(emptyMap())
                 val enriched = listeningMetaMutex.withLock {
                     listeningTrackMetaCache.clear()
                     listeningTrackMetaCache.putAll(diskMeta)
-                    val localMeta = collectListeningLocalMetaLocked(loaded)
-                    val dirty = cp.player.app.insights.ListeningCoverEnricher.mergeMeta(
+                    val cleanedDirty = cp.player.app.insights.ListeningCoverEnricher.sanitizeMetaCache(
+                        listeningTrackMetaCache,
+                        localFileExists,
+                        brokenCoverUrls,
+                    )
+                    val localMeta = collectListeningLocalMetaLocked(loaded, brokenCoverUrls)
+                    val mergedDirty = cp.player.app.insights.ListeningCoverEnricher.mergeMeta(
                         listeningTrackMetaCache,
                         localMeta,
+                        overwriteCover = true,
                     )
                     val snapshot = listeningTrackMetaCache.toMap()
                     listeningMetaSnapshot = snapshot
-                    if (dirty) {
+                    if (cleanedDirty || mergedDirty) {
                         runCatching { insightsStore.saveTrackMetaCache(snapshot) }
                     }
-                    cp.player.core.insights.Insights.applyTrackMeta(loaded, snapshot)
+                    val stripped = stripInvalidLocalCovers(loaded, localFileExists, brokenCoverUrls)
+                    cp.player.core.insights.Insights.applyTrackMeta(
+                        stripped,
+                        snapshot,
+                        preferMetaCover = true,
+                    )
                 }
                 _listeningRecords.value = enriched
             }
@@ -4055,6 +4087,75 @@ object AppModel {
         _coverEnrichTrigger.tryEmit(priorityYear)
     }
 
+    /**
+     * 当 UI 渲染某条记录的封面失败（如过期签名 URL 或已被清理的本地文件）时调用，
+     * 清理失效缓存并尝试通过当前活跃音源重新拉取新封面。
+     */
+    fun reportBrokenListeningCover(mediaId: String?, failedCoverUrl: String?) {
+        val url = failedCoverUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        startListeningCoverEnricher()
+        modelScope.launch(cp.player.core.util.PlatformDispatchers.IO) {
+            val localFileExists: (String) -> Boolean = { path ->
+                cp.player.core.util.PlatformSupport.exists(path)
+            }
+            val currentRecords = _listeningRecords.value
+            val isDeadLocalFile = url.startsWith("file:", ignoreCase = true) &&
+                !cp.player.app.insights.ListeningCoverEnricher.isLocalFileUriValid(url, localFileExists)
+
+            val shouldTrigger = listeningMetaMutex.withLock {
+                brokenCoverUrls.add(url)
+                val targetIds = buildSet {
+                    mediaId?.takeIf { it.isNotBlank() }?.let(::add)
+                    listeningTrackMetaCache.forEach { (id, meta) ->
+                        if (meta.coverUrl == url) add(id)
+                    }
+                    currentRecords.forEach { rec ->
+                        if (rec.coverUrl == url) add(rec.mediaId)
+                    }
+                }
+                val newTargets = targetIds.filter { recId ->
+                    attemptedBrokenRefreshKeys.add("$recId|$url")
+                }
+                if (isDeadLocalFile) {
+                    val dirty = cp.player.app.insights.ListeningCoverEnricher.sanitizeMetaCache(
+                        listeningTrackMetaCache,
+                        localFileExists,
+                        brokenCoverUrls,
+                    )
+                    if (dirty) {
+                        val snap = listeningTrackMetaCache.toMap()
+                        listeningMetaSnapshot = snap
+                        runCatching { insightsStore.saveTrackMetaCache(snap) }
+                    }
+                }
+                if (newTargets.isNotEmpty()) {
+                    val rawTargets = newTargets.map { cp.player.core.music.CPMediaId.toRawResourceId(it) }.toSet()
+                    attemptedCoverLookupKeys.removeAll { key ->
+                        val qid = key.substringAfter(':', "").substringAfter(':', "")
+                        qid in newTargets || cp.player.core.music.CPMediaId.toRawResourceId(qid) in rawTargets
+                    }
+                    forceRefreshMediaIds.addAll(newTargets)
+                    true
+                } else {
+                    false
+                }
+            }
+
+            if (isDeadLocalFile) {
+                var updated = false
+                _listeningRecords.update { list ->
+                    val stripped = stripInvalidLocalCovers(list, localFileExists, setOf(url))
+                    if (stripped !== list) updated = true
+                    stripped
+                }
+                if (updated) recomputeInsights()
+            }
+            if (shouldTrigger) {
+                _coverEnrichTrigger.tryEmit(null)
+            }
+        }
+    }
+
     private fun startListeningCoverEnricher() {
         if (listeningCoverEnricherStarted) return
         listeningCoverEnricherStarted = true
@@ -4069,10 +4170,46 @@ object AppModel {
                 }
             }
         }
+        // 本地曲库扫描或下载任务列表更新后（防抖 1.2s）补扫一次本地封面
+        modelScope.launch(cp.player.core.util.PlatformDispatchers.IO) {
+            val localFlow = runCatching { localMedia.items().drop(1).map { Unit } }
+                .getOrElse { kotlinx.coroutines.flow.emptyFlow() }
+            val downloadFlow = runCatching { backend.downloadManager.tasksFlow.drop(1).map { Unit } }
+                .getOrElse { kotlinx.coroutines.flow.emptyFlow() }
+            kotlinx.coroutines.flow.merge(localFlow, downloadFlow).collectLatest {
+                kotlinx.coroutines.delay(1_200L)
+                _coverEnrichTrigger.tryEmit(null)
+            }
+        }
+    }
+
+    private fun stripInvalidLocalCovers(
+        records: List<cp.player.core.insights.PlayRecord>,
+        localFileExists: (String) -> Boolean,
+        brokenUrls: Set<String>,
+    ): List<cp.player.core.insights.PlayRecord> {
+        if (records.isEmpty()) return records
+        var changed = false
+        val updated = records.map { r ->
+            val cover = r.coverUrl
+            val shouldStrip = !cover.isNullOrBlank() && (
+                (cover.startsWith("file:", ignoreCase = true) &&
+                    !cp.player.app.insights.ListeningCoverEnricher.isLocalFileUriValid(cover, localFileExists)) ||
+                    (cover in brokenUrls && listeningMetaSnapshot[r.mediaId]?.coverUrl == null)
+                )
+            if (shouldStrip) {
+                changed = true
+                r.copy(coverUrl = null)
+            } else {
+                r
+            }
+        }
+        return if (changed) updated else records
     }
 
     private fun collectListeningLocalMetaLocked(
         records: List<cp.player.core.insights.PlayRecord>,
+        brokenUrls: Set<String> = emptySet(),
     ): Map<String, cp.player.core.insights.InsightsTrackMeta> {
         val downloads = runCatching { backend.downloadManager.tasksFlow.value }.getOrDefault(emptyList())
         val localItems = runCatching { localMedia.items().value }.getOrDefault(emptyList())
@@ -4082,6 +4219,7 @@ object AppModel {
             localItems = localItems,
             downloads = downloads,
             localFileExists = { path -> cp.player.core.util.PlatformSupport.exists(path) },
+            brokenCoverUrls = brokenUrls,
         )
     }
 
@@ -4089,34 +4227,49 @@ object AppModel {
         val currentRecords = _listeningRecords.value
         if (currentRecords.isEmpty()) return
 
-        // 1. 先从本地曲库 / 下载 / 最近播放 / 已有新记录里免费补齐，不走网络
-        val localSnapshot = listeningMetaMutex.withLock {
+        val localFileExists: (String) -> Boolean = { path ->
+            cp.player.core.util.PlatformSupport.exists(path)
+        }
+
+        // 1. 先从本地曲库 / 下载 / 最近播放 / 已有新记录里免费补齐，不走网络，并清理失效本地缓存路径
+        val (localSnapshot, brokenSnapshot, forceSnapshot) = listeningMetaMutex.withLock {
             if (listeningTrackMetaCache.isEmpty()) {
                 listeningTrackMetaCache.putAll(
                     runCatching { insightsStore.loadTrackMetaCache() }.getOrDefault(emptyMap()),
                 )
             }
-            val localMeta = collectListeningLocalMetaLocked(currentRecords)
-            val dirty = cp.player.app.insights.ListeningCoverEnricher.mergeMeta(
+            val cleanedDirty = cp.player.app.insights.ListeningCoverEnricher.sanitizeMetaCache(
+                listeningTrackMetaCache,
+                localFileExists,
+                brokenCoverUrls,
+            )
+            val localMeta = collectListeningLocalMetaLocked(currentRecords, brokenCoverUrls)
+            val mergedDirty = cp.player.app.insights.ListeningCoverEnricher.mergeMeta(
                 listeningTrackMetaCache,
                 localMeta,
+                overwriteCover = true,
             )
             val snap = listeningTrackMetaCache.toMap()
             listeningMetaSnapshot = snap
-            if (dirty) {
+            if (cleanedDirty || mergedDirty) {
                 runCatching { insightsStore.saveTrackMetaCache(snap) }
             }
-            snap
+            Triple(snap, brokenCoverUrls.toHashSet(), forceRefreshMediaIds.toHashSet())
         }
         var appliedAny = false
         _listeningRecords.update { list ->
-            val next = cp.player.core.insights.Insights.applyTrackMeta(list, localSnapshot)
+            val stripped = stripInvalidLocalCovers(list, localFileExists, brokenSnapshot)
+            val next = cp.player.core.insights.Insights.applyTrackMeta(
+                stripped,
+                localSnapshot,
+                preferMetaCover = true,
+            )
             if (next !== list) appliedAny = true
             next
         }
         if (appliedAny) recomputeInsights()
 
-        // 2. 再按当前活跃音源批量补齐仍然缺少封面的历史云端曲目（高权重曲目优先，首批即覆盖年度总结主角）
+        // 2. 再按当前活跃音源批量补齐仍然缺少或待刷新封面的云端曲目（高权重曲目优先，首批即覆盖年度总结主角）
         val providerId = activeProviderId().takeIf { it.isNotBlank() && it != "local" } ?: return
         val sessionRev = sdkSessionChanges.value
         val sessionPrefix = "$providerId:$sessionRev:"
@@ -4134,6 +4287,9 @@ object AppModel {
             activeProviderId = providerId,
             priorityYear = priorityYear ?: defaultAnnualReportYear(),
             alreadyAttemptedQueryIds = attemptedForSession,
+            localFileExists = localFileExists,
+            brokenCoverUrls = brokenSnapshot,
+            forceRefreshMediaIds = forceSnapshot,
         )
         if (targets.isEmpty()) return
 
@@ -4144,19 +4300,42 @@ object AppModel {
                 if (activeProviderId() != providerId || sdkSessionChanges.value != sessionRev) break
 
                 val result = runCatchingExceptCancellation {
-                    backend.unifiedSource.getTrackDetails(batch.map { it.queryMediaId })
+                    backend.unifiedSource.getTrackOutcomes(batch.map { it.queryMediaId })
                 }.getOrNull() ?: continue
 
                 when (result) {
                     is BackendResult.Success -> {
+                        val outcomes = result.data
+                        val fetchedTracks = outcomes.mapNotNull { it.track }
                         val resolved = cp.player.app.insights.ListeningCoverEnricher.mapFetchedTracksToRecordMeta(
                             targets = batch,
-                            tracks = result.data,
+                            tracks = fetchedTracks,
                             activeProviderId = providerId,
+                            brokenCoverUrls = brokenSnapshot,
                         )
+                        val terminalQueryIds = outcomes
+                            .filter { outcome ->
+                                outcome.track != null ||
+                                    outcome.error == cp.player.sdk.FailureCategory.NOT_FOUND ||
+                                    outcome.error == cp.player.sdk.FailureCategory.UNSUPPORTED ||
+                                    outcome.error == "InvalidId"
+                            }
+                            .mapTo(HashSet()) { it.mediaId }
                         val snapshot = listeningMetaMutex.withLock {
-                            batch.forEach { attemptedCoverLookupKeys.add("$sessionPrefix${it.queryMediaId}") }
-                            if (cp.player.app.insights.ListeningCoverEnricher.mergeMeta(listeningTrackMetaCache, resolved)) {
+                            terminalQueryIds.forEach { qid ->
+                                attemptedCoverLookupKeys.add("$sessionPrefix$qid")
+                            }
+                            batch.forEach { t ->
+                                if (t.queryMediaId in terminalQueryIds || t.recordMediaIds.any { it in resolved }) {
+                                    forceRefreshMediaIds.removeAll(t.recordMediaIds.toSet())
+                                }
+                            }
+                            if (cp.player.app.insights.ListeningCoverEnricher.mergeMeta(
+                                    listeningTrackMetaCache,
+                                    resolved,
+                                    overwriteCover = true,
+                                )
+                            ) {
                                 cacheDirty = true
                             }
                             listeningTrackMetaCache.toMap().also { listeningMetaSnapshot = it }
@@ -4164,7 +4343,11 @@ object AppModel {
                         if (resolved.isNotEmpty()) {
                             var updated = false
                             _listeningRecords.update { list ->
-                                val next = cp.player.core.insights.Insights.applyTrackMeta(list, snapshot)
+                                val next = cp.player.core.insights.Insights.applyTrackMeta(
+                                    list,
+                                    snapshot,
+                                    preferMetaCover = true,
+                                )
                                 if (next !== list) updated = true
                                 next
                             }
@@ -4231,6 +4414,14 @@ object AppModel {
         )
         _annualHomeBannerYear.value = if (showBanner) report.year else null
         _annualPendingPopupYear.value = if (showPopup) report.year else null
+        if (report.hasEnoughData && (showBanner || showPopup)) {
+            val lang = if (strings().insights === cp.player.app.i18n.InsightStringsEn) "en" else "zh"
+            cp.player.app.insights.AnnualAiNarrativeService.shared.prewarmIfEligible(
+                report = report,
+                language = lang,
+                lens = _annualNarrativeLens.value,
+            )
+        }
     }
 
     /** 生成指定年份的年度总结数据（纯计算，随内存记录自动最新）。 */
@@ -4269,6 +4460,16 @@ object AppModel {
         settings.putString(KEY_ANNUAL_PROMPT_MODE, mode.storageKey)
         _annualPromptMode.value = mode
         recomputeAnnualTriggers()
+    }
+
+    fun setAnnualAiNotesHidden(hidden: Boolean) {
+        settings.putString(KEY_ANNUAL_AI_NOTES_HIDDEN, hidden.toString())
+        _annualAiNotesHidden.value = hidden
+    }
+
+    fun setAnnualNarrativeLens(lens: cp.player.core.insights.AnnualNarrativeLens) {
+        settings.putString(KEY_ANNUAL_NARRATIVE_LENS, lens.storageKey)
+        _annualNarrativeLens.value = lens
     }
 
     fun markAnnualPrompted(year: Int) {
@@ -4327,6 +4528,9 @@ object AppModel {
             listeningMetaMutex.withLock {
                 listeningTrackMetaCache.clear()
                 attemptedCoverLookupKeys.clear()
+                brokenCoverUrls.clear()
+                attemptedBrokenRefreshKeys.clear()
+                forceRefreshMediaIds.clear()
             }
         }
         _listeningRecords.value = emptyList()

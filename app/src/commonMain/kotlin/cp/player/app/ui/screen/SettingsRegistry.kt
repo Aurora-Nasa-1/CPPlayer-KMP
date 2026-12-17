@@ -1048,6 +1048,13 @@ private fun generalEntries(): List<SettingsEntry> = listOfNotNull(
                 sectionOf = { it.ai.sectionFeatures },
             ),
             SettingsSubItem(
+                id = "ai_annual_insights",
+                titleOf = { it.ai.annualInsightsTitle },
+                subtitleOf = { it.ai.annualInsightsNote },
+                keywords = listOf("年度总结", "编年史", "乐评", "歌词题记", "annual", "recap", "chronicle", "ai"),
+                sectionOf = { it.ai.sectionFeatures },
+            ),
+            SettingsSubItem(
                 id = "ai_test_connection",
                 titleOf = { it.ai.sectionDiagnostics },
                 subtitleOf = { it.ai.testConnectionNote },

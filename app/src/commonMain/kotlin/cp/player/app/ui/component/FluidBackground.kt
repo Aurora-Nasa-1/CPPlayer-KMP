@@ -154,12 +154,71 @@ fun Modifier.cpFluidBackground(
         )
     }
 
+    val isPlaying = playing ?: rememberPlaybackIsPlaying()
+    return this.renderFluidMeshLayer(
+        palette = effectivePalette,
+        fallback = fallback,
+        speed = speed,
+        scale = scale,
+        pauseShaderAnimation = pauseShaderAnimation,
+        isPlaying = isPlaying,
+        dark = dark,
+        pureBlack = pureBlack,
+        primary = primary,
+        darkOverlay = darkOverlay,
+    )
+}
+
+/**
+ * 独立沉浸页专用流体网格背景（如年度听歌总结）。
+ *
+ * 直接调用三级自适应流体渲染引擎（MeshGradient / AGSL / Canvas 多光团）与防色带抖动，
+ * 不受播放器「自定义壁纸 / 封面毛玻璃 / 跟随播放器取色」开关约束，始终由调用方色板驱动。
+ */
+@Composable
+fun Modifier.cpStandaloneFluidBackground(
+    palette: List<Color>,
+    fallback: Brush,
+    speed: Float = 0.72f,
+    scale: Float = 1.75f,
+    pauseShaderAnimation: Boolean = false,
+    playing: Boolean = true,
+): Modifier {
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalIsDarkTheme.current
+    val darkOverlay = if (dark) AppModel.fluidBackgroundDarkOverlayFlow.collectAsState() else null
+    val pureBlack by AppModel.pureBlackFlow.collectAsState()
+    return this.renderFluidMeshLayer(
+        palette = palette,
+        fallback = fallback,
+        speed = speed,
+        scale = scale,
+        pauseShaderAnimation = pauseShaderAnimation,
+        isPlaying = playing,
+        dark = dark,
+        pureBlack = pureBlack,
+        primary = scheme.primary,
+        darkOverlay = darkOverlay,
+    )
+}
+
+@Composable
+private fun Modifier.renderFluidMeshLayer(
+    palette: List<Color>,
+    fallback: Brush,
+    speed: Float,
+    scale: Float,
+    pauseShaderAnimation: Boolean,
+    isPlaying: Boolean,
+    dark: Boolean,
+    pureBlack: Boolean,
+    primary: Color,
+    darkOverlay: State<Boolean>?,
+): Modifier {
     val targetFps by AppModel.fluidBackgroundFpsFlow.collectAsState()
     val fpsConfig = rememberFluidFpsConfig(targetFps)
-    val settled = rememberSettledPalette(effectivePalette)
+    val settled = rememberSettledPalette(palette)
     val paused = pauseShaderAnimation || DesktopShell.isWindowHidden
-
-    val isPlaying = playing ?: rememberPlaybackIsPlaying()
 
     // 速度系数先于时间轴建立：相位在每一帧按当时的速度累加。
     // 原先用「累计秒数 × 当前速度」，暂停时系数从 1.0 降到 0.5，

@@ -26,9 +26,13 @@ internal object ListeningCoverEnricher {
         val recordMediaIds: List<String>,
     )
 
-    fun toTrackMeta(track: TrackSummary): InsightsTrackMeta? {
+    fun toTrackMeta(
+        track: TrackSummary,
+        brokenCoverUrls: Set<String> = emptySet(),
+    ): InsightsTrackMeta? {
+        val cover = track.coverUrl?.trim()?.takeIf { it.isNotEmpty() && it !in brokenCoverUrls }
         val meta = InsightsTrackMeta(
-            coverUrl = track.coverUrl?.trim()?.takeIf { it.isNotEmpty() },
+            coverUrl = cover,
             album = track.album?.trim()?.takeIf { it.isNotEmpty() },
             albumId = track.albumResourceId?.trim()?.takeIf { it.isNotEmpty() },
             artists = track.artists.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct(),
@@ -36,16 +40,79 @@ internal object ListeningCoverEnricher {
         return meta.takeIf { it.hasAnyField() }
     }
 
+    fun toLocalFileUri(path: String): String {
+        val normalized = path.trim().replace('\\', '/')
+        return if (normalized.startsWith("/")) "file://$normalized" else "file:///$normalized"
+    }
+
+    fun isLocalFileUriValid(
+        uri: String?,
+        localFileExists: (String) -> Boolean,
+    ): Boolean {
+        val trimmed = uri?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        if (!trimmed.startsWith("file:", ignoreCase = true)) return true
+        val rawPath = when {
+            trimmed.startsWith("file://", ignoreCase = true) -> trimmed.substring(7)
+            else -> trimmed.substring(5)
+        }
+        val withoutHost = if (rawPath.startsWith("localhost/", ignoreCase = true)) {
+            rawPath.substring("localhost".length)
+        } else {
+            rawPath
+        }
+        // Windows file:///D:/... → D:/...
+        val osPath = if (
+            withoutHost.length >= 3 &&
+            withoutHost[0] == '/' &&
+            withoutHost[2] == ':'
+        ) {
+            withoutHost.substring(1)
+        } else {
+            withoutHost
+        }
+        val decoded = decodePercent(osPath)
+        return decoded.isNotBlank() && localFileExists(decoded)
+    }
+
+    fun sanitizeMetaCache(
+        cache: MutableMap<String, InsightsTrackMeta>,
+        localFileExists: (String) -> Boolean,
+        brokenCoverUrls: Set<String> = emptySet(),
+    ): Boolean {
+        if (cache.isEmpty()) return false
+        var dirty = false
+        val iter = cache.entries.iterator()
+        while (iter.hasNext()) {
+            val entry = iter.next()
+            val meta = entry.value
+            val cover = meta.coverUrl
+            val coverInvalid = !cover.isNullOrBlank() && (
+                cover in brokenCoverUrls || !isLocalFileUriValid(cover, localFileExists)
+            )
+            if (coverInvalid) {
+                val cleaned = meta.copy(coverUrl = null)
+                if (cleaned.hasAnyField()) {
+                    entry.setValue(cleaned)
+                } else {
+                    iter.remove()
+                }
+                dirty = true
+            }
+        }
+        return dirty
+    }
+
     fun mergeMeta(
         target: MutableMap<String, InsightsTrackMeta>,
         incoming: Map<String, InsightsTrackMeta>,
+        overwriteCover: Boolean = false,
     ): Boolean {
         if (incoming.isEmpty()) return false
         var changed = false
         for ((mediaId, meta) in incoming) {
             if (!meta.hasAnyField()) continue
             val existing = target[mediaId]
-            val merged = existing?.mergeWith(meta) ?: meta
+            val merged = existing?.mergeWith(meta, preferOtherCover = overwriteCover) ?: meta
             if (merged != existing) {
                 target[mediaId] = merged
                 changed = true
@@ -60,21 +127,32 @@ internal object ListeningCoverEnricher {
         localItems: List<LocalMediaItem>,
         downloads: List<DownloadTask>,
         localFileExists: (String) -> Boolean,
+        brokenCoverUrls: Set<String> = emptySet(),
     ): Map<String, InsightsTrackMeta> {
         val out = HashMap<String, InsightsTrackMeta>()
+        fun usableCover(raw: String?): String? {
+            val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            if (trimmed in brokenCoverUrls) return null
+            if (!isLocalFileUriValid(trimmed, localFileExists)) return null
+            return trimmed
+        }
 
-        // 1. 已有记录本身携带的封面/专辑先吸收进共享映射（跨条补齐）
+        // 1. 已有记录本身携带的合法封面/专辑先吸收进共享映射（按时间升序遍历，较新记录的有效封面优先）
         for (r in records) {
-            val meta = Insights.extractTrackMeta(r) ?: continue
+            val extracted = Insights.extractTrackMeta(r) ?: continue
+            val meta = extracted.copy(coverUrl = usableCover(extracted.coverUrl))
+            if (!meta.hasAnyField()) continue
             val existing = out[r.mediaId]
-            out[r.mediaId] = existing?.mergeWith(meta) ?: meta
+            out[r.mediaId] = existing?.mergeWith(meta, preferOtherCover = true) ?: meta
         }
 
         // 2. 建索引：最近播放
         val recentById = HashMap<String, InsightsTrackMeta>()
         val recentByProviderRaw = HashMap<Pair<String, String>, InsightsTrackMeta>()
         for (t in recentTracks) {
-            val meta = toTrackMeta(t) ?: continue
+            val rawMeta = toTrackMeta(t, brokenCoverUrls) ?: continue
+            val meta = rawMeta.copy(coverUrl = usableCover(rawMeta.coverUrl))
+            if (!meta.hasAnyField()) continue
             recentById[t.id] = recentById[t.id]?.mergeWith(meta) ?: meta
             t.originalMediaId?.takeIf { it.isNotBlank() }?.let { orig ->
                 recentById[orig] = recentById[orig]?.mergeWith(meta) ?: meta
@@ -92,7 +170,7 @@ internal object ListeningCoverEnricher {
         for (item in localItems) {
             if (item.mediaType != MediaType.AUDIO) continue
             val meta = InsightsTrackMeta(
-                coverUrl = item.coverUri?.trim()?.takeIf { it.isNotEmpty() },
+                coverUrl = usableCover(item.coverUri),
                 album = item.album?.trim()?.takeIf { it.isNotEmpty() },
             )
             if (!meta.hasAnyField()) continue
@@ -123,14 +201,14 @@ internal object ListeningCoverEnricher {
                 val basePath = task.localPath!!.substringBeforeLast('.', "")
                 if (basePath.isNotBlank()) {
                     when {
-                        localFileExists("$basePath.jpg") -> "file:///$basePath.jpg"
-                        localFileExists("$basePath.png") -> "file:///$basePath.png"
+                        localFileExists("$basePath.jpg") -> toLocalFileUri("$basePath.jpg")
+                        localFileExists("$basePath.png") -> toLocalFileUri("$basePath.png")
                         else -> null
                     }
                 } else null
             } else null
             val meta = InsightsTrackMeta(
-                coverUrl = sidecarCover ?: task.coverUrl?.trim()?.takeIf { it.isNotEmpty() },
+                coverUrl = usableCover(sidecarCover) ?: usableCover(task.coverUrl),
                 album = task.album?.trim()?.takeIf { it.isNotEmpty() },
             )
             if (!meta.hasAnyField()) continue
@@ -144,11 +222,12 @@ internal object ListeningCoverEnricher {
             }
         }
 
-        // 5. 为缺字段记录匹配可用元数据
+        // 5. 为缺字段或本地路径已失效的记录匹配可用元数据
         val seenIds = HashSet<String>(records.size)
         for (r in records) {
             if (!seenIds.add(r.mediaId)) continue
-            if (!r.coverUrl.isNullOrBlank() && !r.album.isNullOrBlank()) continue
+            val currentUsableCover = usableCover(r.coverUrl)
+            if (currentUsableCover != null && !r.album.isNullOrBlank()) continue
 
             val parsed = CPMediaId.parseOrNull(r.mediaId)
             val effectiveProvider = parsed?.providerId?.takeIf { it.isNotBlank() } ?: r.provider
@@ -185,6 +264,9 @@ internal object ListeningCoverEnricher {
         activeProviderId: String,
         priorityYear: Int?,
         alreadyAttemptedQueryIds: Set<String>,
+        localFileExists: (String) -> Boolean = { true },
+        brokenCoverUrls: Set<String> = emptySet(),
+        forceRefreshMediaIds: Set<String> = emptySet(),
     ): List<RemoteLookupTarget> {
         if (activeProviderId.isBlank() || activeProviderId == "local" || records.isEmpty()) {
             return emptyList()
@@ -224,7 +306,10 @@ internal object ListeningCoverEnricher {
                 }
             }
 
-            if (!r.coverUrl.isNullOrBlank()) continue
+            val hasUsableCover = !r.coverUrl.isNullOrBlank() &&
+                r.coverUrl !in brokenCoverUrls &&
+                isLocalFileUriValid(r.coverUrl, localFileExists)
+            if (hasUsableCover && r.mediaId !in forceRefreshMediaIds) continue
             if (queryId in alreadyAttemptedQueryIds) continue
 
             queryToRecordIds.getOrPut(queryId) { LinkedHashSet() }.add(r.mediaId)
@@ -261,12 +346,13 @@ internal object ListeningCoverEnricher {
         targets: List<RemoteLookupTarget>,
         tracks: List<TrackSummary>,
         activeProviderId: String,
+        brokenCoverUrls: Set<String> = emptySet(),
     ): Map<String, InsightsTrackMeta> {
         if (targets.isEmpty() || tracks.isEmpty()) return emptyMap()
         val byExactId = HashMap<String, InsightsTrackMeta>(tracks.size)
         val byProviderRaw = HashMap<Pair<String, String>, InsightsTrackMeta>(tracks.size)
         for (track in tracks) {
-            val meta = toTrackMeta(track) ?: continue
+            val meta = toTrackMeta(track, brokenCoverUrls) ?: continue
             byExactId[track.id] = byExactId[track.id]?.mergeWith(meta) ?: meta
             val parsed = CPMediaId.parseOrNull(track.id)
             val provider = parsed?.providerId?.takeIf { it.isNotBlank() } ?: activeProviderId
@@ -292,4 +378,34 @@ internal object ListeningCoverEnricher {
 
     private fun normalizeKey(raw: String?): String =
         raw?.trim()?.lowercase()?.replace(Regex("\\s+"), " ").orEmpty()
+
+    private fun decodePercent(raw: String): String {
+        if ('%' !in raw) return raw
+        val bytes = ByteArray(raw.length * 3)
+        var outLen = 0
+        var i = 0
+        while (i < raw.length) {
+            val ch = raw[i]
+            if (ch == '%' && i + 2 < raw.length) {
+                val hi = raw[i + 1].digitToIntOrNull(16)
+                val lo = raw[i + 2].digitToIntOrNull(16)
+                if (hi != null && lo != null) {
+                    bytes[outLen++] = ((hi shl 4) or lo).toByte()
+                    i += 3
+                    continue
+                }
+            }
+            val code = ch.code
+            if (code < 0x80) {
+                bytes[outLen++] = code.toByte()
+            } else {
+                val utf8 = ch.toString().encodeToByteArray()
+                for (b in utf8) {
+                    bytes[outLen++] = b
+                }
+            }
+            i++
+        }
+        return bytes.decodeToString(0, outLen)
+    }
 }
