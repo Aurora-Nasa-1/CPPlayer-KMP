@@ -1,247 +1,213 @@
-@file:OptIn(dev.nucleusframework.widget.ExperimentalNucleusWidgetApi::class)
-
 package cp.player.app.widget
 
 import androidx.compose.runtime.Composable
-import cp.player.app.AppModel
-import dev.nucleusframework.application.NucleusApplicationScope
-import dev.nucleusframework.widget.ActionCallback
-import dev.nucleusframework.widget.ActionParameters
-import dev.nucleusframework.widget.Alignment
-import dev.nucleusframework.widget.Button
-import dev.nucleusframework.widget.Column
-import dev.nucleusframework.widget.FontWeight
-import dev.nucleusframework.widget.Image
-import dev.nucleusframework.widget.ImageProvider
-import dev.nucleusframework.widget.ImageSize
-import dev.nucleusframework.widget.NucleusWidget
-import dev.nucleusframework.widget.NucleusWidgets
-import dev.nucleusframework.widget.Row
-import dev.nucleusframework.widget.Spacing
-import dev.nucleusframework.widget.Text
-import dev.nucleusframework.widget.TextSize
-import dev.nucleusframework.widget.TextStyle
-import dev.nucleusframework.widget.WidgetColor
-import dev.nucleusframework.widget.WidgetId
-import dev.nucleusframework.widget.WidgetModifier
-import dev.nucleusframework.widget.actionRunCallback
-import dev.nucleusframework.widget.booleanStateKey
-import dev.nucleusframework.widget.currentWidgetState
-import dev.nucleusframework.widget.fillMaxSize
-import dev.nucleusframework.widget.fillMaxWidth
-import dev.nucleusframework.widget.stringStateKey
-import dev.nucleusframework.widget.updateWidgetState
-import dev.nucleusframework.widget.weight
-import dev.nucleusframework.widget.widgets
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URI
-import java.net.URL
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.WindowPosition
+import androidx.compose.ui.window.rememberWindowState
+import cp.player.app.AppTheme
+import cp.player.app.AppWindowIcon
+import cp.player.app.platform.TaoPrimaryDisplay
+import cp.player.app.platform.WindowsWindowCorners
+import cp.player.app.platform.desktopPlatform
+import cp.player.app.ui.theme.MiniPlayerCoverThemeHost
+import cp.player.core.util.defaultSettingsStorage
+import dev.nucleusframework.application.DecoratedWindow
+import dev.nucleusframework.application.LocalNucleusWindow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.drop
 
-private const val WIDGET_ID = "now-playing"
+/**
+ * 桌面 M3E 悬浮小组件状态与持久化。
+ *
+ * 使用独立命名空间 `cp_player_widget`，避免与主窗口 `cp_player_window` 相互覆盖。
+ */
+object DesktopWidgetState {
+    private const val NAMESPACE = "cp_player_widget"
+    private const val KEY_VISIBLE = "desktop.widget.visible"
+    private const val KEY_PRESET = "desktop.widget.preset"
+    private const val KEY_ALWAYS_ON_TOP = "desktop.widget.always_on_top"
+    private const val KEY_POS_X = "desktop.widget.pos_x"
+    private const val KEY_POS_Y = "desktop.widget.pos_y"
 
-private val TitleKey = stringStateKey("np_title")
-private val ArtistKey = stringStateKey("np_artist")
-private val IsPlayingKey = booleanStateKey("np_playing")
-private val CoverUrlKey = stringStateKey("np_cover")
+    private val _isVisible = MutableStateFlow(loadBoolean(KEY_VISIBLE, default = false))
+    val isVisibleFlow: StateFlow<Boolean> = _isVisible.asStateFlow()
+    val isVisible: Boolean
+        get() = _isVisible.value
 
-class NowPlayingWidget : NucleusWidget() {
+    private val _preset = MutableStateFlow(loadPreset())
+    val presetFlow: StateFlow<WidgetSizePreset> = _preset.asStateFlow()
 
-    override suspend fun provideWidget(id: WidgetId) {
-        val cover = runCatching {
-            val url = AppModel.playback.state.value.currentTrack?.coverUrl
-            if (url.isNullOrBlank()) null else WidgetArtwork.load(url)
-        }.getOrNull()
-        provideContent { NowPlayingContent(cover) }
-    }
-
-    companion object {
-        const val DEFINITION_ID: String = WIDGET_ID
-    }
-}
-
-@Composable
-private fun NowPlayingContent(cover: ImageProvider?) {
-    val state = currentWidgetState()
-    val title = state[TitleKey] ?: "未在播放"
-    val artist = state[ArtistKey] ?: "CPPlayer"
-    val playing = state[IsPlayingKey] ?: false
-
-    Column(
-        modifier = WidgetModifier.fillMaxSize(),
-        spacing = Spacing.Small,
-    ) {
-        Row(
-            modifier = WidgetModifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Vertical.CenterVertically,
-        ) {
-            if (cover != null) {
-                Image(cover, title, size = ImageSize.Medium)
-            }
-            Column(
-                modifier = WidgetModifier.weight(1),
-                spacing = Spacing.None,
-            ) {
-                Text(
-                    title,
-                    style = TextStyle(fontSize = TextSize.Medium, fontWeight = FontWeight.Bold),
-                    maxLines = 1,
-                )
-                Text(
-                    artist,
-                    style = TextStyle(fontSize = TextSize.Small, color = WidgetColor.Subtle),
-                    maxLines = 1,
-                )
-            }
-        }
-        Row(
-            modifier = WidgetModifier.fillMaxWidth(),
-            spacing = Spacing.Small,
-            verticalAlignment = Alignment.Vertical.CenterVertically,
-        ) {
-            Button("上一曲", actionRunCallback(PreviousTrackWidgetAction))
-            Button(
-                if (playing) "暂停" else "播放",
-                actionRunCallback(PlayPauseWidgetAction),
-            )
-            Button("下一曲", actionRunCallback(NextTrackWidgetAction))
-        }
-    }
-}
-
-object PlayPauseWidgetAction : ActionCallback {
-    override suspend fun onAction(id: WidgetId, parameters: ActionParameters) {
-        val wasPlaying = runCatching { AppModel.playback.state.value.isPlaying }.getOrNull() ?: false
-        runCatching { AppModel.playback.togglePlayPause() }
-        updateWidgetState(id) { state -> state[IsPlayingKey] = !wasPlaying }
-    }
-}
-
-object NextTrackWidgetAction : ActionCallback {
-    override suspend fun onAction(id: WidgetId, parameters: ActionParameters) {
-        runCatching { AppModel.playback.skipNext() }
-    }
-}
-
-object PreviousTrackWidgetAction : ActionCallback {
-    override suspend fun onAction(id: WidgetId, parameters: ActionParameters) {
-        runCatching { AppModel.playback.skipPrevious() }
-    }
-}
-
-private data class WidgetSnapshot(
-    val trackId: String?,
-    val playing: Boolean,
-    val title: String?,
-    val artist: String?,
-    val coverUrl: String?,
-)
-
-object NowPlayingWidgetBridge {
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val _alwaysOnTop = MutableStateFlow(loadBoolean(KEY_ALWAYS_ON_TOP, default = true))
+    val alwaysOnTopFlow: StateFlow<Boolean> = _alwaysOnTop.asStateFlow()
 
     @Volatile
-    private var collecting = false
+    private var loadedFromDisk = false
 
-    fun start() {
-        if (collecting) return
-        collecting = true
-        scope.launch {
-            val controller = runCatching { AppModel.playback }.getOrNull() ?: return@launch
-            controller.state
-                .map { ui ->
-                    val track = ui.currentTrack
-                    WidgetSnapshot(
-                        trackId = track?.id,
-                        playing = ui.isPlaying,
-                        title = track?.name,
-                        artist = track?.artist,
-                        coverUrl = track?.coverUrl,
-                    )
-                }
+    fun ensureLoaded() {
+        if (loadedFromDisk) return
+        loadedFromDisk = true
+        _isVisible.value = loadBoolean(KEY_VISIBLE, default = false)
+        _preset.value = loadPreset()
+        _alwaysOnTop.value = loadBoolean(KEY_ALWAYS_ON_TOP, default = true)
+    }
+
+    fun setVisible(value: Boolean) {
+        _isVisible.value = value
+        saveString(KEY_VISIBLE, value.toString())
+    }
+
+    fun setPreset(preset: WidgetSizePreset) {
+        _preset.value = preset
+        saveString(KEY_PRESET, preset.storageKey)
+    }
+
+    fun setAlwaysOnTop(value: Boolean) {
+        _alwaysOnTop.value = value
+        saveString(KEY_ALWAYS_ON_TOP, value.toString())
+    }
+
+    internal fun loadPosition(size: DpSize): WindowPosition {
+        val rawX = runCatching { storage().getString(KEY_POS_X)?.toFloatOrNull() }.getOrNull()
+        val rawY = runCatching { storage().getString(KEY_POS_Y)?.toFloatOrNull() }.getOrNull()
+        val work = runCatching { TaoPrimaryDisplay.workAreaDp() }.getOrNull()
+        if (rawX != null && rawY != null) {
+            if (work == null) return WindowPosition(rawX.dp, rawY.dp)
+            val maxX = (work.width.value - size.width.value).coerceAtLeast(0f)
+            val maxY = (work.height.value - size.height.value).coerceAtLeast(0f)
+            return WindowPosition(rawX.coerceIn(0f, maxX).dp, rawY.coerceIn(0f, maxY).dp)
+        }
+        return if (work != null) {
+            val margin = 24f
+            val x = (work.width.value - size.width.value - margin).coerceAtLeast(0f)
+            val y = (work.height.value - size.height.value - margin).coerceAtLeast(0f)
+            WindowPosition(x.dp, y.dp)
+        } else {
+            WindowPosition(Alignment.BottomEnd)
+        }
+    }
+
+    internal fun savePosition(position: WindowPosition) {
+        if (position !is WindowPosition.Absolute) return
+        saveString(KEY_POS_X, position.x.value.toString())
+        saveString(KEY_POS_Y, position.y.value.toString())
+    }
+
+    private fun storage() = defaultSettingsStorage(namespace = NAMESPACE)
+
+    private fun loadBoolean(key: String, default: Boolean): Boolean = runCatching {
+        storage().getString(key)?.toBooleanStrictOrNull()
+    }.getOrNull() ?: default
+
+    private fun loadPreset(): WidgetSizePreset = runCatching {
+        WidgetSizePreset.fromStorageKey(storage().getString(KEY_PRESET))
+    }.getOrDefault(WidgetSizePreset.CONTROL_CARD)
+
+    private fun saveString(key: String, value: String) {
+        runCatching { storage().putString(key, value) }
+    }
+}
+
+internal fun WidgetSizePreset.desktopDpSize(): DpSize = when (this) {
+    WidgetSizePreset.COMPACT_BAR -> DpSize(404.dp, 112.dp)
+    WidgetSizePreset.CONTROL_CARD -> DpSize(376.dp, 220.dp)
+    WidgetSizePreset.SQUARE_TILE -> DpSize(228.dp, 228.dp)
+}
+
+/**
+ * 桌面 M3E 悬浮小组件宿主。
+ *
+ * 挂载在 `DecoratedWindow` 主窗口同级组合内：主窗口隐藏到托盘后，小组件窗口仍可独立留驻桌面。
+ */
+@Composable
+fun DesktopNowPlayingWidgetHost(
+    onShowMainWindow: () -> Unit,
+) {
+    LaunchedEffect(Unit) {
+        DesktopWidgetState.ensureLoaded()
+        NowPlayingWidgetCoordinator.start()
+    }
+    val visible by DesktopWidgetState.isVisibleFlow.collectAsState()
+    if (visible) {
+        DesktopNowPlayingWidgetWindow(
+            onShowMainWindow = onShowMainWindow,
+            onClose = { DesktopWidgetState.setVisible(false) },
+        )
+    }
+}
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+private fun DesktopNowPlayingWidgetWindow(
+    onShowMainWindow: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val preset by DesktopWidgetState.presetFlow.collectAsState()
+    val alwaysOnTop by DesktopWidgetState.alwaysOnTopFlow.collectAsState()
+    val targetSize = remember(preset) { preset.desktopDpSize() }
+    val initialPos = remember { DesktopWidgetState.loadPosition(targetSize) }
+    val windowState = rememberWindowState(
+        size = targetSize,
+        position = initialPos,
+    )
+
+    DecoratedWindow(
+        onCloseRequest = onClose,
+        state = windowState,
+        title = "CPPlayer Widget",
+        icon = AppWindowIcon.painter,
+        alwaysOnTop = alwaysOnTop,
+        resizable = false,
+        undecorated = true,
+        onKeyEvent = { false },
+        minimumSize = targetSize,
+    ) {
+        val nucleusWindow = LocalNucleusWindow.current
+        LaunchedEffect(targetSize, nucleusWindow) {
+            windowState.size = targetSize
+            runCatching { nucleusWindow?.setMinimumSize(targetSize) }
+        }
+        LaunchedEffect(Unit) {
+            if (desktopPlatform() != "windows") return@LaunchedEffect
+            repeat(12) {
+                WindowsWindowCorners.applyRoundCorners(force = true)
+                delay(120L)
+            }
+        }
+        LaunchedEffect(Unit) {
+            snapshotFlow { windowState.position }
+                .drop(1)
                 .distinctUntilChanged()
-                .collect { snapshot -> push(snapshot) }
-        }
-    }
-
-    private suspend fun push(snapshot: WidgetSnapshot) {
-        val pins = NucleusWidgets.pinnedWidgets()
-        if (pins.isEmpty()) return
-
-        val title = snapshot.title?.takeIf { it.isNotBlank() } ?: "未在播放"
-        val artist = snapshot.artist?.takeIf { it.isNotBlank() } ?: "CPPlayer"
-        val coverUrl = snapshot.coverUrl?.takeIf { it.isNotBlank() }
-
-        for (pinned in pins) {
-            if (pinned.definitionId != NowPlayingWidget.DEFINITION_ID || !pinned.isActive) continue
-            val id = pinned.id
-            runCatching {
-                updateWidgetState(id) { state ->
-                    state[TitleKey] = title
-                    state[ArtistKey] = artist
-                    state[IsPlayingKey] = snapshot.playing
-                    if (coverUrl != null) state[CoverUrlKey] = coverUrl
+                .collectLatest { pos ->
+                    delay(400L)
+                    DesktopWidgetState.savePosition(pos)
                 }
-                NowPlayingWidget().update(id)
+        }
+
+        AppTheme {
+            MiniPlayerCoverThemeHost {
+                DesktopWidgetContent(
+                    preset = preset,
+                    alwaysOnTop = alwaysOnTop,
+                    onCyclePreset = { DesktopWidgetState.setPreset(preset.next()) },
+                    onTogglePin = { DesktopWidgetState.setAlwaysOnTop(!alwaysOnTop) },
+                    onOpenMainWindow = onShowMainWindow,
+                    onClose = onClose,
+                )
             }
         }
-    }
-}
-
-fun NucleusApplicationScope.installNowPlayingWidget() {
-    widgets {
-        widget(NowPlayingWidget.DEFINITION_ID) { NowPlayingWidget() }
-    }
-    NowPlayingWidgetBridge.start()
-}
-
-internal object WidgetArtwork {
-
-    suspend fun load(url: String): ImageProvider? = withContext(Dispatchers.IO) {
-        runCatching {
-            val bytes: ByteArray
-            val mime: String
-            if (url.startsWith("http://", ignoreCase = true) ||
-                url.startsWith("https://", ignoreCase = true)
-            ) {
-                val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4000
-                    readTimeout = 6000
-                    instanceFollowRedirects = true
-                }
-                try {
-                    connection.inputStream.use { bytes = it.readBytes() }
-                    mime = connection.contentType
-                        ?.substringBefore(';')
-                        ?.trim()
-                        ?.takeIf { it.isNotBlank() }
-                        ?: guessMime(url)
-                } finally {
-                    connection.disconnect()
-                }
-            } else {
-                val file = if (url.startsWith("file:", ignoreCase = true)) File(URI(url)) else File(url)
-                if (!file.exists()) return@runCatching null
-                bytes = file.readBytes()
-                mime = guessMime(url)
-            }
-            if (bytes.isEmpty()) null else ImageProvider(bytes, mime)
-        }.getOrNull()
-    }
-
-    private fun guessMime(url: String): String = when {
-        url.contains(".png", ignoreCase = true) -> "image/png"
-        url.contains(".webp", ignoreCase = true) -> "image/webp"
-        url.contains(".gif", ignoreCase = true) -> "image/gif"
-        url.contains(".bmp", ignoreCase = true) -> "image/bmp"
-        else -> "image/jpeg"
     }
 }

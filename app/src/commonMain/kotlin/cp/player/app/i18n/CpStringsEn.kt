@@ -371,6 +371,30 @@ object CpStringsEn : CpStrings {
         override val playlistFastScrollbarNote =
             "Show a draggable capsule index bar on long playlists (replaces the standard desktop scrollbar when enabled)"
 
+        override val desktopWidgetSection = "Desktop Widget (M3E)"
+        override val desktopWidgetTitle = "Desktop widget"
+        override val desktopWidgetNote =
+            "Floating Material 3 Expressive player widget that stays usable even when the main window is hidden to tray"
+        override val desktopWidgetPreset = "Widget layout"
+        override val desktopWidgetPresetCompactBar = "4×1 Bar"
+        override val desktopWidgetPresetControlCard = "4×2 Card"
+        override val desktopWidgetPresetSquareTile = "2×2 Tile"
+        override val desktopWidgetAlwaysOnTop = "Always on top"
+        override val desktopWidgetAlwaysOnTopNote = "Keep the desktop widget floating above other windows"
+
+        override val androidWidgetSection = "Home Screen Widgets (M3E)"
+        override val androidWidgetPinBar = "Add 4×1 Bar widget"
+        override val androidWidgetPinBarNote = "Compact bar with artwork, title/lyric, and transport controls"
+        override val androidWidgetPinCard = "Add 4×2 Control Card widget"
+        override val androidWidgetPinCardNote = "Full M3E card with wavy progress, sculptural transport, shuffle, repeat, and favorite"
+        override val androidWidgetPinSquare = "Add 2×2 Square Tile widget"
+        override val androidWidgetPinSquareNote = "Square tile with artwork, morphing play button, and skip controls"
+        override val androidWidgetPinNote =
+            "You can also long-press your home screen and add CPPlayer widgets from the system widget picker"
+        override val androidWidgetPinUnsupported =
+            "Your launcher does not support in-app widget pinning; please add CPPlayer widgets from the home screen picker"
+        override val androidWidgetPinRequested = "Requested launcher to pin the widget"
+
         override val songSwipeActions = "Swipe songs for queue actions"
         override val songSwipeActionsNote =
             "Swipe right to play next, swipe left to add to queue"

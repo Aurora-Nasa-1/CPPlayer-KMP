@@ -6,6 +6,8 @@ import cp.player.app.platform.installAndroidImageCacheLimit
 import cp.player.core.MusicBackend
 import cp.player.app.platform.lyricpush.HiddenApiExemptions
 import cp.player.app.platform.lyricpush.createAndroidLyricPusher
+import cp.player.app.widget.AndroidWidgetBridge
+import cp.player.app.widget.NowPlayingWidgetCoordinator
 import cp.player.core.provider.typed.QuickJsWarmup
 import cp.player.core.util.defaultSettingsStorage
 import cp.player.core.util.initKmpAndroidContext
@@ -33,6 +35,7 @@ class CPPlayerApplication : Application() {
         // 必须在 backend（可能触发首次图片请求）之前：Coil 单例 factory 首次
         // get() 后固化，晚了 setSafe 直接抛。见 AndroidImageCacheTuning 的说明。
         installAndroidImageCacheLimit()
+        AndroidWidgetBridge.install(this)
 
         // JVM 启动后即刻派发多核并行加载：
         // 1. JNI 原生音频库提前完成 dlopen 与 context 绑定
@@ -42,6 +45,8 @@ class CPPlayerApplication : Application() {
         // 3. Provider 与后端曲库异步预热（避免主线程 Application.onCreate 阻塞，MainActivity 启动时安全衔接）
         Thread {
             backend
+            AppModel.markInitialized()
+            NowPlayingWidgetCoordinator.start()
         }.apply {
             isDaemon = true
             name = "Backend-Prewarm"

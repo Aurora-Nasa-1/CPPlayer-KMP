@@ -200,6 +200,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.glance)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
     implementation(libs.sentry.android.core)
     implementation(libs.sentry.android.ndk)
     // 核心库脱糖的运行时实现（java.time 等被改写成这些类的调用）。

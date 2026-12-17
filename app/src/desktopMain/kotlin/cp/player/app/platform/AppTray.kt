@@ -8,6 +8,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.runtime.Composable
@@ -189,6 +190,15 @@ internal fun AppTray(
             checked = cp.player.app.ui.component.DesktopLyricsOverlay.isVisible,
             onCheckedChange = { checked ->
                 cp.player.app.ui.component.DesktopLyricsOverlay.setEnabled(checked)
+            },
+        )
+        val widgetVisible by cp.player.app.widget.DesktopWidgetState.isVisibleFlow.collectAsState()
+        CheckableItem(
+            label = CpStrings.of(language).appearance.desktopWidgetTitle,
+            icon = Icons.Filled.Widgets,
+            checked = widgetVisible,
+            onCheckedChange = { checked ->
+                cp.player.app.widget.DesktopWidgetState.setVisible(checked)
             },
         )
         Divider()

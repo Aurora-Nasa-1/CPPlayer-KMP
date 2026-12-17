@@ -499,6 +499,7 @@ object AppModel {
             currentVersionName = cp.player.app.version.AppVersion.versionName,
         )
         _initialized.value = true
+        cp.player.app.widget.NowPlayingWidgetCoordinator.start()
     }
 
     fun retryBackendBootstrap() {

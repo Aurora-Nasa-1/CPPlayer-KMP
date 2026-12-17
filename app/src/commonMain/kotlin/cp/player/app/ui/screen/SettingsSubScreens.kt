@@ -97,6 +97,8 @@ import cp.player.app.ui.theme.description
 import cp.player.app.ui.theme.displayName
 import cp.player.app.ui.theme.isPlatformColorSourceAvailable
 import cp.player.app.ui.util.UiEvents
+import cp.player.app.widget.WidgetPlatformControl
+import cp.player.app.widget.WidgetSizePreset
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -541,6 +543,107 @@ class AppearanceSettingsScreen(
                             )
                         }
                     }
+                }
+
+                // 3.5 跨平台 M3E 小组件
+                if (WidgetPlatformControl.isDesktopWidgetSupported) {
+                    val widgetVisible by WidgetPlatformControl.isDesktopWidgetVisible.collectAsState()
+                    val widgetPreset by WidgetPlatformControl.desktopWidgetPreset.collectAsState()
+                    val widgetOnTop by WidgetPlatformControl.desktopWidgetAlwaysOnTop.collectAsState()
+                    SettingsDynamicSection(s.appearance.desktopWidgetSection) {
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.appearance.desktopWidgetTitle,
+                                modifier = Modifier.settingsSearchTarget("appearance_desktop_widget", targetSettingId),
+                                subtitle = s.appearance.desktopWidgetNote,
+                                checked = widgetVisible,
+                                onCheckedChange = WidgetPlatformControl::setDesktopWidgetVisible,
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        if (widgetVisible ||
+                            targetSettingId == "appearance_desktop_widget_preset" ||
+                            targetSettingId == "appearance_desktop_widget_pin"
+                        ) {
+                            item { index, total ->
+                                SettingsSegmentedItem(
+                                    title = s.appearance.desktopWidgetPreset,
+                                    modifier = Modifier.settingsSearchTarget("appearance_desktop_widget_preset", targetSettingId),
+                                    options = listOf(
+                                        s.appearance.desktopWidgetPresetCompactBar,
+                                        s.appearance.desktopWidgetPresetControlCard,
+                                        s.appearance.desktopWidgetPresetSquareTile,
+                                    ),
+                                    selectedIndex = widgetPreset.ordinal,
+                                    onSelect = { idx ->
+                                        WidgetSizePreset.entries.getOrNull(idx)
+                                            ?.let(WidgetPlatformControl::setDesktopWidgetPreset)
+                                    },
+                                    index = index,
+                                    total = total,
+                                )
+                            }
+                            item { index, total ->
+                                SettingsSwitchItem(
+                                    title = s.appearance.desktopWidgetAlwaysOnTop,
+                                    modifier = Modifier.settingsSearchTarget("appearance_desktop_widget_pin", targetSettingId),
+                                    subtitle = s.appearance.desktopWidgetAlwaysOnTopNote,
+                                    checked = widgetOnTop,
+                                    onCheckedChange = WidgetPlatformControl::setDesktopWidgetAlwaysOnTop,
+                                    index = index,
+                                    total = total,
+                                )
+                            }
+                        }
+                    }
+                } else if (isAndroid) {
+                    SettingsDynamicSection(s.appearance.androidWidgetSection) {
+                        item { index, total ->
+                            SettingsClickItem(
+                                title = s.appearance.androidWidgetPinBar,
+                                modifier = Modifier.settingsSearchTarget("appearance_android_widget_pin", targetSettingId),
+                                subtitle = s.appearance.androidWidgetPinBarNote,
+                                onClick = {
+                                    val ok = WidgetPlatformControl.requestPinAndroidWidget(WidgetSizePreset.COMPACT_BAR)
+                                    UiEvents.notify(
+                                        if (ok) s.appearance.androidWidgetPinRequested else s.appearance.androidWidgetPinUnsupported,
+                                    )
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsClickItem(
+                                title = s.appearance.androidWidgetPinCard,
+                                subtitle = s.appearance.androidWidgetPinCardNote,
+                                onClick = {
+                                    val ok = WidgetPlatformControl.requestPinAndroidWidget(WidgetSizePreset.CONTROL_CARD)
+                                    UiEvents.notify(
+                                        if (ok) s.appearance.androidWidgetPinRequested else s.appearance.androidWidgetPinUnsupported,
+                                    )
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsClickItem(
+                                title = s.appearance.androidWidgetPinSquare,
+                                subtitle = s.appearance.androidWidgetPinSquareNote,
+                                onClick = {
+                                    val ok = WidgetPlatformControl.requestPinAndroidWidget(WidgetSizePreset.SQUARE_TILE)
+                                    UiEvents.notify(
+                                        if (ok) s.appearance.androidWidgetPinRequested else s.appearance.androidWidgetPinUnsupported,
+                                    )
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                    }
+                    SettingsNote(s.appearance.androidWidgetPinNote)
                 }
 
                 // 4. 播放界面与歌词选项（Android 端及桌面手机预览模式展示手机播放器样式与偏好）

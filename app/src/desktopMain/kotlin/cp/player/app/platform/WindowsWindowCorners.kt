@@ -39,8 +39,8 @@ internal object WindowsWindowCorners {
      *
      * 失败一律**吞掉异常**：圆角是纯外观，拿不到就当直角用，绝不能因此让应用起不来。
      */
-    fun applyRoundCorners(): Boolean {
-        if (applied) return true
+    fun applyRoundCorners(force: Boolean = false): Boolean {
+        if (applied && !force) return true
         if (!isWindows()) {
             applied = true
             return true

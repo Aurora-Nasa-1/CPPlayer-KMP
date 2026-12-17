@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CPPlayer</string>
+    <string name="widget_tap_to_open">Tap to open CPPlayer</string>
+    <string name="widget_album_art">Album artwork</string>
+    <string name="widget_action_play">Play</string>
+    <string name="widget_action_pause">Pause</string>
+    <string name="widget_action_next">Next track</string>
+    <string name="widget_action_prev">Previous track</string>
+    <string name="widget_action_shuffle">Shuffle</string>
+    <string name="widget_action_repeat">Repeat mode</string>
+    <string name="widget_action_favorite">Favorite</string>
+    <string name="widget_up_next">Up next</string>
+    <string name="widget_bar_4x1_label">CPPlayer 4×1 Bar (M3E)</string>
+    <string name="widget_bar_4x1_desc">Compact Material 3 Expressive player bar with wavy progress</string>
+    <string name="widget_control_4x2_label">CPPlayer 4×2 Card (M3E)</string>
+    <string name="widget_control_4x2_desc">Full Material 3 Expressive card with wavy progress, shuffle, repeat, and favorite</string>
+    <string name="widget_square_2x2_label">CPPlayer 2×2 Tile (M3E)</string>
+    <string name="widget_square_2x2_desc">Square Material 3 Expressive cover tile with morphing play button</string>
+</resources>

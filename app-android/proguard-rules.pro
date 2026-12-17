@@ -153,3 +153,8 @@
     native <methods>;
 }
 
+# Glance AppWidget 回调与接收器由系统 / Glance 反射实例化。
+-keep class * extends androidx.glance.appwidget.action.ActionCallback { <init>(); }
+-keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver { <init>(); }
+-keep class cp.player.app.widget.** { *; }
+

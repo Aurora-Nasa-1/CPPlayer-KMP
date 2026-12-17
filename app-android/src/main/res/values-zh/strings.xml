@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CPPlayer</string>
+    <string name="widget_tap_to_open">点击打开 CPPlayer</string>
+    <string name="widget_album_art">专辑封面</string>
+    <string name="widget_action_play">播放</string>
+    <string name="widget_action_pause">暂停</string>
+    <string name="widget_action_next">下一首</string>
+    <string name="widget_action_prev">上一首</string>
+    <string name="widget_action_shuffle">随机播放</string>
+    <string name="widget_action_repeat">循环模式</string>
+    <string name="widget_action_favorite">收藏</string>
+    <string name="widget_up_next">接下来播放</string>
+    <string name="widget_bar_4x1_label">CPPlayer 4×1 悬浮条 (M3E)</string>
+    <string name="widget_bar_4x1_desc">紧凑 M3E 播控横条，含封面、曲名/歌词与波形进度</string>
+    <string name="widget_control_4x2_label">CPPlayer 4×2 播控卡 (M3E)</string>
+    <string name="widget_control_4x2_desc">完整 M3E 播控卡片，含波形进度、雕塑感走带、随机/循环/收藏</string>
+    <string name="widget_square_2x2_label">CPPlayer 2×2 封面方格 (M3E)</string>
+    <string name="widget_square_2x2_desc">方形 M3E 拼图方格，含封面、形变播放键与切歌控制</string>
+</resources>

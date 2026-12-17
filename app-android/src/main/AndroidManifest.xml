@@ -220,6 +220,43 @@
         <meta-data
             android:name="io.sentry.auto-init"
             android:value="false" />
+
+        <!-- M3 Expressive 桌面小组件（4×1 悬浮条 / 4×2 播控卡 / 2×2 封面方格） -->
+        <receiver
+            android:name="cp.player.app.widget.CpBarWidget4x1Receiver"
+            android:exported="true"
+            android:label="@string/widget_bar_4x1_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/cp_widget_bar_4x1_info" />
+        </receiver>
+
+        <receiver
+            android:name="cp.player.app.widget.CpControlWidget4x2Receiver"
+            android:exported="true"
+            android:label="@string/widget_control_4x2_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/cp_widget_control_4x2_info" />
+        </receiver>
+
+        <receiver
+            android:name="cp.player.app.widget.CpSquareWidget2x2Receiver"
+            android:exported="true"
+            android:label="@string/widget_square_2x2_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/cp_widget_square_2x2_info" />
+        </receiver>
     </application>
 
 </manifest>

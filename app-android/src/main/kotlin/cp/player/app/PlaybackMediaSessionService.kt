@@ -34,6 +34,8 @@ class PlaybackMediaSessionService : MediaSessionService() {
 
     override fun onCreate() {
         (application as? CPPlayerApplication)?.backend
+        AppModel.markInitialized()
+        cp.player.app.widget.NowPlayingWidgetCoordinator.start()
         super.onCreate()
         // ⚠️ 预热磁盘缓存（SimpleCache 首次构造要开 SQLite，是主线程 IO 大头）。
         // 同步在 onCreate（主线程）做的话，首次播放那一下会被拖住；

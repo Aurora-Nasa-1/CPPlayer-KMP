@@ -518,6 +518,28 @@ interface AppearanceStrings {
     val playlistFastScrollbar: String
     val playlistFastScrollbarNote: String
 
+    // —— 跨平台 M3E 桌面小组件 ——
+    val desktopWidgetSection: String
+    val desktopWidgetTitle: String
+    val desktopWidgetNote: String
+    val desktopWidgetPreset: String
+    val desktopWidgetPresetCompactBar: String
+    val desktopWidgetPresetControlCard: String
+    val desktopWidgetPresetSquareTile: String
+    val desktopWidgetAlwaysOnTop: String
+    val desktopWidgetAlwaysOnTopNote: String
+
+    val androidWidgetSection: String
+    val androidWidgetPinBar: String
+    val androidWidgetPinBarNote: String
+    val androidWidgetPinCard: String
+    val androidWidgetPinCardNote: String
+    val androidWidgetPinSquare: String
+    val androidWidgetPinSquareNote: String
+    val androidWidgetPinNote: String
+    val androidWidgetPinUnsupported: String
+    val androidWidgetPinRequested: String
+
     val songSwipeActions: String
     val songSwipeActionsNote: String
     val playlistDoubleClickToPlay: String

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cp_widget_surface">#211F26</color>
+    <color name="cp_widget_inner">#2B2930</color>
+    <color name="cp_widget_on_surface">#E6E0E9</color>
+    <color name="cp_widget_on_surface_variant">#CAC4D0</color>
+    <color name="cp_widget_primary">#D0BCFF</color>
+    <color name="cp_widget_on_primary">#381E72</color>
+    <color name="cp_widget_secondary_container">#4A4458</color>
+    <color name="cp_widget_on_secondary_container">#E8DEF8</color>
+</resources>
