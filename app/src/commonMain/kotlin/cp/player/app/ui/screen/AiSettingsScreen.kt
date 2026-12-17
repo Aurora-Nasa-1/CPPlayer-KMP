@@ -25,9 +25,11 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -45,6 +47,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cp.player.app.ai.AiSearchEngine
+import cp.player.app.ai.LibraryVectorIndex
+import cp.player.app.ai.SongProfileStore
 import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.a2ui.rememberA2uiEntryEnabled
@@ -105,6 +109,9 @@ class AiSettingsScreen(private val targetSettingId: String? = null) : RoutePage 
         val translationService = remember { runCatching { MusicBackend.instance.aiLyricsTranslation }.getOrNull() }
         val translationProgress = translationService?.statusFlow?.collectAsState()?.value ?: AiLyricsTranslationProgress.Idle
         val debugEntries by AiDebugLog.entriesFlow.collectAsState()
+        val usageSnapshot by manager.usage.snapshot.collectAsState()
+        var pendingKaraokeConfirm by remember { mutableStateOf(false) }
+        var probeNotice by remember { mutableStateOf<String?>(null) }
         val clipboardManager = LocalClipboardManager.current
         var cachedAlignmentCount by remember(alignmentProgress) {
             mutableIntStateOf(runCatching { alignmentService?.cache?.countCachedEntries() ?: 0 }.getOrDefault(0))
@@ -116,7 +123,17 @@ class AiSettingsScreen(private val targetSettingId: String? = null) : RoutePage 
         var cachedEmbeddingCount by remember(config.aiSearchEnabled) {
             mutableIntStateOf(runCatching { AiSearchEngine.shared.embeddingCacheSize() }.getOrDefault(0))
         }
+        var cachedVectorIndexCount by remember(config.aiSearchEnabled) {
+            mutableIntStateOf(runCatching { LibraryVectorIndex.shared.size() }.getOrDefault(0))
+        }
+        var cachedProfileCount by remember(config.aiSearchEnabled, config.songProfilingEnabled) {
+            mutableIntStateOf(runCatching { SongProfileStore.shared.size() }.getOrDefault(0))
+        }
         var aiSearchCacheFeedback by remember { mutableStateOf<String?>(null) }
+        val annualAiCache = remember { runCatching { MusicBackend.instance.annualAiCache }.getOrNull() }
+        var cachedAnnualCount by remember(config.annualInsightsEnabled) {
+            mutableIntStateOf(runCatching { annualAiCache?.countCachedEntries() ?: 0 }.getOrDefault(0))
+        }
         val scope = rememberCoroutineScope()
         val haptics = LocalCpHaptics.current
 
@@ -182,6 +199,29 @@ class AiSettingsScreen(private val targetSettingId: String? = null) : RoutePage 
                 )
                 SettingsNote(s.ai.settingsIntro)
 
+                if (pendingKaraokeConfirm) {
+                    AlertDialog(
+                        onDismissRequest = { pendingKaraokeConfirm = false },
+                        title = { Text("开启「${AiFeatureId.KARAOKE_ALIGNMENT.displayName}」？") },
+                        text = {
+                            Text(
+                                AiFeatureId.KARAOKE_ALIGNMENT.disclosure + "\n\n" +
+                                    AiFeatureId.KARAOKE_ALIGNMENT.summaryLine(),
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                pendingKaraokeConfirm = false
+                                confirmHaptic()
+                                manager.setFeatureEnabled(AiFeatureId.KARAOKE_ALIGNMENT, true)
+                            }) { Text("我已了解，开启") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { pendingKaraokeConfirm = false }) { Text("取消") }
+                        },
+                    )
+                }
+
                 SettingsSection(s.ai.sectionMaster) {
                     SettingsSwitchItem(
                         title = s.ai.masterTitle,
@@ -237,6 +277,32 @@ class AiSettingsScreen(private val targetSettingId: String? = null) : RoutePage 
                         value = config.apiKey,
                         onCommit = { value ->
                             manager.updateConfig(config.copy(apiKey = value.trim()))
+                            if (value.isNotBlank()) {
+                                // 填完 Key 自动验证连通并探测能力，避免用户用到某个功能时才发现 Key 不对
+                                isTesting = true
+                                testResult = null
+                                testIsSuccess = null
+                                probeNotice = null
+                                scope.launch {
+                                    val result = manager.verifyAndProbe()
+                                    isTesting = false
+                                    result.fold(
+                                        onSuccess = { probe ->
+                                            testIsSuccess = true
+                                            testResult = s.ai.testConnectionSucceeded(probe.latencyMs)
+                                            availableModels = probe.availableModels.ifEmpty { config.provider.presetModels }
+                                            probeNotice = buildString {
+                                                probe.autoEmbeddingModel?.let { append("已自动采用向量化模型：$it。") }
+                                                if (!probe.supportsAudioInput) append("当前服务商可能不支持音频输入，「逐字歌词对齐」不可用。")
+                                            }.ifBlank { null }
+                                        },
+                                        onFailure = { failure ->
+                                            testIsSuccess = false
+                                            testResult = failure.message ?: s.ai.testConnectionFailed
+                                        },
+                                    )
+                                }
+                            }
                         },
                         validate = { null },
                         subtitle = s.ai.apiKeyNote,
@@ -292,8 +358,12 @@ class AiSettingsScreen(private val targetSettingId: String? = null) : RoutePage 
                             icon = Icons.Rounded.GraphicEq,
                             checked = config.karaokeAlignmentEnabled,
                             onCheckedChange = { enabled ->
-                                confirmHaptic()
-                                manager.setFeatureEnabled(AiFeatureId.KARAOKE_ALIGNMENT, enabled)
+                                if (enabled) {
+                                    pendingKaraokeConfirm = true
+                                } else {
+                                    confirmHaptic()
+                                    manager.setFeatureEnabled(AiFeatureId.KARAOKE_ALIGNMENT, false)
+                                }
                             },
                             index = index,
                             total = total,
@@ -510,6 +580,29 @@ class AiSettingsScreen(private val targetSettingId: String? = null) : RoutePage 
                             )
                         }
                         item { index, total ->
+                            val dimValues = listOf(0, 256, 512, 768, 1024, 1536)
+                            val dimOptions = dimValues.map { d ->
+                                if (d == 0) s.ai.embeddingDimensionsDefault else "$d"
+                            }
+                            val selectedDimIdx = dimValues.indexOf(config.embeddingDimensions).let {
+                                if (it >= 0) it else 0
+                            }
+                            SettingsDropdownItem(
+                                title = s.ai.embeddingDimensionsTitle,
+                                subtitle = s.ai.embeddingDimensionsNote,
+                                options = dimOptions,
+                                selectedIndex = selectedDimIdx,
+                                onSelect = { pickedIdx ->
+                                    confirmHaptic()
+                                    val targetDim = dimValues.getOrElse(pickedIdx) { 0 }
+                                    manager.updateConfig(config.copy(embeddingDimensions = targetDim))
+                                    LibraryVectorIndex.shared.requestSync()
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
                             SettingsTextInputItem(
                                 title = s.ai.aiSearchModelTitle,
                                 value = config.aiSearchModel,
@@ -523,17 +616,42 @@ class AiSettingsScreen(private val targetSettingId: String? = null) : RoutePage 
                             )
                         }
                         item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.ai.aiSearchProfilingTitle,
+                                subtitle = s.ai.aiSearchProfilingNote,
+                                checked = config.songProfilingEnabled,
+                                onCheckedChange = { enabled ->
+                                    confirmHaptic()
+                                    manager.updateConfig(config.copy(songProfilingEnabled = enabled))
+                                    if (enabled) {
+                                        LibraryVectorIndex.shared.requestSync()
+                                    }
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            val hasAnyCache = cachedEmbeddingCount > 0 ||
+                                cachedVectorIndexCount > 0 ||
+                                cachedProfileCount > 0
                             SettingsButtonItem(
                                 text = s.ai.aiSearchClearCache,
-                                subtitle = aiSearchCacheFeedback ?: s.ai.aiSearchCacheNote(cachedEmbeddingCount),
+                                subtitle = aiSearchCacheFeedback ?: s.ai.aiSearchIndexCacheNote(
+                                    cachedCount = cachedEmbeddingCount,
+                                    vectorCount = cachedVectorIndexCount,
+                                    profileCount = cachedProfileCount,
+                                ),
                                 icon = Icons.Rounded.DeleteSweep,
-                                enabled = cachedEmbeddingCount > 0,
+                                enabled = hasAnyCache,
                                 index = index,
                                 total = total,
                                 onClick = {
                                     confirmHaptic()
                                     AiSearchEngine.shared.clearCaches()
                                     cachedEmbeddingCount = 0
+                                    cachedVectorIndexCount = 0
+                                    cachedProfileCount = 0
                                     aiSearchCacheFeedback = s.ai.aiSearchCacheCleared
                                 },
                             )
@@ -579,6 +697,53 @@ class AiSettingsScreen(private val targetSettingId: String? = null) : RoutePage 
                                 subtitle = s.ai.queueContinueModelNote,
                                 index = index,
                                 total = total,
+                            )
+                        }
+                    }
+                    item { index, total ->
+                        SettingsSwitchItem(
+                            title = s.ai.annualInsightsTitle,
+                            subtitle = s.ai.annualInsightsNote,
+                            icon = Icons.Rounded.AutoAwesome,
+                            checked = config.annualInsightsEnabled,
+                            onCheckedChange = { enabled ->
+                                confirmHaptic()
+                                manager.setFeatureEnabled(AiFeatureId.ANNUAL_INSIGHTS, enabled)
+                            },
+                            index = index,
+                            total = total,
+                            modifier = Modifier.settingsSearchTarget("ai_annual_insights", targetSettingId),
+                        )
+                    }
+                    if (config.annualInsightsEnabled) {
+                        item { index, total ->
+                            SettingsTextInputItem(
+                                title = s.ai.annualInsightsModelTitle,
+                                value = config.annualInsightsModel,
+                                onCommit = { value ->
+                                    manager.updateConfig(config.copy(annualInsightsModel = value.trim()))
+                                },
+                                validate = { null },
+                                subtitle = s.ai.annualInsightsModelNote,
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsButtonItem(
+                                text = s.ai.annualInsightsClearCache,
+                                subtitle = s.ai.annualInsightsCacheNote(cachedAnnualCount),
+                                icon = Icons.Rounded.DeleteSweep,
+                                enabled = cachedAnnualCount > 0,
+                                index = index,
+                                total = total,
+                                onClick = {
+                                    confirmHaptic()
+                                    val removed = runCatching { annualAiCache?.clear() ?: 0 }.getOrDefault(0)
+                                    cp.player.app.insights.AnnualAiNarrativeService.shared.clearCachedStates()
+                                    cachedAnnualCount = 0
+                                    cacheClearFeedback = s.ai.annualInsightsCacheCleared(removed)
+                                },
                             )
                         }
                     }
@@ -650,6 +815,55 @@ class AiSettingsScreen(private val targetSettingId: String? = null) : RoutePage 
                         text = message,
                         emphasis = SettingsNoteEmphasis.INFO,
                     )
+                }
+
+                probeNotice?.let { SettingsNote(text = it, emphasis = SettingsNoteEmphasis.INFO) }
+
+                SettingsNote(
+                    text = "数据外发与成本说明\n" + AiFeatureId.entries.joinToString("\n") {
+                        "· ${it.displayName}：${it.summaryLine()}"
+                    },
+                    emphasis = SettingsNoteEmphasis.INFO,
+                )
+
+                run {
+                    fun fmt(n: Long) = if (n >= 10_000) "${n / 10_000}.${(n % 10_000) / 1_000} 万" else n.toString()
+                    val budgetValues = listOf(0L, 100_000L, 500_000L, 2_000_000L, 10_000_000L)
+                    val budgetOptions = listOf("不限制", "10 万 tokens", "50 万 tokens", "200 万 tokens", "1000 万 tokens")
+                    SettingsSection("用量与预算") {
+                        SettingsDropdownItem(
+                            title = "近 30 天用量预算",
+                            subtitle = "达到上限后 AI 功能暂停（已用 约 ${fmt(usageSnapshot.windowTokens)} tokens）",
+                            options = budgetOptions,
+                            selectedIndex = budgetValues.indexOf(config.tokenBudget).coerceAtLeast(0),
+                            icon = Icons.Rounded.Speed,
+                            onSelect = { index ->
+                                confirmHaptic()
+                                manager.updateConfig(config.copy(tokenBudget = budgetValues[index]))
+                            },
+                            index = 0,
+                            total = 2,
+                        )
+                        SettingsButtonItem(
+                            text = "清零用量统计",
+                            subtitle = "今天 ${usageSnapshot.todayRequests} 次 · 约 ${fmt(usageSnapshot.todayTokens)} tokens；近 30 天 ${usageSnapshot.windowRequests} 次",
+                            icon = Icons.Rounded.DeleteSweep,
+                            enabled = usageSnapshot.windowRequests > 0,
+                            index = 1,
+                            total = 2,
+                            onClick = { confirmHaptic(); manager.usage.clear() },
+                        )
+                    }
+                    if (usageSnapshot.byFeature.isNotEmpty()) {
+                        SettingsNote(
+                            text = "各功能用量（近 30 天，“约”表示部分为估算）\n" +
+                                usageSnapshot.byFeature.entries.sortedByDescending { it.value.tokens }.joinToString("\n") { (k, v) ->
+                                    val approx = if (v.exactTokens < v.tokens) "约 " else ""
+                                    "· $k：${v.requests} 次 · $approx${fmt(v.tokens)} tokens"
+                                },
+                            emphasis = SettingsNoteEmphasis.INFO,
+                        )
+                    }
                 }
 
                 SettingsSection(s.ai.sectionGeneration) {
