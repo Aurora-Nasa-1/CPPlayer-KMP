@@ -287,6 +287,23 @@ object RustEngine {
         }
     }
 
+    /** V3 下发：带滤波器类型码，老 `.so` 缺符号时安全返回 false。 */
+    fun setEqualizerV3(
+        enabled: Boolean,
+        freqs: FloatArray,
+        gains: FloatArray,
+        qs: FloatArray,
+        types: IntArray,
+    ): Boolean {
+        if (!isInitialized) return false
+        return try {
+            nativeSetEqualizerV3(enabled, freqs, gains, qs, types)
+        } catch (e: Throwable) {
+            Log.w(TAG, "nativeSetEqualizerV3 failed, fallback to V1", e)
+            setEqualizer(enabled, freqs, gains, qs)
+        }
+    }
+
     fun setFx(
         enabled: Boolean,
         balance: Float,
@@ -576,6 +593,13 @@ object RustEngine {
     private external fun nativeSeek(secs: Double): Boolean
     private external fun nativeSetVolume(vol: Float): Boolean
     private external fun nativeSetEqualizer(enabled: Boolean, freqs: FloatArray, gains: FloatArray, qs: FloatArray): Boolean
+    private external fun nativeSetEqualizerV3(
+        enabled: Boolean,
+        freqs: FloatArray,
+        gains: FloatArray,
+        qs: FloatArray,
+        types: IntArray,
+    ): Boolean
     private external fun nativeSetFx(
         enabled: Boolean, balance: Float, tempo: Float, damp: Float,
         filterHz: Float, delayMs: Float, size: Float, mix: Float,

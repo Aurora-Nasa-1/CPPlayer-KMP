@@ -1070,6 +1070,8 @@ interface AudioEffectStrings {
     val presetJazz: String
     val presetClassical: String
     val presetElectronic: String
+    val presetDance: String
+    val presetAcoustic: String
     val presetCustom: String
 
     // ---- 预设库管理（命名预设 / 钉选排序） ----
@@ -1154,6 +1156,102 @@ interface AudioEffectStrings {
 
     /** 页尾说明：讲清这一层与用户音量的关系（避免误认为两个滑杆重复）。 */
     val levelingNote: String
+
+    // ---- 通用重置 ----
+    val resetSectionAction: String
+
+    // ---- 音色快捷控制（低音 / 高音搁架） ----
+    val sectionTone: String
+    val toneBassTitle: String
+    val toneTrebleTitle: String
+    val toneNote: String
+
+    // ---- 混音拓展（立体声宽度 / 单声道 / 混响） ----
+    val stereoWidthTitle: String
+    val stereoWidthNote: String
+    val monoOutputTitle: String
+    val monoOutputNote: String
+    val reverbTitle: String
+    val reverbNote: String
+    val reverbOff: String
+    val reverbStudio: String
+    val reverbSmallRoom: String
+    val reverbMediumRoom: String
+    val reverbLargeRoom: String
+    val reverbHall: String
+    val reverbChurch: String
+    val reverbPlate: String
+
+    // ---- 专业动态处理（压缩器 / 独立峰值限幅器） ----
+    val sectionDynamics: String
+    val compressorEnabled: String
+    val compressorEnabledNote: String
+    val compressorThreshold: String
+    val compressorRatio: String
+    val compressorAttack: String
+    val compressorRelease: String
+    val compressorMakeup: String
+    val limiterEnabled: String
+    val limiterEnabledNote: String
+    val limiterCeiling: String
+    val limiterRelease: String
+
+    // ---- 空间声场增强 ----
+    val sectionSpatialEnhancement: String
+    val surround360Enabled: String
+    val surround360Note: String
+    val surround360Intensity: String
+    val surround360Rotation: String
+    val panoramic360Enabled: String
+    val panoramic360Note: String
+    val panoramic360Intensity: String
+    val panoramic360Azimuth: String
+    val panoramic360Elevation: String
+    val crossfeedEnabled: String
+    val crossfeedNote: String
+    val crossfeedLowCut: String
+    val crossfeedHighCut: String
+    val crossfeedAttenuation: String
+    val monoBassEnabled: String
+    val monoBassNote: String
+    val monoBassCrossover: String
+    val monoBassAmount: String
+
+    // ---- 音色与动态增强 ----
+    val sectionEnhancement: String
+    val loudnessContourEnabled: String
+    val loudnessContourNote: String
+    val loudnessContourPercent: String
+    val dynamicEqEnabled: String
+    val dynamicEqNote: String
+    val dynamicEqIntensity: String
+    val deEsserAmount: String
+    val deEsserFrequency: String
+    val moogLadderEnabled: String
+    val moogLadderNote: String
+    val moogLadderMode: String
+    val moogModeLp24: String
+    val moogModeLp12: String
+    val moogModeHp24: String
+    val moogModeBp12: String
+    val moogModeNotch: String
+    val moogLadderCutoff: String
+    val moogLadderResonance: String
+    val moogLadderDrive: String
+    val moogLadderMix: String
+    val speakerOutputEnabled: String
+    val speakerOutputNote: String
+    val speakerOutputMode: String
+    val speakerModeElasticity: String
+    val speakerModePowerful: String
+    val speakerModeWide: String
+    val speakerOutputStrength: String
+    val stemEmphasisEnabled: String
+    val stemEmphasisNote: String
+    val stemEmphasisMode: String
+    val stemModeVocals: String
+    val stemModeInstrumental: String
+    val stemEmphasisStrength: String
 }
 
 interface ShortcutStrings {

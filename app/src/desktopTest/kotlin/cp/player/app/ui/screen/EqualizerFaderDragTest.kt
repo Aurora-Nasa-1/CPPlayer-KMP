@@ -93,7 +93,7 @@ class EqualizerFaderDragTest {
     @Test
     fun `推子手势使用绝对定位且不得读捕获的 band 增益`() {
         val source = readSource(
-            "src/commonMain/kotlin/cp/player/app/ui/screen/AudioEffectSettingsScreen.kt",
+            "src/commonMain/kotlin/cp/player/app/ui/screen/AudioEffectEqViews.kt",
         )
         val dragBlock = source
             .substringAfter("awaitEachGesture {")
@@ -142,10 +142,10 @@ class EqualizerFaderDragTest {
         assertEquals(EqualizerViewMode.HYBRID, EqualizerViewMode.GRAPH.next())
         assertEquals(EqualizerViewMode.SLIDERS, EqualizerViewMode.HYBRID.next())
         val source = readSource(
-            "src/commonMain/kotlin/cp/player/app/ui/screen/AudioEffectSettingsScreen.kt",
+            "src/commonMain/kotlin/cp/player/app/ui/screen/AudioEffectEqViews.kt",
         )
         val bodyBlock = source
-            .substringAfter("private fun EqualizerViewBody(")
+            .substringAfter("internal fun EqualizerViewBody(")
             .substringBefore("internal fun slidersPageCount")
         assertTrue(bodyBlock.isNotEmpty(), "应能定位到三视图主体函数")
         for (mode in listOf("SLIDERS", "GRAPH", "HYBRID")) {

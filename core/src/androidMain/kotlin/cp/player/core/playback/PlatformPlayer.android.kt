@@ -20,6 +20,8 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.drm.ExoMediaDrm
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
@@ -167,11 +169,24 @@ object SharedMedia3Player {
         )
     }
 
+    internal val audioEffectProcessor = Media3AudioEffectProcessor()
+
     @Synchronized
     fun get(context: android.content.Context): ExoPlayer = instance ?: ExoPlayer.Builder(
         context,
         // 解码器回退：首选解码器不支持该编码时自动换一个，显著提升格式兼容性。
-        DefaultRenderersFactory(context).setEnableDecoderFallback(true),
+        // 挂载软件 DSP 处理器以支撑全量音效（PEQ / 前级 / 音色 / 空间环绕 / 动态处理等）。
+        object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                context: android.content.Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(arrayOf(audioEffectProcessor))
+                .build()
+        }.setEnableDecoderFallback(true),
     )
         .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultHttpDataSource.Factory()))
         .setAudioAttributes(
@@ -909,25 +924,12 @@ internal class Media3PlatformPlayer(
      * （进而读 `audioSessionId`、提前申请音频会话）。所以**先判版本**，
      * 老系统直接短路，不碰链。
      */
-    override val audioEffectCapabilities: AudioEffectCapabilities
-        get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            obtainAudioEffectChain().capabilities
-        } else {
-            AudioEffectCapabilities.NONE
-        }
+    override val audioEffectCapabilities: AudioEffectCapabilities =
+        AudioEffectCapabilities.ANDROID_MEDIA3_DSP
 
     override fun applyAudioEffect(config: AudioEffectConfig) {
         pendingAudioEffect = config
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
-        var sessionId = 0
-        runOnMainThread {
-            sessionId = runCatching { player.audioSessionId }.getOrDefault(0)
-        }
-        if (sessionId != 0 && sessionId != observedSessionId) {
-            observedSessionId = sessionId
-            obtainAudioEffectChain().onAudioSessionChanged(sessionId)
-        }
-        obtainAudioEffectChain().apply(config)
+        SharedMedia3Player.audioEffectProcessor.setConfig(config)
     }
 
     private fun publishPosition() {
@@ -944,9 +946,7 @@ internal class Media3PlatformPlayer(
         }
         if (actual == -1L) return
 
-        // 音频会话可能随换源重建 ⇒ 挂在旧会话上的效果会静默失效。
-        // 在这里顺带观察（位置轮询本来就在跑，不额外增加定时器）。
-        syncAudioSession()
+        // 音效已迁至 Media3AudioEffectProcessor（PCM 软件链路），不再依赖 audioSessionId 绑定。
 
         // 装载/缓冲中：seek 到未缓冲区间要先建连拿首包，宽限期必须放宽，
         // 否则 800ms 一到就把乐观值丢掉，进度条回弹——用户看到的就是「seek 没生效」。
@@ -983,22 +983,7 @@ internal class Media3PlatformPlayer(
      * 未应用过（`pendingAudioEffect == null`）说明用户没开音效，
      * 此时连 `audioSessionId` 都不该读（读它会促使 ExoPlayer 申请会话）。
      */
-    private fun syncAudioSession() {
-        if (pendingAudioEffect == null) return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
-        var sessionId = 0
-        runOnMainThread {
-            sessionId = runCatching { player.audioSessionId }.getOrDefault(0)
-        }
-        // 0 = 会话尚未建立；与上次相同 = 没变。两种都不需要动作。
-        if (sessionId == 0 || sessionId == observedSessionId) return
-        observedSessionId = sessionId
-        val chain = obtainAudioEffectChain()
-        chain.onAudioSessionChanged(sessionId)
-        // 重建后重放配置：链内部的 lastConfig 在「首次还没应用过」时仍是默认的 OFF，
-        // 由这里显式补一次，保证「会话后建」的路径也拿到用户设置。
-        pendingAudioEffect?.let(chain::apply)
-    }
+    private fun syncAudioSession() = Unit
 
     private companion object {
         /** 位置轮询间隔：ExoPlayer 无位置回调，需自行拉取。 */

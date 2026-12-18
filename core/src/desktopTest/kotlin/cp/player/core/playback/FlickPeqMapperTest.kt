@@ -286,4 +286,68 @@ class FlickPeqMapperTest {
         assertEquals(a.signature(), b.signature())
         assertTrue(a.signature() != c.signature())
     }
+
+    // ============================ 拓展音效（音色 / 混响 / 单声道 / 专业动态） ============================
+
+    @Test
+    fun `tone shelves append low and high shelf bands when filter types are supported`() {
+        val plan = FlickPeqMapper.peqPlan(
+            equalizer = EqualizerConfig(enabled = false),
+            tone = ToneConfig(bassGainDb = 5f, trebleGainDb = -3f),
+            supportsFilterTypes = true,
+        )
+        assertTrue(plan.active)
+        assertContentEquals(floatArrayOf(ToneConfig.BASS_FREQ_HZ, ToneConfig.TREBLE_FREQ_HZ), plan.freqsHz)
+        assertContentEquals(floatArrayOf(5f, -3f), plan.gainsDb)
+        assertContentEquals(
+            intArrayOf(EqFilterType.LOW_SHELF.engineCode, EqFilterType.HIGH_SHELF.engineCode),
+            plan.types,
+        )
+
+        val unsupported = FlickPeqMapper.peqPlan(
+            equalizer = EqualizerConfig(enabled = false),
+            tone = ToneConfig(bassGainDb = 5f, trebleGainDb = -3f),
+            supportsFilterTypes = false,
+        )
+        assertFalse(unsupported.active, "不支持滤波器类型的旧库不得把搁架误当峰值滤波下发")
+    }
+
+    @Test
+    fun `mono output and reverb preset map cleanly into fxPlan`() {
+        val mono = FlickPeqMapper.fxPlan(MixerConfig(stereoWidth = 1.6f, monoOutput = true))
+        assertTrue(mono.enabled)
+        assertEquals(0f, mono.width, 1e-6f)
+        assertEquals(0f, mono.mix, 1e-6f)
+
+        val hall = FlickPeqMapper.fxPlan(MixerConfig(reverbPreset = ReverbPreset.HALL))
+        assertTrue(hall.enabled)
+        assertTrue(hall.mix > 0.2f && hall.feedback > 0.4f)
+        assertEquals(1f, hall.width, 1e-6f)
+    }
+
+    @Test
+    fun `standalone compressor and limiter merge with leveling cleanly`() {
+        val standalone = FlickPeqMapper.dynamicsPlan(
+            leveling = LevelingConfig(enabled = false),
+            compressor = CompressorConfig(
+                enabled = true,
+                thresholdDb = -24f,
+                ratio = 6f,
+                attackMs = 5f,
+                releaseMs = 250f,
+                makeupGainDb = 4f,
+            ),
+            limiter = LimiterConfig(enabled = true, ceilingDb = -2f, releaseMs = 60f),
+            overallEnabled = true,
+        )
+        assertTrue(standalone.compressorEnabled)
+        assertEquals(-24f, standalone.thresholdDb, 1e-6f)
+        assertEquals(6f, standalone.ratio, 1e-6f)
+        assertEquals(5f, standalone.attackMs, 1e-6f)
+        assertEquals(250f, standalone.releaseMs, 1e-6f)
+        assertEquals(4f, standalone.makeupGainDb, 1e-6f)
+        assertTrue(standalone.limiterEnabled)
+        assertEquals(-2f, standalone.ceilingDb, 1e-6f)
+        assertEquals(60f, standalone.limiterReleaseMs, 1e-6f)
+    }
 }

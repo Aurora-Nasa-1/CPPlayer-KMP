@@ -97,6 +97,12 @@ class DesktopHiResPlatformPlayer(
             supportsVirtualizer = true,
             supportsLeveling = DesktopHiResEngine.supportsExtendedFeatures,
             supportsFilterTypes = DesktopHiResEngine.supportsFilterTypes,
+            supportsTone = DesktopHiResEngine.supportsFilterTypes,
+            supportsStereoWidth = true,
+            supportsMonoOutput = true,
+            supportsReverb = true,
+            supportsCompressor = DesktopHiResEngine.supportsExtendedFeatures,
+            supportsLimiter = DesktopHiResEngine.supportsExtendedFeatures,
         )
 
     // ============ 引擎级通用能力 ============
@@ -672,9 +678,19 @@ class DesktopHiResPlatformPlayer(
         lastAudioEffectConfig = config
         if (!DesktopHiResEngine.isAvailable) return
 
-        val peq = FlickPeqMapper.peqPlan(config.equalizer)
-        val fx = FlickPeqMapper.fxPlan(config.mixer)
-        val dynamics = FlickPeqMapper.dynamicsPlan(config.leveling, config.enabled)
+        val typesSupported = DesktopHiResEngine.supportsFilterTypes
+        val peq = if (config.enabled) {
+            FlickPeqMapper.peqPlan(config.equalizer, config.tone, typesSupported)
+        } else {
+            FlickPeqMapper.PeqPlan.EMPTY
+        }
+        val fx = if (config.enabled) FlickPeqMapper.fxPlan(config.mixer) else FlickPeqMapper.FxPlan.OFF
+        val dynamics = FlickPeqMapper.dynamicsPlan(
+            leveling = config.leveling,
+            compressor = config.compressor,
+            limiter = config.limiter,
+            overallEnabled = config.enabled,
+        )
         val dynamicsSupported = DesktopHiResEngine.supportsExtendedFeatures
         val preampSupported = DesktopHiResEngine.supportsPreamp
         val peqSignature = peq.signature()
@@ -706,9 +722,19 @@ class DesktopHiResPlatformPlayer(
     private fun dispatchAudioEffectLocked(config: AudioEffectConfig) {
         val preamp = FlickPeqMapper.preampPlan(config)
         val preampSupported = DesktopHiResEngine.supportsPreamp
-        val peq = FlickPeqMapper.peqPlan(config.equalizer)
-        val fx = FlickPeqMapper.fxPlan(config.mixer)
-        val dynamics = FlickPeqMapper.dynamicsPlan(config.leveling, config.enabled)
+        val typesSupported = DesktopHiResEngine.supportsFilterTypes
+        val peq = if (config.enabled) {
+            FlickPeqMapper.peqPlan(config.equalizer, config.tone, typesSupported)
+        } else {
+            FlickPeqMapper.PeqPlan.EMPTY
+        }
+        val fx = if (config.enabled) FlickPeqMapper.fxPlan(config.mixer) else FlickPeqMapper.FxPlan.OFF
+        val dynamics = FlickPeqMapper.dynamicsPlan(
+            leveling = config.leveling,
+            compressor = config.compressor,
+            limiter = config.limiter,
+            overallEnabled = config.enabled,
+        )
         val dynamicsSupported = DesktopHiResEngine.supportsExtendedFeatures
         val preampSignature = if (preampSupported) preamp.signature() else "unsupported"
         val peqSignature = peq.signature()
@@ -732,7 +758,6 @@ class DesktopHiResPlatformPlayer(
         if (peqSignature != lastPeqSignature) {
             // ⚠️ 只有**引擎真的接受了**才记指纹：引擎尚未 init（或 AudioEngineHandle 未建）时
             // setEqualizer 返回 false，此时不锁死指纹并在 load() 时由 replayEngineStateLocked 补发。
-            val typesSupported = DesktopHiResEngine.supportsFilterTypes
             val applied: Boolean = when {
                 peq.active && typesSupported -> DesktopHiResEngine.setEqualizerV3(
                     enabled = true,
@@ -770,10 +795,13 @@ class DesktopHiResPlatformPlayer(
                 DesktopHiResEngine.setFx(
                     enabled = fx.enabled,
                     balance = fx.balance,
+                    damp = fx.damp,
+                    filterHz = fx.filterHz,
+                    delayMs = fx.delayMs,
+                    size = fx.size,
+                    mix = fx.mix,
+                    feedback = fx.feedback,
                     width = fx.width,
-                    mix = FlickPeqMapper.CLEAN_FX_MIX,
-                    feedback = FlickPeqMapper.CLEAN_FX_FEEDBACK,
-                    damp = FlickPeqMapper.CLEAN_FX_DAMP,
                 )
             } else {
                 true

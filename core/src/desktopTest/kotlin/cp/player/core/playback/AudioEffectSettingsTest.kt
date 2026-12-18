@@ -309,6 +309,91 @@ class AudioEffectSettingsTest {
             !AudioEffectConfig(preampDb = 0.01f).anyFeatureEnabled,
             "阈值以内的前级残差按直通处理，不能因为浮点噪声挂一条空链",
         )
+        assertTrue(AudioEffectConfig(tone = ToneConfig(bassGainDb = 3f)).anyFeatureEnabled)
+        assertTrue(AudioEffectConfig(mixer = MixerConfig(stereoWidth = 1.4f)).anyFeatureEnabled)
+        assertTrue(AudioEffectConfig(mixer = MixerConfig(monoOutput = true)).anyFeatureEnabled)
+        assertTrue(AudioEffectConfig(mixer = MixerConfig(reverbPreset = ReverbPreset.HALL)).anyFeatureEnabled)
+        assertTrue(AudioEffectConfig(compressor = CompressorConfig(enabled = true)).anyFeatureEnabled)
+        assertTrue(AudioEffectConfig(limiter = LimiterConfig(enabled = true)).anyFeatureEnabled)
+        assertTrue(AudioEffectConfig(spatial = SpatialEffectsConfig(crossfeedEnabled = true)).anyFeatureEnabled)
+        assertTrue(AudioEffectConfig(enhancement = EnhancementConfig(moogLadderEnabled = true)).anyFeatureEnabled)
+    }
+
+    @Test
+    fun `extended Halcyon-inspired effect settings round-trip and clamp safely`() {
+        val storage = FakeSettings()
+        val rich = AudioEffectConfig(
+            enabled = true,
+            preampDb = -4.5f,
+            equalizer = EqualizerConfig(enabled = true, bands = AudioEffectPreset.DANCE.bands),
+            mixer = MixerConfig(
+                balance = 0.25f,
+                virtualizerStrength = 0f,
+                stereoWidth = 1.6f,
+                monoOutput = false,
+                reverbPreset = ReverbPreset.PLATE,
+            ),
+            leveling = LevelingConfig(enabled = true, targetLevelDb = -9f, preventClipping = true),
+            tone = ToneConfig(bassGainDb = 4.5f, trebleGainDb = -2f),
+            compressor = CompressorConfig(
+                enabled = true,
+                thresholdDb = -22f,
+                ratio = 4.5f,
+                attackMs = 8f,
+                releaseMs = 180f,
+                makeupGainDb = 3.5f,
+            ),
+            limiter = LimiterConfig(enabled = true, ceilingDb = -1.5f, releaseMs = 120f),
+            spatial = SpatialEffectsConfig(
+                surround360Enabled = true,
+                surround360Intensity = 75f,
+                surround360RotationSpeed = 45f,
+                panoramic360Enabled = false,
+                panoramic360Intensity = 60f,
+                panoramic360AzimuthDegrees = -30f,
+                panoramic360ElevationDegrees = 15f,
+                crossfeedEnabled = true,
+                crossfeedLowCutHz = 250f,
+                crossfeedHighCutHz = 2500f,
+                crossfeedAttenuationDb = 7.5f,
+                monoBassEnabled = true,
+                monoBassCrossoverHz = 140f,
+                monoBassAmount = 80f,
+            ),
+            enhancement = EnhancementConfig(
+                loudnessContourEnabled = true,
+                loudnessContourPercent = 55f,
+                dynamicEqEnabled = true,
+                dynamicEqIntensity = 65f,
+                deEsserAmount = 50f,
+                deEsserFrequencyHz = 7000f,
+                moogLadderEnabled = true,
+                moogLadderMode = MoogLadderMode.BAND_PASS_12,
+                moogLadderCutoffHz = 3200f,
+                moogLadderResonance = 40f,
+                moogLadderDriveDb = 6f,
+                moogLadderMix = 85f,
+                speakerOutputEnabled = true,
+                speakerOutputMode = SpeakerOutputMode.POWERFUL,
+                speakerOutputStrength = 70f,
+                stemEmphasisEnabled = true,
+                stemEmphasisMode = StemEmphasisMode.INSTRUMENTAL,
+                stemEmphasisStrength = 90f,
+            ),
+        )
+
+        AudioEffectSettings.write(storage, rich)
+        assertEquals(rich, AudioEffectSettings.read(storage))
+
+        storage.putString(AudioEffectSettings.KEY_STEREO_WIDTH, "99.0")
+        storage.putString(AudioEffectSettings.KEY_TONE_BASS_DB, "99.0")
+        storage.putString(AudioEffectSettings.KEY_REVERB_PRESET, "unknown_space")
+        storage.putString(AudioEffectSettings.KEY_MOOG_LADDER_MODE, "invalid_mode")
+        val clamped = AudioEffectSettings.read(storage)
+        assertEquals(MixerConfig.STEREO_WIDTH_MAX, clamped.mixer.stereoWidth)
+        assertEquals(ToneConfig.GAIN_MAX_DB, clamped.tone.bassGainDb)
+        assertEquals(ReverbPreset.OFF, clamped.mixer.reverbPreset)
+        assertEquals(MoogLadderMode.LOW_PASS_24, clamped.enhancement.moogLadderMode)
     }
 
     @Test

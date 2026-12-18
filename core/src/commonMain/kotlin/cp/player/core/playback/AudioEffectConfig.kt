@@ -55,10 +55,20 @@ data class AudioEffectConfig(
     val preampDb: Float = 0f,
     /** PEQ 各段（固定 [EqualizerConfig.EQ_BAND_COUNT] 段）。 */
     val equalizer: EqualizerConfig = EqualizerConfig(),
-    /** 混音：声道平衡 / 声像 + 空间感强度。 */
+    /** 混音：声道平衡 / 立体声宽度 / 单声道输出 / 混响。 */
     val mixer: MixerConfig = MixerConfig(),
     /** 音量均衡：实时响度均衡 / 防爆音。 */
     val leveling: LevelingConfig = LevelingConfig(),
+    /** 音色控制：低频 / 高频搁架快捷调节。 */
+    val tone: ToneConfig = ToneConfig(),
+    /** 专业动态压缩器（独立于简化版响度均衡，支持完整阈值/压缩比/包络/补偿调节）。 */
+    val compressor: CompressorConfig = CompressorConfig(),
+    /** 独立峰值限幅器（在全部音效之后做削顶保护）。 */
+    val limiter: LimiterConfig = LimiterConfig(),
+    /** 空间声场增强（360° 环绕 / 360° 全景 / 耳机互馈 / 低频居中）。 */
+    val spatial: SpatialEffectsConfig = SpatialEffectsConfig(),
+    /** 音色与动态增强（等响度补偿 / 动态 EQ 与齿音抑制 / Moog 梯形滤波 / 外放增强 / 人声伴奏突出）。 */
+    val enhancement: EnhancementConfig = EnhancementConfig(),
 ) {
     /**
      * 任一子功能是否处于开启状态。
@@ -82,8 +92,12 @@ data class AudioEffectConfig(
         get() = abs(preampDb) > PREAMP_AUDIBLE_DB ||
             equalizer.enabled ||
             leveling.enabled ||
-            mixer.balance != 0f ||
-            mixer.virtualizerStrength != 0f
+            mixer.anyActive ||
+            tone.anyActive ||
+            compressor.enabled ||
+            limiter.enabled ||
+            spatial.anyActive ||
+            enhancement.anyActive
 
     companion object {
         /**
@@ -266,22 +280,31 @@ enum class EqFilterType(
 }
 
 /**
- * 混音：声道平衡 / 声像 + 空间感。
+ * 混音：声道平衡 / 空间感（立体声宽度）/ 单声道输出 / 混响预设。
  *
- * 用户侧是**两件事**，但共用同一条效果链，故合成一个配置对象。
+ * 用户侧是独立开关与滑杆，但共用同一条效果链，故合成一个配置对象。
  *
- * @param balance 声道平衡 / 声像。
- *   `0` = 居中；负 = 偏左；正 = 偏右。[BALANCE_MIN] ~ [BALANCE_MAX]。
- *   Android 侧落到 `DynamicsProcessing` 每声道的输入增益（`Channel.setInputGain`）。
- * @param virtualizerStrength 空间感（环绕）强度，`0` = 关闭。
- *   ⚠️ **当前没有任何平台实现它**（详见 [AudioEffectCapabilities] 的说明），
- *   字段先留着是为了让配置与持久化的形状稳定，避免将来成型时又要改一遍编码。
- *   能力位 `supportsVirtualizer` 恒为 false，UI 不出现对应控件。
+ * @param balance 声道平衡 / 声像。`0` = 居中；负 = 偏左；正 = 偏右。[BALANCE_MIN] ~ [BALANCE_MAX]。
+ * @param virtualizerStrength 旧版空间感（环绕）强度，`0` = 关闭。保留字段兼容历史持久化。
+ * @param stereoWidth 立体声宽度倍率。`1.0` = 原始宽度，`0.0` = 收窄为单声道，`2.0` = 加宽至 200%。
+ * @param monoOutput 单声道折叠开关。开启后将立体声混合为单声道（优先级高于 [stereoWidth]）。
+ * @param reverbPreset 混响空间预设（默认 [ReverbPreset.OFF]）。
  */
 data class MixerConfig(
     val balance: Float = 0f,
     val virtualizerStrength: Float = 0f,
+    val stereoWidth: Float = DEFAULT_STEREO_WIDTH,
+    val monoOutput: Boolean = false,
+    val reverbPreset: ReverbPreset = ReverbPreset.OFF,
 ) {
+    /** 任一混音/空间/混响子项偏离直通默认即视为激活。 */
+    val anyActive: Boolean
+        get() = abs(balance) > 1e-4f ||
+            virtualizerStrength > 0.005f ||
+            abs(stereoWidth - DEFAULT_STEREO_WIDTH) > 0.005f ||
+            monoOutput ||
+            reverbPreset != ReverbPreset.OFF
+
     companion object {
         /** 平衡范围：-1 全左 / 0 居中 / +1 全右。 */
         const val BALANCE_MIN = -1f
@@ -290,6 +313,268 @@ data class MixerConfig(
         /** 空间感强度范围（0 = 关，1 = 最强）。 */
         const val VIRTUALIZER_MIN = 0f
         const val VIRTUALIZER_MAX = 1f
+
+        /** 立体声宽度范围（0 = 单声道，1 = 原始，2 = 双倍加宽）。 */
+        const val STEREO_WIDTH_MIN = 0f
+        const val STEREO_WIDTH_MAX = 2f
+        const val DEFAULT_STEREO_WIDTH = 1f
+    }
+}
+
+/**
+ * 算法混响预设，与常见房间/空间声学模型及原生延迟线参数对应。
+ *
+ * @property id 持久化与平台间传递的稳定字符串标识。
+ * @property code 数值编码，用于与整数配置互转。
+ */
+enum class ReverbPreset(val id: String, val code: Int) {
+    OFF("off", 0),
+    STUDIO("studio", 10),
+    SMALL_ROOM("small_room", 1),
+    MEDIUM_ROOM("medium_room", 2),
+    LARGE_ROOM("large_room", 3),
+    HALL("hall", 4),
+    CHURCH("church", 5),
+    PLATE("plate", 6),
+    ;
+
+    companion object {
+        /** 按存储 id 解析；未知值回落 [OFF]。 */
+        fun fromId(id: String?): ReverbPreset =
+            entries.firstOrNull { it.id == id?.trim()?.lowercase() } ?: OFF
+    }
+}
+
+/**
+ * 音色快捷控制：二阶低频搁架（100 Hz）与高频搁架（10 kHz）。
+ *
+ * 独立于 PEQ 多段曲线，便于随时微调冷暖与明亮度而不破坏已保存的均衡器预设。
+ */
+data class ToneConfig(
+    val bassGainDb: Float = 0f,
+    val trebleGainDb: Float = 0f,
+) {
+    /** 任一频段增益超出听感阈值即激活。 */
+    val anyActive: Boolean
+        get() = abs(bassGainDb) > AUDIBLE_THRESHOLD_DB ||
+            abs(trebleGainDb) > AUDIBLE_THRESHOLD_DB
+
+    companion object {
+        const val GAIN_MIN_DB = -12f
+        const val GAIN_MAX_DB = 12f
+        const val BASS_FREQ_HZ = 100f
+        const val TREBLE_FREQ_HZ = 10_000f
+        const val SHELF_Q = 0.707f
+        const val AUDIBLE_THRESHOLD_DB = 0.05f
+    }
+}
+
+/**
+ * 专业动态压缩器配置（对齐 FlickEngine `set_compressor` 与 Media3 软件压缩器）。
+ */
+data class CompressorConfig(
+    val enabled: Boolean = false,
+    val thresholdDb: Float = DEFAULT_THRESHOLD_DB,
+    val ratio: Float = DEFAULT_RATIO,
+    val attackMs: Float = DEFAULT_ATTACK_MS,
+    val releaseMs: Float = DEFAULT_RELEASE_MS,
+    val makeupGainDb: Float = DEFAULT_MAKEUP_DB,
+) {
+    companion object {
+        const val DEFAULT_THRESHOLD_DB = -18f
+        const val THRESHOLD_MIN_DB = -36f
+        const val THRESHOLD_MAX_DB = 0f
+
+        const val DEFAULT_RATIO = 2f
+        const val RATIO_MIN = 1f
+        const val RATIO_MAX = 12f
+
+        const val DEFAULT_ATTACK_MS = 12f
+        const val ATTACK_MIN_MS = 1f
+        const val ATTACK_MAX_MS = 100f
+
+        const val DEFAULT_RELEASE_MS = 140f
+        const val RELEASE_MIN_MS = 20f
+        const val RELEASE_MAX_MS = 500f
+
+        const val DEFAULT_MAKEUP_DB = 0f
+        const val MAKEUP_MIN_DB = -12f
+        const val MAKEUP_MAX_DB = 12f
+    }
+}
+
+/**
+ * 独立峰值限幅器配置（位于效果链末端，防止瞬态削顶失真）。
+ *
+ * 出厂默认为关闭以维持全默认直通语义；开启后即使未开启响度均衡也会独立保护输出峰值。
+ */
+data class LimiterConfig(
+    val enabled: Boolean = false,
+    val ceilingDb: Float = DEFAULT_CEILING_DB,
+    val releaseMs: Float = DEFAULT_RELEASE_MS,
+) {
+    companion object {
+        const val DEFAULT_CEILING_DB = -0.8f
+        const val CEILING_MIN_DB = -12f
+        const val CEILING_MAX_DB = 0f
+
+        const val DEFAULT_RELEASE_MS = 80f
+        const val RELEASE_MIN_MS = 20f
+        const val RELEASE_MAX_MS = 300f
+    }
+}
+
+/**
+ * 空间声场增强配置（360° 环绕 / 360° 全景 / 耳机互馈 / 低频居中）。
+ *
+ * 由支持完整软件 DSP 管线的后端（如 Android Media3）执行。
+ */
+data class SpatialEffectsConfig(
+    val surround360Enabled: Boolean = false,
+    val surround360Intensity: Float = DEFAULT_SURROUND_INTENSITY,
+    val surround360RotationSpeed: Float = DEFAULT_SURROUND_ROTATION_SPEED,
+    val panoramic360Enabled: Boolean = false,
+    val panoramic360Intensity: Float = DEFAULT_PANORAMIC_INTENSITY,
+    val panoramic360AzimuthDegrees: Float = 0f,
+    val panoramic360ElevationDegrees: Float = 0f,
+    val crossfeedEnabled: Boolean = false,
+    val crossfeedLowCutHz: Float = DEFAULT_CROSSFEED_LOW_CUT_HZ,
+    val crossfeedHighCutHz: Float = DEFAULT_CROSSFEED_HIGH_CUT_HZ,
+    val crossfeedAttenuationDb: Float = DEFAULT_CROSSFEED_ATTENUATION_DB,
+    val monoBassEnabled: Boolean = false,
+    val monoBassCrossoverHz: Float = DEFAULT_MONO_BASS_CROSSOVER_HZ,
+    val monoBassAmount: Float = DEFAULT_MONO_BASS_AMOUNT,
+) {
+    val anyActive: Boolean
+        get() = surround360Enabled ||
+            panoramic360Enabled ||
+            crossfeedEnabled ||
+            monoBassEnabled
+
+    companion object {
+        const val DEFAULT_SURROUND_INTENSITY = 50f
+        const val DEFAULT_SURROUND_ROTATION_SPEED = 30f
+        const val INTENSITY_MIN = 0f
+        const val INTENSITY_MAX = 100f
+        const val ROTATION_MIN_DEG_S = 0f
+        const val ROTATION_MAX_DEG_S = 360f
+
+        const val DEFAULT_PANORAMIC_INTENSITY = 50f
+        const val AZIMUTH_MIN_DEG = -180f
+        const val AZIMUTH_MAX_DEG = 180f
+        const val ELEVATION_MIN_DEG = -90f
+        const val ELEVATION_MAX_DEG = 90f
+
+        const val DEFAULT_CROSSFEED_LOW_CUT_HZ = 300f
+        const val CROSSFEED_LOW_CUT_MIN_HZ = 50f
+        const val CROSSFEED_LOW_CUT_MAX_HZ = 1_000f
+        const val DEFAULT_CROSSFEED_HIGH_CUT_HZ = 2_000f
+        const val CROSSFEED_HIGH_CUT_MIN_HZ = 500f
+        const val CROSSFEED_HIGH_CUT_MAX_HZ = 8_000f
+        const val DEFAULT_CROSSFEED_ATTENUATION_DB = 6f
+        const val CROSSFEED_ATTENUATION_MIN_DB = 0f
+        const val CROSSFEED_ATTENUATION_MAX_DB = 15f
+
+        const val DEFAULT_MONO_BASS_CROSSOVER_HZ = 120f
+        const val MONO_BASS_CROSSOVER_MIN_HZ = 60f
+        const val MONO_BASS_CROSSOVER_MAX_HZ = 300f
+        const val DEFAULT_MONO_BASS_AMOUNT = 100f
+        const val MONO_BASS_AMOUNT_MIN = 0f
+        const val MONO_BASS_AMOUNT_MAX = 100f
+    }
+}
+
+/** Moog 梯形滤波器工作模式。 */
+enum class MoogLadderMode(val id: String, val code: Int) {
+    LOW_PASS_24("lp24", 0),
+    LOW_PASS_12("lp12", 1),
+    HIGH_PASS_24("hp24", 2),
+    BAND_PASS_12("bp12", 3),
+    NOTCH("notch", 4),
+    ;
+
+    companion object {
+        fun fromId(id: String?): MoogLadderMode =
+            entries.firstOrNull { it.id == id?.trim()?.lowercase() } ?: LOW_PASS_24
+    }
+}
+
+/** 扬声器外放增强模式。 */
+enum class SpeakerOutputMode(val id: String, val code: Int) {
+    ELASTICITY("elasticity", 0),
+    POWERFUL("powerful", 1),
+    WIDE("wide", 2),
+    ;
+
+    companion object {
+        fun fromId(id: String?): SpeakerOutputMode =
+            entries.firstOrNull { it.id == id?.trim()?.lowercase() } ?: ELASTICITY
+    }
+}
+
+/** 实时声部突出模式（中心人声 vs 伴奏）。 */
+enum class StemEmphasisMode(val id: String, val code: Int) {
+    VOCALS("vocals", 0),
+    INSTRUMENTAL("instrumental", 1),
+    ;
+
+    companion object {
+        fun fromId(id: String?): StemEmphasisMode =
+            entries.firstOrNull { it.id == id?.trim()?.lowercase() } ?: VOCALS
+    }
+}
+
+/**
+ * 音色与动态增强配置（等响度补偿 / 动态均衡与齿音抑制 / Moog 梯形滤波 / 外放增强 / 声部突出）。
+ */
+data class EnhancementConfig(
+    val loudnessContourEnabled: Boolean = false,
+    val loudnessContourPercent: Float = DEFAULT_LOUDNESS_CONTOUR_PERCENT,
+    val dynamicEqEnabled: Boolean = false,
+    val dynamicEqIntensity: Float = DEFAULT_DYNAMIC_EQ_INTENSITY,
+    val deEsserAmount: Float = DEFAULT_DE_ESSER_AMOUNT,
+    val deEsserFrequencyHz: Float = DEFAULT_DE_ESSER_FREQUENCY_HZ,
+    val moogLadderEnabled: Boolean = false,
+    val moogLadderMode: MoogLadderMode = MoogLadderMode.LOW_PASS_24,
+    val moogLadderCutoffHz: Float = DEFAULT_MOOG_CUTOFF_HZ,
+    val moogLadderResonance: Float = DEFAULT_MOOG_RESONANCE,
+    val moogLadderDriveDb: Float = 0f,
+    val moogLadderMix: Float = DEFAULT_MOOG_MIX,
+    val speakerOutputEnabled: Boolean = false,
+    val speakerOutputMode: SpeakerOutputMode = SpeakerOutputMode.ELASTICITY,
+    val speakerOutputStrength: Float = DEFAULT_SPEAKER_STRENGTH,
+    val stemEmphasisEnabled: Boolean = false,
+    val stemEmphasisMode: StemEmphasisMode = StemEmphasisMode.VOCALS,
+    val stemEmphasisStrength: Float = DEFAULT_STEM_STRENGTH,
+) {
+    val anyActive: Boolean
+        get() = loudnessContourEnabled ||
+            dynamicEqEnabled ||
+            moogLadderEnabled ||
+            speakerOutputEnabled ||
+            stemEmphasisEnabled
+
+    companion object {
+        const val DEFAULT_LOUDNESS_CONTOUR_PERCENT = 35f
+        const val PERCENT_MIN = 0f
+        const val PERCENT_MAX = 100f
+
+        const val DEFAULT_DYNAMIC_EQ_INTENSITY = 50f
+        const val DEFAULT_DE_ESSER_AMOUNT = 45f
+        const val DEFAULT_DE_ESSER_FREQUENCY_HZ = 6_500f
+        const val DE_ESSER_FREQ_MIN_HZ = 4_000f
+        const val DE_ESSER_FREQ_MAX_HZ = 10_000f
+
+        const val DEFAULT_MOOG_CUTOFF_HZ = 12_000f
+        const val MOOG_CUTOFF_MIN_HZ = 20f
+        const val MOOG_CUTOFF_MAX_HZ = 20_000f
+        const val DEFAULT_MOOG_RESONANCE = 20f
+        const val MOOG_DRIVE_MIN_DB = 0f
+        const val MOOG_DRIVE_MAX_DB = 18f
+        const val DEFAULT_MOOG_MIX = 100f
+
+        const val DEFAULT_SPEAKER_STRENGTH = 82f
+        const val DEFAULT_STEM_STRENGTH = 100f
     }
 }
 
@@ -337,16 +622,9 @@ data class LevelingConfig(
  *
  * ### 为什么需要它
  *
- * 桌面端音频栈暂不声明音效能力，避免设置项可操作但没有实际效果。
- * 若不做能力声明，桌面端就只能「设置项能点、能存盘、但什么都不发生」，
+ * 若不做能力声明，不支持的平台就只能「设置项能点、能存盘、但什么都不发生」，
  * 那是比没有功能更糟的状态（用户以为自己调生效了）。
- *
- * 有了它，设置页可以**明示禁用**并给出原因文案，而不是静默失效。
- *
- * ### 粒度
- *
- * 按三块能力分别声明，而不是一个总开关：将来某个平台补齐了其中一块
- * （例如桌面换了播放后端、只有 PEQ 没有空间感），UI 能精确地只禁用那一块。
+ * 有了它，设置页可以精确展示当前引擎真实支持的模块，不放无效假控件。
  */
 data class AudioEffectCapabilities(
     /** 是否支持 PEQ。 */
@@ -354,52 +632,99 @@ data class AudioEffectCapabilities(
     /**
      * 是否支持**前级增益**（[AudioEffectConfig.preampDb]）。
      *
-     * 需要原生库导出 `nativeSetPreampGain`（FlickEngine apiLevel ≥ 4）。旧 DLL 没有该符号，
-     * Android 早期 `.so` 也没有：能力位如实为 false，UI 不出现控件，而不是给一个
-     * 「能拖、能存盘、声音不变」的假滑杆。
-     *
-     * ⚠️ 它与 [supportsEqualizer] **不联动**：前级是独立的输入级，理论上可以只支持它
-     * （例如将来某个后端只做了增益级），不要在 UI 里用 EQ 的能力位代替。
+     * 需要原生库导出 `nativeSetPreampGain`（FlickEngine apiLevel ≥ 4），或软件 DSP 管线支持。
      */
     val supportsPreamp: Boolean = false,
     /** 是否支持声道平衡 / 声像。 */
     val supportsBalance: Boolean = false,
-    /** 是否支持空间感（环绕）效果。 */
+    /** 是否支持空间感（环绕 / 立体声加宽）效果。 */
     val supportsVirtualizer: Boolean = false,
     /** 是否支持实时响度均衡 / 防爆音。 */
     val supportsLeveling: Boolean = false,
     /**
      * 是否支持每段滤波器类型（高架 / 低架 / 低通 / 高通 / 陷波）与显式 Q 下发。
-     *
-     * 只有 FlickEngine apiLevel ≥ 3 的原生库导出了 `nativeSetEqualizerV3`（带 types 数组）。
-     * 旧 DLL / Android `DynamicsProcessing` 回退链为 false：UI 据此**明示禁用**这些类型，
-     * 而不是给出能点但引擎按峰值处理的无效控件。Q 与可变段数走旧的 V1 `qs` / 变长数组，
-     * 不受此位限制。
      */
     val supportsFilterTypes: Boolean = false,
+    /** 是否支持低频 / 高频音色搁架快捷调节。 */
+    val supportsTone: Boolean = false,
+    /** 是否支持 0%..200% 立体声宽度调节。 */
+    val supportsStereoWidth: Boolean = false,
+    /** 是否支持单声道折叠输出。 */
+    val supportsMonoOutput: Boolean = false,
+    /** 是否支持空间混响预设。 */
+    val supportsReverb: Boolean = false,
+    /** 是否支持专业动态压缩器（阈值/压缩比/包络/补偿）。 */
+    val supportsCompressor: Boolean = false,
+    /** 是否支持独立峰值保护限幅器。 */
+    val supportsLimiter: Boolean = false,
+    /** 是否支持等响度补偿。 */
+    val supportsLoudnessContour: Boolean = false,
+    /** 是否支持耳机互馈（Crossfeed）。 */
+    val supportsCrossfeed: Boolean = false,
+    /** 是否支持低频居中（Mono Bass）。 */
+    val supportsMonoBass: Boolean = false,
+    /** 是否支持动态均衡与齿音抑制。 */
+    val supportsDynamicEq: Boolean = false,
+    /** 是否支持 Moog 梯形滤波器。 */
+    val supportsMoogLadder: Boolean = false,
+    /** 是否支持 360° 环绕音。 */
+    val supportsSurround360: Boolean = false,
+    /** 是否支持 360° 全景音。 */
+    val supportsPanoramic360: Boolean = false,
+    /** 是否支持扬声器外放增强。 */
+    val supportsSpeakerEnhancement: Boolean = false,
+    /** 是否支持实时人声 / 伴奏声部突出。 */
+    val supportsStemEmphasis: Boolean = false,
 ) {
     /** 任意块可用即视为"支持音效"。 */
     val supportsAny: Boolean
         get() = supportsEqualizer || supportsPreamp || supportsBalance ||
-            supportsVirtualizer || supportsLeveling
+            supportsVirtualizer || supportsLeveling || supportsTone ||
+            supportsStereoWidth || supportsMonoOutput || supportsReverb ||
+            supportsCompressor || supportsLimiter || supportsLoudnessContour ||
+            supportsCrossfeed || supportsMonoBass || supportsDynamicEq ||
+            supportsMoogLadder || supportsSurround360 || supportsPanoramic360 ||
+            supportsSpeakerEnhancement || supportsStemEmphasis
 
     companion object {
-        /** 全不支持（桌面端的现状）。 */
+        /** 全不支持（无可用音频引擎时）。 */
         val NONE = AudioEffectCapabilities()
 
         /**
-         * Android 侧的实际能力：`DynamicsProcessing`（API 28+）能做的三项。
-         *
-         * ⚠️ **不含 `supportsVirtualizer`**：`android.media.audiofx.Virtualizer`
-         * 理论上可用，但我们**没有实现** —— 它引入的相位处理在耳机上表现很不稳定
-         * （不同设备差异极大），且与「音质优先」的产品定位冲突。
-         * 能力位如实为 false，UI 就不会出现一个我们没做过的开关。
+         * Android 系统 `DynamicsProcessing`（API 28+）回退能力声明。
          */
         val ANDROID_DYNAMICS = AudioEffectCapabilities(
             supportsEqualizer = true,
             supportsBalance = true,
             supportsVirtualizer = false,
             supportsLeveling = true,
+        )
+
+        /**
+         * Android Media3 软件 DSP 管线（`Media3AudioEffectProcessor`）的完整能力集。
+         */
+        val ANDROID_MEDIA3_DSP = AudioEffectCapabilities(
+            supportsEqualizer = true,
+            supportsPreamp = true,
+            supportsBalance = true,
+            supportsVirtualizer = true,
+            supportsLeveling = true,
+            supportsFilterTypes = true,
+            supportsTone = true,
+            supportsStereoWidth = true,
+            supportsMonoOutput = true,
+            supportsReverb = true,
+            supportsCompressor = true,
+            supportsLimiter = true,
+            supportsLoudnessContour = true,
+            supportsCrossfeed = true,
+            supportsMonoBass = true,
+            supportsDynamicEq = true,
+            supportsMoogLadder = true,
+            supportsSurround360 = true,
+            supportsPanoramic360 = true,
+            supportsSpeakerEnhancement = true,
+            supportsStemEmphasis = true,
         )
     }
 }

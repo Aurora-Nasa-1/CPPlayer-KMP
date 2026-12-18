@@ -206,6 +206,11 @@ internal class FlickPlatformPlayer(
         supportsBalance = true,
         supportsVirtualizer = true,
         supportsLeveling = false,
+        supportsFilterTypes = true,
+        supportsTone = true,
+        supportsStereoWidth = true,
+        supportsMonoOutput = true,
+        supportsReverb = true,
     )
 
     private var currentVolume = 1.0f
@@ -1040,16 +1045,23 @@ internal class FlickPlatformPlayer(
     }
 
     private fun applyAudioEffectLocked(config: AudioEffectConfig) {
-        val peq = FlickPeqMapper.peqPlan(config.equalizer)
-        RustEngine.setEqualizer(peq.active, peq.freqsHz, peq.gainsDb, peq.qs)
-        val fx = FlickPeqMapper.fxPlan(config.mixer)
+        val peq = if (config.enabled) {
+            FlickPeqMapper.peqPlan(config.equalizer, config.tone, supportsFilterTypes = true)
+        } else {
+            FlickPeqMapper.PeqPlan.EMPTY
+        }
+        RustEngine.setEqualizerV3(peq.active, peq.freqsHz, peq.gainsDb, peq.qs, peq.types)
+        val fx = if (config.enabled) FlickPeqMapper.fxPlan(config.mixer) else FlickPeqMapper.FxPlan.OFF
         RustEngine.setFx(
             enabled = fx.enabled,
             balance = fx.balance,
+            damp = fx.damp,
+            filterHz = fx.filterHz,
+            delayMs = fx.delayMs,
+            size = fx.size,
+            mix = fx.mix,
+            feedback = fx.feedback,
             width = fx.width,
-            mix = FlickPeqMapper.CLEAN_FX_MIX,
-            feedback = FlickPeqMapper.CLEAN_FX_FEEDBACK,
-            damp = FlickPeqMapper.CLEAN_FX_DAMP,
         )
     }
 }

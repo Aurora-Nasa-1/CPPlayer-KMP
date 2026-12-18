@@ -63,8 +63,23 @@ object AudioEffectSettings {
     /** 声道平衡。值：`Float`，`0` = 居中。 */
     const val KEY_BALANCE = "audio_effect_balance"
 
-    /** 空间感强度。值：`Float`，`0` = 关闭。 */
+    /** 空间感强度（历史字段，现由 [KEY_STEREO_WIDTH] 统一承载）。值：`Float`，`0` = 关闭。 */
     const val KEY_VIRTUALIZER = "audio_effect_virtualizer"
+
+    /** 立体声宽度倍率。值：`Float`（0..2），`1.0` = 原始宽度。 */
+    const val KEY_STEREO_WIDTH = "audio_effect_stereo_width"
+
+    /** 单声道输出折叠开关。值：`"true"` / `"false"`。 */
+    const val KEY_MONO_OUTPUT = "audio_effect_mono_output"
+
+    /** 混响空间预设 id（见 [ReverbPreset]）。 */
+    const val KEY_REVERB_PRESET = "audio_effect_reverb_preset"
+
+    /** 音色：低频搁架增益（dB）。 */
+    const val KEY_TONE_BASS_DB = "audio_effect_tone_bass_db"
+
+    /** 音色：高频搁架增益（dB）。 */
+    const val KEY_TONE_TREBLE_DB = "audio_effect_tone_treble_db"
 
     /** 响度均衡开关。值：`"true"` / `"false"`。 */
     const val KEY_LEVELING_ENABLED = "audio_effect_leveling_enabled"
@@ -74,6 +89,54 @@ object AudioEffectSettings {
 
     /** 防爆音开关。值：`"true"` / `"false"`。 */
     const val KEY_PREVENT_CLIPPING = "audio_effect_prevent_clipping"
+
+    // ---- 专业压缩器 / 独立限幅器 ----
+    const val KEY_COMPRESSOR_ENABLED = "audio_effect_compressor_enabled"
+    const val KEY_COMPRESSOR_THRESHOLD_DB = "audio_effect_compressor_threshold_db"
+    const val KEY_COMPRESSOR_RATIO = "audio_effect_compressor_ratio"
+    const val KEY_COMPRESSOR_ATTACK_MS = "audio_effect_compressor_attack_ms"
+    const val KEY_COMPRESSOR_RELEASE_MS = "audio_effect_compressor_release_ms"
+    const val KEY_COMPRESSOR_MAKEUP_DB = "audio_effect_compressor_makeup_db"
+
+    const val KEY_LIMITER_ENABLED = "audio_effect_limiter_enabled"
+    const val KEY_LIMITER_CEILING_DB = "audio_effect_limiter_ceiling_db"
+    const val KEY_LIMITER_RELEASE_MS = "audio_effect_limiter_release_ms"
+
+    // ---- 空间声场增强 ----
+    const val KEY_SURROUND_360_ENABLED = "audio_effect_surround_360_enabled"
+    const val KEY_SURROUND_360_INTENSITY = "audio_effect_surround_360_intensity"
+    const val KEY_SURROUND_360_ROTATION_SPEED = "audio_effect_surround_360_rotation_speed"
+    const val KEY_PANORAMIC_360_ENABLED = "audio_effect_panoramic_360_enabled"
+    const val KEY_PANORAMIC_360_INTENSITY = "audio_effect_panoramic_360_intensity"
+    const val KEY_PANORAMIC_360_AZIMUTH = "audio_effect_panoramic_360_azimuth"
+    const val KEY_PANORAMIC_360_ELEVATION = "audio_effect_panoramic_360_elevation"
+    const val KEY_CROSSFEED_ENABLED = "audio_effect_crossfeed_enabled"
+    const val KEY_CROSSFEED_LOW_CUT_HZ = "audio_effect_crossfeed_low_cut_hz"
+    const val KEY_CROSSFEED_HIGH_CUT_HZ = "audio_effect_crossfeed_high_cut_hz"
+    const val KEY_CROSSFEED_ATTENUATION_DB = "audio_effect_crossfeed_attenuation_db"
+    const val KEY_MONO_BASS_ENABLED = "audio_effect_mono_bass_enabled"
+    const val KEY_MONO_BASS_CROSSOVER_HZ = "audio_effect_mono_bass_crossover_hz"
+    const val KEY_MONO_BASS_AMOUNT = "audio_effect_mono_bass_amount"
+
+    // ---- 音色与动态增强 ----
+    const val KEY_LOUDNESS_CONTOUR_ENABLED = "audio_effect_loudness_contour_enabled"
+    const val KEY_LOUDNESS_CONTOUR_PERCENT = "audio_effect_loudness_contour_percent"
+    const val KEY_DYNAMIC_EQ_ENABLED = "audio_effect_dynamic_eq_enabled"
+    const val KEY_DYNAMIC_EQ_INTENSITY = "audio_effect_dynamic_eq_intensity"
+    const val KEY_DE_ESSER_AMOUNT = "audio_effect_de_esser_amount"
+    const val KEY_DE_ESSER_FREQUENCY_HZ = "audio_effect_de_esser_frequency_hz"
+    const val KEY_MOOG_LADDER_ENABLED = "audio_effect_moog_ladder_enabled"
+    const val KEY_MOOG_LADDER_MODE = "audio_effect_moog_ladder_mode"
+    const val KEY_MOOG_LADDER_CUTOFF_HZ = "audio_effect_moog_ladder_cutoff_hz"
+    const val KEY_MOOG_LADDER_RESONANCE = "audio_effect_moog_ladder_resonance"
+    const val KEY_MOOG_LADDER_DRIVE_DB = "audio_effect_moog_ladder_drive_db"
+    const val KEY_MOOG_LADDER_MIX = "audio_effect_moog_ladder_mix"
+    const val KEY_SPEAKER_OUTPUT_ENABLED = "audio_effect_speaker_output_enabled"
+    const val KEY_SPEAKER_OUTPUT_MODE = "audio_effect_speaker_output_mode"
+    const val KEY_SPEAKER_OUTPUT_STRENGTH = "audio_effect_speaker_output_strength"
+    const val KEY_STEM_EMPHASIS_ENABLED = "audio_effect_stem_emphasis_enabled"
+    const val KEY_STEM_EMPHASIS_MODE = "audio_effect_stem_emphasis_mode"
+    const val KEY_STEM_EMPHASIS_STRENGTH = "audio_effect_stem_emphasis_strength"
 
     /** 用户命名预设库。值：`"名称|g:f;g:f;...;;名称|..."`，无预设时为空。 */
     const val KEY_CUSTOM_PRESETS = "audio_effect_custom_presets_v1"
@@ -107,6 +170,8 @@ object AudioEffectSettings {
     const val DEFAULT_PREAMP_DB = 0f
     const val DEFAULT_BALANCE = 0f
     const val DEFAULT_VIRTUALIZER = 0f
+    const val DEFAULT_MONO_OUTPUT = false
+    const val DEFAULT_TONE_GAIN_DB = 0f
     const val DEFAULT_LEVELING_ENABLED = false
     const val DEFAULT_PREVENT_CLIPPING = true
 
@@ -137,6 +202,10 @@ object AudioEffectSettings {
                 .coerceIn(MixerConfig.BALANCE_MIN, MixerConfig.BALANCE_MAX),
             virtualizerStrength = storage.float(KEY_VIRTUALIZER, DEFAULT_VIRTUALIZER)
                 .coerceIn(MixerConfig.VIRTUALIZER_MIN, MixerConfig.VIRTUALIZER_MAX),
+            stereoWidth = storage.float(KEY_STEREO_WIDTH, MixerConfig.DEFAULT_STEREO_WIDTH)
+                .coerceIn(MixerConfig.STEREO_WIDTH_MIN, MixerConfig.STEREO_WIDTH_MAX),
+            monoOutput = storage.boolean(KEY_MONO_OUTPUT, DEFAULT_MONO_OUTPUT),
+            reverbPreset = ReverbPreset.fromId(storage.getString(KEY_REVERB_PRESET)),
         ),
         leveling = LevelingConfig(
             enabled = storage.boolean(KEY_LEVELING_ENABLED, DEFAULT_LEVELING_ENABLED),
@@ -145,6 +214,135 @@ object AudioEffectSettings {
                 LevelingConfig.DEFAULT_TARGET_LEVEL_DB,
             ).coerceIn(LevelingConfig.TARGET_LEVEL_MIN_DB, LevelingConfig.TARGET_LEVEL_MAX_DB),
             preventClipping = storage.boolean(KEY_PREVENT_CLIPPING, DEFAULT_PREVENT_CLIPPING),
+        ),
+        tone = ToneConfig(
+            bassGainDb = storage.float(KEY_TONE_BASS_DB, DEFAULT_TONE_GAIN_DB)
+                .coerceIn(ToneConfig.GAIN_MIN_DB, ToneConfig.GAIN_MAX_DB),
+            trebleGainDb = storage.float(KEY_TONE_TREBLE_DB, DEFAULT_TONE_GAIN_DB)
+                .coerceIn(ToneConfig.GAIN_MIN_DB, ToneConfig.GAIN_MAX_DB),
+        ),
+        compressor = CompressorConfig(
+            enabled = storage.boolean(KEY_COMPRESSOR_ENABLED, false),
+            thresholdDb = storage.float(KEY_COMPRESSOR_THRESHOLD_DB, CompressorConfig.DEFAULT_THRESHOLD_DB)
+                .coerceIn(CompressorConfig.THRESHOLD_MIN_DB, CompressorConfig.THRESHOLD_MAX_DB),
+            ratio = storage.float(KEY_COMPRESSOR_RATIO, CompressorConfig.DEFAULT_RATIO)
+                .coerceIn(CompressorConfig.RATIO_MIN, CompressorConfig.RATIO_MAX),
+            attackMs = storage.float(KEY_COMPRESSOR_ATTACK_MS, CompressorConfig.DEFAULT_ATTACK_MS)
+                .coerceIn(CompressorConfig.ATTACK_MIN_MS, CompressorConfig.ATTACK_MAX_MS),
+            releaseMs = storage.float(KEY_COMPRESSOR_RELEASE_MS, CompressorConfig.DEFAULT_RELEASE_MS)
+                .coerceIn(CompressorConfig.RELEASE_MIN_MS, CompressorConfig.RELEASE_MAX_MS),
+            makeupGainDb = storage.float(KEY_COMPRESSOR_MAKEUP_DB, CompressorConfig.DEFAULT_MAKEUP_DB)
+                .coerceIn(CompressorConfig.MAKEUP_MIN_DB, CompressorConfig.MAKEUP_MAX_DB),
+        ),
+        limiter = LimiterConfig(
+            enabled = storage.boolean(KEY_LIMITER_ENABLED, false),
+            ceilingDb = storage.float(KEY_LIMITER_CEILING_DB, LimiterConfig.DEFAULT_CEILING_DB)
+                .coerceIn(LimiterConfig.CEILING_MIN_DB, LimiterConfig.CEILING_MAX_DB),
+            releaseMs = storage.float(KEY_LIMITER_RELEASE_MS, LimiterConfig.DEFAULT_RELEASE_MS)
+                .coerceIn(LimiterConfig.RELEASE_MIN_MS, LimiterConfig.RELEASE_MAX_MS),
+        ),
+        spatial = SpatialEffectsConfig(
+            surround360Enabled = storage.boolean(KEY_SURROUND_360_ENABLED, false),
+            surround360Intensity = storage.float(
+                KEY_SURROUND_360_INTENSITY,
+                SpatialEffectsConfig.DEFAULT_SURROUND_INTENSITY,
+            ).coerceIn(SpatialEffectsConfig.INTENSITY_MIN, SpatialEffectsConfig.INTENSITY_MAX),
+            surround360RotationSpeed = storage.float(
+                KEY_SURROUND_360_ROTATION_SPEED,
+                SpatialEffectsConfig.DEFAULT_SURROUND_ROTATION_SPEED,
+            ).coerceIn(SpatialEffectsConfig.ROTATION_MIN_DEG_S, SpatialEffectsConfig.ROTATION_MAX_DEG_S),
+            panoramic360Enabled = storage.boolean(KEY_PANORAMIC_360_ENABLED, false),
+            panoramic360Intensity = storage.float(
+                KEY_PANORAMIC_360_INTENSITY,
+                SpatialEffectsConfig.DEFAULT_PANORAMIC_INTENSITY,
+            ).coerceIn(SpatialEffectsConfig.INTENSITY_MIN, SpatialEffectsConfig.INTENSITY_MAX),
+            panoramic360AzimuthDegrees = storage.float(KEY_PANORAMIC_360_AZIMUTH, 0f)
+                .coerceIn(SpatialEffectsConfig.AZIMUTH_MIN_DEG, SpatialEffectsConfig.AZIMUTH_MAX_DEG),
+            panoramic360ElevationDegrees = storage.float(KEY_PANORAMIC_360_ELEVATION, 0f)
+                .coerceIn(SpatialEffectsConfig.ELEVATION_MIN_DEG, SpatialEffectsConfig.ELEVATION_MAX_DEG),
+            crossfeedEnabled = storage.boolean(KEY_CROSSFEED_ENABLED, false),
+            crossfeedLowCutHz = storage.float(
+                KEY_CROSSFEED_LOW_CUT_HZ,
+                SpatialEffectsConfig.DEFAULT_CROSSFEED_LOW_CUT_HZ,
+            ).coerceIn(
+                SpatialEffectsConfig.CROSSFEED_LOW_CUT_MIN_HZ,
+                SpatialEffectsConfig.CROSSFEED_LOW_CUT_MAX_HZ,
+            ),
+            crossfeedHighCutHz = storage.float(
+                KEY_CROSSFEED_HIGH_CUT_HZ,
+                SpatialEffectsConfig.DEFAULT_CROSSFEED_HIGH_CUT_HZ,
+            ).coerceIn(
+                SpatialEffectsConfig.CROSSFEED_HIGH_CUT_MIN_HZ,
+                SpatialEffectsConfig.CROSSFEED_HIGH_CUT_MAX_HZ,
+            ),
+            crossfeedAttenuationDb = storage.float(
+                KEY_CROSSFEED_ATTENUATION_DB,
+                SpatialEffectsConfig.DEFAULT_CROSSFEED_ATTENUATION_DB,
+            ).coerceIn(
+                SpatialEffectsConfig.CROSSFEED_ATTENUATION_MIN_DB,
+                SpatialEffectsConfig.CROSSFEED_ATTENUATION_MAX_DB,
+            ),
+            monoBassEnabled = storage.boolean(KEY_MONO_BASS_ENABLED, false),
+            monoBassCrossoverHz = storage.float(
+                KEY_MONO_BASS_CROSSOVER_HZ,
+                SpatialEffectsConfig.DEFAULT_MONO_BASS_CROSSOVER_HZ,
+            ).coerceIn(
+                SpatialEffectsConfig.MONO_BASS_CROSSOVER_MIN_HZ,
+                SpatialEffectsConfig.MONO_BASS_CROSSOVER_MAX_HZ,
+            ),
+            monoBassAmount = storage.float(
+                KEY_MONO_BASS_AMOUNT,
+                SpatialEffectsConfig.DEFAULT_MONO_BASS_AMOUNT,
+            ).coerceIn(
+                SpatialEffectsConfig.MONO_BASS_AMOUNT_MIN,
+                SpatialEffectsConfig.MONO_BASS_AMOUNT_MAX,
+            ),
+        ),
+        enhancement = EnhancementConfig(
+            loudnessContourEnabled = storage.boolean(KEY_LOUDNESS_CONTOUR_ENABLED, false),
+            loudnessContourPercent = storage.float(
+                KEY_LOUDNESS_CONTOUR_PERCENT,
+                EnhancementConfig.DEFAULT_LOUDNESS_CONTOUR_PERCENT,
+            ).coerceIn(EnhancementConfig.PERCENT_MIN, EnhancementConfig.PERCENT_MAX),
+            dynamicEqEnabled = storage.boolean(KEY_DYNAMIC_EQ_ENABLED, false),
+            dynamicEqIntensity = storage.float(
+                KEY_DYNAMIC_EQ_INTENSITY,
+                EnhancementConfig.DEFAULT_DYNAMIC_EQ_INTENSITY,
+            ).coerceIn(EnhancementConfig.PERCENT_MIN, EnhancementConfig.PERCENT_MAX),
+            deEsserAmount = storage.float(
+                KEY_DE_ESSER_AMOUNT,
+                EnhancementConfig.DEFAULT_DE_ESSER_AMOUNT,
+            ).coerceIn(EnhancementConfig.PERCENT_MIN, EnhancementConfig.PERCENT_MAX),
+            deEsserFrequencyHz = storage.float(
+                KEY_DE_ESSER_FREQUENCY_HZ,
+                EnhancementConfig.DEFAULT_DE_ESSER_FREQUENCY_HZ,
+            ).coerceIn(EnhancementConfig.DE_ESSER_FREQ_MIN_HZ, EnhancementConfig.DE_ESSER_FREQ_MAX_HZ),
+            moogLadderEnabled = storage.boolean(KEY_MOOG_LADDER_ENABLED, false),
+            moogLadderMode = MoogLadderMode.fromId(storage.getString(KEY_MOOG_LADDER_MODE)),
+            moogLadderCutoffHz = storage.float(
+                KEY_MOOG_LADDER_CUTOFF_HZ,
+                EnhancementConfig.DEFAULT_MOOG_CUTOFF_HZ,
+            ).coerceIn(EnhancementConfig.MOOG_CUTOFF_MIN_HZ, EnhancementConfig.MOOG_CUTOFF_MAX_HZ),
+            moogLadderResonance = storage.float(
+                KEY_MOOG_LADDER_RESONANCE,
+                EnhancementConfig.DEFAULT_MOOG_RESONANCE,
+            ).coerceIn(EnhancementConfig.PERCENT_MIN, EnhancementConfig.PERCENT_MAX),
+            moogLadderDriveDb = storage.float(KEY_MOOG_LADDER_DRIVE_DB, 0f)
+                .coerceIn(EnhancementConfig.MOOG_DRIVE_MIN_DB, EnhancementConfig.MOOG_DRIVE_MAX_DB),
+            moogLadderMix = storage.float(KEY_MOOG_LADDER_MIX, EnhancementConfig.DEFAULT_MOOG_MIX)
+                .coerceIn(EnhancementConfig.PERCENT_MIN, EnhancementConfig.PERCENT_MAX),
+            speakerOutputEnabled = storage.boolean(KEY_SPEAKER_OUTPUT_ENABLED, false),
+            speakerOutputMode = SpeakerOutputMode.fromId(storage.getString(KEY_SPEAKER_OUTPUT_MODE)),
+            speakerOutputStrength = storage.float(
+                KEY_SPEAKER_OUTPUT_STRENGTH,
+                EnhancementConfig.DEFAULT_SPEAKER_STRENGTH,
+            ).coerceIn(EnhancementConfig.PERCENT_MIN, EnhancementConfig.PERCENT_MAX),
+            stemEmphasisEnabled = storage.boolean(KEY_STEM_EMPHASIS_ENABLED, false),
+            stemEmphasisMode = StemEmphasisMode.fromId(storage.getString(KEY_STEM_EMPHASIS_MODE)),
+            stemEmphasisStrength = storage.float(
+                KEY_STEM_EMPHASIS_STRENGTH,
+                EnhancementConfig.DEFAULT_STEM_STRENGTH,
+            ).coerceIn(EnhancementConfig.PERCENT_MIN, EnhancementConfig.PERCENT_MAX),
         ),
     )
 
@@ -169,9 +367,70 @@ object AudioEffectSettings {
         storage.putString(KEY_EQ_BANDS, encodeBands(config.equalizer.bands))
         storage.putString(KEY_BALANCE, config.mixer.balance.toString())
         storage.putString(KEY_VIRTUALIZER, config.mixer.virtualizerStrength.toString())
+        storage.putString(
+            KEY_STEREO_WIDTH,
+            config.mixer.stereoWidth.coerceIn(MixerConfig.STEREO_WIDTH_MIN, MixerConfig.STEREO_WIDTH_MAX)
+                .toString(),
+        )
+        storage.putString(KEY_MONO_OUTPUT, config.mixer.monoOutput.toString())
+        storage.putString(KEY_REVERB_PRESET, config.mixer.reverbPreset.id)
         storage.putString(KEY_LEVELING_ENABLED, config.leveling.enabled.toString())
         storage.putString(KEY_LEVELING_TARGET_DB, config.leveling.targetLevelDb.toString())
         storage.putString(KEY_PREVENT_CLIPPING, config.leveling.preventClipping.toString())
+
+        storage.putString(
+            KEY_TONE_BASS_DB,
+            config.tone.bassGainDb.coerceIn(ToneConfig.GAIN_MIN_DB, ToneConfig.GAIN_MAX_DB).toString(),
+        )
+        storage.putString(
+            KEY_TONE_TREBLE_DB,
+            config.tone.trebleGainDb.coerceIn(ToneConfig.GAIN_MIN_DB, ToneConfig.GAIN_MAX_DB).toString(),
+        )
+
+        storage.putString(KEY_COMPRESSOR_ENABLED, config.compressor.enabled.toString())
+        storage.putString(KEY_COMPRESSOR_THRESHOLD_DB, config.compressor.thresholdDb.toString())
+        storage.putString(KEY_COMPRESSOR_RATIO, config.compressor.ratio.toString())
+        storage.putString(KEY_COMPRESSOR_ATTACK_MS, config.compressor.attackMs.toString())
+        storage.putString(KEY_COMPRESSOR_RELEASE_MS, config.compressor.releaseMs.toString())
+        storage.putString(KEY_COMPRESSOR_MAKEUP_DB, config.compressor.makeupGainDb.toString())
+
+        storage.putString(KEY_LIMITER_ENABLED, config.limiter.enabled.toString())
+        storage.putString(KEY_LIMITER_CEILING_DB, config.limiter.ceilingDb.toString())
+        storage.putString(KEY_LIMITER_RELEASE_MS, config.limiter.releaseMs.toString())
+
+        storage.putString(KEY_SURROUND_360_ENABLED, config.spatial.surround360Enabled.toString())
+        storage.putString(KEY_SURROUND_360_INTENSITY, config.spatial.surround360Intensity.toString())
+        storage.putString(KEY_SURROUND_360_ROTATION_SPEED, config.spatial.surround360RotationSpeed.toString())
+        storage.putString(KEY_PANORAMIC_360_ENABLED, config.spatial.panoramic360Enabled.toString())
+        storage.putString(KEY_PANORAMIC_360_INTENSITY, config.spatial.panoramic360Intensity.toString())
+        storage.putString(KEY_PANORAMIC_360_AZIMUTH, config.spatial.panoramic360AzimuthDegrees.toString())
+        storage.putString(KEY_PANORAMIC_360_ELEVATION, config.spatial.panoramic360ElevationDegrees.toString())
+        storage.putString(KEY_CROSSFEED_ENABLED, config.spatial.crossfeedEnabled.toString())
+        storage.putString(KEY_CROSSFEED_LOW_CUT_HZ, config.spatial.crossfeedLowCutHz.toString())
+        storage.putString(KEY_CROSSFEED_HIGH_CUT_HZ, config.spatial.crossfeedHighCutHz.toString())
+        storage.putString(KEY_CROSSFEED_ATTENUATION_DB, config.spatial.crossfeedAttenuationDb.toString())
+        storage.putString(KEY_MONO_BASS_ENABLED, config.spatial.monoBassEnabled.toString())
+        storage.putString(KEY_MONO_BASS_CROSSOVER_HZ, config.spatial.monoBassCrossoverHz.toString())
+        storage.putString(KEY_MONO_BASS_AMOUNT, config.spatial.monoBassAmount.toString())
+
+        storage.putString(KEY_LOUDNESS_CONTOUR_ENABLED, config.enhancement.loudnessContourEnabled.toString())
+        storage.putString(KEY_LOUDNESS_CONTOUR_PERCENT, config.enhancement.loudnessContourPercent.toString())
+        storage.putString(KEY_DYNAMIC_EQ_ENABLED, config.enhancement.dynamicEqEnabled.toString())
+        storage.putString(KEY_DYNAMIC_EQ_INTENSITY, config.enhancement.dynamicEqIntensity.toString())
+        storage.putString(KEY_DE_ESSER_AMOUNT, config.enhancement.deEsserAmount.toString())
+        storage.putString(KEY_DE_ESSER_FREQUENCY_HZ, config.enhancement.deEsserFrequencyHz.toString())
+        storage.putString(KEY_MOOG_LADDER_ENABLED, config.enhancement.moogLadderEnabled.toString())
+        storage.putString(KEY_MOOG_LADDER_MODE, config.enhancement.moogLadderMode.id)
+        storage.putString(KEY_MOOG_LADDER_CUTOFF_HZ, config.enhancement.moogLadderCutoffHz.toString())
+        storage.putString(KEY_MOOG_LADDER_RESONANCE, config.enhancement.moogLadderResonance.toString())
+        storage.putString(KEY_MOOG_LADDER_DRIVE_DB, config.enhancement.moogLadderDriveDb.toString())
+        storage.putString(KEY_MOOG_LADDER_MIX, config.enhancement.moogLadderMix.toString())
+        storage.putString(KEY_SPEAKER_OUTPUT_ENABLED, config.enhancement.speakerOutputEnabled.toString())
+        storage.putString(KEY_SPEAKER_OUTPUT_MODE, config.enhancement.speakerOutputMode.id)
+        storage.putString(KEY_SPEAKER_OUTPUT_STRENGTH, config.enhancement.speakerOutputStrength.toString())
+        storage.putString(KEY_STEM_EMPHASIS_ENABLED, config.enhancement.stemEmphasisEnabled.toString())
+        storage.putString(KEY_STEM_EMPHASIS_MODE, config.enhancement.stemEmphasisMode.id)
+        storage.putString(KEY_STEM_EMPHASIS_STRENGTH, config.enhancement.stemEmphasisStrength.toString())
     }
 
     // -----------------------------------------------------------------------
@@ -499,6 +758,22 @@ enum class AudioEffectPreset(val id: String, val bands: List<EqBand>) {
     ELECTRONIC(
         id = "electronic",
         bands = listOf(5f, 5f, 1f, 1f, 5f).mapIndexed { index, gain ->
+            EqBand(gainDb = gain, frequencyHz = EqualizerConfig.DEFAULT_FREQUENCIES_HZ[index])
+        },
+    ),
+
+    /** 舞曲：低频弹性充沛、高频提亮（参考 Halcyon DANCE 10 段性格压缩到 5 段）。 */
+    DANCE(
+        id = "dance",
+        bands = listOf(5.5f, 2f, -1f, -1f, 3.5f).mapIndexed { index, gain ->
+            EqBand(gainDb = gain, frequencyHz = EqualizerConfig.DEFAULT_FREQUENCIES_HZ[index])
+        },
+    ),
+
+    /** 原声：木吉他与人声温润自然（参考 Halcyon ACOUSTIC 10 段性格压缩到 5 段）。 */
+    ACOUSTIC(
+        id = "acoustic",
+        bands = listOf(4f, 1.5f, 2f, 3f, 1.5f).mapIndexed { index, gain ->
             EqBand(gainDb = gain, frequencyHz = EqualizerConfig.DEFAULT_FREQUENCIES_HZ[index])
         },
     ),

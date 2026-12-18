@@ -87,10 +87,29 @@ object FlickPeqMapper {
         }
     }
 
-    /** 一次 FX 下发的参数（只用到引擎 `set_fx` 的 balance / width 两个字段）。 */
-    data class FxPlan(val enabled: Boolean, val balance: Float, val width: Float) {
-        fun signature(): String =
-            "${if (enabled) 1 else 0}:${(balance * 1000f).roundToInt()}:${(width * 1000f).roundToInt()}"
+    /** 一次 FX 下发的参数（映射 `SpatialFx` 全部参数；未启用混响时 wet 比例保持 0）。 */
+    data class FxPlan(
+        val enabled: Boolean,
+        val balance: Float,
+        val width: Float,
+        val damp: Float = CLEAN_FX_DAMP,
+        val filterHz: Float = DEFAULT_FX_FILTER_HZ,
+        val delayMs: Float = DEFAULT_FX_DELAY_MS,
+        val size: Float = DEFAULT_FX_SIZE,
+        val mix: Float = CLEAN_FX_MIX,
+        val feedback: Float = CLEAN_FX_FEEDBACK,
+    ) {
+        fun signature(): String = listOf(
+            if (enabled) 1 else 0,
+            (balance * 1000f).roundToInt(),
+            (width * 1000f).roundToInt(),
+            (damp * 1000f).roundToInt(),
+            filterHz.roundToInt(),
+            delayMs.roundToInt(),
+            (size * 1000f).roundToInt(),
+            (mix * 1000f).roundToInt(),
+            (feedback * 1000f).roundToInt(),
+        ).joinToString(":")
 
         companion object {
             val OFF = FxPlan(enabled = false, balance = 0f, width = 1f)
@@ -102,6 +121,42 @@ object FlickPeqMapper {
     fun peqPlan(config: EqualizerConfig): PeqPlan {
         if (!config.enabled || config.bands.isEmpty()) return PeqPlan.EMPTY
         return peqPlan(config.bands)
+    }
+
+    /**
+     * 把 PEQ 与独立低/高音搁架音色合并成一次下发计划。
+     *
+     * 仅在引擎支持滤波器类型（[supportsFilterTypes] = true）时附加搁架段，避免在不支持
+     * `LowShelf` / `HighShelf` 的旧库上把搁架误算成普通峰值滤波。
+     */
+    fun peqPlan(
+        equalizer: EqualizerConfig,
+        tone: ToneConfig,
+        supportsFilterTypes: Boolean,
+    ): PeqPlan {
+        val baseBands = if (equalizer.enabled) equalizer.bands else emptyList()
+        if (!supportsFilterTypes || !tone.anyActive) {
+            return if (baseBands.isEmpty()) PeqPlan.EMPTY else peqPlan(baseBands)
+        }
+        val combined = ArrayList<EqBand>(baseBands.size + 2)
+        combined.addAll(baseBands)
+        if (abs(tone.bassGainDb) >= MIN_AUDIBLE_GAIN_DB && combined.size < EqualizerConfig.MAX_BAND_COUNT) {
+            combined += EqBand(
+                gainDb = tone.bassGainDb.coerceIn(ToneConfig.GAIN_MIN_DB, ToneConfig.GAIN_MAX_DB),
+                frequencyHz = ToneConfig.BASS_FREQ_HZ,
+                type = EqFilterType.LOW_SHELF,
+                q = ToneConfig.SHELF_Q,
+            )
+        }
+        if (abs(tone.trebleGainDb) >= MIN_AUDIBLE_GAIN_DB && combined.size < EqualizerConfig.MAX_BAND_COUNT) {
+            combined += EqBand(
+                gainDb = tone.trebleGainDb.coerceIn(ToneConfig.GAIN_MIN_DB, ToneConfig.GAIN_MAX_DB),
+                frequencyHz = ToneConfig.TREBLE_FREQ_HZ,
+                type = EqFilterType.HIGH_SHELF,
+                q = ToneConfig.SHELF_Q,
+            )
+        }
+        return if (combined.isEmpty()) PeqPlan.EMPTY else peqPlan(combined)
     }
 
     /**
@@ -130,7 +185,10 @@ object FlickPeqMapper {
         val merged = ArrayList<EqBand>(clamped.size)
         for (band in clamped) {
             val last = merged.lastOrNull()
-            if (last != null && abs(last.frequencyHz - band.frequencyHz) < SAME_FREQ_EPSILON_HZ) {
+            if (last != null &&
+                last.type == band.type &&
+                abs(last.frequencyHz - band.frequencyHz) < SAME_FREQ_EPSILON_HZ
+            ) {
                 merged[merged.lastIndex] = last.copy(
                     gainDb = (last.gainDb + band.gainDb).coerceIn(-MAX_MERGED_GAIN_DB, MAX_MERGED_GAIN_DB),
                 )
@@ -246,31 +304,130 @@ object FlickPeqMapper {
     /**
      * 混音能力 → FX 参数。
      *
-     * `width` 是**侧声道增益倍数**（引擎里 `side *= width`），1.0 = 原样；
-     * 空间感强度 0..1 映射到 1.0..1.5（最多把侧声道放大一半，仍属"加宽"而非"环绕"）。
+     * - [MixerConfig.monoOutput] 开启时强制 `width = 0f`（声道折叠为单声道）；
+     * - 否则优先使用 [MixerConfig.stereoWidth]（0..2，1.0 为原样），偏离 1.0 时直接映射；
+     *   若 [MixerConfig.stereoWidth] 仍为 1.0 而旧字段 [MixerConfig.virtualizerStrength] > 0，则兼容映射到 `1.0..1.5`；
+     * - [MixerConfig.reverbPreset] 为 [ReverbPreset.OFF] 时 `mix/feedback/damp` 显式清零，避免带出默认混响尾巴。
      */
     fun fxPlan(config: MixerConfig): FxPlan {
         val balance = config.balance.coerceIn(MixerConfig.BALANCE_MIN, MixerConfig.BALANCE_MAX)
-        val strength = config.virtualizerStrength
-            .coerceIn(MixerConfig.VIRTUALIZER_MIN, MixerConfig.VIRTUALIZER_MAX)
-        val width = 1f + strength * 0.5f
-        val enabled = abs(balance) > 1e-4f || abs(width - 1f) > 1e-4f
-        return if (enabled) FxPlan(true, balance, width) else FxPlan.OFF
+        val width = when {
+            config.monoOutput -> 0f
+            abs(config.stereoWidth - MixerConfig.DEFAULT_STEREO_WIDTH) > 1e-4f ->
+                config.stereoWidth.coerceIn(MixerConfig.STEREO_WIDTH_MIN, MixerConfig.STEREO_WIDTH_MAX)
+            else -> 1f + config.virtualizerStrength
+                .coerceIn(MixerConfig.VIRTUALIZER_MIN, MixerConfig.VIRTUALIZER_MAX) * 0.5f
+        }
+        val reverb = reverbParamsFor(config.reverbPreset)
+        val enabled = abs(balance) > 1e-4f ||
+            abs(width - 1f) > 1e-4f ||
+            config.reverbPreset != ReverbPreset.OFF
+        return if (enabled) {
+            FxPlan(
+                enabled = true,
+                balance = balance,
+                width = width,
+                damp = reverb.damp,
+                filterHz = reverb.filterHz,
+                delayMs = reverb.delayMs,
+                size = reverb.size,
+                mix = reverb.mix,
+                feedback = reverb.feedback,
+            )
+        } else {
+            FxPlan.OFF
+        }
+    }
+
+    private data class SpatialReverbTuning(
+        val damp: Float,
+        val filterHz: Float,
+        val delayMs: Float,
+        val size: Float,
+        val mix: Float,
+        val feedback: Float,
+    )
+
+    private fun reverbParamsFor(preset: ReverbPreset): SpatialReverbTuning = when (preset) {
+        ReverbPreset.OFF -> SpatialReverbTuning(
+            damp = CLEAN_FX_DAMP,
+            filterHz = DEFAULT_FX_FILTER_HZ,
+            delayMs = DEFAULT_FX_DELAY_MS,
+            size = DEFAULT_FX_SIZE,
+            mix = CLEAN_FX_MIX,
+            feedback = CLEAN_FX_FEEDBACK,
+        )
+        ReverbPreset.STUDIO -> SpatialReverbTuning(
+            damp = 0.55f,
+            filterHz = 5_500f,
+            delayMs = 45f,
+            size = 0.28f,
+            mix = 0.14f,
+            feedback = 0.25f,
+        )
+        ReverbPreset.SMALL_ROOM -> SpatialReverbTuning(
+            damp = 0.50f,
+            filterHz = 6_000f,
+            delayMs = 75f,
+            size = 0.42f,
+            mix = 0.18f,
+            feedback = 0.32f,
+        )
+        ReverbPreset.MEDIUM_ROOM -> SpatialReverbTuning(
+            damp = 0.45f,
+            filterHz = 6_500f,
+            delayMs = 120f,
+            size = 0.58f,
+            mix = 0.22f,
+            feedback = 0.40f,
+        )
+        ReverbPreset.LARGE_ROOM -> SpatialReverbTuning(
+            damp = 0.38f,
+            filterHz = 6_800f,
+            delayMs = 180f,
+            size = 0.72f,
+            mix = 0.26f,
+            feedback = 0.48f,
+        )
+        ReverbPreset.HALL -> SpatialReverbTuning(
+            damp = 0.32f,
+            filterHz = 7_200f,
+            delayMs = 240f,
+            size = 0.85f,
+            mix = 0.30f,
+            feedback = 0.56f,
+        )
+        ReverbPreset.CHURCH -> SpatialReverbTuning(
+            damp = 0.26f,
+            filterHz = 6_400f,
+            delayMs = 340f,
+            size = 0.94f,
+            mix = 0.34f,
+            feedback = 0.65f,
+        )
+        ReverbPreset.PLATE -> SpatialReverbTuning(
+            damp = 0.15f,
+            filterHz = 9_500f,
+            delayMs = 140f,
+            size = 0.68f,
+            mix = 0.28f,
+            feedback = 0.50f,
+        )
     }
 
     /**
      * FX 的三个「必须显式清零」的参数。
      *
      * 引擎 `SpatialFx` 的 `enabled=true` 会**同时**启用延迟线混响（固定 240 ms）与立体声加宽，
-     * 两者共用 `enabled` 一个开关。而我们只用它的加宽/平衡部分，
-     * 所以 `mix`（湿声比例）与 `feedback`（反馈量）必须写 0，
-     * 否则「调左右平衡」会附带一条可听的混响尾巴。
-     *
-     * `damp` 只在湿声通路上起作用，mix = 0 时无意义，一并写 0 让意图显式化。
+     * 两者共用 `enabled` 一个开关。只用平衡 / 立体声宽度而未选混响时，
+     * `mix`（湿声比例）与 `feedback`（反馈量）必须写 0，否则会附带可听混响尾巴。
      */
     const val CLEAN_FX_MIX = 0f
     const val CLEAN_FX_FEEDBACK = 0f
     const val CLEAN_FX_DAMP = 0f
+    const val DEFAULT_FX_FILTER_HZ = 6_800f
+    const val DEFAULT_FX_DELAY_MS = 240f
+    const val DEFAULT_FX_SIZE = 0.5f
 
     // ============================ 前级增益 ============================
 
@@ -360,23 +517,88 @@ object FlickPeqMapper {
         }
     }
 
-    fun dynamicsPlan(config: LevelingConfig, overallEnabled: Boolean): DynamicsPlan {
-        if (!overallEnabled || !config.enabled) return DynamicsPlan.OFF
-        val target = config.targetLevelDb.coerceIn(
+    fun dynamicsPlan(config: LevelingConfig, overallEnabled: Boolean): DynamicsPlan =
+        dynamicsPlan(
+            leveling = config,
+            compressor = CompressorConfig(),
+            limiter = LimiterConfig(),
+            overallEnabled = overallEnabled,
+        )
+
+    /**
+     * 合并「响度均衡」「专业动态压缩器」与「独立峰值保护限幅器」为单份下发计划。
+     *
+     * 优先级：显式开启专业压缩器时使用其五项参数；否则由响度均衡的启发式参数接管。
+     * 限幅器在独立开关开启或「响度均衡 + 防爆音」开启时激活；两者同开取更保守的削顶上限。
+     */
+    fun dynamicsPlan(
+        leveling: LevelingConfig,
+        compressor: CompressorConfig,
+        limiter: LimiterConfig,
+        overallEnabled: Boolean,
+    ): DynamicsPlan {
+        if (!overallEnabled) return DynamicsPlan.OFF
+
+        val compEnabled = compressor.enabled || leveling.enabled
+        val target = leveling.targetLevelDb.coerceIn(
             LevelingConfig.TARGET_LEVEL_MIN_DB,
             LevelingConfig.TARGET_LEVEL_MAX_DB,
         )
+        val thresholdDb = if (compressor.enabled) {
+            compressor.thresholdDb.coerceIn(CompressorConfig.THRESHOLD_MIN_DB, CompressorConfig.THRESHOLD_MAX_DB)
+        } else {
+            target
+        }
+        val ratio = if (compressor.enabled) {
+            compressor.ratio.coerceIn(CompressorConfig.RATIO_MIN, CompressorConfig.RATIO_MAX)
+        } else {
+            3f
+        }
+        val attackMs = if (compressor.enabled) {
+            compressor.attackMs.coerceIn(CompressorConfig.ATTACK_MIN_MS, CompressorConfig.ATTACK_MAX_MS)
+        } else {
+            10f
+        }
+        val releaseMs = if (compressor.enabled) {
+            compressor.releaseMs.coerceIn(CompressorConfig.RELEASE_MIN_MS, CompressorConfig.RELEASE_MAX_MS)
+        } else {
+            200f
+        }
+        val makeupGainDb = if (compressor.enabled) {
+            compressor.makeupGainDb.coerceIn(CompressorConfig.MAKEUP_MIN_DB, CompressorConfig.MAKEUP_MAX_DB)
+        } else if (leveling.enabled) {
+            (-target * 0.5f).coerceIn(0f, 6f)
+        } else {
+            0f
+        }
+
+        val levelingLimiter = leveling.enabled && leveling.preventClipping
+        val limiterEnabled = limiter.enabled || levelingLimiter
+        val ceilingDb = when {
+            limiter.enabled && levelingLimiter -> minOf(
+                limiter.ceilingDb.coerceIn(LimiterConfig.CEILING_MIN_DB, LimiterConfig.CEILING_MAX_DB),
+                -1f,
+            )
+            limiter.enabled -> limiter.ceilingDb.coerceIn(LimiterConfig.CEILING_MIN_DB, LimiterConfig.CEILING_MAX_DB)
+            else -> -1f
+        }
+        val limiterReleaseMs = if (limiter.enabled) {
+            limiter.releaseMs.coerceIn(LimiterConfig.RELEASE_MIN_MS, LimiterConfig.RELEASE_MAX_MS)
+        } else {
+            100f
+        }
+
         return DynamicsPlan(
-            compressorEnabled = true,
-            thresholdDb = target,
-            ratio = 3f,
-            attackMs = 10f,
-            releaseMs = 200f,
-            makeupGainDb = (-target * 0.5f).coerceIn(0f, 6f),
-            limiterEnabled = config.preventClipping,
+            compressorEnabled = compEnabled,
+            thresholdDb = thresholdDb,
+            ratio = ratio,
+            attackMs = attackMs,
+            releaseMs = releaseMs,
+            makeupGainDb = makeupGainDb,
+            limiterEnabled = limiterEnabled,
             inputGainDb = 0f,
-            ceilingDb = -1f,
-            limiterReleaseMs = 100f,
+            ceilingDb = ceilingDb,
+            limiterReleaseMs = limiterReleaseMs,
         )
     }
 }
