@@ -27,6 +27,41 @@ import kotlin.math.roundToLong
  * 三种语言的咬音差异（声母暗区 / 拍等时 / 词尾收势）在 [KaraokeArticulation]；
  * 词表在 [PinyinTimingTable]、[KanjiMoraTable] 与 [EnglishLexiconTable]（均由 `scripts/` 生成）。
  */
+/** 异常长时间歌词行的成因。 */
+enum class LongLineReason {
+    /** 行后接长间奏/过门：到下一行的跨度远大于按字数估算的应唱时长。 */
+    INTERLUDE_GAP,
+
+    /** 行带明确 `endTime`，但结束点把间奏/尾奏留白也包进来了。 */
+    EXPLICIT_END_STRETCH,
+
+    /** 末行（无下一行时间戳）的明确 `endTime` 延伸到片尾留白。 */
+    TRAILING_TAIL,
+}
+
+/**
+ * 一条「异常长时间歌词」标记。
+ *
+ * @property lineIndex 歌词行下标（对应输入列表）
+ * @property startMs 行开始时间
+ * @property spanMs 行窗口（到下一行或明确结束点）跨度
+ * @property expectedSingMs 按字数与全曲语速估算的应唱时长
+ * @property reason 判定成因
+ */
+data class LongLineAnomaly(
+    val lineIndex: Int,
+    val startMs: Long,
+    val spanMs: Long,
+    val expectedSingMs: Long,
+    val reason: LongLineReason,
+)
+
+/** 智能逐字合成结果与异常长时间行标记。 */
+data class KaraokeSynthesisReport(
+    val lines: List<SyncedLyricLine>,
+    val anomalies: List<LongLineAnomaly>,
+)
+
 object SmartKaraokeLrcSynthesizer {
 
     /** 一个字形至少要亮这么久（更短的会让高亮看起来在闪）。 */
@@ -46,6 +81,18 @@ object SmartKaraokeLrcSynthesizer {
 
     /** 离群间奏判据：跨度超过邻域中位数的该倍数时不进入语速样本。 */
     private const val INTERLUDE_SPAN_RATIO = 1.8f
+
+    /** 缺少语速样本时的默认单字时长（毫秒）。 */
+    private const val DEFAULT_TEMPO_MS = 340f
+
+    /** 异常长时间行判据：窗口跨度须超过应唱时长的该倍数。 */
+    private const val ANOMALY_EXPECTED_RATIO = 1.8f
+
+    /** 异常长时间行判据：超出应唱时长的最小绝对量。 */
+    private const val ANOMALY_MIN_EXCESS_MS = 1_500L
+
+    /** 无原曲分析时的保守截断：歌唱窗口最多按应唱时长的该倍数收口。 */
+    private const val ANOMALY_WINDOW_CAP_RATIO = 1.35f
 
     /**
      * 可校准的合成参数集（由离线评估工具拟合默认值）。
@@ -73,10 +120,48 @@ object SmartKaraokeLrcSynthesizer {
      * 把整首行级歌词升级为逐字歌词。
      *
      * 已经带 `words` 的行原样返回；空白行原样返回；其余结合全曲与局部语速、段落边界、
-     * 相似行簇以及已有 `endTime` 合成。
+     * 相似行簇以及已有 `endTime` 合成。异常超长行会保守截断歌唱窗口，避免整行被拖进间奏/片尾留白。
      */
     fun synthesize(lines: List<SyncedLyricLine>): List<SyncedLyricLine> =
-        synthesize(lines, DEFAULT_TUNING)
+        synthesizeWithReport(lines).lines
+
+    /**
+     * 合成并返回异常长时间行标记，供原曲能量分析进一步校直歌唱结束点。
+     */
+    fun synthesizeWithReport(lines: List<SyncedLyricLine>): KaraokeSynthesisReport {
+        if (lines.isEmpty()) return KaraokeSynthesisReport(emptyList(), emptyList())
+        if (lines.all { it.words.isNotEmpty() }) return KaraokeSynthesisReport(lines, emptyList())
+        val context = buildSongContext(lines, DEFAULT_TUNING)
+        val anomalies = detectLongLineAnomalies(context, DEFAULT_TUNING)
+        val synthesized = synthesizeWithContext(lines, context, DEFAULT_TUNING, emptyMap(), anomalies)
+        return KaraokeSynthesisReport(synthesized, anomalies)
+    }
+
+    /**
+     * 仅检测「异常长时间歌词」行，不执行完整合成。
+     *
+     * 判据：行窗口（到下一行或明确 `endTime`）显著大于该行按字数与全曲语速估算的应唱时长。
+     */
+    fun detectLongLineAnomalies(lines: List<SyncedLyricLine>): List<LongLineAnomaly> {
+        if (lines.isEmpty() || lines.all { it.words.isNotEmpty() }) return emptyList()
+        return detectLongLineAnomalies(buildSongContext(lines, DEFAULT_TUNING), DEFAULT_TUNING)
+    }
+
+    /**
+     * 使用外部（原曲能量分析）给出的行结束点提示重新合成：
+     * 命中提示的行以 [endHints] 的毫秒值作为实际歌唱结束点，其余行保持默认行为。
+     */
+    fun synthesizeWithHints(
+        lines: List<SyncedLyricLine>,
+        endHints: Map<Int, Long>,
+    ): List<SyncedLyricLine> {
+        if (lines.isEmpty()) return emptyList()
+        if (endHints.isEmpty()) return synthesize(lines)
+        if (lines.all { it.words.isNotEmpty() }) return lines
+        val context = buildSongContext(lines, DEFAULT_TUNING)
+        val anomalies = detectLongLineAnomalies(context, DEFAULT_TUNING)
+        return synthesizeWithContext(lines, context, DEFAULT_TUNING, endHints, anomalies)
+    }
 
     internal fun synthesize(
         lines: List<SyncedLyricLine>,
@@ -85,12 +170,30 @@ object SmartKaraokeLrcSynthesizer {
         if (lines.isEmpty()) return emptyList()
         // 快路径：整首都已经是逐字，什么都不用做
         if (lines.all { it.words.isNotEmpty() }) return lines
-
         val context = buildSongContext(lines, tuning)
+        val anomalies = detectLongLineAnomalies(context, tuning)
+        return synthesizeWithContext(lines, context, tuning, emptyMap(), anomalies)
+    }
 
+    private fun synthesizeWithContext(
+        lines: List<SyncedLyricLine>,
+        context: SongContext,
+        tuning: SynthesisTuning,
+        endHints: Map<Int, Long>,
+        anomalies: List<LongLineAnomaly>,
+    ): List<SyncedLyricLine> {
+        val anomalyByIndex = anomalies.associateBy { it.lineIndex }
         return lines.mapIndexed { index, line ->
             if (line.words.isNotEmpty()) line
-            else synthesizeLine(index, line, lines.getOrNull(index + 1), context, tuning)
+            else synthesizeLine(
+                index = index,
+                line = line,
+                next = lines.getOrNull(index + 1),
+                context = context,
+                tuning = tuning,
+                endHintMs = endHints[index],
+                anomaly = anomalyByIndex[index],
+            )
         }
     }
 
@@ -400,6 +503,68 @@ object SmartKaraokeLrcSynthesizer {
         return context.globalAnchor
     }
 
+    // ============ 异常长时间行标记 ============
+
+    /**
+     * 把「窗口跨度远大于按字数估算应唱时长」的行标为异常：
+     * 这类行要么后接长间奏，要么明确 `endTime` 覆盖了留白，直接按窗口摊时长会把歌词拖进空白段。
+     */
+    private fun detectLongLineAnomalies(
+        context: SongContext,
+        tuning: SynthesisTuning,
+    ): List<LongLineAnomaly> {
+        val lines = context.lines
+        val typicalSpan = context.typicalLineSpanMs.coerceAtLeast(1_500L)
+        val typicalTempo = context.globalTempo.typicalMs ?: DEFAULT_TEMPO_MS
+        val out = ArrayList<LongLineAnomaly>()
+        for (i in lines.indices) {
+            val line = lines[i]
+            if (line.text.isBlank() || line.words.isNotEmpty()) continue
+            val units = context.unitsPerLine[i]
+            if (units <= 0) continue
+            val tokens = context.tokensPerLine[i]
+            val lang = KaraokeArticulation.languageOf(line.text)
+            val tailUnits = endHoldProfile(tokens, lang, typicalTempo).probability * 1.15f
+            val expected = ((units + tailUnits) * typicalTempo).toLong().coerceAtLeast(MIN_SINGING_MS)
+            val nextStart = lines.getOrNull(i + 1)?.time?.takeIf { it > line.time }
+            val explicitEnd = line.endTime?.takeIf { it > line.time && (nextStart == null || it < nextStart) }
+            val span: Long
+            val reason: LongLineReason?
+            val threshold = max(
+                (expected * ANOMALY_EXPECTED_RATIO).toLong(),
+                (typicalSpan * INTERLUDE_SPAN_RATIO).toLong(),
+            )
+            if (explicitEnd != null) {
+                span = explicitEnd - line.time
+                reason = if (span > threshold && span - expected > ANOMALY_MIN_EXCESS_MS) {
+                    if (nextStart == null) LongLineReason.TRAILING_TAIL else LongLineReason.EXPLICIT_END_STRETCH
+                } else {
+                    null
+                }
+            } else if (nextStart != null) {
+                span = nextStart - line.time
+                reason = if (span > threshold && span - expected > ANOMALY_MIN_EXCESS_MS) {
+                    LongLineReason.INTERLUDE_GAP
+                } else {
+                    null
+                }
+            } else {
+                span = typicalSpan
+                reason = null
+            }
+            if (reason != null) {
+                out += LongLineAnomaly(
+                    lineIndex = i,
+                    startMs = line.time,
+                    spanMs = span,
+                    expectedSingMs = expected,
+                    reason = reason,
+                )
+            }
+        }
+        return out
+    }
+
     // ============ 单行 ============
 
     private fun synthesizeLine(
@@ -408,6 +573,8 @@ object SmartKaraokeLrcSynthesizer {
         next: SyncedLyricLine?,
         context: SongContext,
         tuning: SynthesisTuning,
+        endHintMs: Long? = null,
+        anomaly: LongLineAnomaly? = null,
     ): SyncedLyricLine {
         if (line.text.isBlank()) return line
         val tokens = context.tokensPerLine[index]
@@ -415,14 +582,38 @@ object SmartKaraokeLrcSynthesizer {
 
         val start = line.time
         val nextStart = next?.time?.takeIf { it > start }
-        val explicitEnd = line.endTime?.takeIf { it > start && (nextStart == null || it < nextStart) }
-        val effectiveEnd = nextStart ?: explicitEnd ?: (start + context.typicalLineSpanMs)
-        val span = max(300L, effectiveEnd - start)
+        val hintEnd = endHintMs?.takeIf { it > start && (nextStart == null || it < nextStart) }
+        val rawExplicitEnd = line.endTime?.takeIf { it > start && (nextStart == null || it < nextStart) }
+        var explicitEnd = hintEnd ?: rawExplicitEnd
+        var effectiveEnd = when {
+            hintEnd != null -> hintEnd
+            nextStart != null -> nextStart
+            rawExplicitEnd != null -> rawExplicitEnd
+            else -> start + context.typicalLineSpanMs
+        }
 
         val unitCount = context.unitsPerLine[index].coerceAtLeast(1)
         val tempo = localTempoFor(index, context)
         val anchorMsPerUnit = localAnchorFor(index, context)
         val donor = context.clusterDonors[index]
+
+        val language = KaraokeArticulation.languageOf(line.text)
+        val endHold = endHoldProfile(tokens, language, tempo.typicalMs)
+        val tailUnits = endHold.probability * 1.15f
+
+        // 异常长时间行：窗口远大于应唱时长时保守截断，避免把间奏/片尾留白摊进每个字；
+        // 原曲能量分析给出的 endHint 优先，直接作为真实歌唱结束点。
+        if (hintEnd == null && anomaly != null) {
+            val expectedSingMs = ((unitCount + tailUnits) * (tempo.typicalMs ?: DEFAULT_TEMPO_MS))
+                .toLong()
+                .coerceAtLeast(MIN_SINGING_MS)
+            val cappedEnd = start + (expectedSingMs * ANOMALY_WINDOW_CAP_RATIO).toLong().coerceAtLeast(MIN_SINGING_MS)
+            if (cappedEnd < effectiveEnd) {
+                effectiveEnd = cappedEnd
+                if (explicitEnd != null && explicitEnd > cappedEnd) explicitEnd = cappedEnd
+            }
+        }
+        val span = max(300L, effectiveEnd - start)
         val maxWindow = (span - SAFE_TAIL_MS).coerceAtLeast(120L)
 
         // 若相似行簇里有完全同文本的真逐字行，直接按本行跨度缩放复用其字时间比例
@@ -450,10 +641,6 @@ object SmartKaraokeLrcSynthesizer {
         } else {
             null
         }
-
-        val language = KaraokeArticulation.languageOf(line.text)
-        val endHold = endHoldProfile(tokens, language, tempo.typicalMs)
-        val tailUnits = endHold.probability * 1.15f
 
         val explicitSingMs = explicitEnd?.let { (it - start).coerceAtLeast(MIN_SINGING_MS) }
         val durationEstimate = estimateLineDuration(

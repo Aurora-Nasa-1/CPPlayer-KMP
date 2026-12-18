@@ -159,7 +159,7 @@ private fun transcodeWithFfmpeg(
     false
 }
 
-private fun locateFfmpegExecutable(): String? {
+internal fun locateFfmpegExecutable(): String? {
     val isWindows = System.getProperty("os.name").orEmpty().contains("windows", ignoreCase = true)
     val candidates = buildList {
         add(if (isWindows) "ffmpeg.exe" else "ffmpeg")

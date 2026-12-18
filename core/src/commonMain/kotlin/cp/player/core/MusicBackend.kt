@@ -293,6 +293,20 @@ class MusicBackend private constructor(
             }?.path
     }
 
+    /** 拉取紧凑音质流地址（用于多模态对齐 / 原曲能量分析等本地分析链路）。 */
+    private suspend fun resolveCompactSongUrl(mediaId: String): cp.player.core.music.SongUrl? {
+        val levels = listOf("standard", "higher", "exhigh")
+        for (level in levels) {
+            val result = unifiedSource.getSongUrl(mediaId, level = level)
+            val candidate = (result as? BackendResult.Success)?.data
+            if (candidate != null && candidate.url.isNotBlank()) {
+                return candidate
+            }
+            if (result is BackendResult.Unsupported) break
+        }
+        return null
+    }
+
     private val aiKaraokeAlignmentLazy = lazy {
         cp.player.core.ai.AiKaraokeAlignmentService(
             context = context,
@@ -300,25 +314,26 @@ class MusicBackend private constructor(
             downloadedFileResolver = ::resolveDownloadedAudioPath,
             cacheNamespaceForProvider = { providerId -> sdkAccountNamespaceFor(providerId) },
             cacheNamespace = { sdkAccountNamespace() },
-            songUrlResolver = { mediaId ->
-                val levels = listOf("standard", "higher", "exhigh")
-                var found: cp.player.core.music.SongUrl? = null
-                for (level in levels) {
-                    val result = unifiedSource.getSongUrl(mediaId, level = level)
-                    val candidate = (result as? BackendResult.Success)?.data
-                    if (candidate != null && candidate.url.isNotBlank()) {
-                        found = candidate
-                        break
-                    }
-                    if (result is BackendResult.Unsupported) break
-                }
-                found
-            },
+            songUrlResolver = ::resolveCompactSongUrl,
         )
     }
 
     /** 多模态 AI 逐字歌词高精度对齐服务（由 [AiConfigManager] 中心化配置驱动）。 */
     val aiKaraokeAlignment: cp.player.core.ai.AiKaraokeAlignmentService by aiKaraokeAlignmentLazy
+
+    private val karaokeVocalEndLazy = lazy {
+        cp.player.core.lyrics.KaraokeVocalEndService(
+            context = context,
+            streamLocalizer = streamLocalizerLazy.value,
+            downloadedFileResolver = ::resolveDownloadedAudioPath,
+            cacheNamespaceForProvider = { providerId -> sdkAccountNamespaceFor(providerId) },
+            cacheNamespace = { sdkAccountNamespace() },
+            songUrlResolver = ::resolveCompactSongUrl,
+        )
+    }
+
+    /** 智能逐字歌词的「原曲能量校直」服务（针对异常长时间行收口歌唱结束点）。 */
+    val karaokeVocalEnd: cp.player.core.lyrics.KaraokeVocalEndService by karaokeVocalEndLazy
 
     private val aiLyricsTranslationLazy = lazy {
         cp.player.core.ai.AiLyricsTranslationService(
@@ -481,6 +496,7 @@ class MusicBackend private constructor(
             },
             aiKaraokeAlignmentService = aiKaraokeAlignmentLazy.value,
             aiLyricsTranslationService = aiLyricsTranslationLazy.value,
+            karaokeVocalEndService = karaokeVocalEndLazy.value,
         )
     }
 
@@ -1192,6 +1208,7 @@ class MusicBackend private constructor(
         if (amllClientLazy.isInitialized()) runCatching { amllClientLazy.value.close() }
         if (lrclibClientLazy.isInitialized()) runCatching { lrclibClientLazy.value.close() }
         if (aiKaraokeAlignmentLazy.isInitialized()) runCatching { aiKaraokeAlignmentLazy.value.close() }
+        if (karaokeVocalEndLazy.isInitialized()) runCatching { karaokeVocalEndLazy.value.close() }
         // 歌词投放：true 时会解除渠道注册（词幕 unregister / SuperLyric 反注册 /
         // 收起超级岛与实时活动）。未装配过就不碰，避免反向触发惰性创建。
         if (lyricPusherLazy.isInitialized()) runCatching { lyricPusherLazy.value?.close() }
