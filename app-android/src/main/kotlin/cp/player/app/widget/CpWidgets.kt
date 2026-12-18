@@ -1,17 +1,29 @@
 package cp.player.app.widget
 
 import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
@@ -57,20 +69,72 @@ import cp.player.core.playback.RepeatMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.PI
+import kotlin.math.abs
+
+internal data class WidgetRenderFrame(
+    val hasLive: Boolean = false,
+    val state: WidgetPersistedState = WidgetPersistedState(),
+    val wavePhaseRad: Float = 0f,
+)
 
 /**
  * Android 端 M3 Expressive 桌面小组件集合（4×1 悬浮条 / 4×2 播控卡 / 2×2 封面方格）。
  */
 object AndroidWidgetBridge : PlatformWidgetHost.Sink {
 
+    private const val WAVE_TICK_MS = 160L
+    private const val WAVE_CYCLES_PER_SEC = 0.85
+    private const val PERSIST_INTERVAL_MS = 10_000L
+    private const val SESSION_KEEPALIVE_MS = 3_500L
+    private const val WIDGET_IDS_REFRESH_MS = 5_000L
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val wakeChannel = Channel<Unit>(Channel.CONFLATED)
+    private val driverStarted = AtomicBoolean(false)
+    private val receiverRegistered = AtomicBoolean(false)
+    private val forceStructuralFlush = AtomicBoolean(false)
+    private val widgetsCacheDirty = AtomicBoolean(true)
+    private val activeSessions = ConcurrentHashMap<GlanceId, Any>()
+
+    private val _renderFrameFlow = MutableStateFlow(WidgetRenderFrame())
+    internal val renderFrameFlow: StateFlow<WidgetRenderFrame> = _renderFrameFlow.asStateFlow()
 
     @Volatile
     private var appContext: Context? = null
 
+    @Volatile
+    private var isInteractive: Boolean = true
+
+    @Volatile
+    private var hasLiveSnapshot: Boolean = false
+
+    @Volatile
+    private var latestBaseState: WidgetPersistedState = WidgetPersistedState()
+
+    @Volatile
+    private var latestBaseSignature: List<Any?>? = null
+
+    @Volatile
+    private var anchorPosMs: Long = 0L
+
+    @Volatile
+    private var anchorMarkMs: Long = 0L
+
     fun install(context: Context) {
-        appContext = context.applicationContext
+        val appCtx = context.applicationContext
+        appContext = appCtx
+        isInteractive = queryScreenInteractive(appCtx)
+        registerScreenReceiver(appCtx)
+        ensureDriverLoop()
         PlatformWidgetHost.registerSink(this)
         WidgetPlatformControl.registerAndroidPinHandler { preset ->
             val ctx = appContext ?: return@registerAndroidPinHandler false
@@ -78,11 +142,49 @@ object AndroidWidgetBridge : PlatformWidgetHost.Sink {
         }
     }
 
-    override fun onSnapshot(snapshot: WidgetPlaybackSnapshot) {
-        val ctx = appContext ?: return
-        scope.launch {
-            pushToAllWidgets(ctx, WidgetPersistedState.fromSnapshot(snapshot))
+    internal fun onSessionActive(id: GlanceId, token: Any) {
+        activeSessions[id] = token
+    }
+
+    internal fun onSessionInactive(id: GlanceId, token: Any) {
+        activeSessions.remove(id, token)
+        if (isInteractive && latestBaseState.isPlaying) {
+            wakeChannel.trySend(Unit)
         }
+    }
+
+    internal fun onWidgetsChanged(context: Context) {
+        if (appContext == null) {
+            appContext = context.applicationContext
+        }
+        widgetsCacheDirty.set(true)
+        forceStructuralFlush.set(true)
+        wakeChannel.trySend(Unit)
+    }
+
+    override fun onSnapshot(snapshot: WidgetPlaybackSnapshot) {
+        val state = WidgetPersistedState.fromSnapshot(snapshot)
+        val sig = structuralSignatureOf(state)
+        val nowMs = SystemClock.elapsedRealtime()
+        val prevSig = latestBaseSignature
+        val prevPos = anchorPosMs
+        val structuralChanged = !hasLiveSnapshot || sig != prevSig
+        val pausedSeek = !state.isPlaying && abs(state.positionMs - prevPos) >= 350L
+
+        latestBaseState = state
+        latestBaseSignature = sig
+        anchorPosMs = state.positionMs
+        anchorMarkMs = nowMs
+        hasLiveSnapshot = true
+
+        // 熄屏且非结构性变更时仅更新内存时间锚点，不唤醒渲染/Binder 刷新
+        if (!isInteractive && !structuralChanged && !pausedSeek) {
+            return
+        }
+        if (structuralChanged || pausedSeek) {
+            forceStructuralFlush.set(true)
+        }
+        wakeChannel.trySend(Unit)
     }
 
     override fun onRequestRefresh() {
@@ -93,44 +195,201 @@ object AndroidWidgetBridge : PlatformWidgetHost.Sink {
     }
 
     suspend fun refreshAll(context: Context) {
-        val state = if (AppModel.initialized.value) {
-            WidgetPersistedState.fromSnapshot(NowPlayingWidgetCoordinator.snapshotFlow.value)
-        } else {
-            null
-        }
-        if (state != null) {
-            pushToAllWidgets(context, state)
+        if (AppModel.initialized.value) {
+            onSnapshot(NowPlayingWidgetCoordinator.snapshotFlow.value)
+            forceStructuralFlush.set(true)
+            wakeChannel.trySend(Unit)
         } else {
             updateAllInstances(context)
         }
     }
 
-    private suspend fun pushToAllWidgets(context: Context, state: WidgetPersistedState) {
-        val manager = GlanceAppWidgetManager(context)
-        val barIds = manager.getGlanceIds(CpBarWidget4x1::class.java)
-        val cardIds = manager.getGlanceIds(CpControlWidget4x2::class.java)
-        val squareIds = manager.getGlanceIds(CpSquareWidget2x2::class.java)
-        if (barIds.isEmpty() && cardIds.isEmpty() && squareIds.isEmpty()) return
+    private fun ensureDriverLoop() {
+        if (!driverStarted.compareAndSet(false, true)) return
+        scope.launch {
+            runDriverLoop()
+        }
+    }
 
-        barIds.forEach { id ->
-            runCatching {
-                updateAppWidgetState(context, CpWidgetStateDefinition, id) { state }
-                CpBarWidget4x1().update(context, id)
+    private suspend fun runDriverLoop() {
+        var cachedBarIds = emptyList<GlanceId>()
+        var cachedCardIds = emptyList<GlanceId>()
+        var cachedSquareIds = emptyList<GlanceId>()
+        var lastIdsRefreshMs = 0L
+
+        var lastRenderMarkMs = 0L
+        var lastRenderedSig: List<Any?>? = null
+        var lastPersistedSig: List<Any?>? = null
+        var lastPersistedPosMs = -1L
+        var lastPersistMarkMs = 0L
+        var lastSessionKeepaliveMs = 0L
+        var lastWaveTickMs = SystemClock.elapsedRealtime()
+        var waveAccumulatedRad = 0.0
+
+        while (true) {
+            val ctx = appContext
+            if (ctx == null) {
+                wakeChannel.receive()
+                continue
             }
-        }
-        cardIds.forEach { id ->
-            runCatching {
-                updateAppWidgetState(context, CpWidgetStateDefinition, id) { state }
-                CpControlWidget4x2().update(context, id)
+            if (!hasLiveSnapshot && AppModel.initialized.value) {
+                val live = WidgetPersistedState.fromSnapshot(NowPlayingWidgetCoordinator.snapshotFlow.value)
+                latestBaseState = live
+                latestBaseSignature = structuralSignatureOf(live)
+                anchorPosMs = live.positionMs
+                anchorMarkMs = SystemClock.elapsedRealtime()
+                hasLiveSnapshot = true
             }
-        }
-        squareIds.forEach { id ->
-            runCatching {
-                updateAppWidgetState(context, CpWidgetStateDefinition, id) { state }
-                CpSquareWidget2x2().update(context, id)
+            if (!hasLiveSnapshot) {
+                wakeChannel.receive()
+                continue
+            }
+
+            val nowMs = SystemClock.elapsedRealtime()
+            val needRefreshIds = widgetsCacheDirty.getAndSet(false) ||
+                (nowMs - lastIdsRefreshMs >= WIDGET_IDS_REFRESH_MS)
+            if (needRefreshIds) {
+                val manager = GlanceAppWidgetManager(ctx)
+                cachedBarIds = runCatching { manager.getGlanceIds(CpBarWidget4x1::class.java) }.getOrDefault(emptyList())
+                cachedCardIds = runCatching { manager.getGlanceIds(CpControlWidget4x2::class.java) }.getOrDefault(emptyList())
+                cachedSquareIds = runCatching { manager.getGlanceIds(CpSquareWidget2x2::class.java) }.getOrDefault(emptyList())
+                lastIdsRefreshMs = nowMs
+            }
+
+            if (cachedBarIds.isEmpty() && cachedCardIds.isEmpty() && cachedSquareIds.isEmpty()) {
+                lastWaveTickMs = nowMs
+                wakeChannel.receive()
+                continue
+            }
+
+            val base = latestBaseState
+            val effectiveState = if (base.isPlaying && !base.isBuffering && base.durationMs > 0L) {
+                val interpolated = (anchorPosMs + (nowMs - anchorMarkMs)).coerceIn(0L, base.durationMs)
+                base.copy(positionMs = interpolated)
+            } else {
+                base
+            }
+
+            val sig = structuralSignatureOf(effectiveState)
+            val structuralChanged = forceStructuralFlush.getAndSet(false) || sig != lastRenderedSig
+            val elapsedSinceRender = nowMs - lastRenderMarkMs
+            if (!structuralChanged && elapsedSinceRender < (WAVE_TICK_MS - 25L)) {
+                val remaining = (WAVE_TICK_MS - elapsedSinceRender).coerceIn(16L, WAVE_TICK_MS)
+                withTimeoutOrNull(remaining) { wakeChannel.receive() }
+                continue
+            }
+
+            if (effectiveState.isPlaying && !effectiveState.isBuffering) {
+                val dtSec = (nowMs - lastWaveTickMs).coerceIn(0L, 500L) / 1000.0
+                waveAccumulatedRad = (waveAccumulatedRad + dtSec * WAVE_CYCLES_PER_SEC * 2.0 * PI) % (2.0 * PI)
+            }
+            lastWaveTickMs = nowMs
+
+            val needPersist = sig != lastPersistedSig ||
+                (!effectiveState.isPlaying && abs(effectiveState.positionMs - lastPersistedPosMs) >= 350L) ||
+                (nowMs - lastPersistMarkMs >= PERSIST_INTERVAL_MS)
+            if (needPersist) {
+                runCatching { CpWidgetStateDefinition.persist(ctx, effectiveState) }.getOrNull()
+                lastPersistedSig = sig
+                lastPersistedPosMs = effectiveState.positionMs
+                lastPersistMarkMs = nowMs
+            }
+
+            _renderFrameFlow.value = WidgetRenderFrame(
+                hasLive = true,
+                state = effectiveState,
+                wavePhaseRad = waveAccumulatedRad.toFloat(),
+            )
+            lastRenderMarkMs = nowMs
+            lastRenderedSig = sig
+
+            val needKeepalive = (effectiveState.isPlaying && nowMs - lastSessionKeepaliveMs >= SESSION_KEEPALIVE_MS) ||
+                structuralChanged
+            val triggeredSessionUpdate =
+                syncWidgetSessions(ctx, cachedBarIds, barWidget, needKeepalive) or
+                    syncWidgetSessions(ctx, cachedCardIds, cardWidget, needKeepalive) or
+                    syncWidgetSessions(ctx, cachedSquareIds, squareWidget, needKeepalive)
+            if (triggeredSessionUpdate) {
+                lastSessionKeepaliveMs = nowMs
+            }
+
+            if (effectiveState.isPlaying && !effectiveState.isBuffering && isInteractive) {
+                val nextDelay = (lastRenderMarkMs + WAVE_TICK_MS - SystemClock.elapsedRealtime())
+                    .coerceIn(16L, WAVE_TICK_MS)
+                withTimeoutOrNull(nextDelay) { wakeChannel.receive() }
+            } else {
+                wakeChannel.receive()
             }
         }
     }
+
+    private fun registerScreenReceiver(context: Context) {
+        if (!receiverRegistered.compareAndSet(false, true)) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                val interactive = when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> false
+                    Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> true
+                    else -> queryScreenInteractive(ctx ?: context)
+                }
+                isInteractive = interactive
+                if (interactive) {
+                    forceStructuralFlush.set(true)
+                    wakeChannel.trySend(Unit)
+                }
+            }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        }.getOrNull()
+    }
+
+    private val barWidget by lazy { CpBarWidget4x1() }
+    private val cardWidget by lazy { CpControlWidget4x2() }
+    private val squareWidget by lazy { CpSquareWidget2x2() }
+
+    private suspend fun syncWidgetSessions(
+        context: Context,
+        ids: List<GlanceId>,
+        widget: GlanceAppWidget,
+        needKeepalive: Boolean,
+    ): Boolean {
+        var updated = false
+        ids.forEach { id ->
+            if (!activeSessions.containsKey(id) || needKeepalive) {
+                runCatching { widget.update(context, id) }.getOrNull()
+                updated = true
+            }
+        }
+        return updated
+    }
+
+    private fun queryScreenInteractive(context: Context): Boolean = runCatching {
+        context.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+    }.getOrDefault(true)
+
+    private fun structuralSignatureOf(s: WidgetPersistedState): List<Any?> = listOf(
+        s.trackId,
+        s.title,
+        s.artist,
+        s.coverUrl,
+        s.isPlaying,
+        s.isBuffering,
+        s.durationMs,
+        s.repeatMode,
+        s.shuffleEnabled,
+        s.isFavorite,
+        s.currentLyric,
+        s.queuePreview,
+        s.palette?.seedArgb,
+        s.themeMode,
+        s.pureBlack,
+    )
 
     private suspend fun updateAllInstances(context: Context) {
         val manager = GlanceAppWidgetManager(context)
@@ -160,15 +419,37 @@ object AndroidWidgetBridge : PlatformWidgetHost.Sink {
     }
 }
 
-class CpBarWidget4x1Receiver : GlanceAppWidgetReceiver() {
+sealed class CpBaseWidgetReceiver : GlanceAppWidgetReceiver() {
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        AndroidWidgetBridge.onWidgetsChanged(context)
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        AndroidWidgetBridge.onWidgetsChanged(context)
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        AndroidWidgetBridge.onWidgetsChanged(context)
+    }
+
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
+        AndroidWidgetBridge.onWidgetsChanged(context)
+    }
+}
+
+class CpBarWidget4x1Receiver : CpBaseWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = CpBarWidget4x1()
 }
 
-class CpControlWidget4x2Receiver : GlanceAppWidgetReceiver() {
+class CpControlWidget4x2Receiver : CpBaseWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = CpControlWidget4x2()
 }
 
-class CpSquareWidget2x2Receiver : GlanceAppWidgetReceiver() {
+class CpSquareWidget2x2Receiver : CpBaseWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = CpSquareWidget2x2()
 }
 
@@ -178,17 +459,27 @@ class CpBarWidget4x1 : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = currentPersistedOrCoordinator(context, id)
-        val coverBitmap = WidgetArtworkLoader.load(context, initial.coverUrl, targetPx = 192)
+        WidgetArtworkLoader.load(context, initial.coverUrl, targetPx = 144)
         provideContent {
-            val state = currentState<WidgetPersistedState>()
+            val frame = rememberLiveWidgetFrame(id)
+            val state = frame.state
+            val coverBitmap = rememberWidgetCoverBitmap(context, state.coverUrl, targetPx = 144)
             val providers = remember(state.palette) { state.palette?.toGlanceColorProviders() }
             if (providers != null) {
                 GlanceTheme(colors = providers) {
-                    BarWidgetContent(state = state, coverBitmap = coverBitmap)
+                    BarWidgetContent(
+                        state = state,
+                        wavePhaseRad = frame.wavePhaseRad,
+                        coverBitmap = coverBitmap,
+                    )
                 }
             } else {
                 GlanceTheme {
-                    BarWidgetContent(state = state, coverBitmap = coverBitmap)
+                    BarWidgetContent(
+                        state = state,
+                        wavePhaseRad = frame.wavePhaseRad,
+                        coverBitmap = coverBitmap,
+                    )
                 }
             }
         }
@@ -201,17 +492,29 @@ class CpControlWidget4x2 : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = currentPersistedOrCoordinator(context, id)
-        val coverBitmap = WidgetArtworkLoader.load(context, initial.coverUrl, targetPx = 256)
+        WidgetArtworkLoader.load(context, initial.coverUrl, targetPx = 192)
         provideContent {
-            val state = currentState<WidgetPersistedState>()
+            val frame = rememberLiveWidgetFrame(id)
+            val state = frame.state
+            val coverBitmap = rememberWidgetCoverBitmap(context, state.coverUrl, targetPx = 192)
             val providers = remember(state.palette) { state.palette?.toGlanceColorProviders() }
             if (providers != null) {
                 GlanceTheme(colors = providers) {
-                    ControlCardWidgetContent(state = state, size = LocalSize.current, coverBitmap = coverBitmap)
+                    ControlCardWidgetContent(
+                        state = state,
+                        wavePhaseRad = frame.wavePhaseRad,
+                        size = LocalSize.current,
+                        coverBitmap = coverBitmap,
+                    )
                 }
             } else {
                 GlanceTheme {
-                    ControlCardWidgetContent(state = state, size = LocalSize.current, coverBitmap = coverBitmap)
+                    ControlCardWidgetContent(
+                        state = state,
+                        wavePhaseRad = frame.wavePhaseRad,
+                        size = LocalSize.current,
+                        coverBitmap = coverBitmap,
+                    )
                 }
             }
         }
@@ -224,21 +527,66 @@ class CpSquareWidget2x2 : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = currentPersistedOrCoordinator(context, id)
-        val coverBitmap = WidgetArtworkLoader.load(context, initial.coverUrl, targetPx = 256)
+        WidgetArtworkLoader.load(context, initial.coverUrl, targetPx = 192)
         provideContent {
-            val state = currentState<WidgetPersistedState>()
+            val frame = rememberLiveWidgetFrame(id)
+            val state = frame.state
+            val coverBitmap = rememberWidgetCoverBitmap(context, state.coverUrl, targetPx = 192)
             val providers = remember(state.palette) { state.palette?.toGlanceColorProviders() }
             if (providers != null) {
                 GlanceTheme(colors = providers) {
-                    SquareWidgetContent(state = state, size = LocalSize.current, coverBitmap = coverBitmap)
+                    SquareWidgetContent(
+                        state = state,
+                        wavePhaseRad = frame.wavePhaseRad,
+                        size = LocalSize.current,
+                        coverBitmap = coverBitmap,
+                    )
                 }
             } else {
                 GlanceTheme {
-                    SquareWidgetContent(state = state, size = LocalSize.current, coverBitmap = coverBitmap)
+                    SquareWidgetContent(
+                        state = state,
+                        wavePhaseRad = frame.wavePhaseRad,
+                        size = LocalSize.current,
+                        coverBitmap = coverBitmap,
+                    )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun rememberLiveWidgetFrame(id: GlanceId): WidgetRenderFrame {
+    val sessionToken = remember { Any() }
+    DisposableEffect(id) {
+        AndroidWidgetBridge.onSessionActive(id, sessionToken)
+        onDispose {
+            AndroidWidgetBridge.onSessionInactive(id, sessionToken)
+        }
+    }
+    val persisted = currentState<WidgetPersistedState>()
+    val liveFrame by AndroidWidgetBridge.renderFrameFlow.collectAsState()
+    return if (liveFrame.hasLive) {
+        liveFrame
+    } else {
+        WidgetRenderFrame(hasLive = false, state = persisted, wavePhaseRad = 0f)
+    }
+}
+
+@Composable
+private fun rememberWidgetCoverBitmap(
+    context: Context,
+    coverUrl: String?,
+    targetPx: Int,
+): Bitmap? {
+    var bitmap by remember(coverUrl, targetPx) {
+        mutableStateOf(WidgetArtworkLoader.getCached(coverUrl, targetPx))
+    }
+    LaunchedEffect(coverUrl, targetPx) {
+        bitmap = WidgetArtworkLoader.load(context, coverUrl, targetPx)
+    }
+    return bitmap
 }
 
 private suspend fun currentPersistedOrCoordinator(context: Context, id: GlanceId): WidgetPersistedState {
@@ -255,8 +603,42 @@ private suspend fun currentPersistedOrCoordinator(context: Context, id: GlanceId
 }
 
 @Composable
+private fun rememberWidgetWaveBitmap(
+    context: Context,
+    state: WidgetPersistedState,
+    tokens: CpWidgetColorTokens,
+    wavePhaseRad: Float,
+    widthDp: Int,
+    heightDp: Int,
+): Bitmap {
+    val wavePhase = if (state.isPlaying && !state.isBuffering) wavePhaseRad else 0f
+    return remember(
+        state.progressFraction,
+        state.isPlaying,
+        wavePhase,
+        state.palette?.seedArgb,
+        state.themeMode,
+        state.pureBlack,
+        widthDp,
+        heightDp,
+    ) {
+        WidgetWavyProgressRenderer.render(
+            context = context,
+            progress = state.progressFraction,
+            isPlaying = state.isPlaying,
+            activeColorProvider = tokens.primary,
+            trackColorProvider = tokens.onSurfaceVariant,
+            widthDp = widthDp,
+            heightDp = heightDp,
+            wavePhaseRad = wavePhase,
+        )
+    }
+}
+
+@Composable
 private fun BarWidgetContent(
     state: WidgetPersistedState,
+    wavePhaseRad: Float,
     coverBitmap: Bitmap?,
 ) {
     val context = LocalContext.current
@@ -266,30 +648,21 @@ private fun BarWidgetContent(
         ?: state.artist.ifBlank { context.getString(R.string.widget_tap_to_open) }
     val artCorner = if (state.isPlaying) 16.dp else 12.dp
     val playCorner = if (state.isPlaying) 15.dp else 22.dp
-
-    val waveBitmap = remember(
-        state.progressFraction,
-        state.isPlaying,
-        state.palette?.seedArgb,
-        state.themeMode,
-    ) {
-        WidgetWavyProgressRenderer.render(
-            context = context,
-            progress = state.progressFraction,
-            isPlaying = state.isPlaying,
-            activeColorProvider = tokens.primary,
-            trackColorProvider = tokens.onSurfaceVariant,
-            widthDp = 280,
-            heightDp = 10,
-        )
-    }
+    val waveBitmap = rememberWidgetWaveBitmap(
+        context = context,
+        state = state,
+        tokens = tokens,
+        wavePhaseRad = wavePhaseRad,
+        widthDp = 280,
+        heightDp = 12,
+    )
 
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
             .background(tokens.cardBackground)
             .cornerRadius(28.dp)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
             .clickable(actionStartActivity<MainActivity>()),
     ) {
         Column(
@@ -302,7 +675,7 @@ private fun BarWidgetContent(
             ) {
                 WidgetCoverBox(
                     bitmap = coverBitmap,
-                    size = 46.dp,
+                    size = 44.dp,
                     cornerRadius = artCorner,
                     placeholderBg = tokens.innerSurface,
                     placeholderTint = tokens.onSurfaceVariant,
@@ -367,11 +740,11 @@ private fun BarWidgetContent(
                     iconSize = 20.dp,
                 )
             }
-            Spacer(GlanceModifier.height(4.dp))
+            Spacer(GlanceModifier.height(3.dp))
             Image(
                 provider = ImageProvider(waveBitmap),
                 contentDescription = null,
-                modifier = GlanceModifier.fillMaxWidth().height(8.dp),
+                modifier = GlanceModifier.fillMaxWidth().height(12.dp),
                 contentScale = ContentScale.FillBounds,
             )
         }
@@ -381,6 +754,7 @@ private fun BarWidgetContent(
 @Composable
 private fun ControlCardWidgetContent(
     state: WidgetPersistedState,
+    wavePhaseRad: Float,
     size: DpSize,
     coverBitmap: Bitmap?,
 ) {
@@ -391,23 +765,14 @@ private fun ControlCardWidgetContent(
     val lyric = state.currentLyric?.takeIf { it.isNotBlank() }
     val artCorner = if (state.isPlaying) 20.dp else 14.dp
     val playCorner = if (state.isPlaying) 16.dp else 26.dp
-
-    val waveBitmap = remember(
-        state.progressFraction,
-        state.isPlaying,
-        state.palette?.seedArgb,
-        state.themeMode,
-    ) {
-        WidgetWavyProgressRenderer.render(
-            context = context,
-            progress = state.progressFraction,
-            isPlaying = state.isPlaying,
-            activeColorProvider = tokens.primary,
-            trackColorProvider = tokens.onSurfaceVariant,
-            widthDp = 300,
-            heightDp = 14,
-        )
-    }
+    val waveBitmap = rememberWidgetWaveBitmap(
+        context = context,
+        state = state,
+        tokens = tokens,
+        wavePhaseRad = wavePhaseRad,
+        widthDp = 300,
+        heightDp = 14,
+    )
 
     Box(
         modifier = GlanceModifier
@@ -481,16 +846,16 @@ private fun ControlCardWidgetContent(
                 )
             }
 
-            Spacer(GlanceModifier.height(10.dp))
+            Spacer(GlanceModifier.height(8.dp))
 
             Image(
                 provider = ImageProvider(waveBitmap),
                 contentDescription = null,
-                modifier = GlanceModifier.fillMaxWidth().height(12.dp),
+                modifier = GlanceModifier.fillMaxWidth().height(14.dp),
                 contentScale = ContentScale.FillBounds,
             )
 
-            Spacer(GlanceModifier.height(10.dp))
+            Spacer(GlanceModifier.height(8.dp))
 
             Row(
                 modifier = GlanceModifier.fillMaxWidth(),
@@ -618,6 +983,7 @@ private fun ControlCardWidgetContent(
 @Composable
 private fun SquareWidgetContent(
     state: WidgetPersistedState,
+    wavePhaseRad: Float,
     size: DpSize,
     coverBitmap: Bitmap?,
 ) {
@@ -629,23 +995,14 @@ private fun SquareWidgetContent(
     val title = state.title.ifBlank { context.getString(R.string.app_name) }
     val subtitle = state.currentLyric?.takeIf { it.isNotBlank() }
         ?: state.artist.ifBlank { context.getString(R.string.widget_tap_to_open) }
-
-    val waveBitmap = remember(
-        state.progressFraction,
-        state.isPlaying,
-        state.palette?.seedArgb,
-        state.themeMode,
-    ) {
-        WidgetWavyProgressRenderer.render(
-            context = context,
-            progress = state.progressFraction,
-            isPlaying = state.isPlaying,
-            activeColorProvider = tokens.primary,
-            trackColorProvider = tokens.onSurfaceVariant,
-            widthDp = 180,
-            heightDp = 10,
-        )
-    }
+    val waveBitmap = rememberWidgetWaveBitmap(
+        context = context,
+        state = state,
+        tokens = tokens,
+        wavePhaseRad = wavePhaseRad,
+        widthDp = 180,
+        heightDp = 11,
+    )
 
     Box(
         modifier = GlanceModifier
@@ -708,16 +1065,16 @@ private fun SquareWidgetContent(
                     maxLines = 1,
                 )
 
-                Spacer(GlanceModifier.height(4.dp))
+                Spacer(GlanceModifier.height(3.dp))
 
                 Image(
                     provider = ImageProvider(waveBitmap),
                     contentDescription = null,
-                    modifier = GlanceModifier.fillMaxWidth().height(8.dp),
+                    modifier = GlanceModifier.fillMaxWidth().height(11.dp),
                     contentScale = ContentScale.FillBounds,
                 )
 
-                Spacer(GlanceModifier.height(6.dp))
+                Spacer(GlanceModifier.height(5.dp))
 
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),

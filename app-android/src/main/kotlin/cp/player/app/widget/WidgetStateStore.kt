@@ -88,6 +88,10 @@ object CpWidgetStateDefinition : GlanceStateDefinition<WidgetPersistedState> {
 
     override fun getLocation(context: Context, fileKey: String): File =
         File(context.filesDir, "datastore/$FILE_NAME")
+
+    suspend fun persist(context: Context, state: WidgetPersistedState) {
+        context.widgetDataStore.updateData { state }
+    }
 }
 
 private object WidgetPersistedStateSerializer : Serializer<WidgetPersistedState> {

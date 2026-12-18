@@ -33,12 +33,13 @@ expect object PlatformWidgetHost {
  *
  * 订阅 [AppModel.playback]、收藏状态与主题取色，生成统一的 [WidgetPlaybackSnapshot]：
  * - 结构性变更（切歌、播放/暂停、加载、红心、循环/随机、当前歌词行、主题色）立即推送；
- * - 播放进度 `positionMs` 做节流推送（每 ~2500ms 一次），避免 Android RemoteViews 频繁刷新耗电，
+ * - 播放进度 `positionMs` 做高频节流推送（每 ~200ms 一次），兼顾 Android 小组件波浪动画刷新与功耗控制，
  *   同时桌面端 Compose 浮窗可直接订阅 [snapshotFlow] 或 [AppModel.playback] 保持丝滑波形动画。
  */
 object NowPlayingWidgetCoordinator {
 
-    private const val PROGRESS_PUSH_INTERVAL_MS = 2500L
+    private const val PROGRESS_PUSH_INTERVAL_MS = 200L
+    private const val PAUSED_SEEK_PUSH_DELTA_MS = 500L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -102,9 +103,12 @@ object NowPlayingWidgetCoordinator {
                 val structuralChanged = sig != lastStructuralSignature
                 val elapsedOk = (lastPushMark == null) ||
                     (lastPushMark!!.elapsedNow().inWholeMilliseconds >= PROGRESS_PUSH_INTERVAL_MS)
-                if (structuralChanged || (snapshot.isPlaying && elapsedOk)) {
+                val pausedSeekChanged = !snapshot.isPlaying &&
+                    kotlin.math.abs(snapshot.positionMs - lastPushedPositionMs) >= PAUSED_SEEK_PUSH_DELTA_MS
+                if (structuralChanged || pausedSeekChanged || (snapshot.isPlaying && elapsedOk)) {
                     lastStructuralSignature = sig
                     lastPushMark = now
+                    lastPushedPositionMs = snapshot.positionMs
                     PlatformWidgetHost.pushSnapshot(snapshot)
                 }
             }
@@ -113,6 +117,9 @@ object NowPlayingWidgetCoordinator {
 
     @Volatile
     private var lastPushMark: kotlin.time.TimeSource.Monotonic.ValueTimeMark? = null
+
+    @Volatile
+    private var lastPushedPositionMs: Long = -1L
 
     /**
      * 在主线程初始化/获取 [AppModel.playback]：Android 端 ExoPlayer/Media3 应在主线程构造与绑定，

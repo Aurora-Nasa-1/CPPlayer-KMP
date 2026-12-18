@@ -10,6 +10,8 @@
     <string name="widget_action_shuffle">随机播放</string>
     <string name="widget_action_repeat">循环模式</string>
     <string name="widget_action_favorite">收藏</string>
+    <string name="notification_action_favorite">收藏</string>
+    <string name="notification_action_unfavorite">取消收藏</string>
     <string name="widget_up_next">接下来播放</string>
     <string name="widget_bar_4x1_label">CPPlayer 4×1 悬浮条 (M3E)</string>
     <string name="widget_bar_4x1_desc">紧凑 M3E 播控横条，含封面、曲名/歌词与波形进度</string>

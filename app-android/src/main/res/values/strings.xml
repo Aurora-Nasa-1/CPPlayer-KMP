@@ -10,6 +10,8 @@
     <string name="widget_action_shuffle">Shuffle</string>
     <string name="widget_action_repeat">Repeat mode</string>
     <string name="widget_action_favorite">Favorite</string>
+    <string name="notification_action_favorite">Favorite</string>
+    <string name="notification_action_unfavorite">Remove from favorites</string>
     <string name="widget_up_next">Up next</string>
     <string name="widget_bar_4x1_label">CPPlayer 4×1 Bar (M3E)</string>
     <string name="widget_bar_4x1_desc">Compact Material 3 Expressive player bar with wavy progress</string>

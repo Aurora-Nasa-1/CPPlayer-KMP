@@ -1,7 +1,6 @@
 package cp.player.app.widget
 
 import android.content.Context
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -23,6 +22,12 @@ internal object WidgetArtworkLoader {
     private const val CACHE_BYTES = 4 * 1024 * 1024
     private val cache = object : LruCache<String, Bitmap>(CACHE_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    fun getCached(coverUrl: String?, targetPx: Int = 256): Bitmap? {
+        val raw = coverUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val key = "$raw@$targetPx"
+        return cache.get(key)?.takeIf { !it.isRecycled }
     }
 
     suspend fun load(context: Context, coverUrl: String?, targetPx: Int = 256): Bitmap? {
@@ -106,21 +111,25 @@ internal object WidgetWavyProgressRenderer {
         trackColorProvider: ColorProvider,
         widthDp: Int = 280,
         heightDp: Int = 14,
+        wavePhaseRad: Float = 0f,
     ): Bitmap {
-        val density = context.resources.displayMetrics.density.coerceIn(1.5f, 4f)
+        // 限制渲染倍率在 1.5x..2.5x：兼顾抗锯齿细腻度与 RemoteViews Binder 传输体积
+        val density = context.resources.displayMetrics.density.coerceIn(1.5f, 2.5f)
         val w = (widthDp * density).toInt().coerceAtLeast(120)
         val h = (heightDp * density).toInt().coerceAtLeast(16)
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
-        val isNight = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
         val activeArgb = activeColorProvider.getColor(context).toArgb()
         val baseTrackArgb = trackColorProvider.getColor(context).toArgb()
-        val trackAlpha = if (isNight) 0x38 else 0x26
+        val r = ((baseTrackArgb ushr 16) and 0xFF) / 255f
+        val g = ((baseTrackArgb ushr 8) and 0xFF) / 255f
+        val b = (baseTrackArgb and 0xFF) / 255f
+        val isLightContent = (0.2126f * r + 0.7152f * g + 0.0722f * b) > 0.5f
+        val trackAlpha = if (isLightContent) 0x38 else 0x26
         val trackArgb = (baseTrackArgb and 0x00FFFFFF) or (trackAlpha shl 24)
 
-        val strokePx = 3f * density
+        val strokePx = 2.8f * density
         val padX = strokePx
         val usableW = (w - padX * 2f).coerceAtLeast(8f)
         val centerY = h / 2f
@@ -152,11 +161,14 @@ internal object WidgetWavyProgressRenderer {
             canvas.drawLine(trackStartX, centerY, w - padX, centerY, trackPaint)
         }
 
-        // 已播放进度：播放中且进度在 3%..97% 时绘制 M3E 正弦波浪线
+        // 已播放进度：播放中且进度在 1.5%..98.5% 时绘制 M3E 流动正弦波浪线
         if (safeProgress > 0.005f) {
-            if (isPlaying && safeProgress in 0.03f..0.97f) {
-                val amp = (h * 0.26f).coerceAtMost(3.5f * density)
-                val wavelength = 22f * density
+            if (isPlaying && safeProgress > 0.015f && safeProgress < 0.985f) {
+                val progressFade = (((safeProgress - 0.015f) / 0.025f).coerceIn(0f, 1f)) *
+                    (((0.985f - safeProgress) / 0.025f).coerceIn(0f, 1f))
+                val maxSafeAmp = (centerY - strokePx * 0.65f).coerceAtLeast(1.5f * density)
+                val amp = (h * 0.34f).coerceAtMost(maxSafeAmp) * progressFade
+                val wavelength = 24f * density
                 val path = Path()
                 val step = 2f
                 var x = padX
@@ -166,7 +178,8 @@ internal object WidgetWavyProgressRenderer {
                     // 两端渐隐避免端点跳变
                     val edgeFade = ((dist / (8f * density)).coerceIn(0f, 1f)) *
                         (((activeEndX - x) / (6f * density)).coerceIn(0f, 1f))
-                    val y = centerY + sin((dist / wavelength) * 2.0 * PI).toFloat() * amp * edgeFade
+                    val angle = (dist / wavelength) * (2.0 * PI) - wavePhaseRad
+                    val y = centerY + sin(angle).toFloat() * amp * edgeFade
                     if (first) {
                         path.moveTo(x, y)
                         first = false

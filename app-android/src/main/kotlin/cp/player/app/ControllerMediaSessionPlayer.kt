@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.HeartRating
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
@@ -56,10 +57,12 @@ internal class ControllerMediaSessionPlayer(
         val repeatMode: RepeatMode,
         val shuffleEnabled: Boolean,
         val speed: Float,
+        val isFavorite: Boolean,
         val lyricOverlay: LyricOverlay,
     )
 
     private var latestUiState: PlaybackUiState = PlaybackUiState()
+    private var isFavorite: Boolean = false
     private var lyricOverlay: LyricOverlay = LyricOverlay()
     private var lastSnapshotKey: SnapshotKey? = null
     private var lastSyncedPositionMs: Long = 0L
@@ -109,6 +112,13 @@ internal class ControllerMediaSessionPlayer(
         settlePending()
     }
 
+    fun setFavorite(favorite: Boolean) {
+        if (isFavorite == favorite) return
+        isFavorite = favorite
+        lastSnapshotKey = lastSnapshotKey?.copy(isFavorite = favorite)
+        invalidateOnMain()
+    }
+
     fun setLyricOverlay(title: String?, subtitle: String?, extras: Map<String, String>) {
         val trackId = latestUiState.currentTrack?.id
         val normalizedExtras = extras.filterValues { it.isNotBlank() }
@@ -144,6 +154,7 @@ internal class ControllerMediaSessionPlayer(
             repeatMode = ui.repeatMode,
             shuffleEnabled = ui.shuffleEnabled,
             speed = ui.playbackSpeed.takeIf { it.isFinite() && it > 0f } ?: 1f,
+            isFavorite = isFavorite,
             lyricOverlay = lyricOverlay,
         )
 
@@ -227,6 +238,7 @@ internal class ControllerMediaSessionPlayer(
                 .setArtist(overlay?.subtitle ?: track.artist)
                 .setAlbumTitle(track.album)
                 .setArtworkUri(track.coverUrl?.let(Uri::parse))
+                .setUserRating(HeartRating(isFavorite))
             val extrasMap = overlay?.extras.orEmpty()
             if (extrasMap.isNotEmpty()) {
                 val bundle = Bundle()
