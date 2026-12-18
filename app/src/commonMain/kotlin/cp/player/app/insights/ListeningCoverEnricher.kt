@@ -183,7 +183,10 @@ internal object ListeningCoverEnricher {
                 val titleKey = normalizeKey(item.title)
                 val artistKey = normalizeKey(item.artist)
                 if (titleKey.isNotEmpty() && artistKey.isNotEmpty()) {
-                    localByTitleArtist.putIfAbsent(titleKey to artistKey, meta)
+                    val key = titleKey to artistKey
+                    if (key !in localByTitleArtist) {
+                        localByTitleArtist[key] = meta
+                    }
                 }
             }
         }
