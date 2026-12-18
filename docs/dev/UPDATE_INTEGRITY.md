@@ -41,7 +41,6 @@
 | Windows（Velopack 原生镜像） | 打包后的 `CPPlayer.exe` 运行 `--print-client-sha256` 输出（运行时对 exe 所在目录全部文件做整体摘要） |
 | Linux / macOS（jpackage JVM） | 应用镜像内 `CPPlayer/bin/CPPlayer --print-client-sha256` 输出（对 `app/` 目录全部文件做整体摘要） |
 | Android | 发布 APK 文件本身的 SHA-256（运行时对 `applicationInfo.sourceDir` 计算） |
-| Wasm | 不参与校验 |
 
 桌面端可执行文件都支持无界面参数 `--print-client-sha256`（在任何 UI/预热之前计算并退出），
 发布后可用它回填清单：

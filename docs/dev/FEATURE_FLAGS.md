@@ -60,7 +60,7 @@
 
 1. **唯一读取入口**：业务统一调用 `FeatureFlags.isEnabled(FeatureFlag.XXX)` 或响应式的 `FeatureFlags.observe(FeatureFlag.XXX)`（`StateFlow<Boolean>`），禁止绕过 `FeatureFlags` 直接读写 `cp_feature_flags_override`。
 2. **单点分支（Fail-Closed）**：分支应尽量收敛在路由入口、页面容器或工厂层，不要将同一个 Flag 散落在十几个子组件里。开关关闭时，关联的后台预取、轮询或界面入口必须**物理不挂载 / 短路**，不能仅在 UI 隐藏按钮而继续发请求。
-3. **初始化时机**：宿主入口（桌面 `Main`、Android `MainActivity`、Wasm `Main.wasmJs` 及 `App.kt` 启动初始化阶段）通过 `FeatureFlags.configure(releaseChannel = ..., isLocalRun = ..., overrideStorage = ...)` 注入运行上下文。
+3. **初始化时机**：宿主入口（桌面 `Main`、Android `MainActivity` 及 `App.kt` 启动初始化阶段）通过 `FeatureFlags.configure(releaseChannel = ..., isLocalRun = ..., overrideStorage = ...)` 注入运行上下文。
 4. **调试面板**：在 `SettingsRegistry` 的「其他」分组（`debugOnly = true`）提供「Feature Flags 调试开关」页，展示全部活跃开关的当前生效值、阶段、责任域、过期版本，支持单项覆写与一键恢复默认。
 
 ## 6. 生命周期与清理（防僵尸开关）

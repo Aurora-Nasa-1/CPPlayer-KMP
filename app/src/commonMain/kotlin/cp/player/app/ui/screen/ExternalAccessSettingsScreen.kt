@@ -82,7 +82,6 @@ class ExternalAccessSettingsScreen : RoutePage {
         var probeResult by remember { mutableStateOf<PushResult?>(null) }
         var stageThemeIndex by remember { mutableIntStateOf(0) }
         var showStageQr by remember { mutableStateOf(false) }
-        var showWebQr by remember { mutableStateOf(false) }
 
         val body: @Composable (Modifier) -> Unit = { pageModifier ->
             SettingsPage(pageModifier) {
@@ -237,7 +236,7 @@ class ExternalAccessSettingsScreen : RoutePage {
                 }
                 SettingsNote(s.externalAccess.apiSwitchNote)
 
-                // 未开启「读取音源数据」时折叠舞台画框与网页遥控面板，仅保留简明提示
+                // 未开启「读取音源数据」时折叠舞台画框面板，仅保留简明提示
                 if (config.exposeDataApi) {
                     // ---- 4.5 无线艺术画框 & OBS 舞台 ----
                     StageOverlaySection(
@@ -247,14 +246,6 @@ class ExternalAccessSettingsScreen : RoutePage {
                         onSelectThemeIndex = { stageThemeIndex = it },
                         showQr = showStageQr,
                         onToggleQr = { showStageQr = !showStageQr },
-                    )
-
-                    // ---- 4.6 手机遥控 / 网页播放 ----
-                    WebClientSection(
-                        s = s,
-                        config = config,
-                        showQr = showWebQr,
-                        onToggleQr = { showWebQr = !showWebQr },
                     )
                 } else {
                     SettingsNote(
@@ -577,133 +568,6 @@ private fun StageOverlaySection(
             emphasis = SettingsNoteEmphasis.WARNING,
         )
     }
-}
-
-/**
- * 网页客户端（遥控器 / 本机播放终端）的配对入口。
- *
- * 链接形如 `http://192.168.1.7:8080/web/#token=<32hex>`：
- * - 路径 `/web/` 由原生服务托管，页面与 `/api/v1`、`/stream` **同源**，没有 CORS 与混合内容问题；
- * - 令牌放在 **fragment**（`#` 之后）——片段不随请求发出，也不会进访问日志 / 反向代理日志。
- *   放 query 的话令牌会以明文落到每一层日志里，这是刻意不提供的选项。
- *
- * 扫描 = 发现：浏览器拿不到局域网广播，所以「配对」只能是「把地址与令牌一次性递给它」。
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun WebClientSection(
-    s: CpStrings,
-    config: LocalServerConfig,
-    showQr: Boolean,
-    onToggleQr: () -> Unit,
-) {
-    val host = resolveAdvertisedHost(config.bindAddress)
-    val url = buildWebClientUrl(config.baseUrl(host), config.accessToken)
-    // 页面本体是静态文件（无需令牌），但没有数据面就读不到任何东西；
-    // 没有远程播控则只能看、不能切歌 —— 两个前提分开说，用户才知道该拧哪个开关。
-    val ready = config.enabled && config.exposeDataApi
-
-    SettingsSection(s.externalAccess.sectionWeb) {
-        SettingsFieldGroup {
-            SelectionContainer {
-                CpText(
-                    text = url,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 3,
-                )
-            }
-            CpText(
-                text = s.externalAccess.webNote,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilledTonalButton(onClick = { openUrl(url) }, enabled = ready) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    CpText(s.externalAccess.webOpenBrowser, maxLines = 1)
-                }
-                OutlinedButton(
-                    onClick = {
-                        shareText(url)
-                        UiEvents.notify(s.externalAccess.webUrlCopied)
-                    },
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.ContentCopy,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    CpText(s.externalAccess.webCopyUrl, maxLines = 1)
-                }
-                OutlinedButton(onClick = onToggleQr) {
-                    Icon(
-                        imageVector = Icons.Filled.QrCode2,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    CpText(
-                        text = if (showQr) s.externalAccess.webHideQr else s.externalAccess.webShowQr,
-                        maxLines = 1,
-                    )
-                }
-            }
-
-            AnimatedVisibility(visible = showQr) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = Color.White,
-                    ) {
-                        QrCodeImage(
-                            url = url,
-                            modifier = Modifier.padding(10.dp).size(172.dp),
-                        )
-                    }
-                    CpText(
-                        text = s.externalAccess.webQrHint,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                    )
-                }
-            }
-        }
-    }
-
-    if (!ready) {
-        SettingsNote(
-            text = s.externalAccess.webNeedApiNote,
-            emphasis = SettingsNoteEmphasis.WARNING,
-        )
-    }
-}
-
-/**
- * 网页客户端地址。
- *
- * 令牌为空时不带 `#`：有些浏览器会把「空片段」当成用户已定位到某锚点，刷新时行为不一致。
- */
-private fun buildWebClientUrl(baseUrl: String, token: String): String {
-    val root = baseUrl.trimEnd('/') + "/web/"
-    return if (token.isBlank()) root else "$root#token=${encodeUriComponentSimple(token)}"
 }
 
 private fun buildStageUrl(baseUrl: String, theme: String, token: String): String = buildString {

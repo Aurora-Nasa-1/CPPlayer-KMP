@@ -1148,22 +1148,6 @@ object CpStringsEn : CpStrings {
         override val stageNeedApiNote =
             "Enable External Access and Allow Third-Party Source Data above before opening the stage URL"
 
-        // ---- Phone remote / web playback ----
-        override val sectionWeb = "Phone remote & web playback"
-        override val webNote =
-            "Open the link below (or scan the code): the browser becomes the remote. Switch it to " +
-                "Play on this device and the phone decodes the audio itself, while this machine only relays the stream."
-        override val webNeedApiNote =
-            "Requires both Allow Third-Party Source Data and Allow Remote Control, otherwise the page " +
-                "loads but cannot read data or change tracks"
-        override val webQrHint =
-            "Scan from a phone on the same Wi-Fi. The token lives in the URL fragment, so it never reaches server logs"
-        override val webUrlCopied = "Web URL copied"
-        override val webOpenBrowser = "Open in browser"
-        override val webCopyUrl = "Copy URL"
-        override val webShowQr = "Scan to connect"
-        override val webHideQr = "Hide QR"
-
         // ---- Push ----
         override val sectionPush = "Push to a receiver"
         override val receiverAddress = "Receiver address"

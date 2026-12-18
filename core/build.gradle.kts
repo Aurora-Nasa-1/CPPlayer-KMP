@@ -110,10 +110,6 @@ kotlin {
     jvm("desktop") {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_21) }
     }
-    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
-    wasmJs {
-        browser()
-    }
 
     sourceSets {
         // Retired WIP sources may remain on disk in shared workspaces; never ship them.
@@ -126,9 +122,6 @@ kotlin {
         val desktopMain = getByName("desktopMain")
         desktopMain.dependsOn(jvmMain)
         desktopMain.kotlin.exclude("cp/player/core/provider/FfmProvider.kt")
-        getByName("wasmJsMain") {
-            dependsOn(commonMain.get())
-        }
 
         getByName("desktopTest") {
             kotlin.srcDir(rootProject.file("provider-sdk-kmp/examples/kotlin"))
@@ -162,10 +155,6 @@ kotlin {
             implementation(libs.ktor.server.cio)
         }
         desktopMain.dependencies {
-        }
-        wasmJsMain.dependencies {
-            implementation(libs.ktor.client.js)
-            implementation(libs.kotlinx.browser)
         }
         androidMain.dependencies {
             implementation(libs.kotlinx.coroutines.android)

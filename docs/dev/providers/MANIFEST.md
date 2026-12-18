@@ -327,7 +327,6 @@ v2 一个仓库可以同时放多个发布者、多个插件、多个版本。�
 |---|---|---|---|---|
 | Windows / Linux / macOS | x64 / arm64 | js / script / native | JVM：jni + c-abi-v1；GraalVM 原生镜像：c-abi-v1 | 是 |
 | Android | arm64 / armv7 / x64 / x86 | js / script / native | jni | 是 |
-| Web | wasm32 | js（只读） | 无 | 否 |
 
 选择顺序：
 

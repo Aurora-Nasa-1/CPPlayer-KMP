@@ -510,37 +510,6 @@ macOS 的 FlickEngine 分成**按需构建**与**日常发布**两条链，引�
 Intel Mac 需要单独用 `macos-26-intel` 构建 x86_64 版本（把 workflow 里的
 os / target / cputype 三处同步改成 `macos-26-intel` / `x86_64-apple-darwin` / `07000001`）。
 
-### 7.8 Web / wasm：浏览器媒体元素后端
-
-**不把 Rust FlickEngine 编成 wasm。** 原因不是工作量，而是当前引擎形态不可移植：
-
-| 阻塞 | 说明 |
-|---|---|
-| JNI | 引擎入口是 `Java_cp_player_core_playback_DesktopHiResEngine_native*`，依赖 JVM |
-| 线程 | 解码 / 播放 / 重采样都用 `std::thread`；`wasm32-unknown-unknown` 在稳定版 Rust 上不能创建线程 |
-| C 依赖 | WavPack / Opus 是 vendored C 库，没有 wasm 构建产物 |
-| 输出 | `cpal` 的 WebAudio 后端与引擎的「独立音频线程 + 环形缓冲」模型不兼容 |
-
-因此 wasm 目标实现的是**同一份 `PlatformPlayer` 契约**的浏览器后端
-（`core/src/wasmJsMain/.../PlatformPlayer.wasmJs.kt`）：
-
-| 能力 | Web | 实现 |
-|---|---|---|
-| 播 URL / 直连流 | 支持 | `HTMLAudioElement`，浏览器自己处理 Range / 缓冲 |
-| 暂停 / 继续 / 停止 / 音量 | 支持 | 媒体元素原生属性 |
-| seek | 支持 | `currentTime`；时长未知时不夹上界 |
-| 变速 | 支持 | `playbackRate`（0.25~4.0，保持音调由浏览器负责） |
-| 进度 / 时长 | 支持 | `timeupdate` + `loadedmetadata`，映射到 `positionMs` / `durationMs` |
-| 无缝队列 / 原生交叉淡化 | 不支持 | 单元素没有双源重叠 |
-| PEQ / 声道平衡 / 响度 | 不支持 | 需要 Web Audio 图，当前不接管音效链 |
-| DSD / 独占 | 不支持 | 浏览器不暴露硬件层 |
-| 请求头（Cookie / Referer） | 不支持 | `<audio src>` 不能附加自定义请求头 |
-
-最后一条是硬限制：需要鉴权的音源要么由服务端换成短期 URL，要么另建
-Service Worker / MSE 桥。当前遇到非空 `headers` 只打日志并继续直连，
-以避免静默表现为「点了没反应」。Provider 运行时本身在 wasm 上仍是桩，
-所以 Web 端目前只能播放**不需要鉴权头**的直链。
-
 ## 相关
 
 

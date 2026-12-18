@@ -8,7 +8,7 @@
 
 CPPlayer 已移除第三方 `ai.littlepress.a2ui` / `material3-a2ui` 依赖，在 `commonMain` 构建自研 M3E A2UI 框架，实现：
 
-1. **全平台统一运行**：Android、Desktop（JVM）与 WasmJS 共用同一套协议解析器、运行时状态机与 Compose M3E 渲染器（不再有 WasmJS 空桩）。
+1. **全平台统一运行**：Android 与 Desktop（JVM）共用同一套协议解析器、运行时状态机与 Compose M3E 渲染器。
 2. **原生 M3 Expressive 视觉与动效**：直接复用 `CpShapes`、`MaterialShapes`（`CpMorphShape`、`CpShapeBadge`）、`CpExpTitle`、`CpTypography.timecode`、`CpSplitButton`、`CpToggleChip`、`CpActionButtonGroup`、`CpWavyProgress`、`CpChunkySlider`、`rememberSegmentShape` 与 `CpMotion` 弹性动效。
 3. **大模型容错适配**：流式分帧自动剥离 `<think>...</think>` 推理文本与 Markdown 代码围栏，同时兼容标准 A2UI `v0.9` 信封、`cp-m3e-a2ui/1.0` 扩展信封、扁平邻接表与嵌套组件树，并建立真实 `mediaId` 校验索引防止模型幻觉。
 

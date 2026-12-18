@@ -33,7 +33,7 @@
 ## 3. Kotlin / KMP 编码习惯
 
 1. **包与文件命名**：
-   - `expect` / `actual` 平台实现文件统一按 `<Name>.<platform>.kt` 命名（如 `PlatformActions.android.kt`、`SettingsStorage.wasmJs.kt`）。
+   - `expect` / `actual` 平台实现文件统一按 `<Name>.<platform>.kt` 命名（如 `PlatformActions.android.kt`、`PlatformActions.desktop.kt`）。
    - 单文件只放一个主类或其强内聚的 DTO/扩展家族；避免出现千行「工具大杂烩」。
 2. **OptIn 收口**：
    - `@file:OptIn(...)` 仅允许用于集中封装底层实验 API 的适配层（如 `ExpressiveKit.kt`）。

@@ -1335,17 +1335,6 @@ interface ExternalAccessStrings {
     val stageQrHint: String
     val stageNeedApiNote: String
 
-    // ---- 手机遥控 / 网页播放（模式 A + B） ----
-    val sectionWeb: String
-    val webNote: String
-    val webNeedApiNote: String
-    val webQrHint: String
-    val webUrlCopied: String
-    val webOpenBrowser: String
-    val webCopyUrl: String
-    val webShowQr: String
-    val webHideQr: String
-
     // ---- 推送到接收端 ----
     val sectionPush: String
     val receiverAddress: String

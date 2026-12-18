@@ -45,16 +45,11 @@ kotlin {
     jvm("desktop") {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_21) }
     }
-    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
-    wasmJs {
-        browser()
-    }
     sourceSets {
         val jvmMain = create("jvmMain")
         jvmMain.dependsOn(commonMain.get())
         androidMain.get().dependsOn(jvmMain)
         getByName("desktopMain").dependsOn(jvmMain)
-        getByName("wasmJsMain").dependsOn(commonMain.get())
         commonMain.dependencies { api(libs.kotlinx.coroutines.core) }
         commonTest.dependencies { implementation(kotlin("test")) }
     }

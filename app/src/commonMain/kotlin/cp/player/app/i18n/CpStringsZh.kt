@@ -1076,18 +1076,6 @@ object CpStringsZh : CpStrings {
         override val stageQrHint = "同一局域网下用手机或平板扫码，瞬间变身无线音乐画框"
         override val stageNeedApiNote = "请先开启本页顶部的「启用外部访问」与「允许第三方读取音源数据」，再打开舞台地址"
 
-        // ---- 手机遥控 / 网页播放 ----
-        override val sectionWeb = "手机遥控与网页播放"
-        override val webNote = "打开下方链接（或扫码）：浏览器即刻成为遥控器；切到「本机播放」时改由手机本地解码，" +
-            "电脑只负责把音频中转给它。"
-        override val webNeedApiNote = "需要同时开启「允许第三方读取音源数据」与「允许远程播控」，否则网页只能加载、读不到数据也切不了歌"
-        override val webQrHint = "手机与电脑在同一局域网时扫码即可；令牌放在链接的 # 片段里，不会进入服务器日志"
-        override val webUrlCopied = "网页地址已复制"
-        override val webOpenBrowser = "浏览器打开"
-        override val webCopyUrl = "复制地址"
-        override val webShowQr = "扫码连接"
-        override val webHideQr = "收起二维码"
-
         // ---- 推送到接收端 ----
         override val sectionPush = "推送到接收端"
         override val receiverAddress = "接收端地址"

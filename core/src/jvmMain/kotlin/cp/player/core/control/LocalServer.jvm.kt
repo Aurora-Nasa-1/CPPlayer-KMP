@@ -134,9 +134,6 @@ internal class KtorLocalServer(
                         relay(call, target)
                     }
 
-                    // Wasm 网页客户端（同源托管，免 CORS）：静态文件，不含数据，无需令牌。
-                    mountWebClient { activeConfig().exposeDataApi }
-
                     // 预检：浏览器对带 Authorization 的跨源请求会先发 OPTIONS。
                     // 路由表里没有 OPTIONS 的路由，默认会被 Ktor 判成 405，因此这里兜一条。
                     options("{...}") { call.respondText(text = "", status = HttpStatusCode.NoContent) }
@@ -308,12 +305,12 @@ internal class KtorLocalServer(
 }
 
 /**
- * 跨源访问（CORS）—— 给「页面托管在别处」的部署用（例如 GitHub Pages）。
+ * 跨源访问（CORS）—— 给浏览器里跨源调用数据面的第三方集成方用。
  *
  * ### 为什么需要
- * 网页客户端默认由本服务在 `/web/` 同源托管，浏览器根本不发跨源请求。
- * 一旦把页面放到别的源（`https://<user>.github.io/...`），`fetch` 会先发 OPTIONS 预检，
- * 且响应必须带 `Access-Control-Allow-Origin`；否则浏览器连「401 还是 403」都读不到。
+ * 非浏览器调用方（CLI / 原生应用）不受同源策略限制；浏览器里的第三方页面
+ * `fetch` 会先发 OPTIONS 预检，且响应必须带 `Access-Control-Allow-Origin`，
+ * 否则连「401 还是 403」都读不到。
  *
  * ### 为什么只在配置了令牌时开放
  * 绑定回环且没有令牌时，任何网页都能读本机数据面 —— 那等于把本机音乐库白送出去。

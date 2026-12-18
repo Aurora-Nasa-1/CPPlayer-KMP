@@ -19,7 +19,6 @@
 | `POST /api/v1/playback/queue` | POST | 点播 / 入队 | 数据面 + 远程播控 |
 | `GET /api/v1/events` | GET | 播放状态 SSE | 数据面 |
 | `GET /stream` | GET | 媒体面字节直通 | 媒体面（默认开） |
-| `GET /web/…` | GET | 网页遥控器 / 本机播放页面（静态文件） | 数据面 |
 
 ## 2. 先读：契约边界
 
@@ -504,45 +503,6 @@ GET /stream?mediaId=<URL 编码的 mediaId>&token=<token>
 `mediaId` 形如 `{providerId}://{resourceType}/{resourceId}`，例如 `netease://song/12345`、`local://audio//abs/path`；含 `://` 与 `/`，必须 URL 编码。
 
 本地曲目走白名单查找（只在已扫描入库的条目里找），`mediaId=local://audio//任意路径` 读不到任意文件。
-
-## 14.1 `GET /web/…`（网页客户端）
-
-原生服务同源托管的静态页面，把浏览器变成遥控器或播放终端。**页面本身不含任何数据**，
-所以不校验令牌；它只在数据面开启时挂载（`exposeDataApi = false` 时返回 `403`）。
-
-```text
-http://<host>:<port>/web/#token=<token>
-```
-
-| 项 | 内容 |
-|---|---|
-| 令牌位置 | **片段**（`#` 之后）。片段不随请求发出，也不进访问日志 / 反向代理日志；放 query 会以明文落到每一层日志 |
-| 模式 A（遥控原生端） | 页面只发 `/api/v1/playback/...` 指令，声音在原生端出；需要 `allowRemoteControl` |
-| 模式 B（本机播放） | 页面把 `/stream?mediaId=…&token=…` 交给 `<audio>`，由浏览器解码出声；需要媒体面开启 |
-| 状态刷新 | 1 秒轮询 `/api/v1/playback`；SSE 推送是后续优化 |
-| 中文字体 | Compose Wasm 没有系统字体回退。部署者把字体放到 `web/fonts/cjk.ttf`，页面自动加载；缺失时中文显示为方块 |
-
-**局域网发现做不了**：浏览器不暴露 mDNS / 广播，所以「配对」只能是扫码或复制链接，
-把 `host:port` 与令牌一次性交给手机。
-
-**部署**：页面是 `wasmJsBrowserDistribution` 的产物，三种给法 ——
-① **安装包内置**（Windows 正式包自动带上，见 `packageWindowsVelopack` 的 `web/` 注入）；
-② **便携包**：`./gradlew :app:packageWebBundleZip` → 解压得到 `CPPlayer/CPPlayer.exe` 与同级 `CPPlayer/web/`，
-后端按「可执行文件同级 /web」读取，解压即用；
-③ **开发期**：`-Dcpplayer.web.root=<产物目录>`（例如 `app/build/dist/wasmJs/productionExecutable`）指过去，免重新打包。
-资源按 `web/<相对路径>` 读取，`.wasm` 会被标成 `application/wasm` 以启用浏览器的流式编译。
-
-**托管到别的源（GitHub Pages 等）**：`./gradlew :app:packageWebClientZip` 产出只含 `web/` 的 zip，
-静态站直接部署即可；仓库里 `docs.yml` 会把它挂在文档站的 `/web/` 下。此时页面与后端**跨源**：
-
-| 前提 | 原因 |
-|---|---|
-| 后端必须配置访问令牌 | 跨源响应头只在有令牌时下发（否则任意网页都能读本机数据面） |
-| 页面要能填「服务地址」 | 页面不在 CPPlayer 上，只能由用户填 `host:port`（也可直接粘贴整条配对链接） |
-| HTTPS 页面只能连 `http://127.0.0.1` | 浏览器把 https → http 局域网地址判为混合内容并拦截；回环地址是唯一例外 |
-
-也就是说：GitHub Pages 版页面在**同一台电脑**上可用，手机上用它连局域网里的后端会被混合内容拦，
-除非后端已经有 HTTPS（隧道那一版再说）。手机请优先扫桌面端给出的 `http://<host>:<port>/web/` 链接。
 
 ## 15. 明确不做
 
