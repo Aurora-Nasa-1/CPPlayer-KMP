@@ -1415,9 +1415,6 @@ val packageWindowsVelopack = tasks.register<Exec>("packageWindowsVelopack") {
         } else {
             dependsOn(tasks.named("createDistributable"))
         }
-        // 安装包里直接带上网页客户端：装完 `/web/` 就可用，用户不需要再摆弄
-        // `-Dcpplayer.web.root`。见下面 doFirst 里的 `web/` 注入。
-        dependsOn("wasmJsBrowserDistribution")
     }
 
     val vpkOverride = (project.findProperty("cp.vpkPath") as String?)?.trim()?.ifBlank { null }
@@ -1515,17 +1512,6 @@ val packageWindowsVelopack = tasks.register<Exec>("packageWindowsVelopack") {
         check(appDir.resolve("$packageName.exe").isFile) {
             "未找到主程序 $packageName.exe（路径：${appDir.absolutePath}）。"
         }
-
-        // 网页客户端（Wasm）放到 exe 同级：`WebClientRoutes.jvm.kt` 会按
-        // 「可执行文件同级 /web」找资源，所以安装后 `http://127.0.0.1:<port>/web/` 开箱可用。
-        // ⚠️ 必须在装配完 GraalVM 镜像之后拷贝 —— 上面 `copyRecursively` 会把目录覆盖掉。
-        val webDistDir = buildDirFile.resolve("dist/wasmJs/productionExecutable")
-        check(webDistDir.resolve("index.html").isFile) {
-            "网页客户端产物不存在：${webDistDir.absolutePath}\n" +
-                "先跑 `:app:wasmJsBrowserDistribution`（本任务已声明依赖，出现这句说明产物被清理过）。"
-        }
-        webDistDir.copyRecursively(appDir.resolve("web"), overwrite = true)
-        logger.lifecycle("已注入网页客户端: ${webDistDir.absolutePath} -> ${appDir.resolve("web").absolutePath}")
 
         // 打包前将预编译原生动态库（如 rust_lib_flick_player.dll）注入到 app-image 多重关键位置（exe 同级、app 目录、native 目录、JRE bin 目录）
         val nativeFiles = listOf(
