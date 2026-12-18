@@ -56,15 +56,16 @@ import cp.player.app.ui.component.AddToPlaylistSheet
 import cp.player.app.ui.component.AlbumMenuActions
 import cp.player.app.ui.component.AlbumOptionsSheet
 import cp.player.app.ui.component.ContentState
+import cp.player.app.ui.component.CpAppBarStyle
 import cp.player.app.ui.component.CpContextMenu
 import cp.player.app.ui.component.CpDetailHeroSkeleton
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpAdaptiveListDetailScaffold
 import cp.player.app.ui.component.CpSectionHeaderSkeleton
+import cp.player.app.ui.component.CpSelectionTopAppBar
 import cp.player.app.ui.component.CpSkeletonCaption
 import cp.player.app.ui.component.CpSongRowSkeleton
 import cp.player.app.ui.component.CpSpacing
-import cp.player.app.ui.component.CpTopBarActionButton
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LocalMiniPlayerTailSpace
 import cp.player.app.ui.component.LocalWindowChromeActive
@@ -72,6 +73,7 @@ import cp.player.app.ui.component.ScrollColumn
 import cp.player.app.ui.component.SectionHeader
 import cp.player.app.ui.component.SmartScrollActionPill
 import cp.player.app.ui.component.SongItem
+import cp.player.app.ui.component.epochMillisToYear
 import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.component.smartScrollHighlight
 import cp.player.app.ui.theme.CpMotion
@@ -601,12 +603,30 @@ private fun AlbumDetailContent(
         if (backItem == null) items else listOf(backItem) + items
     }
 
+    val albumSubtitle = if (state.selectionMode && !windowChromeActive) {
+        null
+    } else {
+        val artist = detail?.artistName?.takeIf { it.isNotBlank() }
+            ?: fallback?.artistName?.takeIf { it.isNotBlank() }
+        val year = detail?.publishTimeMs?.let(::epochMillisToYear)?.let(s.album::releasedYear)
+        val count = (allTracks.size.takeIf { it > 0 } ?: fallback?.trackCount?.takeIf { it > 0 })
+            ?.let(s.album::trackCount)
+        listOfNotNull(artist, year, count).joinToString(" · ").takeIf { it.isNotBlank() }
+    }
+
     CpRouteScaffold(
         title = if (state.selectionMode && !windowChromeActive) {
             s.library.selectedCount(state.selectedIds.size)
         } else {
             detail?.name ?: fallback?.name ?: s.album.fallbackTitle
         },
+        subtitle = albumSubtitle,
+        appBarStyle = if (state.selectionMode && !windowChromeActive) {
+            CpAppBarStyle.Small
+        } else {
+            CpAppBarStyle.MediumFlexible
+        },
+        isContextual = state.selectionMode && !windowChromeActive,
         onBack = if (state.selectionMode && !windowChromeActive) {
             { model.exitSelection() }
         } else {
@@ -819,34 +839,11 @@ private fun AlbumSelectionTopHeader(
     selectedCount: Int,
     onExitSelection: () -> Unit,
 ) {
-    val s = cpStrings()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = CpSpacing.pageHorizontal, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CpTopBarActionButton(
-            action = TopBarAction(
-                icon = {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = s.library.exitSelection,
-                        modifier = Modifier.size(20.dp),
-                    )
-                },
-                onClick = onExitSelection,
-            ),
-        )
-        Spacer(Modifier.width(12.dp))
-        CpText(
-            text = s.library.selectedCount(selectedCount),
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            modifier = Modifier.weight(1f),
-        )
-    }
+    CpSelectionTopAppBar(
+        selectedCount = selectedCount,
+        onExitSelection = onExitSelection,
+        windowInsets = WindowInsets(0, 0, 0, 0),
+    )
 }
 
 // 头部（封面 / 标题 / 元信息 / 说明 / 收藏 / 动作组）在 `AlbumHeaderParts.kt`：

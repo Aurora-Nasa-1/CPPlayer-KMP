@@ -58,6 +58,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cp.player.app.AppModel
 import cp.player.app.i18n.CpStrings
+import cp.player.app.ui.component.CpAppBarStyle
 import cp.player.app.i18n.cpStrings
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.component.ArtistAvatar
@@ -380,7 +381,14 @@ internal fun ChatContent(
         return
     }
 
-    CpRouteScaffold(title = resolvedPeerName, onBack = onBack) { pageModifier ->
+    val messageCount = state.messages.size
+    val chatSubtitle = if (messageCount > 0) "私信对话 · $messageCount 条消息" else "私信对话"
+    CpRouteScaffold(
+        title = resolvedPeerName,
+        subtitle = chatSubtitle,
+        appBarStyle = CpAppBarStyle.Small,
+        onBack = onBack,
+    ) { pageModifier ->
         body(pageModifier.fillMaxSize())
     }
 }

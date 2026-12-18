@@ -32,11 +32,31 @@ import cp.player.app.ui.navigation.LocalDisplayedRouteKey
  * 的富标题；[scrollBehavior] 用来把页面自己的大标题收缩行为接过来（壳层据此挂
  * `nestedScroll`，页面不必自己再挂一遍）。
  */
+/**
+ * M3E AppBar 形态变体，对应 `material3` 1.5.0 官方组件：
+ * - [Small]：`TopAppBar`（64dp，可选副标题）
+ * - [MediumFlexible]：`MediumFlexibleTopAppBar`（112↔136dp，可选副标题）
+ * - [LargeFlexible]：`LargeFlexibleTopAppBar`（120↔152dp，可选副标题）
+ * - [TwoRows]：`TwoRowsTopAppBar`（双行可变标题/副标题，随 `expanded` 重绘）
+ */
+enum class CpAppBarStyle {
+    Small,
+    MediumFlexible,
+    LargeFlexible,
+    TwoRows,
+}
+
 internal class ShellTopBarClaim {
     var title by mutableStateOf<@Composable () -> Unit>({})
+    var subtitle by mutableStateOf<(@Composable () -> Unit)?>(null)
     var navigationIcon by mutableStateOf<(@Composable () -> Unit)?>(null)
     var actions by mutableStateOf<(@Composable RowScope.() -> Unit)?>(null)
     var scrollBehavior by mutableStateOf<TopAppBarScrollBehavior?>(null)
+    var appBarStyle by mutableStateOf(CpAppBarStyle.MediumFlexible)
+    var isContextual by mutableStateOf(false)
+    var searchTopBar by mutableStateOf<(@Composable () -> Unit)?>(null)
+    var twoRowsTitle by mutableStateOf<(@Composable (expanded: Boolean) -> Unit)?>(null)
+    var twoRowsSubtitle by mutableStateOf<(@Composable (expanded: Boolean) -> Unit)?>(null)
     /**
      * 本页登记方当前的页面转场可见度（1 = 静止在屏上，0 = 已退场）。
      *
@@ -102,6 +122,12 @@ internal fun ShellTopBarClaimEffect(
     navigationIcon: (@Composable () -> Unit)?,
     actions: (@Composable RowScope.() -> Unit)?,
     scrollBehavior: TopAppBarScrollBehavior?,
+    subtitle: (@Composable () -> Unit)? = null,
+    appBarStyle: CpAppBarStyle = CpAppBarStyle.MediumFlexible,
+    isContextual: Boolean = false,
+    searchTopBar: (@Composable () -> Unit)? = null,
+    twoRowsTitle: (@Composable (expanded: Boolean) -> Unit)? = null,
+    twoRowsSubtitle: (@Composable (expanded: Boolean) -> Unit)? = null,
     /**
      * 页面转场可见度（1 = 静止，0 = 已退场）。为 null 表示本页不参与
      * 跟随动画，壳层顶栏保持原地不动 —— 这是默认行为，所有既有页面不受影响。
@@ -113,9 +139,15 @@ internal fun ShellTopBarClaimEffect(
     val claim = remember { ShellTopBarClaim().also { it.routeKey = routeKey } }
     SideEffect {
         claim.title = title
+        claim.subtitle = subtitle
         claim.navigationIcon = navigationIcon
         claim.actions = actions
         claim.scrollBehavior = scrollBehavior
+        claim.appBarStyle = appBarStyle
+        claim.isContextual = isContextual
+        claim.searchTopBar = searchTopBar
+        claim.twoRowsTitle = twoRowsTitle
+        claim.twoRowsSubtitle = twoRowsSubtitle
         if (pageVisibility != null) claim.pageVisibility = pageVisibility
         claim.routeKey = routeKey
     }

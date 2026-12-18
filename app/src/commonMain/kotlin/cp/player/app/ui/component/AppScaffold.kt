@@ -1,35 +1,34 @@
 package cp.player.app.ui.component
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Message
-import androidx.compose.material.icons.filled.DynamicFeed
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AppBarOverflowIndicator
+import androidx.compose.material3.AppBarRow
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.TopAppBarState
+import androidx.compose.material3.TwoRowsTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
@@ -136,12 +135,12 @@ internal fun MobileTabScaffold(
                 TopBarAction(
                     icon = {
                         Icon(
-                            Icons.Filled.Search,
+                            CpAppBarIcons.Search,
                             contentDescription = s.navigation.tabSearch,
-                            modifier = Modifier.size(20.dp),
                         )
                     },
                     onClick = chrome.onOpenSearch,
+                    label = s.navigation.tabSearch,
                 ),
             )
         }
@@ -150,12 +149,12 @@ internal fun MobileTabScaffold(
                 TopBarAction(
                     icon = {
                         Icon(
-                            Icons.Filled.DynamicFeed,
+                            CpAppBarIcons.DynamicFeed,
                             contentDescription = s.navigation.tabDynamic,
-                            modifier = Modifier.size(20.dp),
                         )
                     },
                     onClick = chrome.onOpenDynamic,
+                    label = s.navigation.tabDynamic,
                 ),
             )
         }
@@ -164,12 +163,12 @@ internal fun MobileTabScaffold(
                 TopBarAction(
                     icon = {
                         Icon(
-                            Icons.AutoMirrored.Outlined.Message,
+                            CpAppBarIcons.Message,
                             contentDescription = s.navigation.messages,
-                            modifier = Modifier.size(20.dp),
                         )
                     },
                     onClick = chrome.onOpenMessages,
+                    label = s.navigation.messages,
                 ),
             )
         }
@@ -177,30 +176,29 @@ internal fun MobileTabScaffold(
             TopBarAction(
                 icon = {
                     Icon(
-                        Icons.Filled.Settings,
+                        CpAppBarIcons.Settings,
                         contentDescription = s.navigation.settings,
-                        modifier = Modifier.size(20.dp),
                     )
                 },
                 onClick = chrome.onOpenSettings,
+                label = s.navigation.settings,
             ),
         )
     }
     AppScaffold(
         title = { CpText(title, maxLines = 1) },
         navigationIcon = {
-            CpTopBarActionButton(
-                TopBarAction(
-                    icon = {
-                        Icon(
-                            Icons.Filled.Menu,
-                            contentDescription = s.navigation.musicSpace,
-                        )
-                    },
+            CpHoverReveal(fullText = s.navigation.musicSpace) {
+                IconButton(
                     onClick = chrome.onOpenSideSheet,
-                ),
-                modifier = Modifier.padding(start = 8.dp),
-            )
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                    Icon(
+                        CpAppBarIcons.Menu,
+                        contentDescription = s.navigation.musicSpace,
+                    )
+                }
+            }
         },
         topBarActions = actions,
         floatingActionButton = floatingActionButton,
@@ -231,15 +229,16 @@ data class TopBarAction(
      */
     val selectedContainerColor: Color = Color.Unspecified,
     val selectedContentColor: Color = Color.Unspecified,
+    /** M3E `AppBarRow` 溢出菜单文案；非空且空间不足时自动折叠进溢出菜单。 */
+    val label: String? = null,
 )
 
 /**
- * 顶栏右侧动作按钮的**统一样式**。
+ * 顶栏或内联动作栏中的单颗 M3E 图标按钮（供独立动作行、侧栏与双栏正文顶部共用）。
  *
- * 抽出来的原因：桌面端页面不自绘顶栏（标题与返回归窗口 chrome），但 `topBarActions`
- * 得有地方放 —— `CpRouteScaffold` 会在正文顶部渲染同一批按钮。样式若各写一遍，
- * 「同一个动作在窄屏是填充圆钮、在宽屏变成裸图标」这种漂移迟早出现。
+ * 使用 M3E 原生 `IconButtonDefaults.shapes()` / `IconButtonDefaults.toggleableShapes()` 弹簧按压形变。
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CpTopBarActionButton(
     action: TopBarAction,
@@ -247,7 +246,6 @@ fun CpTopBarActionButton(
     selected: Boolean = false,
     enabled: Boolean = true,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
     val containerColor by animateColorAsState(
         targetValue = if (selected) {
             action.selectedContainerColor.takeIf { it != Color.Unspecified }
@@ -268,18 +266,314 @@ fun CpTopBarActionButton(
         animationSpec = CpMotion.effects(),
         label = "topBarActionContent",
     )
-    FilledIconButton(
-        onClick = action.onClick,
-        enabled = enabled,
-        interactionSource = interactionSource,
-        modifier = modifier.size(40.dp).cpPressScale(interactionSource),
-        colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = containerColor,
-            contentColor = contentColor,
-        ),
-    ) {
-        action.icon()
+    if (selected) {
+        FilledTonalIconToggleButton(
+            checked = true,
+            onCheckedChange = { action.onClick() },
+            enabled = enabled,
+            shapes = IconButtonDefaults.toggleableShapes(),
+            modifier = modifier.size(40.dp),
+            colors = IconButtonDefaults.filledIconToggleButtonColors(
+                containerColor = cpTopBarButtonSurface(),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                checkedContainerColor = containerColor,
+                checkedContentColor = contentColor,
+            ),
+        ) {
+            action.icon()
+        }
+    } else {
+        FilledTonalIconButton(
+            onClick = action.onClick,
+            enabled = enabled,
+            shapes = IconButtonDefaults.shapes(),
+            modifier = modifier.size(40.dp),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = containerColor,
+                contentColor = contentColor,
+            ),
+        ) {
+            action.icon()
+        }
     }
+}
+
+/**
+ * M3E AppBar 内的标准动作按钮（不堆叠多颗实心底，保持顶栏层级轻盈）。
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun CpAppBarIconButton(
+    action: TopBarAction,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+) {
+    val hasCustomSelectedColor = action.selectedContainerColor != Color.Unspecified ||
+        action.selectedContentColor != Color.Unspecified
+    if (selected && hasCustomSelectedColor) {
+        FilledIconToggleButton(
+            checked = true,
+            onCheckedChange = { action.onClick() },
+            enabled = enabled,
+            shapes = IconButtonDefaults.toggleableShapes(),
+            modifier = modifier,
+            colors = IconButtonDefaults.filledIconToggleButtonColors(
+                checkedContainerColor = action.selectedContainerColor.takeIf { it != Color.Unspecified }
+                    ?: MaterialTheme.colorScheme.primaryContainer,
+                checkedContentColor = action.selectedContentColor.takeIf { it != Color.Unspecified }
+                    ?: MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
+        ) {
+            action.icon()
+        }
+    } else if (selected) {
+        IconToggleButton(
+            checked = true,
+            onCheckedChange = { action.onClick() },
+            enabled = enabled,
+            shapes = IconButtonDefaults.toggleableShapes(),
+            modifier = modifier,
+        ) {
+            action.icon()
+        }
+    } else {
+        IconButton(
+            onClick = action.onClick,
+            enabled = enabled,
+            shapes = IconButtonDefaults.shapes(),
+            modifier = modifier,
+        ) {
+            action.icon()
+        }
+    }
+}
+
+/**
+ * 基于 M3E `AppBarRow` 的标准 AppBar 动作集合：空间充足时横向排列标准图标按钮，
+ * 超出容量或约束不足时自动收拢到 `AppBarOverflowIndicator` 溢出菜单。
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun CpAppBarActionRow(
+    actions: List<TopBarAction>,
+    selected: List<Boolean> = emptyList(),
+    maxItemCount: Int = Int.MAX_VALUE,
+    modifier: Modifier = Modifier,
+) {
+    if (actions.isEmpty()) return
+    val canOverflow = actions.all { !it.label.isNullOrBlank() }
+    AppBarRow(
+        modifier = modifier,
+        overflowIndicator = { menuState ->
+            AppBarOverflowIndicator(menuState = menuState)
+        },
+        maxItemCount = if (canOverflow) maxItemCount else Int.MAX_VALUE,
+    ) {
+        actions.forEachIndexed { index, action ->
+            val isSelected = selected.getOrElse(index) { false }
+            val hasCustomColor = action.selectedContainerColor != Color.Unspecified ||
+                action.selectedContentColor != Color.Unspecified
+            val label = action.label.orEmpty()
+            if (!canOverflow || hasCustomColor) {
+                customItem(
+                    appbarContent = {
+                        CpAppBarIconButton(action = action, selected = isSelected)
+                    },
+                    menuContent = { menuState ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { CpText(label.ifBlank { "" }) },
+                            leadingIcon = action.icon,
+                            onClick = {
+                                menuState.dismiss()
+                                action.onClick()
+                            },
+                        )
+                    },
+                )
+            } else if (isSelected) {
+                toggleableItem(
+                    checked = true,
+                    onCheckedChange = { action.onClick() },
+                    icon = action.icon,
+                    label = label,
+                )
+            } else {
+                clickableItem(
+                    onClick = action.onClick,
+                    icon = action.icon,
+                    label = label,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 全应用统一的 M3E AppBar 渲染入口。
+ *
+ * 按 [style] 分派到官方 M3E 1.5.0 组件（`TopAppBar` / `MediumFlexibleTopAppBar` /
+ * `LargeFlexibleTopAppBar` / `TwoRowsTopAppBar`），严格沿用各自 token 字阶与高度，
+ * 并通过 `TopAppBarDefaults.topAppBarColors` 与 `scrollBehavior` 实现滚动变色与折叠。
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun CpTopAppBar(
+    title: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: (@Composable () -> Unit)? = null,
+    navigationIcon: @Composable () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
+    style: CpAppBarStyle = CpAppBarStyle.MediumFlexible,
+    windowInsets: WindowInsets = TopAppBarDefaults.windowInsets,
+    scrollBehavior: TopAppBarScrollBehavior? = null,
+    containerColor: Color = Color.Unspecified,
+    isContextual: Boolean = false,
+    twoRowsTitle: (@Composable (expanded: Boolean) -> Unit)? = null,
+    twoRowsSubtitle: (@Composable (expanded: Boolean) -> Unit)? = null,
+) {
+    val isTopBarCollapsed by remember(scrollBehavior) {
+        derivedStateOf {
+            scrollBehavior?.state?.isTopBarCollapsed() ?: false
+        }
+    }
+    val customInterfaceBg = LocalCustomInterfaceBackgroundActive.current
+    val liquidGlass = LocalLiquidGlassEnabled.current
+    val scrolledContainerColor = when {
+        liquidGlass -> Color.Transparent
+        isContextual -> MaterialTheme.colorScheme.surfaceContainerHigh
+        else -> if (LocalIsDarkTheme.current) {
+            MaterialTheme.colorScheme.surfaceContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        }.let { if (customInterfaceBg) it.copy(alpha = 0.82f) else it }
+    }
+    val restContainerColor = when {
+        isContextual -> MaterialTheme.colorScheme.surfaceContainerHigh
+        containerColor != Color.Unspecified && containerColor != Color.Transparent -> containerColor
+        liquidGlass -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0f)
+        else -> scrolledContainerColor.copy(alpha = 0f)
+    }
+    val colors = TopAppBarDefaults.topAppBarColors(
+        containerColor = restContainerColor,
+        scrolledContainerColor = scrolledContainerColor,
+    )
+    val glassModifier = modifier.cpLiquidGlass(
+        preset = LiquidGlassPreset.Chrome,
+        enabled = liquidGlass && isTopBarCollapsed,
+    )
+
+    CompositionLocalProvider(LocalTopBarCollapsed provides isTopBarCollapsed) {
+        when (style) {
+            CpAppBarStyle.Small -> {
+                if (subtitle != null) {
+                    TopAppBar(
+                        title = title,
+                        subtitle = subtitle,
+                        modifier = glassModifier,
+                        navigationIcon = navigationIcon,
+                        actions = actions,
+                        windowInsets = windowInsets,
+                        colors = colors,
+                        scrollBehavior = scrollBehavior,
+                    )
+                } else {
+                    TopAppBar(
+                        title = title,
+                        modifier = glassModifier,
+                        navigationIcon = navigationIcon,
+                        actions = actions,
+                        windowInsets = windowInsets,
+                        colors = colors,
+                        scrollBehavior = scrollBehavior,
+                    )
+                }
+            }
+            CpAppBarStyle.MediumFlexible -> {
+                MediumFlexibleTopAppBar(
+                    title = title,
+                    modifier = glassModifier,
+                    subtitle = subtitle,
+                    navigationIcon = navigationIcon,
+                    actions = actions,
+                    windowInsets = windowInsets,
+                    colors = colors,
+                    scrollBehavior = scrollBehavior,
+                )
+            }
+            CpAppBarStyle.LargeFlexible -> {
+                LargeFlexibleTopAppBar(
+                    title = title,
+                    modifier = glassModifier,
+                    subtitle = subtitle,
+                    navigationIcon = navigationIcon,
+                    actions = actions,
+                    windowInsets = windowInsets,
+                    colors = colors,
+                    scrollBehavior = scrollBehavior,
+                )
+            }
+            CpAppBarStyle.TwoRows -> {
+                TwoRowsTopAppBar(
+                    title = twoRowsTitle ?: { _ -> title() },
+                    modifier = glassModifier,
+                    subtitle = twoRowsSubtitle ?: subtitle?.let { sub -> { _ -> sub() } },
+                    navigationIcon = navigationIcon,
+                    actions = actions,
+                    expandedHeight = TopAppBarDefaults.MediumFlexibleAppBarWithSubtitleExpandedHeight,
+                    windowInsets = windowInsets,
+                    colors = colors,
+                    scrollBehavior = scrollBehavior,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * M3E 上下文多选顶栏（Contextual App Bar）。
+ *
+ * 用于曲目列表、歌单、专辑多选态：使用 `surfaceContainerHigh` 对比容器色、
+ * 左侧关闭按钮与「已选 N 项」标题，替代各处自绘 `Row`。
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun CpSelectionTopAppBar(
+    selectedCount: Int,
+    onExitSelection: () -> Unit,
+    modifier: Modifier = Modifier,
+    windowInsets: WindowInsets = TopAppBarDefaults.windowInsets,
+    scrollBehavior: TopAppBarScrollBehavior? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val s = cpStrings()
+    CpTopAppBar(
+        title = {
+            CpText(
+                text = s.library.selectedCount(selectedCount),
+                maxLines = 1,
+            )
+        },
+        modifier = modifier,
+        navigationIcon = {
+            CpHoverReveal(fullText = s.library.exitSelection) {
+                IconButton(
+                    onClick = onExitSelection,
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                    Icon(
+                        imageVector = CpAppBarIcons.Close,
+                        contentDescription = s.library.exitSelection,
+                    )
+                }
+            }
+        },
+        actions = actions,
+        style = CpAppBarStyle.Small,
+        windowInsets = windowInsets,
+        scrollBehavior = scrollBehavior,
+        isContextual = true,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -295,6 +589,12 @@ fun AppScaffold(
     floatingActionButton: @Composable () -> Unit = {},
     isLoading: Boolean = false,
     scrollBehavior: TopAppBarScrollBehavior? = null,
+    subtitle: (@Composable () -> Unit)? = null,
+    appBarStyle: CpAppBarStyle = CpAppBarStyle.MediumFlexible,
+    isContextual: Boolean = false,
+    searchTopBar: (@Composable () -> Unit)? = null,
+    twoRowsTitle: (@Composable (expanded: Boolean) -> Unit)? = null,
+    twoRowsSubtitle: (@Composable (expanded: Boolean) -> Unit)? = null,
     /**
      * 本页页面转场可见度（1 = 静止在屏上，0 = 已退场）。为 null =
      * 本页顶栏不跟随任何页面动画（默认，壳层顶栏原地不动）。只有歌单详情
@@ -311,43 +611,34 @@ fun AppScaffold(
     val shellHost = LocalShellTopBarHost.current
     val windowChromeActive = LocalWindowChromeActive.current
     val shellTopBarState = LocalShellTopBarScrollState.current?.takeIf { !windowChromeActive }
-    // 壳层模式下默认 behavior 复用宿主的共享滚动状态，避免每个页面各自 remember 一份
-    // 初始展开态，切界面时被新 claim 的 behavior 拉回展开。显式传入的 behavior 仍优先，
-    // 歌单详情是例外：它自带独立的 TopAppBarState，不跟随壳层共享的收缩状态。
     val actualScrollBehavior = when {
         scrollBehavior != null -> scrollBehavior
+        appBarStyle == CpAppBarStyle.Small && shellTopBarState != null ->
+            TopAppBarDefaults.pinnedScrollBehavior(state = shellTopBarState)
+        appBarStyle == CpAppBarStyle.Small ->
+            TopAppBarDefaults.pinnedScrollBehavior()
         shellTopBarState != null ->
             TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = shellTopBarState)
         else -> TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     }
 
-    // 最左槽位与右侧槽位**只在这里构造一次**：自绘顶栏和「登记给壳层顶栏」两条路径
-    // 用的是同一批 lambda，样式不会再各自漂移。
     val navIconSlot: (@Composable () -> Unit)? = navigationIcon ?: if (
         onBackPressed != null && !windowChromeActive
     ) {
         {
-            CpBackButton(
-                onClick = onBackPressed,
-                modifier = Modifier.padding(start = 8.dp),
-            )
+            CpBackButton(onClick = onBackPressed)
         }
     } else {
         null
     }
     val actionsSlot: @Composable RowScope.() -> Unit = actions ?: {
-        topBarActions.forEachIndexed { index, action ->
-            if (index > 0) Spacer(Modifier.width(4.dp))
-            CpTopBarActionButton(action, selected = topBarActionSelected.getOrElse(index) { false })
-        }
-        if (topBarActions.isNotEmpty()) {
-            Spacer(Modifier.width(8.dp))
-        }
+        CpAppBarActionRow(
+            actions = topBarActions,
+            selected = topBarActionSelected,
+            maxItemCount = 3,
+        )
     }
 
-    // 壳层顶栏存在时：**本页不出顶栏**，只把内容登记过去（见 `ShellTopBarClaim`）。
-    // 这是「顶栏永不消失」的唯一保证 —— 顶栏住在壳层、不进页面转场，push/pop 时
-    // 它既不会跟着旧页滑走，也不会等新页滑进来才出现。
     if (shellHost != null && !windowChromeActive) {
         ShellTopBarClaimEffect(
             host = shellHost,
@@ -355,13 +646,14 @@ fun AppScaffold(
             navigationIcon = navIconSlot,
             actions = actionsSlot,
             scrollBehavior = actualScrollBehavior,
+            subtitle = subtitle,
+            appBarStyle = appBarStyle,
+            isContextual = isContextual,
+            searchTopBar = searchTopBar,
+            twoRowsTitle = twoRowsTitle,
+            twoRowsSubtitle = twoRowsSubtitle,
             pageVisibility = pageVisibility,
         )
-        // 顶栏的 nestedScroll 由壳层 Scaffold 挂（见 `MainScreen`），这里不能再挂一次：
-        // 同一个 connection 挂两层会吃到两份位移。
-        // FAB 也**不**交给 Scaffold 摆：它的落点要额外让出浮在页面之上的小播放器
-        // （`LocalMiniPlayerTailSpace`），而 Scaffold 只按系统 inset 摆，会被播放条压住。
-        // 走与 `CpRouteScaffold` 同一个槽位，两条路径的 FAB 位置才不会漂移。
         Scaffold(
             containerColor = containerColor,
             contentColor = MaterialTheme.colorScheme.onSurface,
@@ -376,26 +668,20 @@ fun AppScaffold(
         return
     }
 
-    val isTopBarCollapsed by remember(actualScrollBehavior) {
-        derivedStateOf {
-            actualScrollBehavior.state.isTopBarCollapsed()
-        }
-    }
-
-    // If topBarContainerColor is Unspecified or Transparent, make it match the unscrolled background
-    // with 0 alpha. We intentionally avoid Color.Transparent (which is transparent black Color(0x00000000)),
-    // because lerping from transparent black to scrolledContainerColor produces a muddy dark-gray
-    // midpoint that makes the top bar look darker during transition than after collapse.
     val actualTopBarContainerColor = when {
         topBarContainerColor != Color.Unspecified && topBarContainerColor != Color.Transparent -> topBarContainerColor
         containerColor != Color.Transparent && containerColor != Color.Unspecified -> containerColor
-        else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0f)
+        else -> Color.Unspecified
     }
 
     val mainBottomBarActive = LocalMainBottomBarActive.current
 
     Scaffold(
-        modifier = Modifier.nestedScroll(actualScrollBehavior.nestedScrollConnection),
+        modifier = if (searchTopBar == null) {
+            Modifier.nestedScroll(actualScrollBehavior.nestedScrollConnection)
+        } else {
+            Modifier
+        },
         containerColor = containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         bottomBar = bottomBar,
@@ -405,47 +691,20 @@ fun AppScaffold(
             ScaffoldDefaults.contentWindowInsets
         },
         topBar = {
-            CompositionLocalProvider(LocalTopBarCollapsed provides isTopBarCollapsed) {
-                val liquidGlass = LocalLiquidGlassEnabled.current
-                LargeFlexibleTopAppBar(
-                    title = {
-                        val incomingTitleStyle = LocalTextStyle.current
-                        val expandedTitleStyle = MaterialTheme.typography.headlineLarge
-                        val adjustedTitleStyle = if (
-                            incomingTitleStyle.fontSize == MaterialTheme.typography.displaySmall.fontSize
-                        ) {
-                            incomingTitleStyle.copy(
-                                fontSize = expandedTitleStyle.fontSize,
-                                lineHeight = expandedTitleStyle.lineHeight,
-                            )
-                        } else {
-                            incomingTitleStyle
-                        }
-                        CompositionLocalProvider(LocalTextStyle provides adjustedTitleStyle) {
-                            title()
-                        }
-                    },
-                    modifier = Modifier.cpLiquidGlass(
-                        preset = LiquidGlassPreset.Chrome,
-                        enabled = liquidGlass && isTopBarCollapsed,
-                    ),
+            if (searchTopBar != null) {
+                searchTopBar()
+            } else {
+                CpTopAppBar(
+                    title = title,
+                    subtitle = subtitle,
                     navigationIcon = navIconSlot ?: {},
                     actions = actionsSlot,
+                    style = appBarStyle,
                     scrollBehavior = actualScrollBehavior,
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = actualTopBarContainerColor,
-                        scrolledContainerColor = if (liquidGlass) {
-                            Color.Transparent
-                        } else {
-                            if (LocalIsDarkTheme.current) {
-                                MaterialTheme.colorScheme.surfaceContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            }.let {
-                                if (LocalCustomInterfaceBackgroundActive.current) it.copy(alpha = 0.82f) else it
-                            }
-                        },
-                    )
+                    containerColor = actualTopBarContainerColor,
+                    isContextual = isContextual,
+                    twoRowsTitle = twoRowsTitle,
+                    twoRowsSubtitle = twoRowsSubtitle,
                 )
             }
         }
@@ -456,7 +715,6 @@ fun AppScaffold(
             Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                 content(PaddingValues(0.dp))
                 if (isLoading) {
-                    // 变形加载指示器（MaterialShapes），不是转圈的 CircularProgressIndicator。
                     CpLoadingIndicator(modifier = Modifier.align(Alignment.Center))
                 }
                 RouteFabSlot(floatingActionButton, Modifier.align(Alignment.BottomEnd))

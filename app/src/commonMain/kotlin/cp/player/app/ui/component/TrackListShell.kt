@@ -1,11 +1,7 @@
 package cp.player.app.ui.component
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,51 +14,36 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Deselect
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.CpStrings
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.theme.cpCardSurface
-import cp.player.app.ui.theme.cpNestedSurface
-import kotlinx.coroutines.delay
 
 /**
  * 歌曲列表页的统一度量。
@@ -242,6 +223,7 @@ data class TrackSearchSpec(
  * 它是**壳的头部**、不是页面画的按钮行；页面既不能往里塞动作，也不能绕过壳在
  * 内容区另起一条 chip 轨（G6：手机端内容区不再有「更多」，它只在顶栏）。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun <T> TrackListShell(
     rows: TrackRows<T>,
@@ -286,34 +268,123 @@ fun <T> TrackListShell(
     scrollRouteKey: String? = null,
     scrollSubKey: String = "",
 ) {
-    // 状态栏：只有「壳自己画顶栏 / 返回条」的那些页面才需要自己让位；
-    // 嵌在双栏面板里的页面由宿主让位（再叠一次会多一条白带）。
+    val s = cpStrings()
     val drawsItsOwnTopRow = title != null || showChromeRow || selection?.active == true
-    val needStatusInset = applyStatusBarInset && drawsItsOwnTopRow
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val topBarInsets = if (applyStatusBarInset) TopAppBarDefaults.windowInsets else WindowInsets(0, 0, 0, 0)
+    val searchInsets = if (applyStatusBarInset) SearchBarDefaults.windowInsets else WindowInsets(0, 0, 0, 0)
 
     Column(
-        modifier = modifier.fillMaxSize().then(if (needStatusInset) Modifier.statusBarsPadding() else Modifier),
+        modifier = modifier
+            .fillMaxSize()
+            .then(
+                if (drawsItsOwnTopRow && search?.active != true) {
+                    Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         if (selection?.active == true) {
-            SelectionBar(
-                selection = selection,
-                onBack = onBack,
-                actions = selectionActions,
+            val actions = buildList {
+                add(
+                    TopBarAction(
+                        icon = {
+                            Icon(
+                                imageVector = if (selection.allSelected) CpAppBarIcons.Deselect else CpAppBarIcons.SelectAll,
+                                contentDescription = if (selection.allSelected) s.library.deselectAll else s.library.selectAll,
+                            )
+                        },
+                        onClick = selection.onToggleAll,
+                        label = if (selection.allSelected) s.library.deselectAll else s.library.selectAll,
+                    ),
+                )
+                addAll(selectionActions)
+            }
+            CpSelectionTopAppBar(
+                selectedCount = selection.selectedCount,
+                onExitSelection = selection.onExit,
+                windowInsets = topBarInsets,
+                scrollBehavior = scrollBehavior,
+                actions = {
+                    CpAppBarActionRow(actions = actions, maxItemCount = 4)
+                },
+            )
+        } else if (title != null && search?.active == true) {
+            CpSearchTopAppBar(
+                query = search.query,
+                onQueryChange = search.onQueryChange,
+                onExitSearch = { search.onToggle(false) },
+                placeholder = s.library.trackSearchHint,
+                resultCountBadge = if (search.query.isNotEmpty()) s.library.trackSearchResultCount(search.resultCount) else null,
+                backContentDescription = s.library.trackSearchClose,
+                clearContentDescription = s.library.trackSearchClear,
+                windowInsets = searchInsets,
             )
         } else if (title != null) {
-            TrackTopBar(
+            val barActions = buildList {
+                if (search != null) {
+                    add(
+                        TopBarAction(
+                            icon = {
+                                Icon(CpAppBarIcons.Search, contentDescription = s.common.search)
+                            },
+                            onClick = { search.onToggle(true) },
+                            label = s.common.search,
+                        ),
+                    )
+                }
+                if (selectable && selection != null) {
+                    add(
+                        TopBarAction(
+                            icon = {
+                                Icon(
+                                    imageVector = if (selection.allSelected) CpAppBarIcons.Deselect else CpAppBarIcons.SelectAll,
+                                    contentDescription = if (selection.allSelected) s.library.deselectAll else s.library.selectAll,
+                                )
+                            },
+                            onClick = selection.onToggleAll,
+                            label = if (selection.allSelected) s.library.deselectAll else s.library.selectAll,
+                        ),
+                    )
+                }
+                if (onOverflow != null) {
+                    add(
+                        TopBarAction(
+                            icon = {
+                                Icon(CpAppBarIcons.MoreVert, contentDescription = s.library.moreOptions)
+                            },
+                            onClick = onOverflow,
+                            label = s.library.moreOptions,
+                        ),
+                    )
+                }
+            }
+            CpTopAppBar(
                 title = title,
-                onBack = onBack,
-                search = search,
-                selectable = selectable,
-                selection = selection,
-                onOverflow = onOverflow,
+                navigationIcon = {
+                    if (onBack != null) {
+                        CpBackButton(onClick = onBack)
+                    }
+                },
+                actions = {
+                    CpAppBarActionRow(actions = barActions, maxItemCount = 3)
+                },
+                style = CpAppBarStyle.Small,
+                windowInsets = topBarInsets,
+                scrollBehavior = scrollBehavior,
             )
         } else if (showChromeRow) {
-            ChromeRow(
-                onBack = onBack,
-                selection = selection,
-                actions = selectionActions,
+            CpTopAppBar(
+                title = {},
+                navigationIcon = {
+                    if (onBack != null) {
+                        CpBackButton(onClick = onBack)
+                    }
+                },
+                style = CpAppBarStyle.Small,
+                windowInsets = topBarInsets,
+                scrollBehavior = scrollBehavior,
             )
         }
 
@@ -715,306 +786,4 @@ private fun primaryActionLabel(action: TrackPrimaryAction, s: CpStrings): String
         TrackPrimaryAction.PlayAll -> s.library.playAll
         TrackPrimaryAction.Shuffle -> s.player.shuffle
     }
-
-// ============================== 顶栏 ==============================
-
-@Composable
-private fun TrackTopBar(
-    title: @Composable () -> Unit,
-    onBack: (() -> Unit)?,
-    search: TrackSearchSpec?,
-    selectable: Boolean,
-    selection: TrackSelectionUi?,
-    onOverflow: (() -> Unit)?,
-) {
-    val s = cpStrings()
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().height(TrackListMetrics.topBarHeight),
-    ) {
-        val sideReserve = (if (onBack != null) 52.dp else 8.dp) +
-            (if (selectable) 44.dp else 0.dp) +
-            (if (onOverflow != null) 44.dp else 0.dp) + 8.dp
-        val searchMaxWidth = (maxWidth - sideReserve).coerceAtLeast(160.dp)
-
-        Row(
-            Modifier.fillMaxSize().padding(start = 4.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onBack != null) {
-                CpBackButton(onClick = onBack)
-                Spacer(Modifier.width(8.dp))
-            }
-            Box(Modifier.weight(1f)) {
-                // 标题区给搜索圆钮留出固定的 40dp 槽：搜索展开时它盖在标题上，
-                // 标题不会因为挤压而在展开/收起之间重新折行（G1 的另一半）。
-                Box(Modifier.fillMaxSize().padding(end = if (search != null) 44.dp else 0.dp)) {
-                    Box(Modifier.align(Alignment.CenterStart)) { title() }
-                }
-                if (search != null) {
-                    TrackTopBarSearch(
-                        spec = search,
-                        expandedWidth = searchMaxWidth,
-                        modifier = Modifier.align(Alignment.CenterEnd),
-                    )
-                }
-            }
-            TrackTopBarActionSlot(search = search) {
-                if (selectable && selection != null) {
-                    TrackTopBarIconButton(
-                        icon = if (selection.allSelected) Icons.Filled.Deselect else Icons.Filled.SelectAll,
-                        contentDescription = if (selection.allSelected) s.library.deselectAll else s.library.selectAll,
-                        onClick = selection.onToggleAll,
-                    )
-                }
-                if (onOverflow != null) {
-                    TrackTopBarIconButton(
-                        icon = Icons.Filled.MoreVert,
-                        contentDescription = s.library.moreOptions,
-                        onClick = onOverflow,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * 顶栏右端的动作槽：搜索展开时整排淡出。
- *
- * ⚠️ 槽位**始终占宽**（只是 alpha 归零），不再用 `AnimatedVisibility` 进场/退场：
- * 后者会让顶栏在「先淡完再动宽度」的间隙里重新排一次版，正是 G1 里跑偏的那一下。
- */
-@Composable
-private fun TrackTopBarActionSlot(
-    search: TrackSearchSpec?,
-    content: @Composable () -> Unit,
-) {
-    val progress by animateFloatAsState(
-        targetValue = if (search?.active == true) 1f else 0f,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
-        label = "trackTopBarActions",
-    )
-    Row(
-        modifier = Modifier.graphicsLayer { alpha = 1f - progress },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        content()
-    }
-}
-
-@Composable
-private fun TrackTopBarIconButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-) {
-    FilledIconButton(
-        onClick = onClick,
-        modifier = Modifier.size(40.dp),
-        colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = cpCardSurface(),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-    ) {
-        Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(20.dp))
-    }
-}
-
-/**
- * 顶栏伸缩搜索框。
- *
- * ## G1 的修法：**单条进度轴**
- *
- * 宽度、输入框内容的透明度、关闭按钮的显隐、聚焦时机，全部从同一个
- * `progress`（0 → 展开，1 → 收起）派生；不存在「宽度已经收完、按钮还要再等
- * 420ms 才回来」这类跨参数的等待，因此退出搜索时视觉上是**一次连续的收合**。
- *
- * 旧实现是两段式编排（`SearchButtonsFadeMs` / `SearchCollapseSettleMs` 两个互不
- * 相关的常量），中间那段空档里屏幕什么都不动 —— 那正是用户说的「回位不对」。
- */
-@Composable
-private fun TrackTopBarSearch(
-    spec: TrackSearchSpec,
-    expandedWidth: Dp,
-    modifier: Modifier = Modifier,
-) {
-    val s = cpStrings()
-    val progress by animateFloatAsState(
-        targetValue = if (spec.active) 1f else 0f,
-        animationSpec = tween(280, easing = FastOutSlowInEasing),
-        label = "trackSearchWidth",
-    )
-    val focusRequester = remember { FocusRequester() }
-    val focusManager = LocalFocusManager.current
-
-    LaunchedEffect(spec.active) {
-        if (spec.active) {
-            // 等宽度基本展开再取焦点：在 40dp 的圆钮里 requestFocus 会闪一下光标。
-            delay(180)
-            runCatching { focusRequester.requestFocus() }
-        } else {
-            focusManager.clearFocus()
-        }
-    }
-
-    val width = (40.dp + (expandedWidth - 40.dp) * progress)
-    Surface(
-        modifier = modifier.width(width).height(40.dp),
-        shape = CircleShape,
-        color = cpCardSurface(),
-        onClick = { if (!spec.active) spec.onToggle(true) },
-    ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = if (spec.active) Alignment.CenterStart else Alignment.Center) {
-            Icon(
-                imageVector = Icons.Filled.Search,
-                contentDescription = if (spec.active) null else s.common.search,
-                tint = if (spec.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier
-                    .then(if (spec.active) Modifier.padding(start = 12.dp) else Modifier)
-                    .size(20.dp),
-            )
-            if (progress > 0.45f) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(start = 38.dp, end = 6.dp)
-                        .graphicsLayer { alpha = ((progress - 0.45f) / 0.55f).coerceIn(0f, 1f) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BasicTextField(
-                        value = spec.query,
-                        onValueChange = spec.onQueryChange,
-                        modifier = Modifier.weight(1f).focusRequester(focusRequester),
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        singleLine = true,
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        decorationBox = { innerTextField ->
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                                if (spec.query.isEmpty()) {
-                                    CpText(
-                                        text = s.library.trackSearchHint,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        },
-                    )
-                    if (spec.query.isNotEmpty()) {
-                        Surface(shape = CircleShape, color = cpNestedSurface()) {
-                            CpText(
-                                text = s.library.trackSearchResultCount(spec.resultCount),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(4.dp))
-                        IconButton(onClick = { spec.onQueryChange("") }, modifier = Modifier.size(28.dp)) {
-                            Icon(
-                                Icons.Filled.Close,
-                                contentDescription = s.library.trackSearchClear,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                    IconButton(onClick = { spec.onToggle(false) }, modifier = Modifier.size(28.dp)) {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = s.library.trackSearchClose,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ============================== 多选 / 返回条 ==============================
-
-@Composable
-private fun SelectionBar(
-    selection: TrackSelectionUi,
-    onBack: (() -> Unit)?,
-    actions: List<TopBarAction>,
-) {
-    val s = cpStrings()
-    Row(
-        modifier = Modifier.fillMaxWidth().height(TrackListMetrics.topBarHeight).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CpBackButton(onClick = selection.onExit, contentDescription = s.library.exitSelection)
-        Spacer(Modifier.width(8.dp))
-        CpText(
-            text = s.library.selectedCount(selection.selectedCount),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            modifier = Modifier.weight(1f),
-        )
-        TrackTopBarIconButton(
-            icon = if (selection.allSelected) Icons.Filled.Deselect else Icons.Filled.SelectAll,
-            contentDescription = if (selection.allSelected) s.library.deselectAll else s.library.selectAll,
-            onClick = selection.onToggleAll,
-        )
-        actions.forEach { action ->
-            Spacer(Modifier.width(4.dp))
-            CpTopBarActionButton(action)
-        }
-    }
-}
-
-@Composable
-private fun ChromeRow(
-    onBack: (() -> Unit)?,
-    selection: TrackSelectionUi?,
-    actions: List<TopBarAction>,
-) {
-    val s = cpStrings()
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(TrackListMetrics.chromeRowHeight)
-                .padding(start = 8.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onBack != null) {
-                CpBackButton(onClick = onBack)
-                Spacer(Modifier.width(8.dp))
-            }
-            if (selection?.active == true) {
-                IconButton(onClick = selection.onExit) {
-                    Icon(Icons.Filled.Close, contentDescription = s.library.exitSelection)
-                }
-                Spacer(Modifier.width(4.dp))
-                CpText(
-                    text = s.library.selectedCount(selection.selectedCount),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
-                TrackTopBarIconButton(
-                    icon = if (selection.allSelected) Icons.Filled.Deselect else Icons.Filled.SelectAll,
-                    contentDescription = if (selection.allSelected) s.library.deselectAll else s.library.selectAll,
-                    onClick = selection.onToggleAll,
-                )
-                actions.forEach { action ->
-                    Spacer(Modifier.width(4.dp))
-                    CpTopBarActionButton(action)
-                }
-            } else {
-                Spacer(Modifier.weight(1f))
-            }
-        }
-    }
-}
 

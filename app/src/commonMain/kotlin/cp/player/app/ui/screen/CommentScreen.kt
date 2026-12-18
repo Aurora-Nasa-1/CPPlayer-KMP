@@ -24,6 +24,7 @@ import coil3.compose.AsyncImage
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.component.CommentPane
+import cp.player.app.ui.component.CpAppBarStyle
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSmoothCornerShape
@@ -47,20 +48,29 @@ class CommentScreen(val id: String, val type: String = "music") : RoutePage {
     @Composable
     override fun Content() {
         val model = pageModel { CommentScreenModel(id, type) }
+        val commentState by model.state.collectAsState()
         val navigator = LocalAppNavigator.current
         val s = cpStrings()
         val playbackState by AppModel.playback.state.collectAsState()
         val currentTrack = playbackState.currentTrack
         val matchedTrack = currentTrack?.takeIf { type == "music" && it.id == id }
-        val titleText = if (matchedTrack != null) {
+        val desktopTitle = if (matchedTrack != null) {
             "${matchedTrack.name} - ${matchedTrack.artist}"
         } else {
             s.social.comment.title
         }
-        DesktopRouteTitle(titleText)
+        val totalLabel = commentState.totalCount.takeIf { it > 0L }?.let { s.social.comment.totalCount(it) }
+        val titleText = matchedTrack?.name ?: s.social.comment.title
+        val subtitleText = listOfNotNull(
+            matchedTrack?.artist?.takeIf { it.isNotBlank() },
+            totalLabel,
+        ).joinToString(" · ").takeIf { it.isNotBlank() }
+        DesktopRouteTitle(desktopTitle)
 
         CpRouteScaffold(
             title = titleText,
+            subtitle = subtitleText,
+            appBarStyle = CpAppBarStyle.Small,
             onBack = { navigator.pop() },
         ) { pageModifier ->
             Box(

@@ -75,6 +75,7 @@ import cp.player.app.ui.component.AddToLocalPlaylistDialog
 import cp.player.app.ui.component.AddToPlaylistSheet
 import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.CpAnchoredMenu
+import cp.player.app.ui.component.CpAppBarStyle
 import cp.player.app.ui.component.CpConfirmHost
 import cp.player.app.ui.component.CpContextMenu
 import cp.player.app.ui.component.CpCoverPlaceholder
@@ -123,10 +124,17 @@ class DownloadsScreen(private val embedded: Boolean = false) : RoutePage {
     @Composable
     override fun Content() {
         val navigator = LocalAppNavigator.current
+        val s = cpStrings()
         // pageModel 是 RoutePage 的扩展函数，只能在 Content() 里调用（见 AGENTS.md）。
         val model = pageModel { DownloadsScreenModel() }
+        val state by model.state.collectAsState()
+        val activeCount = remember(state.tasks) { state.activeTasks.size }
+        val completedCount = remember(state.tasks) { state.completedTasks.size }
+        val subtitleText = "${s.library.downloading} $activeCount · ${s.library.completed} $completedCount"
         CpRouteScaffold(
-            title = cpStrings().downloads.screenTitle,
+            title = s.downloads.screenTitle,
+            subtitle = subtitleText,
+            appBarStyle = CpAppBarStyle.Small,
             onBack = { navigator.pop() },
             embedded = embedded,
         ) { pageModifier ->

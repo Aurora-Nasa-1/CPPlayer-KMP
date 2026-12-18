@@ -53,6 +53,9 @@ fun CpRouteScaffold(
     title: String,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    appBarStyle: CpAppBarStyle = CpAppBarStyle.MediumFlexible,
+    isContextual: Boolean = false,
     topBarActions: List<TopBarAction> = emptyList(),
     /**
      * 与 [topBarActions] 一一对应的选中态（下标同序）。
@@ -152,7 +155,17 @@ fun CpRouteScaffold(
     // （见 `ShellTopBarClaim`），本页不出顶栏。桌面展开态走上面的窗口 chrome 分支，
     // 其余（预览 / 测试里没有壳层宿主）由 `AppScaffold` 自绘。
     AppScaffold(
-        title = { CpText(title) },
+        title = {
+            CpText(
+                text = title,
+                maxLines = if (appBarStyle == CpAppBarStyle.Small) 1 else 2,
+            )
+        },
+        subtitle = subtitle?.takeIf { it.isNotBlank() }?.let { sub ->
+            { CpText(text = sub, maxLines = 1) }
+        },
+        appBarStyle = appBarStyle,
+        isContextual = isContextual,
         onBackPressed = onBack,
         topBarActions = topBarActions,
         topBarActionSelected = topBarActionSelected,

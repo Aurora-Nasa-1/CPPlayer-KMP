@@ -1,22 +1,22 @@
 package cp.player.app.ui.component
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.cpStrings
 
 /**
- * 全应用统一的返回按钮（Filled Tonal 风格）。
+ * 全应用统一的 M3E 返回按钮。
+ *
+ * 使用 M3E 原生 `IconButton(shapes = IconButtonDefaults.shapes())` 提供的弹簧按压形变，
+ * 不再手动叠 `FilledIconButton` 与 `cpPressScale`，与 `TopAppBar` / `MediumFlexibleTopAppBar` /
+ * `LargeFlexibleTopAppBar` 的原生导航槽位规范一致。
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CpBackButton(
     onClick: () -> Unit,
@@ -24,19 +24,14 @@ fun CpBackButton(
     contentDescription: String? = null,
 ) {
     val label = contentDescription ?: cpStrings().common.back
-    val interactionSource = remember { MutableInteractionSource() }
     CpHoverReveal(fullText = label) {
-        FilledIconButton(
+        IconButton(
             onClick = onClick,
-            interactionSource = interactionSource,
-            modifier = modifier.size(40.dp).cpPressScale(interactionSource),
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = cpTopBarButtonSurface(),
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ),
+            shapes = IconButtonDefaults.shapes(),
+            modifier = modifier,
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                imageVector = CpAppBarIcons.Back,
                 contentDescription = label,
                 modifier = Modifier.size(CpIconSize.action),
             )

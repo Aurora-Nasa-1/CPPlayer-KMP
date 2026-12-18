@@ -26,7 +26,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,6 +38,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -43,22 +46,21 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.AppBarWithSearch
 import androidx.compose.material3.ExpandedFullScreenContainedSearchBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.material3.SearchBarScrollBehavior
 import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberContainedSearchBarState
+import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -106,7 +108,7 @@ import kotlinx.coroutines.launch
  * 供 M3E 原生 `SearchBarDefaults.InputField` 与行内 `BasicTextField` 共同复用，避免重复同步逻辑。
  */
 @Composable
-private fun rememberSyncedTextFieldState(
+internal fun rememberSyncedTextFieldState(
     query: String,
     onQueryChange: (String) -> Unit,
 ): TextFieldState {
@@ -126,6 +128,154 @@ private fun rememberSyncedTextFieldState(
         }
     }
     return state
+}
+
+/**
+ * M3E 原生顶部搜索应用栏（基于 [AppBarWithSearch] + [SearchBarDefaults.InputField]）。
+ *
+ * 用于列表内过滤 / 歌单内搜索等「顶栏切换成行内实时搜索」场景，替代手搓 `BasicTextField` +
+ * 手工宽度插值动画。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CpSearchTopAppBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onExitSearch: () -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    resultCountBadge: String? = null,
+    backContentDescription: String = cpStrings().common.back,
+    clearContentDescription: String = cpStrings().library.trackSearchClear,
+    windowInsets: WindowInsets = SearchBarDefaults.windowInsets,
+    scrollBehavior: SearchBarScrollBehavior? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    autoFocus: Boolean = true,
+    focusNonce: Any? = null,
+) {
+    val textFieldState = rememberSyncedTextFieldState(query = query, onQueryChange = onQueryChange)
+    val searchBarState = rememberSearchBarState()
+    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val pillColor = cpCardSurface()
+    val barColor = cpPageSurface()
+
+    LaunchedEffect(autoFocus, focusNonce) {
+        if (autoFocus) {
+            runCatching { focusRequester.requestFocus() }.getOrNull()
+        }
+    }
+    LaunchedEffect(searchBarState.targetValue) {
+        if (searchBarState.targetValue != SearchBarValue.Collapsed) {
+            searchBarState.snapTo(0f)
+        }
+    }
+
+    val colors = SearchBarDefaults.appBarWithSearchColors(
+        searchBarColors = SearchBarDefaults.colors(
+            containerColor = pillColor,
+            inputFieldColors = SearchBarDefaults.inputFieldColors(
+                focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                cursorColor = MaterialTheme.colorScheme.primary,
+                focusedLeadingIconColor = MaterialTheme.colorScheme.primary,
+                unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                focusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                unfocusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                focusedContainerColor = pillColor,
+                unfocusedContainerColor = pillColor,
+                disabledContainerColor = pillColor,
+            ),
+        ),
+        scrolledSearchBarContainerColor = pillColor,
+        appBarContainerColor = barColor.copy(alpha = 0f),
+        scrolledAppBarContainerColor = if (cp.player.app.ui.theme.LocalIsDarkTheme.current) {
+            MaterialTheme.colorScheme.surfaceContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+    )
+
+    AppBarWithSearch(
+        state = searchBarState,
+        inputField = {
+            SearchBarDefaults.InputField(
+                textFieldState = textFieldState,
+                searchBarState = searchBarState,
+                onSearch = { focusManager.clearFocus() },
+                modifier = Modifier.focusRequester(focusRequester),
+                placeholder = {
+                    CpText(
+                        placeholder,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        CpAppBarIcons.Search,
+                        contentDescription = null,
+                    )
+                },
+                trailingIcon = {
+                    androidx.compose.foundation.layout.Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!resultCountBadge.isNullOrBlank() && textFieldState.text.isNotEmpty()) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ) {
+                                CpText(
+                                    text = resultCountBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        AnimatedVisibility(
+                            visible = textFieldState.text.isNotEmpty(),
+                            enter = fadeIn(CpMotion.effectsFast()) + scaleIn(CpMotion.spatialFast(), initialScale = 0.75f),
+                            exit = fadeOut(CpMotion.effectsFast()) + scaleOut(CpMotion.spatialFast(), targetScale = 0.75f),
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    textFieldState.clearText()
+                                    onQueryChange("")
+                                },
+                                shapes = IconButtonDefaults.shapes(),
+                            ) {
+                                Icon(
+                                    CpAppBarIcons.Close,
+                                    contentDescription = clearContentDescription,
+                                )
+                            }
+                        }
+                    }
+                },
+                colors = colors.searchBarColors.inputFieldColors,
+            )
+        },
+        modifier = modifier,
+        navigationIcon = {
+            CpBackButton(
+                onClick = {
+                    focusManager.clearFocus()
+                    onExitSearch()
+                },
+                contentDescription = backContentDescription,
+            )
+        },
+        actions = actions,
+        colors = colors,
+        windowInsets = windowInsets,
+        scrollBehavior = scrollBehavior,
+    )
 }
 
 /**
@@ -234,13 +384,13 @@ fun CpNativeSearchBar(
                 if (isExpanded) {
                     IconButton(onClick = collapse) {
                         Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
+                            CpAppBarIcons.Back,
                             contentDescription = s.common.back,
                         )
                     }
                 } else {
                     Icon(
-                        Icons.Filled.Search,
+                        CpAppBarIcons.Search,
                         contentDescription = null,
                     )
                 }
@@ -257,7 +407,7 @@ fun CpNativeSearchBar(
                             onQueryChange("")
                         }) {
                             Icon(
-                                Icons.Rounded.Close,
+                                CpAppBarIcons.Close,
                                 contentDescription = s.library.trackSearchClear,
                             )
                         }
@@ -272,7 +422,7 @@ fun CpNativeSearchBar(
                             collapse()
                         }) {
                             Icon(
-                                Icons.AutoMirrored.Rounded.ArrowForward,
+                                CpAppBarIcons.Forward,
                                 contentDescription = submitContentDescription ?: s.library.searchFieldHint,
                                 tint = MaterialTheme.colorScheme.primary,
                             )
@@ -418,7 +568,7 @@ fun CpSearchField(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    Icons.Filled.Search,
+                    CpAppBarIcons.Search,
                     contentDescription = null,
                     tint = iconTint,
                     modifier = Modifier.size(if (compact) 16.dp else 20.dp),
@@ -454,7 +604,7 @@ fun CpSearchField(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                Icons.Rounded.Close,
+                                CpAppBarIcons.Close,
                                 contentDescription = s.library.trackSearchClear,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(clearSize * 0.65f),
@@ -481,7 +631,7 @@ fun CpSearchField(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                Icons.AutoMirrored.Rounded.ArrowForward,
+                                CpAppBarIcons.Forward,
                                 contentDescription = submitContentDescription ?: s.library.searchFieldHint,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(actionSize * 0.58f),
@@ -633,7 +783,7 @@ private fun SuggestionRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            Icons.Filled.Search,
+            CpAppBarIcons.Search,
             contentDescription = null,
             tint = if (highlighted) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(if (compact) 15.dp else 18.dp),

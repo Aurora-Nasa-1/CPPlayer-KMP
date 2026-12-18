@@ -36,7 +36,11 @@ class LocalMediaMoreOptionsTest {
 
     @Test
     fun `LocalLibraryPane 本地歌曲和歌单使用标准 OptionsSheet 而非桌面右键菜单`() {
-        val source = readSource("src/commonMain/kotlin/cp/player/app/ui/screen/LocalLibraryPane.kt")
+        val source = listOf(
+            "src/commonMain/kotlin/cp/player/app/ui/screen/LocalLibraryPane.kt",
+            "src/commonMain/kotlin/cp/player/app/ui/screen/LocalLibrarySongAndPlaylistViews.kt",
+            "src/commonMain/kotlin/cp/player/app/ui/screen/LocalLibraryCollectionViews.kt",
+        ).joinToString("\n") { readSource(it) }
 
         // 1. LocalSongRow 支持并转发 onOptionsClick
         assertTrue(

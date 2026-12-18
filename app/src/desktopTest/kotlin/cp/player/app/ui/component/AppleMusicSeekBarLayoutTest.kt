@@ -190,8 +190,8 @@ class AppleMusicSeekBarLayoutTest {
     fun `按住变粗的绘制不读组合期状态`() {
         // 结构断言：粗细必须在 Canvas 的 draw lambda 里由动画值算出，
         // 提到组合期就等于每帧重组整条滑条（含 M3 交互层）。
-        val src = readComponentSource("ExpressiveKit.kt")
-        val body = src.substringAfter("fun CpMinimalSeekBar(").substringBefore("// ---------------------------------------------------------------- 形状")
+        val src = readComponentSource("ExpressiveProgressAndSeek.kt")
+        val body = src.substringAfter("fun CpMinimalSeekBar(").substringBefore("fun CpExpressiveSlider(")
         assertTrue("animateFloatAsState(" in body, "粗细应由 animateFloatAsState 驱动")
         assertTrue(
             "expansion.value" in body,
