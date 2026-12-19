@@ -321,8 +321,21 @@ class FlickPeqMapperTest {
 
         val hall = FlickPeqMapper.fxPlan(MixerConfig(reverbPreset = ReverbPreset.HALL))
         assertTrue(hall.enabled)
-        assertTrue(hall.mix > 0.2f && hall.feedback > 0.4f)
+        assertTrue(hall.mix > 0.15f && hall.feedback > 0.15f)
         assertEquals(1f, hall.width, 1e-6f)
+
+        // Ensure every reverb preset stays strictly stable even on unnormalized legacy SpatialFx binaries,
+        // where coherent feedback loop gain equals (1 + crossfeed)^2 * feedback * (1 - damp * 0.25).
+        ReverbPreset.entries.filter { it != ReverbPreset.OFF }.forEach { preset ->
+            val plan = FlickPeqMapper.fxPlan(MixerConfig(reverbPreset = preset))
+            val crossfeed = 0.12f + plan.size * 0.58f
+            val effFeedback = plan.feedback * (1f - plan.damp * 0.25f)
+            val legacyLoopGain = (1f + crossfeed) * (1f + crossfeed) * effFeedback
+            assertTrue(
+                legacyLoopGain < 0.75f,
+                "Reverb preset $preset has unsafe legacy loop gain=$legacyLoopGain (size=${plan.size}, feedback=${plan.feedback})",
+            )
+        }
     }
 
     @Test
