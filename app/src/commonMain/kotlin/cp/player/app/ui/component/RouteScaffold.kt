@@ -66,6 +66,7 @@ fun CpRouteScaffold(
      * 长度不够时缺位按未选中处理，不抛异常（调用方漏传一颗不应让整页崩）。
      */
     topBarActionSelected: List<Boolean> = emptyList(),
+    searchTopBar: (@Composable () -> Unit)? = null,
     floatingActionButton: @Composable () -> Unit = {},
     embedded: Boolean = false,
     content: @Composable (Modifier) -> Unit,
@@ -167,6 +168,7 @@ fun CpRouteScaffold(
         appBarStyle = appBarStyle,
         isContextual = isContextual,
         onBackPressed = onBack,
+        searchTopBar = searchTopBar,
         topBarActions = topBarActions,
         topBarActionSelected = topBarActionSelected,
         floatingActionButton = floatingActionButton,

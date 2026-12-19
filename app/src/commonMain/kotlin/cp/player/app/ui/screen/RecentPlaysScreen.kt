@@ -3,6 +3,7 @@ package cp.player.app.ui.screen
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,12 +23,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,10 +42,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.dp
 import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
+import cp.player.app.platform.BackHandler
 import cp.player.app.platform.shareText
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.recent.isRecentTrackPlayable
@@ -53,8 +59,12 @@ import cp.player.app.recent.recentTrackProviderId
 import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.CpRouteScaffold
+import cp.player.app.ui.component.CpSearchField
+import cp.player.app.ui.component.CpSearchTopAppBar
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LazyScrollColumn
+import cp.player.app.ui.component.LocalEmbeddedInPane
+import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.SongItem
 import cp.player.app.ui.component.SmartScrollActionPill
 import cp.player.app.ui.component.rememberSmartLazyListState
@@ -152,6 +162,32 @@ class RecentPlaysScreen(private val embedded: Boolean = false) : RoutePage {
         val sourceLabelOf: (TrackSummary) -> String = { track ->
             recentSourceLabel(track, provider, providerNames, s.insights.recentLocalSource)
         }
+        var searchQuery by remember { mutableStateOf("") }
+        var isSearchActive by remember { mutableStateOf(false) }
+        val inlineSearchFocusRequester = remember { FocusRequester() }
+        val useInlineSearch = embedded || LocalEmbeddedInPane.current || LocalWindowChromeActive.current
+        BackHandler(enabled = isSearchActive) {
+            isSearchActive = false
+            searchQuery = ""
+        }
+        val filteredTracks = remember(recentTracks, searchQuery, provider, providerNames, s.insights.recentLocalSource) {
+            val q = searchQuery.trim()
+            if (q.isEmpty()) {
+                recentTracks
+            } else {
+                recentTracks.filter { track ->
+                    track.name.contains(q, ignoreCase = true) ||
+                        track.artist.contains(q, ignoreCase = true) ||
+                        track.album?.contains(q, ignoreCase = true) == true ||
+                        sourceLabelOf(track).contains(q, ignoreCase = true)
+                }
+            }
+        }
+        LaunchedEffect(isSearchActive, useInlineSearch) {
+            if (isSearchActive && useInlineSearch) {
+                runCatching { inlineSearchFocusRequester.requestFocus() }
+            }
+        }
         var selectedTrack by remember { mutableStateOf<TrackSummary?>(null) }
         // ⚠️ 「更多」弹层里点「歌单 / 歌曲信息」会**先回调动作、再自行关闭**弹层
         // （见 SongOptionsSheet 的 onClick）。所以这两个二级弹层的目标必须由**本层**
@@ -166,23 +202,41 @@ class RecentPlaysScreen(private val embedded: Boolean = false) : RoutePage {
         val navigator = LocalAppNavigator.current
         val expanded = LocalIsExpanded.current
 
-        val topBarActions = remember(playableTracks, provider, s) {
-            if (playableTracks.isNotEmpty()) {
-                listOf(
-                    TopBarAction(
-                        icon = { Icon(Icons.Default.PlayArrow, contentDescription = s.library.playAll) },
-                        onClick = {
-                            playableTracks.firstOrNull()?.let { CoverFlight.play(it.id, it.coverUrl) }
-                            scope.launch {
-                                AppModel.playback.playQueue(
-                                    playableTracks.map { recentMediaId(it, provider) },
-                                    startIndex = 0,
-                                )
-                            }
-                        }
+        val topBarActions = remember(recentTracks.isNotEmpty(), playableTracks, provider, isSearchActive, s) {
+            buildList {
+                if (recentTracks.isNotEmpty()) {
+                    add(
+                        TopBarAction(
+                            icon = { Icon(Icons.Default.Search, contentDescription = s.common.search) },
+                            onClick = {
+                                if (isSearchActive) {
+                                    isSearchActive = false
+                                    searchQuery = ""
+                                } else {
+                                    isSearchActive = true
+                                }
+                            },
+                            label = s.common.search,
+                        ),
                     )
-                )
-            } else emptyList()
+                }
+                if (playableTracks.isNotEmpty()) {
+                    add(
+                        TopBarAction(
+                            icon = { Icon(Icons.Default.PlayArrow, contentDescription = s.library.playAll) },
+                            onClick = {
+                                playableTracks.firstOrNull()?.let { CoverFlight.play(it.id, it.coverUrl) }
+                                scope.launch {
+                                    AppModel.playback.playQueue(
+                                        playableTracks.map { recentMediaId(it, provider) },
+                                        startIndex = 0,
+                                    )
+                                }
+                            },
+                        ),
+                    )
+                }
+            }
         }
 
         CpRouteScaffold(
@@ -190,8 +244,55 @@ class RecentPlaysScreen(private val embedded: Boolean = false) : RoutePage {
             onBack = if (embedded) null else ({ navigator.pop() }),
             embedded = embedded,
             topBarActions = topBarActions,
+            topBarActionSelected = listOf(isSearchActive, false),
+            searchTopBar = if (isSearchActive && !useInlineSearch) {
+                {
+                    CpSearchTopAppBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        onExitSearch = {
+                            isSearchActive = false
+                            searchQuery = ""
+                        },
+                        placeholder = s.library.trackSearchHint,
+                        resultCountBadge = if (searchQuery.isNotEmpty()) {
+                            s.library.trackSearchResultCount(filteredTracks.size)
+                        } else {
+                            null
+                        },
+                        backContentDescription = s.library.trackSearchClose,
+                        clearContentDescription = s.library.trackSearchClear,
+                        windowInsets = SearchBarDefaults.windowInsets,
+                    )
+                }
+            } else {
+                null
+            },
         ) { pageModifier ->
-            Box(pageModifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                pageModifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (isSearchActive && useInlineSearch && recentTracks.isNotEmpty()) {
+                    CpSearchField(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        onSubmit = {},
+                        placeholder = s.library.trackSearchHint,
+                        focusRequester = inlineSearchFocusRequester,
+                        height = 40.dp,
+                        onEscape = {
+                            isSearchActive = false
+                            searchQuery = ""
+                            true
+                        },
+                        modifier = Modifier
+                            .widthIn(max = CpSpacing.pageMaxWidth)
+                            .fillMaxWidth()
+                            .padding(horizontal = CpSpacing.pageHorizontal, vertical = 6.dp),
+                    )
+                }
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 if (recentTracks.isEmpty()) {
                     StateSurface(
                         modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
@@ -206,16 +307,16 @@ class RecentPlaysScreen(private val embedded: Boolean = false) : RoutePage {
                     val columns = if (expanded) 2 else 1
                     val navInsetDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                     val headerItems = if (hasForeignTracks) 3 else 2
-                    val rowKeys = remember(recentTracks, columns) {
-                        if (columns == 1) recentTracks.map { it.id }
-                        else recentTracks.chunked(columns).map { it.first().id }
+                    val rowKeys = remember(filteredTracks, columns) {
+                        if (columns == 1) filteredTracks.map { it.id }
+                        else filteredTracks.chunked(columns).map { it.first().id }
                     }
                     val smartScroll = rememberSmartLazyListState(
                         routeKey = "recent_plays",
-                        subKey = "cols:$columns",
+                        subKey = "cols:$columns:${if (isSearchActive) "search" else "all"}",
                         itemKeys = rowKeys,
                         headerCount = headerItems,
-                        isContentReady = recentTracks.isNotEmpty(),
+                        isContentReady = filteredTracks.isNotEmpty(),
                     )
                     // 宽屏两列：一整行只放一首歌时，「歌名」和右端的「更多」按钮相隔上千 dp，
                     // 视线要来回跳；两列之后每列 ≈700dp，与歌单详情页的曲目宽度相近。
@@ -317,29 +418,41 @@ class RecentPlaysScreen(private val embedded: Boolean = false) : RoutePage {
                                 }
                             }
 
-                            recentPlaysRows(
-                                tracks = recentTracks,
-                                columns = columns,
-                                onPlay = { index ->
-                                    val track = recentTracks[index]
-                                    val plan = recentPlaybackPlan(recentTracks, provider, track.id)
-                                    if (plan == null) {
-                                        UiEvents.notify(s.insights.recentOtherSourceBlocked)
-                                    } else {
-                                        smartScroll.markOpenedPlayer(track.id)
-                                        CoverFlight.play(track.id, track.coverUrl)
-                                        AppModel.playTrackClicked(recentMediaId(track, provider)) {
-                                            AppModel.playback.playQueue(
-                                                plan.tracks.map { recentMediaId(it, provider) },
-                                                startIndex = plan.startIndex,
-                                            )
-                                        }
+                            if (filteredTracks.isEmpty() && searchQuery.isNotBlank()) {
+                                item {
+                                    StateSurface(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                    ) {
+                                        ContentState(
+                                            title = s.album.noSearchMatch(searchQuery.trim()),
+                                            message = s.library.trackSearchHint,
+                                        )
                                     }
-                                },
-                                onOptions = { selectedTrack = it },
-                                sourceLabelOf = sourceLabelOf,
-                                playableOf = { isRecentTrackPlayable(it, provider) },
-                                songActions = { track ->
+                                }
+                            } else {
+                                recentPlaysRows(
+                                    tracks = filteredTracks,
+                                    columns = columns,
+                                    onPlay = { index ->
+                                        val track = filteredTracks[index]
+                                        val plan = recentPlaybackPlan(recentTracks, provider, track.id)
+                                        if (plan == null) {
+                                            UiEvents.notify(s.insights.recentOtherSourceBlocked)
+                                        } else {
+                                            smartScroll.markOpenedPlayer(track.id)
+                                            CoverFlight.play(track.id, track.coverUrl)
+                                            AppModel.playTrackClicked(recentMediaId(track, provider)) {
+                                                AppModel.playback.playQueue(
+                                                    plan.tracks.map { recentMediaId(it, provider) },
+                                                    startIndex = plan.startIndex,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onOptions = { selectedTrack = it },
+                                    sourceLabelOf = sourceLabelOf,
+                                    playableOf = { isRecentTrackPlayable(it, provider) },
+                                    songActions = { track ->
                                     val playable = isRecentTrackPlayable(track, provider)
                                     val isLocal = track.id.startsWith("local://")
                                     val cloudId = track.originalMediaId ?: (if (!isLocal) track.id else null)
@@ -417,6 +530,7 @@ class RecentPlaysScreen(private val embedded: Boolean = false) : RoutePage {
                                     )
                                 },
                             )
+                            }
                         }
                     }
                     SmartScrollActionPill(
@@ -424,6 +538,7 @@ class RecentPlaysScreen(private val embedded: Boolean = false) : RoutePage {
                         onAction = smartScroll::triggerPill,
                         onDismiss = smartScroll::dismissPill,
                     )
+                }
                 }
             }
         }
