@@ -1,8 +1,11 @@
 package cp.player.app.ui.screen
 
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,21 +17,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -48,7 +54,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -73,7 +83,6 @@ import cp.player.app.ui.component.AddToPlaylistSheet
 import cp.player.app.ui.component.AppScaffold
 import cp.player.app.ui.component.CpAdaptiveListDetailScaffold
 import cp.player.app.ui.component.CpAlertDialog
-import cp.player.app.ui.component.CpAppBarActionRow
 import cp.player.app.ui.component.CpAppBarIcons
 import cp.player.app.ui.component.CpAppBarStyle
 import cp.player.app.ui.component.CpAutoSizeText
@@ -82,8 +91,8 @@ import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpHoverReveal
 import cp.player.app.ui.component.CpLoadingIndicator
-import cp.player.app.ui.component.CpSearchTopAppBar
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.CpTopBarActionButton
 import cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive
 import cp.player.app.ui.component.LocalMiniPlayerTailSpace
 import cp.player.app.ui.component.LocalShellTopBarHost
@@ -98,6 +107,8 @@ import cp.player.app.ui.component.SongOptionsSheet
 import cp.player.app.ui.component.SourceSongsSelectionSheet
 import cp.player.app.ui.component.TopBarAction
 import cp.player.app.ui.component.TrackSelectionFloatingBar
+import cp.player.app.ui.component.cpPressScale
+import cp.player.app.ui.component.cpTopBarButtonSurface
 import cp.player.app.ui.component.playlistContextMenuItems
 import cp.player.app.ui.component.playlistShareText
 import cp.player.app.ui.component.rememberConfirmState
@@ -389,6 +400,51 @@ fun PlaylistDetailContent(
             onShowInfo = { showInfoTarget = track },
             onRemoveFromPlaylist = if (isOwner) {
                 { confirmRemoveTrack(track) }
+            } else {
+                null
+            },
+            onDislike = if (isDailyRecommend) {
+                {
+                    scope.launch {
+                        val pbState = AppModel.playback.state.value
+                        val rawTrackId = CPMediaId.toRawResourceId(track.id)
+                        val cur = pbState.currentTrack
+                        val playedSec = if (
+                            cur != null &&
+                            CPMediaId.toRawResourceId(cur.id) == rawTrackId
+                        ) {
+                            (pbState.positionMs / 1000L).toInt().coerceAtLeast(0)
+                        } else {
+                            null
+                        }
+                        when (
+                            val res = AppModel.musicRepository.dislikeRecommendation(
+                                songId = track.id,
+                                scene = "daily",
+                                playedSeconds = playedSec,
+                            )
+                        ) {
+                            is BackendResult.Success -> {
+                                UiEvents.notify(s.player.disliked)
+                                val sort = model.state.value.sortType
+                                val remaining = model.state.value.tracks.filterNot {
+                                    CPMediaId.toRawResourceId(it.id) == rawTrackId
+                                }
+                                val existingIds = remaining.mapTo(HashSet()) { CPMediaId.toRawResourceId(it.id) }
+                                val extras = res.data.filter { CPMediaId.toRawResourceId(it.id) !in existingIds }
+                                model.loadLocal(playlist, remaining + extras, force = true)
+                                model.setSort(sort)
+                                if (
+                                    cur != null &&
+                                    CPMediaId.toRawResourceId(cur.id) == rawTrackId
+                                ) {
+                                    AppModel.playback.skipNext()
+                                }
+                            }
+                            else -> UiEvents.notify(s.library.operationFailed)
+                        }
+                    }
+                }
             } else {
                 null
             },
@@ -915,36 +971,16 @@ internal fun NarrowLayout(
     val allSelected = displayTracks.isNotEmpty() && displayTracks.all { it.id in state.selectedIds }
     val miniTail = LocalMiniPlayerTailSpace.current.coerceAtLeast(0.dp)
     val floatingBottomOffset = (if (miniTail > 0.dp) miniTail + 8.dp else 16.dp).coerceAtLeast(0.dp)
-    val topBarActions = remember(
-        state.selectionMode,
-        onToggleSearch,
-        onToggleSelectionMode,
-        onOpenPlaylistSheet,
-        s,
-    ) {
-        listOf(
-            TopBarAction(
-                icon = { Icon(CpAppBarIcons.Search, contentDescription = s.common.search) },
-                onClick = onToggleSearch,
-                label = s.common.search,
-            ),
-            TopBarAction(
-                icon = {
-                    Icon(
-                        CpAppBarIcons.SelectAll,
-                        contentDescription = if (state.selectionMode) s.library.exitSelection else s.library.selectAll,
-                    )
-                },
-                onClick = onToggleSelectionMode,
-                label = if (state.selectionMode) s.library.exitSelection else s.library.selectAll,
-            ),
-            TopBarAction(
-                icon = { Icon(CpAppBarIcons.MoreVert, contentDescription = s.library.moreOptions) },
-                onClick = onOpenPlaylistSheet,
-                label = s.library.moreOptions,
-            ),
-        )
-    }
+    val hasNavigationIcon = state.selectionMode || !windowChromeActive
+    val searchExpandedWidth = minOf(
+        maxWidth - (if (hasNavigationIcon) 56.dp else 16.dp) - 20.dp,
+        400.dp,
+    ).coerceAtLeast(160.dp)
+    val searchProgress by animateFloatAsState(
+        targetValue = if (isSearchActive && !state.selectionMode) 1f else 0f,
+        animationSpec = tween(320, easing = FastOutSlowInEasing),
+        label = "playlistTopBarSearch",
+    )
     val statusLabel = when {
         isCloudDrive -> s.library.cloudDrive
         isOwner -> "我创建的"
@@ -953,7 +989,6 @@ internal fun NarrowLayout(
     }
     val trackCountLabel = s.library.trackCountLabel(trackCount, durationStr)
     val headerCoverUrl = summary.coverUrl?.takeIf { it.isNotBlank() } ?: displayTracks.firstOrNull()?.coverUrl
-    val focusNonce = LocalInPlaylistSearchFocusNonce.current
 
     AppScaffold(
         title = {
@@ -1042,21 +1077,6 @@ internal fun NarrowLayout(
             }
         },
         twoRowsSubtitle = null,
-        searchTopBar = if (isSearchActive && !state.selectionMode) {
-            {
-                CpSearchTopAppBar(
-                    query = searchQuery,
-                    onQueryChange = onSearchQueryChange,
-                    onExitSearch = onToggleSearch,
-                    placeholder = "搜索歌曲、歌手、专辑...",
-                    resultCountBadge = if (searchQuery.isNotEmpty()) "${filteredTracks.size} 首" else null,
-                    backContentDescription = "关闭搜索",
-                    clearContentDescription = "清除",
-                    windowInsets = SearchBarDefaults.windowInsets,
-                    focusNonce = focusNonce,
-                )
-            }
-        } else null,
         navigationIcon = if (state.selectionMode) {
             {
                 CpHoverReveal(fullText = s.library.exitSelection) {
@@ -1074,11 +1094,61 @@ internal fun NarrowLayout(
         pageVisibility = playlistPageVisibility,
         containerColor = if (LocalCustomInterfaceBackgroundActive.current) Color.Transparent else cpPageSurface(),
         actions = {
-            CpAppBarActionRow(
-                actions = topBarActions,
-                selected = listOf(false, state.selectionMode, false),
-                maxItemCount = 3,
-            )
+            if (!state.selectionMode) {
+                PlaylistTopBarSearchBar(
+                    query = searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    isActive = isSearchActive,
+                    onToggleActive = onToggleSearch,
+                    resultCount = filteredTracks.size,
+                    expandedWidth = searchExpandedWidth,
+                    progress = searchProgress,
+                    searchContentDescription = s.common.search,
+                )
+            }
+
+            val buttonsRowWidth = 88.dp * (1f - searchProgress)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .width(buttonsRowWidth)
+                    .clipToBounds()
+                    .graphicsLayer {
+                        alpha = (1f - searchProgress * 1.5f).coerceIn(0f, 1f)
+                        scaleX = 1f - searchProgress * 0.08f
+                        scaleY = 1f - searchProgress * 0.08f
+                    },
+            ) {
+                Spacer(Modifier.width(4.dp))
+                CpTopBarActionButton(
+                    action = TopBarAction(
+                        icon = {
+                            Icon(
+                                imageVector = CpAppBarIcons.SelectAll,
+                                contentDescription = if (state.selectionMode) s.library.exitSelection else s.library.selectAll,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        onClick = onToggleSelectionMode,
+                    ),
+                    selected = state.selectionMode,
+                    enabled = searchProgress < 0.5f,
+                )
+                Spacer(Modifier.width(4.dp))
+                CpTopBarActionButton(
+                    action = TopBarAction(
+                        icon = {
+                            Icon(
+                                imageVector = CpAppBarIcons.MoreVert,
+                                contentDescription = s.library.moreOptions,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        onClick = onOpenPlaylistSheet,
+                    ),
+                    enabled = searchProgress < 0.5f,
+                )
+            }
         },
     ) { _ ->
         Box(Modifier.fillMaxSize()) {
@@ -1145,3 +1215,142 @@ internal fun NarrowLayout(
 }
 
 // 宽屏布局见 PlaylistDetailLayouts.kt，曲目列表与 Hero/动作控件见 PlaylistDetailTrackList.kt
+
+/**
+ * 顶栏无缝伸缩搜索栏（旧版自实现，回退自 M3E AppBarWithSearch）。
+ *
+ * 未激活时：作为一个普通的 40dp 纯图标圆钮嵌入顶栏右侧动作区，不为展开态预留固定空间；
+ * 点击激活时：随 [progress] 平滑向左扩展成带输入框、清空按钮、结果计数徽标与关闭按钮的完整搜索栏。
+ */
+@Composable
+private fun PlaylistTopBarSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    isActive: Boolean,
+    onToggleActive: () -> Unit,
+    resultCount: Int,
+    expandedWidth: Dp,
+    progress: Float,
+    modifier: Modifier = Modifier,
+    searchContentDescription: String = "搜索",
+) {
+    val width = 40.dp + (expandedWidth - 40.dp) * progress
+    val focusRequester = remember { FocusRequester() }
+    val interactionSource = remember { MutableInteractionSource() }
+    val focusNonce = LocalInPlaylistSearchFocusNonce.current
+
+    LaunchedEffect(isActive, focusNonce) {
+        if (isActive) {
+            if (width < expandedWidth * 0.95f) {
+                kotlinx.coroutines.delay(260)
+            }
+            try {
+                focusRequester.requestFocus()
+            } catch (_: Exception) {}
+        }
+    }
+
+    Surface(
+        modifier = modifier
+            .width(width)
+            .height(40.dp)
+            .then(if (!isActive) Modifier.cpPressScale(interactionSource) else Modifier),
+        shape = CircleShape,
+        color = cpTopBarButtonSurface(),
+        interactionSource = interactionSource,
+        onClick = {
+            if (!isActive) onToggleActive()
+        },
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Search,
+                contentDescription = if (isActive) null else searchContentDescription,
+                tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .padding(start = 10.dp + 2.dp * progress)
+                    .size(20.dp),
+            )
+
+            if (progress > 0.05f) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 38.dp, end = 6.dp)
+                        .graphicsLayer { alpha = ((progress - 0.05f) / 0.65f).coerceIn(0f, 1f) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BasicTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(focusRequester),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        singleLine = true,
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (query.isEmpty()) {
+                                    CpText(
+                                        text = "搜索歌曲、歌手、专辑...",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
+                    )
+
+                    if (query.isNotEmpty()) {
+                        Surface(
+                            shape = CircleShape,
+                            color = cpNestedSurface(),
+                        ) {
+                            CpText(
+                                text = "$resultCount 首",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        IconButton(
+                            onClick = { onQueryChange("") },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "清除",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onToggleActive,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "关闭搜索",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
