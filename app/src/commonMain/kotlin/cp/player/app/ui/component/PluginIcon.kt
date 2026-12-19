@@ -12,15 +12,20 @@ import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -31,6 +36,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.compose.rememberAsyncImagePainter
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import coil3.size.Precision
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpNestedSurface
@@ -99,6 +105,7 @@ fun PluginIconWithDownloadProgress(
     size: Dp = 44.dp,
     selected: Boolean = false,
     fallbackIcon: ImageVector = Icons.Filled.Extension,
+    fallbackIconUrl: String? = null,
     versionHint: String? = null,
     contentDescription: String? = null,
 ) {
@@ -180,13 +187,21 @@ fun PluginIconWithDownloadProgress(
     val wavyWavelength = if (size <= 48.dp) 12.dp else 15.dp
     val wavyGapSize = if (size <= 40.dp) 2.dp else 3.dp
     val targetPx = (size.value * density).roundToInt().coerceIn(48, 256)
-    val cleanIcon = icon?.trim()?.takeIf { it.isNotEmpty() }
-    val request = remember(context, cleanIcon, targetPx, versionHint, svgPalette) {
-        cleanIcon?.let { data ->
+    val iconCandidates = remember(icon, fallbackIconUrl) {
+        buildList {
+            icon?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+            fallbackIconUrl?.trim()?.takeIf { it.isNotEmpty() && it !in this }?.let(::add)
+        }
+    }
+    var candidateIndex by remember(iconCandidates) { mutableIntStateOf(0) }
+    val activeIcon = iconCandidates.getOrNull(candidateIndex)
+    val request = remember(context, activeIcon, targetPx, versionHint, svgPalette) {
+        activeIcon?.let { data ->
             ImageRequest.Builder(context)
                 .data(data)
                 .size(targetPx, targetPx)
                 .precision(Precision.INEXACT)
+                .crossfade(false)
                 .memoryCacheKey("plugin_icon:$data:${versionHint.orEmpty()}:$targetPx:${svgPalette.cacheKey}")
                 .apply {
                     extras[CpSvgThemePaletteExtraKey] = svgPalette
@@ -197,9 +212,29 @@ fun PluginIconWithDownloadProgress(
                 .build()
         }
     }
-    val painter = request?.let { rememberAsyncImagePainter(model = it, contentScale = ContentScale.Crop) }
-    val painterState = painter?.state?.collectAsState()?.value
-    val showImage = painter != null && painterState is AsyncImagePainter.State.Success
+    val painter = rememberAsyncImagePainter(model = request, contentScale = ContentScale.Crop)
+    val painterState by painter.state.collectAsState()
+    var lastSuccessPainter by remember(iconCandidates) { mutableStateOf<Painter?>(null) }
+
+    LaunchedEffect(painterState, candidateIndex, iconCandidates) {
+        when (val current = painterState) {
+            is AsyncImagePainter.State.Success -> lastSuccessPainter = current.painter
+            is AsyncImagePainter.State.Error -> {
+                if (candidateIndex < iconCandidates.lastIndex) {
+                    candidateIndex += 1
+                } else {
+                    lastSuccessPainter = null
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    val isSuccess = request != null && painterState is AsyncImagePainter.State.Success
+    val keepPreviousDuringReload = request != null &&
+        (painterState is AsyncImagePainter.State.Loading || painterState is AsyncImagePainter.State.Empty) &&
+        lastSuccessPainter != null
+    val hasVisualImage = isSuccess || keepPreviousDuringReload
 
     Box(
         modifier = modifier.size(size),
@@ -214,22 +249,30 @@ fun PluginIconWithDownloadProgress(
                     shape = RoundedCornerShape((this.size.minDimension * cornerFraction).coerceAtLeast(0f))
                     clip = true
                 }
-                .then(if (showImage) Modifier else Modifier.background(containerColor)),
+                .then(if (hasVisualImage) Modifier else Modifier.background(containerColor)),
             contentAlignment = Alignment.Center,
         ) {
-            if (showImage) {
-                Image(
-                    painter = painter,
-                    contentDescription = contentDescription,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
+            if (!hasVisualImage) {
                 Icon(
                     imageVector = fallbackIcon,
                     contentDescription = contentDescription,
                     tint = fallbackTint,
                     modifier = Modifier.size(size * 0.54f),
+                )
+            } else if (keepPreviousDuringReload) {
+                Image(
+                    painter = lastSuccessPainter!!,
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (request != null) {
+                Image(
+                    painter = painter,
+                    contentDescription = if (hasVisualImage) contentDescription else null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }

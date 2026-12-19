@@ -550,6 +550,7 @@ internal fun ProviderRow(
     total: Int,
     isActive: Boolean,
     icon: String? = provider.icon,
+    fallbackIconUrl: String? = null,
     updateState: ProviderUpdateState? = null,
     hasPendingUpdate: Boolean = false,
     downloadState: PluginDownloadVisualState = PluginDownloadVisualState.Idle,
@@ -655,6 +656,7 @@ internal fun ProviderRow(
                     size = 44.dp,
                     selected = isActive,
                     fallbackIcon = Icons.Filled.FolderZip,
+                    fallbackIconUrl = fallbackIconUrl,
                     versionHint = provider.version,
                 )
             },

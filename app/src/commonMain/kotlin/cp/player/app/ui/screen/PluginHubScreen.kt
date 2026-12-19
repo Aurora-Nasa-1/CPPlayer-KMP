@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -631,37 +632,41 @@ private fun LazyListScope.installedItems(
             } else {
                 val total = state.providers.size + 2
                 state.providers.forEachIndexed { index, provider ->
-                    ProviderRow(
-                        provider = provider,
-                        index = index,
-                        total = total,
-                        isActive = provider.id == state.activeProviderId,
-                        icon = resolveInstalledProviderIcon(provider, state),
-                        updateState = state.providerUpdates[provider.id],
-                        hasPendingUpdate = provider.id in state.providerPendingUpdates,
-                        downloadState = providerDownloadVisualState(state, provider.id),
-                        onActivate = { actions.activateProvider(provider.id) },
-                        onDelete = {
-                            confirm.request(
-                                title = t.deleteProviderTitle,
-                                message = t.deleteProviderMessage(
-                                    provider.name,
-                                    provider.id,
-                                    provider.id == state.activeProviderId,
-                                ),
-                                confirmLabel = t.deleteProvider,
-                                onConfirm = { actions.deleteProvider(provider.id) },
-                            )
-                        },
-                        onExport = { dest -> actions.exportProvider(provider.id, dest) },
-                        onUpdate = { actions.updateProvider(provider.id) },
-                        onCheckUpdate = { actions.checkProviderUpdate(provider.id) },
-                        onShowUpdateDetails = { info -> actions.showProviderUpdateDetails(provider.id, info) },
-                        onConfigureUpdateSource = { actions.configureProviderUpdateSource(provider.id) },
-                        onOpenSettings = provider.settingsSchema?.takeIf { it.isNotEmpty() }?.let {
-                            { actions.openProviderSettings(provider.id) }
-                        },
-                    )
+                    key(provider.id) {
+                        val (primaryIcon, fallbackIconUrl) = resolveInstalledProviderIcons(provider, state)
+                        ProviderRow(
+                            provider = provider,
+                            index = index,
+                            total = total,
+                            isActive = provider.id == state.activeProviderId,
+                            icon = primaryIcon,
+                            fallbackIconUrl = fallbackIconUrl,
+                            updateState = state.providerUpdates[provider.id],
+                            hasPendingUpdate = provider.id in state.providerPendingUpdates,
+                            downloadState = providerDownloadVisualState(state, provider.id),
+                            onActivate = { actions.activateProvider(provider.id) },
+                            onDelete = {
+                                confirm.request(
+                                    title = t.deleteProviderTitle,
+                                    message = t.deleteProviderMessage(
+                                        provider.name,
+                                        provider.id,
+                                        provider.id == state.activeProviderId,
+                                    ),
+                                    confirmLabel = t.deleteProvider,
+                                    onConfirm = { actions.deleteProvider(provider.id) },
+                                )
+                            },
+                            onExport = { dest -> actions.exportProvider(provider.id, dest) },
+                            onUpdate = { actions.updateProvider(provider.id) },
+                            onCheckUpdate = { actions.checkProviderUpdate(provider.id) },
+                            onShowUpdateDetails = { info -> actions.showProviderUpdateDetails(provider.id, info) },
+                            onConfigureUpdateSource = { actions.configureProviderUpdateSource(provider.id) },
+                            onOpenSettings = provider.settingsSchema?.takeIf { it.isNotEmpty() }?.let {
+                                { actions.openProviderSettings(provider.id) }
+                            },
+                        )
+                    }
                 }
                 SettingsButtonItem(
                     text = t.importProvider,
@@ -1027,8 +1032,10 @@ private fun LazyListScope.updatesItems(
                     }
                 },
                 leadingContent = {
+                    val (primaryIcon, fallbackIconUrl) = resolveInstalledProviderIcons(provider, state)
                     PluginIconWithDownloadProgress(
-                        icon = resolveInstalledProviderIcon(provider, state),
+                        icon = primaryIcon,
+                        fallbackIconUrl = fallbackIconUrl,
                         downloadState = providerDownloadVisualState(state, provider.id),
                         size = 44.dp,
                         fallbackIcon = if (critical) Icons.Filled.Warning else Icons.Filled.Download,
@@ -1309,17 +1316,24 @@ private fun resolveCatalogEntryIcon(
         null
     }
 
-private fun resolveInstalledProviderIcon(
+private fun resolveInstalledProviderIcons(
     provider: BackendProvider,
     state: PluginHubUiState,
-): String? = provider.icon?.trim()?.takeIf { it.isNotEmpty() }
-    ?: state.repository.entries.firstNotNullOfOrNull { entry ->
+): Pair<String?, String?> {
+    val localIcon = provider.icon?.trim()?.takeIf { it.isNotEmpty() }
+    val catalogIcon = state.repository.entries.firstNotNullOfOrNull { entry ->
         entry.plugin.icon?.trim()?.takeIf {
             it.isNotEmpty() &&
                 entry.plugin.kind == RepositoryPluginKind.PROVIDER &&
                 entry.plugin.id == provider.id
         }
     }
+    return if (localIcon != null) {
+        localIcon to catalogIcon?.takeIf { it != localIcon }
+    } else {
+        catalogIcon to null
+    }
+}
 
 private fun activeTaskStatusLabel(
     task: PluginInstallTask,
