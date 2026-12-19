@@ -14,14 +14,18 @@ import cp.player.app.ui.component.CpAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
+import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.downloadAndInstallUpdate
 import cp.player.app.platform.openUrl
 import cp.player.app.ui.component.AppUpdateDialog
 import cp.player.app.ui.component.CpText
 import cp.player.core.BackendResult
 import cp.player.core.flags.RemoteConfigManager
+import cp.player.core.network.MirrorSourceConfig
+import cp.player.core.network.NetworkMirrorMode
 import cp.player.core.provider.LegacyProviderModule
 import cp.player.core.util.defaultSettingsStorage
 import kotlinx.coroutines.flow.collectLatest
@@ -37,8 +41,18 @@ import kotlinx.coroutines.launch
 @Composable
 fun AppUpdateHost() {
     val scope = rememberCoroutineScope()
+    val aboutStrings = cpStrings().about
     val noticeStorage = remember { defaultSettingsStorage("app_update_notices") }
     val updateSettings = remember { defaultSettingsStorage("app_update_settings") }
+    val currentLocale = Locale.current
+    val isMainlandChinaLocale = remember(currentLocale) {
+        currentLocale.language.equals("zh", ignoreCase = true) &&
+            (currentLocale.region.equals("CN", ignoreCase = true) ||
+                (currentLocale.region.isBlank() && !currentLocale.script.equals("Hant", ignoreCase = true)))
+    }
+    var showMirrorPrompt by remember {
+        mutableStateOf(isMainlandChinaLocale && !MirrorSourceConfig.isChinaPromptShown())
+    }
     var updateResult by remember { mutableStateOf<AppUpdateChecker.UpdateResult?>(null) }
     var announcement by remember { mutableStateOf<AppUpdateChecker.RemoteAnnouncement?>(null) }
     var showDialog by remember { mutableStateOf(false) }
@@ -115,7 +129,37 @@ fun AppUpdateHost() {
         }
     }
 
-    if (showDialog && result != null) {
+    if (showMirrorPrompt) {
+        CpAlertDialog(
+            onDismissRequest = {
+                MirrorSourceConfig.markChinaPromptShown()
+                showMirrorPrompt = false
+            },
+            title = { CpText(aboutStrings.mirrorPromptTitle) },
+            text = { CpText(aboutStrings.mirrorPromptBody, maxLines = Int.MAX_VALUE) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        MirrorSourceConfig.setMode(NetworkMirrorMode.MIRROR)
+                        MirrorSourceConfig.markChinaPromptShown()
+                        showMirrorPrompt = false
+                        scope.launch { RemoteConfigManager.refresh(force = true) }
+                    },
+                ) { CpText(aboutStrings.mirrorPromptUseMirror) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        MirrorSourceConfig.setMode(NetworkMirrorMode.GITHUB)
+                        MirrorSourceConfig.markChinaPromptShown()
+                        showMirrorPrompt = false
+                    },
+                ) { CpText(aboutStrings.mirrorPromptKeepGithub) }
+            },
+        )
+    }
+
+    if (showDialog && result != null && !showMirrorPrompt) {
         fun requestDownload(asset: AppUpdateChecker.UpdateAsset?) {
             if (result.destructivePolicy != null) {
                 pendingAsset = asset
@@ -153,7 +197,7 @@ fun AppUpdateHost() {
         )
     }
 
-    announcement?.takeIf { showAnnouncement }?.let { notice ->
+    announcement?.takeIf { showAnnouncement && !showMirrorPrompt }?.let { notice ->
         CpAlertDialog(
             onDismissRequest = ::markAnnouncementSeen,
             title = { CpText(notice.title) },

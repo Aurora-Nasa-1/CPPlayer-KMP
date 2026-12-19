@@ -1,6 +1,7 @@
 package cp.player.core.pluginrepo
 
 import cp.player.core.util.PlatformContext
+import cp.player.core.network.MirrorSourceConfig
 import cp.player.core.util.SettingsStorage
 import cp.player.core.util.currentTimeMillis
 import io.ktor.http.Url
@@ -294,15 +295,28 @@ class PluginRepositoryService(
             for (source in _state.value.sources.filter { it.enabled }) {
                 currentCoroutineContext().ensureActive()
                 try {
-                    val text = try {
+                    val text = if (source.url != DEFAULT_CATALOG_URL) {
                         io.fetchCatalog(source.url)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (primary: Exception) {
-                        // The v2 URL may not be published yet. Keep the official source usable
-                        // during migration without teaching third-party sources to fall back.
-                        if (source.url != DEFAULT_CATALOG_URL) throw primary
-                        io.fetchCatalog(V1_DEFAULT_CATALOG_URL)
+                    } else {
+                        // MIRROR 模式优先尝试镜像索引，失败后自动回退官方 v2 / v1；
+                        // GITHUB 模式保持原有 v2 → v1 行为。
+                        val candidates = MirrorSourceConfig.pluginCatalogUrls(
+                            officialUrl = DEFAULT_CATALOG_URL,
+                            fallbackV1Url = V1_DEFAULT_CATALOG_URL,
+                        )
+                        var fetched: String? = null
+                        var lastError: Exception? = null
+                        for (candidate in candidates) {
+                            try {
+                                fetched = io.fetchCatalog(candidate)
+                                break
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (err: Exception) {
+                                lastError = err
+                            }
+                        }
+                        fetched ?: throw (lastError ?: IllegalStateException("All catalog sources failed"))
                     }
                     val catalog = parseCatalogDocument(text)
                     if (_state.value.sources.none { it.url == source.url && it.enabled }) continue

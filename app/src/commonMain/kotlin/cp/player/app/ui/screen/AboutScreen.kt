@@ -47,6 +47,7 @@ import cp.player.app.ui.component.SettingsClickItem
 import cp.player.app.ui.component.SettingsNote
 import cp.player.app.ui.component.SettingsPage
 import cp.player.app.ui.component.SettingsSection
+import cp.player.app.ui.component.SettingsSwitchItem
 import cp.player.app.ui.component.SettingsTextInputItem
 import cp.player.app.ui.component.SponsorDialog
 import cp.player.app.ui.component.SponsorInlineCard
@@ -63,6 +64,9 @@ import cp.player.app.version.AppUpstream
 import cp.player.app.version.AppVersion
 import cp.player.app.version.UpstreamRepository
 import cp.player.core.BackendResult
+import cp.player.core.flags.RemoteConfigManager
+import cp.player.core.network.MirrorSourceConfig
+import cp.player.core.network.NetworkMirrorMode
 import cp.player.core.provider.LegacyProviderModule
 import kotlinx.coroutines.launch
 
@@ -92,6 +96,7 @@ class AboutScreen : RoutePage {
         }
         var integrityResult by remember { mutableStateOf(ClientIntegrityManager.loadPersisted(updateStorage)) }
         var showIntegrityWarning by remember { mutableStateOf(false) }
+        var mirrorEnabled by remember { mutableStateOf(MirrorSourceConfig.isMirrorEnabled()) }
 
         fun reverifyIntegrity() {
             scope.launch {
@@ -170,6 +175,24 @@ class AboutScreen : RoutePage {
                                 if (result != null) showUpdateDialog = true
                             }
                         },
+                    )
+                }
+
+                SettingsSection(s.mirrorSection) {
+                    SettingsSwitchItem(
+                        title = s.mirrorSwitchTitle,
+                        subtitle = if (mirrorEnabled) s.mirrorSwitchSubtitleOn else s.mirrorSwitchSubtitleOff,
+                        checked = mirrorEnabled,
+                        onCheckedChange = { enabled ->
+                            mirrorEnabled = enabled
+                            MirrorSourceConfig.setMode(
+                                if (enabled) NetworkMirrorMode.MIRROR else NetworkMirrorMode.GITHUB,
+                            )
+                            MirrorSourceConfig.markChinaPromptShown()
+                            scope.launch { RemoteConfigManager.refresh(force = true) }
+                        },
+                        index = 0,
+                        total = 1,
                     )
                 }
 

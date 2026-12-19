@@ -1,5 +1,6 @@
 package cp.player.core.flags
 
+import cp.player.core.network.MirrorSourceConfig
 import cp.player.core.sync.currentPlatformLabel
 import cp.player.core.util.SettingsStorage
 import cp.player.core.util.createHttpClient
@@ -57,12 +58,15 @@ object RemoteConfigManager {
     private const val KEY_LAST_SOURCE = "last_source_url"
     private const val KEY_CLOCK_OFFSET = "clock_offset_ms"
 
-    /** 默认多源拉取回退链，按国内可用性与 CDN 优先顺序排列。 */
-    val DEFAULT_ENDPOINTS: List<String> = listOf(
+    /** 官方 GitHub 回退链（Pages → jsDelivr → Raw）。 */
+    val GITHUB_ENDPOINTS: List<String> = listOf(
         "https://aurora-nasa-1.github.io/CPPlayer-KMP/remote-config/v1/config.json",
         "https://cdn.jsdelivr.net/gh/Aurora-Nasa-1/CPPlayer-KMP@main/remote-config/v1/config.json",
         "https://raw.githubusercontent.com/Aurora-Nasa-1/CPPlayer-KMP/main/remote-config/v1/config.json",
     )
+
+    /** 默认多源拉取回退链，按国内可用性与 CDN 优先顺序排列。 */
+    val DEFAULT_ENDPOINTS: List<String> = GITHUB_ENDPOINTS
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -76,7 +80,7 @@ object RemoteConfigManager {
     val state: StateFlow<RemoteConfigState> = _state.asStateFlow()
 
     private var configStorage: SettingsStorage? = null
-    private var endpoints: List<String> = DEFAULT_ENDPOINTS
+    private var customEndpoints: List<String>? = null
     private var appVersion: String = "1.0.0"
     private var releaseChannel: String = "stable"
     private var platform: String = currentPlatformLabel()
@@ -102,7 +106,9 @@ object RemoteConfigManager {
         this.releaseChannel = releaseChannel.trim().ifEmpty { "stable" }
         this.platform = platform.trim().ifEmpty { currentPlatformLabel() }
         this.installId = installId.trim()
-        this.endpoints = endpoints.filter { it.isNotBlank() }.ifEmpty { DEFAULT_ENDPOINTS }
+        this.customEndpoints = endpoints
+            .filter { it.isNotBlank() }
+            .takeIf { it.isNotEmpty() && it != DEFAULT_ENDPOINTS }
         this.publicKeyOverride = publicKeyBase64
         val resolvedStorage = storage ?: this.configStorage ?: defaultSettingsStorage(STORAGE_NAMESPACE)
         this.configStorage = resolvedStorage
@@ -162,7 +168,8 @@ object RemoteConfigManager {
         val cachedEtag = if (force) null else storage.getString(KEY_CACHED_ETAG)?.takeIf { it.isNotBlank() }
         var lastError = "all endpoints unreachable"
 
-        for (endpoint in endpoints) {
+        val activeEndpoints = customEndpoints ?: MirrorSourceConfig.remoteConfigEndpoints(GITHUB_ENDPOINTS)
+        for (endpoint in activeEndpoints) {
             val attempt = runCatchingExceptCancellation {
                 val response = client.get(endpoint) {
                     header(HttpHeaders.Accept, "application/json")

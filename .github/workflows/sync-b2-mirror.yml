@@ -1,0 +1,216 @@
+name: Sync Mirror Metadata to Backblaze B2
+
+# 将客户端镜像开关所需的 4 个静态 JSON 元数据同步到 Backblaze B2（S3 兼容接口）：
+#   - remote-config/v1/config.json   （云控配置，TTL 60s）
+#   - app/releases-index.json        （静态 Release 列表，替代 api.github.com，TTL 120s）
+#   - app/app-update.json            （更新公告与破坏性更新策略，TTL 120s）
+#   - plugins/v2/index.json          （插件仓库索引，TTL 300s）
+#
+# 必填 GitHub Secrets：
+#   - B2_KEY_ID              Backblaze B2 Application Key ID
+#   - B2_APPLICATION_KEY     Backblaze B2 Application Key
+#
+# 必填 GitHub Variables：
+#   - B2_BUCKET              B2 Bucket 名称（例如 cpplayer-mirror）
+#   - B2_ENDPOINT            B2 S3 Endpoint（例如 https://s3.us-west-004.backblazeb2.com）
+#
+# 可选 GitHub Variables / Secrets：
+#   - vars.B2_REGION         区域（留空则自动从 B2_ENDPOINT 解析）
+#   - vars.B2_PREFIX         对象前缀（留空则写到桶根目录）
+#   - vars.PLUGIN_CATALOG_URL 插件仓库索引源地址（默认 Aurora-Nasa-1/CPPlayer-Plugins-KMP v2/index.json）
+#   - secrets.REMOTE_CONFIG_PRIVATE_KEY / vars.REMOTE_CONFIG_PUBLIC_KEY（云控签名/验签）
+
+on:
+  release:
+    types:
+      - published
+  push:
+    branches: [main]
+    paths:
+      - "app-update.json"
+      - "remote-config/**"
+      - "scripts/remote-config-tool.mjs"
+      - ".github/workflows/sync-b2-mirror.yml"
+  schedule:
+    # 每 6 小时同步一次插件仓库索引与云控/更新元数据
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      max_releases:
+        description: "写入 app/releases-index.json 的最大 Release 数量（默认 100）"
+        required: false
+        default: "100"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-b2-mirror
+  cancel-in-progress: false
+
+jobs:
+  sync-b2:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check B2 configuration
+        id: guard
+        shell: bash
+        env:
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+          B2_BUCKET: ${{ vars.B2_BUCKET }}
+          B2_ENDPOINT: ${{ vars.B2_ENDPOINT }}
+          B2_REGION: ${{ vars.B2_REGION }}
+          B2_PREFIX: ${{ vars.B2_PREFIX }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${B2_KEY_ID:-}" || -z "${B2_APPLICATION_KEY:-}" || -z "${B2_BUCKET:-}" || -z "${B2_ENDPOINT:-}" ]]; then
+            echo "::notice::未完整配置 B2_KEY_ID / B2_APPLICATION_KEY / B2_BUCKET / B2_ENDPOINT，跳过 Backblaze B2 同步。"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          endpoint="${B2_ENDPOINT%/}"
+          region="${B2_REGION:-}"
+          if [[ -z "$region" ]]; then
+            # 从 https://s3.<region>.backblazeb2.com 自动提取区域
+            if [[ "$endpoint" =~ s3\.([^.]+)\.backblazeb2\.com ]]; then
+              region="${BASH_REMATCH[1]}"
+            else
+              region="us-east-1"
+            fi
+          fi
+
+          prefix="${B2_PREFIX:-}"
+          prefix="${prefix#/}"
+          prefix="${prefix%/}"
+
+          {
+            echo "skip=false"
+            echo "endpoint=$endpoint"
+            echo "region=$region"
+            echo "prefix=$prefix"
+          } >> "$GITHUB_OUTPUT"
+          echo "B2 target: s3://${B2_BUCKET}/${prefix:+$prefix/} (endpoint=${endpoint}, region=${region})"
+
+      - name: Checkout repository
+        if: steps.guard.outputs.skip != 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        if: steps.guard.outputs.skip != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build mirror metadata bundle
+        if: steps.guard.outputs.skip != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MAX_RELEASES: ${{ github.event.inputs.max_releases || '100' }}
+          REMOTE_CONFIG_PRIVATE_KEY: ${{ secrets.REMOTE_CONFIG_PRIVATE_KEY }}
+          REMOTE_CONFIG_PUBLIC_KEY: ${{ vars.REMOTE_CONFIG_PUBLIC_KEY }}
+          PLUGIN_CATALOG_URL: ${{ vars.PLUGIN_CATALOG_URL }}
+        run: |
+          set -euo pipefail
+          rm -rf mirror-dist
+          mkdir -p mirror-dist/app mirror-dist/remote-config/v1 mirror-dist/plugins/v2
+
+          # 1. app/releases-index.json（与 GitHub Releases API JSON 数组结构兼容）
+          echo "Generating app/releases-index.json (limit=${MAX_RELEASES})..."
+          gh api "repos/${GH_REPO}/releases?per_page=100" --paginate --slurp \
+            | jq --argjson limit "$MAX_RELEASES" '[.[][]] | .[:$limit]' \
+            > mirror-dist/app/releases-index.json
+          jq -e 'type == "array"' mirror-dist/app/releases-index.json > /dev/null
+
+          # 2. app/app-update.json
+          if [[ -f app-update.json ]]; then
+            echo "Copying app-update.json..."
+            jq -e . app-update.json > mirror-dist/app/app-update.json
+          else
+            echo '{"announcements":[],"destructiveUpdates":[]}' > mirror-dist/app/app-update.json
+          fi
+
+          # 3. remote-config/v1/config.json（若仓库已配置云控源则签名生成）
+          if [[ -f scripts/remote-config-tool.mjs && -d remote-config ]]; then
+            echo "Validating & signing remote-config/v1/config.json..."
+            node scripts/remote-config-tool.mjs --validate
+            node scripts/remote-config-tool.mjs --sign --out mirror-dist/remote-config/v1/config.json
+            if [[ -n "${REMOTE_CONFIG_PRIVATE_KEY:-}" && -n "${REMOTE_CONFIG_PUBLIC_KEY:-}" ]]; then
+              node scripts/remote-config-tool.mjs --verify --out mirror-dist/remote-config/v1/config.json
+            fi
+            jq -e . mirror-dist/remote-config/v1/config.json > /dev/null
+          else
+            echo "::notice::未检测到 remote-config/ 目录，跳过 remote-config/v1/config.json 同步。"
+            rm -rf mirror-dist/remote-config
+          fi
+
+          # 4. plugins/v2/index.json（优先 v2，不存在时回退 v1）
+          catalog_url="${PLUGIN_CATALOG_URL:-https://raw.githubusercontent.com/Aurora-Nasa-1/CPPlayer-Plugins-KMP/main/v2/index.json}"
+          fallback_url="https://raw.githubusercontent.com/Aurora-Nasa-1/CPPlayer-Plugins-KMP/main/index.json"
+          echo "Fetching plugin catalog from ${catalog_url}..."
+          if curl -fsSL --retry 3 --max-time 30 "$catalog_url" -o mirror-dist/plugins/v2/index.json \
+             && jq -e . mirror-dist/plugins/v2/index.json > /dev/null; then
+            echo "Plugin catalog v2 fetched."
+          elif curl -fsSL --retry 3 --max-time 30 "$fallback_url" -o mirror-dist/plugins/v2/index.json \
+             && jq -e . mirror-dist/plugins/v2/index.json > /dev/null; then
+            echo "Plugin catalog v2 unavailable, fell back to v1."
+          else
+            echo "::warning::无法获取有效的插件仓库索引 JSON，跳过本次 plugins/v2/index.json 同步。"
+            rm -rf mirror-dist/plugins
+          fi
+
+          echo "Bundle contents:"
+          find mirror-dist -type f -exec ls -lh {} +
+
+      - name: Upload JSON metadata to Backblaze B2
+        if: steps.guard.outputs.skip != 'true'
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+          AWS_DEFAULT_REGION: ${{ steps.guard.outputs.region }}
+          B2_BUCKET: ${{ vars.B2_BUCKET }}
+          B2_ENDPOINT: ${{ steps.guard.outputs.endpoint }}
+          B2_PREFIX: ${{ steps.guard.outputs.prefix }}
+        run: |
+          set -euo pipefail
+          # 兼容新版 AWS CLI v2 默认校验和参数与 Backblaze B2 S3 接口
+          export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+          export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+
+          upload_json() {
+            local local_path="$1"
+            local rel_key="$2"
+            local cache_control="$3"
+            local object_key="$rel_key"
+            if [[ -n "${B2_PREFIX:-}" ]]; then
+              object_key="${B2_PREFIX}/${rel_key}"
+            fi
+            echo "Uploading ${local_path} -> s3://${B2_BUCKET}/${object_key} (Cache-Control: ${cache_control})"
+            aws s3 cp "$local_path" "s3://${B2_BUCKET}/${object_key}" \
+              --endpoint-url "$B2_ENDPOINT" \
+              --content-type "application/json; charset=utf-8" \
+              --cache-control "$cache_control" \
+              --only-show-errors
+          }
+
+          if [[ -f mirror-dist/app/releases-index.json ]]; then
+            upload_json "mirror-dist/app/releases-index.json" "app/releases-index.json" "public, max-age=120"
+          fi
+
+          if [[ -f mirror-dist/app/app-update.json ]]; then
+            upload_json "mirror-dist/app/app-update.json" "app/app-update.json" "public, max-age=120"
+          fi
+
+          if [[ -f mirror-dist/remote-config/v1/config.json ]]; then
+            upload_json "mirror-dist/remote-config/v1/config.json" "remote-config/v1/config.json" "public, max-age=60"
+          fi
+
+          if [[ -f mirror-dist/plugins/v2/index.json ]]; then
+            upload_json "mirror-dist/plugins/v2/index.json" "plugins/v2/index.json" "public, max-age=300"
+          fi
+
+          echo "Backblaze B2 mirror sync completed."

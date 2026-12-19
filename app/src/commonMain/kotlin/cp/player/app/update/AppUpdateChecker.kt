@@ -1,11 +1,13 @@
 package cp.player.app.update
 
 import cp.player.app.version.AppVersion
+import cp.player.app.version.UpstreamKind
 import cp.player.app.version.UpstreamRepository
 import cp.player.app.platform.desktopPlatform
 import cp.player.app.platform.isAndroidPlatform
 import cp.player.core.flags.RemoteConfigEvaluator
 import cp.player.core.flags.RemoteConfigManager
+import cp.player.core.network.MirrorSourceConfig
 import cp.player.core.util.SemVer
 import cp.player.core.util.createHttpClient
 import cp.player.core.util.defaultSettingsStorage
@@ -280,6 +282,26 @@ object AppUpdateChecker {
             runCatching { json.decodeFromString<List<GitHubRelease>>(raw) }.getOrNull()
         }
 
+        // 开启镜像源且当前为官方上游时，优先拉取静态 releases-index.json，失败自动回退 GitHub API。
+        if (repository.kind == UpstreamKind.OFFICIAL && MirrorSourceConfig.isMirrorEnabled()) {
+            val mirrorReleases = runCatchingExceptCancellation {
+                val mirrorUrl = MirrorSourceConfig.appReleasesIndexUrl()
+                val response = client.get(mirrorUrl) {
+                    header("Accept", "application/json")
+                    header("User-Agent", "CPPlayer/${AppVersion.versionName}")
+                }
+                if (!response.status.isSuccess()) return@runCatchingExceptCancellation null
+                val list = response.body<List<GitHubRelease>>()
+                list.takeIf { it.isNotEmpty() }
+            }.getOrNull()
+            if (mirrorReleases != null) {
+                runCatching {
+                    cacheStorage?.putString(jsonKey, json.encodeToString(mirrorReleases))
+                }
+                return mirrorReleases
+            }
+        }
+
         val all = mutableListOf<GitHubRelease>()
         var page1Etag: String? = null
         for (page in 1..MAX_RELEASE_PAGES) {
@@ -319,14 +341,25 @@ object AppUpdateChecker {
         return cachedList ?: all
     }
 
-    private suspend fun fetchRemoteManifest(repository: UpstreamRepository): RemoteUpdateManifest? =
-        runCatchingExceptCancellation {
+    private suspend fun fetchRemoteManifest(repository: UpstreamRepository): RemoteUpdateManifest? {
+        if (repository.kind == UpstreamKind.OFFICIAL && MirrorSourceConfig.isMirrorEnabled()) {
+            val mirrored = runCatchingExceptCancellation {
+                val response = client.get(MirrorSourceConfig.appUpdateManifestUrl()) {
+                    header("Accept", "application/json")
+                    header("User-Agent", "CPPlayer/${AppVersion.versionName}")
+                }
+                if (response.status.isSuccess()) response.body<RemoteUpdateManifest>() else null
+            }.getOrNull()
+            if (mirrored != null) return mirrored
+        }
+        return runCatchingExceptCancellation {
             val response = client.get(repository.updateManifestUrl) {
                 header("Accept", "application/vnd.github.raw+json")
                 header("User-Agent", "CPPlayer/${AppVersion.versionName}")
             }
             if (response.status.isSuccess()) response.body<RemoteUpdateManifest>() else null
         }.getOrNull()
+    }
 
     private fun RemoteAnnouncement.isVisibleFor(currentVersion: String): Boolean {
         if (id.isBlank() || title.isBlank() || message.isBlank()) return false
