@@ -53,6 +53,155 @@ object RubyText {
     }
 
     /**
+     * 按整行语境剥离分段文本（如逐字 `words`）中的注音标记，返回与 [parts] 等长的纯正文列表。
+     *
+     * 解决 TTML / YRC 等格式把 `今日(きょう)` 或 `君《きみ》` 拆到相邻音节
+     * （例如 `["今", "日", "(きょう)"]`）时，逐词调用 [strip] 无法识别前一词汉字而残留 `(きょう)` 的问题。
+     */
+    fun stripParts(parts: List<String>): List<String> {
+        if (parts.isEmpty()) return emptyList()
+        val full = parts.joinToString("")
+        if (full.isEmpty()) return parts
+        val removed = BooleanArray(full.length)
+        if (!markRemovedRubyChars(full, removed)) return parts
+
+        val out = ArrayList<String>(parts.size)
+        var cursor = 0
+        for (part in parts) {
+            val end = cursor + part.length
+            var hasRemoved = false
+            for (idx in cursor until end) {
+                if (removed[idx]) {
+                    hasRemoved = true
+                    break
+                }
+            }
+            if (!hasRemoved) {
+                out.add(part)
+            } else {
+                val sb = StringBuilder(part.length)
+                for (idx in cursor until end) {
+                    if (!removed[idx]) sb.append(full[idx])
+                }
+                out.add(sb.toString())
+            }
+            cursor = end
+        }
+        return out
+    }
+
+    /**
+     * 扫描 [text] 中的所有注音标记，把需要移除的标记/读音字符下标写入 [removed]。
+     * 返回是否命中了至少一处注音。
+     */
+    private fun markRemovedRubyChars(text: String, removed: BooleanArray): Boolean {
+        var found = false
+        var i = 0
+        var kanjiRunStart = 0
+        var kanjiRunLen = 0
+
+        fun resetKanjiRun() {
+            kanjiRunStart = i
+            kanjiRunLen = 0
+        }
+
+        while (i < text.length) {
+            val ch = text[i]
+
+            // ① [base|reading] / {base|reading}
+            if (ch == '[' || ch == '{') {
+                val close = if (ch == '[') ']' else '}'
+                val end = text.indexOf(close, i + 1)
+                if (end > i + 1) {
+                    val inner = text.substring(i + 1, end)
+                    val bar = inner.indexOf('|')
+                    if (bar > 0 && bar < inner.length - 1) {
+                        val base = inner.substring(0, bar)
+                        val reading = inner.substring(bar + 1)
+                        if (isValidRuby(base, reading, requireKana = false)) {
+                            removed[i] = true
+                            for (k in (i + 1 + bar)..end) removed[k] = true
+                            found = true
+                            i = end + 1
+                            resetKanjiRun()
+                            continue
+                        }
+                    }
+                }
+            }
+
+            // ② 《reading》 —— 基准是前面紧邻的汉字串
+            if (ch == '《' || ch == '〈') {
+                val close = if (ch == '《') '》' else '〉'
+                val end = text.indexOf(close, i + 1)
+                if (end > i + 1) {
+                    val reading = text.substring(i + 1, end)
+                    val base = if (kanjiRunLen in 1..MAX_BASE_LEN) {
+                        text.substring(kanjiRunStart, i)
+                    } else {
+                        ""
+                    }
+                    if (base.isNotEmpty() && isValidRuby(base, reading, requireKana = true)) {
+                        for (k in i..end) removed[k] = true
+                        found = true
+                        i = end + 1
+                        resetKanjiRun()
+                        continue
+                    }
+                }
+            }
+
+            // ③ ｜base《reading》
+            if (ch == '｜' || ch == '|') {
+                val end = text.indexOf('》', i + 1)
+                val open = if (end > 0) text.lastIndexOf('《', end) else -1
+                if (open > i + 1) {
+                    val base = text.substring(i + 1, open)
+                    val reading = text.substring(open + 1, end)
+                    if (isValidRuby(base, reading, requireKana = true)) {
+                        removed[i] = true
+                        for (k in open..end) removed[k] = true
+                        found = true
+                        i = end + 1
+                        resetKanjiRun()
+                        continue
+                    }
+                }
+            }
+
+            // ④ 漢字(かんじ) / 漢字（かんじ）
+            if (ch == '(' || ch == '（') {
+                val close = if (ch == '(') ')' else '）'
+                val end = text.indexOf(close, i + 1)
+                if (end > i + 1) {
+                    val reading = text.substring(i + 1, end)
+                    val base = if (kanjiRunLen in 1..MAX_BASE_LEN) {
+                        text.substring(kanjiRunStart, i)
+                    } else {
+                        ""
+                    }
+                    if (base.isNotEmpty() && isValidRuby(base, reading, requireKana = true)) {
+                        for (k in i..end) removed[k] = true
+                        found = true
+                        i = end + 1
+                        resetKanjiRun()
+                        continue
+                    }
+                }
+            }
+
+            if (isKanji(ch)) {
+                if (kanjiRunLen == 0) kanjiRunStart = i
+                kanjiRunLen++
+            } else {
+                kanjiRunLen = 0
+            }
+            i++
+        }
+        return found
+    }
+
+    /**
      * 解析成「正文 + 读音」的分段序列。
      *
      * 相邻的无注音字符合并成一段（保证结果段数 ≈ 注音处数 + 1，而不是逐字一段）。
@@ -177,15 +326,15 @@ object RubyText {
     }
 
     private fun isKanji(c: Char): Boolean = when (c) {
-        in '\u4E00'..'\u9FFF', in '\u3400'..'\u4DBF' -> true
-        '々', '〆', 'ヶ', 'ヵ', '〇' -> true
+        in '\u4E00'..'\u9FFF', in '\u3400'..'\u4DBF', in '\uF900'..'\uFAFF' -> true
+        '々', '〆', 'ヶ', 'ヵ', '〇', '〻' -> true
         else -> false
     }
 
     private fun isKana(c: Char): Boolean = when (c) {
-        in '\u3041'..'\u3096', in '\u30A1'..'\u30FA' -> true
-        // 长音符 / 中点 / 叠字符：读音里合法，但不单独构成读音。
-        'ー', '・', 'ヽ', 'ヾ', 'ゝ', 'ゞ', '　' -> true
+        in '\u3041'..'\u3096', in '\u3099'..'\u309C', in '\u30A1'..'\u30FA' -> true
+        // 长音符 / 中点 / 叠字符 / 空白：读音里合法，但不单独构成读音。
+        'ー', '・', 'ヽ', 'ヾ', 'ゝ', 'ゞ', '　', ' ' -> true
         else -> false
     }
 }

@@ -58,10 +58,10 @@ import androidx.compose.ui.graphics.Color
 /**
  * 注音（振り仮名）相对正文的字号比例。
  *
- * 0.25 = 正文的 1/4。日文排版里注音常见 1/2，但这里的正文已经放大到 28sp、
- * 且库把注音画在音节正上方（不占行高），1/4 才不会盖住上一行。
+ * `accompanist-lyrics-ui` 2.0.1 会为注音单独预留行高（`phoneticHeight`）并计算相邻音节防重叠间距
+ * （`phoneticWordGap`），因此采用接近标准日文排版（0.4~0.5）的 0.42 比例，清晰易读且不遮挡上一行。
  */
-private const val RubyFontRatio = 0.25f
+private const val RubyFontRatio = 0.42f
 
 /** Shared lyric typography; the compact preview retains its user-selected size. */
 internal fun TextStyle.lyricLineStyle(fontSize: TextUnit = 28.sp): TextStyle = copy(
@@ -138,7 +138,11 @@ fun LyricContent(
     // 用户是否开启日文注音假名开关，以及歌词文本本身是否含有注音标记
     val showRubySetting by cp.player.app.AppModel.showRubyLyricsFlow.collectAsState()
     val wordSegmentation by cp.player.app.AppModel.lyricsWordSegmentationFlow.collectAsState()
-    val rawHasRuby = remember(lines) { lines.any { RubyText.hasRuby(it.text) } }
+    val rawHasRuby = remember(lines) {
+        lines.any { line ->
+            RubyText.hasRuby(line.text) || line.accompaniments.any { RubyText.hasRuby(it.text) }
+        }
+    }
     val hasRuby = rawHasRuby && showRubySetting
 
     val syncedLyrics = remember(lines, hasRuby, rawHasRuby) {
@@ -227,7 +231,7 @@ fun LyricContent(
         ).forLyricLanguage(japaneseLyrics, wordSegmentation)
     }
 
-    // 注音（振り仮名）的字号：正文的 **1/4**，位置由库画在音节上方。
+    // 注音（振り仮名）的字号：正文的 0.42 倍，由库预留行高并画在音节正上方。
     // 没有注音时这一档仍是「行级罗马音」的字号（正文的一半），两者不要混用同一个值。
     val basePhoneticStyle = MaterialTheme.typography.bodyMedium
     val phoneticTextStyle = remember(
@@ -236,7 +240,9 @@ fun LyricContent(
         val size = if (hasRuby) RubyFontRatio else 0.5f
         val base = basePhoneticStyle.copy(
             fontSize = lineFontSize * size,
-            lineHeight = lineFontSize * (if (hasRuby) 0.32f else 0.7f),
+            lineHeight = lineFontSize * (if (hasRuby) 0.50f else 0.7f),
+            fontWeight = if (hasRuby) FontWeight.Medium else basePhoneticStyle.fontWeight,
+            letterSpacing = if (hasRuby) 0.sp else basePhoneticStyle.letterSpacing,
         ).forLyricLanguage(japaneseLyrics, wordSegmentation)
         if (japaneseLyrics && appFonts.japanese != null) {
             base.copy(fontFamily = appFonts.japanese)
@@ -422,14 +428,19 @@ private fun formatSyllablesWithSpacing(
     rawHasRuby: Boolean,
 ): List<KaraokeSyllable> {
     if (words.isEmpty()) return emptyList()
-    val fullLine = lineText.trim()
+    val strippedWords = if (rawHasRuby) {
+        RubyText.stripParts(words.map { it.text })
+    } else {
+        words.map { it.text }
+    }
+    val fullLine = (if (rawHasRuby) RubyText.strip(lineText) else lineText).trim()
     var searchCursor = 0
 
     return words.mapIndexedNotNull { index, w ->
         val wst = w.beginTime.toInt()
         val wen = w.endTime.toInt().coerceAtLeast(wst)
-        if (w.text.isBlank()) return@mapIndexedNotNull null
-        var text = if (rawHasRuby) RubyText.strip(w.text) else w.text
+        var text = strippedWords[index]
+        if (text.isBlank()) return@mapIndexedNotNull null
 
         // 若不是行尾最后一词，且当前词末尾尚未携带空格：
         if (index < words.lastIndex && !text.endsWith(" ")) {
@@ -443,7 +454,7 @@ private fun formatSyllablesWithSpacing(
                 }
             } else {
                 // 词末与下一词首若均为字母/数字（如英文词），自动补偿词间空格
-                val nextText = words[index + 1].text.trimStart()
+                val nextText = strippedWords[index + 1].trimStart()
                 val lastChar = text.lastOrNull()
                 val nextFirstChar = nextText.firstOrNull()
                 if (lastChar != null && nextFirstChar != null &&
@@ -497,15 +508,17 @@ private fun rubySyllables(
     val timingEnd = words.lastOrNull()?.endTime?.toInt() ?: lineEnd
     val span = (timingEnd - lineStart).coerceAtLeast(1)
 
+    val strippedWords = if (words.isNotEmpty()) RubyText.stripParts(words.map { it.text }) else emptyList()
     val useWords = words.isNotEmpty() &&
-        words.joinToString("") { it.text } == visible.joinToString("") { it.base }
+        strippedWords.joinToString("") == visible.joinToString("") { it.base }
 
     fun timeAt(offset: Int): Int {
         if (!useWords) return lineStart + span * offset / total
         var acc = 0
-        for (w in words) {
-            val len = w.text.length
+        for (i in words.indices) {
+            val len = strippedWords[i].length
             if (len > 0 && offset < acc + len) {
+                val w = words[i]
                 val frac = (offset - acc).toFloat() / len
                 return (w.beginTime + (w.endTime - w.beginTime) * frac).toInt()
             }

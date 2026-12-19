@@ -81,4 +81,40 @@ class RubyTextTest {
         )
         assertEquals("空を駆ける", RubyText.strip("[空|そら]を[駆|か]ける"))
     }
+
+    @Test
+    fun stripPartsAcrossWordBoundaries() {
+        assertEquals(
+            listOf("今", "日", "", "の空"),
+            RubyText.stripParts(listOf("今", "日", "(きょう)", "の空")),
+        )
+        assertEquals(
+            listOf("君", "", "の"),
+            RubyText.stripParts(listOf("君", "《きみ》", "の")),
+        )
+        assertEquals(
+            listOf("漢", "字", "の歌"),
+            RubyText.stripParts(listOf("[漢", "字|かんじ]", "の歌")),
+        )
+        assertEquals(
+            listOf("Song ", "(Live ver.)"),
+            RubyText.stripParts(listOf("Song ", "(Live ver.)")),
+        )
+        assertEquals(
+            listOf("歌", "（副歌）"),
+            RubyText.stripParts(listOf("歌", "（副歌）")),
+        )
+    }
+
+    @Test
+    fun readingAllowsSpaceAndCompatKanji() {
+        assertEquals(
+            listOf(RubySegment("今日", "きょ う")),
+            RubyText.parse("今日(きょ う)"),
+        )
+        assertEquals(
+            listOf(RubySegment("神", "かみ")),
+            RubyText.parse("神(かみ)"),
+        )
+    }
 }
