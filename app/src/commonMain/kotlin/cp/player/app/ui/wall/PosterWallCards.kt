@@ -447,8 +447,10 @@ internal fun PosterExpandedCard(
     val transportFocus = remember { FocusRequester() }
     val controlsReady = !closing && progress.value > 0.85f
 
-    val width = minOf(440f, viewport.width - 32f)
-    val height = minOf(580f, viewport.height - 24f)
+    // 平板 / 宽屏上把展开卡放大一档，避免 440×580 在宽屏中央显得局促。
+    val wide = viewport.width >= 900f
+    val width = minOf(if (wide) 520f else 440f, viewport.width - 32f)
+    val height = minOf(if (wide) 640f else 580f, viewport.height - 24f)
     val target = PosterRect((viewport.width - width) / 2, (viewport.height - height) / 2, width, height)
     val frame = posterMorphFrame(poster.origin, target, poster.originCornerRadius, progress.value)
     val rect = frame.rect

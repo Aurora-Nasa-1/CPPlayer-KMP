@@ -7,6 +7,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -381,6 +383,9 @@ fun PosterWallScreen(
                 } else false
             }
     ) {
+        // 平板横屏 / 宽屏：顶栏收成一行（返回 + 标题 + 数量 + 分类 + 操作），
+        // 避免标题行与分类行在宽屏上各占一条；竖屏平板与手机仍用两行。
+        val wideLayout = maxWidth >= 900.dp
         val focusViewport = PosterRect(
             0f,
             0f,
@@ -464,6 +469,57 @@ fun PosterWallScreen(
                             onLocate = onLocate
                         )
                     }
+                } else if (wideLayout) {
+                    // 平板横屏 / 宽屏（无窗口 chrome）：单行工具栏。返回、标题、数量、分类与操作
+                    // 同处一行；分类区可横向滚动，避免长文案把操作按钮挤出屏幕。
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PosterIconButton(s.common.back, onBack) {
+                            Icon(
+                                Icons.AutoMirrored.Default.ArrowBack,
+                                contentDescription = s.common.back,
+                                tint = PosterOnInk,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        CpText(
+                            s.wall.screenTitle,
+                            color = PosterOnInk,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            modifier = Modifier.padding(start = 6.dp)
+                        )
+                        CpText(
+                            s.wall.posterWallCount(items.size),
+                            color = PosterMuted,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            modifier = Modifier.padding(start = 10.dp)
+                        )
+                        PosterWallSourcesRow(
+                            sources = sources,
+                            selectedSource = source,
+                            onSelectSource = onSelectSource,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = 14.dp)
+                        )
+                        PosterWallActionsRow(
+                            s = s,
+                            shuffleSeed = shuffleSeed,
+                            search = search,
+                            onShuffle = onShuffle,
+                            onToggleFullscreen = onToggleFullscreen,
+                            onToggleSearch = onToggleSearch,
+                            onLocate = onLocate
+                        )
+                    }
                 } else {
                     // 移动端/无自绘标题栏模式：保持完整的顶栏（返回键、标题、数量与操作按钮）
                     Row(
@@ -518,15 +574,18 @@ fun PosterWallScreen(
                 }
 
                 if (search) {
-                    PosterWallSearch(
-                        query = query,
-                        onQueryChange = { query = it },
-                        onDismiss = {
-                            search = false
-                            query = ""
-                            focusManager.clearFocus()
-                        }
-                    )
+                    // 宽屏上搜索框不再拉满整行，居中并限制最大宽度，避免像一条横幅。
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        PosterWallSearch(
+                            query = query,
+                            onQueryChange = { query = it },
+                            onDismiss = {
+                                search = false
+                                query = ""
+                                focusManager.clearFocus()
+                            }
+                        )
+                    }
                 }
             }
 
@@ -1056,7 +1115,7 @@ private fun PosterWallSourcesRow(
     modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = modifier,
+        modifier = modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

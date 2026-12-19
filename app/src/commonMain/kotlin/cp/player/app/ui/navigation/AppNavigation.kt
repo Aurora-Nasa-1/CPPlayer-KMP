@@ -151,6 +151,13 @@ internal class MainContentAppNavigator(
             playerOverlay.open()
             return
         }
+        // 整窗沉浸路由：即使从内容区发起也送入根栈（与 Player / 年度报告 / 一起听同一条规则）。
+        // 否则平板宽轨下壳层会画一条 AppTopBar，而页面自己又画一条（专辑墙 / 视频播放页），
+        // 屏幕顶部叠出两条顶栏；同时全屏海报墙、歌词剧场也会被壳层顶栏挤出屏幕。
+        if (route is AppRoute.AlbumWall || route is AppRoute.VideoPlayer) {
+            pushRoot(route)
+            return
+        }
         playerOverlay?.closeImmediately()
         runCatching { mainNav.push(route) }
             .onFailure { UiEvents.notify("暂时无法打开这个页面") }
