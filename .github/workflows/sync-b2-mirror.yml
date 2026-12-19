@@ -71,6 +71,9 @@ jobs:
           fi
 
           endpoint="${B2_ENDPOINT%/}"
+          if [[ "$endpoint" != http://* && "$endpoint" != https://* ]]; then
+            endpoint="https://${endpoint}"
+          fi
           region="${B2_REGION:-}"
           if [[ -z "$region" ]]; then
             # 从 https://s3.<region>.backblazeb2.com 自动提取区域
