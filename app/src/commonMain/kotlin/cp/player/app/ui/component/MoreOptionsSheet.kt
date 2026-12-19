@@ -145,6 +145,7 @@ fun SongOptionsSheet(
     coverUrl: String? = null,
     onAddToLocalPlaylist: (() -> Unit)? = null,
     onOpenInFileManager: (() -> Unit)? = null,
+    onRemoveFromQueue: (() -> Unit)? = null,
     onRemoveFromPlaylist: (() -> Unit)? = null,
     onRemoveFromLibrary: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
@@ -176,6 +177,7 @@ fun SongOptionsSheet(
             coverUrl = coverUrl,
             onAddToLocalPlaylist = onAddToLocalPlaylist,
             onOpenInFileManager = onOpenInFileManager,
+            onRemoveFromQueue = onRemoveFromQueue,
             onRemoveFromPlaylist = onRemoveFromPlaylist,
             onRemoveFromLibrary = onRemoveFromLibrary,
             onDelete = onDelete,
@@ -220,6 +222,7 @@ fun SongOptionsSheet(
             coverUrl = track.coverUrl,
             onAddToLocalPlaylist = actions.onAddToLocalPlaylist,
             onOpenInFileManager = actions.onOpenInFileManager,
+            onRemoveFromQueue = actions.onRemoveFromQueue,
             onRemoveFromPlaylist = actions.onRemoveFromPlaylist,
             onRemoveFromLibrary = actions.onRemoveFromLibrary,
             onDelete = actions.onDelete,
@@ -249,6 +252,7 @@ internal fun SongOptionsSheetContent(
     coverUrl: String? = null,
     onAddToLocalPlaylist: (() -> Unit)? = null,
     onOpenInFileManager: (() -> Unit)? = null,
+    onRemoveFromQueue: (() -> Unit)? = null,
     onRemoveFromPlaylist: (() -> Unit)? = null,
     onRemoveFromLibrary: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
@@ -465,6 +469,18 @@ internal fun SongOptionsSheetContent(
                                             label = s.player.dislike,
                                             icon = Icons.Filled.ThumbDown,
                                             onClick = { feedback.run(s.player.dislike, { onDislike() }, true) },
+                                        )
+                                    )
+                                }
+                                if (onRemoveFromQueue != null) {
+                                    add(
+                                        SheetAction(
+                                            label = s.player.removeFromQueue,
+                                            icon = Icons.Filled.Close,
+                                            danger = true,
+                                            onClick = {
+                                                feedback.run(s.player.removeFromQueue, { onRemoveFromQueue() }, true)
+                                            },
                                         )
                                     )
                                 }

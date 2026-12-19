@@ -274,56 +274,91 @@ fun QueueContent(
 
     Box(modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth()) {
-            // Header
-            Row(
+            // Header：标题与搜索/关闭占第一行，曲目计数与续播动作占第二行，
+            // 避免窄抽屉/移动端下「接着听」挤占左侧宽度导致「自动续播」换行或被裁切。
+            Column(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Column(Modifier.weight(1f)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     CpText(
                         s.player.queueUpNext,
+                        modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        CpText(
-                            if (searchQuery.isNotBlank()) "${filteredQueue.size} / ${queue.size}" else s.player.queueCount(queue.size),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (onToggleAutoContinue != null) {
-                            Surface(
-                                onClick = onToggleAutoContinue,
-                                shape = CircleShape,
-                                color = if (autoContinueEnabled) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    cpSheetInnerSurface()
+                        if (queue.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    isSearchActive = !isSearchActive
+                                    if (!isSearchActive) searchQuery = ""
                                 },
                             ) {
-                                CpText(
-                                    text = s.ai.queueContinueAutoChip,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (autoContinueEnabled) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                Icon(
+                                    imageVector = if (isSearchActive) Icons.Rounded.Close else Icons.Rounded.Search,
+                                    contentDescription = s.player.searchQueue,
+                                    tint = if (isSearchActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (onClose != null) {
+                            IconButton(onClick = onClose) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = s.common.close,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
                     }
                 }
                 Row(
+                    Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    CpText(
+                        if (searchQuery.isNotBlank()) "${filteredQueue.size} / ${queue.size}" else s.player.queueCount(queue.size),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                    if (onToggleAutoContinue != null) {
+                        Surface(
+                            onClick = onToggleAutoContinue,
+                            shape = CircleShape,
+                            color = if (autoContinueEnabled) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                cpSheetInnerSurface()
+                            },
+                        ) {
+                            CpText(
+                                text = s.ai.queueContinueAutoChip,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = if (autoContinueEnabled) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
                     if (onContinueListening != null) {
                         Surface(
                             onClick = { if (!isContinuingListening) onContinueListening() },
@@ -355,31 +390,10 @@ fun QueueContent(
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
-                        }
-                    }
-                    if (queue.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                isSearchActive = !isSearchActive
-                                if (!isSearchActive) searchQuery = ""
-                            },
-                        ) {
-                            Icon(
-                                imageVector = if (isSearchActive) Icons.Rounded.Close else Icons.Rounded.Search,
-                                contentDescription = s.player.searchQueue,
-                                tint = if (isSearchActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    if (onClose != null) {
-                        IconButton(onClick = onClose) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = s.common.close,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                         }
                     }
                 }
@@ -673,6 +687,10 @@ fun QueueContent(
                 } else {
                     addToPlaylistTarget = item
                 }
+            },
+            onRemoveFromQueue = {
+                optionsTarget = null
+                onRemove(index)
             },
             onDownload = { cp.player.app.AppModel.downloadTrack(track) },
             onShowInfo = { detailTarget = item },

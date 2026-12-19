@@ -1382,7 +1382,7 @@ object CpStringsZh : CpStrings {
         override fun sleepRemainingLabel(remaining: String) = "剩余 $remaining"
         override val sleepEndsWithTrack = "本曲结束"
 
-        override fun queueCount(size: Int) = "$size 首 · 接下来播放"
+        override fun queueCount(size: Int) = "$size 首歌曲"
         override val queueUpNext = "接下来播放"
         override val queueSaved = "队列已保存为歌单"
         override val queueSaveFailed = "保存歌单失败"
@@ -1848,6 +1848,14 @@ object CpStringsZh : CpStrings {
         override val integrityWarningConfirm = "知道了"
         override val repoErrorEmpty = "请输入仓库链接"
         override val repoErrorNotHttps = "仅支持 https:// 开头的仓库链接"
+        override val mirrorSection = "网络与镜像源"
+        override val mirrorSwitchTitle = "使用加速镜像源"
+        override val mirrorSwitchSubtitleOn = "更新检查、插件索引与云控优先走镜像源，失败自动回退 GitHub"
+        override val mirrorSwitchSubtitleOff = "默认直连官方 GitHub（推荐海外或可直连 GitHub 的网络）"
+        override val mirrorPromptTitle = "检测到国内网络环境"
+        override val mirrorPromptBody = "应用默认使用 GitHub 作为更新、插件仓库与云控源。国内直连可能较慢或无法访问，是否切换为加速镜像源？（失败时仍会自动回退 GitHub，之后可在「关于 → 网络与镜像源」随时更改。）"
+        override val mirrorPromptUseMirror = "切换为镜像源"
+        override val mirrorPromptKeepGithub = "保持 GitHub"
         override val repoErrorInvalid = "链接格式不正确，应类似 https://github.com/owner/repo"
         override val repoErrorUnsafeHost = "不支持本机、内网 IP 或单标签主机名"
     }

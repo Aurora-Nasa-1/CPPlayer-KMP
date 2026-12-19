@@ -2183,6 +2183,14 @@ interface AboutStrings {
     val repoErrorNotHttps: String
     val repoErrorInvalid: String
     val repoErrorUnsafeHost: String
+    val mirrorSection: String
+    val mirrorSwitchTitle: String
+    val mirrorSwitchSubtitleOn: String
+    val mirrorSwitchSubtitleOff: String
+    val mirrorPromptTitle: String
+    val mirrorPromptBody: String
+    val mirrorPromptUseMirror: String
+    val mirrorPromptKeepGithub: String
 }
 
 interface AppUpdateStrings {

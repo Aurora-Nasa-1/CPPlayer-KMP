@@ -1474,7 +1474,7 @@ object CpStringsEn : CpStrings {
         override fun sleepRemainingLabel(remaining: String) = "$remaining left"
         override val sleepEndsWithTrack = "Ends with this track"
 
-        override fun queueCount(size: Int) = "$size tracks · up next"
+        override fun queueCount(size: Int) = if (size == 1) "1 track" else "$size tracks"
         override val queueUpNext = "Up next"
         override val queueSaved = "Queue saved as a playlist"
         override val queueSaveFailed = "Couldn't save the playlist"
@@ -1947,6 +1947,14 @@ object CpStringsEn : CpStrings {
         override val integrityWarningConfirm = "Got it"
         override val repoErrorEmpty = "Enter a repository link"
         override val repoErrorNotHttps = "Only https:// repository links are supported"
+        override val mirrorSection = "Network & Mirror"
+        override val mirrorSwitchTitle = "Use accelerated mirror"
+        override val mirrorSwitchSubtitleOn = "Prefer mirror for updates, plugin catalog, and remote config; fall back to GitHub on failure"
+        override val mirrorSwitchSubtitleOff = "Connect directly to official GitHub (default)"
+        override val mirrorPromptTitle = "Mainland China locale detected"
+        override val mirrorPromptBody = "This app defaults to GitHub for updates, plugin catalog, and remote config. Switch to the accelerated mirror? (It still falls back to GitHub on failure and can be changed anytime in About → Network & Mirror.)"
+        override val mirrorPromptUseMirror = "Use mirror"
+        override val mirrorPromptKeepGithub = "Keep GitHub"
         override val repoErrorInvalid = "Invalid link format; expected something like https://github.com/owner/repo"
         override val repoErrorUnsafeHost = "Localhost, private IPs, and single-label hosts are not supported"
     }
