@@ -7919,6 +7919,90 @@ data class TrackTags(
     }
 }
 
+/** Scene-aware dislike feedback request distinguishing daily recommendation dismissals from personal FM trash actions. */
+data class DislikeFeedbackRequest(
+    /** Provider-local track ID to mark as disliked. */
+    val id: String,
+    /** Recommendation scene identifier: daily, personal_fm, or general. */
+    val scene: String = "general",
+    /** Optional playback time in seconds when the track was disliked. */
+    val playedSeconds: Int? = null,
+) {
+    fun write(w: WireWriter) { with(w) {
+        string(this@DislikeFeedbackRequest.id)
+        string(this@DislikeFeedbackRequest.scene)
+        optional(this@DislikeFeedbackRequest.playedSeconds) { v -> int(v) }
+    } }
+    fun values(): Map<String, Any?> = mapOf(
+        "id" to id,
+        "scene" to scene,
+        "playedSeconds" to playedSeconds?.let { it },
+    )
+    companion object {
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): DislikeFeedbackRequest = with(r) { DislikeFeedbackRequest(
+            required { string() },
+            if (tolerant) trailing("general") { string() } else required { string() },
+            if (tolerant) trailing(null) { optional { int() } } else required { optional { int() } },
+        ) }
+        fun fromValues(v: Map<String, Any?>): DislikeFeedbackRequest = DislikeFeedbackRequest(
+            valueString(v["id"]),
+            valueString(v["scene"]),
+            v["playedSeconds"]?.let { valueInt(it) },
+        )
+    }
+}
+
+/** Outcome of a scene-aware dislike feedback action, including optional replacement tracks returned by upstream. */
+data class DislikeFeedbackResult(
+    /** Whether the upstream provider accepted the dislike feedback. */
+    val success: Boolean,
+    /** Echoed provider-local track ID when available. */
+    val id: String? = null,
+    /** Optional replacement tracks returned by upstream; empty when none are supplied. */
+    val replacementTracks: List<Track> = emptyList(),
+) {
+    fun write(w: WireWriter) { with(w) {
+        bool(this@DislikeFeedbackResult.success)
+        optional(this@DislikeFeedbackResult.id) { v -> string(v) }
+        list(this@DislikeFeedbackResult.replacementTracks) { v -> v.write(this) }
+    } }
+    fun values(): Map<String, Any?> = mapOf(
+        "success" to success,
+        "id" to id?.let { it },
+        "replacementTracks" to replacementTracks.map { it.values() },
+    )
+    companion object {
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): DislikeFeedbackResult = with(r) { DislikeFeedbackResult(
+            required { bool() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(emptyList()) { list { Track.read(this) } } else required { list { Track.read(this) } },
+        ) }
+        fun fromValues(v: Map<String, Any?>): DislikeFeedbackResult = DislikeFeedbackResult(
+            valueBool(v["success"]),
+            v["id"]?.let { valueString(it) },
+            valueList(v["replacementTracks"] ?: emptyList<Any?>()).map { Track.fromValues(valueObject(it)) },
+        )
+    }
+}
+
 object ProviderProtocol {
     const val VERSION = 1
     const val CAPABILITIES = 1
@@ -8097,4 +8181,5 @@ object ProviderProtocol {
     const val GETSTYLETAGS = 174
     const val GETSTYLETRACKS = 175
     const val GETTRACKTAGS = 176
+    const val DISLIKERECOMMENDATION = 177
 }

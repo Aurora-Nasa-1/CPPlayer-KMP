@@ -235,4 +235,6 @@ abstract class ExtendedJniProviderMethods : MusicProvider {
         dispatch(ProviderProtocol.GETSTYLETRACKS, request) as StyleTrackPage
     override suspend fun getTrackTags(request: IdRequest): TrackTags =
         dispatch(ProviderProtocol.GETTRACKTAGS, request) as TrackTags
+    override suspend fun dislikeRecommendation(request: DislikeFeedbackRequest): DislikeFeedbackResult =
+        dispatch(ProviderProtocol.DISLIKERECOMMENDATION, request) as DislikeFeedbackResult
 }

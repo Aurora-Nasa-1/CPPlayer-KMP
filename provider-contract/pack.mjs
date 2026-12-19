@@ -23,7 +23,7 @@ import { deflateRawSync } from "node:zlib";
 
 export const CONTRACT = "kmp-sdk-v1";
 /** Must stay equal to PROVIDER_SDK_CONTRACT_REVISION in ModuleManifest.kt. */
-export const CONTRACT_REVISION = 2;
+export const CONTRACT_REVISION = 3;
 export const MAX_SCRIPT_BYTES = 1024 * 1024;
 export const MAX_NATIVE_BYTES = 64 * 1024 * 1024;
 export const MAX_ICON_BYTES = 2 * 1024 * 1024;

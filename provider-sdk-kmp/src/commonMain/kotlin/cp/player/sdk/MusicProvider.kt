@@ -72,6 +72,21 @@ interface MusicProvider : LyricsProvider, Playlists, Albums, Artists, Recommenda
      */
     suspend fun resolveCoverUrlAsync(rawUrl: String, targetPx: Int): String? =
         resolveCoverUrl(rawUrl, targetPx)
+    /**
+     * Optional non-blocking hook receiving throttled live playback progress snapshots
+     * scoped to this provider. Providers that do not override this remain unaffected.
+     */
+    fun onPlaybackProgress(snapshot: PlaybackProgressSnapshot) {}
+    /**
+     * Optional hook receiving fine-grained listening and interaction taste events
+     * (starts, seeks, loops, completions, skips, likes, dislikes, playlist adds, etc.).
+     */
+    suspend fun onTasteEvent(event: ListeningTasteEvent) {}
+    /**
+     * Optional closed-loop recommendation feedback hook linking a recommendation
+     * context with downstream listener behavior.
+     */
+    suspend fun onRecommendationFeedback(context: RecommendationContext, event: ListeningTasteEvent) {}
     /** Release owned resources after cancellation and draining; the host closes an instance once. */
     suspend fun close() {}
 }
@@ -340,6 +355,23 @@ interface ProviderRuntime {
     suspend fun write(key: String, value: ByteArray?)
     /** Optional host lifecycle/bandwidth hint; defaults to foreground/unrestricted. */
     fun hostState(): HostRuntimeState = HostRuntimeState()
+
+    /**
+     * Optional live playback progress snapshot scoped to this provider.
+     * Returns null when nothing is playing or the active track belongs to another provider.
+     */
+    fun playbackProgress(): PlaybackProgressSnapshot? = null
+
+    /**
+     * Optional rolling taste summary scoped to this provider.
+     * Returns null when insufficient listening history is available.
+     */
+    fun tasteSummary(): ListeningTasteSummary? = null
+
+    /**
+     * Optional recent fine-grained taste events scoped to this provider.
+     */
+    fun recentTasteEvents(limit: Int = 50): List<ListeningTasteEvent> = emptyList()
 
     /**
      * Report a non-fatal provider problem without failing the active call.

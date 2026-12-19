@@ -184,6 +184,7 @@ pub mod tags {
     pub const GET_STYLE_TAGS: i32 = 174;
     pub const GET_STYLE_TRACKS: i32 = 175;
     pub const GET_TRACK_TAGS: i32 = 176;
+    pub const DISLIKE_RECOMMENDATION: i32 = 177;
 }
 
 pub mod Capability {
@@ -358,6 +359,7 @@ pub mod Capability {
     pub const GET_STYLE_TAGS: &'static str = "styles.tags";
     pub const GET_STYLE_TRACKS: &'static str = "styles.tracks";
     pub const GET_TRACK_TAGS: &'static str = "tracks.tags";
+    pub const DISLIKE_RECOMMENDATION: &'static str = "recommendations.dislike";
 }
 
 /// Every capability name this contract version defines. Declaring a capability
@@ -534,6 +536,7 @@ pub const ALL_CAPABILITIES: &[&str] = &[
     "styles.tags",
     "styles.tracks",
     "tracks.tags",
+    "recommendations.dislike",
 ];
 
 pub fn all_capabilities() -> Vec<&'static str> {
@@ -1576,6 +1579,12 @@ pub trait MusicProvider: Send {
 
     /// Get style and mood tags for the track identified by request.id; an empty list means the provider has no tags for it, not an error. Capability: `tracks.tags`. Tag: 176.
     fn get_track_tags(&mut self, request: IdRequest, context: &ProviderContext) -> ProviderResult<TrackTags> {
+        let _ = (request, context);
+        unsupported()
+    }
+
+    /// Report a scene-aware dislike feedback signal (for example daily recommendations or personal FM) and optionally return replacement tracks supplied by upstream. Capability: `recommendations.dislike`. Tag: 177.
+    fn dislike_recommendation(&mut self, request: DislikeFeedbackRequest, context: &ProviderContext) -> ProviderResult<DislikeFeedbackResult> {
         let _ = (request, context);
         unsupported()
     }
@@ -2994,6 +3003,14 @@ pub fn dispatch(
             }
             let value = provider.get_track_tags(request, context)?;
             encode(&value, TrackTags::write)
+        }
+        177 => {
+            let request = decode(&mut r, DislikeFeedbackRequest::read)?;
+            if !supported(provider, context, "recommendations.dislike") {
+                return unsupported();
+            }
+            let value = provider.dislike_recommendation(request, context)?;
+            encode(&value, DislikeFeedbackResult::write)
         }
         _ => Err(Failure::new(FailureCategory::Unsupported, format!("Unknown operation {operation}"))),
     };

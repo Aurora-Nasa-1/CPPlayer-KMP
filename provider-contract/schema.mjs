@@ -5,7 +5,7 @@ export default {
    * 任何记录字段的形状变化都必须进一位：records-baseline.json 会按此号给新字段盖章，
    * 没进位就新增字段会被生成期拒绝。
    */
-  "contractRevision": 2,
+  "contractRevision": 3,
   "defaults": {
     "SearchRequest": { "limit": 30, "offset": 0 },
     "ResolveRequest": { "quality": "standard" },
@@ -27,6 +27,7 @@ export default {
     "DjRankingRequest": { "kind": "new", "limit": 30, "offset": 0 },
     "RecommendationsRequest": { "limit": 30, "mode": "daily" },
     "FmModeRequest": { "mode": "DEFAULT", "subMode": "", "limit": 3 },
+    "DislikeFeedbackRequest": { "scene": "general" },
     "StyleTracksRequest": { "limit": 30 },
     "DiagnoseRequest": { "probeUpstream": false }
   },
@@ -206,7 +207,9 @@ export default {
     "StyleTracksRequest": { "tagId": "string", "limit": "int", "cursor": "string?" },
     "StyleTrackPage": { "items": "Track[]", "total": "long?", "hasMore": "bool?", "nextCursor": "string?" },
     "TrackTag": { "name": "string", "category": "string", "tagId": "string?" },
-    "TrackTags": { "id": "string", "tags": "TrackTag[]" }
+    "TrackTags": { "id": "string", "tags": "TrackTag[]" },
+    "DislikeFeedbackRequest": { "id": "string", "scene": "string", "playedSeconds": "int?" },
+    "DislikeFeedbackResult": { "success": "bool", "id": "string?", "replacementTracks": "Track[]" }
   },
   "failures": {
     "categories": {
@@ -417,6 +420,7 @@ export default {
     "diagnose": { "tag": 173, "request": "DiagnoseRequest", "response": "ProviderDiagnostics", "group": "Diagnostics", "capability": "provider.diagnose", "extended": true },
     "getStyleTags": { "tag": 174, "request": "Bytes", "response": "StyleTagPage", "group": "Styles", "capability": "styles.tags", "extended": true },
     "getStyleTracks": { "tag": 175, "request": "StyleTracksRequest", "response": "StyleTrackPage", "group": "Styles", "capability": "styles.tracks", "extended": true },
-    "getTrackTags": { "tag": 176, "request": "IdRequest", "response": "TrackTags", "group": "Tracks", "capability": "tracks.tags", "extended": true }
+    "getTrackTags": { "tag": 176, "request": "IdRequest", "response": "TrackTags", "group": "Tracks", "capability": "tracks.tags", "extended": true },
+    "dislikeRecommendation": { "tag": 177, "request": "DislikeFeedbackRequest", "response": "DislikeFeedbackResult", "group": "CatalogOperations", "capability": "recommendations.dislike", "extended": true }
   }
 };

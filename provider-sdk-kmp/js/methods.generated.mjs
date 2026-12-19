@@ -170,5 +170,6 @@ export const providerMethods = Object.freeze({
   "provider.diagnose": "diagnose",
   "styles.tags": "getStyleTags",
   "styles.tracks": "getStyleTracks",
-  "tracks.tags": "getTrackTags"
+  "tracks.tags": "getTrackTags",
+  "recommendations.dislike": "dislikeRecommendation"
 });

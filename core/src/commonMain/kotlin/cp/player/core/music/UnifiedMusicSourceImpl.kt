@@ -365,6 +365,27 @@ class UnifiedMusicSourceImpl private constructor(
         BackendResult.Success(catalogHost(id).dislikeSong(IdRequest(id.resourceId)).success)
     }
 
+    override suspend fun dislikeRecommendation(
+        mediaId: String,
+        scene: String,
+        playedSeconds: Int?,
+    ): MusicResult<List<TrackSummary>> = boundary("dislikeRecommendation") {
+        val id = parse(mediaId)
+        require(id.providerId != "local")
+        val result = catalogHost(id).dislikeRecommendation(
+            DislikeFeedbackRequest(
+                id = id.resourceId,
+                scene = scene.ifBlank { "general" },
+                playedSeconds = playedSeconds?.coerceAtLeast(0),
+            ),
+        )
+        if (!result.success) {
+            BackendResult.Error("Dislike rejected by provider")
+        } else {
+            BackendResult.Success(result.replacementTracks.map { it.toDomain(id.providerId) })
+        }
+    }
+
     override suspend fun deleteUserCloud(mediaId: String): MusicResult<Boolean> = boundary("deleteUserCloud") {
         val id = parse(mediaId)
         require(id.providerId != "local")

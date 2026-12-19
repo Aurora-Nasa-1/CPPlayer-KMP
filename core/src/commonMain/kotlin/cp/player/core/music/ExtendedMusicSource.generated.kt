@@ -352,6 +352,9 @@ interface ExtendedMusicSource {
     /** Get style and mood tags for the track identified by request.id; an empty list means the provider has no tags for it, not an error. Capability: tracks.tags. Tag: 176. Undeclared or unimplemented capabilities fail with Unsupported. */
     suspend fun getTrackTags(request: cp.player.sdk.IdRequest): BackendResult<cp.player.sdk.TrackTags> =
         BackendResult.Unsupported("tracks.tags is not supported")
+    /** Report a scene-aware dislike feedback signal (for example daily recommendations or personal FM) and optionally return replacement tracks supplied by upstream. Capability: recommendations.dislike. Tag: 177. Undeclared or unimplemented capabilities fail with Unsupported. */
+    suspend fun dislikeRecommendation(request: cp.player.sdk.DislikeFeedbackRequest): BackendResult<cp.player.sdk.DislikeFeedbackResult> =
+        BackendResult.Unsupported("recommendations.dislike is not supported")
 }
 
 abstract class ExtendedMusicSourceBase : ExtendedMusicSource {
@@ -586,4 +589,6 @@ abstract class ExtendedMusicSourceBase : ExtendedMusicSource {
         extendedOperation { it.getStyleTracks(request) }
     override suspend fun getTrackTags(request: cp.player.sdk.IdRequest): BackendResult<cp.player.sdk.TrackTags> =
         extendedOperation { it.getTrackTags(request) }
+    override suspend fun dislikeRecommendation(request: cp.player.sdk.DislikeFeedbackRequest): BackendResult<cp.player.sdk.DislikeFeedbackResult> =
+        extendedOperation { it.dislikeRecommendation(request) }
 }

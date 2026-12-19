@@ -235,4 +235,6 @@ abstract class ExtendedJsProviderMethods : MusicProvider {
         extendedBusiness("getStyleTracks", request.values(), StyleTrackPage::fromValues)
     override suspend fun getTrackTags(request: IdRequest): TrackTags =
         extendedBusiness("getTrackTags", request.values(), TrackTags::fromValues)
+    override suspend fun dislikeRecommendation(request: DislikeFeedbackRequest): DislikeFeedbackResult =
+        extendedBusiness("dislikeRecommendation", request.values(), DislikeFeedbackResult::fromValues)
 }

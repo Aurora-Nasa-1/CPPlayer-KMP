@@ -55,6 +55,60 @@ data class PlayRecord(
     val playbackSpeed: Float = 1f,
     /** 会话结束时刻（epoch ms），0 表示旧记录未记录。 */
     val endedAt: Long = 0L,
+    /** 记录结构版本；1 = 基础记录，2 = 含细腻行为遥测字段。 */
+    val schemaVersion: Int = 1,
+    /** 原始播放来源标识（如 `playlist:123`、`personal_fm:DEFAULT:`、`album:456`）。 */
+    val sourceId: String? = null,
+    /** 本次会话起播位置（毫秒）。 */
+    val startPositionMs: Long = 0L,
+    /** 本次会话结束位置（毫秒）。 */
+    val endPositionMs: Long = 0L,
+    /** 本次会话触达的最远位置（毫秒）。 */
+    val maxPositionMs: Long = 0L,
+    /** 曲目覆盖率（0f..1f，优先按听过的分桶位图或最远位置估算）。 */
+    val coverageRatio: Float = 0f,
+    /** 会话内暂停次数。 */
+    val pauseCount: Int = 0,
+    /** 会话内累计暂停时长（毫秒）。 */
+    val pauseMs: Long = 0L,
+    /** 会话内缓冲次数。 */
+    val bufferingCount: Int = 0,
+    /** 会话内累计缓冲时长（毫秒）。 */
+    val bufferingMs: Long = 0L,
+    /** 会话内拖动/跳转总次数。 */
+    val seekCount: Int = 0,
+    /** 向前拖动（跳过前奏/片段）次数。 */
+    val seekForwardCount: Int = 0,
+    /** 向后回拖（重听副歌/高潮）次数。 */
+    val seekBackwardCount: Int = 0,
+    /** 会话内单曲循环重头播放次数。 */
+    val loopRestartCount: Int = 0,
+    /** 是否由播放引擎自然播到尾部结束。 */
+    val wasNaturalEnd: Boolean = false,
+    /** 结束原因（`natural_end` / `loop_restart` / `track_switch` / `recording_disabled` / `app_exit` / `handoff`）。 */
+    val completionReason: String? = null,
+    /** 循环模式快照（`OFF` / `ALL` / `ONE`）。 */
+    val repeatMode: String? = null,
+    /** 随机播放开关快照。 */
+    val shuffleEnabled: Boolean? = null,
+    /** 播放期间是否执行过收藏/红心。 */
+    val likedDuringPlay: Boolean = false,
+    /** 播放期间是否取消过收藏。 */
+    val unlikedDuringPlay: Boolean = false,
+    /** 播放期间是否标记过不感兴趣。 */
+    val dislikedDuringPlay: Boolean = false,
+    /** 播放期间是否加入过歌单。 */
+    val addedToPlaylistDuringPlay: Boolean = false,
+    /** 播放期间是否展示/加载过歌词。 */
+    val lyricsOpened: Boolean = false,
+    /** 活跃播放期间的平均用户音量（0f..1f）。 */
+    val volumeAvg: Float? = null,
+    /** 按倍速折算后的有效媒体收听时长（毫秒）。 */
+    val effectivePlayedMs: Long = 0L,
+    /** 触发本次播放的推荐场景/来源（用于闭环评估推荐效果）。 */
+    val recommendationSource: String? = null,
+    /** 16 等分收听位图（4 位十六进制，记录实际听过曲目的哪些 1/16 片段）。 */
+    val segmentBitmap: String? = null,
 )
 
 /**
@@ -180,6 +234,12 @@ const val SKIP_RATIO = 0.3
 
 /** 完整收听的判定阈值：收听达到曲长的 90%。 */
 const val COMPLETE_RATIO = 0.9
+
+/** 细腻听歌记录的当前 schema 版本。 */
+const val PLAY_RECORD_SCHEMA_VERSION = 2
+
+/** 曲目收听覆盖位图的等分桶数（16 bit = 4 位十六进制）。 */
+const val SEGMENT_BUCKETS = 16
 
 object Insights {
 
@@ -603,6 +663,72 @@ object Insights {
         // 播完的当然不算跳过；只有「没播完就断了」才可能是跳过。
         val skipped = !completed && playedMs < (durationMs * SKIP_RATIO).toLong()
         return completed to skipped
+    }
+
+    /** 计算曲目进度覆盖率（0f..1f）。 */
+    fun computeCoverageRatio(maxPositionMs: Long, durationMs: Long): Float {
+        if (durationMs <= 0L || maxPositionMs <= 0L) return 0f
+        return (maxPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    }
+
+    /** 将 [positionMs] 对应的 1/16 曲目分桶置位。 */
+    fun markSegment(mask: Int, positionMs: Long, durationMs: Long): Int {
+        if (durationMs <= 0L || positionMs < 0L) return mask
+        val idx = ((positionMs.toDouble() / durationMs.toDouble()) * SEGMENT_BUCKETS)
+            .toInt()
+            .coerceIn(0, SEGMENT_BUCKETS - 1)
+        return mask or (1 shl idx)
+    }
+
+    /** 16 bit 收听位图 → 4 位小写十六进制字符串；无置位返回 null。 */
+    fun formatSegmentBitmap(mask: Int): String? {
+        val masked = mask and ((1 shl SEGMENT_BUCKETS) - 1)
+        if (masked == 0) return null
+        return masked.toString(16).padStart(4, '0')
+    }
+
+    /** 解析 16 bit 收听位图字符串。 */
+    fun parseSegmentBitmap(raw: String?): Int {
+        if (raw.isNullOrBlank()) return 0
+        return raw.trim().toIntOrNull(16)?.and((1 shl SEGMENT_BUCKETS) - 1) ?: 0
+    }
+
+    /** 按位图置位数量估算曲目实际被听到的覆盖率（0f..1f）。 */
+    fun coverageFromBitmap(mask: Int): Float {
+        val masked = mask and ((1 shl SEGMENT_BUCKETS) - 1)
+        if (masked == 0) return 0f
+        var bits = 0
+        var v = masked
+        while (v != 0) {
+            bits += v and 1
+            v = v ushr 1
+        }
+        return (bits.toFloat() / SEGMENT_BUCKETS.toFloat()).coerceIn(0f, 1f)
+    }
+
+    /**
+     * 计算单条收听记录的喜好信号分（`-1f..1f`，纯函数，供推荐钩子与画像排序使用）。
+     *
+     * 正向：完播、重听/回拖、单曲循环、收藏、加入歌单；
+     * 负向：早切跳过、取消收藏、标记不感兴趣。
+     */
+    fun tasteScoreOf(record: PlayRecord): Float {
+        if (record.dislikedDuringPlay) return -1f
+        var score = 0f
+        val coverage = record.coverageRatio.takeIf { it > 0f }
+            ?: if (record.durationMs > 0L) (record.playedMs.toFloat() / record.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+        score += when {
+            record.completed || record.wasNaturalEnd -> 0.45f
+            record.skipped -> -0.45f
+            else -> (coverage - 0.4f) * 0.6f
+        }
+        if (record.seekBackwardCount > 0) score += (record.seekBackwardCount * 0.12f).coerceAtMost(0.24f)
+        if (record.loopRestartCount > 0) score += (record.loopRestartCount * 0.15f).coerceAtMost(0.30f)
+        if (record.likedDuringPlay) score += 0.45f
+        if (record.addedToPlaylistDuringPlay) score += 0.35f
+        if (record.unlikedDuringPlay) score -= 0.40f
+        if (record.seekForwardCount >= 3 && !record.completed) score -= 0.10f
+        return score.coerceIn(-1f, 1f)
     }
 
     // ============ 日历墙网格（纯函数，可单测） ============

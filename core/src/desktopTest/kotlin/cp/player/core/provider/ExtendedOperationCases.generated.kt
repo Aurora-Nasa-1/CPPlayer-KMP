@@ -139,6 +139,7 @@ internal fun extendedOperationCases(): List<ExtendedOperationCase> = listOf(
     extendedCase174(),
     extendedCase175(),
     extendedCase176(),
+    extendedCase177(),
 )
 
 private fun extendedCase61(): ExtendedOperationCase {
@@ -2898,5 +2899,29 @@ private fun extendedCase176(): ExtendedOperationCase {
                     extendedValues(response.values()) == extendedValues(responseRoundTrip.values())
             },
             { actual -> actual is IdRequest && extendedValues(actual.values()) == extendedValues(request.values()) },
+        )
+}
+
+private fun extendedCase177(): ExtendedOperationCase {
+        val request = DislikeFeedbackRequest(id = "Opaque-A", scene = "scene", playedSeconds = 1)
+        val response = DislikeFeedbackResult(success = true, id = "Opaque-A", replacementTracks = listOf(Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null)))
+        return ExtendedOperationCase("dislikeRecommendation", "recommendations.dislike", 177, request, request.values(), response, response.values(),
+            { it.dislikeRecommendation(request).values() },
+            { source -> when (val result = source.dislikeRecommendation(request)) {
+                is BackendResult.Success -> BackendResult.Success(result.data.values())
+                is BackendResult.Error -> result
+                is BackendResult.Unsupported -> result
+            } },
+            {
+                val requestReader = WireReader(WireWriter().also(request::write).finish())
+                val requestRoundTrip = DislikeFeedbackRequest.read(requestReader)
+                requestReader.finish()
+                val responseReader = WireReader(WireWriter().also(response::write).finish())
+                val responseRoundTrip = DislikeFeedbackResult.read(responseReader)
+                responseReader.finish()
+                extendedValues(request.values()) == extendedValues(requestRoundTrip.values()) &&
+                    extendedValues(response.values()) == extendedValues(responseRoundTrip.values())
+            },
+            { actual -> actual is DislikeFeedbackRequest && extendedValues(actual.values()) == extendedValues(request.values()) },
         )
 }

@@ -909,6 +909,30 @@ class ProviderHost(
         return mutation(Capability.LIBRARY_DISLIKE) { adapter.dislikeSong(request) }
     }
 
+    suspend fun dislikeRecommendation(request: DislikeFeedbackRequest): DislikeFeedbackResult {
+        validateId(request.id)
+        require(request.scene.isNotBlank() && request.scene.length <= 64)
+        request.playedSeconds?.let { require(it >= 0) }
+        return call {
+            if (ExtendedCapability.DISLIKERECOMMENDATION in resolvedCapabilities().supported) {
+                adapter.dislikeRecommendation(request).also {
+                    it.id?.let(::validateId)
+                    it.replacementTracks.forEach(::validateTrack)
+                    it.write(WireWriter())
+                    clearReadCache()
+                }
+            } else {
+                requireCapability(Capability.LIBRARY_DISLIKE)
+                val fallback = adapter.dislikeSong(IdRequest(request.id)).also {
+                    it.id?.let(::validateId)
+                    it.write(WireWriter())
+                    clearReadCache()
+                }
+                DislikeFeedbackResult(fallback.success, fallback.id, emptyList())
+            }
+        }
+    }
+
     suspend fun deleteUserCloud(request: BatchRequest): MutationResult {
         require(request.ids.size in 1..MAX_ITEMS)
         request.ids.forEach(::validateId)
@@ -974,6 +998,34 @@ class ProviderHost(
         validateId(request.id)
         require(request.sourceId.length <= 1024 && request.playedSeconds > 0)
         return mutation(Capability.PLAYBACK_SCROBBLE) { adapter.scrobble(request) }
+    }
+
+    /** Non-blocking best-effort delivery of live playback progress to the provider adapter. */
+    fun notifyPlaybackProgress(snapshot: PlaybackProgressSnapshot) {
+        if (!isActive || !isCurrent()) return
+        runCatching { adapter.onPlaybackProgress(snapshot) }
+    }
+
+    /** Asynchronous best-effort delivery of a taste event under the session scope. */
+    fun notifyTasteEvent(event: ListeningTasteEvent) {
+        if (!isActive || !isCurrent()) return
+        scope.launch {
+            runCatching {
+                fence()
+                adapter.onTasteEvent(event)
+            }
+        }
+    }
+
+    /** Asynchronous best-effort delivery of a recommendation feedback event. */
+    fun notifyRecommendationFeedback(context: RecommendationContext, event: ListeningTasteEvent) {
+        if (!isActive || !isCurrent()) return
+        scope.launch {
+            runCatching {
+                fence()
+                adapter.onRecommendationFeedback(context, event)
+            }
+        }
     }
 
     private fun validateComment(comment: CommentItem, depth: Int) {

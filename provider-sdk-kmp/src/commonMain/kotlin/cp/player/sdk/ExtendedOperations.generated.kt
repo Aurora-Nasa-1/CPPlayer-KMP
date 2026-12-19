@@ -233,6 +233,8 @@ interface ExtendedOperations {
     suspend fun getStyleTracks(request: StyleTracksRequest): StyleTrackPage = unsupported()
     /** Get style and mood tags for the track identified by request.id; an empty list means the provider has no tags for it, not an error. Capability: tracks.tags. Tag: 176. Undeclared or unimplemented capabilities fail with Unsupported. */
     suspend fun getTrackTags(request: IdRequest): TrackTags = unsupported()
+    /** Report a scene-aware dislike feedback signal (for example daily recommendations or personal FM) and optionally return replacement tracks supplied by upstream. Capability: recommendations.dislike. Tag: 177. Undeclared or unimplemented capabilities fail with Unsupported. */
+    suspend fun dislikeRecommendation(request: DislikeFeedbackRequest): DislikeFeedbackResult = unsupported()
 }
 
 object ExtendedCapability {
@@ -407,4 +409,5 @@ object ExtendedCapability {
     const val GETSTYLETAGS = "styles.tags"
     const val GETSTYLETRACKS = "styles.tracks"
     const val GETTRACKTAGS = "tracks.tags"
+    const val DISLIKERECOMMENDATION = "recommendations.dislike"
 }

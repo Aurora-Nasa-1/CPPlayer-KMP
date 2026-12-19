@@ -83,6 +83,18 @@ interface UnifiedMusicSource : ExtendedMusicSource {
         cp.player.core.BackendResult.Unsupported("Song likes not supported")
     suspend fun dislikeSong(mediaId: String): MusicResult<Boolean> =
         cp.player.core.BackendResult.Unsupported("Song dislikes not supported")
+    suspend fun dislikeRecommendation(
+        mediaId: String,
+        scene: String = "general",
+        playedSeconds: Int? = null,
+    ): MusicResult<List<TrackSummary>> =
+        when (val result = dislikeSong(mediaId)) {
+            is cp.player.core.BackendResult.Success ->
+                if (result.data) cp.player.core.BackendResult.Success(emptyList())
+                else cp.player.core.BackendResult.Error("Dislike failed")
+            is cp.player.core.BackendResult.Error -> result
+            is cp.player.core.BackendResult.Unsupported -> result
+        }
     suspend fun deleteUserCloud(mediaId: String): MusicResult<Boolean> =
         cp.player.core.BackendResult.Unsupported("Cloud deletion not supported")
     suspend fun deleteUserCloudBatch(mediaIds: List<String>): MusicResult<Boolean> =

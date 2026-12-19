@@ -1296,3 +1296,15 @@ suspend fun ProviderHost.getTrackTags(request: IdRequest): TrackTags {
         }
     }
 }
+
+suspend fun ProviderHost.dislikeRecommendation(request: DislikeFeedbackRequest): DislikeFeedbackResult {
+    validateExtendedRequest(request)
+    request.write(WireWriter())
+    return callExtended(ExtendedCapability.DISLIKERECOMMENDATION) { provider ->
+        provider.dislikeRecommendation(request).also {
+            validateExtendedResult(it.values(), request.values())
+            require(it.id == request.id)
+            it.write(WireWriter())
+        }
+    }
+}

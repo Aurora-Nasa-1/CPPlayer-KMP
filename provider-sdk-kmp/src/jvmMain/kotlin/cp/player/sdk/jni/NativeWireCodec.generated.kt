@@ -184,6 +184,7 @@ object NativeWireCodec {
             ProviderProtocol.GETSTYLETAGS -> (request as Bytes).write(writer)
             ProviderProtocol.GETSTYLETRACKS -> (request as StyleTracksRequest).write(writer)
             ProviderProtocol.GETTRACKTAGS -> (request as IdRequest).write(writer)
+            ProviderProtocol.DISLIKERECOMMENDATION -> (request as DislikeFeedbackRequest).write(writer)
             else -> error("Unknown native SDK operation: $operation")
         }
         return writer.finish()
@@ -412,6 +413,7 @@ object NativeWireCodec {
             ProviderProtocol.GETSTYLETAGS -> StyleTagPage.read(reader, tolerant = true)
             ProviderProtocol.GETSTYLETRACKS -> StyleTrackPage.read(reader, tolerant = true)
             ProviderProtocol.GETTRACKTAGS -> TrackTags.read(reader, tolerant = true)
+            ProviderProtocol.DISLIKERECOMMENDATION -> DislikeFeedbackResult.read(reader, tolerant = true)
             else -> error("Unknown native SDK operation: $operation")
         }
         reader.finish()

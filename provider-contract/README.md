@@ -33,7 +33,7 @@ npm run --prefix provider-sdk-kmp/js check:types
 | `generate.mjs` | 重写全部生成物 |
 | `--check` | 文档元数据缺失 / 过期或生成物漂移即失败 |
 | `rust.mjs --check` | Rust DTO、`provider.h`、Wire 向量或 Kotlin 向量测试漂移即失败 |
-| `documentation.test.mjs` | 全部 171 个业务方法与 176 个 DTO 都有文档 |
+| `documentation.test.mjs` | 全部 172 个业务方法与 178 个 DTO 都有文档 |
 
 生成器维护 `MusicProvider.kt` / `CatalogProvider.kt` 的方法 KDoc，但保留手写的实现与默认方法体。运行期与生命周期声明仍是手写。
 

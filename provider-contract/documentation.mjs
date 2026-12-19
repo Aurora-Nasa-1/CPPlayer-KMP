@@ -173,6 +173,7 @@ export const operations = {
   getStyleTags: "Get the provider's song style/genre tag catalog, including parent groups and child tags when the provider exposes them.",
   getStyleTracks: "Page tracks belonging to the style tag identified by request.tagId, preserving the provider's continuation cursor.",
   getTrackTags: "Get style and mood tags for the track identified by request.id; an empty list means the provider has no tags for it, not an error.",
+  dislikeRecommendation: "Report a scene-aware dislike feedback signal (for example daily recommendations or personal FM) and optionally return replacement tracks supplied by upstream.",
 };
 
 export const records = {
@@ -352,6 +353,8 @@ export const records = {
   StyleTrackPage: "A page of tracks belonging to one style tag, with optional total and opaque next cursor.",
   TrackTag: "One style or mood tag attached to a track, with an optional provider-local tag identity.",
   TrackTags: "Tags attached to the requested track; an empty list means no tags are known, not an error.",
+  DislikeFeedbackRequest: "Scene-aware dislike feedback request distinguishing daily recommendation dismissals from personal FM trash actions.",
+  DislikeFeedbackResult: "Outcome of a scene-aware dislike feedback action, including optional replacement tracks returned by upstream.",
 };
 
 // Common field semantics are inherited; ambiguous or narrower meanings are overridden below.
@@ -668,6 +671,12 @@ export const fieldOverrides = {
   "ProviderDiagnostics.status": "Overall diagnostic health: ok, degraded, error or unknown.",
   "TrackTags.id": "Must equal the requested track ID.",
   "TrackTags.tags": "Ordered style and mood tags for this track; empty means no known tags, not a failure.",
+  "DislikeFeedbackRequest.id": "Provider-local track ID to mark as disliked.",
+  "DislikeFeedbackRequest.scene": "Recommendation scene identifier: daily, personal_fm, or general.",
+  "DislikeFeedbackRequest.playedSeconds": "Optional playback time in seconds when the track was disliked.",
+  "DislikeFeedbackResult.success": "Whether the upstream provider accepted the dislike feedback.",
+  "DislikeFeedbackResult.id": "Echoed provider-local track ID when available.",
+  "DislikeFeedbackResult.replacementTracks": "Optional replacement tracks returned by upstream; empty when none are supplied.",
   "TrackTag.name": "Display name of the tag, such as a style pair or mood keyword.",
   "TrackTag.category": "Tag family: style, mood or other provider-defined category.",
   "StyleTag.name": "Display name of the style group or child tag.",

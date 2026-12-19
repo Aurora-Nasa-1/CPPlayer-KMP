@@ -5334,3 +5334,59 @@ impl TrackTags {
     }
 }
 
+/// Scene-aware dislike feedback request distinguishing daily recommendation dismissals from personal FM trash actions.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct DislikeFeedbackRequest {
+    /// Provider-local track ID to mark as disliked.
+    pub id: String,
+    /// Recommendation scene identifier: daily, personal_fm, or general.
+    pub scene: String,
+    /// Optional playback time in seconds when the track was disliked.
+    pub played_seconds: Option<i32>,
+}
+
+impl DislikeFeedbackRequest {
+    pub fn write(&self, w: &mut WireWriter) -> Result<(), WireError> {
+        w.string(&self.id)?;
+        w.string(&self.scene)?;
+        w.optional(self.played_seconds.as_ref(), |w, value| w.int(*value))?;
+        Ok(())
+    }
+
+    pub fn read(r: &mut WireReader<'_>) -> Result<Self, WireError> {
+        Ok(Self {
+            id: r.string()?,
+            scene: r.string()?,
+            played_seconds: r.optional(|r| r.int())?,
+        })
+    }
+}
+
+/// Outcome of a scene-aware dislike feedback action, including optional replacement tracks returned by upstream.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct DislikeFeedbackResult {
+    /// Whether the upstream provider accepted the dislike feedback.
+    pub success: bool,
+    /// Echoed provider-local track ID when available.
+    pub id: Option<String>,
+    /// Optional replacement tracks returned by upstream; empty when none are supplied.
+    pub replacement_tracks: Vec<Track>,
+}
+
+impl DislikeFeedbackResult {
+    pub fn write(&self, w: &mut WireWriter) -> Result<(), WireError> {
+        w.bool(*&self.success)?;
+        w.optional(self.id.as_deref(), |w, value| w.string(value))?;
+        w.list(&self.replacement_tracks, |w, item| (item).write(w))?;
+        Ok(())
+    }
+
+    pub fn read(r: &mut WireReader<'_>) -> Result<Self, WireError> {
+        Ok(Self {
+            success: r.bool()?,
+            id: r.optional(|r| r.string())?,
+            replacement_tracks: r.list(|r| Track::read(r))?,
+        })
+    }
+}
+

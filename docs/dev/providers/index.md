@@ -51,7 +51,7 @@ CPPlayer 自身不含在线曲库。内容全部由 Provider 提供：它实现�
 | [WORKFLOWS](WORKFLOWS.md) | 搜索、播放、评论、一起听、MV/DJ、上传、登录 | 全部作者 |
 | [OPTIONAL_CACHE_AND_IMAGES](OPTIONAL_CACHE_AND_IMAGES.md) | 可选宿主省流状态同步、`imageResize` 声明、宿主机透明缓存机制 | 全部作者 |
 | [DRM_VERIFICATION](DRM_VERIFICATION.md) | Widevine / FairPlay 真实解密链路验收、平台差异、证据模板 | 有 DRM 音源的作者、维护者 |
-| [SDK_OPERATIONS](SDK_OPERATIONS.md) | 171 个业务操作的 tag、能力名、请求/响应 | 参考 |
+| [SDK_OPERATIONS](SDK_OPERATIONS.md) | 172 个业务操作的 tag、能力名、请求/响应 | 参考 |
 | [SDK_TYPES](SDK_TYPES.md) | 176 个 DTO 的字段、类型、默认值 | 参考 |
 | [GA_FREEZE_CHECKLIST](GA_FREEZE_CHECKLIST.md) | 三层冻结面、GA 前必须决断的 P0 项、验收门、冻结后禁令 | 维护者 |
 | [CONTRACT_REVISIONS](CONTRACT_REVISIONS.md) | 修订号含义、逐条修订表、何时必须进位、进位流程 | 维护者、全部作者 |

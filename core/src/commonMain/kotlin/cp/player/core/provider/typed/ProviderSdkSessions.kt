@@ -1,5 +1,8 @@
 package cp.player.core.provider.typed
 
+import cp.player.core.insights.RecommendationHookRegistry
+import cp.player.core.insights.TasteHookHub
+import cp.player.core.insights.TasteHookListener
 import cp.player.core.provider.BackendProvider
 import cp.player.core.provider.HostTrafficPolicy
 import cp.player.sdk.*
@@ -227,6 +230,8 @@ class ProviderSdkSessions private constructor(
         var resourcesClosed = false
         var implementation: MusicProvider? = null
         var unsubscribe: () -> Unit = {}
+        var unsubscribeTaste: () -> Unit = {}
+        var unsubscribeRecFeedback: () -> Unit = {}
         suspend fun closeResources() {
             val shouldClose = cp.player.core.util.platformSynchronized(resourceLock) {
                 if (resourcesClosed) false else { resourcesClosed = true; true }
@@ -239,6 +244,8 @@ class ProviderSdkSessions private constructor(
                 if (first == null) failure = error
                 else if (first !== error) first.addSuppressed(error)
             }
+            try { unsubscribeTaste() } catch (error: Throwable) { record(error) }
+            try { unsubscribeRecFeedback() } catch (error: Throwable) { record(error) }
             try { implementation?.close() } catch (error: Throwable) { record(error) }
             try { unsubscribe() } catch (error: Throwable) { record(error) }
             try { runtime.close() } catch (error: Throwable) { record(error) }
@@ -251,6 +258,15 @@ class ProviderSdkSessions private constructor(
                 context.settings,
                 context.credential,
                 object : ProviderRuntime by runtime {
+                    override fun playbackProgress(): PlaybackProgressSnapshot? =
+                        TasteHookHub.shared.currentProgressFor(provider.id)
+
+                    override fun tasteSummary(): ListeningTasteSummary =
+                        TasteHookHub.shared.tasteSummaryFor(provider.id)
+
+                    override fun recentTasteEvents(limit: Int): List<ListeningTasteEvent> =
+                        TasteHookHub.shared.recentEventsFor(provider.id, limit)
+
                     override fun reportProblem(issue: DiagnosticIssue) {
                         ProviderProblemLog.record(provider.id, issue)
                     }
@@ -266,6 +282,20 @@ class ProviderSdkSessions private constructor(
                 override suspend fun close() = closeResources()
             }
             val created = ProviderHost(context, adapter, isCurrent = isCurrent)
+            if (!verifyCandidate) {
+                unsubscribeTaste = TasteHookHub.shared.registerListener(object : TasteHookListener {
+                    override fun onPlaybackProgress(providerId: String?, snapshot: PlaybackProgressSnapshot) {
+                        if (providerId == provider.id) created.notifyPlaybackProgress(snapshot)
+                    }
+
+                    override fun onTasteEvent(providerId: String?, event: ListeningTasteEvent) {
+                        if (providerId == provider.id) created.notifyTasteEvent(event)
+                    }
+                })
+                unsubscribeRecFeedback = RecommendationHookRegistry.shared.registerFeedbackListener { providerId, recCtx, event ->
+                    if (providerId == provider.id) created.notifyRecommendationFeedback(recCtx, event)
+                }
+            }
             unsubscribe = provider.onSdkSessionRetired {
                 created.invalidate()
                 retirement.launch { created.close() }

@@ -1,6 +1,6 @@
 {
   "protocolVersion": 1,
-  "contractRevision": 2,
+  "contractRevision": 3,
   "records": {
     "Artist": {
       "id": {
@@ -2728,6 +2728,118 @@
       "text": {
         "type": "string",
         "sinceRevision": 1
+      }
+    },
+    "StyleTag": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 3
+      },
+      "name": {
+        "type": "string",
+        "sinceRevision": 3
+      },
+      "englishName": {
+        "type": "string?",
+        "sinceRevision": 3
+      },
+      "parentId": {
+        "type": "string?",
+        "sinceRevision": 3
+      },
+      "level": {
+        "type": "int",
+        "sinceRevision": 3
+      }
+    },
+    "StyleTagPage": {
+      "items": {
+        "type": "StyleTag[]",
+        "sinceRevision": 3
+      }
+    },
+    "StyleTracksRequest": {
+      "tagId": {
+        "type": "string",
+        "sinceRevision": 3
+      },
+      "limit": {
+        "type": "int",
+        "sinceRevision": 3
+      },
+      "cursor": {
+        "type": "string?",
+        "sinceRevision": 3
+      }
+    },
+    "StyleTrackPage": {
+      "items": {
+        "type": "Track[]",
+        "sinceRevision": 3
+      },
+      "total": {
+        "type": "long?",
+        "sinceRevision": 3
+      },
+      "hasMore": {
+        "type": "bool?",
+        "sinceRevision": 3
+      },
+      "nextCursor": {
+        "type": "string?",
+        "sinceRevision": 3
+      }
+    },
+    "TrackTag": {
+      "name": {
+        "type": "string",
+        "sinceRevision": 3
+      },
+      "category": {
+        "type": "string",
+        "sinceRevision": 3
+      },
+      "tagId": {
+        "type": "string?",
+        "sinceRevision": 3
+      }
+    },
+    "TrackTags": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 3
+      },
+      "tags": {
+        "type": "TrackTag[]",
+        "sinceRevision": 3
+      }
+    },
+    "DislikeFeedbackRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 3
+      },
+      "scene": {
+        "type": "string",
+        "sinceRevision": 3
+      },
+      "playedSeconds": {
+        "type": "int?",
+        "sinceRevision": 3
+      }
+    },
+    "DislikeFeedbackResult": {
+      "success": {
+        "type": "bool",
+        "sinceRevision": 3
+      },
+      "id": {
+        "type": "string?",
+        "sinceRevision": 3
+      },
+      "replacementTracks": {
+        "type": "Track[]",
+        "sinceRevision": 3
       }
     }
   }

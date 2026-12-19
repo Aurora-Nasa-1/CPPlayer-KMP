@@ -1936,6 +1936,26 @@ export interface TrackTags {
   readonly tags?: TrackTag[];
 }
 
+/** Scene-aware dislike feedback request distinguishing daily recommendation dismissals from personal FM trash actions. */
+export interface DislikeFeedbackRequest {
+  /** Provider-local track ID to mark as disliked. */
+  readonly id: string;
+  /** Recommendation scene identifier: daily, personal_fm, or general. */
+  readonly scene: string;
+  /** Optional playback time in seconds when the track was disliked. */
+  readonly playedSeconds?: number | null;
+}
+
+/** Outcome of a scene-aware dislike feedback action, including optional replacement tracks returned by upstream. */
+export interface DislikeFeedbackResult {
+  /** Whether the upstream provider accepted the dislike feedback. */
+  readonly success: boolean;
+  /** Echoed provider-local track ID when available. */
+  readonly id?: string | null;
+  /** Optional replacement tracks returned by upstream; empty when none are supplied. */
+  readonly replacementTracks?: Track[];
+}
+
 /** Known capability names for this SDK version; unknown strings remain forward compatible. */
 export type KnownCapability =
   | "tracks.search"
@@ -2108,7 +2128,8 @@ export type KnownCapability =
   | "provider.diagnose"
   | "styles.tags"
   | "styles.tracks"
-  | "tracks.tags";
+  | "tracks.tags"
+  | "recommendations.dislike";
 
 export interface Tracks {
   /** Search audio tracks using item-offset pagination. Capability: tracks.search. Tag: 2. Undeclared or unimplemented capabilities fail with Unsupported. */
@@ -2414,6 +2435,8 @@ export interface CatalogOperations {
   getDigitalAlbums(request: PageRequest, context: Context): Promise<AlbumPage>;
   /** Check whether a track is available at the requested bitrate. Capability: tracks.available. Tag: 126. Undeclared or unimplemented capabilities fail with Unsupported. */
   checkTrackAvailable(request: TrackAvailabilityRequest, context: Context): Promise<TrackAvailability>;
+  /** Report a scene-aware dislike feedback signal (for example daily recommendations or personal FM) and optionally return replacement tracks supplied by upstream. Capability: recommendations.dislike. Tag: 177. Undeclared or unimplemented capabilities fail with Unsupported. */
+  dislikeRecommendation(request: DislikeFeedbackRequest, context: Context): Promise<DislikeFeedbackResult>;
 }
 
 export interface AccountOperations {
