@@ -472,9 +472,37 @@ private fun UserProfileContent(
                 ) {
                     item(key = "hero") {
                         if (bundle.isArtist) {
+                            val canPlaySongs = playMediaIds.isNotEmpty()
+                            val heroOpenChat: (() -> Unit)? = if (!isMe && bundle.isUser && onOpenChat != null && resolvedChatTarget > 0L) {
+                                { onOpenChat(bundle.nickname, resolvedChatTarget) }
+                            } else {
+                                null
+                            }
                             ArtistEditorialHero(
                                 bundle = bundle,
                                 fullBleed = useImmersiveArtistShell,
+                                onPlayAll = if (canPlaySongs) {
+                                    {
+                                        scope.launch {
+                                            AppModel.playback.playQueue(playMediaIds, startIndex = 0)
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                                onShufflePlay = if (canPlaySongs) {
+                                    {
+                                        val shuffled = playMediaIds.shuffled()
+                                        if (shuffled.isNotEmpty()) {
+                                            scope.launch {
+                                                AppModel.playback.playQueue(shuffled, startIndex = 0)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                                onOpenChat = heroOpenChat,
                             )
                         } else {
                             Box(Modifier.padding(horizontal = CpSpacing.pageHorizontal)) {

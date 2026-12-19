@@ -1,7 +1,13 @@
 package cp.player.app.ui.screen
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,21 +19,30 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +52,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -56,8 +72,10 @@ import cp.player.app.ui.component.CpConfirmState
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpExpandableText
 import cp.player.app.ui.component.CpLoadingIndicator
+import cp.player.app.ui.component.CpMorphShape
 import cp.player.app.ui.component.CpSearchField
 import cp.player.app.ui.component.CpSpacing
+import cp.player.app.ui.component.CpSplitButton
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpToggleChip
 import cp.player.app.ui.component.LazyScrollRow
@@ -71,6 +89,7 @@ import cp.player.app.ui.component.playlistShareText
 import cp.player.app.ui.component.smartScrollHighlight
 import cp.player.app.ui.theme.CoverFluidPaletteCache
 import cp.player.app.ui.theme.CpExpTitle
+import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpPageSurface
@@ -671,11 +690,14 @@ private fun ProfileHeaderIconButton(
  * 双重身份（同时是用户）时在统计旁显示「用户 · 音乐人」标签，
  * 且身份计数都出现：艺人侧专辑数、用户侧歌单数与关注数。
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ArtistEditorialHero(
     bundle: ProfileBundle,
     fullBleed: Boolean,
+    onPlayAll: (() -> Unit)? = null,
+    onShufflePlay: (() -> Unit)? = null,
+    onOpenChat: (() -> Unit)? = null,
 ) {
     val s = cpStrings()
     val colors = MaterialTheme.colorScheme
@@ -700,8 +722,6 @@ internal fun ArtistEditorialHero(
     }
     val avatarSize = 196.dp
     val heroStats: @Composable () -> Unit = {
-        // 桌面面板是 primaryContainer 渐变底，胶囊用卡片面色（cpCardSurface）+ 内容色文字；
-        // 移动端压在头像大图上，仍走半透明 surfaceContainerHigh，二者不能混用（见参数说明）。
         val pillColor = if (fullBleed) colors.surfaceContainerHigh.copy(alpha = 0.78f) else cpCardSurface()
         val pillTextColor = if (fullBleed) colors.onSurfaceVariant else colors.onPrimaryContainer.copy(alpha = 0.82f)
         FlowRow(
@@ -780,44 +800,107 @@ internal fun ArtistEditorialHero(
                     heroStats()
                 }
             }
+            bundle.signature?.takeIf { it.isNotBlank() }?.let { signature ->
+                CpExpandableText(
+                    text = signature.trim(),
+                    collapsedMaxLines = 3,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = CpSpacing.pageHorizontal, vertical = 6.dp),
+                )
+            }
         } else {
-            // 桌面（fullBleed = false）：方形头像 + 右侧身份区。
-            // 早先头像 Box 直接贴面板左缘、占满整高，读起来像一张被拉伸的海报边条；
-            // 现在头像缩进面板 20dp、28dp 圆角 + 头像取色辉光 + 顶部一道高光边，
-            // 与专辑 / 歌单详情页的封面处理（PlaylistHeaderParts / AlbumHeaderParts）同款语言。
+            // 桌面端（fullBleed = false）：M3E 刊物式艺人英雄卡。
+            // 1. 分层 tonal 容器（primaryContainer → surfaceContainerHigh → tertiaryContainer 斜向渐变 +
+            //    内发光描边 + 右上角低透明度 Cookie9Sided 有机形变水印），四角清晰收口不融掉底边。
+            // 2. 左侧保留 196dp 方形头像框（28dp 圆角 + 封面取色辉光 + 悬停微弹动效），避免横幅裁脸。
+            // 3. 右侧自上而下：身份眉标 → 编辑式大字艺名（CpExpTitle.hero）→ 简介 → 双层排印统计栏 → 主次操作组。
             val isDark = LocalIsDarkTheme.current
             val ambientTint = remember(bundle.avatarUrl, isDark, colors.primary) {
                 bundle.avatarUrl?.takeIf { it.isNotBlank() }?.let {
                     CoverFluidPaletteCache.get(it, isDark)?.firstOrNull()
                 } ?: colors.primary
             }
-            val highlightBorder = remember(isDark) {
-                Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = if (isDark) 0.18f else 0.50f),
-                        Color.White.copy(alpha = if (isDark) 0.03f else 0.12f),
+            val panelBrush = remember(
+                colors.primaryContainer,
+                colors.surfaceContainerHigh,
+                colors.tertiaryContainer,
+                ambientTint,
+                isDark,
+            ) {
+                Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0.0f to colors.primaryContainer.copy(alpha = if (isDark) 0.56f else 0.78f),
+                        0.52f to colors.surfaceContainerHigh.copy(alpha = if (isDark) 0.90f else 0.94f),
+                        1.0f to colors.tertiaryContainer.copy(alpha = if (isDark) 0.34f else 0.44f),
                     ),
                 )
             }
-            val onContainer = colors.onPrimaryContainer
-            Row(
+            val highlightBorder = remember(isDark) {
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (isDark) 0.18f else 0.58f),
+                        Color.White.copy(alpha = if (isDark) 0.04f else 0.16f),
+                    ),
+                )
+            }
+            val avatarInteraction = remember { MutableInteractionSource() }
+            val avatarHovered by avatarInteraction.collectIsHoveredAsState()
+            val avatarScale by animateFloatAsState(
+                targetValue = if (avatarHovered) 1.03f else 1f,
+                animationSpec = CpMotion.spatialFast(),
+                label = "artistAvatarHoverScale",
+            )
+            val avatarRimColor by animateColorAsState(
+                targetValue = if (avatarHovered) {
+                    ambientTint.copy(alpha = if (isDark) 0.52f else 0.40f)
+                } else {
+                    Color.Transparent
+                },
+                animationSpec = CpMotion.effects(),
+                label = "artistAvatarRim",
+            )
+            val decorShape = remember { CpMorphShape(MaterialShapes.Cookie9Sided) }
+            val stats = remember(bundle, s, colors) {
+                buildList {
+                    if (bundle.isArtist) {
+                        add(ArtistHeroMetric(bundle.albumCount, s.account.statAlbums, colors.primary))
+                    }
+                    if (bundle.isUser) {
+                        add(ArtistHeroMetric(bundle.playlistCount, s.account.statPlaylists, colors.secondary))
+                        add(ArtistHeroMetric(bundle.follows, s.account.statFollowing, colors.secondary))
+                    }
+                    if (bundle.followeds > 0) {
+                        add(ArtistHeroMetric(bundle.followeds, s.account.statFollowers, colors.tertiary))
+                    }
+                }
+            }
+            val roleLabel = when {
+                bundle.isUser && bundle.isArtist -> s.account.roleUserAndArtist
+                bundle.isUser -> s.account.roleUser
+                bundle.isArtist -> s.account.roleArtist
+                else -> null
+            }
+
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = CpSpacing.pageHorizontal, vertical = 4.dp)
-                    .clip(heroShape)
-                    .background(fallbackBrush),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(horizontal = CpSpacing.pageHorizontal, vertical = 6.dp),
+                shape = heroShape,
+                color = colors.surfaceContainerLow,
+                border = BorderStroke(1.dp, highlightBorder),
             ) {
                 Box(
                     modifier = Modifier
-                        .padding(start = 20.dp, top = 20.dp, bottom = 20.dp)
+                        .fillMaxWidth()
+                        .background(panelBrush)
                         .drawBehind {
-                            val center = Offset(size.width / 2f, size.height * 0.52f)
-                            val radius = size.maxDimension * 0.92f
+                            val center = Offset(size.width * 0.14f, size.height * 0.48f)
+                            val radius = size.height * 1.15f
                             drawCircle(
                                 brush = Brush.radialGradient(
-                                    0f to ambientTint.copy(alpha = if (isDark) 0.22f else 0.12f),
-                                    0.6f to ambientTint.copy(alpha = if (isDark) 0.07f else 0.04f),
+                                    0f to ambientTint.copy(alpha = if (isDark) 0.24f else 0.14f),
+                                    0.55f to ambientTint.copy(alpha = if (isDark) 0.08f else 0.04f),
                                     1f to Color.Transparent,
                                     center = center,
                                     radius = radius,
@@ -826,69 +909,278 @@ internal fun ArtistEditorialHero(
                                 center = center,
                             )
                         },
-                    contentAlignment = Alignment.Center,
                 ) {
-                    Surface(
+                    // 右上角低透明度 M3E 有机形状水印，增强刊物空间感而不喧宾夺主。
+                    Box(
                         modifier = Modifier
-                            .size(avatarSize)
-                            .border(1.dp, highlightBorder, heroShape),
-                        shape = heroShape,
-                        color = colors.surfaceContainerHigh,
-                        shadowElevation = 6.dp,
+                            .align(Alignment.TopEnd)
+                            .offset(x = 44.dp, y = (-42).dp)
+                            .size(188.dp)
+                            .clip(decorShape)
+                            .background(
+                                ambientTint.copy(alpha = if (isDark) 0.08f else 0.07f),
+                            ),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.fillMaxSize()) {
-                            CpCoverPlaceholder(
-                                modifier = Modifier.fillMaxSize(),
-                                corner = 28.dp,
-                                animated = false,
+                        Box(
+                            modifier = Modifier
+                                .padding(start = 20.dp, top = 20.dp, bottom = 20.dp)
+                                .hoverable(avatarInteraction)
+                                .graphicsLayer {
+                                    scaleX = avatarScale
+                                    scaleY = avatarScale
+                                }
+                                .drawBehind {
+                                    val center = Offset(size.width / 2f, size.height * 0.52f)
+                                    val radius = size.maxDimension * 0.92f
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            0f to ambientTint.copy(alpha = if (isDark) 0.26f else 0.14f),
+                                            0.6f to ambientTint.copy(alpha = if (isDark) 0.08f else 0.04f),
+                                            1f to Color.Transparent,
+                                            center = center,
+                                            radius = radius,
+                                        ),
+                                        radius = radius,
+                                        center = center,
+                                    )
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Surface(
+                                modifier = Modifier
+                                    .size(avatarSize)
+                                    .border(1.dp, highlightBorder, heroShape)
+                                    .border(2.dp, avatarRimColor, heroShape),
+                                shape = heroShape,
+                                color = colors.surfaceContainerHigh,
+                                shadowElevation = 8.dp,
+                            ) {
+                                Box(Modifier.fillMaxSize()) {
+                                    CpCoverPlaceholder(
+                                        modifier = Modifier.fillMaxSize(),
+                                        corner = 28.dp,
+                                        animated = false,
+                                    )
+                                    if (hasCover) {
+                                        AsyncImage(
+                                            model = rememberCoverImageRequest(bundle.avatarUrl, targetPx = 1024),
+                                            contentDescription = bundle.nickname,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 20.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            // 身份眉标：主色短胶囊 + 语义身份标签
+                            if (roleLabel != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .width(18.dp)
+                                            .height(3.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.primary),
+                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = colors.primaryContainer.copy(alpha = if (isDark) 0.72f else 0.9f),
+                                        contentColor = colors.onPrimaryContainer,
+                                    ) {
+                                        CpText(
+                                            text = roleLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = 0.6.sp,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            // 编辑式展示大标题：长艺名自动缩字，不截断。
+                            val artistName = bundle.nickname.ifBlank { s.account.unknownUser }
+                            CpAutoSizeText(
+                                text = artistName,
+                                style = CpExpTitle.hero(artistName),
+                                color = colors.onSurface,
+                                maxLines = 2,
+                                minFontSize = 16.sp,
+                                modifier = Modifier.fillMaxWidth(),
                             )
-                            if (hasCover) {
-                                AsyncImage(
-                                    model = rememberCoverImageRequest(bundle.avatarUrl, targetPx = 1024),
-                                    contentDescription = bundle.nickname,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
+                            // 简介并入桌面英雄卡内部，形成完整刊头重心。
+                            bundle.signature?.takeIf { it.isNotBlank() }?.let { signature ->
+                                CpExpandableText(
+                                    text = signature.trim(),
+                                    collapsedMaxLines = 2,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurfaceVariant,
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
+                            }
+                            // 底部节奏行：左置 M3E 双层排印统计条，右/同行流式放置主次操作。
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (stats.isNotEmpty()) {
+                                    ArtistHeroStatStrip(stats = stats)
+                                }
+                                if (onPlayAll != null && onShufflePlay != null) {
+                                    CpSplitButton(
+                                        onLeadingClick = onPlayAll,
+                                        leadingContent = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PlayArrow,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            CpText(
+                                                text = s.library.playAll,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                            )
+                                        },
+                                        onTrailingClick = onShufflePlay,
+                                        trailingContent = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Shuffle,
+                                                contentDescription = s.album.shufflePlay,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        },
+                                        trailingWidth = 50.dp,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = colors.primary,
+                                            contentColor = colors.onPrimary,
+                                        ),
+                                        modifier = Modifier
+                                            .width(196.dp)
+                                            .height(42.dp),
+                                    )
+                                }
+                                if (onOpenChat != null) {
+                                    FilledTonalButton(
+                                        onClick = onOpenChat,
+                                        modifier = Modifier.height(42.dp),
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = colors.secondaryContainer,
+                                            contentColor = colors.onSecondaryContainer,
+                                        ),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Email,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        CpText(
+                                            text = s.account.sendMessage,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 24.dp, end = 20.dp, top = 20.dp, bottom = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    // 艺名：桌面用 CpExpTitle.hero（36/38sp 的编辑式大标题）+ 自动缩字兜底，
-                    // 长名字在窄栏里自动缩到 16sp 而不是被省略号切掉；颜色取面板内容色，
-                    // 不用 onSurface —— 面板是 primaryContainer 渐变（见 AlbumTitle 同款注释）。
-                    val artistName = bundle.nickname.ifBlank { s.account.unknownUser }
-                    CpAutoSizeText(
-                        text = artistName,
-                        style = CpExpTitle.hero(artistName),
-                        color = onContainer,
-                        maxLines = 2,
-                        minFontSize = 16.sp,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+            }
+        }
+    }
+}
+
+private data class ArtistHeroMetric(
+    val count: Int,
+    val label: String,
+    val accent: Color,
+)
+
+/**
+ * M3E 双层排印统计栏：用 tonal 容器聚合艺人计数，以强调色点 + 加粗数值 + 弱化单位拉出节奏。
+ */
+@Composable
+private fun ArtistHeroStatStrip(stats: List<ArtistHeroMetric>) {
+    val colors = MaterialTheme.colorScheme
+    val isDark = LocalIsDarkTheme.current
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = if (isDark) {
+            colors.surfaceContainerLowest.copy(alpha = 0.62f)
+        } else {
+            colors.surfaceContainerLowest.copy(alpha = 0.78f)
+        },
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (isDark) 0.24f else 0.36f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            stats.forEachIndexed { index, metric ->
+                if (index > 0) {
                     Box(
                         Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(onContainer.copy(alpha = 0.14f)),
+                            .width(1.dp)
+                            .height(22.dp)
+                            .background(colors.outlineVariant.copy(alpha = 0.35f)),
                     )
-                    heroStats()
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(metric.accent),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                        CpText(
+                            text = formatHeroMetricCount(metric.count),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                        )
+                        CpText(
+                            text = metric.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
-        bundle.signature?.takeIf { it.isNotBlank() }?.let { signature ->
-            CpExpandableText(
-                text = signature.trim(),
-                collapsedMaxLines = 3,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = CpSpacing.pageHorizontal, vertical = 6.dp),
-            )
-        }
     }
+}
+
+private fun formatHeroMetricCount(count: Int): String = when {
+    count >= 100_000 -> "${count / 10_000}w"
+    count >= 10_000 -> {
+        val w = count / 10_000
+        val decimal = (count % 10_000) / 1_000
+        if (decimal > 0) "$w.${decimal}w" else "${w}w"
+    }
+    else -> count.toString()
 }
