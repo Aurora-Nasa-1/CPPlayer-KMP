@@ -70,6 +70,9 @@ object FlickEngineManager {
         get() = RustEngine.isAvailable
 
     private var activeDynamicPlayer: DynamicAndroidPlatformPlayer? = null
+    /** 冷启动通过 USB_DEVICE_ATTACHED 拉起 Activity 时缓存设备，待播放器与权限广播接收器就绪后补发。 */
+    @Volatile
+    private var pendingAttachedUsbDevice: UsbDevice? = null
 
     /**
      * 根据偏好设置与底层可用性创建对应的平台播放器（返回支持动态热切换的路由代理）。
@@ -81,6 +84,11 @@ object FlickEngineManager {
     ): PlatformPlayer {
         val player = DynamicAndroidPlatformPlayer(context, storage, preferredEngine)
         activeDynamicPlayer = player
+        val pendingDevice = pendingAttachedUsbDevice
+        pendingAttachedUsbDevice = null
+        if (pendingDevice != null) {
+            player.onUsbDeviceAttachedFromIntent(pendingDevice)
+        }
         return player
     }
 
@@ -124,18 +132,9 @@ object FlickEngineManager {
         ) {
             return
         }
-        val appContext = context.applicationContext ?: context
-        val usbManager = appContext.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return
-        if (!usbManager.hasPermission(device)) {
-            runCatching {
-                usbManager.requestPermission(
-                    device,
-                    AndroidAudioLifecycleManager.createUsbPermissionIntent(appContext, device),
-                )
-            }.onFailure {
-                Log.w(TAG, "Unable to request USB permission from attach intent", it)
-            }
-        }
+        // 播放器与 usbPermissionReceiver 尚未注册：先缓存设备，避免冷启动时申请权限导致广播丢失。
+        pendingAttachedUsbDevice = device
+        Log.d(TAG, "Deferred USB_DEVICE_ATTACHED handling until player initializes (${device.productName})")
     }
 }
 

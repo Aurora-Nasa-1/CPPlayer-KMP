@@ -304,10 +304,13 @@ class AndroidAudioLifecycleManager(
             if (devices.any { it.deviceName == currentName }) {
                 RustEngine.setDirectUsbEnabled(true)
                 RustEngine.setDirectUsbLockEnabled(false)
-                RustEngine.setDirectUsbPlaybackFormat(sampleRate, bitDepth, channels, isDop, isNativeDsd)
-                return true
+                // 校验返回值：若底层 DIRECT_USB_STATE 曾被清空，不能假装复用成功返回 true。
+                if (RustEngine.setDirectUsbPlaybackFormat(sampleRate, bitDepth, channels, isDop, isNativeDsd)) {
+                    return true
+                }
+                Log.w(TAG, "Existing USB connection lost Rust registration ($currentName); re-registering")
             }
-            // 已记录设备实际已经掉线，清理旧句柄后再尝试新设备。
+            // 已记录设备掉线或底层注册态丢失，清理旧句柄后再重新注册。
             releaseUsbDevice()
         }
 
@@ -348,16 +351,19 @@ class AndroidAudioLifecycleManager(
         }
     }
 
-    /** 彻底释放 USB DAC：终止等时传输会话、关闭 idle lock、关闭 UsbDeviceConnection 让内核收回声卡。 */
+    /** 彻底释放 USB DAC：先请求停止与清理、等会话真正退出，再关闭 UsbDeviceConnection 让内核收回声卡。 */
     @Synchronized
     fun releaseUsbDevice() {
         val hadConnection = usbConnection != null
         try {
             RustEngine.setDirectUsbLockEnabled(false)
-            RustEngine.setDirectUsbEnabled(false)
             RustEngine.clearDirectUsbPlayback()
+            RustEngine.setDirectUsbEnabled(false)
             if (hadConnection || RustEngine.isRustDirectUsbSessionActive()) {
-                RustEngine.waitDirectUsbSessionStopped(1500)
+                val stopped = RustEngine.waitDirectUsbSessionStopped(1500)
+                if (!stopped) {
+                    Log.w(TAG, "Timed out waiting for Rust direct USB session to stop before closing fd")
+                }
             }
         } catch (e: Throwable) {
             Log.e(TAG, "Error during USB release", e)
@@ -366,6 +372,18 @@ class AndroidAudioLifecycleManager(
             usbConnection = null
             registeredDeviceName = null
         }
+    }
+
+    /**
+     * 底层 Rust 已回退到 AAudio 时，仅释放 Java 侧 UsbDeviceConnection 与直通注册态，
+     * **不**停止或重启正在运行的 AAudio 引擎，避免「假独占真静音」。
+     */
+    @Synchronized
+    fun releaseUsbRegistrationIfFallback() {
+        if (RustEngine.isRustDirectUsbSessionActive()) return
+        if (usbConnection == null && registeredDeviceName == null) return
+        Log.w(TAG, "Rust fell back from direct USB to AAudio; releasing UsbDeviceConnection ($registeredDeviceName)")
+        releaseUsbDevice()
     }
 
     private fun requestUsbPermission(device: UsbDevice, forcePrompt: Boolean = false) {

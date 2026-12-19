@@ -598,6 +598,11 @@ internal class Media3PlatformPlayer(
         val mediaSource = DefaultMediaSourceFactory(dataSource).createMediaSource(mediaItem)
 
         runOnMainThread {
+            if (!focusController.requestAudioFocus()) {
+                player.pause()
+                _state.value = PlatformPlaybackState.Error("音频焦点被其他应用占用，无法开始播放")
+                return@runOnMainThread
+            }
             player.setMediaSource(mediaSource)
             player.prepare()
             if (startPositionMs > 0) {
@@ -613,13 +618,8 @@ internal class Media3PlatformPlayer(
                 // 走 tracker 反而会挂一个「目标 0」的待定 seek，把位置冻在 0 直到宽限期结束。
                 applySeekToEngine(0L)
             }
-            if (focusController.requestAudioFocus()) {
-                player.volume = (lastRequestedVolume * focusController.currentDuckGain).coerceIn(0f, 1f)
-                player.play()
-            } else {
-                player.pause()
-                _state.value = PlatformPlaybackState.Error("音频焦点被其他应用占用，无法开始播放")
-            }
+            player.volume = (lastRequestedVolume * focusController.currentDuckGain).coerceIn(0f, 1f)
+            player.play()
         }
     }
 
@@ -684,6 +684,11 @@ internal class Media3PlatformPlayer(
             .createMediaSource(mediaItem)
 
         runOnMainThread {
+            if (!focusController.requestAudioFocus()) {
+                player.pause()
+                _state.value = PlatformPlaybackState.Error("音频焦点被其他应用占用，无法开始播放")
+                return@runOnMainThread
+            }
             player.setMediaSource(mediaSource)
             player.prepare()
             if (startPositionMs > 0) {
@@ -692,13 +697,8 @@ internal class Media3PlatformPlayer(
             } else {
                 applySeekToEngine(0L)
             }
-            if (focusController.requestAudioFocus()) {
-                player.volume = (lastRequestedVolume * focusController.currentDuckGain).coerceIn(0f, 1f)
-                player.play()
-            } else {
-                player.pause()
-                _state.value = PlatformPlaybackState.Error("音频焦点被其他应用占用，无法开始播放")
-            }
+            player.volume = (lastRequestedVolume * focusController.currentDuckGain).coerceIn(0f, 1f)
+            player.play()
         }
     }
 
