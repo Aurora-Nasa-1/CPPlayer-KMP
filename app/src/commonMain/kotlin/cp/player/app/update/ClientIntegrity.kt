@@ -16,6 +16,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,10 +24,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** 云端 `app-integrity.json` 清单。 */
+/** Release 资产里的统一完整性清单（`app-integrity.json`）。 */
 @Serializable
 data class ClientIntegrityManifest(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
@@ -37,7 +39,7 @@ data class ClientIntegrityManifest(
     }
 }
 
-/** 单个版本 + 平台 + 渠道的官方客户端指纹。 */
+/** 单个版本 + 平台 + 渠道（+ 可选变体如 `deb` / `tar.gz`）的官方客户端指纹。 */
 @Serializable
 data class ClientIntegrityEntry(
     val version: String,
@@ -45,6 +47,7 @@ data class ClientIntegrityEntry(
     val channel: String? = null,
     val sha256: String,
     val size: Long? = null,
+    val variant: String? = null,
 )
 
 enum class IntegrityStatus {
@@ -86,7 +89,7 @@ internal sealed interface IntegrityManifestParse {
 }
 
 internal sealed interface IntegrityEntryLookup {
-    data class Found(val entry: ClientIntegrityEntry) : IntegrityEntryLookup
+    data class Found(val entries: List<ClientIntegrityEntry>) : IntegrityEntryLookup
     data object MissingVersion : IntegrityEntryLookup
     data object MissingPlatform : IntegrityEntryLookup
 }
@@ -96,10 +99,11 @@ internal sealed interface IntegrityEntryLookup {
  *
  * ## 校验链路
  * 1. 读取当前生效更新源（用户自定义仓库优先，否则编译期 [AppUpstream]）；
- * 2. 从该仓库拉取 `app-integrity.json`（与更新发布走同一仓库，但不复用 Release 资产元数据，
- *    避免被篡改的 Release 元数据同时伪造哈希）；
+ * 2. 通过 Release API 按当前版本 tag（`v<version>` / `debug-v<version>`）查询对应 Release 资产：
+ *    - 读取统一的 `app-integrity.json`（CI 自动合并各平台哈希并发布到 Release）；
+ *    - Android 若无清单资产，再回退到 `.apk` 资产的 GitHub 原生 `digest` 或同名 `.sha256` 资产；
  * 3. 在 IO 线程计算本地客户端指纹 [computeLocalClientSha256]；
- * 4. 按 `(version, platform, channel)` 精确匹配条目并做常量时间比较；
+ * 4. 按 `(version, platform, channel)` 匹配条目（支持 Linux `deb`/`tar.gz` 多变体）并做常量时间比较；
  * 5. 不一致时立即关闭自动检查更新并写入持久化锁存，防止重启或改设置绕过。
  *
  * ## 对抗设计
@@ -107,22 +111,40 @@ internal sealed interface IntegrityEntryLookup {
  * - **锁存不可被网络失败清除**：云端不可达时保留上次 MISMATCH 结论与锁存，不因断网放行。
  * - **清单严格校验**：限制大小与条目数、拒绝非法哈希与重复键（防止歧义条目绕过匹配）。
  * - **分支/本地开发不误报**：非官方构建只打「非官方版本」标签，不弹警告；
- *   自定义仓库若尚未发布清单则视为「未校验」，允许继续自动更新。
+ *   Release 尚未发布本平台校验资产时视为「未校验」，允许继续自动更新。
  * - **不能阻止一切**：客户端校验无法防御彻底重编译并移除校验逻辑的攻击者；
  *   它能发现的是不完整下载、替换文件/资源、二次打包、版本号冒充等常见篡改。
  */
 object ClientIntegrityManager {
     private const val MAX_MANIFEST_CHARS = 512 * 1024
+    private const val MAX_SIDECAR_CHARS = 4 * 1024
     private const val MAX_ENTRIES = 5000
     private const val DETAIL_MAX_CHARS = 300
     private val sha256Regex = Regex("^[0-9a-fA-F]{64}$")
     private val versionRegex = Regex("^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$")
+    private val variantRegex = Regex("^[0-9A-Za-z._-]{1,32}$")
     private val allowedPlatforms = setOf("windows", "linux", "macos", "android", "wasm")
     private val allowedChannels = setOf("stable", "debug")
 
     private val json = Json { ignoreUnknownKeys = false; isLenient = false }
+    private val releaseJson = Json { ignoreUnknownKeys = true; isLenient = true }
     private val client: HttpClient by lazy { createHttpClient() }
     private val mutex = Mutex()
+
+    @Serializable
+    private data class ReleaseMeta(
+        @SerialName("tag_name") val tagName: String = "",
+        val draft: Boolean = false,
+        val assets: List<ReleaseAssetMeta> = emptyList(),
+    )
+
+    @Serializable
+    private data class ReleaseAssetMeta(
+        val name: String = "",
+        @SerialName("browser_download_url") val browserDownloadUrl: String = "",
+        val size: Long? = null,
+        val digest: String? = null,
+    )
 
     private val _result = MutableStateFlow<IntegrityResult?>(null)
     val result: StateFlow<IntegrityResult?> = _result.asStateFlow()
@@ -197,9 +219,22 @@ object ClientIntegrityManager {
         }
 
         val isForkBuild = !AppUpstream.isOfficialBuild
-        val manifestOutcome = fetchManifest(repo)
+        val platform = currentPlatformKey()
+        val manifestOutcome = fetchManifest(repo, AppVersion.versionName, platform, AppVersion.releaseChannel)
         val manifest = when (manifestOutcome) {
             is ManifestFetch.Ok -> manifestOutcome.manifest
+            is ManifestFetch.Missing -> {
+                // 对应版本的 Release 或本平台校验资产尚未发布：按「未校验」放行，不锁存也不弹窗。
+                return IntegrityResult(
+                    status = if (isForkBuild) IntegrityStatus.UNOFFICIAL else IntegrityStatus.UNVERIFIED,
+                    repositoryUrl = repo.displayUrl,
+                    versionName = AppVersion.versionName,
+                    platform = platform,
+                    checkedAtMs = now,
+                    detail = manifestOutcome.reason,
+                    warningRequired = false,
+                )
+            }
             is ManifestFetch.Unavailable -> {
                 // 断网/云端异常：保留上次 MISMATCH 结论（锁存仍在），否则按「无法校验」处理。
                 val persisted = loadPersisted(storage)
@@ -221,7 +256,7 @@ object ClientIntegrityManager {
                     status = status,
                     repositoryUrl = repo.displayUrl,
                     versionName = AppVersion.versionName,
-                    platform = currentPlatformKey(),
+                    platform = platform,
                     checkedAtMs = now,
                     detail = manifestOutcome.reason,
                     warningRequired = false,
@@ -235,41 +270,45 @@ object ClientIntegrityManager {
                 status = if (isForkBuild) IntegrityStatus.UNOFFICIAL else IntegrityStatus.UNAVAILABLE,
                 repositoryUrl = repo.displayUrl,
                 versionName = AppVersion.versionName,
-                platform = currentPlatformKey(),
+                platform = platform,
                 checkedAtMs = now,
                 detail = "local-client-hash-unavailable",
                 warningRequired = false,
             )
         }
 
-        val lookup = lookupEntry(manifest, AppVersion.versionName, currentPlatformKey(), AppVersion.releaseChannel)
+        val lookup = lookupEntry(manifest, AppVersion.versionName, platform, AppVersion.releaseChannel)
         return when (lookup) {
             is IntegrityEntryLookup.Found -> {
-                val expected = lookup.entry.sha256.lowercase()
-                if (constantTimeEqualsHex(localHash.lowercase(), expected)) {
+                val localLower = localHash.lowercase()
+                val matchedEntry = lookup.entries.firstOrNull { entry ->
+                    constantTimeEqualsHex(localLower, entry.sha256.lowercase())
+                }
+                if (matchedEntry != null) {
                     AppUpdateSettings.onIntegrityVerified(storage)
                     IntegrityResult(
                         status = IntegrityStatus.VERIFIED,
                         localSha256 = localHash,
-                        expectedSha256 = expected,
+                        expectedSha256 = matchedEntry.sha256.lowercase(),
                         repositoryUrl = repo.displayUrl,
                         versionName = AppVersion.versionName,
-                        platform = currentPlatformKey(),
+                        platform = platform,
                         checkedAtMs = now,
                         detail = if (isForkBuild) "fork-build" else null,
                         warningRequired = false,
                     )
                 } else {
+                    val expectedDisplay = lookup.entries.first().sha256.lowercase()
                     AppUpdateSettings.onIntegrityMismatch(storage)
                     IntegrityResult(
                         status = IntegrityStatus.MISMATCH,
                         localSha256 = localHash,
-                        expectedSha256 = expected,
+                        expectedSha256 = expectedDisplay,
                         repositoryUrl = repo.displayUrl,
                         versionName = AppVersion.versionName,
-                        platform = currentPlatformKey(),
+                        platform = platform,
                         checkedAtMs = now,
-                        detail = "local client sha256 does not match cloud manifest",
+                        detail = "local client sha256 does not match release asset",
                         warningRequired = warnEligible,
                     )
                 }
@@ -285,9 +324,9 @@ object ClientIntegrityManager {
                         localSha256 = localHash,
                         repositoryUrl = repo.displayUrl,
                         versionName = AppVersion.versionName,
-                        platform = currentPlatformKey(),
+                        platform = platform,
                         checkedAtMs = now,
-                        detail = "cloud manifest has this version but no entry for current platform",
+                        detail = "release integrity asset has this version but no entry for current platform",
                         warningRequired = warnEligible,
                     )
                 } else {
@@ -296,9 +335,9 @@ object ClientIntegrityManager {
                         localSha256 = localHash,
                         repositoryUrl = repo.displayUrl,
                         versionName = AppVersion.versionName,
-                        platform = currentPlatformKey(),
+                        platform = platform,
                         checkedAtMs = now,
-                        detail = "no manifest entry for current platform",
+                        detail = "no release integrity entry for current platform",
                         warningRequired = false,
                     )
                 }
@@ -312,9 +351,9 @@ object ClientIntegrityManager {
                     localSha256 = localHash,
                     repositoryUrl = repo.displayUrl,
                     versionName = AppVersion.versionName,
-                    platform = currentPlatformKey(),
+                    platform = platform,
                     checkedAtMs = now,
-                    detail = "cloud manifest has no entry for this version yet",
+                    detail = "release integrity asset has no entry for this version yet",
                     warningRequired = false,
                 )
             }
@@ -334,29 +373,121 @@ object ClientIntegrityManager {
 
     private sealed interface ManifestFetch {
         data class Ok(val manifest: ClientIntegrityManifest) : ManifestFetch
+        data class Missing(val reason: String) : ManifestFetch
         data class Unavailable(val reason: String) : ManifestFetch
     }
 
-    private suspend fun fetchManifest(repo: UpstreamRepository): ManifestFetch =
-        runCatchingExceptCancellation {
-            val response = client.get(repo.integrityManifestUrl) {
+    private fun releaseTagFor(version: String, channel: String): String =
+        if (channel.equals("debug", ignoreCase = true)) "debug-v$version" else "v$version"
+
+    private suspend fun fetchManifest(
+        repo: UpstreamRepository,
+        version: String,
+        platform: String,
+        channel: String,
+    ): ManifestFetch = runCatchingExceptCancellation {
+        val tag = releaseTagFor(version, channel)
+        val releaseResp = client.get(repo.releaseByTagApiUrl(tag)) {
+            header(HttpHeaders.Accept, "application/vnd.github.v3+json")
+            header(HttpHeaders.UserAgent, "CPPlayer/${AppVersion.versionName}")
+        }
+        if (releaseResp.status == HttpStatusCode.NotFound) {
+            return@runCatchingExceptCancellation ManifestFetch.Missing("release $tag not found")
+        }
+        if (!releaseResp.status.isSuccess()) {
+            return@runCatchingExceptCancellation ManifestFetch.Unavailable("HTTP ${releaseResp.status.value}")
+        }
+        val release = runCatching { releaseJson.decodeFromString<ReleaseMeta>(releaseResp.bodyAsText()) }
+            .getOrNull() ?: return@runCatchingExceptCancellation ManifestFetch.Unavailable("malformed release metadata")
+        if (release.draft) {
+            return@runCatchingExceptCancellation ManifestFetch.Missing("release $tag is draft")
+        }
+
+        // 1. 读取 Release 下的统一清单资产 app-integrity.json
+        val manifestAsset = release.assets.firstOrNull { it.name.equals("app-integrity.json", ignoreCase = true) }
+        if (manifestAsset != null) {
+            val url = manifestAsset.browserDownloadUrl.trim()
+            if (!url.startsWith("https://", ignoreCase = true)) {
+                return@runCatchingExceptCancellation ManifestFetch.Unavailable("insecure integrity asset url")
+            }
+            val assetResp = client.get(url) {
                 header(HttpHeaders.Accept, "application/json")
                 header(HttpHeaders.UserAgent, "CPPlayer/${AppVersion.versionName}")
             }
-            if (!response.status.isSuccess()) {
-                return@runCatchingExceptCancellation ManifestFetch.Unavailable("HTTP ${response.status.value}")
+            if (!assetResp.status.isSuccess()) {
+                return@runCatchingExceptCancellation ManifestFetch.Unavailable("HTTP ${assetResp.status.value} fetching ${manifestAsset.name}")
             }
-            val raw = response.bodyAsText()
+            val raw = assetResp.bodyAsText()
             if (raw.length > MAX_MANIFEST_CHARS) {
-                return@runCatchingExceptCancellation ManifestFetch.Unavailable("integrity manifest too large")
+                return@runCatchingExceptCancellation ManifestFetch.Unavailable("integrity asset too large")
             }
-            when (val parsed = parseIntegrityManifest(raw)) {
+            return@runCatchingExceptCancellation when (val parsed = parseIntegrityManifest(raw)) {
                 is IntegrityManifestParse.Ok -> ManifestFetch.Ok(parsed.manifest)
                 is IntegrityManifestParse.Invalid -> ManifestFetch.Unavailable("invalid manifest: ${parsed.reason}")
             }
-        }.getOrElse { err ->
-            ManifestFetch.Unavailable(err.message ?: err::class.simpleName ?: "network error")
         }
+
+        // 3. Android 回退：直接读取 Release 中对应 APK 资产的原生 digest 或 .sha256 sidecar 资产
+        if (platform.equals("android", ignoreCase = true)) {
+            val apkAsset = release.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+                .let { candidates ->
+                    candidates.firstOrNull { it.name.endsWith("-debug.apk", ignoreCase = true) && channel.equals("debug", ignoreCase = true) }
+                        ?: candidates.firstOrNull()
+                }
+            if (apkAsset != null) {
+                val nativeDigest = apkAsset.digest
+                    ?.removePrefix("sha256:")
+                    ?.trim()
+                    ?.takeIf { sha256Regex.matches(it) }
+                if (nativeDigest != null) {
+                    return@runCatchingExceptCancellation ManifestFetch.Ok(
+                        ClientIntegrityManifest(
+                            entries = listOf(
+                                ClientIntegrityEntry(
+                                    version = version,
+                                    platform = "android",
+                                    channel = channel.lowercase(),
+                                    sha256 = nativeDigest.lowercase(),
+                                    size = apkAsset.size,
+                                ),
+                            ),
+                        ),
+                    )
+                }
+                val sidecar = release.assets.firstOrNull {
+                    it.name.equals("${apkAsset.name}.sha256", ignoreCase = true)
+                }
+                if (sidecar != null && sidecar.browserDownloadUrl.startsWith("https://", ignoreCase = true)) {
+                    val sidecarResp = client.get(sidecar.browserDownloadUrl) {
+                        header(HttpHeaders.UserAgent, "CPPlayer/${AppVersion.versionName}")
+                    }
+                    if (sidecarResp.status.isSuccess()) {
+                        val text = sidecarResp.bodyAsText().take(MAX_SIDECAR_CHARS)
+                        val token = text.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
+                        if (sha256Regex.matches(token)) {
+                            return@runCatchingExceptCancellation ManifestFetch.Ok(
+                                ClientIntegrityManifest(
+                                    entries = listOf(
+                                        ClientIntegrityEntry(
+                                            version = version,
+                                            platform = "android",
+                                            channel = channel.lowercase(),
+                                            sha256 = token.lowercase(),
+                                            size = apkAsset.size,
+                                        ),
+                                    ),
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        ManifestFetch.Missing("release $tag has no integrity asset for $platform")
+    }.getOrElse { err ->
+        ManifestFetch.Unavailable(err.message ?: err::class.simpleName ?: "network error")
+    }
 
     /** 严格解析云端完整性清单；任何异常条目都使整份清单失效（避免歧义绕过）。 */
     internal fun parseIntegrityManifest(raw: String): IntegrityManifestParse {
@@ -376,16 +507,20 @@ object ClientIntegrityManager {
             val version = entry.version.trim()
             val platform = entry.platform.trim().lowercase()
             val channel = entry.channel?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            val variant = entry.variant?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
             if (!versionRegex.matches(version)) return IntegrityManifestParse.Invalid("invalid version")
             if (platform !in allowedPlatforms) return IntegrityManifestParse.Invalid("invalid platform")
             if (channel != null && channel !in allowedChannels) {
                 return IntegrityManifestParse.Invalid("invalid channel")
             }
+            if (variant != null && !variantRegex.matches(variant)) {
+                return IntegrityManifestParse.Invalid("invalid variant")
+            }
             if (!sha256Regex.matches(entry.sha256.trim())) {
                 return IntegrityManifestParse.Invalid("invalid sha256")
             }
             if (entry.size != null && entry.size < 0) return IntegrityManifestParse.Invalid("invalid size")
-            val key = "${version.lowercase()}|$platform|${channel ?: "*"}"
+            val key = "${version.lowercase()}|$platform|${channel ?: "*"}|${variant ?: "*"}"
             if (!seen.add(key)) return IntegrityManifestParse.Invalid("duplicate entry key")
         }
         return IntegrityManifestParse.Ok(manifest)
@@ -408,18 +543,24 @@ object ClientIntegrityManager {
             it.platform.trim().equals(targetPlatform, ignoreCase = true)
         }
         if (platformEntries.isEmpty()) return IntegrityEntryLookup.MissingPlatform
-        // 渠道精确匹配优先，其次通配（channel == null）。
-        val matched = platformEntries.firstOrNull {
+        // 渠道精确匹配优先，其次通配（channel == null）；同一平台允许多个变体（如 Linux deb / tar.gz）。
+        val exactChannel = platformEntries.filter {
             it.channel?.trim()?.equals(targetChannel, ignoreCase = true) == true
-        } ?: platformEntries.firstOrNull { it.channel.isNullOrBlank() }
-        return if (matched != null) {
+        }
+        val matched = exactChannel.ifEmpty {
+            platformEntries.filter { it.channel.isNullOrBlank() }
+        }
+        return if (matched.isNotEmpty()) {
             IntegrityEntryLookup.Found(
-                matched.copy(
-                    version = matched.version.trim(),
-                    platform = matched.platform.trim().lowercase(),
-                    channel = matched.channel?.trim()?.lowercase()?.takeIf { it.isNotEmpty() },
-                    sha256 = matched.sha256.trim().lowercase(),
-                ),
+                matched.map { entry ->
+                    entry.copy(
+                        version = entry.version.trim(),
+                        platform = entry.platform.trim().lowercase(),
+                        channel = entry.channel?.trim()?.lowercase()?.takeIf { it.isNotEmpty() },
+                        sha256 = entry.sha256.trim().lowercase(),
+                        variant = entry.variant?.trim()?.lowercase()?.takeIf { it.isNotEmpty() },
+                    )
+                },
             )
         } else {
             IntegrityEntryLookup.MissingPlatform

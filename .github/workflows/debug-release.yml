@@ -103,6 +103,20 @@ jobs:
         run: |
           cp app-android/build/outputs/apk/debug/app-android-debug.apk "CPPlayer-${{ steps.meta.outputs.version }}-android-debug.apk"
 
+      - name: Generate Android integrity fragment
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/record-client-integrity.mjs \
+            --version "$VERSION" \
+            --platform android \
+            --channel debug \
+            --file "CPPlayer-$VERSION-android-debug.apk" \
+            --out "${{ runner.temp }}/app-integrity-android.json"
+          cat "${{ runner.temp }}/app-integrity-android.json"
+
       - name: Generate release notes
         shell: bash
         env:
@@ -122,3 +136,23 @@ jobs:
           prerelease: true
           body_path: ${{ runner.temp }}/RELEASE_NOTES.md
           files: CPPlayer-${{ steps.meta.outputs.version }}-android-debug.apk
+
+      - name: Merge and publish app-integrity.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          merge_args=(--out "$work/app-integrity.json")
+          if gh release download "$RELEASE_TAG" --repo "$GH_REPO" --pattern "app-integrity.json" --dir "$work" 2>/dev/null && [[ -s "$work/app-integrity.json" ]]; then
+            mv "$work/app-integrity.json" "$work/existing.json"
+            merge_args+=(--merge "$work/existing.json")
+          fi
+          merge_args+=(--merge "${{ runner.temp }}/app-integrity-android.json")
+          node scripts/record-client-integrity.mjs "${merge_args[@]}"
+          cat "$work/app-integrity.json"
+          gh release upload "$RELEASE_TAG" "$work/app-integrity.json" --repo "$GH_REPO" --clobber

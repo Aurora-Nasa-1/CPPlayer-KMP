@@ -7,8 +7,8 @@ import java.security.MessageDigest
 /**
  * Android 端本地客户端指纹：直接对当前已安装 APK 文件做 SHA-256。
  *
- * 云端 `app-integrity.json` 中 Android 条目的值即发布 APK 的 SHA-256（与 Release 资产
- * 校验值一致），因此被二次打包、替换 dex/资源或下载截断都会导致哈希不一致。
+ * Release 资产 `app-integrity.json`（或 APK 资产原生 digest / `.sha256` sidecar）中
+ * Android 条目的值即发布 APK 的 SHA-256，因此被二次打包、替换 dex/资源或下载截断都会导致哈希不一致。
  */
 actual fun computeLocalClientSha256(): String? = runCatching {
     val apkPath = ctxOrNull?.applicationInfo?.sourceDir?.takeIf { it.isNotBlank() } ?: return@runCatching null

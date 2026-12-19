@@ -11,28 +11,40 @@
 | 分支开发者改 `AppUpstream` | 清单存在且不一致 → 关闭自动更新，但**不弹窗** | 只显示「非官方版本」小字 |
 | 本地 `desktopRun` / debug 渠道 | 不联网校验、不锁存 | 只显示「非官方版本」小字 |
 
-## 2. 云端清单 `app-integrity.json`
+## 2. Release 完整性资产 `app-integrity.json`
 
-位于仓库根目录，通过当前更新源的原始文件地址拉取（GitHub 默认 `raw.githubusercontent.com/<owner>/<repo>/main/app-integrity.json`）：
+由 GitHub Actions CI 在发版时自动生成并合并为**单个** `app-integrity.json` 资产，上传到对应版本的 GitHub Release（`v<version>` / `debug-v<version>`），无需再手动提交仓库根目录的 `app-integrity.json`：
+
+- `release.yml` / `debug-release.yml`：生成 Android 哈希片段，与 Release 上已有的 `app-integrity.json`（若存在）合并后上传。
+- `desktop-release.yml`：各平台构建任务生成临时片段（不直接上传到 Release），在 `publish` 任务中与 Release 上已有的 `app-integrity.json`（若存在）合并为一个 `app-integrity.json` 后统一上传（Linux 可同时包含 `tar.gz` 与 `deb` 变体）。
+
+客户端校验时通过 Release API（`<releasesApiUrl>/tags/<tag>`）按以下顺序读取：
+
+1. Release 中的统一清单资产 `app-integrity.json`；
+2. Android 回退：对应 `.apk` 资产的 GitHub 原生 `digest`（`sha256:...`）或同名 `.sha256` sidecar 资产。
+
+资产内容格式（与历史 `app-integrity.json` 兼容）：
 
 ```json
 {
   "schemaVersion": 1,
   "entries": [
     {
-      "version": "2.2.0",
+      "version": "2.7.0",
       "platform": "windows",
       "channel": "stable",
       "sha256": "<64 位小写 hex>",
-      "size": 123456
+      "size": 123456,
+      "variant": "deb"
     }
   ]
 }
 ```
 
-- 匹配键为 `version + platform + channel`（`channel` 缺省表示通配，精确渠道优先）。
-- 清单限制 512 KiB / 5000 条；非法哈希、未知平台/渠道、重复匹配键会让整份清单被拒绝。
-- 清单已有当前版本的其他平台条目、却缺少当前平台条目时，官方构建按篡改处理。
+- 匹配键为 `version + platform + channel + variant`（`channel` / `variant` 缺省表示通配，精确渠道优先；同平台支持多变体）。
+- 清单限制 512 KiB / 5000 条；非法哈希、未知平台/渠道、非法变体名、重复匹配键会让整份清单被拒绝。
+- 若对应版本的 Release 或本平台资产尚未发布，按「未校验」放行（不锁存也不弹窗），避免并行流水线时间差或旧版本误报。
+- 清单资产存在且已包含当前版本的其他平台条目、却缺少当前平台条目时，官方构建按篡改处理。
 
 ### 2.1 各平台 `sha256` 的来源
 
@@ -43,13 +55,15 @@
 | Android | 发布 APK 文件本身的 SHA-256（运行时对 `applicationInfo.sourceDir` 计算） |
 
 桌面端可执行文件都支持无界面参数 `--print-client-sha256`（在任何 UI/预热之前计算并退出），
-发布后可用它回填清单：
+CI 与本地脚本都会调用它生成 `app-integrity-<platform>.json`：
 
 ```bash
-node scripts/record-client-integrity.mjs --version 2.2.0 --platform windows \
-  --sha256 "$(./CPPlayer.exe --print-client-sha256)"
-node scripts/record-client-integrity.mjs --version 2.2.0 --platform android \
-  --file CPPlayer-2.2.0-android.apk
+node scripts/record-client-integrity.mjs --version 2.7.0 --platform windows \
+  --sha256 "$(./CPPlayer.exe --print-client-sha256)" \
+  --out app-integrity-windows.json
+node scripts/record-client-integrity.mjs --version 2.7.0 --platform android \
+  --file CPPlayer-2.7.0-android.apk \
+  --out app-integrity-android.json
 ```
 
 ## 3. 用户自定义更新源

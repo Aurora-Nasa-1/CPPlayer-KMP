@@ -46,7 +46,10 @@ data class UpstreamRepository(
         UpstreamApiStyle.GITEA -> "$apiBase/repos/$owner/$repo/releases"
     }
 
-    /** 仓库内原始文件 URL（app-update.json / app-integrity.json 等）。 */
+    /** 按 tag 查询单条 Release（含 assets 列表，用于读取完整性校验资产）。 */
+    fun releaseByTagApiUrl(tag: String): String = "$releasesApiUrl/tags/$tag"
+
+    /** 仓库内原始文件 URL（app-update.json 等）。 */
     fun rawFileUrl(fileName: String): String = when (style) {
         UpstreamApiStyle.GITHUB -> "$rawBase/$owner/$repo/$branch/$fileName"
         UpstreamApiStyle.GITEA -> "$webBase/$owner/$repo/raw/branch/$branch/$fileName"
@@ -54,6 +57,7 @@ data class UpstreamRepository(
 
     val updateManifestUrl: String get() = rawFileUrl("app-update.json")
 
+    /** @deprecated 完整性校验已迁移至 GitHub Release 资产 `app-integrity.json`。 */
     val integrityManifestUrl: String get() = rawFileUrl("app-integrity.json")
 
     /** 规范化标识，用于缓存隔离与日志；不含 scheme 之外的易变部分。 */
