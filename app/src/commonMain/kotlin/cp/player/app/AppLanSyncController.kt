@@ -12,6 +12,7 @@ import cp.player.core.sync.HandoffResult
 import cp.player.core.sync.HandoffTrack
 import cp.player.core.sync.PeerState
 import cp.player.core.sync.Peers
+import cp.player.core.sync.SYNC_DEFAULT_CHUNK_SIZE
 import cp.player.core.sync.SyncDiscovery
 import cp.player.core.sync.SyncMerge
 import cp.player.core.sync.SyncSnapshot
@@ -51,7 +52,8 @@ internal class AppLanSyncController(
         const val KEY_LAN_VISIBLE = "lan_visible"
         const val KEY_LAN_SYNC = "lan_sync_enabled"
         const val SYNC_INTERVAL_MS = 60_000L
-        const val SYNC_MAX_INGEST = 5_000
+        const val SYNC_CHUNK_SIZE = SYNC_DEFAULT_CHUNK_SIZE
+        const val SYNC_MAX_PAGES = 200
     }
 
     val deviceIdentity: DeviceIdentity by lazy {
@@ -251,31 +253,66 @@ internal class AppLanSyncController(
         var pushed = 0
         val collected = ArrayList<PlayRecord>()
         online.forEach { peer ->
-            val snapshot = SyncTransport.pull(peer.address) ?: return@forEach
+            val theirsRaw = pullAllRecords(peer.address) ?: return@forEach
             contacted++
             val mine = insights.recordsSnapshot()
-            val theirs = SyncMerge.sanitize(snapshot.records, now)
-            val union = SyncMerge.merge(mine, theirs)
-            pushed += SyncTransport.push(
-                peer.address,
-                SyncSnapshot(deviceId = deviceIdentity.deviceId, name = deviceIdentity.name, records = union),
-            )
-            collected.addAll(SyncMerge.missing(mine, union))
+            val theirs = SyncMerge.sanitize(theirsRaw, now)
+            val missingOnPeer = SyncMerge.missing(theirs, mine)
+            if (missingOnPeer.isNotEmpty()) {
+                val totalToPush = missingOnPeer.size
+                missingOnPeer.chunked(SYNC_CHUNK_SIZE).forEachIndexed { idx, chunk ->
+                    val offset = idx * SYNC_CHUNK_SIZE
+                    pushed += SyncTransport.push(
+                        peer.address,
+                        SyncSnapshot(
+                            deviceId = deviceIdentity.deviceId,
+                            name = deviceIdentity.name,
+                            records = chunk,
+                            totalCount = totalToPush,
+                            offset = offset,
+                            hasMore = offset + chunk.size < totalToPush,
+                        ),
+                    )
+                }
+            }
+            collected.addAll(SyncMerge.missing(mine, theirs))
         }
-        val incoming = collected.take(SYNC_MAX_INGEST)
-        val received = insights.appendSyncedRecords(incoming)
+        val incoming = SyncMerge.deduplicate(collected)
+        val received = insights.appendSyncedRecords(incoming, sorted = true)
         _lanSyncState.value = _lanSyncState.value.copy(
             lastSyncAt = now,
             lastSyncSummary = "联系 $contacted 台 · 收到 $received 条 · 推送 $pushed 条",
         )
     }
 
+    /** 分页拉取对端全部听歌记录；旧对端不支持分页时自动兼容全量返回。 */
+    private fun pullAllRecords(address: String): List<PlayRecord>? {
+        val all = ArrayList<PlayRecord>()
+        var offset = 0
+        repeat(SYNC_MAX_PAGES) {
+            val page = SyncTransport.pullPage(address, offset, SYNC_CHUNK_SIZE)
+                ?: return if (offset == 0) null else SyncMerge.deduplicate(all)
+            if (page.records.isEmpty()) return SyncMerge.deduplicate(all)
+            all.addAll(page.records)
+            val nextOffset = offset + page.records.size
+            // 兼容旧对端：若对方未返回 totalCount 且未标 hasMore，视为单页全量返回。
+            if (!page.hasMore && (page.totalCount <= 0 || nextOffset >= page.totalCount)) {
+                return SyncMerge.deduplicate(all)
+            }
+            if (page.records.size < SYNC_CHUNK_SIZE && !page.hasMore) {
+                return SyncMerge.deduplicate(all)
+            }
+            offset = nextOffset
+        }
+        return SyncMerge.deduplicate(all)
+    }
+
     private fun ingestRemote(snapshot: SyncSnapshot): Int {
         val now = currentTimeMillis()
         val insights = insightsProvider()
         val valid = SyncMerge.sanitize(snapshot.records, now)
-        val missing = SyncMerge.missing(insights.recordsSnapshot(), valid).take(SYNC_MAX_INGEST)
+        val missing = SyncMerge.missing(insights.recordsSnapshot(), valid)
         if (missing.isEmpty()) return 0
-        return insights.appendSyncedRecords(missing, errorOnPartial = "部分听歌记录写入失败")
+        return insights.appendSyncedRecords(missing, sorted = true, errorOnPartial = "部分听歌记录写入失败")
     }
 }

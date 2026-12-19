@@ -16,9 +16,13 @@ import cp.player.core.insights.Insights
 import cp.player.core.insights.InsightsStore
 import cp.player.core.insights.InsightsSummary
 import cp.player.core.insights.InsightsTrackMeta
+import cp.player.core.insights.PLAY_RECORD_SCHEMA_VERSION
 import cp.player.core.insights.PlayRecord
+import cp.player.core.insights.TasteHookHub
+import cp.player.core.insights.TasteHookListener
 import cp.player.core.music.CPMediaId
 import cp.player.core.music.TrackSummary
+import cp.player.core.playback.LyricsState
 import cp.player.core.playback.PlaybackUiState
 import cp.player.core.provider.BackendProvider
 import cp.player.core.scrobble.ScrobbleHub
@@ -31,6 +35,9 @@ import cp.player.core.util.currentTimeMillis
 import cp.player.core.util.localDateTimeOf
 import cp.player.core.util.runCatchingExceptCancellation
 import cp.player.sdk.FailureCategory
+import cp.player.sdk.ListeningTasteEvent
+import cp.player.sdk.PlaybackProgressSnapshot
+import cp.player.sdk.TasteEventKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -71,6 +78,8 @@ internal class AppInsightsController(
 
     private companion object {
         const val MAX_TICK_MS = 2_000L
+        const val PROGRESS_HOOK_INTERVAL_MS = 3_000L
+        const val SEEK_DETECT_MIN_DELTA_MS = 4_000L
         const val KEY_LISTENING_RECORDING_ENABLED = "insights_recording_enabled"
         const val KEY_LISTENING_INCOGNITO = "insights_incognito"
         const val KEY_LISTENING_MIN_RECORD_SEC = "insights_min_record_sec"
@@ -150,6 +159,7 @@ internal class AppInsightsController(
 
     private class ListeningSession(
         val mediaId: String,
+        val rawTrackId: String,
         val name: String,
         var artist: String,
         var album: String?,
@@ -158,17 +168,47 @@ internal class AppInsightsController(
         var artists: List<String>,
         val provider: String,
         val sourceType: String?,
+        val sourceId: String?,
         var qualityLabel: String?,
         var playbackSpeed: Float,
         val startedAt: Long,
         var durationMs: Long,
+        val startPositionMs: Long,
+        val recommendationSource: String?,
+        var repeatMode: String,
+        var shuffleEnabled: Boolean,
     ) {
         var playedMs: Long = 0L
         var lastTick: Long = startedAt
-        var lastPositionMs: Long = 0L
+        var lastPositionMs: Long = startPositionMs
+        var maxPositionMs: Long = startPositionMs
+        var segmentMask: Int = 0
         var lastFavorite: Boolean = false
         var favoriteObserved: Boolean = false
+        var wasPlayingObserved: Boolean = false
+        var wasPlaying: Boolean = false
+        var wasBuffering: Boolean = false
+        var pauseCount: Int = 0
+        var pauseMs: Long = 0L
+        var bufferingCount: Int = 0
+        var bufferingMs: Long = 0L
+        var seekCount: Int = 0
+        var seekForwardCount: Int = 0
+        var seekBackwardCount: Int = 0
+        var loopRestartCount: Int = 0
+        var likedDuringPlay: Boolean = false
+        var unlikedDuringPlay: Boolean = false
+        var dislikedDuringPlay: Boolean = false
+        var addedToPlaylistDuringPlay: Boolean = false
+        var lyricsOpened: Boolean = false
+        var volumeSum: Double = 0.0
+        var volumeSamples: Int = 0
+        var lastProgressEmitMs: Long = 0L
     }
+
+    @Volatile
+    private var activeSession: ListeningSession? = null
+    private var unsubscribeSessionHooks: (() -> Unit)? = null
 
     fun todayKey(): String = Insights.dateKeyOf(currentTimeMillis())
 
@@ -203,6 +243,23 @@ internal class AppInsightsController(
                     Insights.applyTrackMeta(stripped, snapshot, preferMetaCover = true)
                 }
                 _listeningRecords.value = enriched
+                TasteHookHub.shared.seedFromRecords(enriched)
+            }
+            if (unsubscribeSessionHooks == null) {
+                unsubscribeSessionHooks = TasteHookHub.shared.registerListener(object : TasteHookListener {
+                    override fun onTasteEvent(providerId: String?, event: ListeningTasteEvent) {
+                        val s = activeSession ?: return
+                        if (providerId != null && providerId != s.provider) return
+                        if (event.trackId.isNullOrBlank() || event.trackId != s.rawTrackId) return
+                        when (event.kind) {
+                            TasteEventKind.FAVORITED -> s.likedDuringPlay = true
+                            TasteEventKind.UNFAVORITED -> s.unlikedDuringPlay = true
+                            TasteEventKind.DISLIKED -> s.dislikedDuringPlay = true
+                            TasteEventKind.ADDED_TO_PLAYLIST -> s.addedToPlaylistDuringPlay = true
+                            else -> Unit
+                        }
+                    }
+                })
             }
             recomputeInsights()
             startListeningCoverEnricher()
@@ -211,9 +268,15 @@ internal class AppInsightsController(
 
             var session: ListeningSession? = null
             try {
-                backend.playbackController.state.collect { st -> session = advanceSession(session, st) }
+                backend.playbackController.state.collect { st ->
+                    session = advanceSession(session, st)
+                    activeSession = session
+                }
             } finally {
-                session?.let { closeSession(it) }
+                session?.let { closeSession(it, completionReason = "app_exit") }
+                activeSession = null
+                unsubscribeSessionHooks?.invoke()
+                unsubscribeSessionHooks = null
             }
         }
     }
@@ -223,7 +286,13 @@ internal class AppInsightsController(
         val track = st.currentTrack
         val now = currentTimeMillis()
         if (track == null || !recordingAllowed) {
-            current?.let { closeSession(it, reachedTail = false) }
+            current?.let {
+                closeSession(
+                    it,
+                    reachedTail = false,
+                    completionReason = if (!recordingAllowed) "recording_disabled" else "stopped",
+                )
+            }
             return null
         }
         var session = current
@@ -233,24 +302,83 @@ internal class AppInsightsController(
             Insights.detectLoopRestart(session.lastPositionMs, st.positionMs, session.durationMs)
 
         if (session == null || session.mediaId != track.id || loopRestarted) {
-            current?.let { closeSession(it, reachedTail = loopRestarted || reachedTailOf(st)) }
-            val isLocal = providerIdOf(track.id) == "local"
+            current?.let {
+                val tail = loopRestarted || reachedTailOf(st)
+                if (loopRestarted) it.loopRestartCount += 1
+                closeSession(
+                    it,
+                    reachedTail = tail,
+                    completionReason = when {
+                        loopRestarted -> "loop_restart"
+                        tail -> "natural_end"
+                        else -> "track_switch"
+                    },
+                )
+            }
+            val providerId = providerIdOf(track.id)
+            val isLocal = providerId == "local"
             val dur = track.durationMs.takeIf { it > 0 } ?: st.durationMs
+            val startPos = st.positionMs.coerceAtLeast(0L)
+            val recSource = TasteHookHub.shared.recommendationOriginOf(track.id)
+            val artistsList = track.artists.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct()
             session = ListeningSession(
                 mediaId = track.id,
+                rawTrackId = CPMediaId.toRawResourceId(track.id),
                 name = track.name,
                 artist = track.artist,
                 album = track.album,
                 albumId = track.albumResourceId,
                 coverUrl = track.coverUrl,
-                artists = track.artists.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct(),
-                provider = providerIdOf(track.id),
+                artists = artistsList,
+                provider = providerId,
                 sourceType = normalizeSourceType(st.sourceId, isLocal),
+                sourceId = st.sourceId?.take(256),
                 qualityLabel = st.sourceQualityLabel?.takeIf { it.isNotBlank() } ?: st.qualityLevel,
                 playbackSpeed = st.playbackSpeed.takeIf { it > 0f } ?: 1f,
                 startedAt = now,
                 durationMs = dur,
+                startPositionMs = startPos,
+                recommendationSource = recSource,
+                repeatMode = st.repeatMode.name,
+                shuffleEnabled = st.shuffleEnabled,
             )
+            if (loopRestarted) {
+                TasteHookHub.shared.emit(
+                    providerId = providerId,
+                    event = ListeningTasteEvent(
+                        kind = TasteEventKind.LOOP_RESTARTED,
+                        timestampMs = now,
+                        trackId = session.rawTrackId,
+                        artist = session.artist,
+                        album = session.album,
+                        artists = session.artists,
+                        durationMs = dur,
+                        sourceType = session.sourceType,
+                        sourceId = session.sourceId,
+                        recommendationSource = recSource,
+                        tasteScore = 0.5f,
+                    ),
+                    rawMediaId = track.id,
+                )
+            } else {
+                TasteHookHub.shared.emit(
+                    providerId = providerId,
+                    event = ListeningTasteEvent(
+                        kind = TasteEventKind.TRACK_STARTED,
+                        timestampMs = now,
+                        trackId = session.rawTrackId,
+                        artist = session.artist,
+                        album = session.album,
+                        artists = session.artists,
+                        positionMs = startPos,
+                        durationMs = dur,
+                        sourceType = session.sourceType,
+                        sourceId = session.sourceId,
+                        recommendationSource = recSource,
+                    ),
+                    rawMediaId = track.id,
+                )
+            }
             scrobbleHub.onTrackChanged(
                 mediaId = track.id,
                 title = track.name,
@@ -268,14 +396,197 @@ internal class AppInsightsController(
             }
             if (session.artist.isBlank() && track.artist.isNotBlank()) session.artist = track.artist
             val latestQuality = st.sourceQualityLabel?.takeIf { it.isNotBlank() } ?: st.qualityLevel
-            if (!latestQuality.isNullOrBlank()) session.qualityLabel = latestQuality
+            if (!latestQuality.isNullOrBlank() && latestQuality != session.qualityLabel) {
+                session.qualityLabel = latestQuality
+                TasteHookHub.shared.emit(
+                    providerId = session.provider,
+                    event = ListeningTasteEvent(
+                        kind = TasteEventKind.QUALITY_CHANGED,
+                        timestampMs = now,
+                        trackId = session.rawTrackId,
+                        qualityLabel = latestQuality,
+                    ),
+                    rawMediaId = session.mediaId,
+                )
+            }
             if (st.playbackSpeed > 0f) session.playbackSpeed = st.playbackSpeed
+            session.repeatMode = st.repeatMode.name
+            session.shuffleEnabled = st.shuffleEnabled
         }
 
-        if (st.isPlaying) session.playedMs += (now - session.lastTick).coerceIn(0L, MAX_TICK_MS)
-        session.lastTick = now
-        if (st.positionMs > 0) session.lastPositionMs = st.positionMs
+        val elapsedMs = (now - session.lastTick).coerceIn(0L, MAX_TICK_MS)
+        if (st.isPlaying) {
+            session.playedMs += elapsedMs
+            session.volumeSum += st.volume.coerceIn(0f, 1f).toDouble()
+            session.volumeSamples += 1
+        } else if (session.wasPlayingObserved && elapsedMs > 0L) {
+            session.pauseMs += elapsedMs
+        }
+        if (st.isBuffering && elapsedMs > 0L) {
+            session.bufferingMs += elapsedMs
+        }
+
+        // 暂停 / 恢复 事件追踪
+        if (!session.wasPlayingObserved) {
+            session.wasPlayingObserved = true
+            session.wasPlaying = st.isPlaying
+        } else if (session.wasPlaying != st.isPlaying) {
+            session.wasPlaying = st.isPlaying
+            if (!st.isPlaying) {
+                session.pauseCount += 1
+                TasteHookHub.shared.emit(
+                    providerId = session.provider,
+                    event = ListeningTasteEvent(
+                        kind = TasteEventKind.PAUSED,
+                        timestampMs = now,
+                        trackId = session.rawTrackId,
+                        artist = session.artist,
+                        positionMs = st.positionMs,
+                        durationMs = session.durationMs,
+                        playedMs = session.playedMs,
+                        pauseCount = session.pauseCount,
+                    ),
+                    rawMediaId = session.mediaId,
+                )
+            } else {
+                TasteHookHub.shared.emit(
+                    providerId = session.provider,
+                    event = ListeningTasteEvent(
+                        kind = TasteEventKind.RESUMED,
+                        timestampMs = now,
+                        trackId = session.rawTrackId,
+                        artist = session.artist,
+                        positionMs = st.positionMs,
+                        durationMs = session.durationMs,
+                        playedMs = session.playedMs,
+                    ),
+                    rawMediaId = session.mediaId,
+                )
+            }
+        }
+
+        // 缓冲次数追踪
+        if (!session.wasBuffering && st.isBuffering) {
+            session.bufferingCount += 1
+        }
+        session.wasBuffering = st.isBuffering
+
+        // 歌词打开信号追踪
+        if (!session.lyricsOpened && (st.lyrics is LyricsState.Success || st.lyricsInfo != null)) {
+            session.lyricsOpened = true
+            TasteHookHub.shared.emit(
+                providerId = session.provider,
+                event = ListeningTasteEvent(
+                    kind = TasteEventKind.LYRICS_VIEWED,
+                    timestampMs = now,
+                    trackId = session.rawTrackId,
+                    artist = session.artist,
+                    positionMs = st.positionMs,
+                    durationMs = session.durationMs,
+                ),
+                rawMediaId = session.mediaId,
+            )
+        }
+
+        // 进度跳转（前拖跳过 / 后拖重听副歌）检测
+        val prevPos = session.lastPositionMs
+        val curPos = st.positionMs.coerceAtLeast(0L)
         if (st.durationMs > 0) session.durationMs = st.durationMs
+        if (prevPos > 0L && curPos > 0L && !loopRestarted) {
+            val deltaPos = curPos - prevPos
+            val expectedAdvance = (elapsedMs * session.playbackSpeed).toLong() + 3_000L
+            val seekThreshold = maxOf(SEEK_DETECT_MIN_DELTA_MS, expectedAdvance)
+            if (deltaPos > seekThreshold) {
+                session.seekCount += 1
+                session.seekForwardCount += 1
+                TasteHookHub.shared.emit(
+                    providerId = session.provider,
+                    event = ListeningTasteEvent(
+                        kind = TasteEventKind.SEEK_FORWARD,
+                        timestampMs = now,
+                        trackId = session.rawTrackId,
+                        artist = session.artist,
+                        positionMs = prevPos,
+                        targetPositionMs = curPos,
+                        durationMs = session.durationMs,
+                        seekForwardCount = session.seekForwardCount,
+                    ),
+                    rawMediaId = session.mediaId,
+                )
+            } else if (deltaPos < -SEEK_DETECT_MIN_DELTA_MS) {
+                session.seekCount += 1
+                session.seekBackwardCount += 1
+                TasteHookHub.shared.emit(
+                    providerId = session.provider,
+                    event = ListeningTasteEvent(
+                        kind = TasteEventKind.SEEK_BACKWARD,
+                        timestampMs = now,
+                        trackId = session.rawTrackId,
+                        artist = session.artist,
+                        positionMs = prevPos,
+                        targetPositionMs = curPos,
+                        durationMs = session.durationMs,
+                        seekBackwardCount = session.seekBackwardCount,
+                        tasteScore = 0.25f,
+                    ),
+                    rawMediaId = session.mediaId,
+                )
+            }
+        }
+
+        session.lastTick = now
+        if (st.positionMs > 0) {
+            session.lastPositionMs = st.positionMs
+            if (st.positionMs > session.maxPositionMs) session.maxPositionMs = st.positionMs
+            if (st.isPlaying && session.durationMs > 0L) {
+                session.segmentMask = Insights.markSegment(session.segmentMask, st.positionMs, session.durationMs)
+            }
+        }
+
+        // 节流上报实时播放进度快照供音源按需读取或订阅
+        if (session.lastProgressEmitMs == 0L || now - session.lastProgressEmitMs >= PROGRESS_HOOK_INTERVAL_MS) {
+            session.lastProgressEmitMs = now
+            TasteHookHub.shared.publishProgress(
+                providerId = session.provider,
+                snapshot = PlaybackProgressSnapshot(
+                    trackId = session.rawTrackId,
+                    title = session.name,
+                    artist = session.artist,
+                    album = session.album,
+                    isPlaying = st.isPlaying,
+                    isBuffering = st.isBuffering,
+                    positionMs = session.lastPositionMs,
+                    durationMs = session.durationMs,
+                    playedMs = session.playedMs,
+                    playbackSpeed = session.playbackSpeed,
+                    repeatMode = session.repeatMode,
+                    shuffleEnabled = session.shuffleEnabled,
+                    sourceType = session.sourceType,
+                    sourceId = session.sourceId,
+                    qualityLabel = session.qualityLabel,
+                    volume = st.volume.coerceIn(0f, 1f),
+                    isFavorite = st.isFavorite,
+                    updatedAtMs = now,
+                ),
+            )
+            TasteHookHub.shared.emit(
+                providerId = session.provider,
+                event = ListeningTasteEvent(
+                    kind = TasteEventKind.PROGRESS_TICK,
+                    timestampMs = now,
+                    trackId = session.rawTrackId,
+                    artist = session.artist,
+                    positionMs = session.lastPositionMs,
+                    durationMs = session.durationMs,
+                    playedMs = session.playedMs,
+                    coverageRatio = Insights.computeCoverageRatio(session.maxPositionMs, session.durationMs),
+                    sourceType = session.sourceType,
+                    sourceId = session.sourceId,
+                    recommendationSource = session.recommendationSource,
+                ),
+                rawMediaId = session.mediaId,
+            )
+        }
 
         scrobbleHub.onPlaybackProgress(st.isPlaying, st.positionMs, session.durationMs)
         if (!session.favoriteObserved) {
@@ -283,6 +594,22 @@ internal class AppInsightsController(
             session.lastFavorite = st.isFavorite
         } else if (session.lastFavorite != st.isFavorite) {
             session.lastFavorite = st.isFavorite
+            if (st.isFavorite) session.likedDuringPlay = true else session.unlikedDuringPlay = true
+            TasteHookHub.shared.emit(
+                providerId = session.provider,
+                event = ListeningTasteEvent(
+                    kind = if (st.isFavorite) TasteEventKind.FAVORITED else TasteEventKind.UNFAVORITED,
+                    timestampMs = now,
+                    trackId = session.rawTrackId,
+                    artist = session.artist,
+                    album = session.album,
+                    durationMs = session.durationMs,
+                    playedMs = session.playedMs,
+                    recommendationSource = session.recommendationSource,
+                    tasteScore = if (st.isFavorite) 0.9f else -0.6f,
+                ),
+                rawMediaId = session.mediaId,
+            )
             scrobbleHub.onFavoriteChanged(
                 track = ScrobbleTrack(
                     title = track.name,
@@ -321,11 +648,78 @@ internal class AppInsightsController(
         }
     }
 
-    private fun closeSession(session: ListeningSession, reachedTail: Boolean = false) {
+    private fun closeSession(
+        session: ListeningSession,
+        reachedTail: Boolean = false,
+        completionReason: String = if (reachedTail) "natural_end" else "track_switch",
+    ) {
         scrobbleHub.onTrackEnded(reachedEnd = reachedTail)
+        val now = currentTimeMillis()
+        val (completed, skipped) = Insights.classify(session.playedMs, session.durationMs, reachedTail)
+        val bitmapCoverage = Insights.coverageFromBitmap(session.segmentMask)
+        val positionCoverage = Insights.computeCoverageRatio(session.maxPositionMs, session.durationMs)
+        val coverage = maxOf(bitmapCoverage, positionCoverage)
+        val bitmapHex = Insights.formatSegmentBitmap(session.segmentMask)
+        val avgVol = if (session.volumeSamples > 0) {
+            (session.volumeSum / session.volumeSamples).toFloat().coerceIn(0f, 1f)
+        } else {
+            null
+        }
+        val effectiveMs = (session.playedMs * session.playbackSpeed).toLong().coerceAtLeast(0L)
+
+        // 即使短于本地历史落盘阈值，也向音源/推荐钩子发送跳过信号，便于及时调整推荐。
+        val isShortSkip = !completed && session.playedMs in 500L until (listeningMinRecordSecondsPref.value * 1000L).coerceAtLeast(1_000L)
+        if (completed) {
+            TasteHookHub.shared.emit(
+                providerId = session.provider,
+                event = ListeningTasteEvent(
+                    kind = TasteEventKind.TRACK_COMPLETED,
+                    timestampMs = now,
+                    trackId = session.rawTrackId,
+                    artist = session.artist,
+                    album = session.album,
+                    artists = session.artists,
+                    positionMs = session.lastPositionMs,
+                    durationMs = session.durationMs,
+                    playedMs = session.playedMs,
+                    coverageRatio = coverage,
+                    sourceType = session.sourceType,
+                    sourceId = session.sourceId,
+                    recommendationSource = session.recommendationSource,
+                    completionReason = completionReason,
+                    tasteScore = 0.6f,
+                    segmentBitmap = bitmapHex,
+                ),
+                rawMediaId = session.mediaId,
+            )
+        } else if (skipped || isShortSkip) {
+            TasteHookHub.shared.emit(
+                providerId = session.provider,
+                event = ListeningTasteEvent(
+                    kind = TasteEventKind.TRACK_SKIPPED,
+                    timestampMs = now,
+                    trackId = session.rawTrackId,
+                    artist = session.artist,
+                    album = session.album,
+                    artists = session.artists,
+                    positionMs = session.lastPositionMs,
+                    durationMs = session.durationMs,
+                    playedMs = session.playedMs,
+                    coverageRatio = coverage,
+                    sourceType = session.sourceType,
+                    sourceId = session.sourceId,
+                    recommendationSource = session.recommendationSource,
+                    completionReason = completionReason,
+                    tasteScore = -0.5f,
+                    segmentBitmap = bitmapHex,
+                ),
+                rawMediaId = session.mediaId,
+            )
+        }
+
         val minMs = (listeningMinRecordSecondsPref.value * 1000L).coerceAtLeast(1_000L)
         if (session.playedMs < minMs) return
-        val (completed, skipped) = Insights.classify(session.playedMs, session.durationMs, reachedTail)
+
         val rawRecord = PlayRecord(
             id = "${session.startedAt}-${Random.nextInt(0, Int.MAX_VALUE)}",
             mediaId = session.mediaId,
@@ -345,7 +739,61 @@ internal class AppInsightsController(
             sourceType = session.sourceType,
             qualityLabel = session.qualityLabel,
             playbackSpeed = session.playbackSpeed,
-            endedAt = currentTimeMillis(),
+            endedAt = now,
+            schemaVersion = PLAY_RECORD_SCHEMA_VERSION,
+            sourceId = session.sourceId,
+            startPositionMs = session.startPositionMs,
+            endPositionMs = session.lastPositionMs,
+            maxPositionMs = session.maxPositionMs,
+            coverageRatio = coverage,
+            pauseCount = session.pauseCount,
+            pauseMs = session.pauseMs,
+            bufferingCount = session.bufferingCount,
+            bufferingMs = session.bufferingMs,
+            seekCount = session.seekCount,
+            seekForwardCount = session.seekForwardCount,
+            seekBackwardCount = session.seekBackwardCount,
+            loopRestartCount = session.loopRestartCount,
+            wasNaturalEnd = reachedTail,
+            completionReason = completionReason,
+            repeatMode = session.repeatMode,
+            shuffleEnabled = session.shuffleEnabled,
+            likedDuringPlay = session.likedDuringPlay,
+            unlikedDuringPlay = session.unlikedDuringPlay,
+            dislikedDuringPlay = session.dislikedDuringPlay,
+            addedToPlaylistDuringPlay = session.addedToPlaylistDuringPlay,
+            lyricsOpened = session.lyricsOpened,
+            volumeAvg = avgVol,
+            effectivePlayedMs = effectiveMs,
+            recommendationSource = session.recommendationSource,
+            segmentBitmap = bitmapHex,
+        )
+        TasteHookHub.shared.emit(
+            providerId = session.provider,
+            event = ListeningTasteEvent(
+                kind = TasteEventKind.TRACK_ENDED,
+                timestampMs = now,
+                trackId = session.rawTrackId,
+                artist = session.artist,
+                album = session.album,
+                artists = session.artists,
+                positionMs = session.lastPositionMs,
+                durationMs = session.durationMs,
+                playedMs = session.playedMs,
+                coverageRatio = coverage,
+                sourceType = session.sourceType,
+                sourceId = session.sourceId,
+                recommendationSource = session.recommendationSource,
+                qualityLabel = session.qualityLabel,
+                pauseCount = session.pauseCount,
+                seekForwardCount = session.seekForwardCount,
+                seekBackwardCount = session.seekBackwardCount,
+                loopRestartCount = session.loopRestartCount,
+                completionReason = completionReason,
+                tasteScore = Insights.tasteScoreOf(rawRecord),
+                segmentBitmap = bitmapHex,
+            ),
+            rawMediaId = session.mediaId,
         )
         val cachedMeta = listeningMetaSnapshot[rawRecord.mediaId]
         val record = if (cachedMeta != null) Insights.applyTrackMeta(rawRecord, cachedMeta) else rawRecord

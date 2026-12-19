@@ -77,7 +77,24 @@ actual object SyncTransport {
                 val s = embeddedServer(CIO, port = bindPort, host = bindHost) {
                     routing {
                         get(SYNC_ROUTE_RECORDS) {
-                            call.respondJson(json.encodeToString(snapshotProvider()))
+                            val base = snapshotProvider()
+                            val offsetParam = call.request.queryParameters["offset"]?.toIntOrNull()
+                            val limitParam = call.request.queryParameters["limit"]?.toIntOrNull()
+                            val payload = if (offsetParam != null || limitParam != null) {
+                                val all = base.records
+                                val safeOffset = (offsetParam ?: 0).coerceIn(0, all.size)
+                                val safeLimit = (limitParam ?: SYNC_DEFAULT_CHUNK_SIZE).coerceIn(1, SYNC_DEFAULT_CHUNK_SIZE * 5)
+                                val slice = all.subList(safeOffset, minOf(safeOffset + safeLimit, all.size))
+                                base.copy(
+                                    records = slice,
+                                    totalCount = all.size,
+                                    offset = safeOffset,
+                                    hasMore = safeOffset + slice.size < all.size,
+                                )
+                            } else {
+                                base.copy(totalCount = base.records.size, offset = 0, hasMore = false)
+                            }
+                            call.respondJson(json.encodeToString(payload))
                         }
                         post(SYNC_ROUTE_RECORDS) {
                             val body = call.receiveText()
@@ -144,7 +161,16 @@ actual object SyncTransport {
      * 与 `ExternalPusher.jvm.kt` 同一条既有路径，不为它引入第二个 HTTP 客户端。
      */
     actual fun pull(address: String): SyncSnapshot? {
-        val body = request("GET", "http://$address:$SYNC_HTTP_PORT$SYNC_ROUTE_RECORDS", null) ?: return null
+        val body = request("GET", "http://$address:$SYNC_HTTP_PORT$SYNC_ROUTE_RECORDS", null, readTimeoutMs = 20_000) ?: return null
+        return runCatching { json.decodeFromString(SyncSnapshot.serializer(), body) }.getOrNull()
+    }
+
+    /** 分页拉取对端记录，确保全量历史不会因单响应过大而超时或被截断。 */
+    actual fun pullPage(address: String, offset: Int, limit: Int): SyncSnapshot? {
+        val safeOffset = offset.coerceAtLeast(0)
+        val safeLimit = limit.coerceIn(1, SYNC_DEFAULT_CHUNK_SIZE * 5)
+        val url = "http://$address:$SYNC_HTTP_PORT$SYNC_ROUTE_RECORDS?offset=$safeOffset&limit=$safeLimit"
+        val body = request("GET", url, null, readTimeoutMs = 20_000) ?: return null
         return runCatching { json.decodeFromString(SyncSnapshot.serializer(), body) }.getOrNull()
     }
 
@@ -159,6 +185,7 @@ actual object SyncTransport {
             "POST",
             "http://$address:$SYNC_HTTP_PORT$SYNC_ROUTE_RECORDS",
             json.encodeToString(snapshot),
+            readTimeoutMs = 20_000,
         ) ?: return 0
         return runCatching {
             json.decodeFromString(SyncAck.serializer(), body).accepted

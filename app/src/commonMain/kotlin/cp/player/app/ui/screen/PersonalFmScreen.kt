@@ -217,19 +217,40 @@ class PersonalFmScreen : RoutePage {
                 onShowInfo = { infoTrack = track },
                 onDislike = {
                     scope.launch {
-                        if (AppModel.musicRepository.dislikeSong(mediaId)) {
-                            fetchedTracks = fetchedTracks.filterNot {
-                                CPMediaId.toRawResourceId(it.id) == CPMediaId.toRawResourceId(track.id)
-                            }
-                            val state = AppModel.playback.state.value
-                            if (isMatchingFmSource(state.sourceId, mode)) {
-                                val index = state.queue.indexOfFirst {
-                                    CPMediaId.toRawResourceId(it.mediaId) == CPMediaId.toRawResourceId(mediaId)
-                                }
-                                if (index >= 0) AppModel.playback.removeQueueItem(index)
-                            }
+                        val state = AppModel.playback.state.value
+                        val rawTrackId = CPMediaId.toRawResourceId(track.id)
+                        val cur = state.currentTrack
+                        val playedSec = if (
+                            cur != null &&
+                            CPMediaId.toRawResourceId(cur.id) == rawTrackId
+                        ) {
+                            (state.positionMs / 1000L).toInt().coerceAtLeast(0)
                         } else {
-                            UiEvents.notify(strings.library.operationFailed)
+                            null
+                        }
+                        when (
+                            val res = AppModel.musicRepository.dislikeRecommendation(
+                                songId = mediaId,
+                                scene = "personal_fm",
+                                playedSeconds = playedSec,
+                            )
+                        ) {
+                            is BackendResult.Success -> {
+                                UiEvents.notify(strings.player.disliked)
+                                val updated = fetchedTracks.filterNot {
+                                    CPMediaId.toRawResourceId(it.id) == rawTrackId
+                                }
+                                val existingIds = updated.mapTo(HashSet()) { CPMediaId.toRawResourceId(it.id) }
+                                val extras = res.data.filter { CPMediaId.toRawResourceId(it.id) !in existingIds }
+                                fetchedTracks = updated + extras
+                                if (isMatchingFmSource(state.sourceId, mode)) {
+                                    val index = state.queue.indexOfFirst {
+                                        CPMediaId.toRawResourceId(it.mediaId) == CPMediaId.toRawResourceId(mediaId)
+                                    }
+                                    if (index >= 0) AppModel.playback.removeQueueItem(index)
+                                }
+                            }
+                            else -> UiEvents.notify(strings.library.operationFailed)
                         }
                     }
                 },

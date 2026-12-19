@@ -1060,11 +1060,26 @@ fun PlayerMoreSheets(
             onHandoff = { sheets.showDevicePicker = true },
             onDislike = {
                 scope.launch {
-                    if (AppModel.musicRepository.dislikeSong(track.id)) {
-                        UiEvents.notify(s.player.disliked)
-                        if (controller.state.value.currentTrack?.id == track.id) controller.skipNext()
-                    } else {
-                        UiEvents.notify(s.library.operationFailed)
+                    val src = state.sourceId.orEmpty().lowercase()
+                    val scene = when {
+                        src.contains("fm") -> "personal_fm"
+                        src.contains("daily") || src.contains("-101") || src.contains("每日推荐") -> "daily"
+                        else -> "general"
+                    }
+                    val playedSec = (state.positionMs / 1000L).toInt().coerceAtLeast(0)
+                    when (
+                        AppModel.musicRepository.dislikeRecommendation(
+                            songId = track.id,
+                            scene = scene,
+                            playedSeconds = playedSec,
+                            artist = track.artist,
+                        )
+                    ) {
+                        is cp.player.core.BackendResult.Success -> {
+                            UiEvents.notify(s.player.disliked)
+                            if (controller.state.value.currentTrack?.id == track.id) controller.skipNext()
+                        }
+                        else -> UiEvents.notify(s.library.operationFailed)
                     }
                 }
             },

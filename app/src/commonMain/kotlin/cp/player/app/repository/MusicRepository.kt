@@ -178,6 +178,16 @@ class MusicRepository(
         onRefresh: ((MusicResult<SearchResult>) -> Unit)? = null,
     ): MusicResult<SearchResult> {
         val normalized = keyword.trim()
+        if (normalized.isNotEmpty()) {
+            cp.player.core.insights.TasteHookHub.shared.emit(
+                providerId = AppModel.activeProviderId(),
+                event = cp.player.sdk.ListeningTasteEvent(
+                    kind = cp.player.sdk.TasteEventKind.SEARCH_PERFORMED,
+                    timestampMs = cp.player.core.util.currentTimeMillis(),
+                    query = normalized.take(128),
+                ),
+            )
+        }
         return cacheRead(
             MusicReadCaches.searches,
             "search:$type:$normalized",
@@ -401,7 +411,18 @@ class MusicRepository(
             id, AppModel.activeProviderId(), "album",
         )
         val ok = (unifiedSource?.subscribeAlbum(canonicalId, subscribe) as? BackendResult.Success)?.data == true
-        if (ok) AppModel.notifyAlbumFavoriteResourceChanged(id)
+        if (ok) {
+            AppModel.notifyAlbumFavoriteResourceChanged(id)
+            cp.player.core.insights.TasteHookHub.shared.emit(
+                providerId = AppModel.activeProviderId(),
+                event = cp.player.sdk.ListeningTasteEvent(
+                    kind = if (subscribe) cp.player.sdk.TasteEventKind.ALBUM_SUBSCRIBED else cp.player.sdk.TasteEventKind.ALBUM_UNSUBSCRIBED,
+                    timestampMs = cp.player.core.util.currentTimeMillis(),
+                    albumId = CPMediaId.toRawResourceId(canonicalId),
+                    tasteScore = if (subscribe) 0.7f else -0.4f,
+                ),
+            )
+        }
         return ok
     }
 
@@ -496,19 +517,67 @@ class MusicRepository(
     suspend fun unsubscribePlaylist(id: String): Boolean = subscribePlaylist(id, false)
     suspend fun subscribePlaylist(id: String, subscribe: Boolean): Boolean {
         val canonicalId = canonicalPlaylistId(id)
-        return playlistMutation(canonicalId, unifiedSource?.subscribePlaylist(canonicalId, subscribe))
+        val ok = playlistMutation(canonicalId, unifiedSource?.subscribePlaylist(canonicalId, subscribe))
+        if (ok) {
+            cp.player.core.insights.TasteHookHub.shared.emit(
+                providerId = AppModel.activeProviderId(),
+                event = cp.player.sdk.ListeningTasteEvent(
+                    kind = if (subscribe) cp.player.sdk.TasteEventKind.PLAYLIST_SUBSCRIBED else cp.player.sdk.TasteEventKind.PLAYLIST_UNSUBSCRIBED,
+                    timestampMs = cp.player.core.util.currentTimeMillis(),
+                    playlistId = CPMediaId.toRawResourceId(canonicalId),
+                    tasteScore = if (subscribe) 0.7f else -0.4f,
+                ),
+            )
+        }
+        return ok
     }
     suspend fun addTracksToPlaylist(playlistId: String, ids: List<String>): Boolean {
         val canonicalId = canonicalPlaylistId(playlistId)
         val providerId = AppModel.activeProviderId()
         val tracks = ids.map { cp.player.core.music.CPMediaId.toCanonicalMediaId(it, providerId, "song") }
-        return playlistMutation(canonicalId, unifiedSource?.addTracksToPlaylist(canonicalId, tracks))
+        val ok = playlistMutation(canonicalId, unifiedSource?.addTracksToPlaylist(canonicalId, tracks))
+        if (ok) {
+            val now = cp.player.core.util.currentTimeMillis()
+            val rawPlaylistId = CPMediaId.toRawResourceId(canonicalId)
+            tracks.forEach { mediaId ->
+                cp.player.core.insights.TasteHookHub.shared.emit(
+                    providerId = providerId,
+                    event = cp.player.sdk.ListeningTasteEvent(
+                        kind = cp.player.sdk.TasteEventKind.ADDED_TO_PLAYLIST,
+                        timestampMs = now,
+                        trackId = CPMediaId.toRawResourceId(mediaId),
+                        playlistId = rawPlaylistId,
+                        tasteScore = 0.75f,
+                    ),
+                    rawMediaId = mediaId,
+                )
+            }
+        }
+        return ok
     }
     suspend fun removeTracksFromPlaylist(playlistId: String, ids: List<String>): Boolean {
         val canonicalId = canonicalPlaylistId(playlistId)
         val providerId = AppModel.activeProviderId()
         val tracks = ids.map { cp.player.core.music.CPMediaId.toCanonicalMediaId(it, providerId, "song") }
-        return playlistMutation(canonicalId, unifiedSource?.removeTracksFromPlaylist(canonicalId, tracks))
+        val ok = playlistMutation(canonicalId, unifiedSource?.removeTracksFromPlaylist(canonicalId, tracks))
+        if (ok) {
+            val now = cp.player.core.util.currentTimeMillis()
+            val rawPlaylistId = CPMediaId.toRawResourceId(canonicalId)
+            tracks.forEach { mediaId ->
+                cp.player.core.insights.TasteHookHub.shared.emit(
+                    providerId = providerId,
+                    event = cp.player.sdk.ListeningTasteEvent(
+                        kind = cp.player.sdk.TasteEventKind.REMOVED_FROM_PLAYLIST,
+                        timestampMs = now,
+                        trackId = CPMediaId.toRawResourceId(mediaId),
+                        playlistId = rawPlaylistId,
+                        tasteScore = -0.35f,
+                    ),
+                    rawMediaId = mediaId,
+                )
+            }
+        }
+        return ok
     }
     suspend fun renamePlaylist(playlistId: String, name: String): Boolean {
         val canonicalId = canonicalPlaylistId(playlistId)
@@ -583,14 +652,39 @@ class MusicRepository(
             shouldCache = { it.isNotEmpty() },
             onRefresh = onRefresh,
         ) {
-            unifiedSource?.getSimilarSongs(song)
-                ?: BackendResult.Unsupported("Unified music source is not configured")
+            val providerId = AppModel.activeProviderId()
+            val recCtx = cp.player.core.insights.RecommendationHookRegistry.shared.prepareContext(
+                providerId = providerId,
+                scene = "similar_songs",
+                requestedLimit = 20,
+                seedTrackId = song,
+            )
+            when (val res = unifiedSource?.getSimilarSongs(song)) {
+                is BackendResult.Success -> BackendResult.Success(
+                    cp.player.core.insights.RecommendationHookRegistry.shared.processResults(providerId, recCtx, res.data),
+                )
+                is BackendResult.Error -> res
+                is BackendResult.Unsupported -> res
+                null -> BackendResult.Unsupported("Unified music source is not configured")
+            }
         }
     }
 
     suspend fun getPersonalFm(): MusicResult<List<TrackSummary>> {
-        return unifiedSource?.getPersonalFm()
-            ?: BackendResult.Unsupported("Unified music source is not configured")
+        val source = unifiedSource ?: return BackendResult.Unsupported("Unified music source is not configured")
+        val providerId = AppModel.activeProviderId()
+        val recCtx = cp.player.core.insights.RecommendationHookRegistry.shared.prepareContext(
+            providerId = providerId,
+            scene = "personal_fm",
+            requestedLimit = 6,
+            mode = "DEFAULT",
+        )
+        return when (val res = source.getPersonalFm()) {
+            is BackendResult.Success -> BackendResult.Success(
+                cp.player.core.insights.RecommendationHookRegistry.shared.processResults(providerId, recCtx, res.data),
+            )
+            else -> res
+        }
     }
 
     suspend fun getPersonalFmMode(
@@ -600,8 +694,16 @@ class MusicRepository(
     ): MusicResult<List<TrackSummary>> {
         val source = unifiedSource
             ?: return BackendResult.Unsupported("Unified music source is not configured")
+        val providerId = AppModel.activeProviderId()
+        val recCtx = cp.player.core.insights.RecommendationHookRegistry.shared.prepareContext(
+            providerId = providerId,
+            scene = "personal_fm",
+            requestedLimit = limit,
+            mode = mode,
+            subMode = subMode,
+        )
         val result = source.getPersonalFmMode(mode, subMode, limit)
-        return if (result is BackendResult.Unsupported && mode == "DEFAULT" && subMode.isEmpty()) {
+        val resolved = if (result is BackendResult.Unsupported && mode == "DEFAULT" && subMode.isEmpty()) {
             when (val fallback = source.getPersonalFm()) {
                 is BackendResult.Success -> BackendResult.Success(fallback.data.take(limit))
                 is BackendResult.Error -> fallback
@@ -609,6 +711,12 @@ class MusicRepository(
             }
         } else {
             result
+        }
+        return when (resolved) {
+            is BackendResult.Success -> BackendResult.Success(
+                cp.player.core.insights.RecommendationHookRegistry.shared.processResults(providerId, recCtx, resolved.data),
+            )
+            else -> resolved
         }
     }
 
@@ -645,13 +753,38 @@ class MusicRepository(
     ): MusicResult<List<TrackSummary>> = cacheRead(
         MusicReadCaches.tracks, "home:daily", shouldCache = { it.isNotEmpty() }, onRefresh = onRefresh,
     ) {
-        unifiedSource?.getRecommendedSongs() ?: BackendResult.Unsupported("Unified music source is not configured")
+        val source = unifiedSource ?: return@cacheRead BackendResult.Unsupported("Unified music source is not configured")
+        val providerId = AppModel.activeProviderId()
+        val recCtx = cp.player.core.insights.RecommendationHookRegistry.shared.prepareContext(
+            providerId = providerId,
+            scene = "home_daily",
+            requestedLimit = 30,
+        )
+        when (val res = source.getRecommendedSongs()) {
+            is BackendResult.Success -> BackendResult.Success(
+                cp.player.core.insights.RecommendationHookRegistry.shared.processResults(providerId, recCtx, res.data),
+            )
+            else -> res
+        }
     }
 
     suspend fun refreshDailyRecommendations(byStyle: Boolean): MusicResult<List<TrackSummary>> {
         val source = unifiedSource
             ?: return BackendResult.Unsupported("Unified music source is not configured")
-        return if (byStyle) source.getDailyStyleRecommendations() else source.getRecommendedSongs()
+        val providerId = AppModel.activeProviderId()
+        val scene = if (byStyle) "home_daily_style" else "home_daily"
+        val recCtx = cp.player.core.insights.RecommendationHookRegistry.shared.prepareContext(
+            providerId = providerId,
+            scene = scene,
+            requestedLimit = 30,
+        )
+        val raw = if (byStyle) source.getDailyStyleRecommendations() else source.getRecommendedSongs()
+        return when (raw) {
+            is BackendResult.Success -> BackendResult.Success(
+                cp.player.core.insights.RecommendationHookRegistry.shared.processResults(providerId, recCtx, raw.data),
+            )
+            else -> raw
+        }
     }
 
     suspend fun getRecommendedPlaylists(
@@ -976,14 +1109,71 @@ class MusicRepository(
     suspend fun likeSong(songId: String, like: Boolean): Boolean {
         val providerId = AppModel.activeProviderId()
         val mediaId = cp.player.core.music.CPMediaId.toCanonicalMediaId(songId, providerId, "song")
-        return (unifiedSource?.likeSong(mediaId, like) as? BackendResult.Success)?.data == true
+        val ok = (unifiedSource?.likeSong(mediaId, like) as? BackendResult.Success)?.data == true
+        if (ok) {
+            cp.player.core.insights.TasteHookHub.shared.emit(
+                providerId = providerId,
+                event = cp.player.sdk.ListeningTasteEvent(
+                    kind = if (like) cp.player.sdk.TasteEventKind.FAVORITED else cp.player.sdk.TasteEventKind.UNFAVORITED,
+                    timestampMs = cp.player.core.util.currentTimeMillis(),
+                    trackId = CPMediaId.toRawResourceId(mediaId),
+                    tasteScore = if (like) 0.9f else -0.6f,
+                ),
+                rawMediaId = mediaId,
+            )
+        }
+        return ok
     }
 
     /** 标记「不感兴趣」（推荐流去重）。 */
-    suspend fun dislikeSong(songId: String): Boolean {
+    suspend fun dislikeSong(songId: String): Boolean =
+        dislikeRecommendation(songId, scene = "general") is BackendResult.Success
+
+    /**
+     * 按场景标记「不感兴趣」：
+     * - `daily`（日推）与 `personal_fm`（私人 FM）且为在线曲目时，调用云端负反馈 API 并返回可选替代推荐曲目；
+     * - 其余普通在线曲目及本地曲目仅在本地 `TasteHookHub` 记录屏蔽/降权，不再误调云端 FM 垃圾桶。
+     */
+    suspend fun dislikeRecommendation(
+        songId: String,
+        scene: String = "general",
+        playedSeconds: Int? = null,
+        artist: String? = null,
+    ): MusicResult<List<TrackSummary>> {
         val providerId = AppModel.activeProviderId()
         val mediaId = cp.player.core.music.CPMediaId.toCanonicalMediaId(songId, providerId, "song")
-        return (unifiedSource?.dislikeSong(mediaId) as? BackendResult.Success)?.data == true
+        val parsed = runCatching { CPMediaId.parse(mediaId) }.getOrNull()
+        val resolvedProvider = parsed?.providerId ?: providerId
+        val normalizedScene = scene.trim().lowercase().ifBlank { "general" }
+        val isCloudFeedbackScene = normalizedScene == "daily" || normalizedScene == "personal_fm"
+        val isLocalTrack = resolvedProvider == "local"
+
+        val result: MusicResult<List<TrackSummary>> = if (isCloudFeedbackScene && !isLocalTrack) {
+            unifiedSource?.dislikeRecommendation(
+                mediaId = mediaId,
+                scene = normalizedScene,
+                playedSeconds = playedSeconds?.coerceAtLeast(0),
+            ) ?: return BackendResult.Unsupported("Unified music source is not configured")
+        } else {
+            BackendResult.Success(emptyList())
+        }
+
+        if (result is BackendResult.Success) {
+            cp.player.core.insights.TasteHookHub.shared.emit(
+                providerId = resolvedProvider,
+                event = cp.player.sdk.ListeningTasteEvent(
+                    kind = cp.player.sdk.TasteEventKind.DISLIKED,
+                    timestampMs = cp.player.core.util.currentTimeMillis(),
+                    trackId = CPMediaId.toRawResourceId(mediaId),
+                    artist = artist?.takeIf { it.isNotBlank() },
+                    sourceType = normalizedScene,
+                    recommendationSource = normalizedScene,
+                    tasteScore = -1f,
+                ),
+                rawMediaId = mediaId,
+            )
+        }
+        return result
     }
 
     /**
@@ -1128,16 +1318,44 @@ class MusicRepository(
         replyToCommentId: Long? = null,
         parentCommentId: Long = 0L,
     ): MusicResult<Comment?> {
-        return unifiedSource?.postComment(
+        val res = unifiedSource?.postComment(
             canonicalCommentId(rawId, type), type, content, replyToCommentId, parentCommentId,
         ) ?: BackendResult.Unsupported("Unified music source is not configured")
+        if (res is BackendResult.Success) {
+            val canonical = canonicalCommentId(rawId, type)
+            cp.player.core.insights.TasteHookHub.shared.emit(
+                providerId = AppModel.activeProviderId(),
+                event = cp.player.sdk.ListeningTasteEvent(
+                    kind = cp.player.sdk.TasteEventKind.COMMENT_POSTED,
+                    timestampMs = cp.player.core.util.currentTimeMillis(),
+                    trackId = if (type == "music" || type == "song") CPMediaId.toRawResourceId(canonical) else null,
+                    tasteScore = 0.6f,
+                ),
+                rawMediaId = if (type == "music" || type == "song") canonical else null,
+            )
+        }
+        return res
     }
 
     /** 点赞 / 取消点赞评论。 */
     suspend fun likeComment(rawId: String, commentId: Long, type: String, like: Boolean): Boolean {
-        return (unifiedSource?.likeComment(
-            canonicalCommentId(rawId, type), commentId, type, like,
+        val canonical = canonicalCommentId(rawId, type)
+        val ok = (unifiedSource?.likeComment(
+            canonical, commentId, type, like,
         ) as? BackendResult.Success)?.data == true
+        if (ok && like) {
+            cp.player.core.insights.TasteHookHub.shared.emit(
+                providerId = AppModel.activeProviderId(),
+                event = cp.player.sdk.ListeningTasteEvent(
+                    kind = cp.player.sdk.TasteEventKind.COMMENT_LIKED,
+                    timestampMs = cp.player.core.util.currentTimeMillis(),
+                    trackId = if (type == "music" || type == "song") CPMediaId.toRawResourceId(canonical) else null,
+                    tasteScore = 0.35f,
+                ),
+                rawMediaId = if (type == "music" || type == "song") canonical else null,
+            )
+        }
+        return ok
     }
 
     private fun canonicalCommentId(rawId: String, type: String): String {

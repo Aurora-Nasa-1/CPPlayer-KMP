@@ -22,6 +22,7 @@ expect object SyncTransport {
     }
 
     fun pull(address: String): SyncSnapshot?
+    fun pullPage(address: String, offset: Int, limit: Int): SyncSnapshot?
     fun push(address: String, snapshot: SyncSnapshot): Int
     fun handoff(address: String, request: HandoffRequest): HandoffResult?
 }

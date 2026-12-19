@@ -36,8 +36,11 @@ const val SYNC_ROUTE_HANDOFF = "$SYNC_HTTP_PREFIX/handoff"
 private const val HANDOFF_DEFAULT_START_TIMEOUT_MS = 7_000L
 const val HANDOFF_MAX_START_TIMEOUT_MS = 25_000L
 
+/** 单次分页拉取或分片推送的默认条数。 */
+const val SYNC_DEFAULT_CHUNK_SIZE = 2_000
+
 /** 单次交换的记录数上限。超限的**丢弃并少收**，而不是撑爆内存 —— 这是对畸形/恶意请求的唯一防线。 */
-const val SYNC_MAX_RECORDS = 20_000
+const val SYNC_MAX_RECORDS = 200_000
 
 /**
  * 一次交换的快照。
@@ -50,6 +53,12 @@ data class SyncSnapshot(
     val deviceId: String,
     val name: String = "",
     val records: List<PlayRecord> = emptyList(),
+    /** 对端总记录数（分页协议使用；0 表示旧版本未填）。 */
+    val totalCount: Int = 0,
+    /** 当前页起始偏移（分页协议使用）。 */
+    val offset: Int = 0,
+    /** 是否还有后续分页。 */
+    val hasMore: Boolean = false,
 )
 
 /**
@@ -79,12 +88,23 @@ object SyncMerge {
         return theirs.filter { ids.add(it.id) }
     }
 
+    /** 按 [PlayRecord.id] 去重并按 `startedAt` 升序排列。 */
+    fun deduplicate(records: List<PlayRecord>): List<PlayRecord> {
+        if (records.size <= 1) return records
+        val seen = HashSet<String>(records.size)
+        return records
+            .filter { seen.add(it.id) }
+            .sortedBy { it.startedAt }
+    }
+
     /**
      * 入站记录的**入参校验**。
      *
      * 同步面在 v1 是未认证的（开关默认关，开启即暴露），所以这里是唯一的防线：
      * 字段越界、id 为空、时间戳离谱的记录一律丢弃 —— 宁可少同步几条，
      * 也不要让一个畸形请求把日历墙撑出一条 9999 小时的柱子。
+     *
+     * 细腻遥测字段采用**clamp 规整**而非直接丢弃，避免合法长会话因边界误差丢失整条记录。
      *
      * @return 通过校验的记录（逐条判定，坏的那几条丢掉，其余照收）。
      */
@@ -94,11 +114,36 @@ object SyncMerge {
         .filter { it.playedMs in 0..(8 * 3_600_000L) }
         .filter { it.durationMs in 0..(2 * 3_600_000L) }
         .filter { it.startedAt in (now - TEN_YEARS_MS)..(now + ONE_DAY_MS) }
+        .map { r ->
+            r.copy(
+                sourceId = r.sourceId?.take(256),
+                startPositionMs = r.startPositionMs.coerceIn(0L, MAX_TELEMETRY_MS),
+                endPositionMs = r.endPositionMs.coerceIn(0L, MAX_TELEMETRY_MS),
+                maxPositionMs = r.maxPositionMs.coerceIn(0L, MAX_TELEMETRY_MS),
+                coverageRatio = r.coverageRatio.coerceIn(0f, 1f),
+                pauseCount = r.pauseCount.coerceIn(0, MAX_EVENT_COUNT),
+                pauseMs = r.pauseMs.coerceIn(0L, 24 * 3_600_000L),
+                bufferingCount = r.bufferingCount.coerceIn(0, MAX_EVENT_COUNT),
+                bufferingMs = r.bufferingMs.coerceIn(0L, 24 * 3_600_000L),
+                seekCount = r.seekCount.coerceIn(0, MAX_EVENT_COUNT),
+                seekForwardCount = r.seekForwardCount.coerceIn(0, MAX_EVENT_COUNT),
+                seekBackwardCount = r.seekBackwardCount.coerceIn(0, MAX_EVENT_COUNT),
+                loopRestartCount = r.loopRestartCount.coerceIn(0, MAX_EVENT_COUNT),
+                completionReason = r.completionReason?.take(64),
+                repeatMode = r.repeatMode?.take(16),
+                volumeAvg = r.volumeAvg?.coerceIn(0f, 1f),
+                effectivePlayedMs = r.effectivePlayedMs.coerceIn(0L, 16 * 3_600_000L),
+                recommendationSource = r.recommendationSource?.take(128),
+                segmentBitmap = r.segmentBitmap?.take(16),
+            )
+        }
         .take(SYNC_MAX_RECORDS)
         .toList()
 
     private const val TEN_YEARS_MS = 10L * 365 * 24 * 3_600_000
     private const val ONE_DAY_MS = 24L * 3_600_000
+    private const val MAX_TELEMETRY_MS = 8 * 3_600_000L
+    private const val MAX_EVENT_COUNT = 10_000
 }
 
 /**
