@@ -53,16 +53,19 @@ class HealthDiagnosticsTest {
 
     @Test
     fun `health screen adheres to non truncation font rules`() {
-        val relative = "src/commonMain/kotlin/cp/player/app/ui/screen/HealthScreen.kt"
-        var dir: File? = File("").absoluteFile
-        val file = buildList {
-            while (dir != null) {
-                File(dir, relative).takeIf { it.isFile }?.let { add(it) }
-                dir = dir.parentFile
-            }
-        }.firstOrNull() ?: error("找不到 HealthScreen.kt")
-
-        val codeLines = file.readLines().filterNot { it.trimStart().startsWith("//") }
+        // 诊断页已拆成多个文件，规则必须覆盖全部。
+        val names = listOf("HealthScreen.kt", "HealthSections.kt", "HealthDiagnosticTabs.kt")
+        val codeLines = names.flatMap { name ->
+            val relative = "src/commonMain/kotlin/cp/player/app/ui/screen/$name"
+            var dir: File? = File("").absoluteFile
+            val file = buildList {
+                while (dir != null) {
+                    File(dir, relative).takeIf { it.isFile }?.let { add(it) }
+                    dir = dir.parentFile
+                }
+            }.firstOrNull() ?: error("找不到 $name")
+            file.readLines().filterNot { it.trimStart().startsWith("//") }
+        }
 
         val cpTextOccurrences = codeLines.filter { "CpText(" in it }
         assertTrue(
