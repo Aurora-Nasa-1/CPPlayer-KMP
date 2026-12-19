@@ -215,6 +215,7 @@ object AppModel {
 
     @Volatile
     private var lastChangedAlbumId: Long? = null
+    @Volatile
     private var lastChangedAlbumResourceId: String? = null
 
     fun isLastChangedByResource(albumId: String?): Boolean =
