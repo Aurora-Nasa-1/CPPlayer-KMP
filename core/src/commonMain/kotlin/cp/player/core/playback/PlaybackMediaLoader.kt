@@ -109,6 +109,10 @@ internal class PlaybackMediaLoader(
     @Volatile private var restoredResume: Pair<String, Long>? = null
     @Volatile private var localized: Pair<String, String>? = null
     @Volatile private var playingFromLocal = false
+    @Volatile private var userPaused = false
+
+    val isRetryPending: Boolean get() = retryJob?.isActive == true
+    val hasActiveLoad: Boolean get() = loadJob?.isActive == true
 
     private var loadJob: Job? = null
     private var localizeJob: Job? = null
@@ -178,6 +182,7 @@ internal class PlaybackMediaLoader(
 
     fun onQueueReplaced() {
         activeHandoff = null
+        userPaused = false
         cancelRetry()
         cancelPreload()
         loadJob?.cancel()
@@ -187,6 +192,7 @@ internal class PlaybackMediaLoader(
 
     fun onQueueCleared() {
         activeHandoff = null
+        userPaused = false
         cancelRetry()
         cancelPreload()
         loadJob?.cancel()
@@ -202,6 +208,7 @@ internal class PlaybackMediaLoader(
 
     fun onCurrentRemoved() {
         activeHandoff = null
+        userPaused = false
         cancelRetry()
         cancelPreload()
         loadJob?.cancel()
@@ -210,6 +217,20 @@ internal class PlaybackMediaLoader(
         deferredSeek = null
         playingMediaId = null
         lastDrm = null
+    }
+
+    fun onUserPaused() {
+        userPaused = true
+        cancelRetry()
+        if (!engineReady && loadJob?.isActive == true) {
+            loadJob?.cancel()
+            loadGeneration++
+            updateState { it.copy(isBuffering = false) }
+        }
+    }
+
+    fun onUserResumed() {
+        userPaused = false
     }
 
     fun onNativeTrackStarted(mediaId: String, summary: TrackSummary?) {
@@ -249,6 +270,7 @@ internal class PlaybackMediaLoader(
     }
 
     fun onPlatformError(message: String): Boolean {
+        if (userPaused) return false
         val mediaId = playingMediaId ?: getCurrentEntry()?.mediaId ?: return false
         return schedulePlaybackRetry(mediaId, loadGeneration, message, requirePlatformError = true)
     }
@@ -265,23 +287,30 @@ internal class PlaybackMediaLoader(
         message: String,
         requirePlatformError: Boolean,
     ): Boolean {
-        if (!PlaybackRetryPolicy.isTransient(message)) return false
+        val isTransient = PlaybackRetryPolicy.isTransient(message)
+        val isExpiredUrl = PlaybackRetryPolicy.isExpiredUrlError(message)
+        if (!isTransient && !isExpiredUrl) return false
+        if (userPaused) return false
         if (retryMediaId != mediaId) {
             retryJob?.cancel()
             retryMediaId = mediaId
             retryAttempts = 0
         }
-        if (retryAttempts >= 2) return false
+        val maxAttempts = if (isTransient) 2 else 1
+        if (retryAttempts >= maxAttempts) return false
         val attempt = ++retryAttempts
         retryJob?.cancel()
         retryJob = scope.launch {
             delay(PlaybackRetryPolicy.retryDelayMs(attempt))
-            if (loadGeneration != expectedGeneration || playingMediaId != mediaId ||
+            if (userPaused || loadGeneration != expectedGeneration || playingMediaId != mediaId ||
                 getCurrentEntry()?.mediaId != mediaId
             ) return@launch
-            if (requirePlatformError && platform.state.value !is PlatformPlaybackState.Error) return@launch
+            if (requirePlatformError &&
+                (platform.state.value == PlatformPlaybackState.Playing ||
+                    platform.state.value == PlatformPlaybackState.Paused)
+            ) return@launch
             retryJob = null
-            playCurrent(activeHandoff)
+            playCurrent(activeHandoff, isAutoRetry = true)
         }
         return true
     }
@@ -527,9 +556,14 @@ internal class PlaybackMediaLoader(
         }
     }
 
-    suspend fun playCurrent(handoff: HandoffStart? = null, advanceNavSeq: () -> Unit = {}) {
+    suspend fun playCurrent(
+        handoff: HandoffStart? = null,
+        isAutoRetry: Boolean = false,
+        advanceNavSeq: () -> Unit = {},
+    ) {
         val entry = getCurrentEntry() ?: return
         activeHandoff = handoff
+        userPaused = false
         val requestedLevel = qualityLevel
         val namespace = cacheNamespaceOf(entry.mediaId)
         val pendingPreload = preloadAttempt?.takeIf {
@@ -541,7 +575,7 @@ internal class PlaybackMediaLoader(
         if (pendingPreload == null && readyPreload == null) cancelPreload()
         retryJob?.cancel()
         retryJob = null
-        if (retryMediaId != entry.mediaId) {
+        if (!isAutoRetry || retryMediaId != entry.mediaId) {
             retryMediaId = entry.mediaId
             retryAttempts = 0
         }
@@ -761,7 +795,6 @@ internal class PlaybackMediaLoader(
                 finalSongUrl.cookie?.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
             }
             val resume = restoredResume
-            restoredResume = null
             val startAt = handoff?.let { clampSeek(it.requestedPositionMs).also { start -> it.startAtMs = start } }
                 ?: consumeDeferredSeek(mediaId)
                 ?: resume?.takeIf { it.first == mediaId }?.second
@@ -818,7 +851,17 @@ internal class PlaybackMediaLoader(
                     )
                 }
                 if (restartIfSourceChanged(mediaId, namespace, gen)) return@launch
+                val postLoadState = platform.state.value
+                if (postLoadState is PlatformPlaybackState.Error) {
+                    throw IllegalStateException(postLoadState.message)
+                }
+                if (restoredResume?.first == mediaId) restoredResume = null
                 engineReady = true
+                if (userPaused) {
+                    platform.pause()
+                    emit(getState().copy(isBuffering = false))
+                    return@launch
+                }
                 consumeDeferredSeek(mediaId)?.let { platform.seekTo(it) }
                 platform.play()
                 fadeController.startFadeIn()
@@ -964,7 +1007,14 @@ internal class PlaybackMediaLoader(
                 },
             )
             if (restartIfSourceChanged(mediaId, namespace, gen)) return true
+            if (platform.state.value is PlatformPlaybackState.Error) return false
+            if (restoredResume?.first == mediaId) restoredResume = null
             engineReady = true
+            if (userPaused) {
+                platform.pause()
+                updateState { it.copy(isBuffering = false) }
+                return true
+            }
             platform.play()
             fadeController.startFadeIn()
             refreshLyrics()

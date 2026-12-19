@@ -323,6 +323,10 @@ class DesktopHiResPlatformPlayer(
         ) {
             return
         }
+        // 出错后引擎可能紧跟上报 Idle；保留 Error，避免吞掉重试与错误提示。
+        if (_state.value is PlatformPlaybackState.Error && newState == PlatformPlaybackState.Idle) {
+            return
+        }
         if (newState == PlatformPlaybackState.Playing) awaitingFreshProgress = false
         _state.value = newState
     }

@@ -353,13 +353,14 @@ class PlaybackControllerImpl(
             }
             val retrying = (ps as? PlatformPlaybackState.Error)
                 ?.let { mediaLoader.onPlatformError(it.message) } == true
+            val keepRetrySpinner = ps == PlatformPlaybackState.Idle && mediaLoader.isRetryPending
             if (playing || ps == PlatformPlaybackState.Ready) mediaLoader.onPlatformRecovered()
             updateState {
                 it.copy(
                     isPlaying = playing,
-                    isBuffering = buffering || retrying,
+                    isBuffering = buffering || retrying || keepRetrySpinner,
                     error = when {
-                        retrying || playing || ps == PlatformPlaybackState.Ready || ps == PlatformPlaybackState.Buffering -> null
+                        retrying || keepRetrySpinner || playing || ps == PlatformPlaybackState.Ready || ps == PlatformPlaybackState.Buffering -> null
                         else -> error ?: it.error
                     },
                 )
@@ -544,14 +545,18 @@ class PlaybackControllerImpl(
     override fun togglePlayPause() {
         when (platform.state.value) {
             PlatformPlaybackState.Playing -> pause()
-            PlatformPlaybackState.Paused, PlatformPlaybackState.Ready -> resume()
-            PlatformPlaybackState.Ended, PlatformPlaybackState.Idle -> {
-                if (queueManager.currentIndex in 0 until queueManager.size) {
-                    scope.launch { playCurrent() }
+            PlatformPlaybackState.Buffering -> pause()
+            PlatformPlaybackState.Paused, PlatformPlaybackState.Ready -> {
+                if (mediaLoader.hasActiveLoad || mediaLoader.isRetryPending) {
+                    pause()
+                } else {
+                    resume()
                 }
             }
-            else -> {
-                if (queueManager.currentIndex in 0 until queueManager.size) {
+            PlatformPlaybackState.Ended, PlatformPlaybackState.Idle, is PlatformPlaybackState.Error -> {
+                if (mediaLoader.hasActiveLoad || mediaLoader.isRetryPending) {
+                    pause()
+                } else if (queueManager.currentIndex in 0 until queueManager.size) {
                     scope.launch { playCurrent() }
                 }
             }
@@ -559,13 +564,25 @@ class PlaybackControllerImpl(
     }
 
     override fun pause() {
+        mediaLoader.onUserPaused()
         platform.pause()
         fadeController.setUserVolume(fadeController.userVolume)
         scope.launch { persistSession() }
     }
 
     override fun resume() {
+        mediaLoader.onUserResumed()
         fadeController.setUserVolume(fadeController.userVolume)
+        val engineState = platform.state.value
+        val needsLoad = !mediaLoader.engineReady ||
+            engineState == PlatformPlaybackState.Idle ||
+            engineState == PlatformPlaybackState.Ended ||
+            engineState is PlatformPlaybackState.Error ||
+            mediaLoader.playingMediaId != queueManager.currentEntry?.mediaId
+        if (needsLoad && queueManager.currentIndex in 0 until queueManager.size) {
+            scope.launch { playCurrent() }
+            return
+        }
         platform.play()
     }
 
@@ -1014,18 +1031,27 @@ class PlaybackControllerImpl(
 
     private fun onNativeTrackTransition(transition: NativeTrackTransition) {
         val mediaId = transition.mediaId
+        val seqAtTransition = navigationSeq
         scope.launch {
-            val seqAtTransition = navigationSeq
-            if (navigationSeq != seqAtTransition || sleepAfterTrack || queueManager.repeatMode == RepeatMode.ONE) {
+            if (navigationSeq != seqAtTransition) return@launch
+            if (sleepAfterTrack || queueManager.repeatMode == RepeatMode.ONE) {
+                if (mediaLoader.engineReady && queueManager.currentEntry?.mediaId != mediaId) {
+                    playCurrent()
+                }
                 return@launch
             }
-            val entry = navMutex.withLock {
+            val (targetIndex, entry) = navMutex.withLock {
                 if (navigationSeq != seqAtTransition) return@withLock null
-                val expected = queueManager.computeNext(autoAdvance = true) ?: return@withLock null
-                val entry = queueManager.getEntry(expected) ?: return@withLock null
-                if (entry.mediaId != mediaId) return@withLock null
-                queueManager.advanceTo(expected)
-                entry
+                val expected = queueManager.computeNext(autoAdvance = true)
+                val expectedEntry = expected?.let { queueManager.getEntry(it) }
+                val resolvedIdx = if (expectedEntry?.mediaId == mediaId) {
+                    expected
+                } else {
+                    queueManager.entries.indexOfFirst { it.mediaId == mediaId }.takeIf { it >= 0 }
+                } ?: return@withLock null
+                val resolvedEntry = queueManager.getEntry(resolvedIdx) ?: return@withLock null
+                queueManager.advanceTo(resolvedIdx)
+                resolvedIdx to resolvedEntry
             } ?: return@launch
             navigationSeq += 1
             mediaLoader.onNativeTrackStarted(mediaId, entry.summary)
@@ -1039,12 +1065,18 @@ class PlaybackControllerImpl(
                     error = null,
                 )
             }
+            if (entry.summary == null) {
+                scope.launch { resolveEntry(targetIndex) }
+            }
             ensureLyricsForCurrentIfNeeded()
         }
     }
 
     private fun onTrackEnded() {
         val seqAtEnd = navigationSeq
+        val currentId = queueManager.currentEntry?.mediaId
+        // 换曲加载中或会话恢复尚未真正加载当前曲时，忽略引擎残留的 Ended 事件，防止误跳下一首。
+        if (!mediaLoader.engineReady || currentId == null || mediaLoader.playingMediaId != currentId) return
         scope.launch {
             if (navigationSeq != seqAtEnd) return@launch
             scrobbler.flush()

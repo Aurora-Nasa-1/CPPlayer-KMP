@@ -46,14 +46,24 @@ internal object PlaybackRetryPolicy {
         return matchesTransientText(message)
     }
 
+    fun isExpiredUrlError(message: String?): Boolean {
+        val text = message?.lowercase().orEmpty()
+        if (text.isEmpty()) return false
+        return Regex("(?:response code|http(?: status)?):?\\s*(?:403|410|416)\\b").containsMatchIn(text) ||
+            text.contains("url expired") ||
+            text.contains("expired url")
+    }
+
     private fun matchesTransientText(value: String?): Boolean {
         val text = value?.lowercase().orEmpty()
-        if (Regex("(?:response code|http(?: status)?):?\\s*5\\d\\d").containsMatchIn(text)) return true
+        if (Regex("(?:response code|http(?: status)?):?\\s*(?:5\\d\\d|408|429)\\b").containsMatchIn(text)) return true
         return listOf(
             "network", "timeout", "timed out", "connection", "connect", "socket",
             "unknownhost", "dns", "i/o", "ioexception", "temporar", "rate limit",
             "too many requests", "http 502", "http 503", "http 504", "bad gateway",
-            "service unavailable", "gateway timeout",
+            "service unavailable", "gateway timeout", "eof", "reset", "broken pipe",
+            "aborted", "ssl", "tls", "handshake", "unexpected end", "unreachable",
+            "refused", "no route", "error_code_io_network",
         ).any(text::contains)
     }
 }
