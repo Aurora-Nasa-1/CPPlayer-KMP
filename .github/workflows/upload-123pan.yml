@@ -1,0 +1,219 @@
+name: Upload Release to 123Pan
+
+# 将 GitHub Release 的安装包资产上传到 123云盘。
+# 使用 baiyao105/123pan-uploader-action 的非 OpenAPI 登录模式：
+#   - password：账号 + 密码（secrets.PAN123_USERNAME / secrets.PAN123_PASSWORD）
+#   - token：登录授权 token（secrets.PAN123_TOKEN）
+#
+# 注意：release.yml / debug-release.yml（Android）与 desktop-release.yml（桌面）
+# 并行发布到同一个 Release。release: published 会在首个工作流建好 Release 时触发；
+# 若桌面包稍后才附加完成，可在全部发布任务绿灯后手动 workflow_dispatch 补传（默认 overwrite）。
+on:
+  release:
+    types:
+      - published
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要上传的 Release tag（例如 v2.7.0 或 debug-v2.7.0）。留空则使用 latest release。"
+        required: false
+        default: ""
+      auth_method:
+        description: "非 OpenAPI 登录方式。auto 会优先使用账号密码，未配置时回退到 token。"
+        type: choice
+        options:
+          - auto
+          - password
+          - token
+        default: auto
+      destination:
+        description: "123云盘目标目录名称；留空则使用 <PAN123_DESTINATION 或 CP-Player>/<tag>。"
+        required: false
+        default: ""
+      conflict_strategy:
+        description: "同名文件冲突策略。"
+        type: choice
+        options:
+          - overwrite
+          - keep-both
+          - skip
+        default: overwrite
+      max_retries:
+        description: "上传失败最大重试次数。"
+        required: false
+        default: "3"
+      chunk_size:
+        description: "分块大小（MB）。"
+        required: false
+        default: "5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upload-123pan-${{ github.event.release.tag_name || github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve release tag and credentials
+        id: meta
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          INPUT_AUTH_METHOD: ${{ github.event.inputs.auth_method }}
+          INPUT_DESTINATION: ${{ github.event.inputs.destination }}
+          INPUT_CONFLICT_STRATEGY: ${{ github.event.inputs.conflict_strategy }}
+          INPUT_MAX_RETRIES: ${{ github.event.inputs.max_retries }}
+          INPUT_CHUNK_SIZE: ${{ github.event.inputs.chunk_size }}
+          DEFAULT_DESTINATION: ${{ vars.PAN123_DESTINATION }}
+          PAN123_USERNAME: ${{ secrets.PAN123_USERNAME }}
+          PAN123_PASSWORD: ${{ secrets.PAN123_PASSWORD }}
+          PAN123_TOKEN: ${{ secrets.PAN123_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          # 解析 Release tag
+          tag="${EVENT_TAG:-${INPUT_TAG:-}}"
+          if [[ -z "$tag" ]]; then
+            tag="$(gh release view --repo "$GH_REPO" --json tagName --jq '.tagName')"
+          fi
+          if [[ -z "$tag" ]]; then
+            echo "::error::无法解析要上传的 Release tag。"
+            exit 1
+          fi
+
+          # 解析目标目录
+          base_dir="${DEFAULT_DESTINATION:-CP-Player}"
+          destination="${INPUT_DESTINATION:-${base_dir}/${tag}}"
+
+          # 解析冲突策略与分块/重试参数
+          conflict_strategy="${INPUT_CONFLICT_STRATEGY:-overwrite}"
+          max_retries="${INPUT_MAX_RETRIES:-3}"
+          chunk_size="${INPUT_CHUNK_SIZE:-5}"
+
+          # 守卫必须写在脚本里，不能写成 `if: ${{ secrets.X != '' }}`
+          requested_auth="${INPUT_AUTH_METHOD:-auto}"
+          auth_method=""
+          skip="false"
+          if [[ "$requested_auth" == "password" ]]; then
+            if [[ -n "${PAN123_USERNAME:-}" && -n "${PAN123_PASSWORD:-}" ]]; then
+              auth_method="password"
+            else
+              echo "::error::已选择 auth_method=password，但缺少 secrets.PAN123_USERNAME 或 secrets.PAN123_PASSWORD。"
+              exit 1
+            fi
+          elif [[ "$requested_auth" == "token" ]]; then
+            if [[ -n "${PAN123_TOKEN:-}" ]]; then
+              auth_method="token"
+            else
+              echo "::error::已选择 auth_method=token，但缺少 secrets.PAN123_TOKEN。"
+              exit 1
+            fi
+          else
+            if [[ -n "${PAN123_USERNAME:-}" && -n "${PAN123_PASSWORD:-}" ]]; then
+              auth_method="password"
+            elif [[ -n "${PAN123_TOKEN:-}" ]]; then
+              auth_method="token"
+            else
+              echo "::notice::未配置 PAN123_USERNAME/PAN123_PASSWORD 或 PAN123_TOKEN —— 跳过 123云盘上传。"
+              skip="true"
+            fi
+          fi
+
+          {
+            echo "tag=$tag"
+            echo "destination=$destination"
+            echo "conflict_strategy=$conflict_strategy"
+            echo "max_retries=$max_retries"
+            echo "chunk_size=$chunk_size"
+            echo "auth_method=$auth_method"
+            echo "skip=$skip"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Release tag: $tag"
+          echo "123Pan destination: $destination"
+          echo "Auth method: ${auth_method:-none} (skip=$skip)"
+
+      - name: Download release assets
+        if: steps.meta.outputs.skip != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          rm -rf release-assets
+          mkdir -p release-assets
+          gh release download "$RELEASE_TAG" \
+            --repo "$GH_REPO" \
+            --dir release-assets \
+            --pattern "*.exe" \
+            --pattern "*.msi" \
+            --pattern "*.zip" \
+            --pattern "*.deb" \
+            --pattern "*.rpm" \
+            --pattern "*.dmg" \
+            --pattern "*.pkg" \
+            --pattern "*.apk" \
+            --pattern "*.tar.gz" \
+            --pattern "*.tgz" \
+            --pattern "*.sha256" \
+            --pattern "*.sha512"
+
+          shopt -s nullglob
+          files=(release-assets/*)
+          if (( ${#files[@]} == 0 )); then
+            echo "::error::Release $RELEASE_TAG 中没有匹配到可上传的安装包资产。"
+            exit 1
+          fi
+          echo "准备上传 ${#files[@]} 个文件到 123云盘："
+          ls -lh release-assets
+
+      - name: Upload to 123Pan (password login)
+        id: upload_password
+        if: steps.meta.outputs.skip != 'true' && steps.meta.outputs.auth_method == 'password'
+        uses: baiyao105/123pan-uploader-action@v1
+        with:
+          auth-method: password
+          username: ${{ secrets.PAN123_USERNAME }}
+          password: ${{ secrets.PAN123_PASSWORD }}
+          path: ./release-assets
+          destination: ${{ steps.meta.outputs.destination }}
+          conflict-strategy: ${{ steps.meta.outputs.conflict_strategy }}
+          max-retries: ${{ steps.meta.outputs.max_retries }}
+          chunk-size: ${{ steps.meta.outputs.chunk_size }}
+
+      - name: Upload to 123Pan (token login)
+        id: upload_token
+        if: steps.meta.outputs.skip != 'true' && steps.meta.outputs.auth_method == 'token'
+        uses: baiyao105/123pan-uploader-action@v1
+        with:
+          auth-method: token
+          authorization: ${{ secrets.PAN123_TOKEN }}
+          path: ./release-assets
+          destination: ${{ steps.meta.outputs.destination }}
+          conflict-strategy: ${{ steps.meta.outputs.conflict_strategy }}
+          max-retries: ${{ steps.meta.outputs.max_retries }}
+          chunk-size: ${{ steps.meta.outputs.chunk_size }}
+
+      - name: Print upload summary
+        if: steps.meta.outputs.skip != 'true'
+        shell: bash
+        env:
+          UPLOAD_STATUS: ${{ steps.upload_password.outputs.upload-status || steps.upload_token.outputs.upload-status }}
+          UPLOADED_FILES: ${{ steps.upload_password.outputs.uploaded-files || steps.upload_token.outputs.uploaded-files }}
+          UPLOAD_URL: ${{ steps.upload_password.outputs.upload-url || steps.upload_token.outputs.upload-url }}
+        run: |
+          set -euo pipefail
+          echo "Upload status: ${UPLOAD_STATUS:-unknown}"
+          echo "Uploaded files: ${UPLOADED_FILES:-[]}"
+          if [[ -n "${UPLOAD_URL:-}" ]]; then
+            echo "Share URL: $UPLOAD_URL"
+          fi
