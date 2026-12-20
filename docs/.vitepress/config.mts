@@ -29,7 +29,7 @@ export default defineConfig({
   cleanUrls: false,
 
   head: [
-    ['link', { rel: 'icon', type: 'image/png', href: '/CPPlayer-KMP/logo.png' }],
+    ['link', { rel: 'icon', type: 'image/png', href: '/logo.png' }],
     ['meta', { name: 'theme-color', content: '#4F55A5' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'CPPlayer 文档' }],
@@ -41,8 +41,7 @@ export default defineConfig({
     lineNumbers: false,
   },
 
-  sitemap: { hostname: 'https://aurora-nasa-1.github.io/CPPlayer-KMP/' },
-
+  sitemap: { hostname: 'https://cpplayer-kmp.aurora-nasa.shop/
   // 全文搜索用 Pagefind：VitePress 自带的 MiniSearch 按空格与标点切词，
   // 对中文会把整句当成一个词。Pagefind 对 CJK 走字符 n-gram 索引，
   // 查询侧再用 Intl.Segmenter 断词，中文短语才能命中。
