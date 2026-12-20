@@ -972,8 +972,9 @@ internal fun NarrowLayout(
     val miniTail = LocalMiniPlayerTailSpace.current.coerceAtLeast(0.dp)
     val floatingBottomOffset = (if (miniTail > 0.dp) miniTail + 8.dp else 16.dp).coerceAtLeast(0.dp)
     val hasNavigationIcon = state.selectionMode || !windowChromeActive
+    // 搜索展开时仍保留多选按钮（44dp），搜索栏宽度相应让出这一格。
     val searchExpandedWidth = minOf(
-        maxWidth - (if (hasNavigationIcon) 56.dp else 16.dp) - 20.dp,
+        maxWidth - (if (hasNavigationIcon) 56.dp else 16.dp) - 20.dp - 44.dp,
         400.dp,
     ).coerceAtLeast(160.dp)
     val searchProgress by animateFloatAsState(
@@ -1107,7 +1108,22 @@ internal fun NarrowLayout(
                 )
             }
 
-            val buttonsRowWidth = 88.dp * (1f - searchProgress)
+            // 多选按钮不随搜索展开收起：搜索过滤后仍可直接进入多选。
+            Spacer(Modifier.width(4.dp))
+            CpTopBarActionButton(
+                action = TopBarAction(
+                    icon = {
+                        Icon(
+                            imageVector = CpAppBarIcons.SelectAll,
+                            contentDescription = if (state.selectionMode) s.library.exitSelection else s.library.multiSelect,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = onToggleSelectionMode,
+                ),
+                selected = state.selectionMode,
+            )
+            val buttonsRowWidth = 44.dp * (1f - searchProgress)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -1119,21 +1135,6 @@ internal fun NarrowLayout(
                         scaleY = 1f - searchProgress * 0.08f
                     },
             ) {
-                Spacer(Modifier.width(4.dp))
-                CpTopBarActionButton(
-                    action = TopBarAction(
-                        icon = {
-                            Icon(
-                                imageVector = CpAppBarIcons.SelectAll,
-                                contentDescription = if (state.selectionMode) s.library.exitSelection else s.library.selectAll,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        },
-                        onClick = onToggleSelectionMode,
-                    ),
-                    selected = state.selectionMode,
-                    enabled = searchProgress < 0.5f,
-                )
                 Spacer(Modifier.width(4.dp))
                 CpTopBarActionButton(
                     action = TopBarAction(

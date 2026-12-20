@@ -725,7 +725,7 @@ private fun NarrowPlaylistHero(
             searchActive = isSearchActive,
             onToggleSearch = onToggleSearch,
             showSearch = false, // 搜索按钮已移至顶栏并支持无缝拉伸
-            showSelect = false, // 多选按钮已移至顶栏并参与搜索伸缩动画
+            showSelect = false, // 多选按钮已移至顶栏，搜索展开时仍保留
             currentSort = currentSort,
             onSortClick = onSortClick,
             onDownloadAll = onDownloadAll,
