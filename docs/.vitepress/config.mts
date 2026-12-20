@@ -23,7 +23,7 @@ export default defineConfig({
   title: 'CPPlayer',
   titleTemplate: ':title · CPPlayer 文档',
   description: '跨平台音乐播放器（Kotlin Multiplatform）文档：用户指南、Provider 开发、架构、对外集成与发布。',
-  base: '/CPPlayer-KMP/',
+  base: '/',
   srcExclude: ['node_modules/**'],
   lastUpdated: true,
   cleanUrls: false,
