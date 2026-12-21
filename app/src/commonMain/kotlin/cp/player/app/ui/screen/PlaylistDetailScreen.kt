@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -90,6 +91,7 @@ import cp.player.app.ui.component.CpConfirmHost
 import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpHoverReveal
+import cp.player.app.ui.component.CpIconSize
 import cp.player.app.ui.component.CpLoadingIndicator
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpTopBarActionButton
@@ -819,6 +821,7 @@ fun PlaylistDetailContent(
                     artist = track.artist,
                     album = track.album ?: "",
                     durationMs = track.durationMs,
+                    mvId = track.mvId,
                 )
                 (runCatching { AppModel.musicRepository.getSongDetailInfo(track.id, fallback) }.getOrNull()
                         as? BackendResult.Success)?.data
@@ -972,13 +975,15 @@ internal fun NarrowLayout(
     val miniTail = LocalMiniPlayerTailSpace.current.coerceAtLeast(0.dp)
     val floatingBottomOffset = (if (miniTail > 0.dp) miniTail + 8.dp else 16.dp).coerceAtLeast(0.dp)
     val hasNavigationIcon = state.selectionMode || !windowChromeActive
-    // 搜索展开时仍保留多选按钮（44dp），搜索栏宽度相应让出这一格。
+    // 搜索展开时右侧仍保留多选按钮（4dp 间距 + 40dp 按钮），从可用宽度里扣掉，
+    // 避免展开后的搜索栏把多选按钮挤出顶栏。
+    val retainedSelectWidth = 44.dp
     val searchExpandedWidth = minOf(
-        maxWidth - (if (hasNavigationIcon) 56.dp else 16.dp) - 20.dp - 44.dp,
+        maxWidth - (if (hasNavigationIcon) 56.dp else 16.dp) - retainedSelectWidth - 20.dp,
         400.dp,
     ).coerceAtLeast(160.dp)
     val searchProgress by animateFloatAsState(
-        targetValue = if (isSearchActive && !state.selectionMode) 1f else 0f,
+        targetValue = if (isSearchActive) 1f else 0f,
         animationSpec = tween(320, easing = FastOutSlowInEasing),
         label = "playlistTopBarSearch",
     )
@@ -1085,7 +1090,11 @@ internal fun NarrowLayout(
                         onClick = { model.exitSelection() },
                         shapes = IconButtonDefaults.shapes(),
                     ) {
-                        Icon(CpAppBarIcons.Close, contentDescription = s.library.exitSelection)
+                        Icon(
+                            CpAppBarIcons.Close,
+                            contentDescription = s.library.exitSelection,
+                            modifier = Modifier.size(CpIconSize.list),
+                        )
                     }
                 }
             }
@@ -1095,60 +1104,70 @@ internal fun NarrowLayout(
         pageVisibility = playlistPageVisibility,
         containerColor = if (LocalCustomInterfaceBackgroundActive.current) Color.Transparent else cpPageSurface(),
         actions = {
-            if (!state.selectionMode) {
-                PlaylistTopBarSearchBar(
-                    query = searchQuery,
-                    onQueryChange = onSearchQueryChange,
-                    isActive = isSearchActive,
-                    onToggleActive = onToggleSearch,
-                    resultCount = filteredTracks.size,
-                    expandedWidth = searchExpandedWidth,
-                    progress = searchProgress,
-                    searchContentDescription = s.common.search,
-                )
-            }
-
-            // 多选按钮不随搜索展开收起：搜索过滤后仍可直接进入多选。
-            Spacer(Modifier.width(4.dp))
-            CpTopBarActionButton(
-                action = TopBarAction(
-                    icon = {
-                        Icon(
-                            imageVector = CpAppBarIcons.SelectAll,
-                            contentDescription = if (state.selectionMode) s.library.exitSelection else s.library.multiSelect,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    onClick = onToggleSelectionMode,
-                ),
-                selected = state.selectionMode,
+            // 多选态同样保留搜索入口；搜索激活时搜索栏在两种模式下都可用。
+            PlaylistTopBarSearchBar(
+                query = searchQuery,
+                onQueryChange = onSearchQueryChange,
+                isActive = isSearchActive,
+                onToggleActive = onToggleSearch,
+                resultCount = filteredTracks.size,
+                expandedWidth = searchExpandedWidth,
+                progress = searchProgress,
+                searchContentDescription = s.common.search,
             )
-            val buttonsRowWidth = 44.dp * (1f - searchProgress)
+
+            // 搜索展开时只收起「更多」，多选按钮始终保留且可点击。
+            val moreSlotWidth = 44.dp * (1f - searchProgress)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .width(buttonsRowWidth)
-                    .clipToBounds()
-                    .graphicsLayer {
-                        alpha = (1f - searchProgress * 1.5f).coerceIn(0f, 1f)
-                        scaleX = 1f - searchProgress * 0.08f
-                        scaleY = 1f - searchProgress * 0.08f
-                    },
+                    .width(retainedSelectWidth + moreSlotWidth)
+                    .clipToBounds(),
             ) {
                 Spacer(Modifier.width(4.dp))
                 CpTopBarActionButton(
                     action = TopBarAction(
                         icon = {
                             Icon(
-                                imageVector = CpAppBarIcons.MoreVert,
-                                contentDescription = s.library.moreOptions,
+                                imageVector = CpAppBarIcons.SelectAll,
+                                contentDescription = if (state.selectionMode) s.library.exitSelection else s.library.selectAll,
                                 modifier = Modifier.size(20.dp),
                             )
                         },
-                        onClick = onOpenPlaylistSheet,
+                        onClick = onToggleSelectionMode,
                     ),
-                    enabled = searchProgress < 0.5f,
+                    selected = state.selectionMode,
                 )
+                Box(
+                    modifier = Modifier
+                        .width(moreSlotWidth)
+                        .clipToBounds()
+                        .graphicsLayer {
+                            alpha = (1f - searchProgress * 1.5f).coerceIn(0f, 1f)
+                            scaleX = 1f - searchProgress * 0.08f
+                            scaleY = 1f - searchProgress * 0.08f
+                        },
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.requiredWidth(44.dp),
+                    ) {
+                        Spacer(Modifier.width(4.dp))
+                        CpTopBarActionButton(
+                            action = TopBarAction(
+                                icon = {
+                                    Icon(
+                                        imageVector = CpAppBarIcons.MoreVert,
+                                        contentDescription = s.library.moreOptions,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                },
+                                onClick = onOpenPlaylistSheet,
+                            ),
+                            enabled = searchProgress < 0.5f,
+                        )
+                    }
+                }
             }
         },
     ) { _ ->
@@ -1257,7 +1276,7 @@ private fun PlaylistTopBarSearchBar(
             .height(40.dp)
             .then(if (!isActive) Modifier.cpPressScale(interactionSource) else Modifier),
         shape = CircleShape,
-        color = cpTopBarButtonSurface(),
+        color = cpTopBarButtonSurface().copy(alpha = progress.coerceIn(0f, 1f)),
         interactionSource = interactionSource,
         onClick = {
             if (!isActive) onToggleActive()
@@ -1268,9 +1287,9 @@ private fun PlaylistTopBarSearchBar(
             contentAlignment = Alignment.CenterStart,
         ) {
             Icon(
-                imageVector = Icons.Filled.Search,
+                imageVector = CpAppBarIcons.Search,
                 contentDescription = if (isActive) null else searchContentDescription,
-                tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .padding(start = 10.dp + 2.dp * progress)
                     .size(20.dp),
