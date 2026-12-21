@@ -390,7 +390,7 @@ internal object AiSearchIntentParser {
         return FRESH_BATCH_HINTS.any { lower.contains(it) }
     }
 
-    private fun extractJsonObject(raw: String): String? {
+    internal fun extractJsonObject(raw: String): String? {
         val start = raw.indexOf('{')
         val end = raw.lastIndexOf('}')
         if (start < 0 || end <= start) return null

@@ -1,0 +1,455 @@
+package cp.player.core.ai
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/** Agent 可调用的单个工具定义（跨 Responses API / Chat Completions / Gemini 原生通用）。 */
+data class AiToolSpec(
+    val name: String,
+    val description: String,
+    val parameters: JsonObject,
+)
+
+/** 模型返回的单次工具调用请求。 */
+data class AiToolCall(
+    val id: String,
+    val name: String,
+    val argumentsJson: String = "{}",
+)
+
+/** 工具执行后的回传结果。 */
+data class AiToolResult(
+    val callId: String,
+    val name: String,
+    val content: String,
+    val isError: Boolean = false,
+)
+
+/** 多轮 Agent 对话消息（协议无关的中间表示）。 */
+sealed class AiAgentMessage {
+    data class User(val text: String) : AiAgentMessage()
+
+    data class Assistant(
+        val text: String = "",
+        val toolCalls: List<AiToolCall> = emptyList(),
+    ) : AiAgentMessage()
+
+    data class Tool(
+        val results: List<AiToolResult>,
+    ) : AiAgentMessage()
+}
+
+/** 实际执行该轮 Agent 请求所使用的底层协议。 */
+enum class AiAgentTurnProtocol(val label: String) {
+    OPENAI_RESPONSES("OpenAI Responses API"),
+    OPENAI_CHAT("OpenAI Chat Completions"),
+    GEMINI_NATIVE("Gemini Native"),
+    JSON_FALLBACK("JSON 动作回退"),
+}
+
+/** 单轮 Agent 推理响应。 */
+data class AiAgentTurnResponse(
+    val text: String,
+    val toolCalls: List<AiToolCall>,
+    val protocol: AiAgentTurnProtocol,
+    val rawResponse: String = "",
+)
+
+/**
+ * 跨协议的 Agent `tool_calls` 载荷构造与响应解析工具。
+ *
+ * 支持：
+ * - OpenAI Responses API (`/responses`)：无状态 `input` 数组 + 扁平 `tools` + `function_call`/`function_call_output`
+ * - OpenAI Chat Completions API (`/chat/completions`)：`messages` + `tools` + `tool_calls`/`role: "tool"`
+ * - Gemini Native API (`:generateContent`)：`contents` + `functionDeclarations` + `functionCall`/`functionResponse`
+ */
+internal object AiAgentProtocol {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+
+    /** 构造 OpenAI Responses API (`/responses`) 请求体。 */
+    fun buildOpenAiResponsesPayload(
+        model: String,
+        systemPrompt: String?,
+        messages: List<AiAgentMessage>,
+        tools: List<AiToolSpec>,
+        temperature: Float,
+    ): JsonObject = buildJsonObject {
+        put("model", model)
+        if (!AiConfigManager.isReasoningModel(model)) {
+            put("temperature", temperature)
+        }
+        if (!systemPrompt.isNullOrBlank()) {
+            put("instructions", systemPrompt)
+        }
+        if (tools.isNotEmpty()) {
+            put("tools", buildJsonArray {
+                for (tool in tools) {
+                    add(buildJsonObject {
+                        put("type", "function")
+                        put("name", tool.name)
+                        put("description", tool.description)
+                        put("parameters", tool.parameters)
+                    })
+                }
+            })
+            put("tool_choice", "auto")
+            put("parallel_tool_calls", true)
+        }
+        put("input", buildJsonArray {
+            for (msg in messages) {
+                when (msg) {
+                    is AiAgentMessage.User -> add(buildJsonObject {
+                        put("role", "user")
+                        put("content", msg.text)
+                    })
+                    is AiAgentMessage.Assistant -> {
+                        if (msg.text.isNotBlank()) {
+                            add(buildJsonObject {
+                                put("type", "message")
+                                put("role", "assistant")
+                                put("content", buildJsonArray {
+                                    add(buildJsonObject {
+                                        put("type", "output_text")
+                                        put("text", msg.text)
+                                    })
+                                })
+                            })
+                        }
+                        for (call in msg.toolCalls) {
+                            add(buildJsonObject {
+                                put("type", "function_call")
+                                put("call_id", call.id)
+                                put("name", call.name)
+                                put("arguments", call.argumentsJson.ifBlank { "{}" })
+                            })
+                        }
+                    }
+                    is AiAgentMessage.Tool -> {
+                        for (res in msg.results) {
+                            add(buildJsonObject {
+                                put("type", "function_call_output")
+                                put("call_id", res.callId)
+                                put("output", res.content)
+                            })
+                        }
+                    }
+                }
+            }
+        })
+    }
+
+    /** 解析 OpenAI Responses API 响应 JSON。 */
+    fun parseOpenAiResponsesOutput(rawJson: String): AiAgentTurnResponse {
+        val root = json.parseToJsonElement(rawJson).jsonObject
+        val textParts = ArrayList<String>()
+        val toolCalls = ArrayList<AiToolCall>()
+
+        val output = root["output"]?.jsonArray
+        if (output != null) {
+            var callSeq = 0
+            for (element in output) {
+                val item = element as? JsonObject ?: continue
+                when (item["type"]?.jsonPrimitive?.contentOrNull) {
+                    "function_call" -> {
+                        val name = item["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                        if (name.isEmpty()) continue
+                        val callId = item["call_id"]?.jsonPrimitive?.contentOrNull?.trim()
+                            ?.ifEmpty { null }
+                            ?: item["id"]?.jsonPrimitive?.contentOrNull?.trim()?.ifEmpty { null }
+                            ?: "resp_call_${callSeq++}"
+                        val args = when (val rawArgs = item["arguments"]) {
+                            is JsonPrimitive -> rawArgs.contentOrNull.orEmpty().ifBlank { "{}" }
+                            is JsonObject -> rawArgs.toString()
+                            else -> "{}"
+                        }
+                        toolCalls += AiToolCall(id = callId, name = name, argumentsJson = args)
+                    }
+                    "message" -> {
+                        val content = item["content"]
+                        when (content) {
+                            is JsonArray -> {
+                                for (part in content) {
+                                    val p = part as? JsonObject ?: continue
+                                    val pType = p["type"]?.jsonPrimitive?.contentOrNull
+                                    if (pType == "output_text" || pType == "text" || pType == null) {
+                                        val txt = p["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                        if (txt.isNotEmpty()) textParts += txt
+                                    }
+                                }
+                            }
+                            is JsonPrimitive -> content.contentOrNull?.takeIf { it.isNotEmpty() }?.let { textParts += it }
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+        }
+        if (textParts.isEmpty()) {
+            root["output_text"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
+                textParts += it
+            }
+        }
+        val text = AiConfigManager.stripThinkingTags(textParts.joinToString("\n").trim())
+        return AiAgentTurnResponse(
+            text = text,
+            toolCalls = toolCalls,
+            protocol = AiAgentTurnProtocol.OPENAI_RESPONSES,
+            rawResponse = rawJson,
+        )
+    }
+
+    /** 构造 OpenAI Chat Completions API (`/chat/completions`) 带工具请求体。 */
+    fun buildOpenAiChatToolsPayload(
+        model: String,
+        systemPrompt: String?,
+        messages: List<AiAgentMessage>,
+        tools: List<AiToolSpec>,
+        temperature: Float,
+    ): JsonObject = buildJsonObject {
+        put("model", model)
+        put("stream", false)
+        if (!AiConfigManager.isReasoningModel(model)) {
+            put("temperature", temperature)
+        }
+        if (tools.isNotEmpty()) {
+            put("tools", buildJsonArray {
+                for (tool in tools) {
+                    add(buildJsonObject {
+                        put("type", "function")
+                        put("function", buildJsonObject {
+                            put("name", tool.name)
+                            put("description", tool.description)
+                            put("parameters", tool.parameters)
+                        })
+                    })
+                }
+            })
+            put("tool_choice", "auto")
+        }
+        put("messages", buildJsonArray {
+            if (!systemPrompt.isNullOrBlank()) {
+                add(buildJsonObject {
+                    put("role", "system")
+                    put("content", systemPrompt)
+                })
+            }
+            for (msg in messages) {
+                when (msg) {
+                    is AiAgentMessage.User -> add(buildJsonObject {
+                        put("role", "user")
+                        put("content", msg.text)
+                    })
+                    is AiAgentMessage.Assistant -> add(buildJsonObject {
+                        put("role", "assistant")
+                        put("content", msg.text.ifBlank { "" })
+                        if (msg.toolCalls.isNotEmpty()) {
+                            put("tool_calls", buildJsonArray {
+                                for (call in msg.toolCalls) {
+                                    add(buildJsonObject {
+                                        put("id", call.id)
+                                        put("type", "function")
+                                        put("function", buildJsonObject {
+                                            put("name", call.name)
+                                            put("arguments", call.argumentsJson.ifBlank { "{}" })
+                                        })
+                                    })
+                                }
+                            })
+                        }
+                    })
+                    is AiAgentMessage.Tool -> {
+                        for (res in msg.results) {
+                            add(buildJsonObject {
+                                put("role", "tool")
+                                put("tool_call_id", res.callId)
+                                put("content", res.content)
+                            })
+                        }
+                    }
+                }
+            }
+        })
+    }
+
+    /** 解析 OpenAI Chat Completions 响应 JSON（含 `tool_calls`）。 */
+    fun parseOpenAiChatToolsOutput(rawJson: String): AiAgentTurnResponse {
+        val root = json.parseToJsonElement(rawJson).jsonObject
+        val message = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+            ?.get("message")?.jsonObject
+        val contentText = when (val contentEl = message?.get("content")) {
+            is JsonPrimitive -> contentEl.contentOrNull.orEmpty()
+            is JsonArray -> contentEl.joinToString("") { part ->
+                runCatching { part.jsonObject["text"]?.jsonPrimitive?.contentOrNull.orEmpty() }.getOrDefault("")
+            }
+            else -> ""
+        }
+        val toolCalls = ArrayList<AiToolCall>()
+        val rawCalls = message?.get("tool_calls")?.jsonArray
+        if (rawCalls != null) {
+            var seq = 0
+            for (el in rawCalls) {
+                val obj = el as? JsonObject ?: continue
+                val fn = obj["function"]?.jsonObject ?: continue
+                val name = fn["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (name.isEmpty()) continue
+                val id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim()?.ifEmpty { null }
+                    ?: "chat_call_${seq++}"
+                val args = when (val rawArgs = fn["arguments"]) {
+                    is JsonPrimitive -> rawArgs.contentOrNull.orEmpty().ifBlank { "{}" }
+                    is JsonObject -> rawArgs.toString()
+                    else -> "{}"
+                }
+                toolCalls += AiToolCall(id = id, name = name, argumentsJson = args)
+            }
+        }
+        return AiAgentTurnResponse(
+            text = AiConfigManager.stripThinkingTags(contentText.trim()),
+            toolCalls = toolCalls,
+            protocol = AiAgentTurnProtocol.OPENAI_CHAT,
+            rawResponse = rawJson,
+        )
+    }
+
+    /** 构造 Gemini 原生 `generateContent` 带工具请求体。 */
+    fun buildGeminiNativeToolsPayload(
+        model: String,
+        systemPrompt: String?,
+        messages: List<AiAgentMessage>,
+        tools: List<AiToolSpec>,
+        temperature: Float,
+    ): JsonObject = buildJsonObject {
+        if (!systemPrompt.isNullOrBlank()) {
+            put("systemInstruction", buildJsonObject {
+                put("parts", buildJsonArray {
+                    add(buildJsonObject { put("text", systemPrompt) })
+                })
+            })
+        }
+        if (tools.isNotEmpty()) {
+            put("tools", buildJsonArray {
+                add(buildJsonObject {
+                    put("functionDeclarations", buildJsonArray {
+                        for (tool in tools) {
+                            add(buildJsonObject {
+                                put("name", tool.name)
+                                put("description", tool.description)
+                                put("parameters", sanitizeGeminiSchema(tool.parameters))
+                            })
+                        }
+                    })
+                })
+            })
+        }
+        put("contents", buildJsonArray {
+            for (msg in messages) {
+                when (msg) {
+                    is AiAgentMessage.User -> add(buildJsonObject {
+                        put("role", "user")
+                        put("parts", buildJsonArray {
+                            add(buildJsonObject { put("text", msg.text) })
+                        })
+                    })
+                    is AiAgentMessage.Assistant -> add(buildJsonObject {
+                        put("role", "model")
+                        put("parts", buildJsonArray {
+                            if (msg.text.isNotBlank()) {
+                                add(buildJsonObject { put("text", msg.text) })
+                            }
+                            for (call in msg.toolCalls) {
+                                val parsedArgs = runCatching {
+                                    json.parseToJsonElement(call.argumentsJson.ifBlank { "{}" }).jsonObject
+                                }.getOrElse { buildJsonObject {} }
+                                add(buildJsonObject {
+                                    put("functionCall", buildJsonObject {
+                                        put("name", call.name)
+                                        put("args", parsedArgs)
+                                    })
+                                })
+                            }
+                        })
+                    })
+                    is AiAgentMessage.Tool -> add(buildJsonObject {
+                        put("role", "user")
+                        put("parts", buildJsonArray {
+                            for (res in msg.results) {
+                                val responseObj = runCatching {
+                                    json.parseToJsonElement(res.content).jsonObject
+                                }.getOrElse {
+                                    buildJsonObject { put("result", res.content) }
+                                }
+                                add(buildJsonObject {
+                                    put("functionResponse", buildJsonObject {
+                                        put("name", res.name)
+                                        put("response", responseObj)
+                                    })
+                                })
+                            }
+                        })
+                    })
+                }
+            }
+        })
+        put("generationConfig", buildJsonObject {
+            if (!AiConfigManager.isReasoningModel(model)) {
+                put("temperature", temperature)
+            }
+        })
+    }
+
+    /** 解析 Gemini 原生 `generateContent` 响应 JSON（含 `functionCall`）。 */
+    fun parseGeminiNativeToolsOutput(rawJson: String): AiAgentTurnResponse {
+        val root = json.parseToJsonElement(rawJson).jsonObject
+        val parts = root["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
+            ?.get("content")?.jsonObject
+            ?.get("parts")?.jsonArray
+        val textParts = ArrayList<String>()
+        val toolCalls = ArrayList<AiToolCall>()
+        if (parts != null) {
+            var seq = 0
+            for (part in parts) {
+                val obj = part as? JsonObject ?: continue
+                obj["text"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }?.let {
+                    textParts += it
+                }
+                val fc = obj["functionCall"]?.jsonObject ?: continue
+                val name = fc["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (name.isEmpty()) continue
+                val argsJson = fc["args"]?.toString() ?: "{}"
+                toolCalls += AiToolCall(id = "gemini_call_${seq++}", name = name, argumentsJson = argsJson)
+            }
+        }
+        return AiAgentTurnResponse(
+            text = AiConfigManager.stripThinkingTags(textParts.joinToString("\n").trim()),
+            toolCalls = toolCalls,
+            protocol = AiAgentTurnProtocol.GEMINI_NATIVE,
+            rawResponse = rawJson,
+        )
+    }
+
+    /** Gemini Schema 不接受 `additionalProperties` 等字段，递归剔除以防 400。 */
+    private fun sanitizeGeminiSchema(element: JsonElement): JsonElement = when (element) {
+        is JsonObject -> buildJsonObject {
+            for ((k, v) in element) {
+                if (k == "additionalProperties" || k == "\$schema") continue
+                put(k, sanitizeGeminiSchema(v))
+            }
+        }
+        is JsonArray -> buildJsonArray {
+            for (item in element) add(sanitizeGeminiSchema(item))
+        }
+        else -> element
+    }
+}

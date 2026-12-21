@@ -58,6 +58,10 @@ class SearchScreenModel(initialQuery: String = "") : ViewModel() {
         presenter.setAiMode(enabled)
     }
 
+    fun setAiDeepMode(enabled: Boolean) {
+        presenter.setAiDeepMode(enabled)
+    }
+
     fun searchAi(query: String = state.value.query) {
         presenter.searchAi(query)
     }

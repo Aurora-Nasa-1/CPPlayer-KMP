@@ -148,6 +148,14 @@ data class AiConfig(
     val annualInsightsModel: String = "",
     /** 近 30 天 token 用量预算（0 = 不限制）；达到后所有 AI 功能暂停并提示 */
     val tokenBudget: Long = 0L,
+    /** 是否优先使用 OpenAI Responses API (`/responses`) 执行多轮工具调用（不可用时自动回退 Chat Completions） */
+    val openAiResponsesApiEnabled: Boolean = false,
+    /** 是否在进阶 AI 搜索中挂载外部 MCP Server 工具（如 Web 搜索 MCP） */
+    val aiSearchMcpEnabled: Boolean = false,
+    /** 外部 MCP Server 的 Streamable HTTP 地址（例：https://example.com/mcp） */
+    val aiSearchMcpServerUrl: String = "",
+    /** 外部 MCP Server 的可选 Bearer 访问令牌 */
+    val aiSearchMcpAuthToken: String = "",
 ) {
     /** API Key 的脱敏显示（如 sk-****abcd） */
     fun maskedApiKey(): String {
@@ -190,6 +198,12 @@ data class AiConfig(
         val lower = base.lowercase()
         return provider == AiProviderType.OLLAMA ||
             lower.contains("localhost") || lower.contains("127.0.0.1") || lower.contains("0.0.0.0")
+    }
+
+    /** 外部 MCP Server 是否已配置到可发起连接的状态 */
+    fun hasAiSearchMcpConfig(): Boolean {
+        val url = aiSearchMcpServerUrl.trim()
+        return aiSearchMcpEnabled && (url.startsWith("http://") || url.startsWith("https://"))
     }
 
     /** 当前连接凭证是否具备发起在线/本地模型请求的基本条件 */

@@ -478,7 +478,10 @@ internal fun SearchAiContent(
     val aiResult = state.aiResult
     when {
         state.aiSearching && aiResult == null -> SearchSkeletonColumn {
-            item { CpSkeletonCaption("AI 语义搜索中…") }
+            val caption = state.aiProgress?.let { p ->
+                "深度找歌 (${p.step}/${p.maxSteps}) · ${p.message}"
+            } ?: if (state.aiDeepMode) "深度找歌 Agent 规划中…" else "AI 语义搜索中…"
+            item { CpSkeletonCaption(caption) }
             item { CpSongRowSkeleton(rows = 8) }
         }
         state.aiError != null && aiResult == null -> SearchErrorSurface(
@@ -537,15 +540,34 @@ internal fun SearchAiContent(
                         val intentSummary = formatAiIntentSummary(aiResult.intent, actions.strings.ai)
                         Column {
                             SectionHeader(
-                                title = "AI 语义搜索",
+                                title = if (aiResult.usedAgent) "AI 深度找歌" else "AI 语义搜索",
                                 supportingText = buildString {
                                     append("${aiResult.hits.size} 项")
+                                    if (aiResult.usedAgent && !aiResult.agentProtocol.isNullOrBlank()) {
+                                        append(" · ${aiResult.agentProtocol}")
+                                    }
                                     if (aiResult.usedEmbedding) append(" · 语义匹配")
-                                    if (aiResult.usedLlm) append(" · 智能意图")
+                                    if (aiResult.usedLlm && !aiResult.usedAgent) append(" · 智能意图")
                                     if (aiResult.fromCache) append(" · 缓存")
                                 },
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
                             )
+                            if (!aiResult.agentSummary.isNullOrBlank()) {
+                                CpText(
+                                    text = aiResult.agentSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                            if (aiResult.agentToolsUsed.isNotEmpty()) {
+                                CpText(
+                                    text = "已调用工具：${aiResult.agentToolsUsed.joinToString(" · ")}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
                             if (intentSummary.isNotBlank()) {
                                 CpText(
                                     text = intentSummary,

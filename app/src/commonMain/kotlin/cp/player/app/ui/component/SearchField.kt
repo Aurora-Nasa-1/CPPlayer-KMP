@@ -63,6 +63,7 @@ import androidx.compose.material3.rememberContainedSearchBarState
 import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -495,6 +496,14 @@ fun CpSearchField(
     val focused by interactionSource.collectIsFocusedAsState()
     val hovered by interactionSource.collectIsHoveredAsState()
     val compact = height <= CpSearchFieldCompactHeight
+
+    // 即使搜索框位于 Dialog / ModalBottomSheet 等独立弹层（InterceptPlatformTextInput
+    // 可能未覆盖的窗口）内，聚焦期间也登记输入会话，防止输入/光标快捷键误触软件快捷键。
+    DisposableEffect(focused) {
+        if (!focused) return@DisposableEffect onDispose {}
+        val endSession = cp.player.app.shortcut.TextInputShortcutGuard.beginSession()
+        onDispose { endSession() }
+    }
 
     val hoverColor = lerp(containerColor, MaterialTheme.colorScheme.onSurface, 0.04f)
     val background by animateColorAsState(

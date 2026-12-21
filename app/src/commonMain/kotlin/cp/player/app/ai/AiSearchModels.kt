@@ -81,6 +81,14 @@ data class AiSearchTurn(
     val hitSummary: List<String> = emptyList(),
 )
 
+/** 进阶微型 Agent 搜索的实时进度快照。 */
+data class AiSearchAgentProgress(
+    val step: Int,
+    val maxSteps: Int,
+    val message: String,
+    val toolNames: List<String> = emptyList(),
+)
+
 /** 一次 AI 搜索的完整结果，包含降级状态与候选规模。 */
 data class AiSearchResult(
     val query: String = "",
@@ -94,6 +102,14 @@ data class AiSearchResult(
     val candidateCount: Int = 0,
     val searchedAtMs: Long = 0L,
     val fromCache: Boolean = false,
+    /** 是否由进阶微型 Agent 执行。 */
+    val usedAgent: Boolean = false,
+    /** Agent 实际使用的底层协议名称。 */
+    val agentProtocol: String? = null,
+    /** Agent 规划与筛选的简短摘要。 */
+    val agentSummary: String? = null,
+    /** Agent 实际调用的工具名列表（去重保留顺序）。 */
+    val agentToolsUsed: List<String> = emptyList(),
 )
 
 /** 从单次 AI 搜索结果提取追问所需的紧凑上下文快照。 */

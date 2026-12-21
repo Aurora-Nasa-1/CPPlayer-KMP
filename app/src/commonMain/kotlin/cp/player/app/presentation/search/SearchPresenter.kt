@@ -1,5 +1,7 @@
 package cp.player.app.presentation.search
 
+import cp.player.app.ai.AiSearchAgent
+import cp.player.app.ai.AiSearchAgentProgress
 import cp.player.app.ai.AiSearchEngine
 import cp.player.app.ai.AiSearchResult
 import cp.player.app.ai.AiSearchTurn
@@ -45,6 +47,8 @@ data class SearchUiState(
     val suggestions: List<String> = emptyList(),
     val searchHistory: List<String> = emptyList(),
     val aiMode: Boolean = false,
+    val aiDeepMode: Boolean = false,
+    val aiProgress: AiSearchAgentProgress? = null,
     val aiResult: AiSearchResult? = null,
     val aiSearching: Boolean = false,
     val aiError: String? = null,
@@ -269,6 +273,15 @@ class SearchPresenter(
         }
     }
 
+    fun setAiDeepMode(enabled: Boolean) {
+        val current = _state.value
+        if (current.aiDeepMode == enabled) return
+        _state.value = current.copy(aiDeepMode = enabled)
+        if (current.aiMode && current.aiResult != null && current.query.isNotBlank()) {
+            searchAi(current.query)
+        }
+    }
+
     fun clearAiSearch() {
         aiJob?.cancel()
         aiGeneration++
@@ -277,6 +290,7 @@ class SearchPresenter(
         _state.value = _state.value.copy(
             aiResult = null,
             aiSearching = false,
+            aiProgress = null,
             aiError = null,
             aiTurns = emptyList(),
         )
@@ -347,14 +361,30 @@ class SearchPresenter(
             query = if (preserveQueryText) _state.value.query else keyword,
             aiResult = null,
             aiSearching = true,
+            aiProgress = null,
             aiError = null,
             aiTurns = history,
             suggestions = emptyList(),
         )
+        val useDeepAgent = _state.value.aiDeepMode
         val expectedProviderId = activeProviderProvider()?.id
         aiJob = scope.launch {
             val outcome = try {
-                aiSearcher(keyword, playlists, true, history)
+                if (useDeepAgent) {
+                    AiSearchAgent.shared.search(
+                        query = keyword,
+                        playlists = playlists,
+                        includeOnline = true,
+                        history = history,
+                        onProgress = { progress ->
+                            if (generation == aiGeneration && activeProviderProvider()?.id == expectedProviderId) {
+                                _state.value = _state.value.copy(aiProgress = progress)
+                            }
+                        },
+                    )
+                } else {
+                    aiSearcher(keyword, playlists, true, history)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Throwable) {
@@ -366,11 +396,13 @@ class SearchPresenter(
             if (outcome == null) {
                 _state.value = _state.value.copy(
                     aiSearching = false,
+                    aiProgress = null,
                     aiError = "AI 搜索失败，请检查 AI 设置或稍后重试",
                 )
             } else {
                 _state.value = _state.value.copy(
                     aiSearching = false,
+                    aiProgress = null,
                     aiResult = outcome,
                     aiError = null,
                     aiTurns = history + outcome.toSearchTurn(keyword),

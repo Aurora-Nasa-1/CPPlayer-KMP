@@ -632,6 +632,62 @@ class AiSettingsScreen(private val targetSettingId: String? = null) : RoutePage 
                             )
                         }
                         item { index, total ->
+                            SettingsSwitchItem(
+                                title = "优先使用 OpenAI Responses API",
+                                subtitle = "进阶搜索 Agent 多轮工具调用优先走 /responses；遇不支持的端点自动回退 /chat/completions 或 JSON 动作协议。",
+                                checked = config.openAiResponsesApiEnabled,
+                                onCheckedChange = { enabled ->
+                                    confirmHaptic()
+                                    manager.updateConfig(config.copy(openAiResponsesApiEnabled = enabled))
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = "进阶搜索挂载外部 MCP 工具",
+                                subtitle = "通过 Streamable HTTP 连接远端 MCP Server（例如 Web 搜索、音乐百科），全平台通用。开启后查询词可能发送至该服务。",
+                                checked = config.aiSearchMcpEnabled,
+                                onCheckedChange = { enabled ->
+                                    confirmHaptic()
+                                    manager.updateConfig(config.copy(aiSearchMcpEnabled = enabled))
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        if (config.aiSearchMcpEnabled) {
+                            item { index, total ->
+                                SettingsTextInputItem(
+                                    title = "MCP Server 地址",
+                                    value = config.aiSearchMcpServerUrl,
+                                    onCommit = { value ->
+                                        manager.updateConfig(config.copy(aiSearchMcpServerUrl = value.trim()))
+                                    },
+                                    validate = { null },
+                                    subtitle = "Streamable HTTP 端点（如 https://your-mcp.example/mcp）",
+                                    placeholder = "https://.../mcp",
+                                    index = index,
+                                    total = total,
+                                )
+                            }
+                            item { index, total ->
+                                SettingsTextInputItem(
+                                    title = "MCP Bearer Token（可选）",
+                                    value = config.aiSearchMcpAuthToken,
+                                    onCommit = { value ->
+                                        manager.updateConfig(config.copy(aiSearchMcpAuthToken = value.trim()))
+                                    },
+                                    validate = { null },
+                                    subtitle = "如远端 MCP 服务需要鉴权，填写访问令牌（本地加密存储）",
+                                    obscureText = true,
+                                    index = index,
+                                    total = total,
+                                )
+                            }
+                        }
+                        item { index, total ->
                             val hasAnyCache = cachedEmbeddingCount > 0 ||
                                 cachedVectorIndexCount > 0 ||
                                 cachedProfileCount > 0

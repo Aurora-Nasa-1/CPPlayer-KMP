@@ -19,6 +19,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.readUTF8Line
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -80,6 +81,10 @@ class AiConfigManager(
         private const val KEY_ANNUAL_INSIGHTS_ENABLED = "ai_annual_insights_enabled"
         private const val KEY_ANNUAL_INSIGHTS_MODEL = "ai_annual_insights_model"
         private const val KEY_TOKEN_BUDGET = "ai_token_budget"
+        private const val KEY_OPENAI_RESPONSES_API_ENABLED = "ai_openai_responses_api_enabled"
+        private const val KEY_AI_SEARCH_MCP_ENABLED = "ai_search_mcp_enabled"
+        private const val KEY_AI_SEARCH_MCP_SERVER_URL = "ai_search_mcp_server_url"
+        private const val KEY_AI_SEARCH_MCP_AUTH_TOKEN = "ai_search_mcp_auth_token"
 
         private val THINK_BLOCK_REGEX = Regex("(?is)<think>.*?</think>\\s*")
 
@@ -133,7 +138,7 @@ class AiConfigManager(
 
     /** 一次性迁移：把历史明文 Key 就地加密（加密不可用时保持原样）。 */
     private fun migratePlaintextSecrets() {
-        for (k in listOf(KEY_API_KEY, KEY_EMBEDDING_API_KEY)) {
+        for (k in listOf(KEY_API_KEY, KEY_EMBEDDING_API_KEY, KEY_AI_SEARCH_MCP_AUTH_TOKEN)) {
             val stored = storage.getString(k)
             if (stored.isNullOrEmpty() || stored.startsWith(SecretCipher.PREFIX)) continue
             val sealed = cipher.sealSecret(stored)
@@ -187,6 +192,10 @@ class AiConfigManager(
             annualInsightsEnabled = getBool(KEY_ANNUAL_INSIGHTS_ENABLED, true),
             annualInsightsModel = storage.getString(KEY_ANNUAL_INSIGHTS_MODEL).orEmpty(),
             tokenBudget = storage.getString(KEY_TOKEN_BUDGET)?.toLongOrNull() ?: 0L,
+            openAiResponsesApiEnabled = getBool(KEY_OPENAI_RESPONSES_API_ENABLED, false),
+            aiSearchMcpEnabled = getBool(KEY_AI_SEARCH_MCP_ENABLED, false),
+            aiSearchMcpServerUrl = storage.getString(KEY_AI_SEARCH_MCP_SERVER_URL).orEmpty(),
+            aiSearchMcpAuthToken = cipher.readSecret(storage.getString(KEY_AI_SEARCH_MCP_AUTH_TOKEN)),
         )
     }
 
@@ -227,6 +236,10 @@ class AiConfigManager(
         storage.putString(KEY_ANNUAL_INSIGHTS_ENABLED, config.annualInsightsEnabled.toString())
         storage.putString(KEY_ANNUAL_INSIGHTS_MODEL, config.annualInsightsModel)
         storage.putString(KEY_TOKEN_BUDGET, config.tokenBudget.toString())
+        storage.putString(KEY_OPENAI_RESPONSES_API_ENABLED, config.openAiResponsesApiEnabled.toString())
+        storage.putString(KEY_AI_SEARCH_MCP_ENABLED, config.aiSearchMcpEnabled.toString())
+        storage.putString(KEY_AI_SEARCH_MCP_SERVER_URL, config.aiSearchMcpServerUrl.trim())
+        storage.putString(KEY_AI_SEARCH_MCP_AUTH_TOKEN, cipher.sealSecret(config.aiSearchMcpAuthToken))
         AiDebugLog.consoleLoggingEnabled = config.debugLogging
         _configFlow.value = config
     }
@@ -789,6 +802,173 @@ class AiConfigManager(
         })
     }
 
+    /** 基于当前配置创建用于进阶 AI 搜索的 Streamable HTTP MCP 客户端（未启用或地址无效返回 null）。 */
+    fun createAiSearchMcpClient(config: AiConfig = currentConfig): McpHttpClient? {
+        if (!config.hasAiSearchMcpConfig()) return null
+        return McpHttpClient(
+            serverUrl = config.aiSearchMcpServerUrl.trim(),
+            authToken = config.aiSearchMcpAuthToken.trim(),
+            httpClient = httpClient,
+        )
+    }
+
+    /**
+     * 发起单轮多工具 Agent 请求（支持 OpenAI Responses API、Chat Completions、Gemini 原生工具调用）。
+     *
+     * - Gemini 原生端点：走 `:generateContent` + `functionDeclarations`
+     * - 启用 [AiConfig.openAiResponsesApiEnabled] 时：优先尝试 OpenAI `/responses`，
+     *   遇 404/405/400/422 自动回退至 `/chat/completions`
+     * - 其余情况：走 `/chat/completions` + `tools` / `tool_calls`
+     */
+    suspend fun requestAgentTurn(
+        systemPrompt: String?,
+        messages: List<AiAgentMessage>,
+        tools: List<AiToolSpec>,
+        modelOverride: String? = null,
+        temperatureOverride: Float? = null,
+        timeoutMs: Long = 20_000L,
+        debugFeature: String? = null,
+        config: AiConfig = currentConfig,
+    ): Result<AiAgentTurnResponse> {
+        val mark = TimeSource.Monotonic.markNow()
+        val base = config.normalizedBaseUri()
+        val effectiveModel = modelOverride?.trim()?.ifEmpty { null } ?: config.model.trim()
+        val temperature = (temperatureOverride ?: config.temperature).coerceIn(0f, 1f)
+        val isGeminiNative = isNativeGeminiEndpoint(config.provider, base)
+        var usedEndpoint = ""
+
+        val result = runCatching {
+            require(config.hasValidCredentials()) { "请先在 AI 设置中配置接口与 API Key" }
+            require(effectiveModel.isNotEmpty()) { "请先配置有效的模型标识" }
+            guardBudget(config)
+
+            if (isGeminiNative) {
+                usedEndpoint = "$base/models/$effectiveModel:generateContent"
+                val payload = AiAgentProtocol.buildGeminiNativeToolsPayload(
+                    model = effectiveModel,
+                    systemPrompt = systemPrompt,
+                    messages = messages,
+                    tools = tools,
+                    temperature = temperature,
+                ).toString()
+                val bodyText = aiRetry {
+                    val response = httpClient.post(usedEndpoint) {
+                        aiAuth(config.apiKey, gemini = true)
+                        contentType(ContentType.Application.Json)
+                        setBody(payload)
+                        timeout {
+                            requestTimeoutMillis = timeoutMs
+                            connectTimeoutMillis = 12_000
+                            socketTimeoutMillis = timeoutMs
+                        }
+                    }
+                    val t = response.bodyAsText()
+                    if (!response.status.isSuccess()) {
+                        throw aiHttpError(response.status.value, t, response.headers["Retry-After"])
+                    }
+                    t
+                }
+                val parsed = AiAgentProtocol.parseGeminiNativeToolsOutput(bodyText)
+                recordUsage(debugFeature, bodyText, arrayOf(systemPrompt, parsed.text))
+                parsed
+            } else {
+                suspend fun postResponses(): Pair<HttpStatusCode, String> {
+                    val url = "$base/responses"
+                    usedEndpoint = url
+                    val payload = AiAgentProtocol.buildOpenAiResponsesPayload(
+                        model = effectiveModel,
+                        systemPrompt = systemPrompt,
+                        messages = messages,
+                        tools = tools,
+                        temperature = temperature,
+                    ).toString()
+                    val response = httpClient.post(url) {
+                        if (config.apiKey.isNotBlank()) aiAuth(config.apiKey)
+                        contentType(ContentType.Application.Json)
+                        setBody(payload)
+                        timeout {
+                            requestTimeoutMillis = timeoutMs
+                            connectTimeoutMillis = 12_000
+                            socketTimeoutMillis = timeoutMs
+                        }
+                    }
+                    return response.status to response.bodyAsText()
+                }
+
+                suspend fun postChatTools(): Pair<HttpStatusCode, String> {
+                    val url = "$base/chat/completions"
+                    usedEndpoint = url
+                    val payload = AiAgentProtocol.buildOpenAiChatToolsPayload(
+                        model = effectiveModel,
+                        systemPrompt = systemPrompt,
+                        messages = messages,
+                        tools = tools,
+                        temperature = temperature,
+                    ).toString()
+                    val response = httpClient.post(url) {
+                        if (config.apiKey.isNotBlank()) aiAuth(config.apiKey)
+                        contentType(ContentType.Application.Json)
+                        setBody(payload)
+                        timeout {
+                            requestTimeoutMillis = timeoutMs
+                            connectTimeoutMillis = 12_000
+                            socketTimeoutMillis = timeoutMs
+                        }
+                    }
+                    return response.status to response.bodyAsText()
+                }
+
+                val parsed = aiRetry {
+                    if (config.openAiResponsesApiEnabled) {
+                        val (respStatus, respBody) = postResponses()
+                        if (respStatus.isSuccess()) {
+                            return@aiRetry AiAgentProtocol.parseOpenAiResponsesOutput(respBody)
+                        }
+                        val canFallbackToChat = respStatus == HttpStatusCode.NotFound ||
+                            respStatus == HttpStatusCode.MethodNotAllowed ||
+                            respStatus == HttpStatusCode.BadRequest ||
+                            respStatus == HttpStatusCode.UnprocessableEntity ||
+                            respStatus == HttpStatusCode.NotImplemented
+                        if (!canFallbackToChat) {
+                            throw aiHttpError(respStatus.value, respBody)
+                        }
+                    }
+                    val (chatStatus, chatBody) = postChatTools()
+                    if (!chatStatus.isSuccess()) {
+                        throw aiHttpError(chatStatus.value, chatBody)
+                    }
+                    AiAgentProtocol.parseOpenAiChatToolsOutput(chatBody)
+                }
+                recordUsage(debugFeature, parsed.rawResponse, arrayOf(systemPrompt, parsed.text))
+                parsed
+            }
+        }
+
+        if (debugFeature != null) {
+            val elapsed = mark.elapsedNow().inWholeMilliseconds
+            val turn = result.getOrNull()
+            val summary = if (turn != null) {
+                "${turn.protocol.label} · 工具=${turn.toolCalls.size} · 文本=${turn.text.length} 字符"
+            } else {
+                result.exceptionOrNull()?.message ?: "请求失败"
+            }
+            AiDebugLog.record(
+                feature = debugFeature,
+                model = effectiveModel,
+                endpoint = "POST $usedEndpoint",
+                requestMeta = "agent=true, tools=${tools.size}, messages=${messages.size}",
+                promptPreview = systemPrompt.orEmpty().take(400),
+                rawResponse = turn?.let { "calls=${it.toolCalls.map { c -> c.name }}\n${it.text}" }
+                    ?: result.exceptionOrNull()?.message.orEmpty(),
+                success = result.isSuccess,
+                elapsedMs = elapsed,
+                statusSummary = summary,
+            )
+        }
+        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+        return result
+    }
+
     /**
      * 发起非流式文本对话请求（支持 OpenAI 兼容 `/chat/completions` 与原生 Gemini `generateContent`，
      * 支持可选严格 `jsonSchema` + 400/422 逐级回退至 `json_object` 与纯文本，并兼容推理模型）。
@@ -944,6 +1124,7 @@ class AiConfigManager(
                 },
             )
         }
+        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
         return result
     }
 

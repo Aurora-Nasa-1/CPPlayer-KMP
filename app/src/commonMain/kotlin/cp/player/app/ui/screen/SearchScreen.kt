@@ -314,6 +314,14 @@ class SearchScreen(
                             onSelect = { idx -> model.selectSearchType(types[idx].first) },
                             modifier = choiceModifier,
                         )
+                    } else {
+                        Spacer(Modifier.height(8.dp))
+                        CpConnectedChoice(
+                            selectedIndex = if (state.aiDeepMode) 1 else 0,
+                            labels = listOf("快搜", "深度 Agent"),
+                            onSelect = { idx -> model.setAiDeepMode(idx == 1) },
+                            modifier = choiceModifier,
+                        )
                     }
                 }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
