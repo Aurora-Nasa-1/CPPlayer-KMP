@@ -1,7 +1,12 @@
 package cp.player.app.shortcut
 
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import cp.player.app.AppModel
 import cp.player.app.platform.dispatchPlatformBack
@@ -28,6 +33,77 @@ internal object AndroidShortcutBridge {
     var onKeyEvent: ((KeyEvent) -> Boolean)? = null
 }
 
+/**
+ * 文本输入焦点守卫（由 `InterceptPlatformTextInput` 与搜索框聚焦共同维护）。
+ *
+ * 解决的问题：
+ * `App.kt` 的 `onPreviewKeyEvent` 仅在预览阶段跳过派发，但未消费的按键
+ * （例如桌面端 `BasicTextField` 在空框、光标首尾或 IME 态放行的
+ * `Space` / 字母 / `Home` / `End` / `Ctrl+←` / `Ctrl+→` / `Ctrl+Shift+←` 等）
+ * 仍会冒泡到 `Main.kt` 的 `DecoratedWindow.onKeyEvent`、`LegacyScaffold` 弹窗与
+ * `AndroidShortcutBridge`，从而误触发软件快捷键。
+ */
+object TextInputShortcutGuard {
+    private var activeCount: Int = 0
+
+    val isActive: Boolean
+        get() = activeCount > 0
+
+    fun beginSession(): () -> Unit {
+        activeCount++
+        var ended = false
+        return {
+            if (!ended) {
+                ended = true
+                if (activeCount > 0) activeCount--
+            }
+        }
+    }
+}
+
+/**
+ * 判断按键在文本输入框聚焦期间是否属于输入、光标导航、选区或常用编辑快捷键。
+ * 这类按键即使下层输入框未消费，也不得触发软件快捷键。
+ */
+internal fun isTextInputShortcutKey(event: KeyEvent): Boolean {
+    val ctrl = event.isCtrlPressed
+    val meta = event.isMetaPressed
+    val alt = event.isAltPressed
+    val key = event.key
+    val primaryModifier = ctrl || meta
+
+    // 不带 Ctrl / Meta / Alt 的单键（含 Shift）：字母、数字、符号、空格、退格、Delete、
+    // Home/End、PageUp/PageDown、方向键、回车、Tab 等均属于输入或框内光标操作。
+    // Esc 放行给输入框自身优先清空/失焦，空框时仍可触发返回。
+    if (!ctrl && !meta && !alt) {
+        return key != Key.Escape &&
+            key != Key.F1 && key != Key.F2 && key != Key.F3 && key != Key.F4 &&
+            key != Key.F5 && key != Key.F6 && key != Key.F7 && key != Key.F8 &&
+            key != Key.F9 && key != Key.F10 && key != Key.F11 && key != Key.F12
+    }
+
+    // 光标 / 选区 / 按词跳转 / 删除组合键（覆盖 Ctrl+←/→ 快进快退、
+    // Ctrl+Shift+←/→ 上/下一首、Ctrl+↑/↓ 调音量、Alt+→ 前进 等）。
+    if (key == Key.DirectionLeft || key == Key.DirectionRight ||
+        key == Key.DirectionUp || key == Key.DirectionDown ||
+        key == Key.MoveHome || key == Key.MoveEnd ||
+        key == Key.PageUp || key == Key.PageDown ||
+        key == Key.Backspace || key == Key.Delete
+    ) {
+        return true
+    }
+
+    // 通用文本编辑组合键：Ctrl/Cmd (+ Shift) + A / C / V / X / Z / Y。
+    if (primaryModifier && !alt) {
+        when (key) {
+            Key.A, Key.C, Key.V, Key.X, Key.Z, Key.Y -> return true
+            else -> Unit
+        }
+    }
+
+    return false
+}
+
 private val shortcutScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 private var rememberedNonZeroVolume: Float = 0.8f
 
@@ -39,6 +115,7 @@ fun dispatchAppShortcut(
     handleBack: Boolean = true,
 ): Boolean {
     if (event.type != KeyEventType.KeyDown) return false
+    if (TextInputShortcutGuard.isActive && isTextInputShortcutKey(event)) return false
     if (!AppModel.isKeyboardShortcutsEnabled()) return false
     if (isAndroidPlatform() && !hasHardwareKeyboard) return false
     val action = AppModel.matchShortcut(event) ?: return false

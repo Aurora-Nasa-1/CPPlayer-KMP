@@ -180,9 +180,11 @@ fun App(
         val textInputInterceptor = remember {
             PlatformTextInputInterceptor { request, nextHandler ->
                 activeTextInputSessions++
+                val endShortcutGuard = cp.player.app.shortcut.TextInputShortcutGuard.beginSession()
                 try {
                     nextHandler.startInputMethod(request)
                 } finally {
+                    endShortcutGuard()
                     activeTextInputSessions--
                 }
             }

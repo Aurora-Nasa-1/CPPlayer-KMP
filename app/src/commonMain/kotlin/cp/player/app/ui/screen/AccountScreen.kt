@@ -505,7 +505,7 @@ private fun RecoveryHintCard(
         RecoveryAction.RELOGIN -> { { model.clearRecovery(); model.startAddAccount() } }
         RecoveryAction.OPEN_SETTINGS -> onOpenSettings
         RecoveryAction.SWITCH_QUALITY -> { { model.clearRecovery(); onNavigate(AppRoute.PlaybackSettings()) } }
-        RecoveryAction.UPDATE_PROVIDER -> { { model.clearRecovery(); onNavigate(AppRoute.PluginHub()) } }
+        RecoveryAction.UPDATE_PROVIDER -> { { model.clearRecovery(); onNavigate(AppRoute.PluginHub(AppRoute.PluginHubSection.Updates)) } }
         RecoveryAction.RETRY_LATER -> { { model.retryLastAuth() } }
         else -> null
     }
