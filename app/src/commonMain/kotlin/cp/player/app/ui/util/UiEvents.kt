@@ -11,7 +11,8 @@ import kotlin.time.TimeSource
  * 轻量全局 UI 事件总线。
  *
  * 各 Screen / ScreenModel 通过 [notify] 发送一次性用户提示（收藏成功、已加入队列等），
- * 由 MainScreen 的全局 SnackbarHost 统一展示，避免每个页面各自维护 Snackbar 状态。
+ * 由 App 根层的 GlobalSnackbarHost 统一展示（位于页面栈与播放页覆盖层之上），
+ * 避免每个页面各自维护 Snackbar 状态。
  */
 object UiEvents {
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)

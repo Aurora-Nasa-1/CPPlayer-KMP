@@ -18,6 +18,9 @@ sealed interface AppRoute {
     /** 搜索页 */
     data class Search(val initialQuery: String = "") : AppRoute
 
+    /** 听歌识曲页（M3E） */
+    data object SongRecognition : AppRoute
+
     /** 歌单详情页 */
     data class PlaylistDetail(val playlist: PlaylistSummary) : AppRoute
 
@@ -69,6 +72,9 @@ sealed interface AppRoute {
     /** 听歌记录与年度总结时机设置 */
     data object InsightsSettings : AppRoute
 
+    /** 不感兴趣歌曲列表（M3E） */
+    data object DislikeList : AppRoute
+
     /** 年度听歌总结（M3E 沉浸故事页） */
     data class AnnualReport(val year: Int? = null) : AppRoute
 
@@ -98,6 +104,9 @@ sealed interface AppRoute {
 
     /** 存储设置 */
     data object StorageSettings : AppRoute
+
+    /** 全量备份与恢复（WebDAV） */
+    data object BackupRestoreSettings : AppRoute
 
     /** 歌曲缓存 */
     data object SongCache : AppRoute

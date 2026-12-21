@@ -1,17 +1,10 @@
 package cp.player.app.ui.screen
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DynamicFeed
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.DynamicFeed
@@ -19,13 +12,6 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
@@ -41,12 +27,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
 import cp.player.app.AppModel
@@ -57,7 +41,6 @@ import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.presentation.SocialAvailability
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.component.BottomBarHideState
-import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LocalActiveProvider
 import cp.player.app.ui.component.LocalIsExpanded
 import cp.player.app.ui.component.LocalShellTopBarScrollState
@@ -429,21 +412,9 @@ class MainScreen : RoutePage {
             onDispose { PagePagerRegistry.unregister(mainPagerEntry) }
         }
 
-        // 全局 Snackbar：收集各页面 / ScreenModel 发出的操作反馈
-        val snackbarHostState = remember { SnackbarHostState() }
-        LaunchedEffect(Unit) {
-            UiEvents.messages.collect { message ->
-                snackbarHostState.showSnackbar(
-                    message,
-                    withDismissAction = true,
-                    duration = SnackbarDuration.Short,
-                )
-            }
-        }
-
         // 「上次的扫码登录还没扫完」的启动提示。
-        // ⚠️ 必须排在上面那条 `LaunchedEffect` **之后**：UiEvents 是 replay = 0 的
-        // SharedFlow，先发后订阅就丢了；两条都是 `LaunchedEffect(Unit)`，按声明顺序启动。
+        // UiEvents 的收集器挂在 App 根层的 GlobalSnackbarHost（先于本页组合启动），
+        // 这里直接 notify 即可，不会因为 replay = 0 而丢失。
         val activeProviderForQr by AppModel.activeProviderFlow.collectAsState()
         LaunchedEffect(activeProviderForQr?.id) {
             val providerId = activeProviderForQr?.id ?: return@LaunchedEffect
@@ -626,63 +597,6 @@ class MainScreen : RoutePage {
                 }
             }
 
-            // 全局反馈浮岛（M3 Expressive Floating Capsule）
-            MainSnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 96.dp, start = 20.dp, end = 20.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun MainSnackbarHost(
-    hostState: SnackbarHostState,
-    modifier: Modifier = Modifier,
-) {
-    SnackbarHost(
-        hostState = hostState,
-        modifier = modifier,
-    ) { data ->
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.inverseSurface,
-            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-            shadowElevation = 8.dp,
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Info,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.inversePrimary,
-                    modifier = Modifier.size(18.dp),
-                )
-                CpText(
-                    text = data.visuals.message,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.inverseOnSurface,
-                )
-                val actionLabel = data.visuals.actionLabel
-                if (actionLabel != null) {
-                    TextButton(
-                        onClick = { data.performAction() },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    ) {
-                        CpText(
-                            text = actionLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.inversePrimary,
-                        )
-                    }
-                }
-            }
         }
     }
 }

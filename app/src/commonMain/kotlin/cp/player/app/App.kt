@@ -149,6 +149,7 @@ fun App(
         AppModel.startCoverColorTracking()
         AppModel.startFmAutoLoader()
         AppModel.startQueueContinueWatcher()
+        AppModel.startWebDavAutoBackup()
     }
 
     // 网络类型变化（WiFi ↔ 蜂窝/热点）：按当前网络重选音质档位并同步给播放控制器。
@@ -735,6 +736,14 @@ fun App(
                                 }
                             }
                         }
+
+                        // 全局反馈浮岛：挂在根 Box 最上层，位于页面栈、全局 MiniPlayer 与
+                        // 播放页覆盖层之上，打开全屏播放页后 toast 也不会被盖住。
+                        cp.player.app.ui.component.GlobalSnackbarHost(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 96.dp, start = 20.dp, end = 20.dp),
+                        )
 
                         // 封面飞行器：压在整窗最顶层（页面、MiniPlayer 与桌面标题栏之上最后绘制）。
                         CoverFlightHost()

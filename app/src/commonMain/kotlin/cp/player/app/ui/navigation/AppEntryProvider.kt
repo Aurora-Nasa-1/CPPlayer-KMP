@@ -19,8 +19,10 @@ import cp.player.app.ui.screen.AppearanceSettingsScreen
 import cp.player.app.ui.screen.AudioEffectSettingsScreen
 import cp.player.app.ui.screen.AudioEngineSettingsScreen
 import cp.player.app.ui.screen.BackendErrorScreen
+import cp.player.app.ui.screen.BackupRestoreSettingsScreen
 import cp.player.app.ui.screen.ChatScreen
 import cp.player.app.ui.screen.CommentScreen
+import cp.player.app.ui.screen.DislikeListScreen
 import cp.player.app.ui.screen.DownloadsScreen
 import cp.player.app.ui.screen.DynamicScreen
 import cp.player.app.ui.screen.ExternalAccessSettingsScreen
@@ -56,6 +58,7 @@ import cp.player.app.ui.screen.RecentPlaysScreen
 import cp.player.app.ui.screen.RenderTuningSettingsScreen
 import cp.player.app.ui.screen.ScrobbleSettingsScreen
 import cp.player.app.ui.screen.SearchScreen
+import cp.player.app.ui.screen.SongRecognitionScreen
 import cp.player.app.ui.screen.SettingsScreen
 import cp.player.app.ui.screen.ShortcutSettingsScreen
 import cp.player.app.ui.screen.SongCacheScreen
@@ -153,6 +156,7 @@ private fun RenderAppRoute(
 ) {
     when (route) {
         is AppRoute.Search -> SearchScreen(route.initialQuery, embedded = embedded).Content()
+        AppRoute.SongRecognition -> SongRecognitionScreen().Content()
         is AppRoute.PlaylistDetail -> PlaylistDetailScreen(
             playlist = route.playlist,
             embedded = embedded,
@@ -178,6 +182,7 @@ private fun RenderAppRoute(
             if (route.recent) InsightsScreen.TAB_RECENT else InsightsScreen.TAB_OVERVIEW,
         ).Content()
         AppRoute.InsightsSettings -> InsightsSettingsScreen().Content()
+        AppRoute.DislikeList -> DislikeListScreen().Content()
         is AppRoute.AnnualReport -> AnnualReportScreen(route.year).Content()
         is AppRoute.Downloads -> DownloadsScreen(if (hasOuterChrome) (embedded || route.embedded) else false).Content()
         is AppRoute.LocalLibrary -> LocalLibraryScreen(if (hasOuterChrome) (embedded || route.embedded) else false, route.initialTab).Content()
@@ -187,6 +192,7 @@ private fun RenderAppRoute(
         AppRoute.AudioEngineSettings -> AudioEngineSettingsScreen().Content()
         AppRoute.AudioEffectSettings -> AudioEffectSettingsScreen().Content()
         AppRoute.StorageSettings -> StorageSettingsScreen().Content()
+        AppRoute.BackupRestoreSettings -> BackupRestoreSettingsScreen().Content()
         AppRoute.SongCache -> SongCacheScreen().Content()
         is AppRoute.PluginHub -> PluginHubScreen(
             when (route.section) {
