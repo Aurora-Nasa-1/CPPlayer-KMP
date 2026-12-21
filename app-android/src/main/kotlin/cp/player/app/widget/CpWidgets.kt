@@ -1,112 +1,60 @@
 package cp.player.app.widget
 
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.min
-import androidx.compose.ui.unit.sp
+import android.view.View
+import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
-import androidx.glance.ColorFilter
-import androidx.glance.GlanceId
-import androidx.glance.GlanceModifier
-import androidx.glance.GlanceTheme
-import androidx.glance.Image
-import androidx.glance.ImageProvider
-import androidx.glance.LocalContext
-import androidx.glance.LocalSize
-import androidx.glance.action.actionParametersOf
-import androidx.glance.action.actionStartActivity
-import androidx.glance.action.clickable
-import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.GlanceAppWidgetReceiver
-import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.action.actionRunCallback
-import androidx.glance.appwidget.cornerRadius
-import androidx.glance.appwidget.provideContent
-import androidx.glance.appwidget.state.updateAppWidgetState
-import androidx.glance.background
-import androidx.glance.currentState
-import androidx.glance.layout.Alignment
-import androidx.glance.layout.Box
-import androidx.glance.layout.Column
-import androidx.glance.layout.ContentScale
-import androidx.glance.layout.Row
-import androidx.glance.layout.Spacer
-import androidx.glance.layout.fillMaxHeight
-import androidx.glance.layout.fillMaxSize
-import androidx.glance.layout.fillMaxWidth
-import androidx.glance.layout.height
-import androidx.glance.layout.padding
-import androidx.glance.layout.size
-import androidx.glance.layout.width
-import androidx.glance.text.FontWeight
-import androidx.glance.text.Text
-import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
 import cp.player.app.AppModel
 import cp.player.app.MainActivity
 import cp.player.app.R
+import cp.player.app.ui.theme.ThemeMode
 import cp.player.core.playback.RepeatMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.PI
 import kotlin.math.abs
 
-internal data class WidgetRenderFrame(
-    val hasLive: Boolean = false,
-    val state: WidgetPersistedState = WidgetPersistedState(),
-    val wavePhaseRad: Float = 0f,
-)
-
 /**
- * Android 端 M3 Expressive 桌面小组件集合（4×1 悬浮条 / 4×2 播控卡 / 2×2 封面方格）。
+ * Android 端 M3 Expressive 原生 RemoteViews 桌面小组件集合（4×1 悬浮条 / 4×2 播控卡 / 2×2 封面方格）。
+ *
+ * 架构说明（方案 A）：
+ * - 彻底移除 Glance 每帧 Compose 重组与 CPU 位图推图；
+ * - 播放态波浪进度条使用原生 ProgressBar + AnimatedVectorDrawable（在 Launcher 本地 60/120Hz 循环渲染，0 帧位图 IPC）；
+ * - 仅在结构性变化（切歌、封面、歌词、播放/暂停、收藏、循环、随机、队列、主题色）时执行完整 updateAppWidget；
+ * - 播放中仅每 500ms 发送一次极轻量的 partiallyUpdateAppWidget（只更新进度整数）。
  */
 object AndroidWidgetBridge : PlatformWidgetHost.Sink {
 
-    private const val WAVE_TICK_MS = 160L
-    private const val WAVE_CYCLES_PER_SEC = 0.85
+    private const val PROGRESS_TICK_MS = 500L
+    private const val PROGRESS_MAX = 1000
     private const val PERSIST_INTERVAL_MS = 10_000L
-    private const val SESSION_KEEPALIVE_MS = 3_500L
     private const val WIDGET_IDS_REFRESH_MS = 5_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val wakeChannel = Channel<Unit>(Channel.CONFLATED)
     private val driverStarted = AtomicBoolean(false)
     private val receiverRegistered = AtomicBoolean(false)
-    private val forceStructuralFlush = AtomicBoolean(false)
+    private val forceFullFlush = AtomicBoolean(false)
     private val widgetsCacheDirty = AtomicBoolean(true)
-    private val activeSessions = ConcurrentHashMap<GlanceId, Any>()
-
-    private val _renderFrameFlow = MutableStateFlow(WidgetRenderFrame())
-    internal val renderFrameFlow: StateFlow<WidgetRenderFrame> = _renderFrameFlow.asStateFlow()
 
     @Volatile
     private var appContext: Context? = null
@@ -142,23 +90,13 @@ object AndroidWidgetBridge : PlatformWidgetHost.Sink {
         }
     }
 
-    internal fun onSessionActive(id: GlanceId, token: Any) {
-        activeSessions[id] = token
-    }
-
-    internal fun onSessionInactive(id: GlanceId, token: Any) {
-        activeSessions.remove(id, token)
-        if (isInteractive && latestBaseState.isPlaying) {
-            wakeChannel.trySend(Unit)
-        }
-    }
-
     internal fun onWidgetsChanged(context: Context) {
         if (appContext == null) {
             appContext = context.applicationContext
         }
         widgetsCacheDirty.set(true)
-        forceStructuralFlush.set(true)
+        forceFullFlush.set(true)
+        ensureDriverLoop()
         wakeChannel.trySend(Unit)
     }
 
@@ -177,12 +115,12 @@ object AndroidWidgetBridge : PlatformWidgetHost.Sink {
         anchorMarkMs = nowMs
         hasLiveSnapshot = true
 
-        // 熄屏且非结构性变更时仅更新内存时间锚点，不唤醒渲染/Binder 刷新
+        // 熄屏且非结构性变更时仅更新内存时间锚点，不唤醒 Binder 刷新
         if (!isInteractive && !structuralChanged && !pausedSeek) {
             return
         }
         if (structuralChanged || pausedSeek) {
-            forceStructuralFlush.set(true)
+            forceFullFlush.set(true)
         }
         wakeChannel.trySend(Unit)
     }
@@ -195,12 +133,17 @@ object AndroidWidgetBridge : PlatformWidgetHost.Sink {
     }
 
     suspend fun refreshAll(context: Context) {
+        if (appContext == null) {
+            appContext = context.applicationContext
+        }
         if (AppModel.initialized.value) {
             onSnapshot(NowPlayingWidgetCoordinator.snapshotFlow.value)
-            forceStructuralFlush.set(true)
+            forceFullFlush.set(true)
+            ensureDriverLoop()
             wakeChannel.trySend(Unit)
         } else {
-            updateAllInstances(context)
+            val persisted = loadPersistedState(context)
+            renderFullAll(context, persisted)
         }
     }
 
@@ -212,19 +155,17 @@ object AndroidWidgetBridge : PlatformWidgetHost.Sink {
     }
 
     private suspend fun runDriverLoop() {
-        var cachedBarIds = emptyList<GlanceId>()
-        var cachedCardIds = emptyList<GlanceId>()
-        var cachedSquareIds = emptyList<GlanceId>()
+        var cachedBarIds = IntArray(0)
+        var cachedCardIds = IntArray(0)
+        var cachedSquareIds = IntArray(0)
         var lastIdsRefreshMs = 0L
 
-        var lastRenderMarkMs = 0L
-        var lastRenderedSig: List<Any?>? = null
+        var lastFullSig: List<Any?>? = null
+        var lastProgressInt = -1
         var lastPersistedSig: List<Any?>? = null
         var lastPersistedPosMs = -1L
         var lastPersistMarkMs = 0L
-        var lastSessionKeepaliveMs = 0L
-        var lastWaveTickMs = SystemClock.elapsedRealtime()
-        var waveAccumulatedRad = 0.0
+        var lastProgressMarkMs = 0L
 
         while (true) {
             val ctx = appContext
@@ -241,23 +182,37 @@ object AndroidWidgetBridge : PlatformWidgetHost.Sink {
                 hasLiveSnapshot = true
             }
             if (!hasLiveSnapshot) {
-                wakeChannel.receive()
-                continue
+                val persisted = loadPersistedState(ctx)
+                if (persisted.hasTrack) {
+                    latestBaseState = persisted
+                    latestBaseSignature = structuralSignatureOf(persisted)
+                    anchorPosMs = persisted.positionMs
+                    anchorMarkMs = SystemClock.elapsedRealtime()
+                    hasLiveSnapshot = true
+                } else {
+                    wakeChannel.receive()
+                    continue
+                }
             }
 
             val nowMs = SystemClock.elapsedRealtime()
+            val awm = AppWidgetManager.getInstance(ctx)
             val needRefreshIds = widgetsCacheDirty.getAndSet(false) ||
                 (nowMs - lastIdsRefreshMs >= WIDGET_IDS_REFRESH_MS)
             if (needRefreshIds) {
-                val manager = GlanceAppWidgetManager(ctx)
-                cachedBarIds = runCatching { manager.getGlanceIds(CpBarWidget4x1::class.java) }.getOrDefault(emptyList())
-                cachedCardIds = runCatching { manager.getGlanceIds(CpControlWidget4x2::class.java) }.getOrDefault(emptyList())
-                cachedSquareIds = runCatching { manager.getGlanceIds(CpSquareWidget2x2::class.java) }.getOrDefault(emptyList())
+                cachedBarIds = runCatching {
+                    awm.getAppWidgetIds(ComponentName(ctx, CpBarWidget4x1Receiver::class.java))
+                }.getOrDefault(IntArray(0))
+                cachedCardIds = runCatching {
+                    awm.getAppWidgetIds(ComponentName(ctx, CpControlWidget4x2Receiver::class.java))
+                }.getOrDefault(IntArray(0))
+                cachedSquareIds = runCatching {
+                    awm.getAppWidgetIds(ComponentName(ctx, CpSquareWidget2x2Receiver::class.java))
+                }.getOrDefault(IntArray(0))
                 lastIdsRefreshMs = nowMs
             }
 
             if (cachedBarIds.isEmpty() && cachedCardIds.isEmpty() && cachedSquareIds.isEmpty()) {
-                lastWaveTickMs = nowMs
                 wakeChannel.receive()
                 continue
             }
@@ -271,56 +226,564 @@ object AndroidWidgetBridge : PlatformWidgetHost.Sink {
             }
 
             val sig = structuralSignatureOf(effectiveState)
-            val structuralChanged = forceStructuralFlush.getAndSet(false) || sig != lastRenderedSig
-            val elapsedSinceRender = nowMs - lastRenderMarkMs
-            if (!structuralChanged && elapsedSinceRender < (WAVE_TICK_MS - 25L)) {
-                val remaining = (WAVE_TICK_MS - elapsedSinceRender).coerceIn(16L, WAVE_TICK_MS)
-                withTimeoutOrNull(remaining) { wakeChannel.receive() }
-                continue
-            }
-
-            if (effectiveState.isPlaying && !effectiveState.isBuffering) {
-                val dtSec = (nowMs - lastWaveTickMs).coerceIn(0L, 500L) / 1000.0
-                waveAccumulatedRad = (waveAccumulatedRad + dtSec * WAVE_CYCLES_PER_SEC * 2.0 * PI) % (2.0 * PI)
-            }
-            lastWaveTickMs = nowMs
+            val needFull = forceFullFlush.getAndSet(false) || sig != lastFullSig
+            val progressInt = (effectiveState.progressFraction * PROGRESS_MAX).toInt().coerceIn(0, PROGRESS_MAX)
 
             val needPersist = sig != lastPersistedSig ||
                 (!effectiveState.isPlaying && abs(effectiveState.positionMs - lastPersistedPosMs) >= 350L) ||
                 (nowMs - lastPersistMarkMs >= PERSIST_INTERVAL_MS)
             if (needPersist) {
-                runCatching { CpWidgetStateDefinition.persist(ctx, effectiveState) }.getOrNull()
+                runCatching { CpWidgetStateDefinition.persist(ctx, effectiveState) }
                 lastPersistedSig = sig
                 lastPersistedPosMs = effectiveState.positionMs
                 lastPersistMarkMs = nowMs
             }
 
-            _renderFrameFlow.value = WidgetRenderFrame(
-                hasLive = true,
-                state = effectiveState,
-                wavePhaseRad = waveAccumulatedRad.toFloat(),
-            )
-            lastRenderMarkMs = nowMs
-            lastRenderedSig = sig
-
-            val needKeepalive = (effectiveState.isPlaying && nowMs - lastSessionKeepaliveMs >= SESSION_KEEPALIVE_MS) ||
-                structuralChanged
-            val triggeredSessionUpdate =
-                syncWidgetSessions(ctx, cachedBarIds, barWidget, needKeepalive) or
-                    syncWidgetSessions(ctx, cachedCardIds, cardWidget, needKeepalive) or
-                    syncWidgetSessions(ctx, cachedSquareIds, squareWidget, needKeepalive)
-            if (triggeredSessionUpdate) {
-                lastSessionKeepaliveMs = nowMs
+            if (needFull) {
+                renderFullInstances(ctx, awm, cachedBarIds, cachedCardIds, cachedSquareIds, effectiveState)
+                lastFullSig = sig
+                lastProgressInt = progressInt
+                lastProgressMarkMs = nowMs
+            } else if (
+                effectiveState.isPlaying &&
+                !effectiveState.isBuffering &&
+                isInteractive &&
+                (progressInt != lastProgressInt || nowMs - lastProgressMarkMs >= PROGRESS_TICK_MS)
+            ) {
+                pushProgressPartial(ctx, awm, cachedBarIds, cachedCardIds, cachedSquareIds, effectiveState, progressInt)
+                lastProgressInt = progressInt
+                lastProgressMarkMs = nowMs
             }
 
             if (effectiveState.isPlaying && !effectiveState.isBuffering && isInteractive) {
-                val nextDelay = (lastRenderMarkMs + WAVE_TICK_MS - SystemClock.elapsedRealtime())
-                    .coerceIn(16L, WAVE_TICK_MS)
+                val nextDelay = (lastProgressMarkMs + PROGRESS_TICK_MS - SystemClock.elapsedRealtime())
+                    .coerceIn(100L, PROGRESS_TICK_MS)
                 withTimeoutOrNull(nextDelay) { wakeChannel.receive() }
             } else {
                 wakeChannel.receive()
             }
         }
+    }
+
+    private suspend fun renderFullAll(context: Context, state: WidgetPersistedState) {
+        val awm = AppWidgetManager.getInstance(context)
+        val barIds = runCatching {
+            awm.getAppWidgetIds(ComponentName(context, CpBarWidget4x1Receiver::class.java))
+        }.getOrDefault(IntArray(0))
+        val cardIds = runCatching {
+            awm.getAppWidgetIds(ComponentName(context, CpControlWidget4x2Receiver::class.java))
+        }.getOrDefault(IntArray(0))
+        val squareIds = runCatching {
+            awm.getAppWidgetIds(ComponentName(context, CpSquareWidget2x2Receiver::class.java))
+        }.getOrDefault(IntArray(0))
+        renderFullInstances(context, awm, barIds, cardIds, squareIds, state)
+    }
+
+    private suspend fun renderFullInstances(
+        context: Context,
+        awm: AppWidgetManager,
+        barIds: IntArray,
+        cardIds: IntArray,
+        squareIds: IntArray,
+        state: WidgetPersistedState,
+    ) {
+        val colors = resolveWidgetColors(context, state)
+        val progressInt = (state.progressFraction * PROGRESS_MAX).toInt().coerceIn(0, PROGRESS_MAX)
+        val isWavyActive = state.isPlaying && !state.isBuffering
+
+        if (barIds.isNotEmpty()) {
+            val cover = WidgetArtworkLoader.loadRounded(
+                context = context,
+                coverUrl = state.coverUrl,
+                targetPx = 144,
+                cornerRadiusDp = if (state.isPlaying) 16f else 12f,
+            )
+            val rv = buildBarRemoteViews(context, state, colors, cover, progressInt, isWavyActive)
+            barIds.forEach { id -> runCatching { awm.updateAppWidget(id, rv) } }
+        }
+
+        if (cardIds.isNotEmpty()) {
+            val cover = WidgetArtworkLoader.loadRounded(
+                context = context,
+                coverUrl = state.coverUrl,
+                targetPx = 192,
+                cornerRadiusDp = if (state.isPlaying) 20f else 14f,
+            )
+            cardIds.forEach { id ->
+                val options = runCatching { awm.getAppWidgetOptions(id) }.getOrNull()
+                val minHeightDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
+                val showQueue = minHeightDp >= 240 && state.queuePreview.isNotEmpty()
+                val rv = buildControlCardRemoteViews(context, state, colors, cover, progressInt, isWavyActive, showQueue)
+                runCatching { awm.updateAppWidget(id, rv) }
+            }
+        }
+
+        if (squareIds.isNotEmpty()) {
+            val cover = WidgetArtworkLoader.loadRounded(
+                context = context,
+                coverUrl = state.coverUrl,
+                targetPx = 192,
+                cornerRadiusDp = if (state.isPlaying) 18f else 14f,
+            )
+            val rv = buildSquareRemoteViews(context, state, colors, cover, progressInt, isWavyActive)
+            squareIds.forEach { id -> runCatching { awm.updateAppWidget(id, rv) } }
+        }
+    }
+
+    private fun pushProgressPartial(
+        context: Context,
+        awm: AppWidgetManager,
+        barIds: IntArray,
+        cardIds: IntArray,
+        squareIds: IntArray,
+        state: WidgetPersistedState,
+        progressInt: Int,
+    ) {
+        val isWavyActive = state.isPlaying && !state.isBuffering
+        val progressBarId = if (isWavyActive) R.id.widget_progress_wavy else R.id.widget_progress_flat
+
+        if (barIds.isNotEmpty()) {
+            val rv = RemoteViews(context.packageName, R.layout.cp_widget_bar_4x1).apply {
+                setProgressBar(progressBarId, PROGRESS_MAX, progressInt, false)
+            }
+            barIds.forEach { id -> runCatching { awm.partiallyUpdateAppWidget(id, rv) } }
+        }
+        if (cardIds.isNotEmpty()) {
+            val rv = RemoteViews(context.packageName, R.layout.cp_widget_control_4x2).apply {
+                setProgressBar(progressBarId, PROGRESS_MAX, progressInt, false)
+            }
+            cardIds.forEach { id -> runCatching { awm.partiallyUpdateAppWidget(id, rv) } }
+        }
+        if (squareIds.isNotEmpty()) {
+            val rv = RemoteViews(context.packageName, R.layout.cp_widget_square_2x2).apply {
+                setProgressBar(progressBarId, PROGRESS_MAX, progressInt, false)
+            }
+            squareIds.forEach { id -> runCatching { awm.partiallyUpdateAppWidget(id, rv) } }
+        }
+    }
+
+    private fun buildBarRemoteViews(
+        context: Context,
+        state: WidgetPersistedState,
+        colors: ResolvedWidgetColors,
+        coverBitmap: Bitmap?,
+        progressInt: Int,
+        isWavyActive: Boolean,
+    ): RemoteViews = RemoteViews(context.packageName, R.layout.cp_widget_bar_4x1).apply {
+        val title = state.title.ifBlank { context.getString(R.string.app_name) }
+        val subtitle = state.currentLyric?.takeIf { it.isNotBlank() }
+            ?: state.artist.ifBlank { context.getString(R.string.widget_tap_to_open) }
+
+        setOnClickPendingIntent(R.id.widget_root, openAppPendingIntent(context))
+        setInt(R.id.widget_bg, "setColorFilter", colors.cardBg)
+
+        bindCover(this, coverBitmap, colors)
+
+        setTextViewText(R.id.widget_title, title)
+        setTextColor(R.id.widget_title, colors.onSurface)
+        setTextViewText(R.id.widget_subtitle, subtitle)
+        setTextColor(
+            R.id.widget_subtitle,
+            if (!state.currentLyric.isNullOrBlank()) colors.primary else colors.onSurfaceVariant,
+        )
+
+        bindIconPill(
+            rv = this,
+            containerId = R.id.widget_btn_prev,
+            bgId = R.id.widget_btn_prev_bg,
+            iconId = R.id.widget_btn_prev_icon,
+            bgColor = colors.controlBg,
+            iconColor = colors.controlIcon,
+            iconRes = R.drawable.ic_widget_skip_previous,
+            contentDescription = context.getString(R.string.widget_action_prev),
+            action = WidgetAction.SKIP_PREVIOUS,
+            receiverClass = CpBarWidget4x1Receiver::class.java,
+            context = context,
+        )
+        setImageViewResource(
+            R.id.widget_btn_play_bg,
+            if (state.isPlaying) R.drawable.cp_widget_shape_round_16 else R.drawable.cp_widget_shape_round_22,
+        )
+        bindIconPill(
+            rv = this,
+            containerId = R.id.widget_btn_play,
+            bgId = R.id.widget_btn_play_bg,
+            iconId = R.id.widget_btn_play_icon,
+            bgColor = colors.playBg,
+            iconColor = colors.playIcon,
+            iconRes = if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
+            contentDescription = context.getString(
+                if (state.isPlaying) R.string.widget_action_pause else R.string.widget_action_play,
+            ),
+            action = WidgetAction.TOGGLE_PLAY_PAUSE,
+            receiverClass = CpBarWidget4x1Receiver::class.java,
+            context = context,
+        )
+        bindIconPill(
+            rv = this,
+            containerId = R.id.widget_btn_next,
+            bgId = R.id.widget_btn_next_bg,
+            iconId = R.id.widget_btn_next_icon,
+            bgColor = colors.controlBg,
+            iconColor = colors.controlIcon,
+            iconRes = R.drawable.ic_widget_skip_next,
+            contentDescription = context.getString(R.string.widget_action_next),
+            action = WidgetAction.SKIP_NEXT,
+            receiverClass = CpBarWidget4x1Receiver::class.java,
+            context = context,
+        )
+
+        bindProgress(this, colors, progressInt, isWavyActive)
+    }
+
+    private fun buildControlCardRemoteViews(
+        context: Context,
+        state: WidgetPersistedState,
+        colors: ResolvedWidgetColors,
+        coverBitmap: Bitmap?,
+        progressInt: Int,
+        isWavyActive: Boolean,
+        showQueue: Boolean,
+    ): RemoteViews = RemoteViews(context.packageName, R.layout.cp_widget_control_4x2).apply {
+        val title = state.title.ifBlank { context.getString(R.string.app_name) }
+        val artist = state.artist.ifBlank { context.getString(R.string.widget_tap_to_open) }
+        val lyric = state.currentLyric?.takeIf { it.isNotBlank() }
+
+        setOnClickPendingIntent(R.id.widget_root, openAppPendingIntent(context))
+        setInt(R.id.widget_bg, "setColorFilter", colors.cardBg)
+
+        bindCover(this, coverBitmap, colors)
+
+        setTextViewText(R.id.widget_title, title)
+        setTextColor(R.id.widget_title, colors.onSurface)
+        setTextViewText(R.id.widget_artist, artist)
+        setTextColor(R.id.widget_artist, colors.onSurfaceVariant)
+        if (lyric != null) {
+            setViewVisibility(R.id.widget_lyric, View.VISIBLE)
+            setTextViewText(R.id.widget_lyric, lyric)
+            setTextColor(R.id.widget_lyric, colors.primary)
+        } else {
+            setViewVisibility(R.id.widget_lyric, View.GONE)
+        }
+
+        bindIconPill(
+            rv = this,
+            containerId = R.id.widget_btn_favorite,
+            bgId = R.id.widget_btn_favorite_bg,
+            iconId = R.id.widget_btn_favorite_icon,
+            bgColor = if (state.isFavorite) colors.favoriteBg else colors.innerSurface,
+            iconColor = if (state.isFavorite) colors.favoriteIcon else colors.onSurfaceVariant,
+            iconRes = if (state.isFavorite) R.drawable.ic_widget_favorite else R.drawable.ic_widget_favorite_border,
+            contentDescription = context.getString(R.string.widget_action_favorite),
+            action = WidgetAction.TOGGLE_FAVORITE,
+            receiverClass = CpControlWidget4x2Receiver::class.java,
+            context = context,
+        )
+
+        bindProgress(this, colors, progressInt, isWavyActive)
+
+        setImageViewResource(
+            R.id.widget_btn_shuffle_bg,
+            if (state.shuffleEnabled) R.drawable.cp_widget_shape_round_14 else R.drawable.cp_widget_shape_round_20,
+        )
+        bindIconPill(
+            rv = this,
+            containerId = R.id.widget_btn_shuffle,
+            bgId = R.id.widget_btn_shuffle_bg,
+            iconId = R.id.widget_btn_shuffle_icon,
+            bgColor = if (state.shuffleEnabled) colors.activePillBg else colors.innerSurface,
+            iconColor = if (state.shuffleEnabled) colors.activePillIcon else colors.onSurfaceVariant,
+            iconRes = R.drawable.ic_widget_shuffle,
+            contentDescription = context.getString(R.string.widget_action_shuffle),
+            action = WidgetAction.TOGGLE_SHUFFLE,
+            receiverClass = CpControlWidget4x2Receiver::class.java,
+            context = context,
+        )
+        bindIconPill(
+            rv = this,
+            containerId = R.id.widget_btn_prev,
+            bgId = R.id.widget_btn_prev_bg,
+            iconId = R.id.widget_btn_prev_icon,
+            bgColor = colors.controlBg,
+            iconColor = colors.controlIcon,
+            iconRes = R.drawable.ic_widget_skip_previous,
+            contentDescription = context.getString(R.string.widget_action_prev),
+            action = WidgetAction.SKIP_PREVIOUS,
+            receiverClass = CpControlWidget4x2Receiver::class.java,
+            context = context,
+        )
+        setImageViewResource(
+            R.id.widget_btn_play_bg,
+            if (state.isPlaying) R.drawable.cp_widget_shape_round_16 else R.drawable.cp_widget_shape_round_26,
+        )
+        bindIconPill(
+            rv = this,
+            containerId = R.id.widget_btn_play,
+            bgId = R.id.widget_btn_play_bg,
+            iconId = R.id.widget_btn_play_icon,
+            bgColor = colors.playBg,
+            iconColor = colors.playIcon,
+            iconRes = if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
+            contentDescription = context.getString(
+                if (state.isPlaying) R.string.widget_action_pause else R.string.widget_action_play,
+            ),
+            action = WidgetAction.TOGGLE_PLAY_PAUSE,
+            receiverClass = CpControlWidget4x2Receiver::class.java,
+            context = context,
+        )
+        bindIconPill(
+            rv = this,
+            containerId = R.id.widget_btn_next,
+            bgId = R.id.widget_btn_next_bg,
+            iconId = R.id.widget_btn_next_icon,
+            bgColor = colors.controlBg,
+            iconColor = colors.controlIcon,
+            iconRes = R.drawable.ic_widget_skip_next,
+            contentDescription = context.getString(R.string.widget_action_next),
+            action = WidgetAction.SKIP_NEXT,
+            receiverClass = CpControlWidget4x2Receiver::class.java,
+            context = context,
+        )
+        setImageViewResource(
+            R.id.widget_btn_repeat_bg,
+            if (state.repeatMode != RepeatMode.OFF) R.drawable.cp_widget_shape_round_14 else R.drawable.cp_widget_shape_round_20,
+        )
+        bindIconPill(
+            rv = this,
+            containerId = R.id.widget_btn_repeat,
+            bgId = R.id.widget_btn_repeat_bg,
+            iconId = R.id.widget_btn_repeat_icon,
+            bgColor = if (state.repeatMode != RepeatMode.OFF) colors.activePillBg else colors.innerSurface,
+            iconColor = if (state.repeatMode != RepeatMode.OFF) colors.activePillIcon else colors.onSurfaceVariant,
+            iconRes = if (state.repeatMode == RepeatMode.ONE) {
+                R.drawable.ic_widget_repeat_one
+            } else {
+                R.drawable.ic_widget_repeat
+            },
+            contentDescription = context.getString(R.string.widget_action_repeat),
+            action = WidgetAction.CYCLE_REPEAT,
+            receiverClass = CpControlWidget4x2Receiver::class.java,
+            context = context,
+        )
+
+        if (showQueue) {
+            setViewVisibility(R.id.widget_queue_section, View.VISIBLE)
+            setTextColor(R.id.widget_queue_header, colors.onSurfaceVariant)
+            val rows = listOf(
+                Triple(R.id.widget_queue_item_0, R.id.widget_queue_bg_0, R.id.widget_queue_title_0 to R.id.widget_queue_artist_0),
+                Triple(R.id.widget_queue_item_1, R.id.widget_queue_bg_1, R.id.widget_queue_title_1 to R.id.widget_queue_artist_1),
+                Triple(R.id.widget_queue_item_2, R.id.widget_queue_bg_2, R.id.widget_queue_title_2 to R.id.widget_queue_artist_2),
+            )
+            val preview = state.queuePreview.take(3)
+            rows.forEachIndexed { idx, (itemId, bgId, textIds) ->
+                val entry = preview.getOrNull(idx)
+                if (entry != null) {
+                    setViewVisibility(itemId, View.VISIBLE)
+                    setInt(bgId, "setColorFilter", colors.innerSurface)
+                    setTextViewText(textIds.first, entry.title)
+                    setTextColor(textIds.first, colors.onSurface)
+                    setTextViewText(textIds.second, entry.artist)
+                    setTextColor(textIds.second, colors.onSurfaceVariant)
+                    setOnClickPendingIntent(
+                        itemId,
+                        widgetActionPendingIntent(
+                            context = context,
+                            receiverClass = CpControlWidget4x2Receiver::class.java,
+                            action = WidgetAction.PLAY_QUEUE_ITEM,
+                            queueIndex = entry.index,
+                        ),
+                    )
+                } else {
+                    setViewVisibility(itemId, View.GONE)
+                }
+            }
+        } else {
+            setViewVisibility(R.id.widget_queue_section, View.GONE)
+        }
+    }
+
+    private fun buildSquareRemoteViews(
+        context: Context,
+        state: WidgetPersistedState,
+        colors: ResolvedWidgetColors,
+        coverBitmap: Bitmap?,
+        progressInt: Int,
+        isWavyActive: Boolean,
+    ): RemoteViews = RemoteViews(context.packageName, R.layout.cp_widget_square_2x2).apply {
+        val title = state.title.ifBlank { context.getString(R.string.app_name) }
+        val subtitle = state.currentLyric?.takeIf { it.isNotBlank() }
+            ?: state.artist.ifBlank { context.getString(R.string.widget_tap_to_open) }
+
+        setOnClickPendingIntent(R.id.widget_root, openAppPendingIntent(context))
+        setInt(R.id.widget_bg, "setColorFilter", colors.cardBg)
+
+        bindCover(this, coverBitmap, colors)
+
+        setImageViewResource(
+            R.id.widget_btn_play_bg,
+            if (state.isPlaying) R.drawable.cp_widget_shape_round_16 else R.drawable.cp_widget_shape_round_28,
+        )
+        bindIconPill(
+            rv = this,
+            containerId = R.id.widget_btn_play,
+            bgId = R.id.widget_btn_play_bg,
+            iconId = R.id.widget_btn_play_icon,
+            bgColor = colors.playBg,
+            iconColor = colors.playIcon,
+            iconRes = if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
+            contentDescription = context.getString(
+                if (state.isPlaying) R.string.widget_action_pause else R.string.widget_action_play,
+            ),
+            action = WidgetAction.TOGGLE_PLAY_PAUSE,
+            receiverClass = CpSquareWidget2x2Receiver::class.java,
+            context = context,
+        )
+
+        setTextViewText(R.id.widget_title, title)
+        setTextColor(R.id.widget_title, colors.onSurface)
+        setTextViewText(R.id.widget_subtitle, subtitle)
+        setTextColor(
+            R.id.widget_subtitle,
+            if (!state.currentLyric.isNullOrBlank()) colors.primary else colors.onSurfaceVariant,
+        )
+
+        bindProgress(this, colors, progressInt, isWavyActive)
+
+        bindIconPill(
+            rv = this,
+            containerId = R.id.widget_btn_prev,
+            bgId = R.id.widget_btn_prev_bg,
+            iconId = R.id.widget_btn_prev_icon,
+            bgColor = colors.controlBg,
+            iconColor = colors.controlIcon,
+            iconRes = R.drawable.ic_widget_skip_previous,
+            contentDescription = context.getString(R.string.widget_action_prev),
+            action = WidgetAction.SKIP_PREVIOUS,
+            receiverClass = CpSquareWidget2x2Receiver::class.java,
+            context = context,
+        )
+        bindIconPill(
+            rv = this,
+            containerId = R.id.widget_btn_next,
+            bgId = R.id.widget_btn_next_bg,
+            iconId = R.id.widget_btn_next_icon,
+            bgColor = colors.controlBg,
+            iconColor = colors.controlIcon,
+            iconRes = R.drawable.ic_widget_skip_next,
+            contentDescription = context.getString(R.string.widget_action_next),
+            action = WidgetAction.SKIP_NEXT,
+            receiverClass = CpSquareWidget2x2Receiver::class.java,
+            context = context,
+        )
+    }
+
+    private fun bindCover(
+        rv: RemoteViews,
+        coverBitmap: Bitmap?,
+        colors: ResolvedWidgetColors,
+    ) {
+        rv.setInt(R.id.widget_cover_bg, "setColorFilter", colors.innerSurface)
+        rv.setInt(R.id.widget_cover_placeholder, "setColorFilter", colors.onSurfaceVariant)
+        if (coverBitmap != null && !coverBitmap.isRecycled) {
+            rv.setImageViewBitmap(R.id.widget_cover_image, coverBitmap)
+            rv.setViewVisibility(R.id.widget_cover_image, View.VISIBLE)
+            rv.setViewVisibility(R.id.widget_cover_placeholder, View.GONE)
+        } else {
+            rv.setViewVisibility(R.id.widget_cover_image, View.GONE)
+            rv.setViewVisibility(R.id.widget_cover_placeholder, View.VISIBLE)
+        }
+    }
+
+    private fun bindIconPill(
+        rv: RemoteViews,
+        containerId: Int,
+        bgId: Int,
+        iconId: Int,
+        bgColor: Int,
+        iconColor: Int,
+        iconRes: Int,
+        contentDescription: String,
+        action: WidgetAction,
+        receiverClass: Class<out CpBaseWidgetReceiver>,
+        context: Context,
+    ) {
+        rv.setInt(bgId, "setColorFilter", bgColor)
+        rv.setImageViewResource(iconId, iconRes)
+        rv.setInt(iconId, "setColorFilter", iconColor)
+        rv.setContentDescription(iconId, contentDescription)
+        rv.setOnClickPendingIntent(
+            containerId,
+            widgetActionPendingIntent(context, receiverClass, action),
+        )
+    }
+
+    private fun bindProgress(
+        rv: RemoteViews,
+        colors: ResolvedWidgetColors,
+        progressInt: Int,
+        isWavyActive: Boolean,
+    ) {
+        if (isWavyActive) {
+            rv.setViewVisibility(R.id.widget_progress_wavy, View.VISIBLE)
+            rv.setViewVisibility(R.id.widget_progress_flat, View.GONE)
+            rv.setProgressBar(R.id.widget_progress_wavy, PROGRESS_MAX, progressInt, false)
+            applyProgressTintCompat(rv, R.id.widget_progress_wavy, colors)
+        } else {
+            rv.setViewVisibility(R.id.widget_progress_wavy, View.GONE)
+            rv.setViewVisibility(R.id.widget_progress_flat, View.VISIBLE)
+            rv.setProgressBar(R.id.widget_progress_flat, PROGRESS_MAX, progressInt, false)
+            applyProgressTintCompat(rv, R.id.widget_progress_flat, colors)
+        }
+        rv.setInt(R.id.widget_progress_dot, "setColorFilter", colors.primary)
+        rv.setViewVisibility(
+            R.id.widget_progress_dot,
+            if (progressInt < 990) View.VISIBLE else View.GONE,
+        )
+    }
+
+    private fun applyProgressTintCompat(
+        rv: RemoteViews,
+        progressId: Int,
+        colors: ResolvedWidgetColors,
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val activeTint = ColorStateList.valueOf(colors.primary)
+            val trackTint = ColorStateList.valueOf((colors.onSurfaceVariant and 0x00FFFFFF) or 0x33000000)
+            rv.setColorStateList(progressId, "setProgressTintList", activeTint)
+            rv.setColorStateList(progressId, "setProgressBackgroundTintList", trackTint)
+        }
+    }
+
+    private fun openAppPendingIntent(context: Context): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        return PendingIntent.getActivity(
+            context,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun widgetActionPendingIntent(
+        context: Context,
+        receiverClass: Class<out CpBaseWidgetReceiver>,
+        action: WidgetAction,
+        queueIndex: Int = -1,
+    ): PendingIntent {
+        val intent = Intent(context, receiverClass).apply {
+            this.action = WidgetActionKeys.BROADCAST_ACTION
+            putExtra(WidgetActionKeys.EXTRA_ACTION, action.name)
+            putExtra(WidgetActionKeys.EXTRA_QUEUE_INDEX, queueIndex)
+        }
+        val requestCode = action.ordinal * 100 + queueIndex.coerceAtLeast(0) + receiverClass.simpleName.hashCode()
+        return PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private fun registerScreenReceiver(context: Context) {
@@ -329,45 +792,35 @@ object AndroidWidgetBridge : PlatformWidgetHost.Sink {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_CONFIGURATION_CHANGED)
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                val interactive = when (intent?.action) {
-                    Intent.ACTION_SCREEN_OFF -> false
-                    Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> true
-                    else -> queryScreenInteractive(ctx ?: context)
-                }
-                isInteractive = interactive
-                if (interactive) {
-                    forceStructuralFlush.set(true)
-                    wakeChannel.trySend(Unit)
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> isInteractive = false
+                    Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                        isInteractive = true
+                        forceFullFlush.set(true)
+                        wakeChannel.trySend(Unit)
+                    }
+                    Intent.ACTION_CONFIGURATION_CHANGED -> {
+                        forceFullFlush.set(true)
+                        wakeChannel.trySend(Unit)
+                    }
+                    else -> {
+                        isInteractive = queryScreenInteractive(ctx ?: context)
+                    }
                 }
             }
         }
         runCatching {
             ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        }.getOrNull()
-    }
-
-    private val barWidget by lazy { CpBarWidget4x1() }
-    private val cardWidget by lazy { CpControlWidget4x2() }
-    private val squareWidget by lazy { CpSquareWidget2x2() }
-
-    private suspend fun syncWidgetSessions(
-        context: Context,
-        ids: List<GlanceId>,
-        widget: GlanceAppWidget,
-        needKeepalive: Boolean,
-    ): Boolean {
-        var updated = false
-        ids.forEach { id ->
-            if (!activeSessions.containsKey(id) || needKeepalive) {
-                runCatching { widget.update(context, id) }.getOrNull()
-                updated = true
-            }
         }
-        return updated
     }
+
+    private suspend fun loadPersistedState(context: Context): WidgetPersistedState = runCatching {
+        CpWidgetStateDefinition.getDataStore(context, "").data.first()
+    }.getOrDefault(WidgetPersistedState())
 
     private fun queryScreenInteractive(context: Context): Boolean = runCatching {
         context.getSystemService(PowerManager::class.java)?.isInteractive ?: true
@@ -391,19 +844,6 @@ object AndroidWidgetBridge : PlatformWidgetHost.Sink {
         s.pureBlack,
     )
 
-    private suspend fun updateAllInstances(context: Context) {
-        val manager = GlanceAppWidgetManager(context)
-        manager.getGlanceIds(CpBarWidget4x1::class.java).forEach { id ->
-            runCatching { CpBarWidget4x1().update(context, id) }
-        }
-        manager.getGlanceIds(CpControlWidget4x2::class.java).forEach { id ->
-            runCatching { CpControlWidget4x2().update(context, id) }
-        }
-        manager.getGlanceIds(CpSquareWidget2x2::class.java).forEach { id ->
-            runCatching { CpSquareWidget2x2().update(context, id) }
-        }
-    }
-
     fun requestPin(context: Context, preset: WidgetSizePreset): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         val awm = context.getSystemService(AppWidgetManager::class.java) ?: return false
@@ -419,7 +859,89 @@ object AndroidWidgetBridge : PlatformWidgetHost.Sink {
     }
 }
 
-sealed class CpBaseWidgetReceiver : GlanceAppWidgetReceiver() {
+private data class ResolvedWidgetColors(
+    val cardBg: Int,
+    val innerSurface: Int,
+    val onSurface: Int,
+    val onSurfaceVariant: Int,
+    val primary: Int,
+    val playBg: Int,
+    val playIcon: Int,
+    val controlBg: Int,
+    val controlIcon: Int,
+    val activePillBg: Int,
+    val activePillIcon: Int,
+    val favoriteBg: Int,
+    val favoriteIcon: Int,
+)
+
+private fun resolveWidgetColors(context: Context, state: WidgetPersistedState): ResolvedWidgetColors {
+    val pal = state.palette
+    val useDark = when (state.themeMode) {
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+        ThemeMode.SYSTEM -> {
+            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+        }
+    }
+    if (pal != null) {
+        val c = if (useDark) pal.dark else pal.light
+        return ResolvedWidgetColors(
+            cardBg = c.surfaceContainer,
+            innerSurface = c.surfaceContainerHigh,
+            onSurface = c.onSurface,
+            onSurfaceVariant = c.onSurfaceVariant,
+            primary = c.primary,
+            playBg = c.tertiaryFixedDim,
+            playIcon = c.onTertiaryFixed,
+            controlBg = c.secondaryContainer,
+            controlIcon = c.onSecondaryContainer,
+            activePillBg = c.primaryContainer,
+            activePillIcon = c.onPrimaryContainer,
+            favoriteBg = c.tertiaryContainer,
+            favoriteIcon = c.onTertiaryContainer,
+        )
+    }
+    return ResolvedWidgetColors(
+        cardBg = ContextCompat.getColor(context, R.color.cp_widget_surface),
+        innerSurface = ContextCompat.getColor(context, R.color.cp_widget_inner),
+        onSurface = ContextCompat.getColor(context, R.color.cp_widget_on_surface),
+        onSurfaceVariant = ContextCompat.getColor(context, R.color.cp_widget_on_surface_variant),
+        primary = ContextCompat.getColor(context, R.color.cp_widget_primary),
+        playBg = ContextCompat.getColor(context, R.color.cp_widget_primary),
+        playIcon = ContextCompat.getColor(context, R.color.cp_widget_on_primary),
+        controlBg = ContextCompat.getColor(context, R.color.cp_widget_inner),
+        controlIcon = ContextCompat.getColor(context, R.color.cp_widget_on_secondary_container),
+        activePillBg = ContextCompat.getColor(context, R.color.cp_widget_primary),
+        activePillIcon = ContextCompat.getColor(context, R.color.cp_widget_on_primary),
+        favoriteBg = ContextCompat.getColor(context, R.color.cp_widget_primary),
+        favoriteIcon = ContextCompat.getColor(context, R.color.cp_widget_on_primary),
+    )
+}
+
+sealed class CpBaseWidgetReceiver : AppWidgetProvider() {
+
+    private val actionScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == WidgetActionKeys.BROADCAST_ACTION) {
+            val actionName = intent.getStringExtra(WidgetActionKeys.EXTRA_ACTION) ?: return
+            val action = runCatching { WidgetAction.valueOf(actionName) }.getOrNull() ?: return
+            val queueIndex = intent.getIntExtra(WidgetActionKeys.EXTRA_QUEUE_INDEX, -1)
+            val pendingResult = goAsync()
+            actionScope.launch {
+                try {
+                    handleWidgetAction(context, action, queueIndex)
+                } finally {
+                    pendingResult.finish()
+                }
+            }
+            return
+        }
+        super.onReceive(context, intent)
+    }
+
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
         AndroidWidgetBridge.onWidgetsChanged(context)
@@ -439,737 +961,20 @@ sealed class CpBaseWidgetReceiver : GlanceAppWidgetReceiver() {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
         AndroidWidgetBridge.onWidgetsChanged(context)
     }
-}
 
-class CpBarWidget4x1Receiver : CpBaseWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = CpBarWidget4x1()
-}
-
-class CpControlWidget4x2Receiver : CpBaseWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = CpControlWidget4x2()
-}
-
-class CpSquareWidget2x2Receiver : CpBaseWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = CpSquareWidget2x2()
-}
-
-class CpBarWidget4x1 : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Exact
-    override val stateDefinition = CpWidgetStateDefinition
-
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val initial = currentPersistedOrCoordinator(context, id)
-        WidgetArtworkLoader.load(context, initial.coverUrl, targetPx = 144)
-        provideContent {
-            val frame = rememberLiveWidgetFrame(id)
-            val state = frame.state
-            val coverBitmap = rememberWidgetCoverBitmap(context, state.coverUrl, targetPx = 144)
-            val providers = remember(state.palette) { state.palette?.toGlanceColorProviders() }
-            if (providers != null) {
-                GlanceTheme(colors = providers) {
-                    BarWidgetContent(
-                        state = state,
-                        wavePhaseRad = frame.wavePhaseRad,
-                        coverBitmap = coverBitmap,
-                    )
-                }
-            } else {
-                GlanceTheme {
-                    BarWidgetContent(
-                        state = state,
-                        wavePhaseRad = frame.wavePhaseRad,
-                        coverBitmap = coverBitmap,
-                    )
-                }
-            }
-        }
-    }
-}
-
-class CpControlWidget4x2 : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Exact
-    override val stateDefinition = CpWidgetStateDefinition
-
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val initial = currentPersistedOrCoordinator(context, id)
-        WidgetArtworkLoader.load(context, initial.coverUrl, targetPx = 192)
-        provideContent {
-            val frame = rememberLiveWidgetFrame(id)
-            val state = frame.state
-            val coverBitmap = rememberWidgetCoverBitmap(context, state.coverUrl, targetPx = 192)
-            val providers = remember(state.palette) { state.palette?.toGlanceColorProviders() }
-            if (providers != null) {
-                GlanceTheme(colors = providers) {
-                    ControlCardWidgetContent(
-                        state = state,
-                        wavePhaseRad = frame.wavePhaseRad,
-                        size = LocalSize.current,
-                        coverBitmap = coverBitmap,
-                    )
-                }
-            } else {
-                GlanceTheme {
-                    ControlCardWidgetContent(
-                        state = state,
-                        wavePhaseRad = frame.wavePhaseRad,
-                        size = LocalSize.current,
-                        coverBitmap = coverBitmap,
-                    )
-                }
-            }
-        }
-    }
-}
-
-class CpSquareWidget2x2 : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Exact
-    override val stateDefinition = CpWidgetStateDefinition
-
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val initial = currentPersistedOrCoordinator(context, id)
-        WidgetArtworkLoader.load(context, initial.coverUrl, targetPx = 192)
-        provideContent {
-            val frame = rememberLiveWidgetFrame(id)
-            val state = frame.state
-            val coverBitmap = rememberWidgetCoverBitmap(context, state.coverUrl, targetPx = 192)
-            val providers = remember(state.palette) { state.palette?.toGlanceColorProviders() }
-            if (providers != null) {
-                GlanceTheme(colors = providers) {
-                    SquareWidgetContent(
-                        state = state,
-                        wavePhaseRad = frame.wavePhaseRad,
-                        size = LocalSize.current,
-                        coverBitmap = coverBitmap,
-                    )
-                }
-            } else {
-                GlanceTheme {
-                    SquareWidgetContent(
-                        state = state,
-                        wavePhaseRad = frame.wavePhaseRad,
-                        size = LocalSize.current,
-                        coverBitmap = coverBitmap,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun rememberLiveWidgetFrame(id: GlanceId): WidgetRenderFrame {
-    val sessionToken = remember { Any() }
-    DisposableEffect(id) {
-        AndroidWidgetBridge.onSessionActive(id, sessionToken)
-        onDispose {
-            AndroidWidgetBridge.onSessionInactive(id, sessionToken)
-        }
-    }
-    val persisted = currentState<WidgetPersistedState>()
-    val liveFrame by AndroidWidgetBridge.renderFrameFlow.collectAsState()
-    return if (liveFrame.hasLive) {
-        liveFrame
-    } else {
-        WidgetRenderFrame(hasLive = false, state = persisted, wavePhaseRad = 0f)
-    }
-}
-
-@Composable
-private fun rememberWidgetCoverBitmap(
-    context: Context,
-    coverUrl: String?,
-    targetPx: Int,
-): Bitmap? {
-    var bitmap by remember(coverUrl, targetPx) {
-        mutableStateOf(WidgetArtworkLoader.getCached(coverUrl, targetPx))
-    }
-    LaunchedEffect(coverUrl, targetPx) {
-        bitmap = WidgetArtworkLoader.load(context, coverUrl, targetPx)
-    }
-    return bitmap
-}
-
-private suspend fun currentPersistedOrCoordinator(context: Context, id: GlanceId): WidgetPersistedState {
-    if (AppModel.initialized.value) {
-        val live = WidgetPersistedState.fromSnapshot(NowPlayingWidgetCoordinator.snapshotFlow.value)
-        if (live.hasTrack) {
-            runCatching { updateAppWidgetState(context, CpWidgetStateDefinition, id) { live } }
-            return live
-        }
-    }
-    return runCatching {
-        androidx.glance.appwidget.state.getAppWidgetState(context, CpWidgetStateDefinition, id)
-    }.getOrDefault(WidgetPersistedState())
-}
-
-@Composable
-private fun rememberWidgetWaveBitmap(
-    context: Context,
-    state: WidgetPersistedState,
-    tokens: CpWidgetColorTokens,
-    wavePhaseRad: Float,
-    widthDp: Int,
-    heightDp: Int,
-): Bitmap {
-    val wavePhase = if (state.isPlaying && !state.isBuffering) wavePhaseRad else 0f
-    return remember(
-        state.progressFraction,
-        state.isPlaying,
-        wavePhase,
-        state.palette?.seedArgb,
-        state.themeMode,
-        state.pureBlack,
-        widthDp,
-        heightDp,
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
     ) {
-        WidgetWavyProgressRenderer.render(
-            context = context,
-            progress = state.progressFraction,
-            isPlaying = state.isPlaying,
-            activeColorProvider = tokens.primary,
-            trackColorProvider = tokens.onSurfaceVariant,
-            widthDp = widthDp,
-            heightDp = heightDp,
-            wavePhaseRad = wavePhase,
-        )
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        AndroidWidgetBridge.onWidgetsChanged(context)
     }
 }
 
-@Composable
-private fun BarWidgetContent(
-    state: WidgetPersistedState,
-    wavePhaseRad: Float,
-    coverBitmap: Bitmap?,
-) {
-    val context = LocalContext.current
-    val tokens = state.resolveColorTokens()
-    val title = state.title.ifBlank { context.getString(R.string.app_name) }
-    val subtitle = state.currentLyric?.takeIf { it.isNotBlank() }
-        ?: state.artist.ifBlank { context.getString(R.string.widget_tap_to_open) }
-    val artCorner = if (state.isPlaying) 16.dp else 12.dp
-    val playCorner = if (state.isPlaying) 15.dp else 22.dp
-    val waveBitmap = rememberWidgetWaveBitmap(
-        context = context,
-        state = state,
-        tokens = tokens,
-        wavePhaseRad = wavePhaseRad,
-        widthDp = 280,
-        heightDp = 12,
-    )
+class CpBarWidget4x1Receiver : CpBaseWidgetReceiver()
 
-    Box(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .background(tokens.cardBackground)
-            .cornerRadius(28.dp)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-            .clickable(actionStartActivity<MainActivity>()),
-    ) {
-        Column(
-            modifier = GlanceModifier.fillMaxSize(),
-            verticalAlignment = Alignment.Vertical.CenterVertically,
-        ) {
-            Row(
-                modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                WidgetCoverBox(
-                    bitmap = coverBitmap,
-                    size = 44.dp,
-                    cornerRadius = artCorner,
-                    placeholderBg = tokens.innerSurface,
-                    placeholderTint = tokens.onSurfaceVariant,
-                )
-                Spacer(GlanceModifier.width(10.dp))
-                Column(
-                    modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
-                    verticalAlignment = Alignment.Vertical.CenterVertically,
-                ) {
-                    Text(
-                        text = title,
-                        style = TextStyle(
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = tokens.onSurface,
-                        ),
-                        maxLines = 1,
-                    )
-                    Spacer(GlanceModifier.height(2.dp))
-                    Text(
-                        text = subtitle,
-                        style = TextStyle(
-                            fontSize = 12.sp,
-                            color = if (!state.currentLyric.isNullOrBlank()) tokens.primary else tokens.onSurfaceVariant,
-                        ),
-                        maxLines = 1,
-                    )
-                }
-                Spacer(GlanceModifier.width(8.dp))
-                GlanceIconPill(
-                    iconRes = R.drawable.ic_widget_skip_previous,
-                    contentDescription = context.getString(R.string.widget_action_prev),
-                    backgroundColor = tokens.controlBackground,
-                    iconColor = tokens.controlIcon,
-                    cornerRadius = 14.dp,
-                    action = widgetAction(WidgetAction.SKIP_PREVIOUS),
-                    modifier = GlanceModifier.size(38.dp),
-                    iconSize = 20.dp,
-                )
-                Spacer(GlanceModifier.width(6.dp))
-                GlanceIconPill(
-                    iconRes = if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
-                    contentDescription = context.getString(
-                        if (state.isPlaying) R.string.widget_action_pause else R.string.widget_action_play,
-                    ),
-                    backgroundColor = tokens.playBackground,
-                    iconColor = tokens.playIcon,
-                    cornerRadius = playCorner,
-                    action = widgetAction(WidgetAction.TOGGLE_PLAY_PAUSE),
-                    modifier = GlanceModifier.size(42.dp),
-                    iconSize = 22.dp,
-                )
-                Spacer(GlanceModifier.width(6.dp))
-                GlanceIconPill(
-                    iconRes = R.drawable.ic_widget_skip_next,
-                    contentDescription = context.getString(R.string.widget_action_next),
-                    backgroundColor = tokens.controlBackground,
-                    iconColor = tokens.controlIcon,
-                    cornerRadius = 14.dp,
-                    action = widgetAction(WidgetAction.SKIP_NEXT),
-                    modifier = GlanceModifier.size(38.dp),
-                    iconSize = 20.dp,
-                )
-            }
-            Spacer(GlanceModifier.height(3.dp))
-            Image(
-                provider = ImageProvider(waveBitmap),
-                contentDescription = null,
-                modifier = GlanceModifier.fillMaxWidth().height(12.dp),
-                contentScale = ContentScale.FillBounds,
-            )
-        }
-    }
-}
+class CpControlWidget4x2Receiver : CpBaseWidgetReceiver()
 
-@Composable
-private fun ControlCardWidgetContent(
-    state: WidgetPersistedState,
-    wavePhaseRad: Float,
-    size: DpSize,
-    coverBitmap: Bitmap?,
-) {
-    val context = LocalContext.current
-    val tokens = state.resolveColorTokens()
-    val title = state.title.ifBlank { context.getString(R.string.app_name) }
-    val artist = state.artist.ifBlank { context.getString(R.string.widget_tap_to_open) }
-    val lyric = state.currentLyric?.takeIf { it.isNotBlank() }
-    val artCorner = if (state.isPlaying) 20.dp else 14.dp
-    val playCorner = if (state.isPlaying) 16.dp else 26.dp
-    val waveBitmap = rememberWidgetWaveBitmap(
-        context = context,
-        state = state,
-        tokens = tokens,
-        wavePhaseRad = wavePhaseRad,
-        widthDp = 300,
-        heightDp = 14,
-    )
-
-    Box(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .background(tokens.cardBackground)
-            .cornerRadius(28.dp)
-            .padding(16.dp)
-            .clickable(actionStartActivity<MainActivity>()),
-    ) {
-        Column(
-            modifier = GlanceModifier.fillMaxSize(),
-            verticalAlignment = Alignment.Vertical.CenterVertically,
-        ) {
-            Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                WidgetCoverBox(
-                    bitmap = coverBitmap,
-                    size = 64.dp,
-                    cornerRadius = artCorner,
-                    placeholderBg = tokens.innerSurface,
-                    placeholderTint = tokens.onSurfaceVariant,
-                )
-                Spacer(GlanceModifier.width(12.dp))
-                Column(
-                    modifier = GlanceModifier.defaultWeight(),
-                    verticalAlignment = Alignment.Vertical.CenterVertically,
-                ) {
-                    Text(
-                        text = title,
-                        style = TextStyle(
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = tokens.onSurface,
-                        ),
-                        maxLines = 1,
-                    )
-                    Spacer(GlanceModifier.height(2.dp))
-                    Text(
-                        text = artist,
-                        style = TextStyle(
-                            fontSize = 12.sp,
-                            color = tokens.onSurfaceVariant,
-                        ),
-                        maxLines = 1,
-                    )
-                    if (lyric != null) {
-                        Spacer(GlanceModifier.height(2.dp))
-                        Text(
-                            text = lyric,
-                            style = TextStyle(
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = tokens.primary,
-                            ),
-                            maxLines = 1,
-                        )
-                    }
-                }
-                Spacer(GlanceModifier.width(8.dp))
-                GlanceIconPill(
-                    iconRes = if (state.isFavorite) R.drawable.ic_widget_favorite else R.drawable.ic_widget_favorite_border,
-                    contentDescription = context.getString(R.string.widget_action_favorite),
-                    backgroundColor = if (state.isFavorite) tokens.favoriteBackground else tokens.innerSurface,
-                    iconColor = if (state.isFavorite) tokens.favoriteIcon else tokens.onSurfaceVariant,
-                    cornerRadius = 18.dp,
-                    action = widgetAction(WidgetAction.TOGGLE_FAVORITE),
-                    modifier = GlanceModifier.size(36.dp),
-                    iconSize = 18.dp,
-                )
-            }
-
-            Spacer(GlanceModifier.height(8.dp))
-
-            Image(
-                provider = ImageProvider(waveBitmap),
-                contentDescription = null,
-                modifier = GlanceModifier.fillMaxWidth().height(14.dp),
-                contentScale = ContentScale.FillBounds,
-            )
-
-            Spacer(GlanceModifier.height(8.dp))
-
-            Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GlanceIconPill(
-                    iconRes = R.drawable.ic_widget_shuffle,
-                    contentDescription = context.getString(R.string.widget_action_shuffle),
-                    backgroundColor = if (state.shuffleEnabled) tokens.activePillBackground else tokens.innerSurface,
-                    iconColor = if (state.shuffleEnabled) tokens.activePillIcon else tokens.onSurfaceVariant,
-                    cornerRadius = if (state.shuffleEnabled) 14.dp else 20.dp,
-                    action = widgetAction(WidgetAction.TOGGLE_SHUFFLE),
-                    modifier = GlanceModifier.defaultWeight().height(46.dp),
-                    iconSize = 18.dp,
-                )
-                Spacer(GlanceModifier.width(6.dp))
-                GlanceIconPill(
-                    iconRes = R.drawable.ic_widget_skip_previous,
-                    contentDescription = context.getString(R.string.widget_action_prev),
-                    backgroundColor = tokens.controlBackground,
-                    iconColor = tokens.controlIcon,
-                    cornerRadius = 16.dp,
-                    action = widgetAction(WidgetAction.SKIP_PREVIOUS),
-                    modifier = GlanceModifier.defaultWeight().height(46.dp),
-                    iconSize = 22.dp,
-                )
-                Spacer(GlanceModifier.width(6.dp))
-                GlanceIconPill(
-                    iconRes = if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
-                    contentDescription = context.getString(
-                        if (state.isPlaying) R.string.widget_action_pause else R.string.widget_action_play,
-                    ),
-                    backgroundColor = tokens.playBackground,
-                    iconColor = tokens.playIcon,
-                    cornerRadius = playCorner,
-                    action = widgetAction(WidgetAction.TOGGLE_PLAY_PAUSE),
-                    modifier = GlanceModifier.defaultWeight().height(46.dp),
-                    iconSize = 24.dp,
-                )
-                Spacer(GlanceModifier.width(6.dp))
-                GlanceIconPill(
-                    iconRes = R.drawable.ic_widget_skip_next,
-                    contentDescription = context.getString(R.string.widget_action_next),
-                    backgroundColor = tokens.controlBackground,
-                    iconColor = tokens.controlIcon,
-                    cornerRadius = 16.dp,
-                    action = widgetAction(WidgetAction.SKIP_NEXT),
-                    modifier = GlanceModifier.defaultWeight().height(46.dp),
-                    iconSize = 22.dp,
-                )
-                Spacer(GlanceModifier.width(6.dp))
-                GlanceIconPill(
-                    iconRes = if (state.repeatMode == RepeatMode.ONE) {
-                        R.drawable.ic_widget_repeat_one
-                    } else {
-                        R.drawable.ic_widget_repeat
-                    },
-                    contentDescription = context.getString(R.string.widget_action_repeat),
-                    backgroundColor = if (state.repeatMode != RepeatMode.OFF) {
-                        tokens.activePillBackground
-                    } else {
-                        tokens.innerSurface
-                    },
-                    iconColor = if (state.repeatMode != RepeatMode.OFF) {
-                        tokens.activePillIcon
-                    } else {
-                        tokens.onSurfaceVariant
-                    },
-                    cornerRadius = if (state.repeatMode != RepeatMode.OFF) 14.dp else 20.dp,
-                    action = widgetAction(WidgetAction.CYCLE_REPEAT),
-                    modifier = GlanceModifier.defaultWeight().height(46.dp),
-                    iconSize = 18.dp,
-                )
-            }
-
-            if (size.height >= 240.dp && state.queuePreview.isNotEmpty()) {
-                Spacer(GlanceModifier.height(10.dp))
-                Text(
-                    text = context.getString(R.string.widget_up_next),
-                    style = TextStyle(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.onSurfaceVariant,
-                    ),
-                    maxLines = 1,
-                )
-                Spacer(GlanceModifier.height(4.dp))
-                state.queuePreview.take(3).forEach { entry ->
-                    Row(
-                        modifier = GlanceModifier
-                            .fillMaxWidth()
-                            .cornerRadius(12.dp)
-                            .background(tokens.innerSurface)
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                            .clickable(widgetAction(WidgetAction.PLAY_QUEUE_ITEM, entry.index)),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = entry.title,
-                            style = TextStyle(
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = tokens.onSurface,
-                            ),
-                            maxLines = 1,
-                            modifier = GlanceModifier.defaultWeight(),
-                        )
-                        Spacer(GlanceModifier.width(8.dp))
-                        Text(
-                            text = entry.artist,
-                            style = TextStyle(
-                                fontSize = 11.sp,
-                                color = tokens.onSurfaceVariant,
-                            ),
-                            maxLines = 1,
-                        )
-                    }
-                    Spacer(GlanceModifier.height(4.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SquareWidgetContent(
-    state: WidgetPersistedState,
-    wavePhaseRad: Float,
-    size: DpSize,
-    coverBitmap: Bitmap?,
-) {
-    val context = LocalContext.current
-    val tokens = state.resolveColorTokens()
-    val minSide = min(size.width, size.height).coerceAtLeast(130.dp)
-    val artCorner = if (state.isPlaying) 18.dp else 14.dp
-    val playCorner = if (state.isPlaying) 16.dp else 28.dp
-    val title = state.title.ifBlank { context.getString(R.string.app_name) }
-    val subtitle = state.currentLyric?.takeIf { it.isNotBlank() }
-        ?: state.artist.ifBlank { context.getString(R.string.widget_tap_to_open) }
-    val waveBitmap = rememberWidgetWaveBitmap(
-        context = context,
-        state = state,
-        tokens = tokens,
-        wavePhaseRad = wavePhaseRad,
-        widthDp = 180,
-        heightDp = 11,
-    )
-
-    Box(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .clickable(actionStartActivity<MainActivity>()),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = GlanceModifier
-                .size(minSide)
-                .background(tokens.cardBackground)
-                .cornerRadius(28.dp)
-                .padding(12.dp),
-        ) {
-            Column(modifier = GlanceModifier.fillMaxSize()) {
-                Row(
-                    modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    WidgetCoverBox(
-                        bitmap = coverBitmap,
-                        size = (minSide.value * 0.38f).dp.coerceIn(48.dp, 76.dp),
-                        cornerRadius = artCorner,
-                        placeholderBg = tokens.innerSurface,
-                        placeholderTint = tokens.onSurfaceVariant,
-                        modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
-                    )
-                    Spacer(GlanceModifier.width(6.dp))
-                    GlanceIconPill(
-                        iconRes = if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
-                        contentDescription = context.getString(
-                            if (state.isPlaying) R.string.widget_action_pause else R.string.widget_action_play,
-                        ),
-                        backgroundColor = tokens.playBackground,
-                        iconColor = tokens.playIcon,
-                        cornerRadius = playCorner,
-                        action = widgetAction(WidgetAction.TOGGLE_PLAY_PAUSE),
-                        modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
-                        iconSize = 26.dp,
-                    )
-                }
-
-                Spacer(GlanceModifier.height(6.dp))
-
-                Text(
-                    text = title,
-                    style = TextStyle(
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.onSurface,
-                    ),
-                    maxLines = 1,
-                )
-                Text(
-                    text = subtitle,
-                    style = TextStyle(
-                        fontSize = 11.sp,
-                        color = if (!state.currentLyric.isNullOrBlank()) tokens.primary else tokens.onSurfaceVariant,
-                    ),
-                    maxLines = 1,
-                )
-
-                Spacer(GlanceModifier.height(3.dp))
-
-                Image(
-                    provider = ImageProvider(waveBitmap),
-                    contentDescription = null,
-                    modifier = GlanceModifier.fillMaxWidth().height(11.dp),
-                    contentScale = ContentScale.FillBounds,
-                )
-
-                Spacer(GlanceModifier.height(5.dp))
-
-                Row(
-                    modifier = GlanceModifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    GlanceIconPill(
-                        iconRes = R.drawable.ic_widget_skip_previous,
-                        contentDescription = context.getString(R.string.widget_action_prev),
-                        backgroundColor = tokens.controlBackground,
-                        iconColor = tokens.controlIcon,
-                        cornerRadius = 14.dp,
-                        action = widgetAction(WidgetAction.SKIP_PREVIOUS),
-                        modifier = GlanceModifier.defaultWeight().height(34.dp),
-                        iconSize = 18.dp,
-                    )
-                    Spacer(GlanceModifier.width(6.dp))
-                    GlanceIconPill(
-                        iconRes = R.drawable.ic_widget_skip_next,
-                        contentDescription = context.getString(R.string.widget_action_next),
-                        backgroundColor = tokens.controlBackground,
-                        iconColor = tokens.controlIcon,
-                        cornerRadius = 14.dp,
-                        action = widgetAction(WidgetAction.SKIP_NEXT),
-                        modifier = GlanceModifier.defaultWeight().height(34.dp),
-                        iconSize = 18.dp,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WidgetCoverBox(
-    bitmap: Bitmap?,
-    size: Dp,
-    cornerRadius: Dp,
-    placeholderBg: ColorProvider,
-    placeholderTint: ColorProvider,
-    modifier: GlanceModifier = GlanceModifier.size(size),
-) {
-    if (bitmap != null && !bitmap.isRecycled) {
-        Image(
-            provider = ImageProvider(bitmap),
-            contentDescription = LocalContext.current.getString(R.string.widget_album_art),
-            modifier = modifier.cornerRadius(cornerRadius),
-            contentScale = ContentScale.Crop,
-        )
-    } else {
-        Box(
-            modifier = modifier
-                .background(placeholderBg)
-                .cornerRadius(cornerRadius),
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(
-                provider = ImageProvider(R.drawable.ic_widget_music_note),
-                contentDescription = LocalContext.current.getString(R.string.widget_album_art),
-                modifier = GlanceModifier.size(22.dp),
-                colorFilter = ColorFilter.tint(placeholderTint),
-            )
-        }
-    }
-}
-
-@Composable
-private fun GlanceIconPill(
-    iconRes: Int,
-    contentDescription: String,
-    backgroundColor: ColorProvider,
-    iconColor: ColorProvider,
-    cornerRadius: Dp,
-    action: androidx.glance.action.Action,
-    modifier: GlanceModifier,
-    iconSize: Dp = 20.dp,
-) {
-    Box(
-        modifier = modifier
-            .background(backgroundColor)
-            .cornerRadius(cornerRadius)
-            .clickable(action),
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            provider = ImageProvider(iconRes),
-            contentDescription = contentDescription,
-            modifier = GlanceModifier.size(iconSize),
-            colorFilter = ColorFilter.tint(iconColor),
-        )
-    }
-}
-
-private fun widgetAction(action: WidgetAction, queueIndex: Int = -1) = actionRunCallback<CpWidgetActionCallback>(
-    actionParametersOf(
-        WidgetActionKeys.ACTION to action.name,
-        WidgetActionKeys.QUEUE_INDEX to queueIndex,
-    ),
-)
+class CpSquareWidget2x2Receiver : CpBaseWidgetReceiver()

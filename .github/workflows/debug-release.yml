@@ -92,16 +92,62 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=debug-v$version" >> "$GITHUB_OUTPUT"
 
+      - name: Fetch pinned FLICK Android runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FLICK_TAG: ${{ vars.FLICK_NATIVE_RELEASE_TAG }}
+          FLICK_SHA256: ${{ vars.FLICK_ANDROID_SHA256 }}
+          FLICK_VIP_PUBLIC_KEY: ${{ vars.FLICK_VIP_PUBLIC_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${FLICK_TAG:?Missing FLICK_NATIVE_RELEASE_TAG}" "${FLICK_VIP_PUBLIC_KEY:?Missing FLICK_VIP_PUBLIC_KEY}"
+          [[ "${FLICK_SHA256:-}" =~ ^[a-fA-F0-9]{64}$ ]]
+          dir="$RUNNER_TEMP/flick-jni/arm64-v8a"
+          mkdir -p "$dir"
+          gh release download "$FLICK_TAG" --repo "$GITHUB_REPOSITORY" --dir "$dir" --pattern librust_lib_flick_player.so
+          printf '%s  %s\n' "$FLICK_SHA256" "$dir/librust_lib_flick_player.so" | sha256sum -c
+          grep -aFq -- "$FLICK_VIP_PUBLIC_KEY" "$dir/librust_lib_flick_player.so"
+          echo "FLICK_ANDROID_JNI_DIR=$RUNNER_TEMP/flick-jni" >> "$GITHUB_ENV"
+
       - name: Build debug APK
         # versionCode 由 Gradle 从 versionName 派生，这里不再传。
         env:
+          FLICK_VIP_PUBLIC_KEY: ${{ vars.FLICK_VIP_PUBLIC_KEY }}
+          FLICK_VIP_LEASE_URL: ${{ vars.FLICK_VIP_LEASE_URL }}
           REMOTE_CONFIG_PUBLIC_KEY: ${{ vars.REMOTE_CONFIG_PUBLIC_KEY }}
-        run: ./gradlew :app-android:assembleDebug --no-daemon -Papp.versionName="${{ steps.meta.outputs.version }}" -Papp.releaseChannel=debug
+        run: |
+          ./gradlew :app-android:assembleDebug --no-daemon \
+            -Pflick.required=true \
+            -Papp.versionName="${{ steps.meta.outputs.version }}" \
+            -Papp.releaseChannel=debug
 
       - name: Rename asset
         shell: bash
         run: |
           cp app-android/build/outputs/apk/debug/app-android-debug.apk "CPPlayer-${{ steps.meta.outputs.version }}-android-debug.apk"
+
+      - name: Verify packaged FLICK runtime
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          FLICK_VIP_PUBLIC_KEY: ${{ vars.FLICK_VIP_PUBLIC_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="CPPlayer-$VERSION-android-debug.apk"
+          unzip -p "$apk" lib/arm64-v8a/librust_lib_flick_player.so > "$RUNNER_TEMP/packaged-flick.so"
+          cmp "$FLICK_ANDROID_JNI_DIR/arm64-v8a/librust_lib_flick_player.so" "$RUNNER_TEMP/packaged-flick.so"
+          grep -aFq -- "$FLICK_VIP_PUBLIC_KEY" "$RUNNER_TEMP/packaged-flick.so"
+          readelf -hW "$RUNNER_TEMP/packaged-flick.so" | grep -E 'Machine:.*AArch64'
+          loads=$(readelf -lW "$RUNNER_TEMP/packaged-flick.so" | awk '$1 == "LOAD" { print $NF }')
+          [[ -n "$loads" ]]
+          for alignment in $loads; do
+            (( alignment >= 16384 ))
+          done
+          symbols=$(readelf --dyn-syms --wide "$RUNNER_TEMP/packaged-flick.so")
+          for entry in nativeSetVipLicenseV2 nativePlayUrl nativeRegisterRustDirectUsbDevice nativeIsRustDirectUsbSessionActive nativeClearRustDirectUsbPlayback; do
+            grep -Fq "Java_cp_player_engine_RustEngine_${entry}" <<< "$symbols"
+          done
 
       - name: Generate Android integrity fragment
         env:

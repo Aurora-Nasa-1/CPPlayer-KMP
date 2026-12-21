@@ -6,6 +6,10 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
+import android.graphics.RectF
 import android.net.Uri
 import android.util.LruCache
 import androidx.compose.ui.graphics.toArgb
@@ -24,10 +28,60 @@ internal object WidgetArtworkLoader {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
+    private val roundedCache = object : LruCache<String, Bitmap>(CACHE_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
     fun getCached(coverUrl: String?, targetPx: Int = 256): Bitmap? {
         val raw = coverUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val key = "$raw@$targetPx"
         return cache.get(key)?.takeIf { !it.isRecycled }
+    }
+
+    fun getCachedRounded(coverUrl: String?, targetPx: Int = 192, cornerRadiusDp: Float = 16f, density: Float = 2f): Bitmap? {
+        val raw = coverUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val cornerPx = (cornerRadiusDp * density).toInt().coerceAtLeast(0)
+        val key = "$raw@$targetPx#r$cornerPx"
+        return roundedCache.get(key)?.takeIf { !it.isRecycled }
+    }
+
+    suspend fun loadRounded(
+        context: Context,
+        coverUrl: String?,
+        targetPx: Int = 192,
+        cornerRadiusDp: Float = 16f,
+    ): Bitmap? {
+        val raw = coverUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val density = context.resources.displayMetrics.density.coerceIn(1f, 4f)
+        val cornerPx = (cornerRadiusDp * density).toInt().coerceAtLeast(0)
+        val key = "$raw@$targetPx#r$cornerPx"
+        roundedCache.get(key)?.let { if (!it.isRecycled) return it }
+
+        val src = load(context, raw, targetPx) ?: return null
+        val rounded = withContext(Dispatchers.Default) {
+            runCatching { createRoundedSquareBitmap(src, targetPx, cornerPx.toFloat()) }.getOrNull()
+        } ?: return src
+        roundedCache.put(key, rounded)
+        return rounded
+    }
+
+    private fun createRoundedSquareBitmap(src: Bitmap, sizePx: Int, cornerRadiusPx: Float): Bitmap {
+        val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rect = RectF(0f, 0f, sizePx.toFloat(), sizePx.toFloat())
+        canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, paint)
+        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+
+        // centerCrop 源图到正方形
+        val srcW = src.width
+        val srcH = src.height
+        val srcSize = minOf(srcW, srcH)
+        val left = (srcW - srcSize) / 2
+        val top = (srcH - srcSize) / 2
+        val srcRect = Rect(left, top, left + srcSize, top + srcSize)
+        canvas.drawBitmap(src, srcRect, rect, paint)
+        return out
     }
 
     suspend fun load(context: Context, coverUrl: String?, targetPx: Int = 256): Bitmap? {

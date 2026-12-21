@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/cp_widget_wave_vector">
+    <target
+        android:name="wave_shift"
+        android:animation="@animator/cp_widget_wave_shift" />
+</animated-vector>
