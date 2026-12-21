@@ -155,6 +155,7 @@ tasks.register<Exec>("packageWindowsVelopack") {
     val rootProjectDirFile = rootProject.layout.projectDirectory.asFile
     val buildDirFile = layout.buildDirectory.get().asFile
     val packageName = cpPackageName
+    val versionName = appVersionName
     val appImageDirFile = buildDirFile.resolve("compose/binaries/main/app/$packageName")
     val graalvmAppDirFile = buildDirFile.resolve("compose/binaries/main/graalvm-app/$packageName")
     val velopackOutDirFile = buildDirFile.resolve("compose/binaries/main/velopack")
@@ -259,10 +260,29 @@ tasks.register<Exec>("packageWindowsVelopack") {
 
     doLast {
         val out = velopackOutDirFile
-        val setup = out.listFiles()?.firstOrNull { it.name.endsWith("-Setup.exe", ignoreCase = true) }
+        val rawSetup = out.listFiles()?.firstOrNull { it.name.endsWith("-Setup.exe", ignoreCase = true) }
             ?: error("vpk 没产出 Setup.exe：${out.absolutePath}")
         check(out.resolve("RELEASES").isFile) {
             "vpk 没产出 RELEASES 更新清单：${out.absolutePath}"
+        }
+        // 给 Windows 安装包和便携包文件名带上版本号，避免不同版本共用同名文件（CDN 长缓存友好）。
+        // 保留 `-Setup.exe` / `-Portable.zip` 后缀以兼容 AppUpdateChecker 与 desktop-release.yml。
+        val versionedSetup = out.resolve("$packageName-$versionName-win-Setup.exe")
+        val setup = if (rawSetup.name != versionedSetup.name) {
+            rawSetup.copyTo(versionedSetup, overwrite = true)
+            rawSetup.delete()
+            versionedSetup
+        } else {
+            rawSetup
+        }
+        val rawPortable = out.listFiles()?.firstOrNull { it.name.endsWith("-Portable.zip", ignoreCase = true) }
+        if (rawPortable != null) {
+            val versionedPortable = out.resolve("$packageName-$versionName-win-Portable.zip")
+            if (rawPortable.name != versionedPortable.name) {
+                rawPortable.copyTo(versionedPortable, overwrite = true)
+                rawPortable.delete()
+                logger.lifecycle("Velopack 便携包：${versionedPortable.name}（${versionedPortable.length() / 1024 / 1024} MiB）")
+            }
         }
         logger.lifecycle("Velopack 产物：${setup.name}（${setup.length() / 1024 / 1024} MiB）in ${out.absolutePath}")
     }
