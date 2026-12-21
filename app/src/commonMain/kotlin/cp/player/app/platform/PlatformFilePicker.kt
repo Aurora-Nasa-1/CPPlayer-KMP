@@ -41,6 +41,14 @@ expect fun rememberDirectoryPicker(onPicked: (dirPath: String?) -> Unit): () -> 
 @Composable
 expect fun rememberImagePicker(onPicked: (imagePath: String?) -> Unit): () -> Unit
 
+/**
+ * 平台脉冲响应（IR）音频文件选择器（用于 FFT 卷积）。
+ *
+ * 返回一个触发选择文件的函数；选择完成后回调 [onPicked] 给出可持久读取的本地绝对路径（取消或失败时为 null）。
+ */
+@Composable
+expect fun rememberAudioIrPicker(onPicked: (irPath: String?) -> Unit): () -> Unit
+
 /** 平台文本/JSONL 文件选择器：读取选定文件内容并回调给 [onLoaded]（取消时传 null）。 */
 @Composable
 expect fun rememberTextFilePicker(onLoaded: (content: String?) -> Unit): () -> Unit

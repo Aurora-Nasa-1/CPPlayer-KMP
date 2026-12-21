@@ -9,7 +9,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.CpStrings
+import cp.player.app.platform.rememberAudioIrPicker
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.SettingsClickItem
 import cp.player.app.ui.component.SettingsDropdownItem
 import cp.player.app.ui.component.SettingsDynamicSection
 import cp.player.app.ui.component.SettingsNote
@@ -19,6 +21,7 @@ import cp.player.app.ui.component.SettingsSwitchItem
 import cp.player.core.playback.AudioEffectCapabilities
 import cp.player.core.playback.AudioEffectConfig
 import cp.player.core.playback.CompressorConfig
+import cp.player.core.playback.ConvolverConfig
 import cp.player.core.playback.EnhancementConfig
 import cp.player.core.playback.LimiterConfig
 import cp.player.core.playback.MoogLadderMode
@@ -74,11 +77,21 @@ internal fun AudioEffectExtraSections(
     if (capabilities.supportsSurround360 ||
         capabilities.supportsPanoramic360 ||
         capabilities.supportsCrossfeed ||
-        capabilities.supportsMonoBass
+        capabilities.supportsMonoBass ||
+        capabilities.supportsUpmixer
     ) {
         SpatialEnhancementSection(
             s = s,
             capabilities = capabilities,
+            draft = draft,
+            onDraftChange = onDraftChange,
+            onCommit = onCommit,
+        )
+    }
+
+    if (capabilities.supportsConvolver) {
+        ConvolverSection(
+            s = s,
             draft = draft,
             onDraftChange = onDraftChange,
             onCommit = onCommit,
@@ -564,10 +577,205 @@ private fun SpatialEnhancementSection(
                 }
             }
         }
+
+        if (capabilities.supportsUpmixer) {
+            item { index, total ->
+                SettingsSwitchItem(
+                    title = s.audioEffect.upmixerEnabled,
+                    subtitle = s.audioEffect.upmixerNote,
+                    checked = spatial.upmixerEnabled,
+                    onCheckedChange = { checked ->
+                        onCommit(draft.copy(spatial = spatial.copy(upmixerEnabled = checked)))
+                    },
+                    index = index,
+                    total = total,
+                )
+            }
+            if (spatial.upmixerEnabled) {
+                item { index, total ->
+                    SettingsSegmentedItem(
+                        title = s.audioEffect.upmixerLayout,
+                        options = listOf("3.0", "5.1", "7.1", "9.1"),
+                        selectedIndex = spatial.upmixerLayout.coerceIn(0, 3),
+                        onSelect = { chosen ->
+                            onCommit(draft.copy(spatial = spatial.copy(upmixerLayout = chosen)))
+                        },
+                        index = index,
+                        total = total,
+                    )
+                }
+                item { index, total ->
+                    SettingsSliderItem(
+                        title = s.audioEffect.upmixerStretch,
+                        value = spatial.upmixerStretch,
+                        onValueChange = { v ->
+                            onDraftChange(draft.copy(spatial = draft.spatial.copy(upmixerStretch = v.roundToInt().toFloat())))
+                        },
+                        onValueChangeFinished = { onCommit(draft) },
+                        valueRange = SpatialEffectsConfig.UPMIXER_STRETCH_MIN..SpatialEffectsConfig.UPMIXER_STRETCH_MAX,
+                        valueLabel = "${spatial.upmixerStretch.roundToInt()}%",
+                        index = index,
+                        total = total,
+                    )
+                }
+                item { index, total ->
+                    SettingsSegmentedItem(
+                        title = s.audioEffect.upmixerQuality,
+                        options = listOf("10ms", "21ms", "41ms", "83ms"),
+                        selectedIndex = spatial.upmixerQuality.coerceIn(0, 3),
+                        onSelect = { chosen ->
+                            onCommit(draft.copy(spatial = spatial.copy(upmixerQuality = chosen)))
+                        },
+                        index = index,
+                        total = total,
+                    )
+                }
+                item { index, total ->
+                    SettingsSliderItem(
+                        title = s.audioEffect.upmixerMix,
+                        value = spatial.upmixerMix,
+                        onValueChange = { v ->
+                            onDraftChange(draft.copy(spatial = draft.spatial.copy(upmixerMix = v.roundToInt().toFloat())))
+                        },
+                        onValueChangeFinished = { onCommit(draft) },
+                        valueRange = SpatialEffectsConfig.UPMIXER_MIX_MIN..SpatialEffectsConfig.UPMIXER_MIX_MAX,
+                        valueLabel = "${spatial.upmixerMix.roundToInt()}%",
+                        index = index,
+                        total = total,
+                    )
+                }
+            }
+        }
     }
     if (spatial != SpatialEffectsConfig()) {
         SectionResetRow(label = s.audioEffect.resetSectionAction) {
             onCommit(draft.copy(spatial = SpatialEffectsConfig()))
+        }
+    }
+}
+
+@Composable
+private fun ConvolverSection(
+    s: CpStrings,
+    draft: AudioEffectConfig,
+    onDraftChange: (AudioEffectConfig) -> Unit,
+    onCommit: (AudioEffectConfig) -> Unit,
+) {
+    val convolver = draft.convolver
+    val pickIr = rememberAudioIrPicker { pickedPath ->
+        if (!pickedPath.isNullOrBlank()) {
+            onCommit(
+                draft.copy(
+                    convolver = draft.convolver.copy(
+                        irPath = pickedPath,
+                        enabled = true,
+                    ),
+                ),
+            )
+        }
+    }
+    val fileLabel = convolver.irPath
+        .trim()
+        .takeIf { it.isNotEmpty() }
+        ?.substringAfterLast('/')
+        ?.substringAfterLast('\\')
+        ?: s.audioEffect.convolverIrNone
+
+    SettingsDynamicSection(title = s.audioEffect.sectionConvolver) {
+        item { index, total ->
+            SettingsSwitchItem(
+                title = s.audioEffect.convolverEnabled,
+                subtitle = s.audioEffect.convolverNote,
+                checked = convolver.enabled,
+                onCheckedChange = { checked ->
+                    onCommit(draft.copy(convolver = convolver.copy(enabled = checked)))
+                },
+                index = index,
+                total = total,
+            )
+        }
+        item { index, total ->
+            SettingsClickItem(
+                title = s.audioEffect.convolverIrFile,
+                subtitle = fileLabel,
+                subtitleMaxLines = 2,
+                trailingContent = {
+                    if (convolver.irPath.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                onCommit(
+                                    draft.copy(
+                                        convolver = convolver.copy(
+                                            irPath = "",
+                                            enabled = false,
+                                        ),
+                                    ),
+                                )
+                            },
+                        ) {
+                            CpText(s.audioEffect.convolverClearIr)
+                        }
+                    } else {
+                        TextButton(onClick = pickIr) {
+                            CpText(s.audioEffect.convolverLoadIr)
+                        }
+                    }
+                },
+                onClick = pickIr,
+                index = index,
+                total = total,
+            )
+        }
+        if (convolver.enabled) {
+            item { index, total ->
+                SettingsSliderItem(
+                    title = s.audioEffect.convolverMix,
+                    value = convolver.mix,
+                    onValueChange = { v ->
+                        onDraftChange(
+                            draft.copy(convolver = draft.convolver.copy(mix = v.roundToInt().toFloat())),
+                        )
+                    },
+                    onValueChangeFinished = { onCommit(draft) },
+                    valueRange = ConvolverConfig.MIX_MIN..ConvolverConfig.MIX_MAX,
+                    valueLabel = "${convolver.mix.roundToInt()}%",
+                    index = index,
+                    total = total,
+                )
+            }
+            item { index, total ->
+                SettingsSliderItem(
+                    title = s.audioEffect.convolverGain,
+                    value = convolver.gainDb,
+                    onValueChange = { v ->
+                        onDraftChange(
+                            draft.copy(convolver = draft.convolver.copy(gainDb = quantizeHalfDb(v))),
+                        )
+                    },
+                    onValueChangeFinished = { onCommit(draft) },
+                    valueRange = ConvolverConfig.GAIN_MIN_DB..ConvolverConfig.GAIN_MAX_DB,
+                    valueLabel = formatSignedDb(convolver.gainDb),
+                    index = index,
+                    total = total,
+                )
+            }
+            item { index, total ->
+                SettingsSwitchItem(
+                    title = s.audioEffect.convolverNormalize,
+                    subtitle = s.audioEffect.convolverNormalizeNote,
+                    checked = convolver.normalize,
+                    onCheckedChange = { checked ->
+                        onCommit(draft.copy(convolver = convolver.copy(normalize = checked)))
+                    },
+                    index = index,
+                    total = total,
+                )
+            }
+        }
+    }
+    if (convolver != ConvolverConfig()) {
+        SectionResetRow(label = s.audioEffect.resetSectionAction) {
+            onCommit(draft.copy(convolver = ConvolverConfig()))
         }
     }
 }

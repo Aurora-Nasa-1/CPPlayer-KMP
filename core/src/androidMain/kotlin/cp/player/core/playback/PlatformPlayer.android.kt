@@ -170,39 +170,73 @@ object SharedMedia3Player {
     }
 
     internal val audioEffectProcessor = Media3AudioEffectProcessor()
+    internal val resamplerProcessor = Media3ResamplerAudioProcessor()
+
+    @Volatile
+    private var activeExtensionRendererMode: Int = resolveExtensionRendererMode(FlickEngineToggles.effectiveFfmpegMode)
+
+    private fun resolveExtensionRendererMode(effectiveFfmpegMode: Int): Int = when (effectiveFfmpegMode) {
+        FlickEngineSettings.FFMPEG_RUNTIME_OFF -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+        FlickEngineSettings.FFMPEG_RUNTIME_PREFER -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+        else -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+    }
+
+    init {
+        FlickEngineToggles.registerFfmpegApplier { mode, _ ->
+            val desired = resolveExtensionRendererMode(mode)
+            if (desired != activeExtensionRendererMode) {
+                activeExtensionRendererMode = desired
+                Log.i("SharedMedia3Player", "FFmpeg extension renderer mode updated to $desired (applies on next player build/reload)")
+            }
+        }
+        FlickEngineToggles.registerResamplerApplier { targetRate, algorithm ->
+            resamplerProcessor.setConfig(targetRate, algorithm)
+        }
+    }
 
     @Synchronized
-    fun get(context: android.content.Context): ExoPlayer = instance ?: ExoPlayer.Builder(
-        context,
-        // 解码器回退：首选解码器不支持该编码时自动换一个，显著提升格式兼容性。
-        // 挂载软件 DSP 处理器以支撑全量音效（PEQ / 前级 / 音色 / 空间环绕 / 动态处理等）。
-        object : DefaultRenderersFactory(context) {
-            override fun buildAudioSink(
-                context: android.content.Context,
-                enableFloatOutput: Boolean,
-                enableAudioTrackPlaybackParams: Boolean,
-            ): AudioSink = DefaultAudioSink.Builder(context)
-                .setEnableFloatOutput(enableFloatOutput)
-                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                .setAudioProcessors(arrayOf(audioEffectProcessor))
-                .build()
-        }.setEnableDecoderFallback(true),
-    )
-        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultHttpDataSource.Factory()))
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                .build(),
-            false, // 由 AndroidAudioFocusController 统一按用户策略管理音频焦点
+    fun get(context: android.content.Context): ExoPlayer = instance ?: run {
+        val extMode = resolveExtensionRendererMode(FlickEngineToggles.effectiveFfmpegMode)
+        activeExtensionRendererMode = extMode
+        resamplerProcessor.setConfig(
+            FlickEngineToggles.resamplerTargetRate,
+            FlickEngineToggles.resamplerAlgorithm,
         )
-        .setHandleAudioBecomingNoisy(true)
-        // 熄屏后仍持有部分唤醒锁（需 manifest 声明 WAKE_LOCK 权限）：
-        // 不设这个，锁屏几分钟后 WiFi 休眠断流，在线播放卡住且不切下一首。
-        // NETWORK 模式同时覆盖解码时钟源与网络拉流；纯本地文件无副作用。
-        .setWakeMode(C.WAKE_MODE_NETWORK)
-        .build()
-        .also { instance = it }
+        ExoPlayer.Builder(
+            context,
+            // 解码器回退：首选解码器不支持该编码时自动换一个，显著提升格式兼容性。
+            // 扩展解码器（FFmpeg）：按用户设置的 OFF / FALLBACK / PREFER 控制启停与优先级。
+            // 挂载软件 DSP 处理器（PEQ / 前级 / 音色 / 空间环绕 / 动态处理等）与通用高质量多算法重采样处理器。
+            object : DefaultRenderersFactory(context) {
+                override fun buildAudioSink(
+                    context: android.content.Context,
+                    enableFloatOutput: Boolean,
+                    enableAudioTrackPlaybackParams: Boolean,
+                ): AudioSink = DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(audioEffectProcessor, resamplerProcessor))
+                    .build()
+            }
+                .setEnableDecoderFallback(true)
+                .setExtensionRendererMode(extMode),
+        )
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultHttpDataSource.Factory()))
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                false, // 由 AndroidAudioFocusController 统一按用户策略管理音频焦点
+            )
+            .setHandleAudioBecomingNoisy(true)
+            // 熄屏后仍持有部分唤醒锁（需 manifest 声明 WAKE_LOCK 权限）：
+            // 不设这个，锁屏几分钟后 WiFi 休眠断流，在线播放卡住且不切下一首。
+            // NETWORK 模式同时覆盖解码时钟源与网络拉流；纯本地文件无副作用。
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+            .also { instance = it }
+    }
 
     /** 释放播放器与缓存。由 [Media3PlatformPlayer.release] 调用，避免留下已释放的单例。 */
     @Synchronized

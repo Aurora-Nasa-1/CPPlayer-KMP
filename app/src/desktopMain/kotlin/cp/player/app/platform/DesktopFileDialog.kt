@@ -19,6 +19,8 @@ internal object DesktopFileDialog {
     private const val IMAGE_FILTER_SPEC = "*.png;*.jpg;*.jpeg;*.webp;*.bmp"
     private const val TEXT_FILTER_NAME = "听歌记录 (*.jsonl;*.json;*.txt)"
     private const val TEXT_FILTER_SPEC = "*.jsonl;*.json;*.txt"
+    private const val IR_FILTER_NAME = "脉冲响应文件 (*.wav;*.irs;*.flac;*.aiff;*.aif;*.ogg;*.mp3;*.m4a)"
+    private const val IR_FILTER_SPEC = "*.wav;*.irs;*.flac;*.aiff;*.aif;*.ogg;*.mp3;*.m4a"
 
     fun openZip(title: String): String? =
         if (Win32CommonItemDialog.isSupported()) {
@@ -32,6 +34,13 @@ internal object DesktopFileDialog {
             Win32CommonItemDialog.openFile(title, IMAGE_FILTER_NAME, IMAGE_FILTER_SPEC)
         } else {
             external(ExternalKind.OPEN_FILE, title, null, IMAGE_FILTER_NAME, IMAGE_FILTER_SPEC)
+        }
+
+    fun openAudioIr(title: String): String? =
+        if (Win32CommonItemDialog.isSupported()) {
+            Win32CommonItemDialog.openFile(title, IR_FILTER_NAME, IR_FILTER_SPEC)
+        } else {
+            external(ExternalKind.OPEN_FILE, title, null, IR_FILTER_NAME, IR_FILTER_SPEC)
         }
 
     fun saveZip(title: String, defaultName: String): String? =

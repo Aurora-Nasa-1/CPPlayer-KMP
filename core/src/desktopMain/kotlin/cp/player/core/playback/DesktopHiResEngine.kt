@@ -137,6 +137,10 @@ object DesktopHiResEngine {
         // 设置页改 DSD 模式时由 [FlickEngineToggles] 回调到这里：引擎未初始化时
         // [setDsdOutputMode] 只记值不报错，[initEngine] 成功后会用同一份快照补发一次。
         FlickEngineToggles.registerDsdApplier { mode -> setDsdOutputMode(mode) }
+        FlickEngineToggles.registerFfmpegApplier { mode, path -> setFfmpegConfig(mode, path) }
+        FlickEngineToggles.registerResamplerApplier { targetRate, algorithm ->
+            setResamplerConfig(targetRate, algorithm)
+        }
     }
 
     private fun tryLoadLibrary() {
@@ -213,6 +217,15 @@ object DesktopHiResEngine {
                 // ⚠️ 必须排在两个 startXxxPolling() **之后**：DesktopProgressPollTest 用
                 // 源码正则钉住「init 成功路径内两个轮询相邻启动」这条契约，插在中间会红。
                 runCatching { nativeSetDsdOutputMode(FlickEngineToggles.dsdMode) }
+                runCatching {
+                    nativeSetFfmpegConfig(FlickEngineToggles.effectiveFfmpegMode, FlickEngineToggles.ffmpegPath)
+                }
+                runCatching {
+                    nativeSetResamplerConfig(
+                        FlickEngineToggles.resamplerTargetRate,
+                        FlickEngineToggles.resamplerAlgorithm,
+                    )
+                }
             }
             success
         } catch (e: Throwable) {
@@ -416,6 +429,85 @@ object DesktopHiResEngine {
         }
     }
 
+    /** 配置完整分区 FFT 卷积与脉冲响应（需 apiLevel ≥ 5）。 */
+    fun setConvolver(
+        enabled: Boolean,
+        irPath: String,
+        mix: Float,
+        gainDb: Float,
+        normalize: Boolean,
+    ): Boolean {
+        if (!isInitialized) return false
+        return try {
+            nativeSetConvolver(enabled, irPath, mix, gainDb, normalize)
+        } catch (e: Throwable) {
+            logger.log(Level.WARNING, "nativeSetConvolver failed", e)
+            false
+        }
+    }
+
+    /** 查询当前已加载脉冲响应的元数据 JSON；未加载或旧库返回 null。 */
+    fun getConvolverInfo(): String? {
+        if (!isInitialized) return null
+        return try {
+            nativeGetConvolverInfo()
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
+    /** 配置空间声场增强（360° 环绕 / 360° 全景 / 耳机互馈，需 apiLevel ≥ 5）。 */
+    fun setSpatial(
+        surroundEnabled: Boolean,
+        surroundIntensity: Float,
+        surroundRotationSpeed: Float,
+        panoramicEnabled: Boolean,
+        panoramicIntensity: Float,
+        panoramicAzimuth: Float,
+        panoramicElevation: Float,
+        crossfeedEnabled: Boolean,
+        crossfeedLowCutHz: Float,
+        crossfeedHighCutHz: Float,
+        crossfeedAttenuationDb: Float,
+    ): Boolean {
+        if (!isInitialized) return false
+        return try {
+            nativeSetSpatial(
+                surroundEnabled,
+                surroundIntensity,
+                surroundRotationSpeed,
+                panoramicEnabled,
+                panoramicIntensity,
+                panoramicAzimuth,
+                panoramicElevation,
+                crossfeedEnabled,
+                crossfeedLowCutHz,
+                crossfeedHighCutHz,
+                crossfeedAttenuationDb,
+            )
+        } catch (e: Throwable) {
+            logger.log(Level.WARNING, "nativeSetSpatial failed", e)
+            false
+        }
+    }
+
+    /** 配置 Eary's Spatial Expander STFT 上混器（需 apiLevel ≥ 6）。 */
+    fun setUpmixer(
+        enabled: Boolean,
+        layout: Int,
+        stretch: Float,
+        quality: Int,
+        mix: Float,
+    ): Boolean {
+        if (!isInitialized) return false
+        return try {
+            nativeSetUpmixer(enabled, layout, stretch, quality, mix)
+        } catch (e: Throwable) {
+            logger.log(Level.WARNING, "nativeSetUpmixer failed", e)
+            false
+        }
+    }
+
     /**
      * 当前是否以硬件独占模式打开设备。
      *
@@ -454,6 +546,16 @@ object DesktopHiResEngine {
     fun setDsdOutputMode(mode: Int): Boolean {
         if (!isInitialized) return false
         return runCatching { nativeSetDsdOutputMode(mode) }.getOrDefault(false)
+    }
+
+    fun setFfmpegConfig(mode: Int, customPath: String): Boolean {
+        if (!_isAvailable) return false
+        return runCatching { nativeSetFfmpegConfig(mode, customPath) }.getOrDefault(false)
+    }
+
+    fun isFfmpegAvailable(): Boolean {
+        if (!_isAvailable) return false
+        return runCatching { nativeIsFfmpegAvailable() }.getOrDefault(false)
     }
 
     private fun setProcessEnv(key: String, value: String) {
@@ -761,6 +863,16 @@ object DesktopHiResEngine {
      */
     val supportsPreamp: Boolean get() = apiLevel >= 4
 
+    /**
+     * 是否支持完整 FFT 卷积与 360° 环绕 / 全景声 / 耳机互馈（apiLevel ≥ 5）。
+     */
+    val supportsSpatialAndConvolver: Boolean get() = apiLevel >= 5
+
+    /**
+     * 是否支持 Eary's Spatial Expander STFT 上混器（apiLevel ≥ 6）。
+     */
+    val supportsUpmixer: Boolean get() = apiLevel >= 6
+
     // ======================== 扩展能力（FlickEngine 有实现、旧 DLL 未导出） ========================
 
     /**
@@ -944,7 +1056,17 @@ object DesktopHiResEngine {
     private external fun nativeGetProgress(): String?
     private external fun nativeSetVipLicenseV2(token: String): Boolean
     private external fun nativeSetExclusiveMode(enabled: Boolean): Boolean
+    fun setResamplerConfig(targetRateHz: Int, algorithm: Int): Boolean {
+        if (!_isAvailable) return false
+        return runCatching {
+            nativeSetResamplerConfig(targetRateHz.coerceAtLeast(0), algorithm.coerceIn(0, 5))
+        }.getOrDefault(false)
+    }
+
     private external fun nativeSetDsdOutputMode(mode: Int): Boolean
+    private external fun nativeSetResamplerConfig(targetRateHz: Int, algorithm: Int): Boolean
+    private external fun nativeSetFfmpegConfig(mode: Int, customPath: String): Boolean
+    private external fun nativeIsFfmpegAvailable(): Boolean
 
     // 扩展能力：这些符号在 2026-11-10 之前发布的 DLL 里**不存在**。
     // 上面的包装方法都带 try/catch，老 DLL 上会静默返回 false / 默认值，不会崩。
@@ -971,6 +1093,34 @@ object DesktopHiResEngine {
         inputGainDb: Float,
         ceilingDb: Float,
         releaseMs: Float,
+    ): Boolean
+    private external fun nativeSetConvolver(
+        enabled: Boolean,
+        irPath: String,
+        mix: Float,
+        gainDb: Float,
+        normalize: Boolean,
+    ): Boolean
+    private external fun nativeGetConvolverInfo(): String?
+    private external fun nativeSetSpatial(
+        surroundEnabled: Boolean,
+        surroundIntensity: Float,
+        surroundRotationSpeed: Float,
+        panoramicEnabled: Boolean,
+        panoramicIntensity: Float,
+        panoramicAzimuth: Float,
+        panoramicElevation: Float,
+        crossfeedEnabled: Boolean,
+        crossfeedLowCutHz: Float,
+        crossfeedHighCutHz: Float,
+        crossfeedAttenuationDb: Float,
+    ): Boolean
+    private external fun nativeSetUpmixer(
+        enabled: Boolean,
+        layout: Int,
+        stretch: Float,
+        quality: Int,
+        mix: Float,
     ): Boolean
 }
 

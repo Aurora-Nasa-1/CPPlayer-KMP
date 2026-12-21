@@ -65,6 +65,14 @@ actual fun rememberImagePicker(onPicked: (imagePath: String?) -> Unit): () -> Un
     }
 
 @Composable
+actual fun rememberAudioIrPicker(onPicked: (irPath: String?) -> Unit): () -> Unit =
+    remember(onPicked) {
+        {
+            onPicked(DesktopFileDialog.openAudioIr("选择脉冲响应文件"))
+        }
+    }
+
+@Composable
 actual fun rememberTextFilePicker(onLoaded: (content: String?) -> Unit): () -> Unit {
     val scope = rememberCoroutineScope()
     return remember(onLoaded) {

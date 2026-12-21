@@ -15,6 +15,10 @@ class FlickEngineSettingsTest {
     @AfterTest
     fun resetToggles() {
         FlickEngineToggles.applyDsdMode(FlickEngineSettings.DEFAULT_DSD_MODE)
+        FlickEngineToggles.clearFfmpegAppliersForTest()
+        FlickEngineToggles.applyFfmpegEnabled(FlickEngineSettings.DEFAULT_FFMPEG_ENABLED)
+        FlickEngineToggles.applyFfmpegMode(FlickEngineSettings.DEFAULT_FFMPEG_MODE)
+        FlickEngineToggles.applyFfmpegPath("")
     }
 
     @Test
@@ -65,6 +69,52 @@ class FlickEngineSettingsTest {
 
         assertEquals(listOf(FlickEngineSettings.DSD_MODE_DOP, FlickEngineSettings.DSD_MODE_AUTO), applied)
         assertEquals(FlickEngineSettings.DSD_MODE_AUTO, FlickEngineToggles.dsdMode)
+    }
+
+    @Test
+    fun `ffmpeg settings default to enabled fallback mode and respect bounds`() {
+        val storage = FakeSettings()
+        assertEquals(true, FlickEngineSettings.ffmpegEnabled(storage))
+        assertEquals(FlickEngineSettings.FFMPEG_MODE_FALLBACK, FlickEngineSettings.ffmpegMode(storage))
+        assertEquals("", FlickEngineSettings.ffmpegPath(storage))
+        assertEquals(
+            FlickEngineSettings.FFMPEG_RUNTIME_FALLBACK,
+            FlickEngineSettings.effectiveFfmpegMode(true, FlickEngineSettings.FFMPEG_MODE_FALLBACK),
+        )
+        assertEquals(
+            FlickEngineSettings.FFMPEG_RUNTIME_PREFER,
+            FlickEngineSettings.effectiveFfmpegMode(true, FlickEngineSettings.FFMPEG_MODE_PREFER),
+        )
+        assertEquals(
+            FlickEngineSettings.FFMPEG_RUNTIME_OFF,
+            FlickEngineSettings.effectiveFfmpegMode(false, FlickEngineSettings.FFMPEG_MODE_PREFER),
+        )
+
+        storage.putString(FlickEngineSettings.KEY_FFMPEG_ENABLED, "false")
+        storage.putString(FlickEngineSettings.KEY_FFMPEG_MODE, "99")
+        storage.putString(FlickEngineSettings.KEY_FFMPEG_PATH, "  /usr/bin/ffmpeg  ")
+        assertEquals(false, FlickEngineSettings.ffmpegEnabled(storage))
+        assertEquals(FlickEngineSettings.FFMPEG_MODE_PREFER, FlickEngineSettings.ffmpegMode(storage))
+        assertEquals("/usr/bin/ffmpeg", FlickEngineSettings.ffmpegPath(storage))
+    }
+
+    @Test
+    fun `ffmpeg appliers receive effective mode and path updates`() {
+        val events = mutableListOf<Pair<Int, String>>()
+        FlickEngineToggles.registerFfmpegApplier { mode, path -> events += mode to path }
+
+        FlickEngineToggles.applyFfmpegMode(FlickEngineSettings.FFMPEG_MODE_PREFER)
+        FlickEngineToggles.applyFfmpegPath("C:/tools/ffmpeg.exe")
+        FlickEngineToggles.applyFfmpegEnabled(false)
+
+        assertEquals(
+            listOf(
+                FlickEngineSettings.FFMPEG_RUNTIME_PREFER to "",
+                FlickEngineSettings.FFMPEG_RUNTIME_PREFER to "C:/tools/ffmpeg.exe",
+                FlickEngineSettings.FFMPEG_RUNTIME_OFF to "C:/tools/ffmpeg.exe",
+            ),
+            events,
+        )
     }
 
     private class FakeSettings : SettingsStorage {

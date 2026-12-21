@@ -69,6 +69,8 @@ data class AudioEffectConfig(
     val spatial: SpatialEffectsConfig = SpatialEffectsConfig(),
     /** 音色与动态增强（等响度补偿 / 动态 EQ 与齿音抑制 / Moog 梯形滤波 / 外放增强 / 人声伴奏突出）。 */
     val enhancement: EnhancementConfig = EnhancementConfig(),
+    /** 完整分区 FFT 卷积脉冲响应（加载 WAV/FLAC/AIFF/IRS 等脉冲响应文件）。 */
+    val convolver: ConvolverConfig = ConvolverConfig(),
 ) {
     /**
      * 任一子功能是否处于开启状态。
@@ -97,7 +99,8 @@ data class AudioEffectConfig(
             compressor.enabled ||
             limiter.enabled ||
             spatial.anyActive ||
-            enhancement.anyActive
+            enhancement.anyActive ||
+            convolver.anyActive
 
     companion object {
         /**
@@ -444,12 +447,19 @@ data class SpatialEffectsConfig(
     val monoBassEnabled: Boolean = false,
     val monoBassCrossoverHz: Float = DEFAULT_MONO_BASS_CROSSOVER_HZ,
     val monoBassAmount: Float = DEFAULT_MONO_BASS_AMOUNT,
+    /** Eary's Spatial Expander STFT 上混器（3.0 / 5.1 / 7.1 / 9.1 幻象中置级联提取）。 */
+    val upmixerEnabled: Boolean = false,
+    val upmixerLayout: Int = DEFAULT_UPMIXER_LAYOUT,
+    val upmixerStretch: Float = DEFAULT_UPMIXER_STRETCH,
+    val upmixerQuality: Int = DEFAULT_UPMIXER_QUALITY,
+    val upmixerMix: Float = DEFAULT_UPMIXER_MIX,
 ) {
     val anyActive: Boolean
         get() = surround360Enabled ||
             panoramic360Enabled ||
             crossfeedEnabled ||
-            monoBassEnabled
+            monoBassEnabled ||
+            upmixerEnabled
 
     companion object {
         const val DEFAULT_SURROUND_INTENSITY = 50f
@@ -481,6 +491,28 @@ data class SpatialEffectsConfig(
         const val DEFAULT_MONO_BASS_AMOUNT = 100f
         const val MONO_BASS_AMOUNT_MIN = 0f
         const val MONO_BASS_AMOUNT_MAX = 100f
+
+        /** Eary's Spatial Expander 上混布局：0=3.0 / 1=5.1 / 2=7.1 / 3=9.1。 */
+        const val UPMIXER_LAYOUT_30 = 0
+        const val UPMIXER_LAYOUT_51 = 1
+        const val UPMIXER_LAYOUT_71 = 2
+        const val UPMIXER_LAYOUT_91 = 3
+        const val DEFAULT_UPMIXER_LAYOUT = UPMIXER_LAYOUT_51
+
+        /** Eary's Spatial Expander 质量/延迟档位：0=Low(~10ms) / 1=Low-Mid(~21ms) / 2=Mid(~41ms) / 3=High(~83ms)。 */
+        const val UPMIXER_QUALITY_LOW = 0
+        const val UPMIXER_QUALITY_LOW_MID = 1
+        const val UPMIXER_QUALITY_MID = 2
+        const val UPMIXER_QUALITY_HIGH = 3
+        const val DEFAULT_UPMIXER_QUALITY = UPMIXER_QUALITY_LOW_MID
+
+        const val DEFAULT_UPMIXER_STRETCH = 100f
+        const val UPMIXER_STRETCH_MIN = 0f
+        const val UPMIXER_STRETCH_MAX = 100f
+
+        const val DEFAULT_UPMIXER_MIX = 100f
+        const val UPMIXER_MIX_MIN = 0f
+        const val UPMIXER_MIX_MAX = 100f
     }
 }
 
@@ -575,6 +607,37 @@ data class EnhancementConfig(
 
         const val DEFAULT_SPEAKER_STRENGTH = 82f
         const val DEFAULT_STEM_STRENGTH = 100f
+    }
+}
+
+/**
+ * 完整分区 FFT 卷积脉冲响应（Impulse Response / Convolver）配置。
+ *
+ * 由 FlickEngine 原生管线（Uniform Partitioned Overlap-Save FFT，apiLevel ≥ 5）执行。
+ * 支持单声道、立体声及真立体声（4 声道：LL/LR/RL/RR）脉冲响应文件（WAV / FLAC / AIFF / OGG / MP3 / M4A / IRS）。
+ *
+ * @param enabled 卷积开关。仅在同时指定有效 [irPath] 时生效。
+ * @param irPath 本地脉冲响应文件绝对路径；空串表示未加载。
+ * @param mix 湿声混合比例（0..100%）。干声经块延迟对齐以消除相位梳状滤波。
+ * @param gainDb 湿声输出增益微调（-24..+24 dB）。
+ * @param normalize 是否按最大声道 L2 能量自动归一化脉冲响应。
+ */
+data class ConvolverConfig(
+    val enabled: Boolean = false,
+    val irPath: String = "",
+    val mix: Float = DEFAULT_MIX,
+    val gainDb: Float = 0f,
+    val normalize: Boolean = true,
+) {
+    val anyActive: Boolean
+        get() = enabled && irPath.isNotBlank()
+
+    companion object {
+        const val DEFAULT_MIX = 100f
+        const val MIX_MIN = 0f
+        const val MIX_MAX = 100f
+        const val GAIN_MIN_DB = -24f
+        const val GAIN_MAX_DB = 24f
     }
 }
 
@@ -675,6 +738,10 @@ data class AudioEffectCapabilities(
     val supportsSpeakerEnhancement: Boolean = false,
     /** 是否支持实时人声 / 伴奏声部突出。 */
     val supportsStemEmphasis: Boolean = false,
+    /** 是否支持完整 FFT 卷积与脉冲响应加载（FlickEngine apiLevel ≥ 5）。 */
+    val supportsConvolver: Boolean = false,
+    /** 是否支持 Eary's Spatial Expander STFT 上混器（FlickEngine apiLevel ≥ 6）。 */
+    val supportsUpmixer: Boolean = false,
 ) {
     /** 任意块可用即视为"支持音效"。 */
     val supportsAny: Boolean
@@ -684,7 +751,8 @@ data class AudioEffectCapabilities(
             supportsCompressor || supportsLimiter || supportsLoudnessContour ||
             supportsCrossfeed || supportsMonoBass || supportsDynamicEq ||
             supportsMoogLadder || supportsSurround360 || supportsPanoramic360 ||
-            supportsSpeakerEnhancement || supportsStemEmphasis
+            supportsSpeakerEnhancement || supportsStemEmphasis || supportsConvolver ||
+            supportsUpmixer
 
     companion object {
         /** 全不支持（无可用音频引擎时）。 */

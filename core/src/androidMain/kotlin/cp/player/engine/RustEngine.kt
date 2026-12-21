@@ -127,6 +127,25 @@ object RustEngine {
         cp.player.core.playback.FlickEngineToggles.registerDsdApplier { mode ->
             scope.launch(engineDispatcher) { setDsdOutputMode(mode) }
         }
+        cp.player.core.playback.FlickEngineToggles.registerFfmpegApplier { mode, path ->
+            scope.launch(engineDispatcher) { setFfmpegConfig(mode, path) }
+        }
+        cp.player.core.playback.FlickEngineToggles.registerResamplerApplier { targetRate, algorithm ->
+            scope.launch(engineDispatcher) { setResamplerConfig(targetRate, algorithm) }
+        }
+        cp.player.core.playback.FlickEngineToggles.registerUsbHardwareApplier { volumeMode, bitDepth, verifyClock, hwMute ->
+            scope.launch(engineDispatcher) {
+                if (hwMute) {
+                    setDirectUsbHardwareMute(true)
+                } else {
+                    setDirectUsbHardwareMute(false)
+                }
+                if (volumeMode == cp.player.core.playback.FlickEngineSettings.USB_VOLUME_MODE_FIXED_MAX) {
+                    setDirectUsbHardwareVolume(1.0)
+                }
+                Log.i(TAG, "USB hardware options applied: volumeMode=$volumeMode bitDepth=$bitDepth verifyClock=$verifyClock hwMute=$hwMute")
+            }
+        }
     }
 
     @Synchronized
@@ -145,6 +164,18 @@ object RustEngine {
             if (success) {
                 isInitialized = true
                 runCatching { nativeSetDsdOutputMode(cp.player.core.playback.FlickEngineToggles.dsdMode) }
+                runCatching {
+                    nativeSetFfmpegConfig(
+                        cp.player.core.playback.FlickEngineToggles.effectiveFfmpegMode,
+                        cp.player.core.playback.FlickEngineToggles.ffmpegPath,
+                    )
+                }
+                runCatching {
+                    nativeSetResamplerConfig(
+                        cp.player.core.playback.FlickEngineToggles.resamplerTargetRate,
+                        cp.player.core.playback.FlickEngineToggles.resamplerAlgorithm,
+                    )
+                }
                 startPolling()
                 startProgressPolling()
             }
@@ -325,6 +356,102 @@ object RustEngine {
         }
     }
 
+    @Volatile
+    private var cachedApiLevel: Int = 0
+
+    val apiLevel: Int
+        get() {
+            if (!isInitialized) return 1
+            val cached = cachedApiLevel
+            if (cached > 0) return cached
+            val queried = try {
+                nativeGetEngineApiLevel().coerceAtLeast(1)
+            } catch (_: Throwable) {
+                1
+            }
+            cachedApiLevel = queried
+            return queried
+        }
+
+    val supportsSpatialAndConvolver: Boolean get() = apiLevel >= 5
+
+    val supportsUpmixer: Boolean get() = apiLevel >= 6
+
+    fun setConvolver(
+        enabled: Boolean,
+        irPath: String,
+        mix: Float,
+        gainDb: Float,
+        normalize: Boolean,
+    ): Boolean {
+        if (!isInitialized) return false
+        return try {
+            nativeSetConvolver(enabled, irPath, mix, gainDb, normalize)
+        } catch (e: Throwable) {
+            Log.w(TAG, "nativeSetConvolver failed", e)
+            false
+        }
+    }
+
+    fun getConvolverInfo(): String? {
+        if (!isInitialized) return null
+        return try {
+            nativeGetConvolverInfo()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun setSpatial(
+        surroundEnabled: Boolean,
+        surroundIntensity: Float,
+        surroundRotationSpeed: Float,
+        panoramicEnabled: Boolean,
+        panoramicIntensity: Float,
+        panoramicAzimuth: Float,
+        panoramicElevation: Float,
+        crossfeedEnabled: Boolean,
+        crossfeedLowCutHz: Float,
+        crossfeedHighCutHz: Float,
+        crossfeedAttenuationDb: Float,
+    ): Boolean {
+        if (!isInitialized) return false
+        return try {
+            nativeSetSpatial(
+                surroundEnabled,
+                surroundIntensity,
+                surroundRotationSpeed,
+                panoramicEnabled,
+                panoramicIntensity,
+                panoramicAzimuth,
+                panoramicElevation,
+                crossfeedEnabled,
+                crossfeedLowCutHz,
+                crossfeedHighCutHz,
+                crossfeedAttenuationDb,
+            )
+        } catch (e: Throwable) {
+            Log.w(TAG, "nativeSetSpatial failed", e)
+            false
+        }
+    }
+
+    fun setUpmixer(
+        enabled: Boolean,
+        layout: Int,
+        stretch: Float,
+        quality: Int,
+        mix: Float,
+    ): Boolean {
+        if (!isInitialized) return false
+        return try {
+            nativeSetUpmixer(enabled, layout, stretch, quality, mix)
+        } catch (e: Throwable) {
+            Log.w(TAG, "nativeSetUpmixer failed", e)
+            false
+        }
+    }
+
     fun getState(): String {
         if (!isInitialized) return "Uninitialized"
         return try {
@@ -367,6 +494,7 @@ object RustEngine {
         progressJob = null
         val wasInit = isInitialized
         isInitialized = false
+        cachedApiLevel = 0
         if (wasInit) {
             runCatching { nativeStop() }.onFailure { Log.w(TAG, "nativeStop error on shutdownEngine", it) }
         }
@@ -478,6 +606,40 @@ object RustEngine {
         } catch (e: Throwable) {
             false
         }
+    }
+
+    /** 下发重采样目标采样率（Hz，0 = 跟随音源）与算法编码。老 `.so` 缺符号时安全返回 false。 */
+    fun setResamplerConfig(targetRateHz: Int, algorithm: Int): Boolean {
+        if (!isAvailable) return false
+        return runCatching {
+            nativeSetResamplerConfig(targetRateHz.coerceAtLeast(0), algorithm.coerceIn(0, 5))
+        }.getOrDefault(false)
+    }
+
+    /** 设置 USB DAC 硬件音量（0.0..1.0，走 UAC2 Feature Unit）。 */
+    fun setDirectUsbHardwareVolume(volume: Double): Boolean {
+        if (!isAvailable) return false
+        return runCatching {
+            nativeSetDirectUsbHardwareVolume(volume.coerceIn(0.0, 1.0))
+        }.getOrDefault(false)
+    }
+
+    /** 设置 USB DAC 硬件静音（走 UAC2 Feature Unit Mute Selector）。 */
+    fun setDirectUsbHardwareMute(muted: Boolean): Boolean {
+        if (!isAvailable) return false
+        return runCatching { nativeSetDirectUsbHardwareMute(muted) }.getOrDefault(false)
+    }
+
+    /** 校验 USB DAC 当前硬件音量与上次下发值是否一致。 */
+    fun verifyDirectUsbHardwareVolume(): Boolean {
+        if (!isAvailable) return false
+        return runCatching { nativeVerifyDirectUsbHardwareVolume() }.getOrDefault(false)
+    }
+
+    /** 读取 USB 独占硬件控制状态 JSON（session_active / hardware_volume_supported / volume / mute）。 */
+    fun getDirectUsbHardwareStatusJson(): String? {
+        if (!isAvailable) return null
+        return runCatching { nativeGetDirectUsbHardwareStatusJson() }.getOrNull()
     }
 
     private fun startPolling() {
@@ -613,10 +775,22 @@ object RustEngine {
     private external fun nativeSetCrossfade(enabled: Boolean, durationSecs: Float): Boolean
     private external fun nativeIsCrossfadePipelineActive(): Boolean
 
+    fun setFfmpegConfig(mode: Int, customPath: String): Boolean {
+        if (!_isAvailable) return false
+        return runCatching { nativeSetFfmpegConfig(mode, customPath) }.getOrDefault(false)
+    }
+
     private external fun nativeSetDsdOutputMode(mode: Int): Boolean
+    private external fun nativeSetResamplerConfig(targetRateHz: Int, algorithm: Int): Boolean
+    private external fun nativeSetFfmpegConfig(mode: Int, customPath: String): Boolean
+    private external fun nativeIsFfmpegAvailable(): Boolean
     private external fun nativeSetDapBitPerfectEnabled(enabled: Boolean): Boolean
 
     private external fun nativeSetDirectUsbEnabled(enabled: Boolean): Boolean
+    private external fun nativeSetDirectUsbHardwareVolume(volume: Double): Boolean
+    private external fun nativeSetDirectUsbHardwareMute(muted: Boolean): Boolean
+    private external fun nativeVerifyDirectUsbHardwareVolume(): Boolean
+    private external fun nativeGetDirectUsbHardwareStatusJson(): String?
     private external fun nativeSetRustDirectUsbLockEnabled(enabled: Boolean): Boolean
     private external fun nativeSetRustDirectUsbPlaybackFormat(
         sampleRate: Int, bitDepth: Int, channels: Int, isDop: Boolean, isNativeDsd: Boolean,
@@ -628,6 +802,35 @@ object RustEngine {
     private external fun nativeClearRustDirectUsbPlayback(): Boolean
     private external fun nativeWaitRustDirectUsbSessionStopped(timeoutMs: Int): Boolean
     private external fun nativeIsRustDirectUsbSessionActive(): Boolean
+    private external fun nativeGetEngineApiLevel(): Int
+    private external fun nativeSetConvolver(
+        enabled: Boolean,
+        irPath: String,
+        mix: Float,
+        gainDb: Float,
+        normalize: Boolean,
+    ): Boolean
+    private external fun nativeGetConvolverInfo(): String?
+    private external fun nativeSetSpatial(
+        surroundEnabled: Boolean,
+        surroundIntensity: Float,
+        surroundRotationSpeed: Float,
+        panoramicEnabled: Boolean,
+        panoramicIntensity: Float,
+        panoramicAzimuth: Float,
+        panoramicElevation: Float,
+        crossfeedEnabled: Boolean,
+        crossfeedLowCutHz: Float,
+        crossfeedHighCutHz: Float,
+        crossfeedAttenuationDb: Float,
+    ): Boolean
+    private external fun nativeSetUpmixer(
+        enabled: Boolean,
+        layout: Int,
+        stretch: Float,
+        quality: Int,
+        mix: Float,
+    ): Boolean
 
     private fun flattenHeaders(headers: Map<String, String>): Array<String> =
         headers.flatMap { (key, value) -> listOf(key, value) }.toTypedArray()

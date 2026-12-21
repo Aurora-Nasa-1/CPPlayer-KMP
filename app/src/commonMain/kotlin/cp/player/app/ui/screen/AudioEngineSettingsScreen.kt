@@ -79,6 +79,14 @@ class AudioEngineSettingsScreen : RoutePage {
         val androidUsbExclusive by AppModel.androidUsbExclusiveFlow.collectAsState()
         val androidUsbAutoResume by AppModel.androidUsbAutoResumeFlow.collectAsState()
         val flickDsdMode by AppModel.flickDsdModeFlow.collectAsState()
+        val ffmpegEnabled by AppModel.ffmpegEnabledFlow.collectAsState()
+        val ffmpegMode by AppModel.ffmpegModeFlow.collectAsState()
+        val resamplerTargetRate by AppModel.resamplerTargetRateFlow.collectAsState()
+        val resamplerAlgorithm by AppModel.resamplerAlgorithmFlow.collectAsState()
+        val usbVolumeMode by AppModel.usbVolumeModeFlow.collectAsState()
+        val usbBitDepth by AppModel.usbBitDepthFlow.collectAsState()
+        val usbVerifyClock by AppModel.usbVerifyClockFlow.collectAsState()
+        val usbHardwareMute by AppModel.usbHardwareMuteFlow.collectAsState()
 
         var showVipDialog by remember { mutableStateOf(false) }
         // 卡密框可能从「换内核 / 开独占 / 只想看看状态」三处打开，激活成功后要接着做的是
@@ -108,6 +116,14 @@ class AudioEngineSettingsScreen : RoutePage {
                 androidUsbExclusive = androidUsbExclusive,
                 androidUsbAutoResume = androidUsbAutoResume,
                 flickDsdMode = flickDsdMode,
+                ffmpegEnabled = ffmpegEnabled,
+                ffmpegMode = ffmpegMode,
+                resamplerTargetRate = resamplerTargetRate,
+                resamplerAlgorithm = resamplerAlgorithm,
+                usbVolumeMode = usbVolumeMode,
+                usbBitDepth = usbBitDepth,
+                usbVerifyClock = usbVerifyClock,
+                usbHardwareMute = usbHardwareMute,
             ),
             onSelectEngine = { index ->
                 if (index == 1) {
@@ -151,6 +167,14 @@ class AudioEngineSettingsScreen : RoutePage {
             onOpenAudioEffect = { navigator.push(AppRoute.AudioEffectSettings) },
             onOpenFlickHome = { openUrl("https://github.com/moss-apps/Flick") },
             onSelectDsdMode = AppModel::setFlickDsdMode,
+            onToggleFfmpegEnabled = AppModel::setFfmpegEnabled,
+            onSelectFfmpegMode = AppModel::setFfmpegMode,
+            onSelectResamplerTargetRate = AppModel::setResamplerTargetRate,
+            onSelectResamplerAlgorithm = AppModel::setResamplerAlgorithm,
+            onSelectUsbVolumeMode = AppModel::setUsbVolumeMode,
+            onSelectUsbBitDepth = AppModel::setUsbBitDepth,
+            onToggleUsbVerifyClock = AppModel::setUsbVerifyClock,
+            onToggleUsbHardwareMute = AppModel::setUsbHardwareMute,
             onBack = { navigator.pop() },
         )
     }
@@ -175,6 +199,14 @@ internal data class AudioEngineUiState(
     val androidUsbExclusive: Boolean = PlaybackSessionSettings.DEFAULT_ANDROID_USB_EXCLUSIVE,
     val androidUsbAutoResume: Boolean = PlaybackSessionSettings.DEFAULT_ANDROID_USB_AUTO_RESUME,
     val flickDsdMode: Int = FlickEngineSettings.DEFAULT_DSD_MODE,
+    val ffmpegEnabled: Boolean = FlickEngineSettings.DEFAULT_FFMPEG_ENABLED,
+    val ffmpegMode: Int = FlickEngineSettings.DEFAULT_FFMPEG_MODE,
+    val resamplerTargetRate: Int = FlickEngineSettings.DEFAULT_RESAMPLER_TARGET_RATE,
+    val resamplerAlgorithm: Int = FlickEngineSettings.DEFAULT_RESAMPLER_ALGORITHM,
+    val usbVolumeMode: Int = FlickEngineSettings.DEFAULT_USB_VOLUME_MODE,
+    val usbBitDepth: Int = FlickEngineSettings.DEFAULT_USB_BIT_DEPTH,
+    val usbVerifyClock: Boolean = FlickEngineSettings.DEFAULT_USB_VERIFY_CLOCK,
+    val usbHardwareMute: Boolean = FlickEngineSettings.DEFAULT_USB_HARDWARE_MUTE,
 ) {
     /** 发烧内核是否**真的**在跑（Android 才存在「换内核」这件事）。 */
     val flickEngineActive: Boolean
@@ -210,6 +242,14 @@ internal fun AudioEngineSettingsContent(
     onOpenAudioEffect: () -> Unit,
     onOpenFlickHome: () -> Unit,
     onSelectDsdMode: (Int) -> Unit = {},
+    onToggleFfmpegEnabled: (Boolean) -> Unit = {},
+    onSelectFfmpegMode: (Int) -> Unit = {},
+    onSelectResamplerTargetRate: (Int) -> Unit = {},
+    onSelectResamplerAlgorithm: (Int) -> Unit = {},
+    onSelectUsbVolumeMode: (Int) -> Unit = {},
+    onSelectUsbBitDepth: (Int) -> Unit = {},
+    onToggleUsbVerifyClock: (Boolean) -> Unit = {},
+    onToggleUsbHardwareMute: (Boolean) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val isAndroid = state.isAndroid
@@ -338,7 +378,15 @@ internal fun AudioEngineSettingsContent(
                         badge = if (state.flickEngineActive) engine.badgeAvailable else engine.badgeNeedsFlick,
                         active = state.flickEngineActive,
                         index = 2,
-                        total = 3,
+                        total = 4,
+                    )
+                    FeatureRow(
+                        title = engine.ffmpegCapTitle,
+                        subtitle = engine.ffmpegCapNoteAndroid,
+                        badge = if (state.ffmpegEnabled) engine.badgeActive else engine.badgeOff,
+                        active = state.ffmpegEnabled,
+                        index = 3,
+                        total = 4,
                     )
                 }
             } else {
@@ -358,7 +406,7 @@ internal fun AudioEngineSettingsContent(
                         },
                         active = state.exclusiveActive,
                         index = 0,
-                        total = 4,
+                        total = 5,
                     )
                     FeatureRow(
                         title = engine.bitPerfectTitle,
@@ -377,7 +425,7 @@ internal fun AudioEngineSettingsContent(
                         },
                         active = state.exclusiveActive,
                         index = 1,
-                        total = 4,
+                        total = 5,
                     )
                     FeatureRow(
                         title = engine.dsdTitle,
@@ -385,7 +433,7 @@ internal fun AudioEngineSettingsContent(
                         badge = if (state.isWeb) engine.badgeUnsupported else engine.badgeAvailable,
                         active = !state.isWeb,
                         index = 2,
-                        total = 4,
+                        total = 5,
                     )
                     FeatureRow(
                         title = engine.dspTitle,
@@ -393,7 +441,19 @@ internal fun AudioEngineSettingsContent(
                         badge = if (state.isWeb) engine.badgeUnsupported else engine.badgeAvailable,
                         active = !state.isWeb,
                         index = 3,
-                        total = 4,
+                        total = 5,
+                    )
+                    FeatureRow(
+                        title = engine.ffmpegCapTitle,
+                        subtitle = engine.ffmpegCapNoteDesktop,
+                        badge = when {
+                            state.isWeb -> engine.badgeUnsupported
+                            state.ffmpegEnabled -> engine.badgeActive
+                            else -> engine.badgeOff
+                        },
+                        active = !state.isWeb && state.ffmpegEnabled,
+                        index = 4,
+                        total = 5,
                     )
                 }
             }
@@ -461,6 +521,119 @@ internal fun AudioEngineSettingsContent(
                     }
                 }
                 SettingsNote(engine.togglesNote)
+
+                SettingsSection(engine.sectionFfmpeg) {
+                    val ffmpegTotal = if (state.ffmpegEnabled) 2 else 1
+                    SettingsSwitchItem(
+                        title = engine.ffmpegEnableTitle,
+                        subtitle = if (isAndroid) engine.ffmpegEnableNoteAndroid else engine.ffmpegEnableNoteDesktop,
+                        checked = state.ffmpegEnabled,
+                        onCheckedChange = onToggleFfmpegEnabled,
+                        index = 0,
+                        total = ffmpegTotal,
+                    )
+                    if (state.ffmpegEnabled) {
+                        SettingsDropdownItem(
+                            title = engine.ffmpegModeTitle,
+                            options = listOf(
+                                engine.ffmpegModeFallback,
+                                engine.ffmpegModePrefer,
+                            ),
+                            selectedIndex = state.ffmpegMode.coerceIn(0, 1),
+                            onSelect = onSelectFfmpegMode,
+                            index = 1,
+                            total = ffmpegTotal,
+                        )
+                    }
+                }
+                SettingsNote(if (isAndroid) engine.ffmpegNoteAndroid else engine.ffmpegNoteDesktop)
+
+                SettingsSection(engine.sectionResampler) {
+                    val rateOptions = FlickEngineSettings.SUPPORTED_RESAMPLER_RATES.map { hz ->
+                        if (hz == 0) engine.resamplerRateFollowSource else "${hz / 1000.0} kHz".replace(".0 kHz", " kHz")
+                    }
+                    val selectedRateIdx = FlickEngineSettings.SUPPORTED_RESAMPLER_RATES
+                        .indexOf(state.resamplerTargetRate)
+                        .takeIf { it >= 0 } ?: 0
+                    SettingsDropdownItem(
+                        title = engine.resamplerTargetRateTitle,
+                        options = rateOptions,
+                        selectedIndex = selectedRateIdx,
+                        onSelect = { idx ->
+                            val hz = FlickEngineSettings.SUPPORTED_RESAMPLER_RATES.getOrElse(idx) { 0 }
+                            onSelectResamplerTargetRate(hz)
+                        },
+                        index = 0,
+                        total = 2,
+                    )
+                    SettingsDropdownItem(
+                        title = engine.resamplerAlgoTitle,
+                        options = listOf(
+                            engine.resamplerAlgoAuto,
+                            engine.resamplerAlgoR8brain,
+                            engine.resamplerAlgoRubatoSeptic,
+                            engine.resamplerAlgoSincHq,
+                            engine.resamplerAlgoCubic,
+                            engine.resamplerAlgoLinear,
+                        ),
+                        selectedIndex = state.resamplerAlgorithm.coerceIn(0, 5),
+                        onSelect = onSelectResamplerAlgorithm,
+                        index = 1,
+                        total = 2,
+                    )
+                }
+                SettingsNote(engine.resamplerNote)
+
+                if (state.androidUsbExclusiveActive) {
+                    SettingsSection(engine.sectionUsbHardware) {
+                        val depthOptions = FlickEngineSettings.SUPPORTED_USB_BIT_DEPTHS.map { bits ->
+                            if (bits == 0) engine.usbBitDepthAuto else "$bits-bit"
+                        }
+                        val selectedDepthIdx = FlickEngineSettings.SUPPORTED_USB_BIT_DEPTHS
+                            .indexOf(state.usbBitDepth)
+                            .takeIf { it >= 0 } ?: 0
+                        SettingsDropdownItem(
+                            title = engine.usbVolumeModeTitle,
+                            options = listOf(
+                                engine.usbVolumeModeAuto,
+                                engine.usbVolumeModeSoftware,
+                                engine.usbVolumeModeFixedMax,
+                            ),
+                            selectedIndex = state.usbVolumeMode.coerceIn(0, 2),
+                            onSelect = onSelectUsbVolumeMode,
+                            index = 0,
+                            total = 4,
+                        )
+                        SettingsDropdownItem(
+                            title = engine.usbBitDepthTitle,
+                            options = depthOptions,
+                            selectedIndex = selectedDepthIdx,
+                            onSelect = { idx ->
+                                val bits = FlickEngineSettings.SUPPORTED_USB_BIT_DEPTHS.getOrElse(idx) { 0 }
+                                onSelectUsbBitDepth(bits)
+                            },
+                            index = 1,
+                            total = 4,
+                        )
+                        SettingsSwitchItem(
+                            title = engine.usbVerifyClockTitle,
+                            subtitle = engine.usbVerifyClockNote,
+                            checked = state.usbVerifyClock,
+                            onCheckedChange = onToggleUsbVerifyClock,
+                            index = 2,
+                            total = 4,
+                        )
+                        SettingsSwitchItem(
+                            title = engine.usbHardwareMuteTitle,
+                            subtitle = engine.usbHardwareMuteNote,
+                            checked = state.usbHardwareMute,
+                            onCheckedChange = onToggleUsbHardwareMute,
+                            index = 3,
+                            total = 4,
+                        )
+                    }
+                    SettingsNote(engine.usbHardwareNote)
+                }
             }
 
             SettingsSection(engine.sectionEffects) {

@@ -203,17 +203,23 @@ internal class FlickPlatformPlayer(
      * 重新产出 arm64 `.so` 后，把这里改成 true，并在 [applyAudioEffect] 里补一次
      * `RustEngine.setPreampGain`（与桌面 `DesktopHiResPlatformPlayer` 同一套指纹去抖）。
      */
-    override val audioEffectCapabilities = AudioEffectCapabilities(
-        supportsEqualizer = true,
-        supportsBalance = true,
-        supportsVirtualizer = true,
-        supportsLeveling = false,
-        supportsFilterTypes = true,
-        supportsTone = true,
-        supportsStereoWidth = true,
-        supportsMonoOutput = true,
-        supportsReverb = true,
-    )
+    override val audioEffectCapabilities: AudioEffectCapabilities
+        get() = AudioEffectCapabilities(
+            supportsEqualizer = true,
+            supportsBalance = true,
+            supportsVirtualizer = true,
+            supportsLeveling = false,
+            supportsFilterTypes = true,
+            supportsTone = true,
+            supportsStereoWidth = true,
+            supportsMonoOutput = true,
+            supportsReverb = true,
+            supportsCrossfeed = RustEngine.supportsSpatialAndConvolver,
+            supportsSurround360 = RustEngine.supportsSpatialAndConvolver,
+            supportsPanoramic360 = RustEngine.supportsSpatialAndConvolver,
+            supportsConvolver = RustEngine.supportsSpatialAndConvolver,
+            supportsUpmixer = RustEngine.supportsUpmixer,
+        )
 
     private var currentVolume = 1.0f
     private var currentUrl: String? = null
@@ -1120,5 +1126,39 @@ internal class FlickPlatformPlayer(
             feedback = fx.feedback,
             width = fx.width,
         )
+        if (RustEngine.supportsSpatialAndConvolver) {
+            val conv = FlickPeqMapper.convolverPlan(config.convolver, config.enabled)
+            RustEngine.setConvolver(
+                enabled = conv.enabled,
+                irPath = conv.irPath,
+                mix = conv.mix,
+                gainDb = conv.gainDb,
+                normalize = conv.normalize,
+            )
+            val sp = FlickPeqMapper.spatialPlan(config.spatial, config.enabled)
+            RustEngine.setSpatial(
+                surroundEnabled = sp.surroundEnabled,
+                surroundIntensity = sp.surroundIntensity,
+                surroundRotationSpeed = sp.surroundRotationSpeed,
+                panoramicEnabled = sp.panoramicEnabled,
+                panoramicIntensity = sp.panoramicIntensity,
+                panoramicAzimuth = sp.panoramicAzimuth,
+                panoramicElevation = sp.panoramicElevation,
+                crossfeedEnabled = sp.crossfeedEnabled,
+                crossfeedLowCutHz = sp.crossfeedLowCutHz,
+                crossfeedHighCutHz = sp.crossfeedHighCutHz,
+                crossfeedAttenuationDb = sp.crossfeedAttenuationDb,
+            )
+        }
+        if (RustEngine.supportsUpmixer) {
+            val up = FlickPeqMapper.upmixerPlan(config.spatial, config.enabled)
+            RustEngine.setUpmixer(
+                enabled = up.enabled,
+                layout = up.layout,
+                stretch = up.stretch,
+                quality = up.quality,
+                mix = up.mix,
+            )
+        }
     }
 }

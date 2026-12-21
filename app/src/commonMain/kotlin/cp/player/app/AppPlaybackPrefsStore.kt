@@ -227,9 +227,125 @@ internal class AppPlaybackPrefsStore(
         _flickDsdMode.value = clamped
     }
 
+    private val _ffmpegEnabled = MutableStateFlow(FlickEngineSettings.ffmpegEnabled(settings))
+    val ffmpegEnabledFlow: StateFlow<Boolean> = _ffmpegEnabled.asStateFlow()
+
+    private val _ffmpegMode = MutableStateFlow(FlickEngineSettings.ffmpegMode(settings))
+    val ffmpegModeFlow: StateFlow<Int> = _ffmpegMode.asStateFlow()
+
+    private val _ffmpegPath = MutableStateFlow(FlickEngineSettings.ffmpegPath(settings))
+    val ffmpegPathFlow: StateFlow<String> = _ffmpegPath.asStateFlow()
+
+    private val _resamplerTargetRate = MutableStateFlow(FlickEngineSettings.resamplerTargetRate(settings))
+    val resamplerTargetRateFlow: StateFlow<Int> = _resamplerTargetRate.asStateFlow()
+
+    private val _resamplerAlgorithm = MutableStateFlow(FlickEngineSettings.resamplerAlgorithm(settings))
+    val resamplerAlgorithmFlow: StateFlow<Int> = _resamplerAlgorithm.asStateFlow()
+
+    private val _usbVolumeMode = MutableStateFlow(FlickEngineSettings.usbVolumeMode(settings))
+    val usbVolumeModeFlow: StateFlow<Int> = _usbVolumeMode.asStateFlow()
+
+    private val _usbBitDepth = MutableStateFlow(FlickEngineSettings.usbBitDepth(settings))
+    val usbBitDepthFlow: StateFlow<Int> = _usbBitDepth.asStateFlow()
+
+    private val _usbVerifyClock = MutableStateFlow(FlickEngineSettings.usbVerifyClock(settings))
+    val usbVerifyClockFlow: StateFlow<Boolean> = _usbVerifyClock.asStateFlow()
+
+    private val _usbHardwareMute = MutableStateFlow(FlickEngineSettings.usbHardwareMute(settings))
+    val usbHardwareMuteFlow: StateFlow<Boolean> = _usbHardwareMute.asStateFlow()
+
+    fun setFfmpegEnabled(enabled: Boolean) {
+        settings.putString(FlickEngineSettings.KEY_FFMPEG_ENABLED, enabled.toString())
+        FlickEngineToggles.applyFfmpegEnabled(enabled)
+        _ffmpegEnabled.value = enabled
+        // Android Media3 需要在重建播放器时应用 extensionRendererMode
+        runCatching { playback.reloadEngine() }
+    }
+
+    fun setFfmpegMode(mode: Int) {
+        val clamped = mode.coerceIn(
+            FlickEngineSettings.FFMPEG_MODE_FALLBACK,
+            FlickEngineSettings.FFMPEG_MODE_PREFER,
+        )
+        settings.putString(FlickEngineSettings.KEY_FFMPEG_MODE, clamped.toString())
+        FlickEngineToggles.applyFfmpegMode(clamped)
+        _ffmpegMode.value = clamped
+        runCatching { playback.reloadEngine() }
+    }
+
+    fun setFfmpegPath(path: String) {
+        val normalized = path.trim()
+        settings.putString(FlickEngineSettings.KEY_FFMPEG_PATH, normalized)
+        FlickEngineToggles.applyFfmpegPath(normalized)
+        _ffmpegPath.value = normalized
+    }
+
+    fun setResamplerTargetRate(rateHz: Int) {
+        val validated = if (rateHz in FlickEngineSettings.SUPPORTED_RESAMPLER_RATES) {
+            rateHz
+        } else {
+            FlickEngineSettings.DEFAULT_RESAMPLER_TARGET_RATE
+        }
+        settings.putString(FlickEngineSettings.KEY_RESAMPLER_TARGET_RATE, validated.toString())
+        FlickEngineToggles.applyResamplerTargetRate(validated)
+        _resamplerTargetRate.value = validated
+    }
+
+    fun setResamplerAlgorithm(algorithm: Int) {
+        val clamped = algorithm.coerceIn(
+            FlickEngineSettings.RESAMPLER_ALGO_AUTO,
+            FlickEngineSettings.RESAMPLER_ALGO_LINEAR,
+        )
+        settings.putString(FlickEngineSettings.KEY_RESAMPLER_ALGORITHM, clamped.toString())
+        FlickEngineToggles.applyResamplerAlgorithm(clamped)
+        _resamplerAlgorithm.value = clamped
+    }
+
+    fun setUsbVolumeMode(mode: Int) {
+        val clamped = mode.coerceIn(
+            FlickEngineSettings.USB_VOLUME_MODE_AUTO_HARDWARE,
+            FlickEngineSettings.USB_VOLUME_MODE_FIXED_MAX,
+        )
+        settings.putString(FlickEngineSettings.KEY_USB_VOLUME_MODE, clamped.toString())
+        FlickEngineToggles.applyUsbVolumeMode(clamped)
+        _usbVolumeMode.value = clamped
+    }
+
+    fun setUsbBitDepth(bitDepth: Int) {
+        val validated = if (bitDepth in FlickEngineSettings.SUPPORTED_USB_BIT_DEPTHS) {
+            bitDepth
+        } else {
+            FlickEngineSettings.DEFAULT_USB_BIT_DEPTH
+        }
+        settings.putString(FlickEngineSettings.KEY_USB_BIT_DEPTH, validated.toString())
+        FlickEngineToggles.applyUsbBitDepth(validated)
+        _usbBitDepth.value = validated
+    }
+
+    fun setUsbVerifyClock(enabled: Boolean) {
+        settings.putString(FlickEngineSettings.KEY_USB_VERIFY_CLOCK, enabled.toString())
+        FlickEngineToggles.applyUsbVerifyClock(enabled)
+        _usbVerifyClock.value = enabled
+    }
+
+    fun setUsbHardwareMute(enabled: Boolean) {
+        settings.putString(FlickEngineSettings.KEY_USB_HARDWARE_MUTE, enabled.toString())
+        FlickEngineToggles.applyUsbHardwareMute(enabled)
+        _usbHardwareMute.value = enabled
+    }
+
     fun syncFlickEngineToggles() {
         FlickEngineToggles.applyFrom(settings)
         _flickDsdMode.value = FlickEngineToggles.dsdMode
+        _ffmpegEnabled.value = FlickEngineToggles.ffmpegEnabled
+        _ffmpegMode.value = FlickEngineToggles.ffmpegMode
+        _ffmpegPath.value = FlickEngineToggles.ffmpegPath
+        _resamplerTargetRate.value = FlickEngineToggles.resamplerTargetRate
+        _resamplerAlgorithm.value = FlickEngineToggles.resamplerAlgorithm
+        _usbVolumeMode.value = FlickEngineToggles.usbVolumeMode
+        _usbBitDepth.value = FlickEngineToggles.usbBitDepth
+        _usbVerifyClock.value = FlickEngineToggles.usbVerifyClock
+        _usbHardwareMute.value = FlickEngineToggles.usbHardwareMute
     }
 
     // ---- 音效与淡入淡出 ----

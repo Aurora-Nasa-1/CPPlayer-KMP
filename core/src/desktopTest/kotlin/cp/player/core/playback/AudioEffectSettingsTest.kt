@@ -476,4 +476,53 @@ class AudioEffectSettingsTest {
         storage.putString(AudioEffectSettings.KEY_WIDTH_MODE, "unknown")
         assertEquals(EqualizerWidthMode.BW, AudioEffectSettings.readWidthMode(storage))
     }
+
+    @Test
+    fun `convolver settings round-trip, clamp, and drive anyFeatureEnabled and plans`() {
+        val storage = FakeSettings()
+        val cfg = AudioEffectConfig(
+            enabled = true,
+            convolver = ConvolverConfig(
+                enabled = true,
+                irPath = "C:/ir/hall.wav",
+                mix = 72f,
+                gainDb = -3.5f,
+                normalize = false,
+            ),
+        )
+        assertTrue(!AudioEffectConfig(convolver = ConvolverConfig(enabled = true, irPath = "")).anyFeatureEnabled)
+        assertTrue(cfg.anyFeatureEnabled)
+
+        AudioEffectSettings.write(storage, cfg)
+        val read = AudioEffectSettings.read(storage)
+        assertEquals(cfg.convolver, read.convolver)
+
+        storage.putString(AudioEffectSettings.KEY_CONVOLVER_MIX, "999")
+        storage.putString(AudioEffectSettings.KEY_CONVOLVER_GAIN_DB, "-99")
+        val clamped = AudioEffectSettings.read(storage)
+        assertEquals(ConvolverConfig.MIX_MAX, clamped.convolver.mix)
+        assertEquals(ConvolverConfig.GAIN_MIN_DB, clamped.convolver.gainDb)
+
+        val plan = FlickPeqMapper.convolverPlan(cfg.convolver, overallEnabled = true)
+        assertTrue(plan.active)
+        assertEquals(0.72f, plan.mix, 1e-4f)
+        assertEquals(-3.5f, plan.gainDb, 1e-4f)
+        assertEquals(false, plan.normalize)
+        assertTrue(!FlickPeqMapper.convolverPlan(cfg.convolver, overallEnabled = false).active)
+
+        val spatialPlan = FlickPeqMapper.spatialPlan(
+            SpatialEffectsConfig(
+                surround360Enabled = true,
+                surround360Intensity = 80f,
+                panoramic360AzimuthDegrees = -45f,
+                crossfeedEnabled = true,
+            ),
+            overallEnabled = true,
+        )
+        assertTrue(spatialPlan.active)
+        assertEquals(80f, spatialPlan.surroundIntensity)
+        assertEquals(-45f, spatialPlan.panoramicAzimuth)
+        assertTrue(spatialPlan.crossfeedEnabled)
+        assertTrue(!FlickPeqMapper.spatialPlan(SpatialEffectsConfig(surround360Enabled = true), overallEnabled = false).active)
+    }
 }

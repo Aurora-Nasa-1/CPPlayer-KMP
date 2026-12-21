@@ -103,6 +103,11 @@ class DesktopHiResPlatformPlayer(
             supportsReverb = true,
             supportsCompressor = DesktopHiResEngine.supportsExtendedFeatures,
             supportsLimiter = DesktopHiResEngine.supportsExtendedFeatures,
+            supportsCrossfeed = DesktopHiResEngine.supportsSpatialAndConvolver,
+            supportsSurround360 = DesktopHiResEngine.supportsSpatialAndConvolver,
+            supportsPanoramic360 = DesktopHiResEngine.supportsSpatialAndConvolver,
+            supportsConvolver = DesktopHiResEngine.supportsSpatialAndConvolver,
+            supportsUpmixer = DesktopHiResEngine.supportsUpmixer,
         )
 
     // ============ 引擎级通用能力 ============
@@ -229,6 +234,9 @@ class DesktopHiResPlatformPlayer(
     private var lastFxSignature: String? = null
     private var lastDynamicsSignature: String? = null
     private var lastPreampSignature: String? = null
+    private var lastConvolverSignature: String? = null
+    private var lastSpatialSignature: String? = null
+    private var lastUpmixerSignature: String? = null
     private var effectJob: Job? = null
 
     /** 上一次下发时刻（`System.nanoTime()` 的毫秒折算），只用于去抖间隔。 */
@@ -509,6 +517,9 @@ class DesktopHiResPlatformPlayer(
             lastFxSignature = null
             lastDynamicsSignature = null
             lastPreampSignature = null
+            lastConvolverSignature = null
+            lastSpatialSignature = null
+            lastUpmixerSignature = null
             dispatchAudioEffectLocked(cfg)
         }
     }
@@ -697,6 +708,8 @@ class DesktopHiResPlatformPlayer(
         )
         val dynamicsSupported = DesktopHiResEngine.supportsExtendedFeatures
         val preampSupported = DesktopHiResEngine.supportsPreamp
+        val spatialConvSupported = DesktopHiResEngine.supportsSpatialAndConvolver
+        val upmixerSupported = DesktopHiResEngine.supportsUpmixer
         val peqSignature = peq.signature()
         val fxSignature = fx.signature()
         val dynamicsSignature = if (dynamicsSupported) dynamics.signature() else "unsupported"
@@ -705,10 +718,28 @@ class DesktopHiResPlatformPlayer(
         } else {
             "unsupported"
         }
+        val convolverSignature = if (spatialConvSupported) {
+            FlickPeqMapper.convolverPlan(config.convolver, config.enabled).signature()
+        } else {
+            "unsupported"
+        }
+        val spatialSignature = if (spatialConvSupported) {
+            FlickPeqMapper.spatialPlan(config.spatial, config.enabled).signature()
+        } else {
+            "unsupported"
+        }
+        val upmixerSignature = if (upmixerSupported) {
+            FlickPeqMapper.upmixerPlan(config.spatial, config.enabled).signature()
+        } else {
+            "unsupported"
+        }
         if (peqSignature == lastPeqSignature &&
             fxSignature == lastFxSignature &&
             dynamicsSignature == lastDynamicsSignature &&
-            preampSignature == lastPreampSignature
+            preampSignature == lastPreampSignature &&
+            convolverSignature == lastConvolverSignature &&
+            spatialSignature == lastSpatialSignature &&
+            upmixerSignature == lastUpmixerSignature
         ) return
 
         effectJob?.cancel()
@@ -740,10 +771,18 @@ class DesktopHiResPlatformPlayer(
             overallEnabled = config.enabled,
         )
         val dynamicsSupported = DesktopHiResEngine.supportsExtendedFeatures
+        val spatialConvSupported = DesktopHiResEngine.supportsSpatialAndConvolver
+        val upmixerSupported = DesktopHiResEngine.supportsUpmixer
+        val convolver = FlickPeqMapper.convolverPlan(config.convolver, config.enabled)
+        val spatial = FlickPeqMapper.spatialPlan(config.spatial, config.enabled)
+        val upmixer = FlickPeqMapper.upmixerPlan(config.spatial, config.enabled)
         val preampSignature = if (preampSupported) preamp.signature() else "unsupported"
         val peqSignature = peq.signature()
         val fxSignature = fx.signature()
         val dynamicsSignature = if (dynamicsSupported) dynamics.signature() else "unsupported"
+        val convolverSignature = if (spatialConvSupported) convolver.signature() else "unsupported"
+        val spatialSignature = if (spatialConvSupported) spatial.signature() else "unsupported"
+        val upmixerSignature = if (upmixerSupported) upmixer.signature() else "unsupported"
 
         // 前级先发：引擎按命令顺序应用，而它的语义就是「链首」—— 后发会让 EQ 先按未扣
         // 电平算一遍（同一帧内虽然听不出来，但配对录制抓到的"处理前"会差这一级）。
@@ -855,6 +894,66 @@ class DesktopHiResPlatformPlayer(
                 )
             }
             lastDynamicsSignature = dynamicsSignature
+        }
+
+        if (spatialConvSupported && convolverSignature != lastConvolverSignature) {
+            val shouldDispatch = convolver.active || lastConvolverSignature != null
+            val applied = if (shouldDispatch) {
+                DesktopHiResEngine.setConvolver(
+                    enabled = convolver.enabled,
+                    irPath = convolver.irPath,
+                    mix = convolver.mix,
+                    gainDb = convolver.gainDb,
+                    normalize = convolver.normalize,
+                )
+            } else {
+                true
+            }
+            if (applied) lastConvolverSignature = convolverSignature
+        } else if (!spatialConvSupported) {
+            lastConvolverSignature = convolverSignature
+        }
+
+        if (spatialConvSupported && spatialSignature != lastSpatialSignature) {
+            val shouldDispatch = spatial.active || lastSpatialSignature != null
+            val applied = if (shouldDispatch) {
+                DesktopHiResEngine.setSpatial(
+                    surroundEnabled = spatial.surroundEnabled,
+                    surroundIntensity = spatial.surroundIntensity,
+                    surroundRotationSpeed = spatial.surroundRotationSpeed,
+                    panoramicEnabled = spatial.panoramicEnabled,
+                    panoramicIntensity = spatial.panoramicIntensity,
+                    panoramicAzimuth = spatial.panoramicAzimuth,
+                    panoramicElevation = spatial.panoramicElevation,
+                    crossfeedEnabled = spatial.crossfeedEnabled,
+                    crossfeedLowCutHz = spatial.crossfeedLowCutHz,
+                    crossfeedHighCutHz = spatial.crossfeedHighCutHz,
+                    crossfeedAttenuationDb = spatial.crossfeedAttenuationDb,
+                )
+            } else {
+                true
+            }
+            if (applied) lastSpatialSignature = spatialSignature
+        } else if (!spatialConvSupported) {
+            lastSpatialSignature = spatialSignature
+        }
+
+        if (upmixerSupported && upmixerSignature != lastUpmixerSignature) {
+            val shouldDispatch = upmixer.active || lastUpmixerSignature != null
+            val applied = if (shouldDispatch) {
+                DesktopHiResEngine.setUpmixer(
+                    enabled = upmixer.enabled,
+                    layout = upmixer.layout,
+                    stretch = upmixer.stretch,
+                    quality = upmixer.quality,
+                    mix = upmixer.mix,
+                )
+            } else {
+                true
+            }
+            if (applied) lastUpmixerSignature = upmixerSignature
+        } else if (!upmixerSupported) {
+            lastUpmixerSignature = upmixerSignature
         }
 
         lastEffectDispatchAtMs = System.nanoTime() / 1_000_000L

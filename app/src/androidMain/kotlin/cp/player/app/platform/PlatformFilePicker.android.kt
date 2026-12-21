@@ -135,6 +135,52 @@ actual fun rememberImagePicker(onPicked: (imagePath: String?) -> Unit): () -> Un
 }
 
 @Composable
+actual fun rememberAudioIrPicker(onPicked: (irPath: String?) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val currentOnPicked = rememberUpdatedState(onPicked)
+    val scope = rememberCoroutineScope()
+
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) {
+            currentOnPicked.value(null)
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            val path = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File(context.filesDir, "convolver_ir").apply { mkdirs() }
+                    val displayName = context.contentResolver.query(
+                        uri,
+                        arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                        null,
+                        null,
+                        null,
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }
+                    val safeName = displayName
+                        ?.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "ir_${System.currentTimeMillis()}.wav"
+                    val dest = File(dir, safeName)
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(dest).use { out -> input.copyTo(out) }
+                    } ?: return@runCatching null
+                    if (dest.length() <= 0L) {
+                        dest.delete()
+                        return@runCatching null
+                    }
+                    dest.absolutePath
+                }.getOrNull()
+            }
+            currentOnPicked.value(path)
+        }
+    }
+
+    return { launcher.launch(arrayOf("audio/*", "application/octet-stream", "*/*")) }
+}
+
+@Composable
 actual fun rememberTextFilePicker(onLoaded: (content: String?) -> Unit): () -> Unit {
     val context = LocalContext.current
     val currentOnLoaded = rememberUpdatedState(onLoaded)

@@ -117,6 +117,11 @@ object AudioEffectSettings {
     const val KEY_MONO_BASS_ENABLED = "audio_effect_mono_bass_enabled"
     const val KEY_MONO_BASS_CROSSOVER_HZ = "audio_effect_mono_bass_crossover_hz"
     const val KEY_MONO_BASS_AMOUNT = "audio_effect_mono_bass_amount"
+    const val KEY_UPMIXER_ENABLED = "audio_effect_upmixer_enabled"
+    const val KEY_UPMIXER_LAYOUT = "audio_effect_upmixer_layout"
+    const val KEY_UPMIXER_STRETCH = "audio_effect_upmixer_stretch"
+    const val KEY_UPMIXER_QUALITY = "audio_effect_upmixer_quality"
+    const val KEY_UPMIXER_MIX = "audio_effect_upmixer_mix"
 
     // ---- 音色与动态增强 ----
     const val KEY_LOUDNESS_CONTOUR_ENABLED = "audio_effect_loudness_contour_enabled"
@@ -137,6 +142,13 @@ object AudioEffectSettings {
     const val KEY_STEM_EMPHASIS_ENABLED = "audio_effect_stem_emphasis_enabled"
     const val KEY_STEM_EMPHASIS_MODE = "audio_effect_stem_emphasis_mode"
     const val KEY_STEM_EMPHASIS_STRENGTH = "audio_effect_stem_emphasis_strength"
+
+    // ---- FFT 卷积 / 脉冲响应 ----
+    const val KEY_CONVOLVER_ENABLED = "audio_effect_convolver_enabled"
+    const val KEY_CONVOLVER_IR_PATH = "audio_effect_convolver_ir_path"
+    const val KEY_CONVOLVER_MIX = "audio_effect_convolver_mix"
+    const val KEY_CONVOLVER_GAIN_DB = "audio_effect_convolver_gain_db"
+    const val KEY_CONVOLVER_NORMALIZE = "audio_effect_convolver_normalize"
 
     /** 用户命名预设库。值：`"名称|g:f;g:f;...;;名称|..."`，无预设时为空。 */
     const val KEY_CUSTOM_PRESETS = "audio_effect_custom_presets_v1"
@@ -297,6 +309,27 @@ object AudioEffectSettings {
                 SpatialEffectsConfig.MONO_BASS_AMOUNT_MIN,
                 SpatialEffectsConfig.MONO_BASS_AMOUNT_MAX,
             ),
+            upmixerEnabled = storage.boolean(KEY_UPMIXER_ENABLED, false),
+            upmixerLayout = (storage.getString(KEY_UPMIXER_LAYOUT)?.toIntOrNull()
+                ?: SpatialEffectsConfig.DEFAULT_UPMIXER_LAYOUT)
+                .coerceIn(SpatialEffectsConfig.UPMIXER_LAYOUT_30, SpatialEffectsConfig.UPMIXER_LAYOUT_91),
+            upmixerStretch = storage.float(
+                KEY_UPMIXER_STRETCH,
+                SpatialEffectsConfig.DEFAULT_UPMIXER_STRETCH,
+            ).coerceIn(
+                SpatialEffectsConfig.UPMIXER_STRETCH_MIN,
+                SpatialEffectsConfig.UPMIXER_STRETCH_MAX,
+            ),
+            upmixerQuality = (storage.getString(KEY_UPMIXER_QUALITY)?.toIntOrNull()
+                ?: SpatialEffectsConfig.DEFAULT_UPMIXER_QUALITY)
+                .coerceIn(SpatialEffectsConfig.UPMIXER_QUALITY_LOW, SpatialEffectsConfig.UPMIXER_QUALITY_HIGH),
+            upmixerMix = storage.float(
+                KEY_UPMIXER_MIX,
+                SpatialEffectsConfig.DEFAULT_UPMIXER_MIX,
+            ).coerceIn(
+                SpatialEffectsConfig.UPMIXER_MIX_MIN,
+                SpatialEffectsConfig.UPMIXER_MIX_MAX,
+            ),
         ),
         enhancement = EnhancementConfig(
             loudnessContourEnabled = storage.boolean(KEY_LOUDNESS_CONTOUR_ENABLED, false),
@@ -343,6 +376,15 @@ object AudioEffectSettings {
                 KEY_STEM_EMPHASIS_STRENGTH,
                 EnhancementConfig.DEFAULT_STEM_STRENGTH,
             ).coerceIn(EnhancementConfig.PERCENT_MIN, EnhancementConfig.PERCENT_MAX),
+        ),
+        convolver = ConvolverConfig(
+            enabled = storage.boolean(KEY_CONVOLVER_ENABLED, false),
+            irPath = storage.getString(KEY_CONVOLVER_IR_PATH).orEmpty().trim(),
+            mix = storage.float(KEY_CONVOLVER_MIX, ConvolverConfig.DEFAULT_MIX)
+                .coerceIn(ConvolverConfig.MIX_MIN, ConvolverConfig.MIX_MAX),
+            gainDb = storage.float(KEY_CONVOLVER_GAIN_DB, 0f)
+                .coerceIn(ConvolverConfig.GAIN_MIN_DB, ConvolverConfig.GAIN_MAX_DB),
+            normalize = storage.boolean(KEY_CONVOLVER_NORMALIZE, true),
         ),
     )
 
@@ -412,6 +454,11 @@ object AudioEffectSettings {
         storage.putString(KEY_MONO_BASS_ENABLED, config.spatial.monoBassEnabled.toString())
         storage.putString(KEY_MONO_BASS_CROSSOVER_HZ, config.spatial.monoBassCrossoverHz.toString())
         storage.putString(KEY_MONO_BASS_AMOUNT, config.spatial.monoBassAmount.toString())
+        storage.putString(KEY_UPMIXER_ENABLED, config.spatial.upmixerEnabled.toString())
+        storage.putString(KEY_UPMIXER_LAYOUT, config.spatial.upmixerLayout.toString())
+        storage.putString(KEY_UPMIXER_STRETCH, config.spatial.upmixerStretch.toString())
+        storage.putString(KEY_UPMIXER_QUALITY, config.spatial.upmixerQuality.toString())
+        storage.putString(KEY_UPMIXER_MIX, config.spatial.upmixerMix.toString())
 
         storage.putString(KEY_LOUDNESS_CONTOUR_ENABLED, config.enhancement.loudnessContourEnabled.toString())
         storage.putString(KEY_LOUDNESS_CONTOUR_PERCENT, config.enhancement.loudnessContourPercent.toString())
@@ -431,6 +478,18 @@ object AudioEffectSettings {
         storage.putString(KEY_STEM_EMPHASIS_ENABLED, config.enhancement.stemEmphasisEnabled.toString())
         storage.putString(KEY_STEM_EMPHASIS_MODE, config.enhancement.stemEmphasisMode.id)
         storage.putString(KEY_STEM_EMPHASIS_STRENGTH, config.enhancement.stemEmphasisStrength.toString())
+
+        storage.putString(KEY_CONVOLVER_ENABLED, config.convolver.enabled.toString())
+        storage.putString(KEY_CONVOLVER_IR_PATH, config.convolver.irPath.trim())
+        storage.putString(
+            KEY_CONVOLVER_MIX,
+            config.convolver.mix.coerceIn(ConvolverConfig.MIX_MIN, ConvolverConfig.MIX_MAX).toString(),
+        )
+        storage.putString(
+            KEY_CONVOLVER_GAIN_DB,
+            config.convolver.gainDb.coerceIn(ConvolverConfig.GAIN_MIN_DB, ConvolverConfig.GAIN_MAX_DB).toString(),
+        )
+        storage.putString(KEY_CONVOLVER_NORMALIZE, config.convolver.normalize.toString())
     }
 
     // -----------------------------------------------------------------------

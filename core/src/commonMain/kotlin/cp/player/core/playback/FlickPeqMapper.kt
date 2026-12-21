@@ -601,4 +601,183 @@ object FlickPeqMapper {
             limiterReleaseMs = limiterReleaseMs,
         )
     }
+
+    // ============================ FFT 卷积 / 脉冲响应 ============================
+
+    /** 一次 FFT 卷积下发参数（与 JNI `nativeSetConvolver` 一一对应）。 */
+    data class ConvolverPlan(
+        val enabled: Boolean,
+        val irPath: String,
+        /** 湿声比例（0..1，供引擎使用）。 */
+        val mix: Float,
+        val gainDb: Float,
+        val normalize: Boolean,
+    ) {
+        val active: Boolean get() = enabled && irPath.isNotBlank()
+
+        fun signature(): String = listOf(
+            if (active) 1 else 0,
+            irPath,
+            (mix * 1000f).roundToInt(),
+            (gainDb * 100f).roundToInt(),
+            if (normalize) 1 else 0,
+        ).joinToString(":")
+
+        companion object {
+            val OFF = ConvolverPlan(
+                enabled = false,
+                irPath = "",
+                mix = 1f,
+                gainDb = 0f,
+                normalize = true,
+            )
+        }
+    }
+
+    fun convolverPlan(config: ConvolverConfig, overallEnabled: Boolean): ConvolverPlan {
+        if (!overallEnabled) return ConvolverPlan.OFF
+        val path = config.irPath.trim()
+        val mix = config.mix
+            .takeIf { it.isFinite() }
+            ?.coerceIn(ConvolverConfig.MIX_MIN, ConvolverConfig.MIX_MAX)
+            ?.div(100f)
+            ?: 1f
+        val gainDb = config.gainDb
+            .takeIf { it.isFinite() }
+            ?.coerceIn(ConvolverConfig.GAIN_MIN_DB, ConvolverConfig.GAIN_MAX_DB)
+            ?: 0f
+        return ConvolverPlan(
+            enabled = config.enabled && path.isNotEmpty(),
+            irPath = path,
+            mix = mix,
+            gainDb = gainDb,
+            normalize = config.normalize,
+        )
+    }
+
+    // ============================ 空间声场增强（360° 环绕 / 全景 / 互馈） ============================
+
+    /** 一次空间声场下发参数（与 JNI `nativeSetSpatial` 一一对应）。 */
+    data class SpatialPlan(
+        val surroundEnabled: Boolean,
+        val surroundIntensity: Float,
+        val surroundRotationSpeed: Float,
+        val panoramicEnabled: Boolean,
+        val panoramicIntensity: Float,
+        val panoramicAzimuth: Float,
+        val panoramicElevation: Float,
+        val crossfeedEnabled: Boolean,
+        val crossfeedLowCutHz: Float,
+        val crossfeedHighCutHz: Float,
+        val crossfeedAttenuationDb: Float,
+    ) {
+        val active: Boolean get() = surroundEnabled || panoramicEnabled || crossfeedEnabled
+
+        fun signature(): String = listOf(
+            if (surroundEnabled) 1 else 0,
+            (surroundIntensity * 10f).roundToInt(),
+            (surroundRotationSpeed * 10f).roundToInt(),
+            if (panoramicEnabled) 1 else 0,
+            (panoramicIntensity * 10f).roundToInt(),
+            (panoramicAzimuth * 10f).roundToInt(),
+            (panoramicElevation * 10f).roundToInt(),
+            if (crossfeedEnabled) 1 else 0,
+            crossfeedLowCutHz.roundToInt(),
+            crossfeedHighCutHz.roundToInt(),
+            (crossfeedAttenuationDb * 100f).roundToInt(),
+        ).joinToString(":")
+
+        companion object {
+            val OFF = SpatialPlan(
+                surroundEnabled = false,
+                surroundIntensity = SpatialEffectsConfig.DEFAULT_SURROUND_INTENSITY,
+                surroundRotationSpeed = SpatialEffectsConfig.DEFAULT_SURROUND_ROTATION_SPEED,
+                panoramicEnabled = false,
+                panoramicIntensity = SpatialEffectsConfig.DEFAULT_PANORAMIC_INTENSITY,
+                panoramicAzimuth = 0f,
+                panoramicElevation = 0f,
+                crossfeedEnabled = false,
+                crossfeedLowCutHz = SpatialEffectsConfig.DEFAULT_CROSSFEED_LOW_CUT_HZ,
+                crossfeedHighCutHz = SpatialEffectsConfig.DEFAULT_CROSSFEED_HIGH_CUT_HZ,
+                crossfeedAttenuationDb = SpatialEffectsConfig.DEFAULT_CROSSFEED_ATTENUATION_DB,
+            )
+        }
+    }
+
+    fun spatialPlan(config: SpatialEffectsConfig, overallEnabled: Boolean): SpatialPlan {
+        if (!overallEnabled) return SpatialPlan.OFF
+        return SpatialPlan(
+            surroundEnabled = config.surround360Enabled,
+            surroundIntensity = config.surround360Intensity
+                .coerceIn(SpatialEffectsConfig.INTENSITY_MIN, SpatialEffectsConfig.INTENSITY_MAX),
+            surroundRotationSpeed = config.surround360RotationSpeed
+                .coerceIn(SpatialEffectsConfig.ROTATION_MIN_DEG_S, SpatialEffectsConfig.ROTATION_MAX_DEG_S),
+            panoramicEnabled = config.panoramic360Enabled,
+            panoramicIntensity = config.panoramic360Intensity
+                .coerceIn(SpatialEffectsConfig.INTENSITY_MIN, SpatialEffectsConfig.INTENSITY_MAX),
+            panoramicAzimuth = config.panoramic360AzimuthDegrees
+                .coerceIn(SpatialEffectsConfig.AZIMUTH_MIN_DEG, SpatialEffectsConfig.AZIMUTH_MAX_DEG),
+            panoramicElevation = config.panoramic360ElevationDegrees
+                .coerceIn(SpatialEffectsConfig.ELEVATION_MIN_DEG, SpatialEffectsConfig.ELEVATION_MAX_DEG),
+            crossfeedEnabled = config.crossfeedEnabled,
+            crossfeedLowCutHz = config.crossfeedLowCutHz
+                .coerceIn(SpatialEffectsConfig.CROSSFEED_LOW_CUT_MIN_HZ, SpatialEffectsConfig.CROSSFEED_LOW_CUT_MAX_HZ),
+            crossfeedHighCutHz = config.crossfeedHighCutHz
+                .coerceIn(SpatialEffectsConfig.CROSSFEED_HIGH_CUT_MIN_HZ, SpatialEffectsConfig.CROSSFEED_HIGH_CUT_MAX_HZ),
+            crossfeedAttenuationDb = config.crossfeedAttenuationDb
+                .coerceIn(SpatialEffectsConfig.CROSSFEED_ATTENUATION_MIN_DB, SpatialEffectsConfig.CROSSFEED_ATTENUATION_MAX_DB),
+        )
+    }
+
+    /** 一次 Eary's Spatial Expander 上混下发参数（与 JNI `nativeSetUpmixer` 一一对应）。 */
+    data class UpmixerPlan(
+        val enabled: Boolean,
+        val layout: Int,
+        val stretch: Float,
+        val quality: Int,
+        val mix: Float,
+    ) {
+        val active: Boolean get() = enabled && mix > 0.01f
+
+        fun signature(): String = listOf(
+            if (enabled) 1 else 0,
+            layout,
+            (stretch * 10f).roundToInt(),
+            quality,
+            (mix * 10f).roundToInt(),
+        ).joinToString(":")
+
+        companion object {
+            val OFF = UpmixerPlan(
+                enabled = false,
+                layout = SpatialEffectsConfig.DEFAULT_UPMIXER_LAYOUT,
+                stretch = SpatialEffectsConfig.DEFAULT_UPMIXER_STRETCH,
+                quality = SpatialEffectsConfig.DEFAULT_UPMIXER_QUALITY,
+                mix = SpatialEffectsConfig.DEFAULT_UPMIXER_MIX,
+            )
+        }
+    }
+
+    fun upmixerPlan(config: SpatialEffectsConfig, overallEnabled: Boolean): UpmixerPlan {
+        if (!overallEnabled) return UpmixerPlan.OFF
+        return UpmixerPlan(
+            enabled = config.upmixerEnabled,
+            layout = config.upmixerLayout.coerceIn(
+                SpatialEffectsConfig.UPMIXER_LAYOUT_30,
+                SpatialEffectsConfig.UPMIXER_LAYOUT_91,
+            ),
+            stretch = config.upmixerStretch.coerceIn(
+                SpatialEffectsConfig.UPMIXER_STRETCH_MIN,
+                SpatialEffectsConfig.UPMIXER_STRETCH_MAX,
+            ),
+            quality = config.upmixerQuality.coerceIn(
+                SpatialEffectsConfig.UPMIXER_QUALITY_LOW,
+                SpatialEffectsConfig.UPMIXER_QUALITY_HIGH,
+            ),
+            mix = config.upmixerMix.coerceIn(
+                SpatialEffectsConfig.UPMIXER_MIX_MIN,
+                SpatialEffectsConfig.UPMIXER_MIX_MAX,
+            ),
+        )
+    }
 }

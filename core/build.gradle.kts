@@ -170,6 +170,8 @@ kotlin {
             implementation(libs.androidx.media3.datasource.okhttp)
             // SimpleCache / StandaloneDatabaseProvider —— 音频流磁盘缓存
             implementation(libs.androidx.media3.database)
+            // FFmpeg 音频扩展解码器（通过 DefaultRenderersFactory.setExtensionRendererMode 按用户开关启停）
+            implementation(libs.jellyfin.media3.ffmpeg.decoder)
         }
 
         // 注意：这里曾声明 org.openjfx:javafx-graphics / javafx-base，但全仓 Kotlin 源码
