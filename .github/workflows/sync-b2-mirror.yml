@@ -1,23 +1,26 @@
-name: Sync Mirror Metadata to Backblaze B2
+name: Sync Mirror Metadata & Binaries to Backblaze B2
 
-# 将客户端镜像开关所需的 4 个静态 JSON 元数据同步到 Backblaze B2（S3 兼容接口）：
-#   - remote-config/v1/config.json   （云控配置，TTL 60s）
-#   - app/releases-index.json        （静态 Release 列表，替代 api.github.com，TTL 120s）
-#   - app/app-update.json            （更新公告与破坏性更新策略，TTL 120s）
-#   - plugins/v2/index.json          （插件仓库索引，TTL 300s）
+# 将客户端镜像开关所需的静态元数据与安装包/插件二进制同步到 Backblaze B2：
+#   - remote-config/v1/config.json                  （云控配置，TTL 60s）
+#   - app/releases-index.json                       （精简后的静态 Release 列表，已将资产链接改写到 CDN，TTL 120s）
+#   - app/app-update.json                           （更新公告与破坏性更新策略，TTL 120s）
+#   - app/releases/<tag>/<asset>                    （最近 N 个 Release 的安装包资产，长缓存 immutable）
+#   - plugins/v2/index.json                         （插件仓库索引，已将产物链接改写到 CDN，TTL 300s）
+#   - plugins/packages/<id>/<version>/<file>        （插件二进制包，长缓存 immutable）
 #
 # 必填 GitHub Secrets：
-#   - B2_KEY_ID              Backblaze B2 Application Key ID
-#   - B2_APPLICATION_KEY     Backblaze B2 Application Key
+#   - B2_KEY_ID                  Backblaze B2 Application Key ID
+#   - B2_APPLICATION_KEY         Backblaze B2 Application Key
 #
 # 必填 GitHub Variables：
-#   - B2_BUCKET              B2 Bucket 名称（例如 cpplayer-mirror）
-#   - B2_ENDPOINT            B2 S3 Endpoint（例如 https://s3.us-west-004.backblazeb2.com）
+#   - B2_BUCKET                  B2 Bucket 名称（例如 AuroraNasa）
+#   - B2_ENDPOINT                B2 S3 Endpoint（支持带或不带 https://）
 #
 # 可选 GitHub Variables / Secrets：
-#   - vars.B2_REGION         区域（留空则自动从 B2_ENDPOINT 解析）
-#   - vars.B2_PREFIX         对象前缀（留空则写到桶根目录）
-#   - vars.PLUGIN_CATALOG_URL 插件仓库索引源地址（默认 Aurora-Nasa-1/CPPlayer-Plugins-KMP v2/index.json）
+#   - vars.B2_REGION             区域（留空自动从 B2_ENDPOINT 提取）
+#   - vars.B2_PREFIX             对象前缀（默认空，写到桶根目录）
+#   - vars.B2_PUBLIC_BASE_URL    对外 CDN 域名（默认 https://cdn.aurora-nasa.shop）
+#   - vars.PLUGIN_CATALOG_URL    插件仓库索引源地址（默认 Aurora-Nasa-1/CPPlayer-Plugins-KMP v2/index.json）
 #   - secrets.REMOTE_CONFIG_PRIVATE_KEY / vars.REMOTE_CONFIG_PUBLIC_KEY（云控签名/验签）
 
 on:
@@ -32,14 +35,27 @@ on:
       - "scripts/remote-config-tool.mjs"
       - ".github/workflows/sync-b2-mirror.yml"
   schedule:
-    # 每 6 小时同步一次插件仓库索引与云控/更新元数据
+    # 每 6 小时同步一次插件仓库索引与新增插件包
     - cron: "0 */6 * * *"
   workflow_dispatch:
     inputs:
       max_releases:
-        description: "写入 app/releases-index.json 的最大 Release 数量（默认 100）"
+        description: "写入 app/releases-index.json 的最大 Release 数量"
         required: false
-        default: "100"
+        default: "30"
+      max_binary_releases:
+        description: "同步安装包二进制到 B2 的最新正式/预发布 Release 数量（控制 10GB 免费额度）"
+        required: false
+        default: "3"
+      max_plugin_releases:
+        description: "每个插件同步二进制包到 B2 的最新版本数（按发布顺序取前 N 个）"
+        required: false
+        default: "1"
+      sync_binaries:
+        description: "是否同步 Release 安装包和插件二进制文件"
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: read
@@ -62,6 +78,7 @@ jobs:
           B2_ENDPOINT: ${{ vars.B2_ENDPOINT }}
           B2_REGION: ${{ vars.B2_REGION }}
           B2_PREFIX: ${{ vars.B2_PREFIX }}
+          B2_PUBLIC_BASE_URL: ${{ vars.B2_PUBLIC_BASE_URL }}
         run: |
           set -euo pipefail
           if [[ -z "${B2_KEY_ID:-}" || -z "${B2_APPLICATION_KEY:-}" || -z "${B2_BUCKET:-}" || -z "${B2_ENDPOINT:-}" ]]; then
@@ -76,7 +93,6 @@ jobs:
           fi
           region="${B2_REGION:-}"
           if [[ -z "$region" ]]; then
-            # 从 https://s3.<region>.backblazeb2.com 自动提取区域
             if [[ "$endpoint" =~ s3\.([^.]+)\.backblazeb2\.com ]]; then
               region="${BASH_REMATCH[1]}"
             else
@@ -88,13 +104,21 @@ jobs:
           prefix="${prefix#/}"
           prefix="${prefix%/}"
 
+          public_base="${B2_PUBLIC_BASE_URL:-https://cdn.aurora-nasa.shop}"
+          public_base="${public_base%/}"
+          if [[ "$public_base" != http://* && "$public_base" != https://* ]]; then
+            public_base="https://${public_base}"
+          fi
+
           {
             echo "skip=false"
             echo "endpoint=$endpoint"
             echo "region=$region"
             echo "prefix=$prefix"
+            echo "public_base=$public_base"
           } >> "$GITHUB_OUTPUT"
           echo "B2 target: s3://${B2_BUCKET}/${prefix:+$prefix/} (endpoint=${endpoint}, region=${region})"
+          echo "Public CDN base: ${public_base}"
 
       - name: Checkout repository
         if: steps.guard.outputs.skip != 'true'
@@ -106,27 +130,40 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Build mirror metadata bundle
+      - name: Build metadata & mirror binaries to Backblaze B2
         if: steps.guard.outputs.skip != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          MAX_RELEASES: ${{ github.event.inputs.max_releases || '100' }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+          AWS_DEFAULT_REGION: ${{ steps.guard.outputs.region }}
+          B2_BUCKET: ${{ vars.B2_BUCKET }}
+          B2_ENDPOINT: ${{ steps.guard.outputs.endpoint }}
+          B2_PREFIX: ${{ steps.guard.outputs.prefix }}
+          PUBLIC_BASE: ${{ steps.guard.outputs.public_base }}
+          MAX_RELEASES: ${{ github.event.inputs.max_releases || '30' }}
+          MAX_BINARY_RELEASES: ${{ github.event.inputs.max_binary_releases || '3' }}
+          MAX_PLUGIN_RELEASES: ${{ github.event.inputs.max_plugin_releases || '1' }}
+          SYNC_BINARIES: ${{ github.event.inputs.sync_binaries || 'true' }}
           REMOTE_CONFIG_PRIVATE_KEY: ${{ secrets.REMOTE_CONFIG_PRIVATE_KEY }}
           REMOTE_CONFIG_PUBLIC_KEY: ${{ vars.REMOTE_CONFIG_PUBLIC_KEY }}
           PLUGIN_CATALOG_URL: ${{ vars.PLUGIN_CATALOG_URL }}
         run: |
           set -euo pipefail
-          rm -rf mirror-dist
-          mkdir -p mirror-dist/app mirror-dist/remote-config/v1 mirror-dist/plugins/v2
+          # 兼容新版 AWS CLI v2 默认校验和参数与 Backblaze B2 S3 接口
+          export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+          export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 
-          # 1. app/releases-index.json（与 GitHub Releases API JSON 数组结构兼容）
-          echo "Generating app/releases-index.json (limit=${MAX_RELEASES})..."
+          rm -rf mirror-dist mirror-tmp
+          mkdir -p mirror-dist/app mirror-dist/remote-config/v1 mirror-dist/plugins/v2 mirror-tmp
+
+          # 1. 拉取 GitHub Releases 并生成精简的 app/releases-index.json
+          echo "Fetching GitHub Releases (limit=${MAX_RELEASES})..."
           gh api "repos/${GH_REPO}/releases?per_page=100" --paginate --slurp \
             | jq --argjson limit "$MAX_RELEASES" '[.[][]] | .[:$limit]' \
-            > mirror-dist/app/releases-index.json
-          jq -e 'type == "array"' mirror-dist/app/releases-index.json > /dev/null
+            > mirror-tmp/releases-raw.json
 
           # 2. app/app-update.json
           if [[ -f app-update.json ]]; then
@@ -154,66 +191,214 @@ jobs:
           catalog_url="${PLUGIN_CATALOG_URL:-https://raw.githubusercontent.com/Aurora-Nasa-1/CPPlayer-Plugins-KMP/main/v2/index.json}"
           fallback_url="https://raw.githubusercontent.com/Aurora-Nasa-1/CPPlayer-Plugins-KMP/main/index.json"
           echo "Fetching plugin catalog from ${catalog_url}..."
-          if curl -fsSL --retry 3 --max-time 30 "$catalog_url" -o mirror-dist/plugins/v2/index.json \
-             && jq -e . mirror-dist/plugins/v2/index.json > /dev/null; then
+          if curl -fsSL --retry 3 --max-time 30 "$catalog_url" -o mirror-tmp/plugins-raw.json \
+             && jq -e . mirror-tmp/plugins-raw.json > /dev/null; then
             echo "Plugin catalog v2 fetched."
-          elif curl -fsSL --retry 3 --max-time 30 "$fallback_url" -o mirror-dist/plugins/v2/index.json \
-             && jq -e . mirror-dist/plugins/v2/index.json > /dev/null; then
+          elif curl -fsSL --retry 3 --max-time 30 "$fallback_url" -o mirror-tmp/plugins-raw.json \
+             && jq -e . mirror-tmp/plugins-raw.json > /dev/null; then
             echo "Plugin catalog v2 unavailable, fell back to v1."
           else
             echo "::warning::无法获取有效的插件仓库索引 JSON，跳过本次 plugins/v2/index.json 同步。"
-            rm -rf mirror-dist/plugins
+            rm -f mirror-tmp/plugins-raw.json
           fi
 
-          echo "Bundle contents:"
-          find mirror-dist -type f -exec ls -lh {} +
+          # 5. 增量同步二进制资产到 B2 + 精简/改写索引中的下载 URL 为 CDN 地址
+          python3 - <<'PY'
+          import json
+          import mimetypes
+          import os
+          import re
+          import subprocess
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
 
-      - name: Upload JSON metadata to Backblaze B2
-        if: steps.guard.outputs.skip != 'true'
-        shell: bash
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
-          AWS_DEFAULT_REGION: ${{ steps.guard.outputs.region }}
-          B2_BUCKET: ${{ vars.B2_BUCKET }}
-          B2_ENDPOINT: ${{ steps.guard.outputs.endpoint }}
-          B2_PREFIX: ${{ steps.guard.outputs.prefix }}
-        run: |
-          set -euo pipefail
-          # 兼容新版 AWS CLI v2 默认校验和参数与 Backblaze B2 S3 接口
-          export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
-          export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+          bucket = os.environ["B2_BUCKET"]
+          endpoint = os.environ["B2_ENDPOINT"]
+          prefix = os.environ.get("B2_PREFIX", "").strip("/")
+          public_base = os.environ["PUBLIC_BASE"].rstrip("/")
+          sync_binaries = os.environ.get("SYNC_BINARIES", "true").lower() == "true"
+          max_bin_releases = int(os.environ.get("MAX_BINARY_RELEASES", "3"))
+          max_plugin_releases = int(os.environ.get("MAX_PLUGIN_RELEASES", "1"))
+          tmp_dir = Path("mirror-tmp")
 
-          upload_json() {
-            local local_path="$1"
-            local rel_key="$2"
-            local cache_control="$3"
-            local object_key="$rel_key"
-            if [[ -n "${B2_PREFIX:-}" ]]; then
-              object_key="${B2_PREFIX}/${rel_key}"
-            fi
-            echo "Uploading ${local_path} -> s3://${B2_BUCKET}/${object_key} (Cache-Control: ${cache_control})"
-            aws s3 cp "$local_path" "s3://${B2_BUCKET}/${object_key}" \
-              --endpoint-url "$B2_ENDPOINT" \
-              --content-type "application/json; charset=utf-8" \
-              --cache-control "$cache_control" \
-              --only-show-errors
-          }
+          def object_key(rel_key: str) -> str:
+              rel = rel_key.lstrip("/")
+              return f"{prefix}/{rel}" if prefix else rel
 
-          if [[ -f mirror-dist/app/releases-index.json ]]; then
-            upload_json "mirror-dist/app/releases-index.json" "app/releases-index.json" "public, max-age=120"
-          fi
+          def cdn_url(rel_key: str) -> str:
+              rel = rel_key.lstrip("/")
+              quoted = "/".join(urllib.parse.quote(seg, safe="-_.~") for seg in rel.split("/"))
+              return f"{public_base}/{quoted}"
 
-          if [[ -f mirror-dist/app/app-update.json ]]; then
-            upload_json "mirror-dist/app/app-update.json" "app/app-update.json" "public, max-age=120"
-          fi
+          def b2_exists(rel_key: str) -> bool:
+              key = object_key(rel_key)
+              res = subprocess.run(
+                  ["aws", "s3api", "head-object", "--bucket", bucket, "--key", key, "--endpoint-url", endpoint],
+                  stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL,
+              )
+              return res.returncode == 0
 
-          if [[ -f mirror-dist/remote-config/v1/config.json ]]; then
-            upload_json "mirror-dist/remote-config/v1/config.json" "remote-config/v1/config.json" "public, max-age=60"
-          fi
+          def upload_file(local_path: Path, rel_key: str, cache_control: str, content_type: str | None = None) -> None:
+              key = object_key(rel_key)
+              cmd = [
+                  "aws", "s3", "cp", str(local_path), f"s3://{bucket}/{key}",
+                  "--endpoint-url", endpoint,
+                  "--cache-control", cache_control,
+                  "--only-show-errors",
+              ]
+              if content_type:
+                  cmd += ["--content-type", content_type]
+              subprocess.run(cmd, check=True)
 
-          if [[ -f mirror-dist/plugins/v2/index.json ]]; then
-            upload_json "mirror-dist/plugins/v2/index.json" "plugins/v2/index.json" "public, max-age=300"
-          fi
+          def download_url(url: str, dest: Path) -> bool:
+              try:
+                  req = urllib.request.Request(url, headers={"User-Agent": "CPPlayer-Mirror-Sync/1.0"})
+                  with urllib.request.urlopen(req, timeout=180) as resp, open(dest, "wb") as out:
+                      while True:
+                          chunk = resp.read(1024 * 1024)
+                          if not chunk:
+                              break
+                          out.write(chunk)
+                  return dest.stat().st_size > 0
+              except Exception as exc:
+                  print(f"::warning::下载失败 {url}: {exc}")
+                  if dest.exists():
+                      dest.unlink()
+                  return False
 
-          echo "Backblaze B2 mirror sync completed."
+          def safe_seg(value: str) -> str:
+              cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", value.strip())
+              return cleaned or "unknown"
+
+          def guess_content_type(filename: str, fallback: str | None = None) -> str:
+              if fallback and fallback != "application/octet-stream":
+                  return fallback
+              guessed, _ = mimetypes.guess_type(filename)
+              return guessed or "application/octet-stream"
+
+          # ---------- 处理 app/releases-index.json 与 Release 安装包 ----------
+          raw_releases_path = tmp_dir / "releases-raw.json"
+          raw_releases = json.loads(raw_releases_path.read_text(encoding="utf-8"))
+          slim_releases = []
+          uploaded_app_assets = 0
+          skipped_app_assets = 0
+
+          for idx, rel in enumerate(raw_releases):
+              tag = str(rel.get("tag_name") or "").strip()
+              if not tag:
+                  continue
+              mirror_this_release = sync_binaries and not rel.get("draft", False) and idx < max_bin_releases
+              slim_assets = []
+              for asset in rel.get("assets") or []:
+                  name = str(asset.get("name") or "").strip()
+                  orig_url = str(asset.get("browser_download_url") or "").strip()
+                  ctype = asset.get("content_type")
+                  size = asset.get("size")
+                  digest = asset.get("digest")
+                  final_url = orig_url
+
+                  if mirror_this_release and name and orig_url.startswith("https://"):
+                      rel_key = f"app/releases/{safe_seg(tag)}/{name}"
+                      if b2_exists(rel_key):
+                          final_url = cdn_url(rel_key)
+                          skipped_app_assets += 1
+                      else:
+                          dest = tmp_dir / f"app-{idx}-{safe_seg(name)}"
+                          print(f"Mirroring release asset: {tag}/{name} -> {rel_key}")
+                          if download_url(orig_url, dest):
+                              upload_file(
+                                  dest,
+                                  rel_key,
+                                  cache_control="public, max-age=31536000, immutable",
+                                  content_type=guess_content_type(name, ctype),
+                              )
+                              dest.unlink(missing_ok=True)
+                              final_url = cdn_url(rel_key)
+                              uploaded_app_assets += 1
+
+                  slim_assets.append({
+                      "name": name,
+                      "browser_download_url": final_url,
+                      "content_type": ctype,
+                      "size": size,
+                      "digest": digest,
+                  })
+
+              slim_releases.append({
+                  "tag_name": tag,
+                  "name": rel.get("name"),
+                  "body": rel.get("body"),
+                  "draft": bool(rel.get("draft", False)),
+                  "prerelease": bool(rel.get("prerelease", False)),
+                  "html_url": rel.get("html_url") or "",
+                  "published_at": rel.get("published_at"),
+                  "assets": slim_assets,
+              })
+
+          out_releases = Path("mirror-dist/app/releases-index.json")
+          out_releases.write_text(json.dumps(slim_releases, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+          print(f"app/releases-index.json ready: {len(slim_releases)} releases, {out_releases.stat().st_size} bytes "
+                f"(assets uploaded={uploaded_app_assets}, already_present={skipped_app_assets})")
+
+          # ---------- 处理 plugins/v2/index.json 与插件二进制包 ----------
+          raw_plugins_path = tmp_dir / "plugins-raw.json"
+          if raw_plugins_path.exists():
+              catalog = json.loads(raw_plugins_path.read_text(encoding="utf-8"))
+              uploaded_plugins = 0
+              skipped_plugins = 0
+
+              if isinstance(catalog, dict) and catalog.get("schemaVersion") == 2 and isinstance(catalog.get("plugins"), list):
+                  for plugin in catalog["plugins"]:
+                      plugin_id = safe_seg(str(plugin.get("id") or "plugin"))
+                      releases = plugin.get("releases") or []
+                      for r_idx, p_rel in enumerate(releases):
+                          if not (sync_binaries and r_idx < max_plugin_releases):
+                              continue
+                          version = safe_seg(str(p_rel.get("version") or "0.0.0"))
+                          for a_idx, artifact in enumerate(p_rel.get("artifacts") or []):
+                              orig_url = str(artifact.get("url") or "").strip()
+                              if not orig_url.startswith("https://"):
+                                  continue
+                              parsed_path = urllib.parse.urlparse(orig_url).path
+                              file_name = Path(urllib.parse.unquote(parsed_path)).name
+                              if not file_name:
+                                  continue
+                              rel_key = f"plugins/packages/{plugin_id}/{version}/{file_name}"
+                              if b2_exists(rel_key):
+                                  artifact["url"] = cdn_url(rel_key)
+                                  skipped_plugins += 1
+                              else:
+                                  dest = tmp_dir / f"plugin-{plugin_id}-{version}-{a_idx}-{safe_seg(file_name)}"
+                                  print(f"Mirroring plugin artifact: {plugin_id}@{version}/{file_name} -> {rel_key}")
+                                  if download_url(orig_url, dest):
+                                      upload_file(
+                                          dest,
+                                          rel_key,
+                                          cache_control="public, max-age=31536000, immutable",
+                                          content_type=guess_content_type(file_name),
+                                      )
+                                      dest.unlink(missing_ok=True)
+                                      artifact["url"] = cdn_url(rel_key)
+                                      uploaded_plugins += 1
+
+              out_plugins = Path("mirror-dist/plugins/v2/index.json")
+              out_plugins.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+              print(f"plugins/v2/index.json ready: {out_plugins.stat().st_size} bytes "
+                    f"(artifacts uploaded={uploaded_plugins}, already_present={skipped_plugins})")
+
+          # ---------- 上传 JSON 元数据 ----------
+          json_targets = [
+              (Path("mirror-dist/app/releases-index.json"), "app/releases-index.json", "public, max-age=120"),
+              (Path("mirror-dist/app/app-update.json"), "app/app-update.json", "public, max-age=120"),
+              (Path("mirror-dist/remote-config/v1/config.json"), "remote-config/v1/config.json", "public, max-age=60"),
+              (Path("mirror-dist/plugins/v2/index.json"), "plugins/v2/index.json", "public, max-age=300"),
+          ]
+          for local_path, rel_key, cache_control in json_targets:
+              if local_path.exists():
+                  print(f"Uploading {local_path} -> s3://{bucket}/{object_key(rel_key)} ({cache_control})")
+                  upload_file(local_path, rel_key, cache_control=cache_control, content_type="application/json; charset=utf-8")
+
+          print("Backblaze B2 mirror sync completed.")
+          PY
