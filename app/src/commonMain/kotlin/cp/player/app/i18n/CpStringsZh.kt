@@ -463,7 +463,8 @@ object CpStringsZh : CpStrings {
         override val downloadedMusicEmpty = "还没有下载内容，点右上角新建或搜索页下载"
         override fun downloadedMusicSummary(count: Int, bytes: String) = "$count 首 · 共 $bytes"
         override val downloadDir = "下载目录"
-        override val downloadDirAndroid = "Android 下载固定保存到应用私有目录"
+        override val downloadDirAndroid = "默认保存在应用私有目录，点击可选择其他目录"
+        override val downloadDirPermissionFailed = "无法获得该目录的持久访问权限，请换一个目录"
         override val downloadDirDefault = "默认下载目录"
         override val openDir = "打开目录"
         override val openDirNote = "在文件管理器中查看已下载的文件"
@@ -938,6 +939,12 @@ object CpStringsZh : CpStrings {
         override val monoBassNote = "仅收拢分频点以下的立体声低频，保留中高频声场宽度"
         override val monoBassCrossover = "分频点"
         override val monoBassAmount = "居中量"
+        override val upmixerEnabled = "Eary's Spatial Expander 上混"
+        override val upmixerNote = "基于 STFT 幻象中置级联提取将立体声扩展至 3.0 / 5.1 / 7.1 / 9.1 环绕声场（双声道设备自动双耳折叠）"
+        override val upmixerLayout = "声道布局"
+        override val upmixerStretch = "环绕展开度"
+        override val upmixerQuality = "质量 / 延迟"
+        override val upmixerMix = "干湿混合"
 
         override val sectionEnhancement = "音色与进阶处理"
         override val loudnessContourEnabled = "等响度补偿"
@@ -973,6 +980,18 @@ object CpStringsZh : CpStrings {
         override val stemModeVocals = "突出人声"
         override val stemModeInstrumental = "突出伴奏"
         override val stemEmphasisStrength = "分离强度"
+
+        override val sectionConvolver = "FFT 卷积（脉冲响应）"
+        override val convolverEnabled = "启用 FFT 卷积"
+        override val convolverNote = "分区重叠保留 FFT 卷积，支持单声道、立体声及 4 声道真立体声脉冲响应（WAV / IRS / FLAC / AIFF）"
+        override val convolverIrFile = "脉冲响应文件"
+        override val convolverIrNone = "未加载脉冲响应文件，点击选择"
+        override val convolverLoadIr = "选择文件"
+        override val convolverClearIr = "清除"
+        override val convolverMix = "湿声混合"
+        override val convolverGain = "输出增益"
+        override val convolverNormalize = "自动能量归一化"
+        override val convolverNormalizeNote = "按最大声道 L2 能量自动平衡脉冲响应响度，避免过冲爆音"
     }
 
     override val shortcuts: ShortcutStrings = object : ShortcutStrings {
@@ -1773,6 +1792,7 @@ object CpStringsZh : CpStrings {
     override val account = AccountStringsZh
     override val downloads = DownloadStringsZh
     override val insights = InsightStringsZh
+    override val backup = BackupStringsZh
     override val wall = WallStringsZh
     override val social = SocialStringsZh
     override val lyricsPlugin = LyricsPluginStringsZh
@@ -2054,6 +2074,44 @@ object CpStringsZh : CpStrings {
         override val dsdModeNative = "Native DSD"
         override val dsdModeAuto = "自动"
         override val togglesNote = "DSD 输出模式仅对 DSD 音源生效（PCM 软解适合所有设备，DoP / Native 需外接解码器支持）。"
+
+        override val ffmpegCapTitle = "FFmpeg 扩展解码"
+        override val ffmpegCapNoteAndroid = "Media3 内置 FFmpeg 扩展解码器，扩展 APE / WMA / AC3 / DTS / ALAC / Opus 等格式支持"
+        override val ffmpegCapNoteDesktop = "Flick 调用本机 FFmpeg 扩展解码 APE / WMA / TTA / TAK / AC3 / DTS / MKA / WebM 等格式"
+        override val sectionFfmpeg = "FFmpeg 扩展解码"
+        override val ffmpegEnableTitle = "启用 FFmpeg 解码"
+        override val ffmpegEnableNoteAndroid = "同时作用于 Media3 与播放引擎；关闭后仅使用系统与原生解码器"
+        override val ffmpegEnableNoteDesktop = "开启后遇到原生引擎不支持的音乐格式时自动通过 FFmpeg 解码"
+        override val ffmpegModeTitle = "解码优先级"
+        override val ffmpegModeFallback = "原生优先（FFmpeg 回退）"
+        override val ffmpegModePrefer = "优先使用 FFmpeg"
+        override val ffmpegNoteAndroid = "切换 FFmpeg 开关或优先级会重建 Media3 播放器实例；Flick 引擎在 Android 端继续使用内置 Symphonia / WavPack / Opus / DSD 解码。"
+        override val ffmpegNoteDesktop = "默认「原生优先」不会影响 FLAC / MP3 / AAC / DSD 等格式的原生解码与独占输出，仅在不支持的格式上自动启用 FFmpeg（需系统已安装 ffmpeg）。"
+
+        override val sectionResampler = "重采样"
+        override val resamplerTargetRateTitle = "目标采样率"
+        override val resamplerRateFollowSource = "跟随音源（直通）"
+        override val resamplerAlgoTitle = "重采样算法"
+        override val resamplerAlgoAuto = "自动（推荐）"
+        override val resamplerAlgoR8brain = "r8brain-free-src（发烧高精度）"
+        override val resamplerAlgoRubatoSeptic = "Rubato Septic / Lanczos-3"
+        override val resamplerAlgoSincHq = "Sinc HQ（64-tap Blackman-Harris）"
+        override val resamplerAlgoCubic = "Cubic Hermite（均衡低开销）"
+        override val resamplerAlgoLinear = "线性插值（超低延迟）"
+        override val resamplerNote = "选择「跟随音源」时将尽量避免重采样以保持位完美直通；指定目标采样率后，FlickEngine 优先使用 r8brain-free-src / 多相 Sinc，Media3 使用通用高质量加窗 Sinc 与多种可选算法。"
+
+        override val sectionUsbHardware = "USB 独占硬件控制"
+        override val usbVolumeModeTitle = "音量控制模式"
+        override val usbVolumeModeAuto = "自动（优先 DAC 硬件音量）"
+        override val usbVolumeModeSoftware = "强制软件音量"
+        override val usbVolumeModeFixedMax = "固定 100%（位完美直通）"
+        override val usbBitDepthTitle = "输出位深"
+        override val usbBitDepthAuto = "自动跟随音源"
+        override val usbVerifyClockTitle = "时钟采样率回读校验"
+        override val usbVerifyClockNote = "向 DAC 下发采样率后回读校验，防止静默重采样"
+        override val usbHardwareMuteTitle = "硬件静音（UAC2 Mute）"
+        override val usbHardwareMuteNote = "通过 USB Feature Unit 直接控制 DAC 硬件静音"
+        override val usbHardwareNote = "硬件音量、静音与时钟校验需要外接 USB DAC 支持对应 UAC 2.0 描述符；不支持时自动安全回退。"
 
         override val badgeActive = "生效中"
         override val badgeNeedsFlick = "需 FlickEngine"

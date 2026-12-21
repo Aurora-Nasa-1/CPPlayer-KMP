@@ -484,7 +484,9 @@ object CpStringsEn : CpStrings {
         override val downloadedMusicEmpty = "Nothing downloaded yet — use the button above or download from search"
         override fun downloadedMusicSummary(count: Int, bytes: String) = "$count tracks · $bytes"
         override val downloadDir = "Download folder"
-        override val downloadDirAndroid = "On Android, downloads always go to the app's private folder"
+        override val downloadDirAndroid = "Saved in the app's private folder by default; tap to choose another folder"
+        override val downloadDirPermissionFailed =
+            "Couldn't get persistent access to that folder. Please choose another one."
         override val downloadDirDefault = "Default download folder"
         override val openDir = "Open folder"
         override val openDirNote = "View the downloaded files in your file manager"
@@ -993,6 +995,12 @@ object CpStringsEn : CpStrings {
         override val monoBassNote = "Centers low frequencies below the crossover while keeping mids and highs wide"
         override val monoBassCrossover = "Crossover"
         override val monoBassAmount = "Amount"
+        override val upmixerEnabled = "Eary's Spatial Expander Upmixer"
+        override val upmixerNote = "STFT phantom-center extraction cascade upmixing stereo to 3.0 / 5.1 / 7.1 / 9.1 (binaurally folded on stereo outputs)"
+        override val upmixerLayout = "Layout"
+        override val upmixerStretch = "Stretch"
+        override val upmixerQuality = "Quality / Latency"
+        override val upmixerMix = "Mix"
 
         override val sectionEnhancement = "Tone & advanced shaping"
         override val loudnessContourEnabled = "Equal-loudness contour"
@@ -1028,6 +1036,18 @@ object CpStringsEn : CpStrings {
         override val stemModeVocals = "Vocals"
         override val stemModeInstrumental = "Instrumental"
         override val stemEmphasisStrength = "Strength"
+
+        override val sectionConvolver = "FFT Convolution (IR)"
+        override val convolverEnabled = "Enable FFT convolver"
+        override val convolverNote = "Uniform partitioned overlap-save FFT convolution supporting mono, stereo, and true-stereo (4ch) IRs (WAV / IRS / FLAC / AIFF)"
+        override val convolverIrFile = "Impulse response"
+        override val convolverIrNone = "No impulse response loaded — tap to browse"
+        override val convolverLoadIr = "Load IR"
+        override val convolverClearIr = "Clear"
+        override val convolverMix = "Wet mix"
+        override val convolverGain = "Gain trim"
+        override val convolverNormalize = "Auto-normalize"
+        override val convolverNormalizeNote = "Scales the IR by its peak-channel L2 energy to keep loudness balanced"
     }
 
     override val shortcuts: ShortcutStrings = object : ShortcutStrings {
@@ -1871,6 +1891,7 @@ object CpStringsEn : CpStrings {
     override val account = AccountStringsEn
     override val downloads = DownloadStringsEn
     override val insights = InsightStringsEn
+    override val backup = BackupStringsEn
     override val social = SocialStringsEn
     override val lyricsPlugin = LyricsPluginStringsEn
     override val pluginRepository = PluginRepositoryStringsEn
@@ -2153,6 +2174,44 @@ object CpStringsEn : CpStrings {
         override val dsdModeNative = "Native DSD"
         override val dsdModeAuto = "Auto"
         override val togglesNote = "DSD output mode applies only to DSD tracks (PCM decimation works everywhere; DoP / Native require a compatible DAC)."
+
+        override val ffmpegCapTitle = "FFmpeg Extended Decoder"
+        override val ffmpegCapNoteAndroid = "Bundled Media3 FFmpeg extension decoder for APE, WMA, AC3, DTS, ALAC, Opus, and more"
+        override val ffmpegCapNoteDesktop = "Flick uses local FFmpeg to decode APE, WMA, TTA, TAK, AC3, DTS, MKA, WebM, and more"
+        override val sectionFfmpeg = "FFmpeg Decoder"
+        override val ffmpegEnableTitle = "Enable FFmpeg decoding"
+        override val ffmpegEnableNoteAndroid = "Controls Media3 extension decoder; turn off to use only system and native decoders"
+        override val ffmpegEnableNoteDesktop = "Decode unsupported formats via FFmpeg automatically when enabled"
+        override val ffmpegModeTitle = "Decoder priority"
+        override val ffmpegModeFallback = "Native first (FFmpeg fallback)"
+        override val ffmpegModePrefer = "Prefer FFmpeg"
+        override val ffmpegNoteAndroid = "Toggling FFmpeg or its priority reloads the Media3 player instance; Flick on Android continues using built-in Symphonia / WavPack / Opus / DSD decoders."
+        override val ffmpegNoteDesktop = "Default \"Native first\" preserves native decoding and exclusive output for FLAC / MP3 / AAC / DSD, invoking FFmpeg only for unsupported formats (requires ffmpeg installed)."
+
+        override val sectionResampler = "Resampling"
+        override val resamplerTargetRateTitle = "Target sample rate"
+        override val resamplerRateFollowSource = "Follow source (bypass)"
+        override val resamplerAlgoTitle = "Resampling algorithm"
+        override val resamplerAlgoAuto = "Auto (recommended)"
+        override val resamplerAlgoR8brain = "r8brain-free-src (Audiophile HQ)"
+        override val resamplerAlgoRubatoSeptic = "Rubato Septic / Lanczos-3"
+        override val resamplerAlgoSincHq = "Sinc HQ (64-tap Blackman-Harris)"
+        override val resamplerAlgoCubic = "Cubic Hermite (balanced)"
+        override val resamplerAlgoLinear = "Linear (ultra-low latency)"
+        override val resamplerNote = "When set to \"Follow source\", resampling is bypassed to preserve bit-perfect output. When a target rate is set, FlickEngine uses r8brain-free-src / polyphase sinc and Media3 uses high-quality windowed sinc with selectable algorithms."
+
+        override val sectionUsbHardware = "USB Exclusive Hardware Controls"
+        override val usbVolumeModeTitle = "Volume control mode"
+        override val usbVolumeModeAuto = "Auto (DAC hardware preferred)"
+        override val usbVolumeModeSoftware = "Force software volume"
+        override val usbVolumeModeFixedMax = "Fixed 100% (bit-perfect bypass)"
+        override val usbBitDepthTitle = "Output bit depth"
+        override val usbBitDepthAuto = "Follow source"
+        override val usbVerifyClockTitle = "Verify DAC clock readback"
+        override val usbVerifyClockNote = "Read back sample rate after clock set to prevent silent resampling"
+        override val usbHardwareMuteTitle = "Hardware mute (UAC2 Mute)"
+        override val usbHardwareMuteNote = "Mute the USB DAC directly via its UAC2 Feature Unit"
+        override val usbHardwareNote = "Hardware volume, mute, and clock verification require UAC 2.0 descriptor support on the connected DAC; unsupported features fall back safely."
 
         override val badgeActive = "Active"
         override val badgeNeedsFlick = "Needs FlickEngine"
