@@ -127,6 +127,7 @@ Hi-Res 音频内核（FlickEngine / WASAPI 独占直通 / DSD 解码）的设计
 | [Symphonia](https://github.com/pdeljanov/Symphonia) | 解码 |
 | [cpal](https://github.com/RustAudio/cpal) | 设备与独占模式 |
 | [Lyrico](https://github.com/Replica0110/Lyrico) | 歌词插件 API |
+| [RawS-Music](https://github.com/QFDY-GZC/RawS-Music) | 部分音效与 DSP 算法参考（Apache-2.0） |
 | [Nucleus](https://github.com/NucleusFramework/Nucleus) | 桌面端无 AWT 窗口、原生系统托盘与 GraalVM Native Image 运行时 |
 
 完整清单见 [NOTICE](NOTICE) 与 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。

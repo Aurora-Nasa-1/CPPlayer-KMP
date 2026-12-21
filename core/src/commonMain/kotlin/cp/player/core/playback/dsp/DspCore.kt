@@ -1,6 +1,8 @@
 /*
  * 核心软件 DSP 滤波器与动态处理组件（平台无关 Kotlin 实现）。
- * 部分算法参考 Halcyon（Apache-2.0，改编自 RawS-Music Apache-2.0）。
+ * 部分算法参考 Halcyon（Apache-2.0）及 RawS-Music（https://github.com/QFDY-GZC/RawS-Music，
+ * Copyright 2024-2026 RawSMusic Contributors，Apache-2.0）。
+ * 改动说明：已针对 CPPlayer-KMP 跨平台 DSP 处理链进行改写与适配。
  */
 package cp.player.core.playback.dsp
 

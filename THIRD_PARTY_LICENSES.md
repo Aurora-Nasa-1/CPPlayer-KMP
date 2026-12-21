@@ -107,6 +107,26 @@
 
 ---
 
+## RawS-Music（Apache-2.0）——部分音效 / DSP 算法参考
+
+- **上游项目**：RawS-Music — https://github.com/QFDY-GZC/RawS-Music
+- **原作者 / 版权方**：RawSMusic Contributors（Copyright 2024-2026 RawSMusic Contributors）
+- **许可证**：Apache License 2.0（与本仓库许可证一致，全文见根目录 `LICENSE`）
+- **本仓库落点**：
+  - `core/src/commonMain/kotlin/cp/player/core/playback/dsp/DspCore.kt`（双二阶滤波、参数/架式均衡、压缩器与峰值限幅）
+  - `core/src/commonMain/kotlin/cp/player/core/playback/dsp/DspToneAndEnhancement.kt`（等响度补偿、动态均衡 / 齿音抑制、Moog 梯形滤波器）
+  - `core/src/commonMain/kotlin/cp/player/core/playback/dsp/DspSpatialAndOutput.kt`（立体声宽度、单声道折叠、声道平衡、Freeverb 拓扑混响、360° 环绕与全景渲染、Crossfeed、低频单声道、扬声器输出增强与声部突出）
+  - `CPPlayer-KMP-engine/src/audio/spatial.rs`（与 `DspSpatialAndOutput.kt` 对应的桌面端 Rust 空间音效实现：360° 环绕、全景渲染与 Crossfeed）
+- **来源与改动说明**：
+  部分音效与 DSP 算法参考了 RawS-Music（其中 Kotlin 软件 DSP 链部分实现经由 Halcyon（Apache-2.0）转引/参考），并已针对 CPPlayer-KMP 的跨平台 KMP 架构、零分配实时处理及桌面端 Rust 引擎进行了改写与参数适配；相关源码文件头部已标注来源与改动说明。
+- **独立维护声明**：
+  CPPlayer-KMP 为独立维护项目，与 RawS-Music 原项目及作者不存在官方隶属、合作、品牌授权或背书关系。本说明仅用于履行 Apache-2.0 署名义务并说明算法来源；CPPlayer-KMP 的修改、构建、发布与支持均由本项目维护者负责。
+- **许可合规说明**：
+  - 按 Apache-2.0 第 4 条要求，本仓库根目录已提供 `LICENSE`（Apache-2.0 全文），并在根目录 `NOTICE` 中保留 RawS-Music 的原始版权与署名声明。
+  - CPPlayer-KMP 未引入 RawS-Music 的 USB 独占播放内核或 `Meteocons` 动态天气图标等无关第三方组件，因此不适用相关第三方组件的附加条款。
+
+---
+
 ## 其余依赖
 
 其余第三方库（Compose Multiplatform、Ktor、kotlinx、Coil、Media3 等）见

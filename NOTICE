@@ -38,6 +38,26 @@ This product includes ported lyric push protocol code from
 Halcyon (https://github.com/Kifranei/Halcyon), licensed under the Apache License 2.0.
 
 ========================================================================
+RawS-Music Acknowledgement & Attribution:
+========================================================================
+This product references and adapts selected audio effect / DSP algorithms from
+RawS-Music (https://github.com/QFDY-GZC/RawS-Music), licensed under the
+Apache License, Version 2.0 (some ported via Halcyon, Apache-2.0):
+
+RawSMusic
+Copyright 2024-2026 RawSMusic Contributors
+
+This repository is distributed under the Apache License, Version 2.0.
+
+Forks and third-party builds are independently maintained unless explicitly
+confirmed by the original maintainer. Attribution identifies source provenance;
+it does not imply official affiliation or endorsement. Additional maintenance
+guidance is in FORK_POLICY.md and does not alter the Apache-2.0 license.
+
+Note: CPPlayer-KMP only references selected audio effect / DSP algorithms and
+does not include RawS-Music's USB exclusive playback core or Meteocons artwork.
+
+========================================================================
 Lyrico Plugin Specification Acknowledgement & Attribution:
 ========================================================================
 This product implements the plugin host specification defined by
