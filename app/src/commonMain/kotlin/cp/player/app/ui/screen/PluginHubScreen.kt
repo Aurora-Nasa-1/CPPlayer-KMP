@@ -117,8 +117,6 @@ class PluginHubScreen(
         val p = cpStrings().providerManagement
         val t = cpStrings().pluginRepository
 
-        LaunchedEffect(repoModel) { repoModel.load() }
-
         val repoState by repoModel.repository.state.collectAsState()
         val repoError by repoModel.error.collectAsState()
         val providers by providerModel.providers.collectAsState()
@@ -137,10 +135,84 @@ class PluginHubScreen(
         val refreshLyrics: suspend () -> Unit = {
             lyricsSources = runCatching { lyricsRegistry.allSources() }.getOrDefault(emptyList())
         }
-        LaunchedEffect(Unit) {
+
+        fun startCheckAllUpdates(
+            checkCatalog: Boolean = repoModel.repository.state.value.networkEnabled,
+            checkProviders: Boolean = true,
+        ) {
+            if (checkingAll) return
+            checkResult = null
+            checkingAll = true
+            scope.launch {
+                try {
+                    if (checkCatalog) {
+                        try {
+                            repoModel.error.value = null
+                            repoModel.repository.refresh()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            repoModel.reportError(failure)
+                        }
+                        // tryLock 失败时 refresh() 会立刻返回；等前一次刷新真正结束，
+                        // 否则会把旧目录当成这次检查的结果。
+                        repoModel.repository.state.first { !it.refreshing }
+                    }
+                    if (checkProviders) {
+                        providerModel.checkAllUpdatesNow(p, silent = true)
+                    }
+                    val repoUpdates = if (checkCatalog) {
+                        repoModel.repository.state.value.entries.count { it.updateAvailable }
+                    } else {
+                        0
+                    }
+                    val providerUpdates = if (checkProviders) {
+                        providerModel.updateStates.value.values.count {
+                            it is ProviderUpdateState.UpdateAvailable ||
+                                it is ProviderUpdateState.UpdateRequired
+                        }
+                    } else {
+                        0
+                    }
+                    val failures = (if (checkCatalog) repoModel.repository.state.value.sourceErrors.size else 0) +
+                        if (checkProviders) {
+                            providerModel.updateStates.value.values.count { it is ProviderUpdateState.Error }
+                        } else {
+                            0
+                        }
+                    val catalogNetworkEnabled = repoModel.repository.state.value.networkEnabled
+                    checkResult = when {
+                        !checkCatalog && checkProviders && !catalogNetworkEnabled ->
+                            t.checkAllCatalogSkipped(providerUpdates)
+                        repoUpdates + providerUpdates == 0 && failures == 0 -> t.checkAllUpToDate
+                        else -> t.checkAllResult(repoUpdates + providerUpdates, failures)
+                    }
+                } finally {
+                    checkingAll = false
+                }
+            }
+        }
+
+        LaunchedEffect(repoModel) {
             refreshLyrics()
-            if (providerModel.isAutoCheckEnabled()) {
-                providerModel.checkAllUpdates(p, silent = true)
+            try {
+                repoModel.error.value = null
+                repoModel.repository.load()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                repoModel.reportError(failure)
+            }
+            val currentRepo = repoModel.repository.state.value
+            val shouldCheckCatalog = currentRepo.networkEnabled &&
+                currentRepo.autoCheck &&
+                currentRepo.sources.any { it.enabled }
+            val shouldCheckProviders = providerModel.isAutoCheckEnabled()
+            if (shouldCheckCatalog || shouldCheckProviders) {
+                startCheckAllUpdates(
+                    checkCatalog = shouldCheckCatalog,
+                    checkProviders = shouldCheckProviders,
+                )
             }
         }
         LaunchedEffect(repoState.installedPlugins, repoState.task?.phase) {
@@ -236,50 +308,7 @@ class PluginHubScreen(
             enableSource = { url, enabled -> repoModel.change { enableSource(url, enabled) } },
             removeSource = { url -> repoModel.change { removeSource(url) } },
             cancelDownload = repoModel.repository::cancelDownload,
-            checkAllUpdates = {
-                if (!checkingAll) {
-                    checkResult = null
-                    checkingAll = true
-                    scope.launch {
-                        try {
-                            val catalogChecked = repoState.networkEnabled
-                            // 仓库目录与音源清单都检查完再报结果，避免「检查完成」早于请求返回。
-                            if (catalogChecked) {
-                                try {
-                                    repoModel.error.value = null
-                                    repoModel.repository.refresh()
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (failure: Exception) {
-                                    repoModel.reportError(failure)
-                                }
-                                // tryLock 失败时 refresh() 会立刻返回；等前一次刷新真正结束，
-                                // 否则会把旧目录当成这次检查的结果。
-                                repoModel.repository.state.first { !it.refreshing }
-                            }
-                            providerModel.checkAllUpdatesNow(p, silent = true)
-                            val repoUpdates = if (catalogChecked) {
-                                repoModel.repository.state.value.entries.count { it.updateAvailable }
-                            } else {
-                                0
-                            }
-                            val providerUpdates = providerModel.updateStates.value.values.count {
-                                it is ProviderUpdateState.UpdateAvailable ||
-                                    it is ProviderUpdateState.UpdateRequired
-                            }
-                            val failures = (if (catalogChecked) repoModel.repository.state.value.sourceErrors.size else 0) +
-                                providerModel.updateStates.value.values.count { it is ProviderUpdateState.Error }
-                            checkResult = when {
-                                !catalogChecked -> t.checkAllCatalogSkipped(providerUpdates)
-                                repoUpdates + providerUpdates == 0 && failures == 0 -> t.checkAllUpToDate
-                                else -> t.checkAllResult(repoUpdates + providerUpdates, failures)
-                            }
-                        } finally {
-                            checkingAll = false
-                        }
-                    }
-                }
-            },
+            checkAllUpdates = { startCheckAllUpdates() },
             importProvider = {
                 updateTarget = null
                 pickProviderZip()

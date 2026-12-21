@@ -157,6 +157,20 @@ const val PROVIDER_SDK_CONTRACT: String = "kmp-sdk-v1"
  */
 const val PROVIDER_SDK_CONTRACT_REVISION: Int = 4
 
+/**
+ * 判断音源声明的契约修订号是否与当前宿主不一致。
+ * 主版本仍为 `kmp-sdk-v1` 时，旧修订音源在宿主升级后可能因接口或语义变化而调用失败。
+ */
+fun BackendProvider.hasContractRevisionMismatch(): Boolean =
+    contract == PROVIDER_SDK_CONTRACT && contractRevision != PROVIDER_SDK_CONTRACT_REVISION
+
+/**
+ * 契约修订号不一致时返回的升级提示，并指向插件中心更新页。
+ */
+fun formatProviderRevisionMismatchHint(provider: BackendProvider): String =
+    "音源「${provider.name}」契约修订 (${provider.contractRevision}) 与当前宿主 ($PROVIDER_SDK_CONTRACT_REVISION) 不一致，" +
+        "可能需要升级音源，请前往「插件中心 → 更新」检查并更新"
+
 @Serializable
 data class ModuleManifest(
     val id: String,

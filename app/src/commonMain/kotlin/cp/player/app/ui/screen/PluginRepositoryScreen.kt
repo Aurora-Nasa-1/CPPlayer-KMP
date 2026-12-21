@@ -81,7 +81,7 @@ class PluginRepositoryScreen : RoutePage {
     override fun Content() {
         val navigator = LocalAppNavigator.current
         val model = pageModel { PluginRepositoryScreenModel() }
-        LaunchedEffect(model) { model.load() }
+        LaunchedEffect(model) { model.load(autoCheck = true) }
         val state by model.repository.state.collectAsState()
         val error by model.error.collectAsState()
         CpRouteScaffold(cpStrings().pluginRepository.title, onBack = { navigator.pop() }) { modifier ->
@@ -118,7 +118,7 @@ class PluginRepositoryScreenModel(
     val error get() = presenter.error
     val pendingError get() = presenter.pendingError
 
-    fun load() = presenter.load()
+    fun load(autoCheck: Boolean = false) = presenter.load(autoCheck)
     fun refresh() = presenter.refresh()
     fun reportError(failure: Exception) = presenter.reportError(failure)
     fun install(entry: PluginCatalogEntry, replaceLocal: Boolean) =

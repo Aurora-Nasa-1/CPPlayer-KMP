@@ -5,6 +5,8 @@ import cp.player.core.local.LocalMediaSource
 import cp.player.core.media.LocalMediaItem
 import cp.player.core.media.MediaType
 import cp.player.core.provider.BackendProvider
+import cp.player.core.provider.formatProviderRevisionMismatchHint
+import cp.player.core.provider.hasContractRevisionMismatch
 import cp.player.core.provider.typed.ProviderHost
 import cp.player.core.provider.typed.exchangeLicense
 import cp.player.core.provider.typed.diagnose
@@ -546,7 +548,10 @@ class UnifiedMusicSourceImpl private constructor(
      */
     private suspend fun <T> boundary(op: String, block: suspend () -> MusicResult<T>): MusicResult<T> {
         val startedAt = currentTimeMillis()
-        val providerId = activeProvider()?.id ?: UNKNOWN_PROVIDER
+        val provider = activeProvider()
+        val providerId = provider?.id ?: UNKNOWN_PROVIDER
+        val revisionMismatch = provider?.hasContractRevisionMismatch() == true
+        val mismatchHint = if (revisionMismatch) formatProviderRevisionMismatchHint(provider) else null
         val result = try {
             block()
         } catch (e: CancellationException) {
@@ -556,8 +561,9 @@ class UnifiedMusicSourceImpl private constructor(
             if (e.failure.category == FailureCategory.UNSUPPORTED) {
                 BackendResult.Unsupported(problem?.userMessage ?: e.failure.message)
             } else {
-                val message = (problem?.userMessage ?: problem?.message ?: e.failure.message)
+                val baseMessage = (problem?.userMessage ?: problem?.message ?: e.failure.message)
                     .ifBlank { "Provider ${e.failure.category} failed" }
+                val message = if (mismatchHint != null) "$baseMessage（$mismatchHint）" else baseMessage
                 BackendResult.Error(
                     message = message,
                     // The SDK keeps the upstream code as an opaque string; only expose a
@@ -565,26 +571,46 @@ class UnifiedMusicSourceImpl private constructor(
                     code = problem?.upstreamCode?.toIntOrNull(),
                     cause = e,
                     category = e.failure.category,
-                    reason = problem?.reason,
-                    userMessage = problem?.userMessage,
+                    reason = problem?.reason ?: if (revisionMismatch) "contract_revision_mismatch" else null,
+                    userMessage = if (mismatchHint != null) message else problem?.userMessage,
                     upstreamCode = problem?.upstreamCode,
                     retryable = problem?.retryable,
                     retryAfterMs = problem?.retryAfterMs,
-                    recoveryAction = problem?.recoveryAction,
+                    recoveryAction = problem?.recoveryAction
+                        ?: if (revisionMismatch) RecoveryAction.UPDATE_PROVIDER else null,
                 )
             }
         } catch (e: Exception) {
+            val message = if (mismatchHint != null) {
+                "Provider request failed（$mismatchHint）"
+            } else {
+                "Provider request failed"
+            }
             BackendResult.Error(
-                "Provider request failed",
+                message,
                 cause = e,
                 category = FailureCategory.INVALID_RESPONSE,
+                reason = if (revisionMismatch) "contract_revision_mismatch" else null,
+                userMessage = if (mismatchHint != null) message else null,
+                recoveryAction = if (revisionMismatch) RecoveryAction.UPDATE_PROVIDER else null,
             )
         } catch (e: Throwable) {
-            if (e.isNativeLinkageError()) BackendResult.Error(
-                "Provider native library error: ${e.message ?: e::class.simpleName}",
-                cause = e,
-                category = FailureCategory.RUNTIME,
-            )
+            if (e.isNativeLinkageError()) {
+                val base = "Provider native library error: ${e.message ?: e::class.simpleName}"
+                val message = if (mismatchHint != null) {
+                    "$base（$mismatchHint）"
+                } else {
+                    "$base（可能需要升级音源，请前往「插件中心 → 更新」检查并更新）"
+                }
+                BackendResult.Error(
+                    message,
+                    cause = e,
+                    category = FailureCategory.RUNTIME,
+                    reason = if (revisionMismatch) "contract_revision_mismatch" else null,
+                    userMessage = message,
+                    recoveryAction = RecoveryAction.UPDATE_PROVIDER,
+                )
+            }
             else throw e
         }
         val error = result as? BackendResult.Error

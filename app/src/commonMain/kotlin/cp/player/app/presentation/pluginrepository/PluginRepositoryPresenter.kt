@@ -20,7 +20,15 @@ class PluginRepositoryPresenter(
     val error = MutableStateFlow<String?>(null)
     val pendingError = AppModel.backend.pendingPluginUpdateError
 
-    fun load() = launch { repository.load() }
+    fun load(autoCheck: Boolean = false) = launch {
+        repository.load()
+        if (autoCheck) {
+            val current = repository.state.value
+            if (current.networkEnabled && current.autoCheck && current.sources.any { it.enabled }) {
+                repository.refresh()
+            }
+        }
+    }
 
     private fun launch(block: suspend () -> Unit) {
         scope.launch {

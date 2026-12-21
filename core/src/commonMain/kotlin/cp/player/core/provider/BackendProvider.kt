@@ -85,6 +85,12 @@ interface BackendProvider {
     /** Must equal [PROVIDER_SDK_CONTRACT] to be activated. Null is not an implicit legacy mode. */
     val contract: String? get() = null
 
+    /**
+     * The `kmp-sdk-v1` contract revision declared by this provider manifest (defaults to 1).
+     * Compared against [PROVIDER_SDK_CONTRACT_REVISION] when diagnosing runtime failures.
+     */
+    val contractRevision: Int get() = 1
+
     /** 声明式自定义设置项规范（可选） */
     val settingsSchema: List<ProviderSettingItemSchema>? get() = null
 

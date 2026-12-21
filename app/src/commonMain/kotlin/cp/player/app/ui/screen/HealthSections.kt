@@ -67,6 +67,8 @@ import cp.player.app.version.AppVersion
 import cp.player.core.BackendResult
 import cp.player.core.monitor.HealthMonitor
 import cp.player.core.provider.BackendProvider
+import cp.player.core.provider.formatProviderRevisionMismatchHint
+import cp.player.core.provider.hasContractRevisionMismatch
 import cp.player.core.provider.typed.ProviderDiagnosticsCache
 import cp.player.core.util.currentTimeMillis
 import cp.player.core.util.localDateTimeOf
@@ -279,6 +281,18 @@ internal fun ProviderHealthCard(
                 ProviderErrorBanner(
                     message = s.loadError(err),
                     icon = Icons.Filled.Error,
+                    iconSize = 18.dp,
+                    iconSpacing = 8.dp,
+                    shape = MaterialTheme.shapes.small,
+                    contentPadding = PaddingValues(10.dp),
+                )
+            }
+
+            if (provider != null && provider.hasContractRevisionMismatch()) {
+                Spacer(Modifier.height(10.dp))
+                ProviderErrorBanner(
+                    message = formatProviderRevisionMismatchHint(provider),
+                    icon = Icons.Filled.Warning,
                     iconSize = 18.dp,
                     iconSpacing = 8.dp,
                     shape = MaterialTheme.shapes.small,
@@ -600,6 +614,18 @@ internal fun LazyListScope.statusTabContent(
                         ProviderErrorBanner(
                             message = s.startupFailed(err),
                             icon = Icons.Filled.Error,
+                            iconSize = 16.dp,
+                            iconSpacing = 6.dp,
+                            shape = MaterialTheme.shapes.small,
+                            contentPadding = PaddingValues(8.dp),
+                        )
+                    }
+
+                    if (provider.hasContractRevisionMismatch()) {
+                        Spacer(Modifier.height(8.dp))
+                        ProviderErrorBanner(
+                            message = formatProviderRevisionMismatchHint(provider),
+                            icon = Icons.Filled.Warning,
                             iconSize = 16.dp,
                             iconSpacing = 6.dp,
                             shape = MaterialTheme.shapes.small,

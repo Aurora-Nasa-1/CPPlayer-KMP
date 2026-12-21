@@ -292,6 +292,7 @@ class ModuleManager(
             val provider = object : BackendProvider by implementation {
                 override val updateUrl = manifest.updateUrl
                 override val qualityOptions = manifest.qualityOptions
+                override val contractRevision = manifest.resolvedContractRevision
                 override val targetAppPackage = manifest.targetAppPackage?.trim()?.takeIf { it.isNotEmpty() }
                 override val loginMethods = manifest.loginMethods
                     ?.map { it.trim().lowercase() }
