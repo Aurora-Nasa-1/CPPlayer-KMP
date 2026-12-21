@@ -1202,6 +1202,8 @@ fun SongInfoDialog(
     val isZh = s.player.songInfo == "歌曲信息"
     val canSwitchQuality = qualityLevel.isNotBlank() && onSelectQuality != null
     var selectedTab by remember { mutableStateOf(1) } // 0 = 音质, 1 = 信息
+    val analyzablePath = remember(track.id) { resolveAnalyzableLocalPath(track.id) }
+    var showSpectrum by remember(track.id) { mutableStateOf(false) }
 
     val sheetBody: @Composable () -> Unit = {
         val colors = MaterialTheme.colorScheme
@@ -1363,7 +1365,16 @@ fun SongInfoDialog(
                                 lyricsSummary = lyricsSummary,
                                 onArtistClick = onArtistClick,
                                 artistFallback = s.home.unknownArtist,
-                            ),
+                            ) + if (!analyzablePath.isNullOrBlank()) {
+                                listOf(
+                                    SheetInfoRow(
+                                        label = if (isZh) "频谱与音质分析" else "Spectrum & Quality",
+                                        value = if (isZh) "检测高频截断、真假无损与位深网格" else "Inspect cutoff, lossless validity & bit depth",
+                                        icon = Icons.Rounded.GraphicEq,
+                                        onClick = { showSpectrum = true },
+                                    ),
+                                )
+                            } else emptyList(),
                         )
                     }
                 }
@@ -1397,6 +1408,17 @@ fun SongInfoDialog(
         ) {
             sheetBody()
         }
+    }
+
+    if (showSpectrum && !analyzablePath.isNullOrBlank()) {
+        AudioSpectrumDialog(
+            track = track,
+            localPath = analyzablePath,
+            formatHint = formatInfo?.codecName.orEmpty(),
+            sampleRateHint = formatInfo?.sampleRate ?: 0,
+            bitDepthHint = formatInfo?.bitDepth ?: 0,
+            onDismiss = { showSpectrum = false },
+        )
     }
 }
 
