@@ -17,7 +17,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -65,6 +68,7 @@ import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.model.HomeScreenModel
 import cp.player.app.ui.model.SearchScreenModel
 import cp.player.app.ui.model.SearchUiState
+import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.ui.navigation.pageModel
@@ -278,6 +282,10 @@ class SearchScreen(
                         },
                         onClearFocus = { focusManager.clearFocus() },
                         onSubmitSearch = submitSearch,
+                        onOpenSongRecognition = {
+                            focusManager.clearFocus()
+                            navigator.push(AppRoute.SongRecognition)
+                        },
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -387,6 +395,7 @@ private fun SearchTopInput(
     onFocusChange: (Boolean) -> Unit,
     onClearFocus: () -> Unit,
     onSubmitSearch: (String) -> Unit,
+    onOpenSongRecognition: () -> Unit,
 ) {
     if (useNativeFullScreenSearch) {
         Box(
@@ -405,6 +414,18 @@ private fun SearchTopInput(
                 suppressFocusOnReturn = suppressFocusOnReturn,
                 showSubmitButton = state.aiMode,
                 submitContentDescription = strings.ai.aiSearchAction,
+                extraTrailingAction = {
+                    IconButton(
+                        onClick = onOpenSongRecognition,
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = "听歌识曲",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(),
             ) { collapse ->
                 val secondaryTextColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -504,6 +525,20 @@ private fun SearchTopInput(
                 focusRequester = searchFocusRequester,
                 showSubmitButton = state.aiMode,
                 submitContentDescription = strings.ai.aiSearchAction,
+                extraTrailingAction = {
+                    IconButton(
+                        onClick = onOpenSongRecognition,
+                        modifier = Modifier.size(36.dp),
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = "听歌识曲",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                },
                 onNavigateSuggestion = { delta ->
                     if (!suggestionsVisible) return@CpSearchField false
                     val size = state.suggestions.size

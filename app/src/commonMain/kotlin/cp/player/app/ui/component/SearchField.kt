@@ -298,6 +298,7 @@ fun CpNativeSearchBar(
     suppressFocusOnReturn: Boolean = false,
     showSubmitButton: Boolean = false,
     submitContentDescription: String? = null,
+    extraTrailingAction: (@Composable () -> Unit)? = null,
     expandedContent: @Composable ColumnScope.(collapse: () -> Unit) -> Unit,
 ) {
     val s = cpStrings()
@@ -428,6 +429,7 @@ fun CpNativeSearchBar(
                             )
                         }
                     }
+                    extraTrailingAction?.invoke()
                 }
             },
             colors = barColors.inputFieldColors,
@@ -482,6 +484,7 @@ fun CpSearchField(
     height: Dp = CpSearchFieldHeight,
     showSubmitButton: Boolean = false,
     submitContentDescription: String? = null,
+    extraTrailingAction: (@Composable () -> Unit)? = null,
     onNavigateSuggestion: ((Int) -> Boolean)? = null,
     onEscape: (() -> Boolean)? = null,
 ) {
@@ -638,6 +641,10 @@ fun CpSearchField(
                             )
                         }
                     }
+                }
+                if (extraTrailingAction != null) {
+                    Spacer(Modifier.width(4.dp))
+                    extraTrailingAction()
                 }
             }
         },
