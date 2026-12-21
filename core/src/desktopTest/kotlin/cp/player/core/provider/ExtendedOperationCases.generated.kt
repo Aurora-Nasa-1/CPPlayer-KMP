@@ -140,6 +140,10 @@ internal fun extendedOperationCases(): List<ExtendedOperationCase> = listOf(
     extendedCase175(),
     extendedCase176(),
     extendedCase177(),
+    extendedCase178(),
+    extendedCase179(),
+    extendedCase180(),
+    extendedCase181(),
 )
 
 private fun extendedCase61(): ExtendedOperationCase {
@@ -792,7 +796,7 @@ private fun extendedCase87(): ExtendedOperationCase {
 
 private fun extendedCase88(): ExtendedOperationCase {
         val request = DjProgramsRequest(id = "Opaque-A", limit = 30, offset = 1, ascending = true)
-        val response = DjProgramPage(items = listOf(DjProgram(id = "Opaque-A", title = "title", radioId = null, track = Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null), description = null, publishedAtEpochMs = null)), total = 1L, hasMore = true)
+        val response = DjProgramPage(items = listOf(DjProgram(id = "Opaque-A", title = "title", radioId = null, track = Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null, mvId = null), description = null, publishedAtEpochMs = null)), total = 1L, hasMore = true)
         return ExtendedOperationCase("getDjPrograms", "dj.programs", 88, request, request.values(), response, response.values(),
             { it.getDjPrograms(request).values() },
             { source -> when (val result = source.getDjPrograms(request)) {
@@ -936,7 +940,7 @@ private fun extendedCase93(): ExtendedOperationCase {
 
 private fun extendedCase94(): ExtendedOperationCase {
         val request = PageRequest(limit = 30, offset = 1)
-        val response = DjProgramPage(items = listOf(DjProgram(id = "Opaque-A", title = "title", radioId = null, track = Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null), description = null, publishedAtEpochMs = null)), total = 1L, hasMore = true)
+        val response = DjProgramPage(items = listOf(DjProgram(id = "Opaque-A", title = "title", radioId = null, track = Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null, mvId = null), description = null, publishedAtEpochMs = null)), total = 1L, hasMore = true)
         return ExtendedOperationCase("getRecommendedPrograms", "dj.recommendedPrograms", 94, request, request.values(), response, response.values(),
             { it.getRecommendedPrograms(request).values() },
             { source -> when (val result = source.getRecommendedPrograms(request)) {
@@ -960,7 +964,7 @@ private fun extendedCase94(): ExtendedOperationCase {
 
 private fun extendedCase95(): ExtendedOperationCase {
         val request = IdRequest(id = "Opaque-A")
-        val response = DjProgram(id = "Opaque-A", title = "title", radioId = "Opaque-A", track = Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null), description = "description", publishedAtEpochMs = 1L)
+        val response = DjProgram(id = "Opaque-A", title = "title", radioId = "Opaque-A", track = Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null, mvId = null), description = "description", publishedAtEpochMs = 1L)
         return ExtendedOperationCase("getDjProgram", "dj.program", 95, request, request.values(), response, response.values(),
             { it.getDjProgram(request).values() },
             { source -> when (val result = source.getDjProgram(request)) {
@@ -1392,7 +1396,7 @@ private fun extendedCase112(): ExtendedOperationCase {
 
 private fun extendedCase113(): ExtendedOperationCase {
         val request = PageRequest(limit = 30, offset = 1)
-        val response = TrackPage(items = listOf(Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null)), total = 1L, hasMore = true)
+        val response = TrackPage(items = listOf(Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null, mvId = null)), total = 1L, hasMore = true)
         return ExtendedOperationCase("getRecentTracks", "accounts.recentTracks", 113, request, request.values(), response, response.values(),
             { it.getRecentTracks(request).values() },
             { source -> when (val result = source.getRecentTracks(request)) {
@@ -1656,7 +1660,7 @@ private fun extendedCase123(): ExtendedOperationCase {
 
 private fun extendedCase124(): ExtendedOperationCase {
         val request = HistoryTracksRequest(date = "2026-11-10")
-        val response = TrackPage(items = listOf(Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null)), total = 1L, hasMore = true)
+        val response = TrackPage(items = listOf(Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null, mvId = null)), total = 1L, hasMore = true)
         return ExtendedOperationCase("getRecommendationHistoryTracks", "recommendations.historyTracks", 124, request, request.values(), response, response.values(),
             { it.getRecommendationHistoryTracks(request).values() },
             { source -> when (val result = source.getRecommendationHistoryTracks(request)) {
@@ -2856,7 +2860,7 @@ private fun extendedCase174(): ExtendedOperationCase {
 
 private fun extendedCase175(): ExtendedOperationCase {
         val request = StyleTracksRequest(tagId = "Opaque-A", limit = 30, cursor = "cursor")
-        val response = StyleTrackPage(items = listOf(Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null)), total = 1L, hasMore = true, nextCursor = "nextCursor")
+        val response = StyleTrackPage(items = listOf(Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null, mvId = null)), total = 1L, hasMore = true, nextCursor = "nextCursor")
         return ExtendedOperationCase("getStyleTracks", "styles.tracks", 175, request, request.values(), response, response.values(),
             { it.getStyleTracks(request).values() },
             { source -> when (val result = source.getStyleTracks(request)) {
@@ -2904,7 +2908,7 @@ private fun extendedCase176(): ExtendedOperationCase {
 
 private fun extendedCase177(): ExtendedOperationCase {
         val request = DislikeFeedbackRequest(id = "Opaque-A", scene = "scene", playedSeconds = 1)
-        val response = DislikeFeedbackResult(success = true, id = "Opaque-A", replacementTracks = listOf(Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null)))
+        val response = DislikeFeedbackResult(success = true, id = "Opaque-A", replacementTracks = listOf(Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null, mvId = null)))
         return ExtendedOperationCase("dislikeRecommendation", "recommendations.dislike", 177, request, request.values(), response, response.values(),
             { it.dislikeRecommendation(request).values() },
             { source -> when (val result = source.dislikeRecommendation(request)) {
@@ -2923,5 +2927,101 @@ private fun extendedCase177(): ExtendedOperationCase {
                     extendedValues(response.values()) == extendedValues(responseRoundTrip.values())
             },
             { actual -> actual is DislikeFeedbackRequest && extendedValues(actual.values()) == extendedValues(request.values()) },
+        )
+}
+
+private fun extendedCase178(): ExtendedOperationCase {
+        val request = PlayStateRequest(id = "Opaque-A", progressSeconds = 1, playMode = "playMode", sessionId = "Opaque-A", type = "music")
+        val response = MutationResult(success = true, id = "Opaque-A")
+        return ExtendedOperationCase("submitPlayState", "playback.playState", 178, request, request.values(), response, response.values(),
+            { it.submitPlayState(request).values() },
+            { source -> when (val result = source.submitPlayState(request)) {
+                is BackendResult.Success -> BackendResult.Success(result.data.values())
+                is BackendResult.Error -> result
+                is BackendResult.Unsupported -> result
+            } },
+            {
+                val requestReader = WireReader(WireWriter().also(request::write).finish())
+                val requestRoundTrip = PlayStateRequest.read(requestReader)
+                requestReader.finish()
+                val responseReader = WireReader(WireWriter().also(response::write).finish())
+                val responseRoundTrip = MutationResult.read(responseReader)
+                responseReader.finish()
+                extendedValues(request.values()) == extendedValues(requestRoundTrip.values()) &&
+                    extendedValues(response.values()) == extendedValues(responseRoundTrip.values())
+            },
+            { actual -> actual is PlayStateRequest && extendedValues(actual.values()) == extendedValues(request.values()) },
+        )
+}
+
+private fun extendedCase179(): ExtendedOperationCase {
+        val request = IdRequest(id = "Opaque-A")
+        val response = MutationResult(success = true, id = "Opaque-A")
+        return ExtendedOperationCase("updatePlaylistPlaycount", "playlists.updatePlaycount", 179, request, request.values(), response, response.values(),
+            { it.updatePlaylistPlaycount(request).values() },
+            { source -> when (val result = source.updatePlaylistPlaycount(request)) {
+                is BackendResult.Success -> BackendResult.Success(result.data.values())
+                is BackendResult.Error -> result
+                is BackendResult.Unsupported -> result
+            } },
+            {
+                val requestReader = WireReader(WireWriter().also(request::write).finish())
+                val requestRoundTrip = IdRequest.read(requestReader)
+                requestReader.finish()
+                val responseReader = WireReader(WireWriter().also(response::write).finish())
+                val responseRoundTrip = MutationResult.read(responseReader)
+                responseReader.finish()
+                extendedValues(request.values()) == extendedValues(requestRoundTrip.values()) &&
+                    extendedValues(response.values()) == extendedValues(responseRoundTrip.values())
+            },
+            { actual -> actual is IdRequest && extendedValues(actual.values()) == extendedValues(request.values()) },
+        )
+}
+
+private fun extendedCase180(): ExtendedOperationCase {
+        val request = ListeningStatsRequest(range = "range")
+        val response = ListeningStats(range = "range", totalPlayCount = 1L, totalDurationMs = 1L, todayPlayCount = 1, rankTracks = listOf(RankedTrack(track = Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null, mvId = null), playCount = 1L, score = null)))
+        return ExtendedOperationCase("getListeningStats", "accounts.listeningStats", 180, request, request.values(), response, response.values(),
+            { it.getListeningStats(request).values() },
+            { source -> when (val result = source.getListeningStats(request)) {
+                is BackendResult.Success -> BackendResult.Success(result.data.values())
+                is BackendResult.Error -> result
+                is BackendResult.Unsupported -> result
+            } },
+            {
+                val requestReader = WireReader(WireWriter().also(request::write).finish())
+                val requestRoundTrip = ListeningStatsRequest.read(requestReader)
+                requestReader.finish()
+                val responseReader = WireReader(WireWriter().also(response::write).finish())
+                val responseRoundTrip = ListeningStats.read(responseReader)
+                responseReader.finish()
+                extendedValues(request.values()) == extendedValues(requestRoundTrip.values()) &&
+                    extendedValues(response.values()) == extendedValues(responseRoundTrip.values())
+            },
+            { actual -> actual is ListeningStatsRequest && extendedValues(actual.values()) == extendedValues(request.values()) },
+        )
+}
+
+private fun extendedCase181(): ExtendedOperationCase {
+        val request = PageRequest(limit = 30, offset = 1)
+        val response = TrackPage(items = listOf(Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null, mvId = null)), total = 1L, hasMore = true)
+        return ExtendedOperationCase("getDislikeList", "accounts.dislikeList", 181, request, request.values(), response, response.values(),
+            { it.getDislikeList(request).values() },
+            { source -> when (val result = source.getDislikeList(request)) {
+                is BackendResult.Success -> BackendResult.Success(result.data.values())
+                is BackendResult.Error -> result
+                is BackendResult.Unsupported -> result
+            } },
+            {
+                val requestReader = WireReader(WireWriter().also(request::write).finish())
+                val requestRoundTrip = PageRequest.read(requestReader)
+                requestReader.finish()
+                val responseReader = WireReader(WireWriter().also(response::write).finish())
+                val responseRoundTrip = TrackPage.read(responseReader)
+                responseReader.finish()
+                extendedValues(request.values()) == extendedValues(requestRoundTrip.values()) &&
+                    extendedValues(response.values()) == extendedValues(responseRoundTrip.values())
+            },
+            { actual -> actual is PageRequest && extendedValues(actual.values()) == extendedValues(request.values()) },
         )
 }

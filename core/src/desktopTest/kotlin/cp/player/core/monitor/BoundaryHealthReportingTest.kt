@@ -45,6 +45,8 @@ class BoundaryHealthReportingTest {
             assertIs<BackendResult.Success<*>>(source.getTrackDetail("monitored://song/001"))
             // 能力缺失不是故障：必须落成 WARNING（Unsupported），否则前端会渲染成「出错了请重试」。
             assertIs<BackendResult.Unsupported>(source.getComments("monitored://song/001", "music", 20, 0, 1))
+            // 扩展方法必须上报具体方法名，不能笼统记作 extendedOperation。
+            assertIs<BackendResult.Unsupported>(source.getUnreadCount(cp.player.sdk.Bytes(byteArrayOf())))
 
             val records = HealthMonitor.recordsFlow.value
             val detail = records.single { it.operation == "getTrackDetail" }
@@ -55,6 +57,12 @@ class BoundaryHealthReportingTest {
             val comments = records.single { it.operation == "getComments" }
             assertEquals(HealthMonitor.HealthLevel.WARNING, comments.level)
             assertEquals(false, comments.success)
+
+            val unread = records.single { it.operation == "getUnreadCount" }
+            assertEquals("monitored", unread.providerId)
+            assertEquals(HealthMonitor.HealthLevel.WARNING, unread.level)
+            assertEquals(false, unread.success)
+            assertTrue(records.none { it.operation == "extendedOperation" })
 
             assertEquals(1, HealthMonitor.getStats("monitored").successCount)
             assertEquals(1, HealthMonitor.getStatsByOperation().getValue("getComments").warningCount)

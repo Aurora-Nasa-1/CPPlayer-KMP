@@ -155,7 +155,7 @@ const val PROVIDER_SDK_CONTRACT: String = "kmp-sdk-v1"
  * `contractRevision <= PROVIDER_SDK_CONTRACT_REVISION` 的包，并拒绝更高修订号
  * （提示升级应用），避免用旧代码执行新语义。
  */
-const val PROVIDER_SDK_CONTRACT_REVISION: Int = 3
+const val PROVIDER_SDK_CONTRACT_REVISION: Int = 4
 
 @Serializable
 data class ModuleManifest(

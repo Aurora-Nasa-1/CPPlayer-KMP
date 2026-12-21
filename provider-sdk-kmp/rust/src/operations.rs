@@ -185,6 +185,10 @@ pub mod tags {
     pub const GET_STYLE_TRACKS: i32 = 175;
     pub const GET_TRACK_TAGS: i32 = 176;
     pub const DISLIKE_RECOMMENDATION: i32 = 177;
+    pub const SUBMIT_PLAY_STATE: i32 = 178;
+    pub const UPDATE_PLAYLIST_PLAYCOUNT: i32 = 179;
+    pub const GET_LISTENING_STATS: i32 = 180;
+    pub const GET_DISLIKE_LIST: i32 = 181;
 }
 
 pub mod Capability {
@@ -360,6 +364,10 @@ pub mod Capability {
     pub const GET_STYLE_TRACKS: &'static str = "styles.tracks";
     pub const GET_TRACK_TAGS: &'static str = "tracks.tags";
     pub const DISLIKE_RECOMMENDATION: &'static str = "recommendations.dislike";
+    pub const SUBMIT_PLAY_STATE: &'static str = "playback.playState";
+    pub const UPDATE_PLAYLIST_PLAYCOUNT: &'static str = "playlists.updatePlaycount";
+    pub const GET_LISTENING_STATS: &'static str = "accounts.listeningStats";
+    pub const GET_DISLIKE_LIST: &'static str = "accounts.dislikeList";
 }
 
 /// Every capability name this contract version defines. Declaring a capability
@@ -537,6 +545,10 @@ pub const ALL_CAPABILITIES: &[&str] = &[
     "styles.tracks",
     "tracks.tags",
     "recommendations.dislike",
+    "playback.playState",
+    "playlists.updatePlaycount",
+    "accounts.listeningStats",
+    "accounts.dislikeList",
 ];
 
 pub fn all_capabilities() -> Vec<&'static str> {
@@ -1585,6 +1597,30 @@ pub trait MusicProvider: Send {
 
     /// Report a scene-aware dislike feedback signal (for example daily recommendations or personal FM) and optionally return replacement tracks supplied by upstream. Capability: `recommendations.dislike`. Tag: 177.
     fn dislike_recommendation(&mut self, request: DislikeFeedbackRequest, context: &ProviderContext) -> ProviderResult<DislikeFeedbackResult> {
+        let _ = (request, context);
+        unsupported()
+    }
+
+    /// Submit real-time playback state for cross-device relay and cloud listening sync; progressSeconds is seconds. Capability: `playback.playState`. Tag: 178.
+    fn submit_play_state(&mut self, request: PlayStateRequest, context: &ProviderContext) -> ProviderResult<MutationResult> {
+        let _ = (request, context);
+        unsupported()
+    }
+
+    /// Increment the play count of a provider-local playlist when playback starts from it. Capability: `playlists.updatePlaycount`. Tag: 179.
+    fn update_playlist_playcount(&mut self, request: IdRequest, context: &ProviderContext) -> ProviderResult<MutationResult> {
+        let _ = (request, context);
+        unsupported()
+    }
+
+    /// Fetch cloud listening statistics and top ranked tracks for the requested time range (week, month, or year). Capability: `accounts.listeningStats`. Tag: 180.
+    fn get_listening_stats(&mut self, request: ListeningStatsRequest, context: &ProviderContext) -> ProviderResult<ListeningStats> {
+        let _ = (request, context);
+        unsupported()
+    }
+
+    /// Page tracks marked as not interested by the current account so users can inspect filtered songs. Capability: `accounts.dislikeList`. Tag: 181.
+    fn get_dislike_list(&mut self, request: PageRequest, context: &ProviderContext) -> ProviderResult<TrackPage> {
         let _ = (request, context);
         unsupported()
     }
@@ -3011,6 +3047,38 @@ pub fn dispatch(
             }
             let value = provider.dislike_recommendation(request, context)?;
             encode(&value, DislikeFeedbackResult::write)
+        }
+        178 => {
+            let request = decode(&mut r, PlayStateRequest::read)?;
+            if !supported(provider, context, "playback.playState") {
+                return unsupported();
+            }
+            let value = provider.submit_play_state(request, context)?;
+            encode(&value, MutationResult::write)
+        }
+        179 => {
+            let request = decode(&mut r, IdRequest::read)?;
+            if !supported(provider, context, "playlists.updatePlaycount") {
+                return unsupported();
+            }
+            let value = provider.update_playlist_playcount(request, context)?;
+            encode(&value, MutationResult::write)
+        }
+        180 => {
+            let request = decode(&mut r, ListeningStatsRequest::read)?;
+            if !supported(provider, context, "accounts.listeningStats") {
+                return unsupported();
+            }
+            let value = provider.get_listening_stats(request, context)?;
+            encode(&value, ListeningStats::write)
+        }
+        181 => {
+            let request = decode(&mut r, PageRequest::read)?;
+            if !supported(provider, context, "accounts.dislikeList") {
+                return unsupported();
+            }
+            let value = provider.get_dislike_list(request, context)?;
+            encode(&value, TrackPage::write)
         }
         _ => Err(Failure::new(FailureCategory::Unsupported, format!("Unknown operation {operation}"))),
     };

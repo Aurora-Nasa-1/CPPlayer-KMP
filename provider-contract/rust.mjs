@@ -635,7 +635,7 @@ where
 `;
 function rustValue(type, value, key = "") {
   if (type.endsWith("?")) {
-    if (value === null) return "None";
+    if (value == null) return "None";
     const inner = rustValue(type.slice(0, -1), value);
     return boxed.has(key) ? `Some(Box::new(${inner}))` : `Some(${inner})`;
   }
@@ -666,7 +666,7 @@ const kotlinVectors = vectors.map(vector => {
 }).join("\n\n");
 
 function kotlinValue(type, value) {
-  if (type.endsWith("?")) return value === null ? "null" : kotlinValue(type.slice(0, -1), value);
+  if (type.endsWith("?")) return value == null ? "null" : kotlinValue(type.slice(0, -1), value);
   if (type.endsWith("[]")) return `listOf(${value.map(item => kotlinValue(type.slice(0, -2), item)).join(", ")})`;
   if (type === "bytes") return `byteArrayOf(${value.map(byte => byte > 127 ? byte - 256 : byte).join(", ")})`;
   if (type === "long") return `${value}L`;

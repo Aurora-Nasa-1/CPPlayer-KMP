@@ -147,6 +147,21 @@ internal fun validateExtendedRequest(request: Any) {
             validateDrmHeaders(request.headers)
             request.keyUri?.let { require(it.length <= 16_384) }
         }
+        is DiagnoseRequest -> request.values()
+        is DislikeFeedbackRequest -> request.values().also {
+            validateId(request.id)
+            require(request.scene in setOf("daily", "personal_fm", "general"))
+            request.playedSeconds?.let { require(it >= 0) }
+        }
+        is PlayStateRequest -> request.values().also {
+            validateId(request.id)
+            require(request.progressSeconds >= 0)
+            require(request.playMode.isNotBlank() && request.playMode.length <= 64)
+            require(request.type.isNotBlank() && request.type.length <= 32)
+        }
+        is ListeningStatsRequest -> request.values().also {
+            require(request.range in setOf("week", "month", "year"))
+        }
         else -> error("Unknown typed request")
     }
     validateExtendedValues(values)

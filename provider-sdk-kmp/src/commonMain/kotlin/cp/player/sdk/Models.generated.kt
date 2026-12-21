@@ -53,10 +53,12 @@ data class Track(
     val coverUrl: String? = null,
     /** Optional provider-local album ID that links this track to its album page; opaque, not a CPMediaId. */
     val albumId: String? = null,
+    /** Optional provider-local MV ID associated with this track; null means no MV is known, not an error. */
+    val mvId: Long? = null,
 ) {
     /** Compatibility overload for adapters compiled against revision 1. */
-    constructor(id: String, title: String, artists: List<Artist>, durationMs: Long, album: String?, coverUrl: String?) :
-        this(id, title, artists, durationMs, album, coverUrl, null)
+    constructor(id: String, title: String, artists: List<Artist>, durationMs: Long, album: String?, coverUrl: String?, albumId: String?) :
+        this(id, title, artists, durationMs, album, coverUrl, albumId, null)
 
     fun write(w: WireWriter) { with(w) {
         string(this@Track.id)
@@ -66,6 +68,7 @@ data class Track(
         optional(this@Track.album) { v -> string(v) }
         optional(this@Track.coverUrl) { v -> string(v) }
         optional(this@Track.albumId) { v -> string(v) }
+        optional(this@Track.mvId) { v -> long(v) }
     } }
     fun values(): Map<String, Any?> = mapOf(
         "id" to id,
@@ -75,6 +78,7 @@ data class Track(
         "album" to album?.let { it },
         "coverUrl" to coverUrl?.let { it },
         "albumId" to albumId?.let { it },
+        "mvId" to mvId?.let { it },
     )
     companion object {
         /**
@@ -94,6 +98,7 @@ data class Track(
             if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
             if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
             if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
         ) }
         fun fromValues(v: Map<String, Any?>): Track = Track(
             valueString(v["id"]),
@@ -103,6 +108,7 @@ data class Track(
             v["album"]?.let { valueString(it) },
             v["coverUrl"]?.let { valueString(it) },
             v["albumId"]?.let { valueString(it) },
+            v["mvId"]?.let { valueLong(it) },
         )
     }
 }
@@ -8003,6 +8009,186 @@ data class DislikeFeedbackResult(
     }
 }
 
+/** Real-time playback state snapshot submitted to the provider for cloud relay and listening sync. */
+data class PlayStateRequest(
+    /** Provider-local track or media resource ID currently playing. */
+    val id: String,
+    /** Current playback position in whole seconds. */
+    val progressSeconds: Int = 0,
+    /** Playback mode identifier such as list_loop, single_loop, random, or order. */
+    val playMode: String = "list_loop",
+    /** Optional opaque playback session identifier; null lets the provider generate one. */
+    val sessionId: String? = null,
+    /** Provider resource type identifier, defaulting to song. */
+    val type: String = "song",
+) {
+    fun write(w: WireWriter) { with(w) {
+        string(this@PlayStateRequest.id)
+        int(this@PlayStateRequest.progressSeconds)
+        string(this@PlayStateRequest.playMode)
+        optional(this@PlayStateRequest.sessionId) { v -> string(v) }
+        string(this@PlayStateRequest.type)
+    } }
+    fun values(): Map<String, Any?> = mapOf(
+        "id" to id,
+        "progressSeconds" to progressSeconds,
+        "playMode" to playMode,
+        "sessionId" to sessionId?.let { it },
+        "type" to type,
+    )
+    companion object {
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): PlayStateRequest = with(r) { PlayStateRequest(
+            required { string() },
+            if (tolerant) trailing(0) { int() } else required { int() },
+            if (tolerant) trailing("list_loop") { string() } else required { string() },
+            if (tolerant) trailing(null) { optional { string() } } else required { optional { string() } },
+            if (tolerant) trailing("song") { string() } else required { string() },
+        ) }
+        fun fromValues(v: Map<String, Any?>): PlayStateRequest = PlayStateRequest(
+            valueString(v["id"]),
+            valueInt(v["progressSeconds"]),
+            valueString(v["playMode"]),
+            v["sessionId"]?.let { valueString(it) },
+            valueString(v["type"]),
+        )
+    }
+}
+
+/** Requested aggregation window for cloud listening statistics. */
+data class ListeningStatsRequest(
+    /** Aggregation window selector: week, month, or year. */
+    val range: String = "month",
+) {
+    fun write(w: WireWriter) { with(w) {
+        string(this@ListeningStatsRequest.range)
+    } }
+    fun values(): Map<String, Any?> = mapOf(
+        "range" to range,
+    )
+    companion object {
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ListeningStatsRequest = with(r) { ListeningStatsRequest(
+            if (tolerant) trailing("month") { string() } else required { string() },
+        ) }
+        fun fromValues(v: Map<String, Any?>): ListeningStatsRequest = ListeningStatsRequest(
+            valueString(v["range"]),
+        )
+    }
+}
+
+/** One track paired with its cloud play count and optional ranking score. */
+data class RankedTrack(
+    /** Normalized track metadata for this ranked entry. */
+    val track: Track,
+    /** Play count reported by upstream for this track. */
+    val playCount: Long,
+    /** Optional upstream relative ranking score (for example 0..100). */
+    val score: Int? = null,
+) {
+    fun write(w: WireWriter) { with(w) {
+        this@RankedTrack.track.write(this)
+        long(this@RankedTrack.playCount)
+        optional(this@RankedTrack.score) { v -> int(v) }
+    } }
+    fun values(): Map<String, Any?> = mapOf(
+        "track" to track.values(),
+        "playCount" to playCount,
+        "score" to score?.let { it },
+    )
+    companion object {
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): RankedTrack = with(r) { RankedTrack(
+            required { Track.read(this) },
+            required { long() },
+            if (tolerant) trailing(null) { optional { int() } } else required { optional { int() } },
+        ) }
+        fun fromValues(v: Map<String, Any?>): RankedTrack = RankedTrack(
+            Track.fromValues(valueObject(v["track"])),
+            valueLong(v["playCount"]),
+            v["score"]?.let { valueInt(it) },
+        )
+    }
+}
+
+/** Aggregated cloud listening statistics and top ranked tracks for a time range. */
+data class ListeningStats(
+    /** Echoed aggregation window selector. */
+    val range: String,
+    /** Optional cumulative play count reported by upstream. */
+    val totalPlayCount: Long? = null,
+    /** Optional cumulative listening duration in milliseconds. */
+    val totalDurationMs: Long? = null,
+    /** Optional number of tracks played today reported by upstream. */
+    val todayPlayCount: Int? = null,
+    /** Top ranked tracks returned by upstream in rank order. */
+    val rankTracks: List<RankedTrack> = emptyList(),
+) {
+    fun write(w: WireWriter) { with(w) {
+        string(this@ListeningStats.range)
+        optional(this@ListeningStats.totalPlayCount) { v -> long(v) }
+        optional(this@ListeningStats.totalDurationMs) { v -> long(v) }
+        optional(this@ListeningStats.todayPlayCount) { v -> int(v) }
+        list(this@ListeningStats.rankTracks) { v -> v.write(this) }
+    } }
+    fun values(): Map<String, Any?> = mapOf(
+        "range" to range,
+        "totalPlayCount" to totalPlayCount?.let { it },
+        "totalDurationMs" to totalDurationMs?.let { it },
+        "todayPlayCount" to todayPlayCount?.let { it },
+        "rankTracks" to rankTracks.map { it.values() },
+    )
+    companion object {
+        /**
+         * Decode this record.
+         *
+         * `tolerant` is only safe at a message boundary (the response root): there the
+         * reader knows the payload ends and a missing defaulted suffix means an older
+         * provider. Inside a list or nested record the next element's bytes follow
+         * immediately, so a missing suffix is indistinguishable from that sibling and
+         * tolerance would silently consume it. Nested records therefore stay strict.
+         */
+        fun read(r: WireReader, tolerant: Boolean = false): ListeningStats = with(r) { ListeningStats(
+            required { string() },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { long() } } else required { optional { long() } },
+            if (tolerant) trailing(null) { optional { int() } } else required { optional { int() } },
+            if (tolerant) trailing(emptyList()) { list { RankedTrack.read(this) } } else required { list { RankedTrack.read(this) } },
+        ) }
+        fun fromValues(v: Map<String, Any?>): ListeningStats = ListeningStats(
+            valueString(v["range"]),
+            v["totalPlayCount"]?.let { valueLong(it) },
+            v["totalDurationMs"]?.let { valueLong(it) },
+            v["todayPlayCount"]?.let { valueInt(it) },
+            valueList(v["rankTracks"] ?: emptyList<Any?>()).map { RankedTrack.fromValues(valueObject(it)) },
+        )
+    }
+}
+
 object ProviderProtocol {
     const val VERSION = 1
     const val CAPABILITIES = 1
@@ -8182,4 +8368,8 @@ object ProviderProtocol {
     const val GETSTYLETRACKS = 175
     const val GETTRACKTAGS = 176
     const val DISLIKERECOMMENDATION = 177
+    const val SUBMITPLAYSTATE = 178
+    const val UPDATEPLAYLISTPLAYCOUNT = 179
+    const val GETLISTENINGSTATS = 180
+    const val GETDISLIKELIST = 181
 }

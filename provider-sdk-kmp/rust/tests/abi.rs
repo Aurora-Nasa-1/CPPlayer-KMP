@@ -26,6 +26,7 @@ impl MusicProvider for Catalog {
             album: None,
             cover_url: None,
             album_id: None,
+            mv_id: None,
         }];
         Ok(TrackPage { items, total: Some(1), has_more: Some(false) })
     }
@@ -42,6 +43,7 @@ impl MusicProvider for Catalog {
             album: None,
             cover_url: None,
             album_id: None,
+            mv_id: None,
         })
     }
 

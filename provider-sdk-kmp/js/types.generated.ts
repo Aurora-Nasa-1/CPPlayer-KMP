@@ -26,6 +26,8 @@ export interface Track {
   readonly coverUrl?: string | null;
   /** Optional provider-local album ID that links this track to its album page; opaque, not a CPMediaId. */
   readonly albumId?: string | null;
+  /** Optional provider-local MV ID associated with this track; null means no MV is known, not an error. */
+  readonly mvId?: number | null;
 }
 
 /** Keyword search with bounded item-offset pagination. */
@@ -1956,6 +1958,50 @@ export interface DislikeFeedbackResult {
   readonly replacementTracks?: Track[];
 }
 
+/** Real-time playback state snapshot submitted to the provider for cloud relay and listening sync. */
+export interface PlayStateRequest {
+  /** Provider-local track or media resource ID currently playing. */
+  readonly id: string;
+  /** Current playback position in whole seconds. */
+  readonly progressSeconds: number;
+  /** Playback mode identifier such as list_loop, single_loop, random, or order. */
+  readonly playMode: string;
+  /** Optional opaque playback session identifier; null lets the provider generate one. */
+  readonly sessionId?: string | null;
+  /** Provider resource type identifier, defaulting to song. */
+  readonly type: string;
+}
+
+/** Requested aggregation window for cloud listening statistics. */
+export interface ListeningStatsRequest {
+  /** Aggregation window selector: week, month, or year. */
+  readonly range: string;
+}
+
+/** One track paired with its cloud play count and optional ranking score. */
+export interface RankedTrack {
+  /** Normalized track metadata for this ranked entry. */
+  readonly track: Track;
+  /** Play count reported by upstream for this track. */
+  readonly playCount: number;
+  /** Optional upstream relative ranking score (for example 0..100). */
+  readonly score?: number | null;
+}
+
+/** Aggregated cloud listening statistics and top ranked tracks for a time range. */
+export interface ListeningStats {
+  /** Echoed aggregation window selector. */
+  readonly range: string;
+  /** Optional cumulative play count reported by upstream. */
+  readonly totalPlayCount?: number | null;
+  /** Optional cumulative listening duration in milliseconds. */
+  readonly totalDurationMs?: number | null;
+  /** Optional number of tracks played today reported by upstream. */
+  readonly todayPlayCount?: number | null;
+  /** Top ranked tracks returned by upstream in rank order. */
+  readonly rankTracks?: RankedTrack[];
+}
+
 /** Known capability names for this SDK version; unknown strings remain forward compatible. */
 export type KnownCapability =
   | "tracks.search"
@@ -2129,7 +2175,11 @@ export type KnownCapability =
   | "styles.tags"
   | "styles.tracks"
   | "tracks.tags"
-  | "recommendations.dislike";
+  | "recommendations.dislike"
+  | "playback.playState"
+  | "playlists.updatePlaycount"
+  | "accounts.listeningStats"
+  | "accounts.dislikeList";
 
 export interface Tracks {
   /** Search audio tracks using item-offset pagination. Capability: tracks.search. Tag: 2. Undeclared or unimplemented capabilities fail with Unsupported. */
@@ -2437,6 +2487,10 @@ export interface CatalogOperations {
   checkTrackAvailable(request: TrackAvailabilityRequest, context: Context): Promise<TrackAvailability>;
   /** Report a scene-aware dislike feedback signal (for example daily recommendations or personal FM) and optionally return replacement tracks supplied by upstream. Capability: recommendations.dislike. Tag: 177. Undeclared or unimplemented capabilities fail with Unsupported. */
   dislikeRecommendation(request: DislikeFeedbackRequest, context: Context): Promise<DislikeFeedbackResult>;
+  /** Submit real-time playback state for cross-device relay and cloud listening sync; progressSeconds is seconds. Capability: playback.playState. Tag: 178. Undeclared or unimplemented capabilities fail with Unsupported. */
+  submitPlayState(request: PlayStateRequest, context: Context): Promise<MutationResult>;
+  /** Increment the play count of a provider-local playlist when playback starts from it. Capability: playlists.updatePlaycount. Tag: 179. Undeclared or unimplemented capabilities fail with Unsupported. */
+  updatePlaylistPlaycount(request: IdRequest, context: Context): Promise<MutationResult>;
 }
 
 export interface AccountOperations {
@@ -2452,6 +2506,10 @@ export interface AccountOperations {
   cloudImport(request: CloudImportRequest, context: Context): Promise<MutationResult>;
   /** Correct the catalog association of a cloud-library item. Capability: accounts.cloud.match. Tag: 115. Undeclared or unimplemented capabilities fail with Unsupported. */
   cloudMatch(request: CloudMatchRequest, context: Context): Promise<MutationResult>;
+  /** Fetch cloud listening statistics and top ranked tracks for the requested time range (week, month, or year). Capability: accounts.listeningStats. Tag: 180. Undeclared or unimplemented capabilities fail with Unsupported. */
+  getListeningStats(request: ListeningStatsRequest, context: Context): Promise<ListeningStats>;
+  /** Page tracks marked as not interested by the current account so users can inspect filtered songs. Capability: accounts.dislikeList. Tag: 181. Undeclared or unimplemented capabilities fail with Unsupported. */
+  getDislikeList(request: PageRequest, context: Context): Promise<TrackPage>;
 }
 
 export interface ExtendedSearch {

@@ -174,6 +174,10 @@ export const operations = {
   getStyleTracks: "Page tracks belonging to the style tag identified by request.tagId, preserving the provider's continuation cursor.",
   getTrackTags: "Get style and mood tags for the track identified by request.id; an empty list means the provider has no tags for it, not an error.",
   dislikeRecommendation: "Report a scene-aware dislike feedback signal (for example daily recommendations or personal FM) and optionally return replacement tracks supplied by upstream.",
+  submitPlayState: "Submit real-time playback state for cross-device relay and cloud listening sync; progressSeconds is seconds.",
+  updatePlaylistPlaycount: "Increment the play count of a provider-local playlist when playback starts from it.",
+  getListeningStats: "Fetch cloud listening statistics and top ranked tracks for the requested time range (week, month, or year).",
+  getDislikeList: "Page tracks marked as not interested by the current account so users can inspect filtered songs.",
 };
 
 export const records = {
@@ -355,6 +359,10 @@ export const records = {
   TrackTags: "Tags attached to the requested track; an empty list means no tags are known, not an error.",
   DislikeFeedbackRequest: "Scene-aware dislike feedback request distinguishing daily recommendation dismissals from personal FM trash actions.",
   DislikeFeedbackResult: "Outcome of a scene-aware dislike feedback action, including optional replacement tracks returned by upstream.",
+  PlayStateRequest: "Real-time playback state snapshot submitted to the provider for cloud relay and listening sync.",
+  ListeningStatsRequest: "Requested aggregation window for cloud listening statistics.",
+  RankedTrack: "One track paired with its cloud play count and optional ranking score.",
+  ListeningStats: "Aggregated cloud listening statistics and top ranked tracks for a time range.",
 };
 
 // Common field semantics are inherited; ambiguous or narrower meanings are overridden below.
@@ -378,6 +386,7 @@ export const fields = {
   url: "Absolute resource URL.",
   coverUrl: "Optional cover image URL.",
   albumId: "Optional provider-local album ID that links this track to its album page; opaque, not a CPMediaId.",
+  mvId: "Optional provider-local MV ID associated with this track; null means no MV is known, not an error.",
   avatarUrl: "Optional avatar image URL.",
   imageUrl: "Image URL.",
   imageUrls: "Ordered image URLs.",
@@ -677,6 +686,20 @@ export const fieldOverrides = {
   "DislikeFeedbackResult.success": "Whether the upstream provider accepted the dislike feedback.",
   "DislikeFeedbackResult.id": "Echoed provider-local track ID when available.",
   "DislikeFeedbackResult.replacementTracks": "Optional replacement tracks returned by upstream; empty when none are supplied.",
+  "PlayStateRequest.id": "Provider-local track or media resource ID currently playing.",
+  "PlayStateRequest.progressSeconds": "Current playback position in whole seconds.",
+  "PlayStateRequest.playMode": "Playback mode identifier such as list_loop, single_loop, random, or order.",
+  "PlayStateRequest.sessionId": "Optional opaque playback session identifier; null lets the provider generate one.",
+  "PlayStateRequest.type": "Provider resource type identifier, defaulting to song.",
+  "ListeningStatsRequest.range": "Aggregation window selector: week, month, or year.",
+  "RankedTrack.track": "Normalized track metadata for this ranked entry.",
+  "RankedTrack.playCount": "Play count reported by upstream for this track.",
+  "RankedTrack.score": "Optional upstream relative ranking score (for example 0..100).",
+  "ListeningStats.range": "Echoed aggregation window selector.",
+  "ListeningStats.totalPlayCount": "Optional cumulative play count reported by upstream.",
+  "ListeningStats.totalDurationMs": "Optional cumulative listening duration in milliseconds.",
+  "ListeningStats.todayPlayCount": "Optional number of tracks played today reported by upstream.",
+  "ListeningStats.rankTracks": "Top ranked tracks returned by upstream in rank order.",
   "TrackTag.name": "Display name of the tag, such as a style pair or mood keyword.",
   "TrackTag.category": "Tag family: style, mood or other provider-defined category.",
   "StyleTag.name": "Display name of the style group or child tag.",

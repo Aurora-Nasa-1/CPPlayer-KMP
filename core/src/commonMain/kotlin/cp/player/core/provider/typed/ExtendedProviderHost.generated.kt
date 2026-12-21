@@ -1308,3 +1308,47 @@ suspend fun ProviderHost.dislikeRecommendation(request: DislikeFeedbackRequest):
         }
     }
 }
+
+suspend fun ProviderHost.submitPlayState(request: PlayStateRequest): MutationResult {
+    validateExtendedRequest(request)
+    request.write(WireWriter())
+    return callExtended(ExtendedCapability.SUBMITPLAYSTATE) { provider ->
+        provider.submitPlayState(request).also {
+            validateExtendedResult(it.values(), request.values())
+            it.write(WireWriter())
+        }
+    }
+}
+
+suspend fun ProviderHost.updatePlaylistPlaycount(request: IdRequest): MutationResult {
+    validateExtendedRequest(request)
+    request.write(WireWriter())
+    return callExtended(ExtendedCapability.UPDATEPLAYLISTPLAYCOUNT) { provider ->
+        provider.updatePlaylistPlaycount(request).also {
+            validateExtendedResult(it.values(), request.values())
+            it.write(WireWriter())
+        }
+    }
+}
+
+suspend fun ProviderHost.getListeningStats(request: ListeningStatsRequest): ListeningStats {
+    validateExtendedRequest(request)
+    request.write(WireWriter())
+    return callExtended(ExtendedCapability.GETLISTENINGSTATS) { provider ->
+        provider.getListeningStats(request).also {
+            validateExtendedResult(it.values(), request.values())
+            it.write(WireWriter())
+        }
+    }
+}
+
+suspend fun ProviderHost.getDislikeList(request: PageRequest): TrackPage {
+    validateExtendedRequest(request)
+    request.write(WireWriter())
+    return callExtended(ExtendedCapability.GETDISLIKELIST) { provider ->
+        provider.getDislikeList(request).also {
+            validateExtendedResult(it.values(), request.values())
+            it.write(WireWriter())
+        }
+    }
+}

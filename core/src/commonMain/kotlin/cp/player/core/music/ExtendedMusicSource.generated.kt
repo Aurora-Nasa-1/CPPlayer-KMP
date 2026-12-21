@@ -355,240 +355,260 @@ interface ExtendedMusicSource {
     /** Report a scene-aware dislike feedback signal (for example daily recommendations or personal FM) and optionally return replacement tracks supplied by upstream. Capability: recommendations.dislike. Tag: 177. Undeclared or unimplemented capabilities fail with Unsupported. */
     suspend fun dislikeRecommendation(request: cp.player.sdk.DislikeFeedbackRequest): BackendResult<cp.player.sdk.DislikeFeedbackResult> =
         BackendResult.Unsupported("recommendations.dislike is not supported")
+    /** Submit real-time playback state for cross-device relay and cloud listening sync; progressSeconds is seconds. Capability: playback.playState. Tag: 178. Undeclared or unimplemented capabilities fail with Unsupported. */
+    suspend fun submitPlayState(request: cp.player.sdk.PlayStateRequest): BackendResult<cp.player.sdk.MutationResult> =
+        BackendResult.Unsupported("playback.playState is not supported")
+    /** Increment the play count of a provider-local playlist when playback starts from it. Capability: playlists.updatePlaycount. Tag: 179. Undeclared or unimplemented capabilities fail with Unsupported. */
+    suspend fun updatePlaylistPlaycount(request: cp.player.sdk.IdRequest): BackendResult<cp.player.sdk.MutationResult> =
+        BackendResult.Unsupported("playlists.updatePlaycount is not supported")
+    /** Fetch cloud listening statistics and top ranked tracks for the requested time range (week, month, or year). Capability: accounts.listeningStats. Tag: 180. Undeclared or unimplemented capabilities fail with Unsupported. */
+    suspend fun getListeningStats(request: cp.player.sdk.ListeningStatsRequest): BackendResult<cp.player.sdk.ListeningStats> =
+        BackendResult.Unsupported("accounts.listeningStats is not supported")
+    /** Page tracks marked as not interested by the current account so users can inspect filtered songs. Capability: accounts.dislikeList. Tag: 181. Undeclared or unimplemented capabilities fail with Unsupported. */
+    suspend fun getDislikeList(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.TrackPage> =
+        BackendResult.Unsupported("accounts.dislikeList is not supported")
 }
 
 abstract class ExtendedMusicSourceBase : ExtendedMusicSource {
-    protected abstract suspend fun <T> extendedOperation(block: suspend (ProviderHost) -> T): BackendResult<T>
+    protected abstract suspend fun <T> extendedOperation(operation: String, block: suspend (ProviderHost) -> T): BackendResult<T>
     override suspend fun deleteComment(request: cp.player.sdk.DeleteCommentRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.deleteComment(request) }
+        extendedOperation("deleteComment") { it.deleteComment(request) }
     override suspend fun getUnreadCount(request: cp.player.sdk.Bytes): BackendResult<cp.player.sdk.UnreadCount> =
-        extendedOperation { it.getUnreadCount(request) }
+        extendedOperation("getUnreadCount") { it.getUnreadCount(request) }
     override suspend fun getRecentContacts(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.SocialUserPage> =
-        extendedOperation { it.getRecentContacts(request) }
+        extendedOperation("getRecentContacts") { it.getRecentContacts(request) }
     override suspend fun getPrivateMessages(request: cp.player.sdk.CursorRequest): BackendResult<cp.player.sdk.ConversationPage> =
-        extendedOperation { it.getPrivateMessages(request) }
+        extendedOperation("getPrivateMessages") { it.getPrivateMessages(request) }
     override suspend fun getMessageHistory(request: cp.player.sdk.MessageHistoryRequest): BackendResult<cp.player.sdk.MessagePage> =
-        extendedOperation { it.getMessageHistory(request) }
+        extendedOperation("getMessageHistory") { it.getMessageHistory(request) }
     override suspend fun markMessageAsRead(request: cp.player.sdk.UserRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.markMessageAsRead(request) }
+        extendedOperation("markMessageAsRead") { it.markMessageAsRead(request) }
     override suspend fun sendMessage(request: cp.player.sdk.SendMessageRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.sendMessage(request) }
+        extendedOperation("sendMessage") { it.sendMessage(request) }
     override suspend fun getListenTogetherStatus(request: cp.player.sdk.Bytes): BackendResult<cp.player.sdk.ListenStatus> =
-        extendedOperation { it.getListenTogetherStatus(request) }
+        extendedOperation("getListenTogetherStatus") { it.getListenTogetherStatus(request) }
     override suspend fun createListenTogetherRoom(request: cp.player.sdk.Bytes): BackendResult<cp.player.sdk.ListenRoom> =
-        extendedOperation { it.createListenTogetherRoom(request) }
+        extendedOperation("createListenTogetherRoom") { it.createListenTogetherRoom(request) }
     override suspend fun checkListenTogetherRoom(request: cp.player.sdk.ListenInvitationRequest): BackendResult<cp.player.sdk.ListenRoomCheck> =
-        extendedOperation { it.checkListenTogetherRoom(request) }
+        extendedOperation("checkListenTogetherRoom") { it.checkListenTogetherRoom(request) }
     override suspend fun acceptListenTogetherInvitation(request: cp.player.sdk.ListenInvitationRequest): BackendResult<cp.player.sdk.ListenRoom> =
-        extendedOperation { it.acceptListenTogetherInvitation(request) }
+        extendedOperation("acceptListenTogetherInvitation") { it.acceptListenTogetherInvitation(request) }
     override suspend fun endListenTogether(request: cp.player.sdk.ListenRoomRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.endListenTogether(request) }
+        extendedOperation("endListenTogether") { it.endListenTogether(request) }
     override suspend fun heartbeatListenTogether(request: cp.player.sdk.ListenHeartbeatRequest): BackendResult<cp.player.sdk.ListenHeartbeat> =
-        extendedOperation { it.heartbeatListenTogether(request) }
+        extendedOperation("heartbeatListenTogether") { it.heartbeatListenTogether(request) }
     override suspend fun getListenTogetherSnapshot(request: cp.player.sdk.ListenRoomRequest): BackendResult<cp.player.sdk.ListenSnapshot> =
-        extendedOperation { it.getListenTogetherSnapshot(request) }
+        extendedOperation("getListenTogetherSnapshot") { it.getListenTogetherSnapshot(request) }
     override suspend fun sendListenTogetherCommand(request: cp.player.sdk.ListenCommandRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.sendListenTogetherCommand(request) }
+        extendedOperation("sendListenTogetherCommand") { it.sendListenTogetherCommand(request) }
     override suspend fun syncListenTogetherQueue(request: cp.player.sdk.ListenQueueRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.syncListenTogetherQueue(request) }
+        extendedOperation("syncListenTogetherQueue") { it.syncListenTogetherQueue(request) }
     override suspend fun getMv(request: cp.player.sdk.IdRequest): BackendResult<cp.player.sdk.VideoItem> =
-        extendedOperation { it.getMv(request) }
+        extendedOperation("getMv") { it.getMv(request) }
     override suspend fun resolveMv(request: cp.player.sdk.VideoResolveRequest): BackendResult<cp.player.sdk.MediaResource> =
-        extendedOperation { it.resolveMv(request) }
+        extendedOperation("resolveMv") { it.resolveMv(request) }
     override suspend fun getAllMvs(request: cp.player.sdk.VideoBrowseRequest): BackendResult<cp.player.sdk.VideoPage> =
-        extendedOperation { it.getAllMvs(request) }
+        extendedOperation("getAllMvs") { it.getAllMvs(request) }
     override suspend fun getLatestMvs(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.VideoPage> =
-        extendedOperation { it.getLatestMvs(request) }
+        extendedOperation("getLatestMvs") { it.getLatestMvs(request) }
     override suspend fun subscribeMv(request: cp.player.sdk.SubscriptionRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.subscribeMv(request) }
+        extendedOperation("subscribeMv") { it.subscribeMv(request) }
     override suspend fun getSubscribedMvs(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.VideoPage> =
-        extendedOperation { it.getSubscribedMvs(request) }
+        extendedOperation("getSubscribedMvs") { it.getSubscribedMvs(request) }
     override suspend fun getVideo(request: cp.player.sdk.IdRequest): BackendResult<cp.player.sdk.VideoItem> =
-        extendedOperation { it.getVideo(request) }
+        extendedOperation("getVideo") { it.getVideo(request) }
     override suspend fun resolveVideo(request: cp.player.sdk.VideoResolveRequest): BackendResult<cp.player.sdk.MediaResource> =
-        extendedOperation { it.resolveVideo(request) }
+        extendedOperation("resolveVideo") { it.resolveVideo(request) }
     override suspend fun getVideoGroups(request: cp.player.sdk.Bytes): BackendResult<cp.player.sdk.CategoryPage> =
-        extendedOperation { it.getVideoGroups(request) }
+        extendedOperation("getVideoGroups") { it.getVideoGroups(request) }
     override suspend fun getVideoTimeline(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.VideoPage> =
-        extendedOperation { it.getVideoTimeline(request) }
+        extendedOperation("getVideoTimeline") { it.getVideoTimeline(request) }
     override suspend fun getDjRadio(request: cp.player.sdk.IdRequest): BackendResult<cp.player.sdk.DjRadio> =
-        extendedOperation { it.getDjRadio(request) }
+        extendedOperation("getDjRadio") { it.getDjRadio(request) }
     override suspend fun getDjPrograms(request: cp.player.sdk.DjProgramsRequest): BackendResult<cp.player.sdk.DjProgramPage> =
-        extendedOperation { it.getDjPrograms(request) }
+        extendedOperation("getDjPrograms") { it.getDjPrograms(request) }
     override suspend fun getHotDjRadios(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.DjRadioPage> =
-        extendedOperation { it.getHotDjRadios(request) }
+        extendedOperation("getHotDjRadios") { it.getHotDjRadios(request) }
     override suspend fun getDjRanking(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.DjRadioPage> =
-        extendedOperation { it.getDjRanking(request) }
+        extendedOperation("getDjRanking") { it.getDjRanking(request) }
     override suspend fun getRecommendedDjRadios(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.DjRadioPage> =
-        extendedOperation { it.getRecommendedDjRadios(request) }
+        extendedOperation("getRecommendedDjRadios") { it.getRecommendedDjRadios(request) }
     override suspend fun subscribeDjRadio(request: cp.player.sdk.SubscriptionRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.subscribeDjRadio(request) }
+        extendedOperation("subscribeDjRadio") { it.subscribeDjRadio(request) }
     override suspend fun getSubscribedDjRadios(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.DjRadioPage> =
-        extendedOperation { it.getSubscribedDjRadios(request) }
+        extendedOperation("getSubscribedDjRadios") { it.getSubscribedDjRadios(request) }
     override suspend fun getRecommendedPrograms(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.DjProgramPage> =
-        extendedOperation { it.getRecommendedPrograms(request) }
+        extendedOperation("getRecommendedPrograms") { it.getRecommendedPrograms(request) }
     override suspend fun getDjProgram(request: cp.player.sdk.IdRequest): BackendResult<cp.player.sdk.DjProgram> =
-        extendedOperation { it.getDjProgram(request) }
+        extendedOperation("getDjProgram") { it.getDjProgram(request) }
     override suspend fun getUserDjRadios(request: cp.player.sdk.PagedIdRequest): BackendResult<cp.player.sdk.DjRadioPage> =
-        extendedOperation { it.getUserDjRadios(request) }
+        extendedOperation("getUserDjRadios") { it.getUserDjRadios(request) }
     override suspend fun getCalendar(request: cp.player.sdk.CalendarRequest): BackendResult<cp.player.sdk.CalendarPage> =
-        extendedOperation { it.getCalendar(request) }
+        extendedOperation("getCalendar") { it.getCalendar(request) }
     override suspend fun getEvents(request: cp.player.sdk.EventPageRequest): BackendResult<cp.player.sdk.EventPage> =
-        extendedOperation { it.getEvents(request) }
+        extendedOperation("getEvents") { it.getEvents(request) }
     override suspend fun getUserEvents(request: cp.player.sdk.UserEventRequest): BackendResult<cp.player.sdk.EventPage> =
-        extendedOperation { it.getUserEvents(request) }
+        extendedOperation("getUserEvents") { it.getUserEvents(request) }
     override suspend fun deleteEvent(request: cp.player.sdk.IdRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.deleteEvent(request) }
+        extendedOperation("deleteEvent") { it.deleteEvent(request) }
     override suspend fun forwardEvent(request: cp.player.sdk.ForwardEventRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.forwardEvent(request) }
+        extendedOperation("forwardEvent") { it.forwardEvent(request) }
     override suspend fun shareResource(request: cp.player.sdk.ShareResourceRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.shareResource(request) }
+        extendedOperation("shareResource") { it.shareResource(request) }
     override suspend fun updatePlaylist(request: cp.player.sdk.PlaylistUpdateRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.updatePlaylist(request) }
+        extendedOperation("updatePlaylist") { it.updatePlaylist(request) }
     override suspend fun getPlaylistSubscribers(request: cp.player.sdk.PagedIdRequest): BackendResult<cp.player.sdk.SocialUserPage> =
-        extendedOperation { it.getPlaylistSubscribers(request) }
+        extendedOperation("getPlaylistSubscribers") { it.getPlaylistSubscribers(request) }
     override suspend fun getPlaylistCategories(request: cp.player.sdk.Bytes): BackendResult<cp.player.sdk.CategoryPage> =
-        extendedOperation { it.getPlaylistCategories(request) }
+        extendedOperation("getPlaylistCategories") { it.getPlaylistCategories(request) }
     override suspend fun getHotPlaylistTags(request: cp.player.sdk.Bytes): BackendResult<cp.player.sdk.CategoryPage> =
-        extendedOperation { it.getHotPlaylistTags(request) }
+        extendedOperation("getHotPlaylistTags") { it.getHotPlaylistTags(request) }
     override suspend fun getHighqualityPlaylistTags(request: cp.player.sdk.Bytes): BackendResult<cp.player.sdk.CategoryPage> =
-        extendedOperation { it.getHighqualityPlaylistTags(request) }
+        extendedOperation("getHighqualityPlaylistTags") { it.getHighqualityPlaylistTags(request) }
     override suspend fun getCreatedPlaylists(request: cp.player.sdk.PagedIdRequest): BackendResult<cp.player.sdk.PlaylistPage> =
-        extendedOperation { it.getCreatedPlaylists(request) }
+        extendedOperation("getCreatedPlaylists") { it.getCreatedPlaylists(request) }
     override suspend fun getCollectedPlaylists(request: cp.player.sdk.PagedIdRequest): BackendResult<cp.player.sdk.PlaylistPage> =
-        extendedOperation { it.getCollectedPlaylists(request) }
+        extendedOperation("getCollectedPlaylists") { it.getCollectedPlaylists(request) }
     override suspend fun updateUserProfile(request: cp.player.sdk.UserProfileUpdateRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.updateUserProfile(request) }
+        extendedOperation("updateUserProfile") { it.updateUserProfile(request) }
     override suspend fun dailySignin(request: cp.player.sdk.Bytes): BackendResult<cp.player.sdk.SigninResult> =
-        extendedOperation { it.dailySignin(request) }
+        extendedOperation("dailySignin") { it.dailySignin(request) }
     override suspend fun followUser(request: cp.player.sdk.FollowUserRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.followUser(request) }
+        extendedOperation("followUser") { it.followUser(request) }
     override suspend fun getRecentTracks(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.TrackPage> =
-        extendedOperation { it.getRecentTracks(request) }
+        extendedOperation("getRecentTracks") { it.getRecentTracks(request) }
     override suspend fun cloudImport(request: cp.player.sdk.CloudImportRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.cloudImport(request) }
+        extendedOperation("cloudImport") { it.cloudImport(request) }
     override suspend fun cloudMatch(request: cp.player.sdk.CloudMatchRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.cloudMatch(request) }
+        extendedOperation("cloudMatch") { it.cloudMatch(request) }
     override suspend fun getSimilarArtists(request: cp.player.sdk.IdRequest): BackendResult<cp.player.sdk.ArtistPage> =
-        extendedOperation { it.getSimilarArtists(request) }
+        extendedOperation("getSimilarArtists") { it.getSimilarArtists(request) }
     override suspend fun getSimilarPlaylists(request: cp.player.sdk.IdRequest): BackendResult<cp.player.sdk.PlaylistPage> =
-        extendedOperation { it.getSimilarPlaylists(request) }
+        extendedOperation("getSimilarPlaylists") { it.getSimilarPlaylists(request) }
     override suspend fun subscribeArtist(request: cp.player.sdk.SubscriptionRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.subscribeArtist(request) }
+        extendedOperation("subscribeArtist") { it.subscribeArtist(request) }
     override suspend fun getSubscribedArtists(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.ArtistPage> =
-        extendedOperation { it.getSubscribedArtists(request) }
+        extendedOperation("getSubscribedArtists") { it.getSubscribedArtists(request) }
     override suspend fun getArtistMvs(request: cp.player.sdk.PagedIdRequest): BackendResult<cp.player.sdk.VideoPage> =
-        extendedOperation { it.getArtistMvs(request) }
+        extendedOperation("getArtistMvs") { it.getArtistMvs(request) }
     override suspend fun browseArtists(request: cp.player.sdk.ArtistBrowseRequest): BackendResult<cp.player.sdk.ArtistPage> =
-        extendedOperation { it.browseArtists(request) }
+        extendedOperation("browseArtists") { it.browseArtists(request) }
     override suspend fun getArtistFollowCount(request: cp.player.sdk.IdRequest): BackendResult<cp.player.sdk.FollowCount> =
-        extendedOperation { it.getArtistFollowCount(request) }
+        extendedOperation("getArtistFollowCount") { it.getArtistFollowCount(request) }
     override suspend fun getRecommendationHistory(request: cp.player.sdk.Bytes): BackendResult<cp.player.sdk.RecommendationHistory> =
-        extendedOperation { it.getRecommendationHistory(request) }
+        extendedOperation("getRecommendationHistory") { it.getRecommendationHistory(request) }
     override suspend fun getRecommendationHistoryTracks(request: cp.player.sdk.HistoryTracksRequest): BackendResult<cp.player.sdk.TrackPage> =
-        extendedOperation { it.getRecommendationHistoryTracks(request) }
+        extendedOperation("getRecommendationHistoryTracks") { it.getRecommendationHistoryTracks(request) }
     override suspend fun getDigitalAlbums(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.AlbumPage> =
-        extendedOperation { it.getDigitalAlbums(request) }
+        extendedOperation("getDigitalAlbums") { it.getDigitalAlbums(request) }
     override suspend fun checkTrackAvailable(request: cp.player.sdk.TrackAvailabilityRequest): BackendResult<cp.player.sdk.TrackAvailability> =
-        extendedOperation { it.checkTrackAvailable(request) }
+        extendedOperation("checkTrackAvailable") { it.checkTrackAvailable(request) }
     override suspend fun searchMvs(request: cp.player.sdk.SearchRequest): BackendResult<cp.player.sdk.VideoPage> =
-        extendedOperation { it.searchMvs(request) }
+        extendedOperation("searchMvs") { it.searchMvs(request) }
     override suspend fun searchVideos(request: cp.player.sdk.SearchRequest): BackendResult<cp.player.sdk.VideoPage> =
-        extendedOperation { it.searchVideos(request) }
+        extendedOperation("searchVideos") { it.searchVideos(request) }
     override suspend fun searchUsers(request: cp.player.sdk.SearchRequest): BackendResult<cp.player.sdk.SocialUserPage> =
-        extendedOperation { it.searchUsers(request) }
+        extendedOperation("searchUsers") { it.searchUsers(request) }
     override suspend fun searchDjRadios(request: cp.player.sdk.SearchRequest): BackendResult<cp.player.sdk.DjRadioPage> =
-        extendedOperation { it.searchDjRadios(request) }
+        extendedOperation("searchDjRadios") { it.searchDjRadios(request) }
     override suspend fun getCommentPage(request: cp.player.sdk.CommentQuery): BackendResult<cp.player.sdk.CommentPage> =
-        extendedOperation { it.getCommentPage(request) }
+        extendedOperation("getCommentPage") { it.getCommentPage(request) }
     override suspend fun browseNewAlbums(request: cp.player.sdk.AlbumPageRequest): BackendResult<cp.player.sdk.AlbumPage> =
-        extendedOperation { it.browseNewAlbums(request) }
+        extendedOperation("browseNewAlbums") { it.browseNewAlbums(request) }
     override suspend fun getLatestAlbums(request: cp.player.sdk.Bytes): BackendResult<cp.player.sdk.AlbumPage> =
-        extendedOperation { it.getLatestAlbums(request) }
+        extendedOperation("getLatestAlbums") { it.getLatestAlbums(request) }
     override suspend fun getAlbumChart(request: cp.player.sdk.AlbumChartRequest): BackendResult<cp.player.sdk.AlbumPage> =
-        extendedOperation { it.getAlbumChart(request) }
+        extendedOperation("getAlbumChart") { it.getAlbumChart(request) }
     override suspend fun getCommentNotifications(request: cp.player.sdk.UserCursorRequest): BackendResult<cp.player.sdk.NotificationPage> =
-        extendedOperation { it.getCommentNotifications(request) }
+        extendedOperation("getCommentNotifications") { it.getCommentNotifications(request) }
     override suspend fun getMentionNotifications(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.NotificationPage> =
-        extendedOperation { it.getMentionNotifications(request) }
+        extendedOperation("getMentionNotifications") { it.getMentionNotifications(request) }
     override suspend fun getSystemNotifications(request: cp.player.sdk.CursorRequest): BackendResult<cp.player.sdk.NotificationPage> =
-        extendedOperation { it.getSystemNotifications(request) }
+        extendedOperation("getSystemNotifications") { it.getSystemNotifications(request) }
     override suspend fun reorderPlaylists(request: cp.player.sdk.PlaylistOrderRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.reorderPlaylists(request) }
+        extendedOperation("reorderPlaylists") { it.reorderPlaylists(request) }
     override suspend fun reorderPlaylistTracks(request: cp.player.sdk.PlaylistTrackOrderRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.reorderPlaylistTracks(request) }
+        extendedOperation("reorderPlaylistTracks") { it.reorderPlaylistTracks(request) }
     override suspend fun updatePlaylistCover(request: cp.player.sdk.PlaylistCoverRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.updatePlaylistCover(request) }
+        extendedOperation("updatePlaylistCover") { it.updatePlaylistCover(request) }
     override suspend fun uploadAvatar(request: cp.player.sdk.ImageUploadRequest): BackendResult<cp.player.sdk.ImageUploadResult> =
-        extendedOperation { it.uploadAvatar(request) }
+        extendedOperation("uploadAvatar") { it.uploadAvatar(request) }
     override suspend fun uploadPlaylistCover(request: cp.player.sdk.PlaylistImageUploadRequest): BackendResult<cp.player.sdk.ImageUploadResult> =
-        extendedOperation { it.uploadPlaylistCover(request) }
+        extendedOperation("uploadPlaylistCover") { it.uploadPlaylistCover(request) }
     override suspend fun createPlaylistImport(request: cp.player.sdk.PlaylistImportRequest): BackendResult<cp.player.sdk.PlaylistImportTask> =
-        extendedOperation { it.createPlaylistImport(request) }
+        extendedOperation("createPlaylistImport") { it.createPlaylistImport(request) }
     override suspend fun getPlaylistImportStatus(request: cp.player.sdk.IdRequest): BackendResult<cp.player.sdk.PlaylistImportTask> =
-        extendedOperation { it.getPlaylistImportStatus(request) }
+        extendedOperation("getPlaylistImportStatus") { it.getPlaylistImportStatus(request) }
     override suspend fun prepareCloudUpload(request: cp.player.sdk.CloudUploadPrepareRequest): BackendResult<cp.player.sdk.CloudUploadSession> =
-        extendedOperation { it.prepareCloudUpload(request) }
+        extendedOperation("prepareCloudUpload") { it.prepareCloudUpload(request) }
     override suspend fun uploadCloudChunk(request: cp.player.sdk.CloudUploadChunkRequest): BackendResult<cp.player.sdk.CloudUploadProgress> =
-        extendedOperation { it.uploadCloudChunk(request) }
+        extendedOperation("uploadCloudChunk") { it.uploadCloudChunk(request) }
     override suspend fun completeCloudUpload(request: cp.player.sdk.CloudUploadCompleteRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.completeCloudUpload(request) }
+        extendedOperation("completeCloudUpload") { it.completeCloudUpload(request) }
     override suspend fun getVideoCategories(request: cp.player.sdk.Bytes): BackendResult<cp.player.sdk.CategoryPage> =
-        extendedOperation { it.getVideoCategories(request) }
+        extendedOperation("getVideoCategories") { it.getVideoCategories(request) }
     override suspend fun getVideosByGroup(request: cp.player.sdk.PagedIdRequest): BackendResult<cp.player.sdk.VideoPage> =
-        extendedOperation { it.getVideosByGroup(request) }
+        extendedOperation("getVideosByGroup") { it.getVideosByGroup(request) }
     override suspend fun getRecommendedVideoTimeline(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.VideoPage> =
-        extendedOperation { it.getRecommendedVideoTimeline(request) }
+        extendedOperation("getRecommendedVideoTimeline") { it.getRecommendedVideoTimeline(request) }
     override suspend fun subscribeVideo(request: cp.player.sdk.SubscriptionRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.subscribeVideo(request) }
+        extendedOperation("subscribeVideo") { it.subscribeVideo(request) }
     override suspend fun getDjCategories(request: cp.player.sdk.Bytes): BackendResult<cp.player.sdk.CategoryPage> =
-        extendedOperation { it.getDjCategories(request) }
+        extendedOperation("getDjCategories") { it.getDjCategories(request) }
     override suspend fun getDjRadiosByCategory(request: cp.player.sdk.PagedIdRequest): BackendResult<cp.player.sdk.DjRadioPage> =
-        extendedOperation { it.getDjRadiosByCategory(request) }
+        extendedOperation("getDjRadiosByCategory") { it.getDjRadiosByCategory(request) }
     override suspend fun getDjRadioSubscribers(request: cp.player.sdk.PagedIdRequest): BackendResult<cp.player.sdk.SocialUserPage> =
-        extendedOperation { it.getDjRadioSubscribers(request) }
+        extendedOperation("getDjRadioSubscribers") { it.getDjRadioSubscribers(request) }
     override suspend fun browseDjRanking(request: cp.player.sdk.DjRankingRequest): BackendResult<cp.player.sdk.DjRadioPage> =
-        extendedOperation { it.browseDjRanking(request) }
+        extendedOperation("browseDjRanking") { it.browseDjRanking(request) }
     override suspend fun getRecentAlbums(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.AlbumPage> =
-        extendedOperation { it.getRecentAlbums(request) }
+        extendedOperation("getRecentAlbums") { it.getRecentAlbums(request) }
     override suspend fun getRecentPlaylists(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.PlaylistPage> =
-        extendedOperation { it.getRecentPlaylists(request) }
+        extendedOperation("getRecentPlaylists") { it.getRecentPlaylists(request) }
     override suspend fun getRecentVideos(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.VideoPage> =
-        extendedOperation { it.getRecentVideos(request) }
+        extendedOperation("getRecentVideos") { it.getRecentVideos(request) }
     override suspend fun getRecentDjRadios(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.DjRadioPage> =
-        extendedOperation { it.getRecentDjRadios(request) }
+        extendedOperation("getRecentDjRadios") { it.getRecentDjRadios(request) }
     override suspend fun getUserBindings(request: cp.player.sdk.UserRequest): BackendResult<cp.player.sdk.AccountBindingPage> =
-        extendedOperation { it.getUserBindings(request) }
+        extendedOperation("getUserBindings") { it.getUserBindings(request) }
     override suspend fun bindPhone(request: cp.player.sdk.PhoneBindingRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.bindPhone(request) }
+        extendedOperation("bindPhone") { it.bindPhone(request) }
     override suspend fun replacePhone(request: cp.player.sdk.PhoneReplacementRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.replacePhone(request) }
+        extendedOperation("replacePhone") { it.replacePhone(request) }
     override suspend fun getMediaQualities(request: cp.player.sdk.MediaQualityRequest): BackendResult<cp.player.sdk.QualityPage> =
-        extendedOperation { it.getMediaQualities(request) }
+        extendedOperation("getMediaQualities") { it.getMediaQualities(request) }
     override suspend fun sendResourceMessage(request: cp.player.sdk.ResourceMessageRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.sendResourceMessage(request) }
+        extendedOperation("sendResourceMessage") { it.sendResourceMessage(request) }
     override suspend fun getUserCommentHistory(request: cp.player.sdk.UserCursorRequest): BackendResult<cp.player.sdk.CommentPage> =
-        extendedOperation { it.getUserCommentHistory(request) }
+        extendedOperation("getUserCommentHistory") { it.getUserCommentHistory(request) }
     override suspend fun getLikeListPage(request: cp.player.sdk.PagedIdRequest): BackendResult<cp.player.sdk.IdPage> =
-        extendedOperation { it.getLikeListPage(request) }
+        extendedOperation("getLikeListPage") { it.getLikeListPage(request) }
     override suspend fun likeResource(request: cp.player.sdk.ResourceLikeRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.likeResource(request) }
+        extendedOperation("likeResource") { it.likeResource(request) }
     override suspend fun resolveDrm(request: cp.player.sdk.DrmResolveRequest): BackendResult<cp.player.sdk.ResolvedMedia> =
-        extendedOperation { it.resolveDrm(request) }
+        extendedOperation("resolveDrm") { it.resolveDrm(request) }
     override suspend fun exchangeLicense(request: cp.player.sdk.LicenseRequest): BackendResult<cp.player.sdk.LicenseResponse> =
-        extendedOperation { it.exchangeLicense(request) }
+        extendedOperation("exchangeLicense") { it.exchangeLicense(request) }
     override suspend fun searchEvents(request: cp.player.sdk.EventSearchRequest): BackendResult<cp.player.sdk.EventPage> =
-        extendedOperation { it.searchEvents(request) }
+        extendedOperation("searchEvents") { it.searchEvents(request) }
     override suspend fun publishEvent(request: cp.player.sdk.PublishEventRequest): BackendResult<cp.player.sdk.MutationResult> =
-        extendedOperation { it.publishEvent(request) }
+        extendedOperation("publishEvent") { it.publishEvent(request) }
     override suspend fun diagnose(request: cp.player.sdk.DiagnoseRequest): BackendResult<cp.player.sdk.ProviderDiagnostics> =
-        extendedOperation { it.diagnose(request) }
+        extendedOperation("diagnose") { it.diagnose(request) }
     override suspend fun getStyleTags(request: cp.player.sdk.Bytes): BackendResult<cp.player.sdk.StyleTagPage> =
-        extendedOperation { it.getStyleTags(request) }
+        extendedOperation("getStyleTags") { it.getStyleTags(request) }
     override suspend fun getStyleTracks(request: cp.player.sdk.StyleTracksRequest): BackendResult<cp.player.sdk.StyleTrackPage> =
-        extendedOperation { it.getStyleTracks(request) }
+        extendedOperation("getStyleTracks") { it.getStyleTracks(request) }
     override suspend fun getTrackTags(request: cp.player.sdk.IdRequest): BackendResult<cp.player.sdk.TrackTags> =
-        extendedOperation { it.getTrackTags(request) }
+        extendedOperation("getTrackTags") { it.getTrackTags(request) }
     override suspend fun dislikeRecommendation(request: cp.player.sdk.DislikeFeedbackRequest): BackendResult<cp.player.sdk.DislikeFeedbackResult> =
-        extendedOperation { it.dislikeRecommendation(request) }
+        extendedOperation("dislikeRecommendation") { it.dislikeRecommendation(request) }
+    override suspend fun submitPlayState(request: cp.player.sdk.PlayStateRequest): BackendResult<cp.player.sdk.MutationResult> =
+        extendedOperation("submitPlayState") { it.submitPlayState(request) }
+    override suspend fun updatePlaylistPlaycount(request: cp.player.sdk.IdRequest): BackendResult<cp.player.sdk.MutationResult> =
+        extendedOperation("updatePlaylistPlaycount") { it.updatePlaylistPlaycount(request) }
+    override suspend fun getListeningStats(request: cp.player.sdk.ListeningStatsRequest): BackendResult<cp.player.sdk.ListeningStats> =
+        extendedOperation("getListeningStats") { it.getListeningStats(request) }
+    override suspend fun getDislikeList(request: cp.player.sdk.PageRequest): BackendResult<cp.player.sdk.TrackPage> =
+        extendedOperation("getDislikeList") { it.getDislikeList(request) }
 }

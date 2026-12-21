@@ -237,4 +237,12 @@ abstract class ExtendedJsProviderMethods : MusicProvider {
         extendedBusiness("getTrackTags", request.values(), TrackTags::fromValues)
     override suspend fun dislikeRecommendation(request: DislikeFeedbackRequest): DislikeFeedbackResult =
         extendedBusiness("dislikeRecommendation", request.values(), DislikeFeedbackResult::fromValues)
+    override suspend fun submitPlayState(request: PlayStateRequest): MutationResult =
+        extendedBusiness("submitPlayState", request.values(), MutationResult::fromValues)
+    override suspend fun updatePlaylistPlaycount(request: IdRequest): MutationResult =
+        extendedBusiness("updatePlaylistPlaycount", request.values(), MutationResult::fromValues)
+    override suspend fun getListeningStats(request: ListeningStatsRequest): ListeningStats =
+        extendedBusiness("getListeningStats", request.values(), ListeningStats::fromValues)
+    override suspend fun getDislikeList(request: PageRequest): TrackPage =
+        extendedBusiness("getDislikeList", request.values(), TrackPage::fromValues)
 }

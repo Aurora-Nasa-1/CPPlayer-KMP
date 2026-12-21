@@ -362,10 +362,10 @@ const sourceKotlin = banner + `package cp.player.core.music\n\n` +
     `    suspend fun ${n}(request: cp.player.sdk.${op.request}): BackendResult<cp.player.sdk.${op.response}> =\n` +
     `        BackendResult.Unsupported("${op.capability} is not supported")`).join("\n") + `\n}\n\n` +
   `abstract class ExtendedMusicSourceBase : ExtendedMusicSource {\n` +
-  `    protected abstract suspend fun <T> extendedOperation(block: suspend (ProviderHost) -> T): BackendResult<T>\n` +
+  `    protected abstract suspend fun <T> extendedOperation(operation: String, block: suspend (ProviderHost) -> T): BackendResult<T>\n` +
   extended.map(([n, op]) =>
     `    override suspend fun ${n}(request: cp.player.sdk.${op.request}): BackendResult<cp.player.sdk.${op.response}> =\n` +
-    `        extendedOperation { it.${n}(request) }`).join("\n") + `\n}\n`;
+    `        extendedOperation("${n}") { it.${n}(request) }`).join("\n") + `\n}\n`;
 // Nonempty, schema-derived cases exercise every additive dispatch and nested codec.
 // Recursive records (SocialEvent.forwardedFrom) terminate at the depth cap;
 // nested social events are exercised one level deep by the wire round-trip case.

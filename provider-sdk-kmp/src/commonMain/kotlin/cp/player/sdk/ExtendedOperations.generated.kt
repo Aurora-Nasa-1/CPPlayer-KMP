@@ -235,6 +235,14 @@ interface ExtendedOperations {
     suspend fun getTrackTags(request: IdRequest): TrackTags = unsupported()
     /** Report a scene-aware dislike feedback signal (for example daily recommendations or personal FM) and optionally return replacement tracks supplied by upstream. Capability: recommendations.dislike. Tag: 177. Undeclared or unimplemented capabilities fail with Unsupported. */
     suspend fun dislikeRecommendation(request: DislikeFeedbackRequest): DislikeFeedbackResult = unsupported()
+    /** Submit real-time playback state for cross-device relay and cloud listening sync; progressSeconds is seconds. Capability: playback.playState. Tag: 178. Undeclared or unimplemented capabilities fail with Unsupported. */
+    suspend fun submitPlayState(request: PlayStateRequest): MutationResult = unsupported()
+    /** Increment the play count of a provider-local playlist when playback starts from it. Capability: playlists.updatePlaycount. Tag: 179. Undeclared or unimplemented capabilities fail with Unsupported. */
+    suspend fun updatePlaylistPlaycount(request: IdRequest): MutationResult = unsupported()
+    /** Fetch cloud listening statistics and top ranked tracks for the requested time range (week, month, or year). Capability: accounts.listeningStats. Tag: 180. Undeclared or unimplemented capabilities fail with Unsupported. */
+    suspend fun getListeningStats(request: ListeningStatsRequest): ListeningStats = unsupported()
+    /** Page tracks marked as not interested by the current account so users can inspect filtered songs. Capability: accounts.dislikeList. Tag: 181. Undeclared or unimplemented capabilities fail with Unsupported. */
+    suspend fun getDislikeList(request: PageRequest): TrackPage = unsupported()
 }
 
 object ExtendedCapability {
@@ -410,4 +418,8 @@ object ExtendedCapability {
     const val GETSTYLETRACKS = "styles.tracks"
     const val GETTRACKTAGS = "tracks.tags"
     const val DISLIKERECOMMENDATION = "recommendations.dislike"
+    const val SUBMITPLAYSTATE = "playback.playState"
+    const val UPDATEPLAYLISTPLAYCOUNT = "playlists.updatePlaycount"
+    const val GETLISTENINGSTATS = "accounts.listeningStats"
+    const val GETDISLIKELIST = "accounts.dislikeList"
 }

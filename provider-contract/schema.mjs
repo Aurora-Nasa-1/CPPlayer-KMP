@@ -5,7 +5,7 @@ export default {
    * 任何记录字段的形状变化都必须进一位：records-baseline.json 会按此号给新字段盖章，
    * 没进位就新增字段会被生成期拒绝。
    */
-  "contractRevision": 3,
+  "contractRevision": 4,
   "defaults": {
     "SearchRequest": { "limit": 30, "offset": 0 },
     "ResolveRequest": { "quality": "standard" },
@@ -28,12 +28,14 @@ export default {
     "RecommendationsRequest": { "limit": 30, "mode": "daily" },
     "FmModeRequest": { "mode": "DEFAULT", "subMode": "", "limit": 3 },
     "DislikeFeedbackRequest": { "scene": "general" },
+    "PlayStateRequest": { "progressSeconds": 0, "playMode": "list_loop", "type": "song" },
+    "ListeningStatsRequest": { "range": "month" },
     "StyleTracksRequest": { "limit": 30 },
     "DiagnoseRequest": { "probeUpstream": false }
   },
   "records": {
     "Artist": { "id": "string?", "name": "string" },
-    "Track": { "id": "string", "title": "string", "artists": "Artist[]", "durationMs": "long", "album": "string?", "coverUrl": "string?", "albumId": "string?" },
+    "Track": { "id": "string", "title": "string", "artists": "Artist[]", "durationMs": "long", "album": "string?", "coverUrl": "string?", "albumId": "string?", "mvId": "long?" },
     "SearchRequest": { "keyword": "string", "limit": "int", "offset": "int" },
     "TrackPage": { "items": "Track[]", "total": "long?", "hasMore": "bool?" },
     "ResolveRequest": { "id": "string", "quality": "string" },
@@ -209,7 +211,11 @@ export default {
     "TrackTag": { "name": "string", "category": "string", "tagId": "string?" },
     "TrackTags": { "id": "string", "tags": "TrackTag[]" },
     "DislikeFeedbackRequest": { "id": "string", "scene": "string", "playedSeconds": "int?" },
-    "DislikeFeedbackResult": { "success": "bool", "id": "string?", "replacementTracks": "Track[]" }
+    "DislikeFeedbackResult": { "success": "bool", "id": "string?", "replacementTracks": "Track[]" },
+    "PlayStateRequest": { "id": "string", "progressSeconds": "int", "playMode": "string", "sessionId": "string?", "type": "string" },
+    "ListeningStatsRequest": { "range": "string" },
+    "RankedTrack": { "track": "Track", "playCount": "long", "score": "int?" },
+    "ListeningStats": { "range": "string", "totalPlayCount": "long?", "totalDurationMs": "long?", "todayPlayCount": "int?", "rankTracks": "RankedTrack[]" }
   },
   "failures": {
     "categories": {
@@ -421,6 +427,10 @@ export default {
     "getStyleTags": { "tag": 174, "request": "Bytes", "response": "StyleTagPage", "group": "Styles", "capability": "styles.tags", "extended": true },
     "getStyleTracks": { "tag": 175, "request": "StyleTracksRequest", "response": "StyleTrackPage", "group": "Styles", "capability": "styles.tracks", "extended": true },
     "getTrackTags": { "tag": 176, "request": "IdRequest", "response": "TrackTags", "group": "Tracks", "capability": "tracks.tags", "extended": true },
-    "dislikeRecommendation": { "tag": 177, "request": "DislikeFeedbackRequest", "response": "DislikeFeedbackResult", "group": "CatalogOperations", "capability": "recommendations.dislike", "extended": true }
+    "dislikeRecommendation": { "tag": 177, "request": "DislikeFeedbackRequest", "response": "DislikeFeedbackResult", "group": "CatalogOperations", "capability": "recommendations.dislike", "extended": true },
+    "submitPlayState": { "tag": 178, "request": "PlayStateRequest", "response": "MutationResult", "group": "CatalogOperations", "capability": "playback.playState", "extended": true },
+    "updatePlaylistPlaycount": { "tag": 179, "request": "IdRequest", "response": "MutationResult", "group": "CatalogOperations", "capability": "playlists.updatePlaycount", "extended": true },
+    "getListeningStats": { "tag": 180, "request": "ListeningStatsRequest", "response": "ListeningStats", "group": "AccountOperations", "capability": "accounts.listeningStats", "extended": true },
+    "getDislikeList": { "tag": 181, "request": "PageRequest", "response": "TrackPage", "group": "AccountOperations", "capability": "accounts.dislikeList", "extended": true }
   }
 };

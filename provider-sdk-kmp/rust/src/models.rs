@@ -83,6 +83,8 @@ pub struct Track {
     pub cover_url: Option<String>,
     /// Optional provider-local album ID that links this track to its album page; opaque, not a CPMediaId.
     pub album_id: Option<String>,
+    /// Optional provider-local MV ID associated with this track; null means no MV is known, not an error.
+    pub mv_id: Option<i64>,
 }
 
 impl Track {
@@ -94,6 +96,7 @@ impl Track {
         w.optional(self.album.as_deref(), |w, value| w.string(value))?;
         w.optional(self.cover_url.as_deref(), |w, value| w.string(value))?;
         w.optional(self.album_id.as_deref(), |w, value| w.string(value))?;
+        w.optional(self.mv_id.as_ref(), |w, value| w.long(*value))?;
         Ok(())
     }
 
@@ -106,6 +109,7 @@ impl Track {
             album: r.optional(|r| r.string())?,
             cover_url: r.optional(|r| r.string())?,
             album_id: r.optional(|r| r.string())?,
+            mv_id: r.optional(|r| r.long())?,
         })
     }
 }
@@ -5386,6 +5390,126 @@ impl DislikeFeedbackResult {
             success: r.bool()?,
             id: r.optional(|r| r.string())?,
             replacement_tracks: r.list(|r| Track::read(r))?,
+        })
+    }
+}
+
+/// Real-time playback state snapshot submitted to the provider for cloud relay and listening sync.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PlayStateRequest {
+    /// Provider-local track or media resource ID currently playing.
+    pub id: String,
+    /// Current playback position in whole seconds.
+    pub progress_seconds: i32,
+    /// Playback mode identifier such as list_loop, single_loop, random, or order.
+    pub play_mode: String,
+    /// Optional opaque playback session identifier; null lets the provider generate one.
+    pub session_id: Option<String>,
+    /// Provider resource type identifier, defaulting to song.
+    pub r#type: String,
+}
+
+impl PlayStateRequest {
+    pub fn write(&self, w: &mut WireWriter) -> Result<(), WireError> {
+        w.string(&self.id)?;
+        w.int(*&self.progress_seconds)?;
+        w.string(&self.play_mode)?;
+        w.optional(self.session_id.as_deref(), |w, value| w.string(value))?;
+        w.string(&self.r#type)?;
+        Ok(())
+    }
+
+    pub fn read(r: &mut WireReader<'_>) -> Result<Self, WireError> {
+        Ok(Self {
+            id: r.string()?,
+            progress_seconds: r.int()?,
+            play_mode: r.string()?,
+            session_id: r.optional(|r| r.string())?,
+            r#type: r.string()?,
+        })
+    }
+}
+
+/// Requested aggregation window for cloud listening statistics.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ListeningStatsRequest {
+    /// Aggregation window selector: week, month, or year.
+    pub range: String,
+}
+
+impl ListeningStatsRequest {
+    pub fn write(&self, w: &mut WireWriter) -> Result<(), WireError> {
+        w.string(&self.range)?;
+        Ok(())
+    }
+
+    pub fn read(r: &mut WireReader<'_>) -> Result<Self, WireError> {
+        Ok(Self {
+            range: r.string()?,
+        })
+    }
+}
+
+/// One track paired with its cloud play count and optional ranking score.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RankedTrack {
+    /// Normalized track metadata for this ranked entry.
+    pub track: Track,
+    /// Play count reported by upstream for this track.
+    pub play_count: i64,
+    /// Optional upstream relative ranking score (for example 0..100).
+    pub score: Option<i32>,
+}
+
+impl RankedTrack {
+    pub fn write(&self, w: &mut WireWriter) -> Result<(), WireError> {
+        (&self.track).write(w)?;
+        w.long(*&self.play_count)?;
+        w.optional(self.score.as_ref(), |w, value| w.int(*value))?;
+        Ok(())
+    }
+
+    pub fn read(r: &mut WireReader<'_>) -> Result<Self, WireError> {
+        Ok(Self {
+            track: Track::read(r)?,
+            play_count: r.long()?,
+            score: r.optional(|r| r.int())?,
+        })
+    }
+}
+
+/// Aggregated cloud listening statistics and top ranked tracks for a time range.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ListeningStats {
+    /// Echoed aggregation window selector.
+    pub range: String,
+    /// Optional cumulative play count reported by upstream.
+    pub total_play_count: Option<i64>,
+    /// Optional cumulative listening duration in milliseconds.
+    pub total_duration_ms: Option<i64>,
+    /// Optional number of tracks played today reported by upstream.
+    pub today_play_count: Option<i32>,
+    /// Top ranked tracks returned by upstream in rank order.
+    pub rank_tracks: Vec<RankedTrack>,
+}
+
+impl ListeningStats {
+    pub fn write(&self, w: &mut WireWriter) -> Result<(), WireError> {
+        w.string(&self.range)?;
+        w.optional(self.total_play_count.as_ref(), |w, value| w.long(*value))?;
+        w.optional(self.total_duration_ms.as_ref(), |w, value| w.long(*value))?;
+        w.optional(self.today_play_count.as_ref(), |w, value| w.int(*value))?;
+        w.list(&self.rank_tracks, |w, item| (item).write(w))?;
+        Ok(())
+    }
+
+    pub fn read(r: &mut WireReader<'_>) -> Result<Self, WireError> {
+        Ok(Self {
+            range: r.string()?,
+            total_play_count: r.optional(|r| r.long())?,
+            total_duration_ms: r.optional(|r| r.long())?,
+            today_play_count: r.optional(|r| r.int())?,
+            rank_tracks: r.list(|r| RankedTrack::read(r))?,
         })
     }
 }

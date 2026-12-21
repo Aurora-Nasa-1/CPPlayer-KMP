@@ -18,9 +18,10 @@
 
 | 修订 | 内容 | 作者要做什么 |
 |---|---|---|
-| **1** | GA 基线（当前累计 172 个业务操作、178 个 DTO）：56 核心 + 112 扩展能力名、8 / 11 / 6 个失败词表项；`records-baseline.json` 的冻结字段集（后续仅追加曲风标签与场景化不感兴趣反馈） | 无需声明（缺省即 1） |
+| **1** | GA 基线（当前累计 176 个业务操作、182 个 DTO）：56 核心 + 116 扩展能力名、8 / 11 / 6 个失败词表项；`records-baseline.json` 的冻结字段集（后续仅追加曲风标签、场景化不感兴趣反馈、播放状态接力、歌单播放量上报、听歌统计与不感兴趣列表） | 无需声明（缺省即 1） |
 | **2** | `Track` 追加 `albumId`（可空，宿主映射到 `TrackSummary.albumResourceId`）；默认 `getMany` 改为有界并发（`parallelGetMany`，4 路）；`ExtendedCapability` 补齐为全部 168 个能力名（`Capability` 保留为 56 个核心名的便捷子集） | 声明 `"contractRevision": 2`；若用 `albumId`，同时声明相应 `minAppVersion`。**必须重建 JAR 适配器**：`Track` 构造器是 7 参（旧 6 参由次级构造器保留），但 `copy()` 已变。**原生包也必须重编**：`Track` 嵌在 `TrackPage.items` 等列表里，没有根级容忍窗口，6 字段的旧包会得到 `Truncated wire value`。`get` 覆写必须能承受并发调用 |
 | **3** | 新增扩展操作 `dislikeRecommendation`（Tag 177，能力名 `recommendations.dislike`）与 DTO `DislikeFeedbackRequest` / `DislikeFeedbackResult`，支持按场景（`daily` / `personal_fm` / `general`）上报「不感兴趣」并接收上游返回的替代推荐曲目 | 可选声明 `"contractRevision": 3` 与能力 `recommendations.dislike`；未声明时宿主自动回退旧 `dislikeSong`（`library.dislike`），不破坏既有包兼容 |
+| **4** | `Track` 追加 `mvId`（可空 `long?`，宿主映射到 `TrackSummary.mvId`，恢复歌曲列表 MV 徽标与「播放 MV」入口） | 声明 `"contractRevision": 4`；返回 `mvId` 的包同时声明相应 `minAppVersion`。**必须重建 JAR 适配器**：`Track` 构造器与 `copy()` 已变。**原生包也必须重编**：`Track` 嵌在 `TrackPage.items` 等列表里，没有根级容忍窗口，7 字段的旧包会得到 `Truncated wire value` |
 
 ## 3. 什么时候必须进位
 

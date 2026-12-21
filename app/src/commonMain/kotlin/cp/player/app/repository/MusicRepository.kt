@@ -978,6 +978,28 @@ class MusicRepository(
             ?: BackendResult.Unsupported("Unified music source is not configured")
     }
 
+    /** 拉取云端听歌统计与排行（`range`: week / month / year）。 */
+    suspend fun getListeningStats(range: String = "month"): MusicResult<cp.player.sdk.ListeningStats> {
+        return unifiedSource?.getListeningStats(cp.player.sdk.ListeningStatsRequest(range))
+            ?: BackendResult.Unsupported("Unified music source is not configured")
+    }
+
+    /** 上报歌单播放量。 */
+    suspend fun updatePlaylistPlaycount(playlistId: String): MusicResult<Boolean> {
+        return when (val res = unifiedSource?.updatePlaylistPlaycount(cp.player.sdk.IdRequest(playlistId))) {
+            is BackendResult.Success -> BackendResult.Success(res.data.success)
+            is BackendResult.Error -> res
+            is BackendResult.Unsupported -> res
+            null -> BackendResult.Unsupported("Unified music source is not configured")
+        }
+    }
+
+    /** 获取当前账号的「不感兴趣」歌曲列表（分页）。 */
+    suspend fun getDislikeList(limit: Int = 200, offset: Int = 0): MusicResult<cp.player.sdk.TrackPage> {
+        return unifiedSource?.getDislikeList(cp.player.sdk.PageRequest(limit, offset))
+            ?: BackendResult.Unsupported("Unified music source is not configured")
+    }
+
     /** 关注 / 粉丝列表。 */
     suspend fun getFollows(uid: Long, limit: Int = 50): MusicResult<List<ArtistSummary>> {
         return unifiedSource?.getUserFollows(uid.toString(), limit)
@@ -1203,7 +1225,7 @@ class MusicRepository(
                     songId = track.id, name = track.name, artist = track.artist,
                     album = track.album ?: known?.album.orEmpty(), durationMs = track.durationMs,
                     publishTimeMs = known?.publishTimeMs, commentCount = known?.commentCount,
-                    mvId = known?.mvId, maxBitrate = known?.maxBitrate, fee = known?.fee,
+                    mvId = track.mvId ?: known?.mvId, maxBitrate = known?.maxBitrate, fee = known?.fee,
                     tags = tags,
                 ))
             }

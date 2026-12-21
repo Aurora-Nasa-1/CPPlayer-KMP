@@ -1,6 +1,6 @@
 {
   "protocolVersion": 1,
-  "contractRevision": 3,
+  "contractRevision": 4,
   "records": {
     "Artist": {
       "id": {
@@ -40,6 +40,10 @@
       "albumId": {
         "type": "string?",
         "sinceRevision": 2
+      },
+      "mvId": {
+        "type": "long?",
+        "sinceRevision": 4
       }
     },
     "SearchRequest": {
@@ -2840,6 +2844,70 @@
       "replacementTracks": {
         "type": "Track[]",
         "sinceRevision": 3
+      }
+    },
+    "PlayStateRequest": {
+      "id": {
+        "type": "string",
+        "sinceRevision": 4
+      },
+      "progressSeconds": {
+        "type": "int",
+        "sinceRevision": 4
+      },
+      "playMode": {
+        "type": "string",
+        "sinceRevision": 4
+      },
+      "sessionId": {
+        "type": "string?",
+        "sinceRevision": 4
+      },
+      "type": {
+        "type": "string",
+        "sinceRevision": 4
+      }
+    },
+    "ListeningStatsRequest": {
+      "range": {
+        "type": "string",
+        "sinceRevision": 4
+      }
+    },
+    "RankedTrack": {
+      "track": {
+        "type": "Track",
+        "sinceRevision": 4
+      },
+      "playCount": {
+        "type": "long",
+        "sinceRevision": 4
+      },
+      "score": {
+        "type": "int?",
+        "sinceRevision": 4
+      }
+    },
+    "ListeningStats": {
+      "range": {
+        "type": "string",
+        "sinceRevision": 4
+      },
+      "totalPlayCount": {
+        "type": "long?",
+        "sinceRevision": 4
+      },
+      "totalDurationMs": {
+        "type": "long?",
+        "sinceRevision": 4
+      },
+      "todayPlayCount": {
+        "type": "int?",
+        "sinceRevision": 4
+      },
+      "rankTracks": {
+        "type": "RankedTrack[]",
+        "sinceRevision": 4
       }
     }
   }

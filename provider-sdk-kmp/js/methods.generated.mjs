@@ -171,5 +171,9 @@ export const providerMethods = Object.freeze({
   "styles.tags": "getStyleTags",
   "styles.tracks": "getStyleTracks",
   "tracks.tags": "getTrackTags",
-  "recommendations.dislike": "dislikeRecommendation"
+  "recommendations.dislike": "dislikeRecommendation",
+  "playback.playState": "submitPlayState",
+  "playlists.updatePlaycount": "updatePlaylistPlaycount",
+  "accounts.listeningStats": "getListeningStats",
+  "accounts.dislikeList": "getDislikeList"
 });

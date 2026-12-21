@@ -237,4 +237,12 @@ abstract class ExtendedJniProviderMethods : MusicProvider {
         dispatch(ProviderProtocol.GETTRACKTAGS, request) as TrackTags
     override suspend fun dislikeRecommendation(request: DislikeFeedbackRequest): DislikeFeedbackResult =
         dispatch(ProviderProtocol.DISLIKERECOMMENDATION, request) as DislikeFeedbackResult
+    override suspend fun submitPlayState(request: PlayStateRequest): MutationResult =
+        dispatch(ProviderProtocol.SUBMITPLAYSTATE, request) as MutationResult
+    override suspend fun updatePlaylistPlaycount(request: IdRequest): MutationResult =
+        dispatch(ProviderProtocol.UPDATEPLAYLISTPLAYCOUNT, request) as MutationResult
+    override suspend fun getListeningStats(request: ListeningStatsRequest): ListeningStats =
+        dispatch(ProviderProtocol.GETLISTENINGSTATS, request) as ListeningStats
+    override suspend fun getDislikeList(request: PageRequest): TrackPage =
+        dispatch(ProviderProtocol.GETDISLIKELIST, request) as TrackPage
 }

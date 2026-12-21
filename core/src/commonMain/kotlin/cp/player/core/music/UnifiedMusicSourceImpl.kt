@@ -65,7 +65,7 @@ class UnifiedMusicSourceImpl private constructor(
         else activeProvider()?.let { MusicSourceIdentity(it.id, it.id) }
     override val accountChanges: kotlinx.coroutines.flow.Flow<Unit>
         get() = accountContext?.changes ?: kotlinx.coroutines.flow.emptyFlow()
-    override suspend fun <T> extendedOperation(block: suspend (ProviderHost) -> T): BackendResult<T> = boundary("extendedOperation") {
+    override suspend fun <T> extendedOperation(operation: String, block: suspend (ProviderHost) -> T): BackendResult<T> = boundary(operation) {
         val host = sdkHost() ?: return@boundary BackendResult.Error("No active SDK provider")
         BackendResult.Success(block(host))
     }
@@ -1005,6 +1005,7 @@ internal fun Track.toDomain(providerId: String): TrackSummary = TrackSummary(
     artist = artists.mapNotNull { it.name.takeIf(String::isNotBlank) }.joinToString(" / "),
     album = album, coverUrl = coverUrl, durationMs = durationMs,
     albumResourceId = albumId,
+    mvId = mvId,
     artists = artists.filter { it.name.isNotBlank() }.map {
         ArtistSummary(id = it.id?.toLongOrNull() ?: 0, name = it.name, avatarUrl = null, resourceId = it.id.orEmpty())
     },

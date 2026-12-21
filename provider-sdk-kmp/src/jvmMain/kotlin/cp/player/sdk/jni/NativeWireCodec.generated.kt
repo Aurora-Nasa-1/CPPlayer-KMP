@@ -185,6 +185,10 @@ object NativeWireCodec {
             ProviderProtocol.GETSTYLETRACKS -> (request as StyleTracksRequest).write(writer)
             ProviderProtocol.GETTRACKTAGS -> (request as IdRequest).write(writer)
             ProviderProtocol.DISLIKERECOMMENDATION -> (request as DislikeFeedbackRequest).write(writer)
+            ProviderProtocol.SUBMITPLAYSTATE -> (request as PlayStateRequest).write(writer)
+            ProviderProtocol.UPDATEPLAYLISTPLAYCOUNT -> (request as IdRequest).write(writer)
+            ProviderProtocol.GETLISTENINGSTATS -> (request as ListeningStatsRequest).write(writer)
+            ProviderProtocol.GETDISLIKELIST -> (request as PageRequest).write(writer)
             else -> error("Unknown native SDK operation: $operation")
         }
         return writer.finish()
@@ -414,6 +418,10 @@ object NativeWireCodec {
             ProviderProtocol.GETSTYLETRACKS -> StyleTrackPage.read(reader, tolerant = true)
             ProviderProtocol.GETTRACKTAGS -> TrackTags.read(reader, tolerant = true)
             ProviderProtocol.DISLIKERECOMMENDATION -> DislikeFeedbackResult.read(reader, tolerant = true)
+            ProviderProtocol.SUBMITPLAYSTATE -> MutationResult.read(reader, tolerant = true)
+            ProviderProtocol.UPDATEPLAYLISTPLAYCOUNT -> MutationResult.read(reader, tolerant = true)
+            ProviderProtocol.GETLISTENINGSTATS -> ListeningStats.read(reader, tolerant = true)
+            ProviderProtocol.GETDISLIKELIST -> TrackPage.read(reader, tolerant = true)
             else -> error("Unknown native SDK operation: $operation")
         }
         reader.finish()
