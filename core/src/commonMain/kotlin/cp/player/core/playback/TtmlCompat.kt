@@ -954,7 +954,9 @@ internal object TtmlCompat {
 
     private fun isGroupTypeOrId(id: String?, type: String?): Boolean {
         val t = type?.lowercase().orEmpty()
-        if (t == "group" || t == "other") return true
+        if (t == "group") return true
+        // AMLL 词库中大量对唱把第二位演唱者标记为 type="other"（如 <ttm:agent type="other" xml:id="v2"/>），
+        // 不能仅凭 type="other" 当作合唱组；只有 ID 命中 group/both/v1000 等合唱标识时才视为合唱。
         return id != null && isGroupAgentId(id)
     }
 

@@ -39,6 +39,7 @@ import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeAlignment
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeSyllable
 import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
+import cp.player.app.LyricsAlignmentMode
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.theme.cpElevatedSurface
 import cp.player.app.ui.theme.LocalAppFontFamilies
@@ -133,8 +134,10 @@ fun LyricContent(
 
     val appFonts = LocalAppFontFamilies.current
     val japaneseLyrics = remember(lines) { lines.any { RubyText.strip(it.text).hasLyricKana() } }
-    // 用户是否开启日文注音假名开关，以及歌词文本本身是否含有注音标记
+    // 用户是否开启日文注音假名开关、罗马音开关、自定义歌词对齐方式
     val showRubySetting by cp.player.app.AppModel.showRubyLyricsFlow.collectAsState()
+    val showRomanizationSetting by cp.player.app.AppModel.showRomanizationLyricsFlow.collectAsState()
+    val alignmentMode by cp.player.app.AppModel.lyricsAlignmentModeFlow.collectAsState()
     val wordSegmentation by cp.player.app.AppModel.lyricsWordSegmentationFlow.collectAsState()
     val rawHasRuby = remember(lines) {
         lines.any { line ->
@@ -142,20 +145,21 @@ fun LyricContent(
         }
     }
     val hasRuby = rawHasRuby && showRubySetting
+    val rawHasRomanization = remember(lines) {
+        lines.any { line ->
+            !line.romanization.isNullOrBlank() || line.accompaniments.any { !it.romanization.isNullOrBlank() }
+        }
+    }
+    val hasRomanization = rawHasRomanization && showRomanizationSetting
 
-    val syncedLyrics = remember(lines, hasRuby, rawHasRuby) {
-        val iLines = buildList<ISyncedLine> {
-            for (l in lines) {
-                add(l.toUiSyncedLine(hasRuby = hasRuby, rawHasRuby = rawHasRuby))
-                for (bg in l.accompaniments) {
-                    val effectiveBg = if (bg.alignment == LyricAlignment.UNSPECIFIED && l.alignment != LyricAlignment.UNSPECIFIED) {
-                        bg.copy(alignment = l.alignment)
-                    } else {
-                        bg
-                    }
-                    add(effectiveBg.toUiSyncedLine(hasRuby = hasRuby, rawHasRuby = rawHasRuby))
-                }
-            }
+    val syncedLyrics = remember(lines, hasRuby, rawHasRuby, hasRomanization, alignmentMode) {
+        val iLines = lines.map { l ->
+            l.toUiSyncedLine(
+                hasRuby = hasRuby,
+                rawHasRuby = rawHasRuby,
+                showRomanization = hasRomanization,
+                alignmentMode = alignmentMode,
+            )
         }
         SyncedLyrics(lines = iLines)
     }
@@ -229,16 +233,17 @@ fun LyricContent(
     // 没有注音时这一档仍是「行级罗马音」的字号（正文的一半），两者不要混用同一个值。
     val basePhoneticStyle = MaterialTheme.typography.bodyMedium
     val phoneticTextStyle = remember(
-        basePhoneticStyle, hasRuby, japaneseLyrics, wordSegmentation, appFonts, lineFontSize,
+        basePhoneticStyle, hasRuby, hasRomanization, japaneseLyrics, wordSegmentation, appFonts, lineFontSize,
     ) {
-        val size = if (hasRuby) RubyFontRatio else 0.5f
+        val useRubyMetrics = hasRuby && !hasRomanization
+        val size = if (useRubyMetrics) RubyFontRatio else 0.5f
         val base = basePhoneticStyle.copy(
             fontSize = lineFontSize * size,
-            lineHeight = lineFontSize * (if (hasRuby) 0.50f else 0.7f),
-            fontWeight = if (hasRuby) FontWeight.Medium else basePhoneticStyle.fontWeight,
-            letterSpacing = if (hasRuby) 0.sp else basePhoneticStyle.letterSpacing,
+            lineHeight = lineFontSize * (if (useRubyMetrics) 0.50f else 0.7f),
+            fontWeight = if (useRubyMetrics) FontWeight.Medium else basePhoneticStyle.fontWeight,
+            letterSpacing = if (useRubyMetrics) 0.sp else basePhoneticStyle.letterSpacing,
         ).forLyricLanguage(japaneseLyrics, wordSegmentation)
-        if (japaneseLyrics && appFonts.japanese != null) {
+        if (useRubyMetrics && japaneseLyrics && appFonts.japanese != null) {
             base.copy(fontFamily = appFonts.japanese)
         } else {
             base
@@ -275,7 +280,7 @@ fun LyricContent(
             focusedPaneStyle = focusedPaneStyle,
             isDark = isDark,
             showTranslation = showTranslation,
-            showPhonetic = hasRuby,
+            showPhonetic = hasRuby || hasRomanization,
             appFonts = appFonts,
             japaneseLyrics = japaneseLyrics,
             latinFamily = latinFamily,
@@ -345,16 +350,76 @@ private fun LyricAlignment.toKaraokeAlignment(): KaraokeAlignment = when (this) 
     LyricAlignment.UNSPECIFIED -> KaraokeAlignment.Unspecified
 }
 
+private fun resolveUiAlignment(
+    lineAlignment: LyricAlignment,
+    mode: LyricsAlignmentMode,
+): KaraokeAlignment = when (mode) {
+    LyricsAlignmentMode.START -> KaraokeAlignment.Start
+    LyricsAlignmentMode.END -> KaraokeAlignment.End
+    LyricsAlignmentMode.AUTO -> lineAlignment.toKaraokeAlignment()
+}
+
+private fun SyncedLyricLine.toUiAccompanimentLine(
+    parentAlignment: LyricAlignment,
+    hasRuby: Boolean,
+    rawHasRuby: Boolean,
+    showRomanization: Boolean,
+    alignmentMode: LyricsAlignmentMode,
+): KaraokeLine.AccompanimentKaraokeLine {
+    val st = time.toInt()
+    val en = (endTime ?: (time + 5000L)).toInt()
+    val safeEnd = maxOf(en, st + 1)
+    val effectiveAlignment = if (alignment != LyricAlignment.UNSPECIFIED) alignment else parentAlignment
+    val uiAlignment = resolveUiAlignment(effectiveAlignment, alignmentMode)
+    val segments = if (hasRuby) RubyText.parse(text) else emptyList()
+    val ruby = segments.any { it.reading != null }
+    val phoneticText = if (showRomanization) romanization.orEmpty() else ""
+    val syllables = when {
+        ruby -> rubySyllables(segments, st, safeEnd, words)
+        words.isNotEmpty() -> formatSyllablesWithSpacing(words, text, rawHasRuby)
+        else -> listOf(
+            KaraokeSyllable(
+                content = if (rawHasRuby) RubyText.strip(text) else text,
+                start = st,
+                end = safeEnd,
+                phonetic = "",
+            )
+        )
+    }
+    return KaraokeLine.AccompanimentKaraokeLine(
+        syllables = syllables,
+        translation = translation ?: "",
+        alignment = uiAlignment,
+        start = st,
+        end = safeEnd,
+        phonetic = phoneticText,
+    )
+}
+
 private fun SyncedLyricLine.toUiSyncedLine(
     hasRuby: Boolean,
     rawHasRuby: Boolean,
+    showRomanization: Boolean,
+    alignmentMode: LyricsAlignmentMode,
 ): ISyncedLine {
     val st = time.toInt()
     val en = (endTime ?: (time + 5000L)).toInt()
     val safeEnd = maxOf(en, st + 1)
-    val uiAlignment = alignment.toKaraokeAlignment()
+    val uiAlignment = resolveUiAlignment(alignment, alignmentMode)
+    val requiresMainLineForAlignment = alignmentMode == LyricsAlignmentMode.END ||
+        (alignmentMode == LyricsAlignmentMode.AUTO && alignment != LyricAlignment.UNSPECIFIED)
+    val uiAccompaniments = accompaniments.map { bg ->
+        bg.toUiAccompanimentLine(
+            parentAlignment = alignment,
+            hasRuby = hasRuby,
+            rawHasRuby = rawHasRuby,
+            showRomanization = showRomanization,
+            alignmentMode = alignmentMode,
+        )
+    }
     val segments = if (hasRuby) RubyText.parse(text) else emptyList()
     val ruby = segments.any { it.reading != null }
+    val phoneticText = if (showRomanization) romanization.orEmpty() else ""
     return when {
         // ① 有注音且开关开启：逐段切成音节，读音挂在音节上（库把它画在音节正上方）。
         ruby -> KaraokeLine.MainKaraokeLine(
@@ -363,21 +428,21 @@ private fun SyncedLyricLine.toUiSyncedLine(
             alignment = uiAlignment,
             start = st,
             end = safeEnd,
-            phonetic = "",
-            accompanimentLines = emptyList()
+            phonetic = phoneticText,
+            accompanimentLines = uiAccompaniments
         )
-        // ② 有逐字时间：沿用原来的逐字渲染（不显示罗马音）。若关闭了注音开关，剥离文本中标记。
+        // ② 有逐字时间：沿用原来的逐字渲染，若开启罗马音开关则显示行级罗马音。
         words.isNotEmpty() -> KaraokeLine.MainKaraokeLine(
             syllables = formatSyllablesWithSpacing(words, text, rawHasRuby),
             translation = translation ?: "",
             alignment = uiAlignment,
             start = st,
             end = safeEnd,
-            phonetic = "", // 不显示罗马音
-            accompanimentLines = emptyList()
+            phonetic = phoneticText,
+            accompanimentLines = uiAccompaniments
         )
-        // ③ 带对唱对齐的非逐字行：用单音节瞬间点亮承载 alignment（SyncedLine 无对齐参数）。
-        alignment != LyricAlignment.UNSPECIFIED -> KaraokeLine.MainKaraokeLine(
+        // ③ 带右对齐/对唱对齐或伴唱轨的非逐字行：用单音节瞬间点亮承载 alignment / accompanimentLines。
+        requiresMainLineForAlignment || uiAccompaniments.isNotEmpty() -> KaraokeLine.MainKaraokeLine(
             syllables = listOf(
                 KaraokeSyllable(
                     content = if (rawHasRuby) RubyText.strip(text) else text,
@@ -390,15 +455,16 @@ private fun SyncedLyricLine.toUiSyncedLine(
             alignment = uiAlignment,
             start = st,
             end = safeEnd,
-            phonetic = "",
-            accompanimentLines = emptyList()
+            phonetic = phoneticText,
+            accompanimentLines = uiAccompaniments
         )
-        // ④ 普通行：若关闭注音开关但歌词含注音标记，剥离标记显示纯正文。
+        // ④ 普通行：若关闭注音开关但歌词含注音标记，剥离标记显示纯正文，并透传罗马音。
         else -> SyncedLine(
             content = if (rawHasRuby) RubyText.strip(text) else text,
             translation = translation ?: "",
             start = st,
-            end = en
+            end = en,
+            phonetic = phoneticText,
         )
     }
 }

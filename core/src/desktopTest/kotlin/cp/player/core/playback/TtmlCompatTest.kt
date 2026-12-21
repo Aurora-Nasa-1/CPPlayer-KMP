@@ -280,4 +280,27 @@ class TtmlCompatTest {
         val line = LyricsParser.parseTtml(ttml).single()
         assertEquals("First Second", line.text)
     }
+
+    @Test
+    fun `AMLL 常见 type_other 的 v2 仍识别为右声部而非合唱组`() {
+        val ttml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <head><metadata>
+                <ttm:agent type="person" xml:id="v1"/>
+                <ttm:agent type="other" xml:id="v2"/>
+              </metadata></head>
+              <body><div>
+                <p begin="1.0" end="3.0" ttm:agent="v1"><span begin="1.0" end="3.0">Line 1</span></p>
+                <p begin="3.0" end="5.0" ttm:agent="v2"><span begin="3.0" end="5.0">Line 2</span></p>
+              </div></body>
+            </tt>
+        """.trimIndent()
+
+        val lines = LyricsParser.parseTtml(ttml)
+        assertEquals(2, lines.size)
+        assertEquals(LyricAlignment.START, lines[0].alignment)
+        assertEquals("v1", lines[0].agentId)
+        assertEquals(LyricAlignment.END, lines[1].alignment)
+        assertEquals("v2", lines[1].agentId)
+    }
 }

@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.AppModel
+import cp.player.app.LyricsAlignmentMode
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.presentation.navigation.AppRoute
@@ -300,6 +301,8 @@ fun PlayerLyricsPresentationSection(
     val config by AppModel.mobilePlayerCustomConfigFlow.collectAsState()
     val showMiniPlayerLyrics by AppModel.showMiniPlayerLyricsFlow.collectAsState()
     val showRuby by AppModel.showRubyLyricsFlow.collectAsState()
+    val showRomanization by AppModel.showRomanizationLyricsFlow.collectAsState()
+    val alignmentMode by AppModel.lyricsAlignmentModeFlow.collectAsState()
     val wordSeg by AppModel.lyricsWordSegmentationFlow.collectAsState()
     val smartKaraoke by AppModel.smartKaraokeLrcFlow.collectAsState()
 
@@ -312,7 +315,7 @@ fun PlayerLyricsPresentationSection(
                 AppModel.updateMobilePlayerCustomConfig { it.copy(showTranslation = checked) }
             },
             index = 0,
-            total = 6,
+            total = 8,
             modifier = Modifier.settingsSearchTarget("mobile_player_translation", targetSettingId),
         )
         SettingsSwitchItem(
@@ -321,7 +324,7 @@ fun PlayerLyricsPresentationSection(
             checked = showMiniPlayerLyrics,
             onCheckedChange = { AppModel.setShowMiniPlayerLyrics(it) },
             index = 1,
-            total = 6,
+            total = 8,
             modifier = Modifier.settingsSearchTarget(
                 "mobile_player_lyrics_mini",
                 targetSettingId,
@@ -333,9 +336,50 @@ fun PlayerLyricsPresentationSection(
             checked = showRuby,
             onCheckedChange = { AppModel.setShowRubyLyrics(it) },
             index = 2,
-            total = 6,
+            total = 8,
             modifier = Modifier.settingsSearchTarget(
                 "mobile_player_lyrics_ruby",
+                targetSettingId,
+            ),
+        )
+        SettingsSwitchItem(
+            title = s.playback.showRomanizationLyrics,
+            subtitle = s.playback.showRomanizationLyricsSubtitle,
+            checked = showRomanization,
+            onCheckedChange = { AppModel.setShowRomanizationLyrics(it) },
+            index = 3,
+            total = 8,
+            modifier = Modifier.settingsSearchTarget(
+                "mobile_player_lyrics_romanization",
+                targetSettingId,
+            ),
+        )
+        SettingsSegmentedItem(
+            title = s.playback.lyricsAlignmentMode,
+            subtitle = s.playback.lyricsAlignmentModeSubtitle,
+            options = listOf(
+                s.playback.lyricsAlignmentAuto,
+                s.playback.lyricsAlignmentStart,
+                s.playback.lyricsAlignmentEnd,
+            ),
+            selectedIndex = when (alignmentMode) {
+                LyricsAlignmentMode.AUTO -> 0
+                LyricsAlignmentMode.START -> 1
+                LyricsAlignmentMode.END -> 2
+            },
+            onSelect = { index ->
+                AppModel.setLyricsAlignmentMode(
+                    when (index) {
+                        1 -> LyricsAlignmentMode.START
+                        2 -> LyricsAlignmentMode.END
+                        else -> LyricsAlignmentMode.AUTO
+                    },
+                )
+            },
+            index = 4,
+            total = 8,
+            modifier = Modifier.settingsSearchTarget(
+                "mobile_player_lyrics_alignment",
                 targetSettingId,
             ),
         )
@@ -344,8 +388,8 @@ fun PlayerLyricsPresentationSection(
             subtitle = s.playback.lyricsWordSegmentationSubtitle,
             checked = wordSeg,
             onCheckedChange = { AppModel.setLyricsWordSegmentation(it) },
-            index = 3,
-            total = 6,
+            index = 5,
+            total = 8,
             modifier = Modifier.settingsSearchTarget(
                 "mobile_player_lyrics_segmentation",
                 targetSettingId,
@@ -356,8 +400,8 @@ fun PlayerLyricsPresentationSection(
             subtitle = s.playback.smartKaraokeLrcSubtitle,
             checked = smartKaraoke,
             onCheckedChange = { AppModel.setSmartKaraokeLrc(it) },
-            index = 4,
-            total = 6,
+            index = 6,
+            total = 8,
             modifier = Modifier.settingsSearchTarget(
                 "mobile_player_lyrics_karaoke",
                 targetSettingId,
@@ -367,8 +411,8 @@ fun PlayerLyricsPresentationSection(
             title = s.playback.lyricsSource,
             subtitle = s.playback.lyricsSourceNote,
             icon = Icons.Filled.Lyrics,
-            index = 5,
-            total = 6,
+            index = 7,
+            total = 8,
             onClick = onNavigateLyricsPlugin,
             showChevron = true,
             modifier = Modifier.settingsSearchTarget(
