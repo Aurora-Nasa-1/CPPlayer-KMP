@@ -1,9 +1,14 @@
 package cp.player.app.ui.screen
 
-import androidx.compose.foundation.background
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,10 +22,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,8 +46,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -54,6 +68,7 @@ import cp.player.app.ui.component.CpContextMenu
 import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpExpandableText
+import cp.player.app.ui.component.CpHoverReveal
 import cp.player.app.ui.component.CpSelectionTopAppBar
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpTopAppBar
@@ -63,9 +78,11 @@ import cp.player.app.ui.component.PlaylistSortType
 import cp.player.app.ui.component.ScrollColumn
 import cp.player.app.ui.component.SongMenuActions
 import cp.player.app.ui.component.TrackSelectionFloatingBar
+import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.rememberBackContextMenuItem
 import cp.player.app.ui.component.rememberCpListDetailPaneScaffoldNavigator
 import cp.player.app.ui.model.PlaylistDetailUiState
+import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.rememberCoverImageRequest
@@ -281,7 +298,7 @@ internal fun WideLayout(
 
                         Spacer(Modifier.height(14.dp))
 
-                        // 4. 次级快捷胶囊动作轨（包含分享、删除、取消收藏等）
+                        // 4. M3E 表现性次级操作簇：无外框背景，圆形 / 圆角方形不规则交错排列
                         CpAnchoredMenu(
                             expanded = sortMenuExpanded,
                             onDismiss = { sortMenuExpanded = false },
@@ -294,39 +311,28 @@ internal fun WideLayout(
                                 items = playlistMenu,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(MaterialTheme.shapes.largeIncreased)
-                                        .background(cpNestedSurface())
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                ) {
-                                    M3ESecondaryActionsRail(
-                                        isOwner = isOwner,
-                                        onAdd = onAddTracks,
-                                        isFavorite = isFavorite,
-                                        onToggleFavorite = onToggleFavorite,
-                                        onShare = onShare,
-                                        onDelete = onDelete,
-                                        searchActive = isSearchActive,
-                                        onToggleSearch = onToggleSearch,
-                                        currentSort = state.sortType,
-                                        onSortClick = {
-                                            if (windowChromeActive) sortMenuExpanded = true
-                                            else onOpenPlaylistSheet()
-                                        },
-                                        onDownloadAll = onDownloadAll,
-                                        selectionMode = state.selectionMode,
-                                        onEnterSelection = onToggleSelectionMode,
-                                        onOpenOptions = {
-                                            if (windowChromeActive && !playlistMenu.isNullOrEmpty()) moreMenuExpanded = true
-                                            else onOpenPlaylistSheet()
-                                        },
-                                        isDailyRecommend = isDailyRecommend,
-                                        onSaveDailyToPlaylist = onSaveDailyToPlaylist,
-                                        useFlowLayout = true,
-                                    )
-                                }
+                                M3EPlaylistExpressiveActionCluster(
+                                    isOwner = isOwner,
+                                    onAdd = onAddTracks,
+                                    isFavorite = isFavorite,
+                                    onToggleFavorite = onToggleFavorite,
+                                    searchActive = isSearchActive,
+                                    onToggleSearch = onToggleSearch,
+                                    currentSort = state.sortType,
+                                    onSortClick = {
+                                        if (windowChromeActive) sortMenuExpanded = true
+                                        else onOpenPlaylistSheet()
+                                    },
+                                    onDownloadAll = onDownloadAll,
+                                    selectionMode = state.selectionMode,
+                                    onToggleSelection = onToggleSelectionMode,
+                                    onOpenOptions = {
+                                        if (windowChromeActive && !playlistMenu.isNullOrEmpty()) moreMenuExpanded = true
+                                        else onOpenPlaylistSheet()
+                                    },
+                                    isDailyRecommend = isDailyRecommend,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                )
                             }
                         }
                     }
@@ -422,4 +428,236 @@ internal fun WideLayout(
             }
         },
     )
+}
+
+private enum class ExpressiveActionShape {
+    /** 圆形图标钮（46dp × 46dp，按压收缩为 12dp 圆角）。 */
+    Circle,
+    /** 圆角方形图标钮（46dp × 46dp，14dp 圆角，按压收缩为 8dp）。 */
+    Square,
+    /** 宽圆角矩形钮（46dp 高，图标 + 文案，14dp 圆角，按压收缩为 8dp）。 */
+    WideSquare,
+}
+
+private data class ExpressiveClusterAction(
+    val id: String,
+    val label: String,
+    val icon: ImageVector,
+    val shape: ExpressiveActionShape,
+    val active: Boolean = false,
+    val containerColor: Color? = null,
+    val contentColor: Color? = null,
+    val onClick: () -> Unit,
+)
+
+/**
+ * 桌面端歌单左栏的 M3E 表现性次级操作簇。
+ *
+ * 去掉外层卡片底色后，直接悬浮在左栏表面上，以圆形、圆角方形与宽圆角矩形
+ * 交替排布（居中流式折行），按压与切换态带 `MotionScheme.fastSpatialSpec()` 形变动画。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun M3EPlaylistExpressiveActionCluster(
+    isOwner: Boolean,
+    onAdd: (() -> Unit)?,
+    isFavorite: Boolean,
+    onToggleFavorite: (() -> Unit)?,
+    searchActive: Boolean,
+    onToggleSearch: () -> Unit,
+    currentSort: PlaylistSortType,
+    onSortClick: () -> Unit,
+    onDownloadAll: () -> Unit,
+    selectionMode: Boolean,
+    onToggleSelection: () -> Unit,
+    onOpenOptions: () -> Unit,
+    isDailyRecommend: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val sortLabel = when (currentSort) {
+        PlaylistSortType.DEFAULT -> "默认"
+        PlaylistSortType.NAME -> "按名称"
+        PlaylistSortType.ARTIST -> "按歌手"
+    }
+
+    val actions = buildList {
+        if (!isDailyRecommend && onAdd != null) {
+            add(
+                ExpressiveClusterAction(
+                    id = "add",
+                    label = "添加",
+                    icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                    shape = ExpressiveActionShape.WideSquare,
+                    containerColor = colors.secondaryContainer,
+                    contentColor = colors.onSecondaryContainer,
+                    onClick = onAdd,
+                ),
+            )
+        }
+        if (!isDailyRecommend && !isOwner && onToggleFavorite != null && !isFavorite) {
+            add(
+                ExpressiveClusterAction(
+                    id = "favorite",
+                    label = "收藏",
+                    icon = Icons.Filled.BookmarkAdd,
+                    shape = ExpressiveActionShape.Circle,
+                    containerColor = colors.tertiaryContainer,
+                    contentColor = colors.onTertiaryContainer,
+                    onClick = onToggleFavorite,
+                ),
+            )
+        }
+        add(
+            ExpressiveClusterAction(
+                id = "search",
+                label = "搜索",
+                icon = Icons.Filled.Search,
+                shape = if (searchActive) ExpressiveActionShape.Square else ExpressiveActionShape.Circle,
+                active = searchActive,
+                onClick = onToggleSearch,
+            ),
+        )
+        add(
+            ExpressiveClusterAction(
+                id = "sort",
+                label = sortLabel,
+                icon = Icons.AutoMirrored.Filled.Sort,
+                shape = ExpressiveActionShape.WideSquare,
+                onClick = onSortClick,
+            ),
+        )
+        add(
+            ExpressiveClusterAction(
+                id = "download",
+                label = "下载全部",
+                icon = Icons.Filled.Download,
+                shape = ExpressiveActionShape.Circle,
+                onClick = onDownloadAll,
+            ),
+        )
+        add(
+            ExpressiveClusterAction(
+                id = "select",
+                label = "多选",
+                icon = Icons.Filled.SelectAll,
+                shape = if (selectionMode) ExpressiveActionShape.Circle else ExpressiveActionShape.Square,
+                active = selectionMode,
+                onClick = onToggleSelection,
+            ),
+        )
+        add(
+            ExpressiveClusterAction(
+                id = "more",
+                label = "更多",
+                icon = Icons.Filled.MoreVert,
+                shape = ExpressiveActionShape.Circle,
+                onClick = onOpenOptions,
+            ),
+        )
+    }
+
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        actions.forEach { action ->
+            ExpressiveClusterButton(action = action)
+        }
+    }
+}
+
+@Composable
+private fun ExpressiveClusterButton(
+    action: ExpressiveClusterAction,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    val targetCorner = when (action.shape) {
+        ExpressiveActionShape.Circle -> if (pressed) 12.dp else 23.dp
+        ExpressiveActionShape.Square, ExpressiveActionShape.WideSquare -> if (pressed) 8.dp else 14.dp
+    }
+    val cornerRadius by animateDpAsState(
+        targetValue = targetCorner,
+        animationSpec = CpMotion.spatialFast(),
+        label = "playlist_action_corner_${action.id}",
+    )
+    val shape = RoundedCornerShape(cornerRadius)
+
+    val targetContainer = when {
+        action.active -> colors.primaryContainer
+        action.containerColor != null -> action.containerColor
+        else -> cpCardSurface()
+    }
+    val targetContent = when {
+        action.active -> colors.onPrimaryContainer
+        action.contentColor != null -> action.contentColor
+        else -> colors.onSurface
+    }
+    val containerColor by animateColorAsState(
+        targetValue = targetContainer,
+        animationSpec = CpMotion.effects(),
+        label = "playlist_action_bg_${action.id}",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = targetContent,
+        animationSpec = CpMotion.effects(),
+        label = "playlist_action_fg_${action.id}",
+    )
+
+    val isIconOnly = action.shape != ExpressiveActionShape.WideSquare
+    val buttonContent: @Composable () -> Unit = {
+        Surface(
+            onClick = action.onClick,
+            shape = shape,
+            color = containerColor,
+            contentColor = contentColor,
+            interactionSource = interactionSource,
+            modifier = modifier
+                .height(46.dp)
+                .then(if (isIconOnly) Modifier.width(46.dp) else Modifier)
+                .cpPressScale(interactionSource, pressedScale = 0.94f),
+        ) {
+            if (isIconOnly) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = action.icon,
+                        contentDescription = action.label,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = action.icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    CpText(
+                        text = action.label,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                        color = contentColor,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+
+    if (isIconOnly) {
+        CpHoverReveal(fullText = action.label) {
+            buttonContent()
+        }
+    } else {
+        buttonContent()
+    }
 }
