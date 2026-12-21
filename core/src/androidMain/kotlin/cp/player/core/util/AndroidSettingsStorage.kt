@@ -19,6 +19,25 @@ class AndroidSettingsStorage(
     override fun remove(key: String) = prefs.edit().remove(key).apply()
     override fun contains(key: String): Boolean = prefs.contains(key)
     override fun clear() = prefs.edit().clear().apply()
+    override fun getAll(): Map<String, String> {
+        val result = LinkedHashMap<String, String>()
+        prefs.all.forEach { (k, v) ->
+            if (v != null) result[k] = v.toString()
+        }
+        return result
+    }
+    override fun putAll(entries: Map<String, String>) {
+        if (entries.isEmpty()) return
+        prefs.edit().apply {
+            entries.forEach { (k, v) -> putString(k, v) }
+        }.apply()
+    }
+    override fun replaceAll(entries: Map<String, String>) {
+        prefs.edit().apply {
+            clear()
+            entries.forEach { (k, v) -> putString(k, v) }
+        }.apply()
+    }
 }
 
 /** Android 默认存储工厂：使用应用 Context（由调用方注入）。 */
@@ -29,7 +48,24 @@ fun initKmpAndroidContext(context: Context) {
     if (appContext == null) appContext = context.applicationContext
 }
 
+/** 取回已注入的应用级 Context（供 core 的 Android 平台实现访问 ContentResolver）。 */
+internal fun kmpAndroidAppContext(): Context? = appContext
+
 actual fun defaultSettingsStorage(namespace: String): SettingsStorage {
     val ctx = appContext ?: error("Call initKmpAndroidContext(context) in Application.onCreate() first")
     return AndroidSettingsStorage(ctx, namespace)
+}
+
+actual fun listSettingsNamespaces(): List<String> {
+    val ctx = appContext ?: return emptyList()
+    val prefsDir = java.io.File(ctx.applicationInfo.dataDir, "shared_prefs")
+    if (!prefsDir.isDirectory) return emptyList()
+    return prefsDir.listFiles()
+        ?.asSequence()
+        ?.filter { it.isFile && it.name.endsWith(".xml") }
+        ?.map { it.name.removeSuffix(".xml") }
+        ?.filter { it.isNotBlank() }
+        ?.sorted()
+        ?.toList()
+        .orEmpty()
 }

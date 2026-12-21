@@ -67,6 +67,19 @@ class DesktopSettingsStorage(
     override fun remove(key: String) { store.remove(key); persist() }
     override fun contains(key: String): Boolean = store.containsKey(key)
     override fun clear() { store.clear(); persist() }
+    override fun getAll(): Map<String, String> = HashMap(store)
+    override fun putAll(entries: Map<String, String>) {
+        if (entries.isEmpty()) return
+        store.putAll(entries)
+        persist()
+    }
+    override fun replaceAll(entries: Map<String, String>) {
+        synchronized(fileLock) {
+            store.clear()
+            store.putAll(entries)
+            persist()
+        }
+    }
 
     companion object {
         /**
@@ -106,3 +119,16 @@ class DesktopSettingsStorage(
 
 actual fun defaultSettingsStorage(namespace: String): SettingsStorage =
     DesktopSettingsStorage.shared(namespace)
+
+actual fun listSettingsNamespaces(): List<String> {
+    val root = DesktopDataDir.root()
+    if (!root.isDirectory) return emptyList()
+    return root.listFiles()
+        ?.asSequence()
+        ?.filter { it.isFile && it.name.endsWith(".properties") }
+        ?.map { it.name.removeSuffix(".properties") }
+        ?.filter { it.isNotBlank() }
+        ?.sorted()
+        ?.toList()
+        .orEmpty()
+}
