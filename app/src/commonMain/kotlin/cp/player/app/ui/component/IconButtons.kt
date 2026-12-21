@@ -33,7 +33,7 @@ fun CpBackButton(
             Icon(
                 imageVector = CpAppBarIcons.Back,
                 contentDescription = label,
-                modifier = Modifier.size(CpIconSize.action),
+                modifier = Modifier.size(CpIconSize.list),
             )
         }
     }

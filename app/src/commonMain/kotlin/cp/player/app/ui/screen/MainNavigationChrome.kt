@@ -86,6 +86,7 @@ import cp.player.app.ui.component.CpAppBarIcons
 import cp.player.app.ui.component.CpAppBarStyle
 import cp.player.app.ui.component.CpBackButton
 import cp.player.app.ui.component.CpHoverReveal
+import cp.player.app.ui.component.CpIconSize
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpTopAppBar
 import cp.player.app.ui.component.CpTopBarActionButton
@@ -251,6 +252,7 @@ internal fun AppTopBar(
                     Icon(
                         CpAppBarIcons.Menu,
                         contentDescription = s.navigation.musicSpace,
+                        modifier = Modifier.size(CpIconSize.list),
                     )
                 }
             }
@@ -282,32 +284,14 @@ internal fun AppTopBar(
                 add(
                     TopBarAction(
                         icon = {
-                            Icon(CpAppBarIcons.Search, contentDescription = s.navigation.tabSearch)
+                            Icon(
+                                CpAppBarIcons.Search,
+                                contentDescription = s.navigation.tabSearch,
+                                modifier = Modifier.size(CpIconSize.list),
+                            )
                         },
                         onClick = onOpenSearch,
                         label = s.navigation.tabSearch,
-                    ),
-                )
-            }
-            if (showDynamicAction) {
-                add(
-                    TopBarAction(
-                        icon = {
-                            Icon(CpAppBarIcons.DynamicFeed, contentDescription = s.navigation.tabDynamic)
-                        },
-                        onClick = onOpenDynamic,
-                        label = s.navigation.tabDynamic,
-                    ),
-                )
-            }
-            if (showMessagesAction) {
-                add(
-                    TopBarAction(
-                        icon = {
-                            Icon(CpAppBarIcons.Message, contentDescription = s.navigation.messages)
-                        },
-                        onClick = onOpenMessages,
-                        label = s.navigation.messages,
                     ),
                 )
             }
@@ -315,10 +299,44 @@ internal fun AppTopBar(
                 add(
                     TopBarAction(
                         icon = {
-                            Icon(CpAppBarIcons.Settings, contentDescription = s.navigation.settings)
+                            Icon(
+                                CpAppBarIcons.Settings,
+                                contentDescription = s.navigation.settings,
+                                modifier = Modifier.size(CpIconSize.list),
+                            )
                         },
                         onClick = onOpenSettings,
                         label = s.navigation.settings,
+                    ),
+                )
+            }
+            if (showMessagesAction) {
+                add(
+                    TopBarAction(
+                        icon = {
+                            Icon(
+                                CpAppBarIcons.Message,
+                                contentDescription = s.navigation.messages,
+                                modifier = Modifier.size(CpIconSize.list),
+                            )
+                        },
+                        onClick = onOpenMessages,
+                        label = s.navigation.messages,
+                    ),
+                )
+            }
+            if (showDynamicAction) {
+                add(
+                    TopBarAction(
+                        icon = {
+                            Icon(
+                                CpAppBarIcons.DynamicFeed,
+                                contentDescription = s.navigation.tabDynamic,
+                                modifier = Modifier.size(CpIconSize.list),
+                            )
+                        },
+                        onClick = onOpenDynamic,
+                        label = s.navigation.tabDynamic,
                     ),
                 )
             }
@@ -331,7 +349,7 @@ internal fun AppTopBar(
             {}
         } else {
             {
-                CpAppBarActionRow(actions = shellActions, maxItemCount = 3)
+                CpAppBarActionRow(actions = shellActions, maxItemCount = 2)
             }
         }
 
@@ -394,7 +412,11 @@ private fun AccountEntryContent(avatarUrl: String?, contentDescription: String) 
             contentScale = ContentScale.Crop,
         )
     } else {
-        Icon(CpAppBarIcons.Person, contentDescription = contentDescription)
+        Icon(
+            CpAppBarIcons.Person,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(CpIconSize.list),
+        )
     }
 }
 

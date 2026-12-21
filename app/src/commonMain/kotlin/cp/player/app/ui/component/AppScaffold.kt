@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AppBarOverflowIndicator
@@ -13,8 +14,6 @@ import androidx.compose.material3.AppBarRow
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconToggleButton
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -44,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
+import cp.player.app.i18n.CpStrings
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.LocalIsDarkTheme
@@ -137,10 +137,39 @@ internal fun MobileTabScaffold(
                         Icon(
                             CpAppBarIcons.Search,
                             contentDescription = s.navigation.tabSearch,
+                            modifier = Modifier.size(CpIconSize.list),
                         )
                     },
                     onClick = chrome.onOpenSearch,
                     label = s.navigation.tabSearch,
+                ),
+            )
+        }
+        add(
+            TopBarAction(
+                icon = {
+                    Icon(
+                        CpAppBarIcons.Settings,
+                        contentDescription = s.navigation.settings,
+                        modifier = Modifier.size(CpIconSize.list),
+                    )
+                },
+                onClick = chrome.onOpenSettings,
+                label = s.navigation.settings,
+            ),
+        )
+        if (chrome.showMessagesAction) {
+            add(
+                TopBarAction(
+                    icon = {
+                        Icon(
+                            CpAppBarIcons.Message,
+                            contentDescription = s.navigation.messages,
+                            modifier = Modifier.size(CpIconSize.list),
+                        )
+                    },
+                    onClick = chrome.onOpenMessages,
+                    label = s.navigation.messages,
                 ),
             )
         }
@@ -151,6 +180,7 @@ internal fun MobileTabScaffold(
                         Icon(
                             CpAppBarIcons.DynamicFeed,
                             contentDescription = s.navigation.tabDynamic,
+                            modifier = Modifier.size(CpIconSize.list),
                         )
                     },
                     onClick = chrome.onOpenDynamic,
@@ -158,32 +188,6 @@ internal fun MobileTabScaffold(
                 ),
             )
         }
-        if (chrome.showMessagesAction) {
-            add(
-                TopBarAction(
-                    icon = {
-                        Icon(
-                            CpAppBarIcons.Message,
-                            contentDescription = s.navigation.messages,
-                        )
-                    },
-                    onClick = chrome.onOpenMessages,
-                    label = s.navigation.messages,
-                ),
-            )
-        }
-        add(
-            TopBarAction(
-                icon = {
-                    Icon(
-                        CpAppBarIcons.Settings,
-                        contentDescription = s.navigation.settings,
-                    )
-                },
-                onClick = chrome.onOpenSettings,
-                label = s.navigation.settings,
-            ),
-        )
     }
     AppScaffold(
         title = { CpText(title, maxLines = 1) },
@@ -196,6 +200,7 @@ internal fun MobileTabScaffold(
                     Icon(
                         CpAppBarIcons.Menu,
                         contentDescription = s.navigation.musicSpace,
+                        modifier = Modifier.size(CpIconSize.list),
                     )
                 }
             }
@@ -234,9 +239,11 @@ data class TopBarAction(
 )
 
 /**
- * 顶栏或内联动作栏中的单颗 M3E 图标按钮（供独立动作行、侧栏与双栏正文顶部共用）。
+ * 顶栏或内联动作栏中的单颗 M3E 无底色标准图标按钮（供独立动作行、侧栏与双栏正文顶部共用）。
  *
- * 使用 M3E 原生 `IconButtonDefaults.shapes()` / `IconButtonDefaults.toggleableShapes()` 弹簧按压形变。
+ * 与 `CpAppBarIconButton` 保持一致的无容器视觉：常态为 `IconButton`（无底色、20dp 图标、48dp 触控区）；
+ * 选中态无自定义配色时使用 `IconToggleButton`（图标切为 `primary`），仅当调用方显式指定
+ * `selectedContainerColor` / `selectedContentColor`（如音效页电源开关）时才使用 `FilledIconToggleButton`。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -246,52 +253,52 @@ fun CpTopBarActionButton(
     selected: Boolean = false,
     enabled: Boolean = true,
 ) {
-    val containerColor by animateColorAsState(
-        targetValue = if (selected) {
-            action.selectedContainerColor.takeIf { it != Color.Unspecified }
-                ?: MaterialTheme.colorScheme.primaryContainer
-        } else {
-            cpTopBarButtonSurface()
-        },
-        animationSpec = CpMotion.effects(),
-        label = "topBarActionContainer",
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) {
-            action.selectedContentColor.takeIf { it != Color.Unspecified }
-                ?: MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurface
-        },
-        animationSpec = CpMotion.effects(),
-        label = "topBarActionContent",
-    )
-    if (selected) {
-        FilledTonalIconToggleButton(
+    val hasCustomSelectedColor = action.selectedContainerColor != Color.Unspecified ||
+        action.selectedContentColor != Color.Unspecified
+    if (selected && hasCustomSelectedColor) {
+        val containerColor by animateColorAsState(
+            targetValue = action.selectedContainerColor.takeIf { it != Color.Unspecified }
+                ?: MaterialTheme.colorScheme.primaryContainer,
+            animationSpec = CpMotion.effects(),
+            label = "topBarActionContainer",
+        )
+        val contentColor by animateColorAsState(
+            targetValue = action.selectedContentColor.takeIf { it != Color.Unspecified }
+                ?: MaterialTheme.colorScheme.onPrimaryContainer,
+            animationSpec = CpMotion.effects(),
+            label = "topBarActionContent",
+        )
+        FilledIconToggleButton(
             checked = true,
             onCheckedChange = { action.onClick() },
             enabled = enabled,
             shapes = IconButtonDefaults.toggleableShapes(),
-            modifier = modifier.size(40.dp),
+            modifier = modifier,
             colors = IconButtonDefaults.filledIconToggleButtonColors(
-                containerColor = cpTopBarButtonSurface(),
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 checkedContainerColor = containerColor,
                 checkedContentColor = contentColor,
             ),
         ) {
             action.icon()
         }
+    } else if (selected) {
+        IconToggleButton(
+            checked = true,
+            onCheckedChange = { action.onClick() },
+            enabled = enabled,
+            shapes = IconButtonDefaults.toggleableShapes(),
+            modifier = modifier,
+        ) {
+            action.icon()
+        }
     } else {
-        FilledTonalIconButton(
+        IconButton(
             onClick = action.onClick,
             enabled = enabled,
             shapes = IconButtonDefaults.shapes(),
-            modifier = modifier.size(40.dp),
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = containerColor,
-                contentColor = contentColor,
-            ),
+            modifier = modifier,
         ) {
             action.icon()
         }
@@ -463,6 +470,17 @@ internal fun CpTopAppBar(
         enabled = liquidGlass && isTopBarCollapsed,
     )
 
+    val isNonEnglish = cpStrings() !== CpStrings.en
+    val alignedTitle: @Composable () -> Unit = if (subtitle == null && isNonEnglish) {
+        {
+            Box(modifier = Modifier.offset(y = 1.dp)) {
+                title()
+            }
+        }
+    } else {
+        title
+    }
+
     CompositionLocalProvider(LocalTopBarCollapsed provides isTopBarCollapsed) {
         when (style) {
             CpAppBarStyle.Small -> {
@@ -479,7 +497,7 @@ internal fun CpTopAppBar(
                     )
                 } else {
                     TopAppBar(
-                        title = title,
+                        title = alignedTitle,
                         modifier = glassModifier,
                         navigationIcon = navigationIcon,
                         actions = actions,
@@ -491,7 +509,7 @@ internal fun CpTopAppBar(
             }
             CpAppBarStyle.MediumFlexible -> {
                 MediumFlexibleTopAppBar(
-                    title = title,
+                    title = alignedTitle,
                     modifier = glassModifier,
                     subtitle = subtitle,
                     navigationIcon = navigationIcon,
@@ -503,7 +521,7 @@ internal fun CpTopAppBar(
             }
             CpAppBarStyle.LargeFlexible -> {
                 LargeFlexibleTopAppBar(
-                    title = title,
+                    title = alignedTitle,
                     modifier = glassModifier,
                     subtitle = subtitle,
                     navigationIcon = navigationIcon,
@@ -564,6 +582,7 @@ internal fun CpSelectionTopAppBar(
                     Icon(
                         imageVector = CpAppBarIcons.Close,
                         contentDescription = s.library.exitSelection,
+                        modifier = Modifier.size(CpIconSize.list),
                     )
                 }
             }
@@ -635,7 +654,7 @@ fun AppScaffold(
         CpAppBarActionRow(
             actions = topBarActions,
             selected = topBarActionSelected,
-            maxItemCount = 3,
+            maxItemCount = 2,
         )
     }
 

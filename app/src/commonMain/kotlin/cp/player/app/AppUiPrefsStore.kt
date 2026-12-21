@@ -114,7 +114,7 @@ internal class AppUiPrefsStore(
 
     // ---- 导航与手势 ----
 
-    val bottomBarAutoHidePref = boolPref(settingsProvider, KEY_BOTTOM_BAR_AUTO_HIDE, default = false)
+    val bottomBarAutoHidePref = boolPref(settingsProvider, KEY_BOTTOM_BAR_AUTO_HIDE, default = true)
     val bottomBarStylePref = StoredPref(
         storage = settingsProvider,
         key = KEY_BOTTOM_BAR_STYLE,
@@ -164,7 +164,7 @@ internal class AppUiPrefsStore(
     val playlistFastScrollbarPref = boolPref(settingsProvider, KEY_PLAYLIST_FAST_SCROLLBAR, default = isAndroidPlatform())
     val songItemSwipeActionsPref = boolPref(settingsProvider, KEY_SONG_ITEM_SWIPE_ACTIONS, default = true)
     val showMiniPlayerLyricsPref = boolPref(settingsProvider, KEY_SHOW_MINI_PLAYER_LYRICS, default = true)
-    val miniPlayerFloatingPref = boolPref(settingsProvider, KEY_MINI_PLAYER_FLOATING, default = true)
+    val miniPlayerFloatingPref = boolPref(settingsProvider, KEY_MINI_PLAYER_FLOATING, default = false)
     val showRubyLyricsPref = boolPref(settingsProvider, KEY_SHOW_RUBY_LYRICS, default = true)
     val lyricsWordSegmentationPref = boolPref(settingsProvider, KEY_LYRICS_WORD_SEGMENTATION, default = true)
     val smartKaraokeLrcPref = boolPref(settingsProvider, KEY_SMART_KARAOKE_LRC, default = false) { enabled ->

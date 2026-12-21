@@ -293,6 +293,7 @@ fun <T> TrackListShell(
                             Icon(
                                 imageVector = if (selection.allSelected) CpAppBarIcons.Deselect else CpAppBarIcons.SelectAll,
                                 contentDescription = if (selection.allSelected) s.library.deselectAll else s.library.selectAll,
+                                modifier = Modifier.size(CpIconSize.list),
                             )
                         },
                         onClick = selection.onToggleAll,
@@ -307,7 +308,7 @@ fun <T> TrackListShell(
                 windowInsets = topBarInsets,
                 scrollBehavior = scrollBehavior,
                 actions = {
-                    CpAppBarActionRow(actions = actions, maxItemCount = 4)
+                    CpAppBarActionRow(actions = actions, maxItemCount = 3)
                 },
             )
         } else if (title != null && search?.active == true) {
@@ -327,7 +328,11 @@ fun <T> TrackListShell(
                     add(
                         TopBarAction(
                             icon = {
-                                Icon(CpAppBarIcons.Search, contentDescription = s.common.search)
+                                Icon(
+                                    CpAppBarIcons.Search,
+                                    contentDescription = s.common.search,
+                                    modifier = Modifier.size(CpIconSize.list),
+                                )
                             },
                             onClick = { search.onToggle(true) },
                             label = s.common.search,
@@ -341,6 +346,7 @@ fun <T> TrackListShell(
                                 Icon(
                                     imageVector = if (selection.allSelected) CpAppBarIcons.Deselect else CpAppBarIcons.SelectAll,
                                     contentDescription = if (selection.allSelected) s.library.deselectAll else s.library.selectAll,
+                                    modifier = Modifier.size(CpIconSize.list),
                                 )
                             },
                             onClick = selection.onToggleAll,
@@ -352,7 +358,11 @@ fun <T> TrackListShell(
                     add(
                         TopBarAction(
                             icon = {
-                                Icon(CpAppBarIcons.MoreVert, contentDescription = s.library.moreOptions)
+                                Icon(
+                                    CpAppBarIcons.MoreVert,
+                                    contentDescription = s.library.moreOptions,
+                                    modifier = Modifier.size(CpIconSize.list),
+                                )
                             },
                             onClick = onOverflow,
                             label = s.library.moreOptions,
@@ -368,7 +378,7 @@ fun <T> TrackListShell(
                     }
                 },
                 actions = {
-                    CpAppBarActionRow(actions = barActions, maxItemCount = 3)
+                    CpAppBarActionRow(actions = barActions, maxItemCount = 2)
                 },
                 style = CpAppBarStyle.Small,
                 windowInsets = topBarInsets,

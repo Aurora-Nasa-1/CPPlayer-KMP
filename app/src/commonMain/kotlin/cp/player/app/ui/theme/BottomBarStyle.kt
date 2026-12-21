@@ -14,7 +14,7 @@ enum class BottomBarStyle(internal val preference: String) {
 
     companion object {
         internal fun fromPreference(value: String?): BottomBarStyle =
-            entries.firstOrNull { it.preference == value } ?: DEFAULT
+            entries.firstOrNull { it.preference == value } ?: FULL_WIDTH
     }
 }
 

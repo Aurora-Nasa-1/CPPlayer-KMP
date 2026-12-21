@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -46,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp as lerpDp
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.model.MobilePlayerCustomConfig
 import cp.player.app.ui.theme.CpMotion
@@ -57,6 +60,7 @@ import cp.player.app.ui.util.resolveMergedPlayMode
 import cp.player.core.music.TrackSummary
 import cp.player.core.playback.PlaybackUiState
 import kotlinx.coroutines.flow.Flow
+import kotlin.math.abs
 
 /**
  * 底部播控组合：进度条 + 雕塑感三键主走带 + 精简模式坞（合并播放模式 / 红心 / 更多 | 歌词）。
@@ -167,15 +171,13 @@ internal fun ExpressivePlayerBottomDock(
 }
 
 /**
- * M3E 三段式顶栏页面指示器：**三个点**。
+ * M3E 三段式顶栏页面指示器：**紧凑胶囊内的三个点**。
  *
- * 设计取舍：三段式顶栏中间只剩这么一点空间，旧实现（图标 + 文字胶囊，选中页展开）在
- * 360dp 宽屏上会把两侧的收起钮与动作簇挤成「两窄条」，而它承载的信息其实只有
- * 「当前位置 + 可去几页」。所以收成最朴素的点：
- *
- * - 未选中 = 5dp 圆点、`onSurfaceVariant` 32% 透明度；
- * - 选中 = 16dp 圆头短横、主题 primary；
- * - 触摸目标仍是 26×32dp 一枚，三个点整串只占 78dp，两侧按钮再也不会被压缩。
+ * - 外层为 22dp 高的微弱吨位圆角胶囊，与顶栏按钮材质一致，紧致不散落；
+ * - 未选中 = 5dp 圆点、`onSurfaceVariant` 36% 透明度；
+ * - 选中 = 14dp 圆头短横、主题 primary，随横滑偏移连续插值过渡；
+ * - 点间留白 5dp，整串视觉宽约 49dp，窄屏下绝对居中也不挤压两侧按钮；
+ * - 每个点保持 32dp 纵向热区与完整无障碍语义标签。
  */
 @Composable
 internal fun ExpressiveThreePaneDots(
@@ -183,10 +185,10 @@ internal fun ExpressiveThreePaneDots(
     supportsComments: Boolean,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    currentPageOffsetFraction: Float = 0f,
 ) {
     val s = cpStrings()
     val colors = MaterialTheme.colorScheme
-    // 文字只用于无障碍播报，视觉上不出现。
     val labels = remember(supportsComments, s) {
         listOf(
             s.player.tabLyrics,
@@ -194,43 +196,53 @@ internal fun ExpressiveThreePaneDots(
             if (supportsComments) s.player.tabComments else s.player.tabQueue,
         )
     }
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+    val pagePosition = (currentPage + currentPageOffsetFraction).coerceIn(0f, labels.lastIndex.toFloat())
+    val inactiveColor = colors.onSurfaceVariant.copy(alpha = 0.36f)
+    val activeColor = colors.primary
+    Box(
+        modifier = modifier.testTag("three-pane-dots"),
+        contentAlignment = Alignment.Center,
     ) {
-        labels.forEachIndexed { index, label ->
-            val selected = currentPage == index
-            val dotWidth by animateDpAsState(
-                targetValue = if (selected) 22.dp else 6.dp,
-                animationSpec = CpMotion.spatial(),
-                label = "threePaneDotWidth$index",
-            )
-            val dotColor by animateColorAsState(
-                targetValue = if (selected) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.32f),
-                animationSpec = CpMotion.effectsFast(),
-                label = "threePaneDotColor$index",
-            )
-            Box(
-                modifier = Modifier
-                    .size(width = 26.dp, height = 32.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.Tab,
-                        onClickLabel = s.player.switchToTab(label),
-                        onClick = { onSelect(index) },
-                    )
-                    .semantics { contentDescription = s.player.switchToTab(label) },
-                contentAlignment = Alignment.Center,
-            ) {
+        // 视觉胶囊 22dp 高（外框比 32dp 热区上下各内缩 5dp）
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .padding(vertical = 5.dp)
+                .clip(CircleShape)
+                .background(colors.onSurface.copy(alpha = 0.09f))
+                .border(0.5.dp, colors.outlineVariant.copy(alpha = 0.14f), CircleShape),
+        )
+        Row(
+            modifier = Modifier.padding(horizontal = 5.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            labels.forEachIndexed { index, label ->
+                val activeFraction = (1f - abs(pagePosition - index)).coerceIn(0f, 1f)
+                val dotWidth = lerpDp(5.dp, 14.dp, activeFraction)
+                val dotColor = lerpColor(inactiveColor, activeColor, activeFraction)
                 Box(
-                    Modifier
-                        .width(dotWidth)
-                        .height(5.dp)
-                        .clip(CircleShape)
-                        .background(dotColor),
-                )
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Tab,
+                            onClickLabel = s.player.switchToTab(label),
+                            onClick = { onSelect(index) },
+                        )
+                        .padding(horizontal = 2.5.dp)
+                        .semantics { contentDescription = s.player.switchToTab(label) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .width(dotWidth)
+                            .height(5.dp)
+                            .clip(CircleShape)
+                            .background(dotColor),
+                    )
+                }
             }
         }
     }

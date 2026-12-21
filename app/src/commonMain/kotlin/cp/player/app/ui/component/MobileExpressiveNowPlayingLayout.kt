@@ -302,145 +302,153 @@ internal fun MobileExpressiveNowPlayingLayout(
                     enter = CpMotion.immersiveBarEnter(fromTop = true),
                     exit = CpMotion.immersiveBarExit(fromTop = true),
                 ) {
-                    Row(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = metrics.topOuterPadding, bottom = metrics.topBarBottomPadding)
                             .then(dismissGesture),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(metrics.topBarGap),
                     ) {
-                        val collapseInteraction = remember { MutableInteractionSource() }
-                        Surface(
-                            onClick = onBack,
-                            modifier = Modifier
-                                .size(metrics.topButtonSize)
-                                .cpPressScale(collapseInteraction, pressedScale = 0.90f)
-                                .semantics { contentDescription = s.player.collapse }
-                                .testTag("player-collapse"),
-                            shape = CircleShape,
-                            color = topTonalColor,
-                            contentColor = colors.onSurface,
-                            interactionSource = collapseInteraction,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(metrics.topBarGap),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                                    contentDescription = s.player.collapse,
-                                    modifier = Modifier.size(if (metrics.narrow) 22.dp else 24.dp),
-                                )
+                            val collapseInteraction = remember { MutableInteractionSource() }
+                            Surface(
+                                onClick = onBack,
+                                modifier = Modifier
+                                    .size(metrics.topButtonSize)
+                                    .cpPressScale(collapseInteraction, pressedScale = 0.90f)
+                                    .semantics { contentDescription = s.player.collapse }
+                                    .testTag("player-collapse"),
+                                shape = CircleShape,
+                                color = topTonalColor,
+                                contentColor = colors.onSurface,
+                                interactionSource = collapseInteraction,
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = s.player.collapse,
+                                        modifier = Modifier.size(if (metrics.narrow) 22.dp else 24.dp),
+                                    )
+                                }
                             }
-                        }
 
-                        Box(
-                            modifier = Modifier.weight(1f),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (threePaneMode && pagerState != null) {
-                                ExpressiveThreePaneDots(
-                                    currentPage = pagerState.currentPage,
-                                    supportsComments = supportsComments,
-                                    onSelect = { page ->
-                                        haptics.perform(CpHaptic.Tick)
-                                        scope.launch { pagerState.animateScrollToPage(page) }
-                                    },
+                            Box(
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (!threePaneMode || pagerState == null) {
+                                    val showHeaderTrack = track != null && (lyricsExpanded || !config.posterMode)
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = showHeaderTrack,
+                                        enter = fadeIn(CpMotion.effectsFast()),
+                                        exit = fadeOut(CpMotion.effectsFast()),
+                                    ) {
+                                        if (track != null) {
+                                            TrackHeading(
+                                                track = track,
+                                                large = false,
+                                                onArtistClick = onArtistClick,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                titleModifier = titleModifier,
+                                                artistModifier = artistModifier,
+                                                marqueeEnabled = state.isPlaying && !isTransitionRunning,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            val activePane = if (threePaneMode && pagerState != null) pagerState.currentPage else 1
+                            val topActions = buildList {
+                                when {
+                                    isLyricsViewActive -> {
+                                        add(
+                                            CpConnectedIconAction(
+                                                icon = Icons.Rounded.Translate,
+                                                contentDescription = s.player.translation,
+                                                onClick = onToggleTranslation,
+                                                selected = config.showTranslation,
+                                            ),
+                                        )
+                                        if (isAndroidPlatform()) {
+                                            add(
+                                                CpConnectedIconAction(
+                                                    icon = if (isImmersive) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                                    contentDescription = if (isImmersive) s.player.exitImmersive else s.player.immersive,
+                                                    onClick = onToggleImmersive,
+                                                    selected = isImmersive,
+                                                ),
+                                            )
+                                        } else {
+                                            add(
+                                                CpConnectedIconAction(
+                                                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                                    contentDescription = s.player.queue,
+                                                    onClick = onQueue,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                    threePaneMode && activePane == 2 -> {
+                                        if (supportsComments) {
+                                            add(
+                                                CpConnectedIconAction(
+                                                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                                    contentDescription = s.player.queue,
+                                                    onClick = onQueue,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                    else -> {
+                                        if (onTogglePosterMode != null) {
+                                            add(
+                                                CpConnectedIconAction(
+                                                    icon = Icons.Rounded.AutoAwesome,
+                                                    contentDescription = s.player.togglePosterMode,
+                                                    onClick = onTogglePosterMode,
+                                                    selected = config.posterMode,
+                                                ),
+                                            )
+                                        }
+                                        add(
+                                            CpConnectedIconAction(
+                                                icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                                contentDescription = s.player.queue,
+                                                onClick = onQueue,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                            if (topActions.isNotEmpty()) {
+                                CpExpressiveConnectedIconCluster(
+                                    actions = topActions,
+                                    buttonSize = metrics.topButtonSize,
+                                    containerColor = topTonalColor,
+                                    selectedContainerColor = colors.primaryContainer,
+                                    contentColor = colors.onSurface,
+                                    selectedContentColor = colors.onPrimaryContainer,
                                 )
                             } else {
-                                val showHeaderTrack = track != null && (lyricsExpanded || !config.posterMode)
-                                androidx.compose.animation.AnimatedVisibility(
-                                    visible = showHeaderTrack,
-                                    enter = fadeIn(CpMotion.effectsFast()),
-                                    exit = fadeOut(CpMotion.effectsFast()),
-                                ) {
-                                    if (track != null) {
-                                        TrackHeading(
-                                            track = track,
-                                            large = false,
-                                            onArtistClick = onArtistClick,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            titleModifier = titleModifier,
-                                            artistModifier = artistModifier,
-                                            marqueeEnabled = state.isPlaying && !isTransitionRunning,
-                                        )
-                                    }
-                                }
+                                Spacer(Modifier.size(metrics.topButtonSize))
                             }
                         }
 
-                        val activePane = if (threePaneMode && pagerState != null) pagerState.currentPage else 1
-                        val topActions = buildList {
-                            when {
-                                isLyricsViewActive -> {
-                                    add(
-                                        CpConnectedIconAction(
-                                            icon = Icons.Rounded.Translate,
-                                            contentDescription = s.player.translation,
-                                            onClick = onToggleTranslation,
-                                            selected = config.showTranslation,
-                                        ),
-                                    )
-                                    if (isAndroidPlatform()) {
-                                        add(
-                                            CpConnectedIconAction(
-                                                icon = if (isImmersive) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                                contentDescription = if (isImmersive) s.player.exitImmersive else s.player.immersive,
-                                                onClick = onToggleImmersive,
-                                                selected = isImmersive,
-                                            ),
-                                        )
-                                    } else {
-                                        add(
-                                            CpConnectedIconAction(
-                                                icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                                                contentDescription = s.player.queue,
-                                                onClick = onQueue,
-                                            ),
-                                        )
-                                    }
-                                }
-                                threePaneMode && activePane == 2 -> {
-                                    if (supportsComments) {
-                                        add(
-                                            CpConnectedIconAction(
-                                                icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                                                contentDescription = s.player.queue,
-                                                onClick = onQueue,
-                                            ),
-                                        )
-                                    }
-                                }
-                                else -> {
-                                    if (onTogglePosterMode != null) {
-                                        add(
-                                            CpConnectedIconAction(
-                                                icon = Icons.Rounded.AutoAwesome,
-                                                contentDescription = s.player.togglePosterMode,
-                                                onClick = onTogglePosterMode,
-                                                selected = config.posterMode,
-                                            ),
-                                        )
-                                    }
-                                    add(
-                                        CpConnectedIconAction(
-                                            icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                                            contentDescription = s.player.queue,
-                                            onClick = onQueue,
-                                        ),
-                                    )
-                                }
-                            }
-                        }
-                        if (topActions.isNotEmpty()) {
-                            CpExpressiveConnectedIconCluster(
-                                actions = topActions,
-                                buttonSize = metrics.topButtonSize,
-                                containerColor = topTonalColor,
-                                selectedContainerColor = colors.primaryContainer,
-                                contentColor = colors.onSurface,
-                                selectedContentColor = colors.onPrimaryContainer,
+                        if (threePaneMode && pagerState != null) {
+                            ExpressiveThreePaneDots(
+                                currentPage = pagerState.currentPage,
+                                currentPageOffsetFraction = pagerState.currentPageOffsetFraction,
+                                supportsComments = supportsComments,
+                                onSelect = { page ->
+                                    haptics.perform(CpHaptic.Tick)
+                                    scope.launch { pagerState.animateScrollToPage(page) }
+                                },
+                                modifier = Modifier.align(Alignment.Center),
                             )
-                        } else {
-                            Spacer(Modifier.size(metrics.topButtonSize))
                         }
                     }
                 }
