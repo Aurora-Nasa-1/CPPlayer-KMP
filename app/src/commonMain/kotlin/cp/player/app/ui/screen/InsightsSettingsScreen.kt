@@ -8,6 +8,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.ThumbDownOffAlt
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -217,6 +218,17 @@ class InsightsSettingsScreen : RoutePage {
                                 onConfirm = { AppModel.clearListeningRecords() },
                             )
                         },
+                    )
+                }
+
+                SettingsSection(title = ins.dislikeListTitle) {
+                    SettingsClickItem(
+                        title = ins.dislikeListTitle,
+                        subtitle = ins.dislikeListNote,
+                        icon = Icons.Filled.ThumbDownOffAlt,
+                        index = 0,
+                        total = 1,
+                        onClick = { navigator.push(AppRoute.DislikeList) },
                     )
                 }
             }

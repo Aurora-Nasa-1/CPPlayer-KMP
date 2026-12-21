@@ -138,6 +138,33 @@ interface InsightStrings {
     fun annualBannerTitle(year: Int): String
     fun annualBannerSubtitle(duration: String, tracks: Int): String
     val annualBannerAction: String
+
+    // —— 云端听歌数据互通 ——
+    val cloudSyncTitle: String
+    val cloudSyncNote: String
+    val cloudSyncRefresh: String
+    val cloudSyncSyncing: String
+    val cloudSyncWeek: String
+    val cloudSyncMonth: String
+    val cloudSyncAllTime: String
+    val cloudSyncTotalDuration: String
+    val cloudSyncTotalPlays: String
+    val cloudSyncTodayPlays: String
+    val cloudSyncEmpty: String
+    val cloudSyncUnsupported: String
+    val cloudSyncFailed: String
+    fun cloudSyncPlayCount(count: Int): String
+
+    // —— 不感兴趣歌曲列表（M3E）——
+    val dislikeListTitle: String
+    val dislikeListNote: String
+    val dislikeListRefresh: String
+    val dislikeListLoading: String
+    val dislikeListEmptyTitle: String
+    val dislikeListEmptyNote: String
+    val dislikeListUnsupported: String
+    val dislikeListFailed: String
+    fun dislikeListCount(count: Int): String
     val annualBannerDismiss: String
     fun annualDialogTitle(year: Int): String
     fun annualDialogBody(duration: String, topArtist: String?): String
@@ -423,6 +450,31 @@ object InsightStringsZh : InsightStrings {
     override fun annualBannerTitle(year: Int) = "你的 $year 年度听歌总结已就绪"
     override fun annualBannerSubtitle(duration: String, tracks: Int) = "这一年聆听 $duration · 邂逅 $tracks 首旋律，点击开启回顾"
     override val annualBannerAction = "立即开启"
+
+    override val cloudSyncTitle = "云端听歌数据"
+    override val cloudSyncNote = "同步当前音源的听歌统计、排行与打卡状态"
+    override val cloudSyncRefresh = "同步"
+    override val cloudSyncSyncing = "同步中…"
+    override val cloudSyncWeek = "近一周"
+    override val cloudSyncMonth = "近一月"
+    override val cloudSyncAllTime = "全部"
+    override val cloudSyncTotalDuration = "累计时长"
+    override val cloudSyncTotalPlays = "累计播放"
+    override val cloudSyncTodayPlays = "今日播放"
+    override val cloudSyncEmpty = "暂无云端听歌数据，点击同步拉取"
+    override val cloudSyncUnsupported = "当前音源暂不支持云端听歌统计"
+    override val cloudSyncFailed = "云端听歌数据拉取失败"
+    override fun cloudSyncPlayCount(count: Int) = "$count 次"
+
+    override val dislikeListTitle = "不感兴趣"
+    override val dislikeListNote = "这些歌曲已从推荐流中过滤；上游接口为只读列表，点击歌曲可试听核对"
+    override val dislikeListRefresh = "刷新"
+    override val dislikeListLoading = "正在读取…"
+    override val dislikeListEmptyTitle = "列表为空"
+    override val dislikeListEmptyNote = "还没有标记为「不感兴趣」的歌曲"
+    override val dislikeListUnsupported = "当前音源暂不支持读取「不感兴趣」列表"
+    override val dislikeListFailed = "读取失败"
+    override fun dislikeListCount(count: Int) = "$count 首"
     override val annualBannerDismiss = "暂不提示"
     override fun annualDialogTitle(year: Int) = "$year 声音年鉴已装订完成"
     override fun annualDialogBody(duration: String, topArtist: String?) =
@@ -723,6 +775,31 @@ object InsightStringsEn : InsightStrings {
     override fun annualBannerTitle(year: Int) = "Your $year Year in Music is ready"
     override fun annualBannerSubtitle(duration: String, tracks: Int) = "$duration listened across $tracks tracks — tap to relive it"
     override val annualBannerAction = "Explore"
+
+    override val cloudSyncTitle = "Cloud Listening Data"
+    override val cloudSyncNote = "Sync listening stats, rankings, and scrobble state from the active provider"
+    override val cloudSyncRefresh = "Sync"
+    override val cloudSyncSyncing = "Syncing…"
+    override val cloudSyncWeek = "Week"
+    override val cloudSyncMonth = "Month"
+    override val cloudSyncAllTime = "All time"
+    override val cloudSyncTotalDuration = "Total time"
+    override val cloudSyncTotalPlays = "Total plays"
+    override val cloudSyncTodayPlays = "Today"
+    override val cloudSyncEmpty = "No cloud listening data yet. Tap Sync to fetch."
+    override val cloudSyncUnsupported = "The active provider does not support cloud listening stats"
+    override val cloudSyncFailed = "Failed to load cloud listening data"
+    override fun cloudSyncPlayCount(count: Int) = "$count plays"
+
+    override val dislikeListTitle = "Not Interested"
+    override val dislikeListNote = "Filtered from recommendations. The upstream endpoint is read-only; tap any track to preview."
+    override val dislikeListRefresh = "Refresh"
+    override val dislikeListLoading = "Loading…"
+    override val dislikeListEmptyTitle = "Nothing here"
+    override val dislikeListEmptyNote = "You have not marked any tracks as not interested."
+    override val dislikeListUnsupported = "The active provider does not support the dislike list."
+    override val dislikeListFailed = "Failed to load"
+    override fun dislikeListCount(count: Int) = if (count == 1) "1 track" else "$count tracks"
     override val annualBannerDismiss = "Dismiss"
     override fun annualDialogTitle(year: Int) = "Your $year Sonic Chronicle is ready"
     override fun annualDialogBody(duration: String, topArtist: String?) =

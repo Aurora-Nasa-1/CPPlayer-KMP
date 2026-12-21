@@ -35,6 +35,8 @@ import cp.player.core.util.currentTimeMillis
 import cp.player.core.util.localDateTimeOf
 import cp.player.core.util.runCatchingExceptCancellation
 import cp.player.sdk.FailureCategory
+import cp.player.sdk.ListeningStats
+import cp.player.sdk.ListeningStatsRequest
 import cp.player.sdk.ListeningTasteEvent
 import cp.player.sdk.PlaybackProgressSnapshot
 import cp.player.sdk.TasteEventKind
@@ -59,6 +61,19 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.concurrent.Volatile
 import kotlin.random.Random
+
+/**
+ * 云端听歌统计与排行快照（供 [AppModel.cloudListeningFlow] 与听歌报告页共享）。
+ */
+data class CloudListeningSnapshot(
+    val range: String = "month",
+    val isLoading: Boolean = false,
+    val stats: ListeningStats? = null,
+    val fallbackTracks: List<TrackSummary> = emptyList(),
+    val unsupported: Boolean = false,
+    val error: String? = null,
+    val updatedAtMs: Long = 0L,
+)
 
 /**
  * 听歌习惯采集、封面/专辑元数据补齐、统计聚合、年度报告与打卡中心控制器（从 [AppModel] 拆出）。
@@ -122,6 +137,64 @@ internal class AppInsightsController(
 
     private val _insightsWriteError = MutableStateFlow<String?>(null)
     val insightsWriteErrorFlow: StateFlow<String?> = _insightsWriteError.asStateFlow()
+
+    private val _cloudListening = MutableStateFlow(CloudListeningSnapshot())
+    val cloudListeningFlow: StateFlow<CloudListeningSnapshot> = _cloudListening.asStateFlow()
+
+    fun refreshCloudListeningStats(range: String = _cloudListening.value.range) {
+        val normalizedRange = when (range) {
+            "week", "month", "year" -> range
+            else -> "month"
+        }
+        if (_cloudListening.value.isLoading && _cloudListening.value.range == normalizedRange) return
+        _cloudListening.update {
+            it.copy(range = normalizedRange, isLoading = true, error = null, unsupported = false)
+        }
+        scope.launch(PlatformDispatchers.IO) {
+            val source = backend.unifiedSource
+            val statsResult = runCatchingExceptCancellation {
+                source.getListeningStats(ListeningStatsRequest(normalizedRange))
+            }.getOrElse { BackendResult.Error(it.message ?: "unknown error") }
+
+            var unsupported = false
+            var error: String? = null
+            var stats: ListeningStats? = null
+            when (statsResult) {
+                is BackendResult.Success -> stats = statsResult.data
+                is BackendResult.Unsupported -> unsupported = true
+                is BackendResult.Error -> error = statsResult.message
+            }
+
+            // 如果当前音源未返回足迹排行，则回退尝试拉取标准 getUserRecords（仅登录态有效）。
+            var fallbackTracks: List<TrackSummary> = emptyList()
+            if (stats == null || stats.rankTracks.isEmpty()) {
+                val uid = activeProviderId().let { cp.player.app.auth.AccountStore.activeUid(it) }
+                if (!uid.isNullOrBlank()) {
+                    val recType = if (normalizedRange == "week") 1 else 0
+                    val recResult = runCatchingExceptCancellation {
+                        source.getUserRecords(uid, type = recType, limit = 20)
+                    }.getOrNull()
+                    if (recResult is BackendResult.Success) {
+                        fallbackTracks = recResult.data
+                        if (fallbackTracks.isNotEmpty()) {
+                            unsupported = false
+                            error = null
+                        }
+                    }
+                }
+            }
+
+            _cloudListening.value = CloudListeningSnapshot(
+                range = normalizedRange,
+                isLoading = false,
+                stats = stats,
+                fallbackTracks = fallbackTracks,
+                unsupported = unsupported,
+                error = error,
+                updatedAtMs = currentTimeMillis(),
+            )
+        }
+    }
 
     private var listeningRecorderStarted = false
 

@@ -1,7 +1,9 @@
 package cp.player.app.ui.screen
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -30,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
+import cp.player.app.CloudListeningSnapshot
 import cp.player.app.i18n.CpStrings
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.shareText
@@ -131,6 +135,7 @@ private fun InsightsContent(initialTab: Int, onBack: () -> Unit) {
     val writeError by AppModel.insightsWriteErrorFlow.collectAsState()
     val green by AppModel.heatmapGreenFlow.collectAsState()
     val scrobbleState by AppModel.scrobbleHub.state.collectAsState()
+    val cloudListening by AppModel.cloudListeningFlow.collectAsState()
     // 「最近」tab 的状态在这里收集，而不是在 `recentTab` 内部 —— 后者是
     // `LazyListScope` 扩展（非 @Composable），在里面读 collectAsState 编译不过。
     val recentTracks by AppModel.recentTracksFlow.collectAsState()
@@ -263,6 +268,11 @@ private fun InsightsContent(initialTab: Int, onBack: () -> Unit) {
                         records = records,
                         selectedDay = selectedDay,
                         scrobbleState = scrobbleState,
+                        cloudListening = cloudListening,
+                        activeProviderId = recentProvider,
+                        scope = recentScope,
+                        onRefreshCloud = { range -> AppModel.refreshCloudListeningStats(range) },
+                        onOpenDislikeList = { navigator.push(AppRoute.DislikeList) },
                         annualReport = annualReport,
                         availableYears = availableYears,
                         onOpenAnnual = { year -> navigator.pushRoot(AppRoute.AnnualReport(year)) },
@@ -528,6 +538,11 @@ private fun LazyListScope.overviewTab(
     records: List<PlayRecord>,
     selectedDay: String?,
     scrobbleState: ScrobbleHubState,
+    cloudListening: CloudListeningSnapshot,
+    activeProviderId: String,
+    scope: CoroutineScope,
+    onRefreshCloud: (String) -> Unit,
+    onOpenDislikeList: () -> Unit,
     annualReport: AnnualReportData,
     availableYears: List<Int>,
     onOpenAnnual: (Int) -> Unit,
@@ -555,6 +570,25 @@ private fun LazyListScope.overviewTab(
             scrobbleState = scrobbleState,
             strings = strings,
             onOpenScrobble = onOpenScrobble,
+        )
+    }
+
+    item { Spacer(Modifier.height(12.dp)) }
+
+    // 云端听歌数据互通卡片（统计 + 排行）
+    item {
+        CloudListeningSyncCard(
+            snapshot = cloudListening,
+            activeProviderId = activeProviderId,
+            strings = strings,
+            onRefresh = onRefreshCloud,
+            onOpenDislikeList = onOpenDislikeList,
+            onPlayTrack = { rawId ->
+                scope.launch {
+                    val mediaId = CPMediaId.toCanonicalMediaId(rawId, providerId = activeProviderId)
+                    AppModel.playback.playQueue(listOf(mediaId), startIndex = 0)
+                }
+            },
         )
     }
 
@@ -690,3 +724,188 @@ private fun LazyListScope.habitsTab(
 
 private fun percent(part: Int, total: Int): String =
     if (total <= 0) "—" else "${(part * 100f / total).toInt()}%"
+
+@Composable
+private fun CloudListeningSyncCard(
+    snapshot: CloudListeningSnapshot,
+    activeProviderId: String,
+    strings: CpStrings,
+    onRefresh: (String) -> Unit,
+    onPlayTrack: (String) -> Unit,
+    onOpenDislikeList: () -> Unit,
+) {
+    val rangeKeys = listOf("week", "month", "year")
+    val rangeLabels = listOf(
+        strings.insights.cloudSyncWeek,
+        strings.insights.cloudSyncMonth,
+        strings.insights.cloudSyncAllTime,
+    )
+    val selectedIdx = rangeKeys.indexOf(snapshot.range).coerceAtLeast(0)
+
+    InsightCard(spacing = 10.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                CpText(
+                    text = strings.insights.cloudSyncTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                CpText(
+                    text = strings.insights.cloudSyncNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(
+                enabled = !snapshot.isLoading,
+                onClick = { onRefresh(snapshot.range) },
+            ) {
+                CpText(
+                    if (snapshot.isLoading) strings.insights.cloudSyncSyncing
+                    else strings.insights.cloudSyncRefresh,
+                )
+            }
+        }
+
+        CpConnectedChoice(
+            selectedIndex = selectedIdx,
+            labels = rangeLabels,
+            onSelect = { idx -> onRefresh(rangeKeys[idx]) },
+        )
+
+        val stats = snapshot.stats
+        val summaryItems = buildList {
+            stats?.totalDurationMs?.takeIf { it > 0L }?.let {
+                add(formatTimeMs(it) to strings.insights.cloudSyncTotalDuration)
+            }
+            stats?.totalPlayCount?.takeIf { it > 0L }?.let {
+                add(it.toString() to strings.insights.cloudSyncTotalPlays)
+            }
+            stats?.todayPlayCount?.takeIf { it > 0 }?.let {
+                add(it.toString() to strings.insights.cloudSyncTodayPlays)
+            }
+        }
+        if (summaryItems.isNotEmpty()) {
+            MetricGrid(summaryItems)
+        }
+
+        val ranked = stats?.rankTracks.orEmpty()
+        when {
+            ranked.isNotEmpty() -> {
+                ranked.take(5).forEachIndexed { idx, item ->
+                    val artistText = item.track.artists.joinToString(" / ") { it.name }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPlayTrack(item.track.id) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CpText(
+                            text = "${idx + 1}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            CpText(
+                                text = item.track.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (artistText.isNotBlank()) {
+                                CpText(
+                                    text = artistText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (item.playCount > 0L) {
+                            CpText(
+                                text = strings.insights.cloudSyncPlayCount(item.playCount.toInt()),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            snapshot.fallbackTracks.isNotEmpty() -> {
+                snapshot.fallbackTracks.take(5).forEachIndexed { idx, track ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPlayTrack(track.id) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CpText(
+                            text = "${idx + 1}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            CpText(
+                                text = track.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (track.artist.isNotBlank()) {
+                                CpText(
+                                    text = track.artist,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            snapshot.unsupported -> {
+                CpText(
+                    text = strings.insights.cloudSyncUnsupported,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            snapshot.error != null -> {
+                CpText(
+                    text = "${strings.insights.cloudSyncFailed}: ${snapshot.error}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            !snapshot.isLoading && activeProviderId.isNotBlank() -> {
+                CpText(
+                    text = strings.insights.cloudSyncEmpty,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            TextButton(onClick = onOpenDislikeList) {
+                CpText(strings.insights.dislikeListTitle)
+            }
+        }
+    }
+}
