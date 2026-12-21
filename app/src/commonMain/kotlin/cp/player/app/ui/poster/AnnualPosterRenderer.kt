@@ -149,7 +149,7 @@ internal fun renderAnnualPosterPng(
             fontFamily = fontFamily,
             maxWidth = contentW.roundToInt(),
             spDivisor = safeDiv,
-            maxLines = 2,
+            maxLines = 3,
         )
         drawText(quoteLayout, topLeft = Offset(margin, 360f))
 
@@ -467,7 +467,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawChronicleSectio
             fontFamily = fontFamily,
             maxWidth = innerW,
             spDivisor = spDivisor,
-            maxLines = 2,
+            maxLines = 3,
         )
         drawText(attrLayout, topLeft = Offset(margin + 36f, echoTop + 234f))
     } else {
@@ -480,7 +480,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawChronicleSectio
             fontFamily = fontFamily,
             maxWidth = innerW,
             spDivisor = spDivisor,
-            maxLines = 4,
+            maxLines = 6,
         )
         drawText(personaInsight, topLeft = Offset(margin + 36f, echoTop + 82f))
     }
@@ -522,7 +522,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawChronicleSectio
         fontFamily = fontFamily,
         maxWidth = innerW,
         spDivisor = spDivisor,
-        maxLines = 5,
+        maxLines = 7,
     )
     drawText(letterBody, topLeft = Offset(margin + 36f, letterTop + 82f))
 }

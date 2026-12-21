@@ -160,6 +160,7 @@ internal fun ChapterEyebrowPill(text: String) {
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
+            maxLines = 2,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
         )
     }
@@ -215,13 +216,13 @@ internal fun MomentSpotlightCard(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
                     color = contentColor,
-                    maxLines = 1,
+                    maxLines = 2,
                 )
                 CpText(
                     text = "$subtitle · $timeBadge",
                     style = MaterialTheme.typography.bodySmall,
                     color = contentColor.copy(alpha = 0.84f),
-                    maxLines = 1,
+                    maxLines = 2,
                 )
             }
         }
@@ -254,13 +255,13 @@ internal fun BentoStatTile(
                 fontWeight = FontWeight.Black,
                 color = contentColor,
                 maxLines = 1,
-                minFontSize = 20.sp,
+                minFontSize = 14.sp,
             )
             CpText(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 color = contentColor.copy(alpha = 0.84f),
-                maxLines = 2,
+                maxLines = 3,
             )
         }
     }
@@ -292,7 +293,8 @@ internal fun StatChipCard(
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = contentColor,
-                maxLines = 2,
+                maxLines = 3,
+                modifier = Modifier.weight(1f, fill = false),
             )
         }
     }
@@ -343,13 +345,13 @@ internal fun AnnualRankTrackRow(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                    maxLines = 2,
                 )
                 CpText(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                 )
             }
             if (playing) {
@@ -453,6 +455,7 @@ internal fun AnnualEditorialNoteCard(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f),
                 ) {
                     Icon(
                         imageVector = if (isAi) Icons.Filled.AutoAwesome else Icons.Filled.MusicNote,
@@ -465,6 +468,8 @@ internal fun AnnualEditorialNoteCard(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                 }
                 when {
@@ -500,6 +505,7 @@ internal fun AnnualEditorialNoteCard(
                 text = note,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = Int.MAX_VALUE,
             )
         }
     }
@@ -536,12 +542,13 @@ internal fun AnnualLyricEchoCard(
                 style = MaterialTheme.typography.titleMedium.copy(fontStyle = FontStyle.Italic),
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
+                maxLines = 4,
             )
             CpText(
                 text = "《${echo.trackName}》· ${echo.artist} — ${echo.reflection}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.86f),
-                maxLines = 2,
+                maxLines = 4,
             )
         }
     }

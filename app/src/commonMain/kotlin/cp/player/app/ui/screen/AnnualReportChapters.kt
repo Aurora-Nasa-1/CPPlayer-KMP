@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -275,6 +276,7 @@ internal fun VolumeChapter(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f),
+                        maxLines = 2,
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -297,12 +299,14 @@ internal fun VolumeChapter(
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f, fill = false),
                         ) {
                             CpText(
                                 text = ins.annualVolumeMovieEquivalent(movies),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimary,
+                                maxLines = 2,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
                             )
                         }
@@ -330,6 +334,8 @@ internal fun VolumeChapter(
                             text = ins.annualLosslessShare(losslessPct),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f),
                         )
                         CpText(
                             text = "$losslessPct%",
@@ -514,7 +520,7 @@ internal fun AnthemChapter(
                     text = top.artist,
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                 )
             }
         },
@@ -556,6 +562,7 @@ internal fun AnthemChapter(
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
                     )
                 }
@@ -659,13 +666,14 @@ internal fun MuseChapter(
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
+                                maxLines = 2,
                             )
                             topArtist.topTrackName?.let { sig ->
                                 CpText(
                                     text = ins.annualMuseSignatureTrack(sig),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.84f),
-                                    maxLines = 1,
+                                    maxLines = 2,
                                 )
                             }
                         }
@@ -717,7 +725,7 @@ internal fun MuseChapter(
                                                 text = artist.name,
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
+                                                maxLines = 2,
                                                 modifier = Modifier.weight(1f),
                                             )
                                             CpText(
@@ -773,13 +781,13 @@ internal fun MuseChapter(
                                         text = "#${idx + 1} ${album.name}",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                     )
                                     CpText(
                                         text = album.artist,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                     )
                                 }
                                 Surface(
@@ -835,6 +843,7 @@ internal fun RhythmChapter(
                     text = ins.annualPeakMonthLabel(pm, formatDurationShort(pMs, strings)),
                     style = if (isWide) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Black,
+                    maxLines = 2,
                 )
             }
 
@@ -911,6 +920,7 @@ internal fun RhythmChapter(
                                 text = "${ins.annualMonthShort(sp.month)} · ${formatDurationShort(sp.playedMs, strings)} (${sp.playCount}x)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
                                 modifier = Modifier.weight(1f),
                             )
                             sp.topTrackName?.let { topName ->
@@ -930,8 +940,8 @@ internal fun RhythmChapter(
                                         text = topName,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        modifier = Modifier.width(124.dp),
+                                        maxLines = 2,
+                                        modifier = Modifier.widthIn(max = 180.dp),
                                     )
                                 }
                             }
@@ -970,6 +980,8 @@ internal fun RhythmChapter(
                             text = ins.annualHourlyStripTitle,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f),
                         )
                         report.peakHour?.let { ph ->
                             CpText(
@@ -1039,19 +1051,21 @@ internal fun RhythmChapter(
                                 text = ins.annualPeakDayTitle(pd.dateKey),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
+                                maxLines = 2,
                             )
                             CpText(
                                 text = ins.daySummary(formatDurationShort(pd.playedMs, strings), pd.playCount),
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Black,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                maxLines = 2,
                             )
                             if (!pd.topTrackName.isNullOrBlank() && pd.topTrackCount > 1) {
                                 CpText(
                                     text = "${pd.topTrackName} × ${pd.topTrackCount}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
-                                    maxLines = 1,
+                                    maxLines = 2,
                                 )
                             }
                         }
@@ -1087,6 +1101,7 @@ internal fun RhythmChapter(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
+                        maxLines = 2,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
                     )
                 }

@@ -905,7 +905,7 @@ private fun AnnualTopChrome(
                         text = ins.annualScreenTitle(year),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
+                        maxLines = 2,
                     )
                     if (hasData) {
                         val chapterTitle = chapterNames.getOrElse(currentChapter) { "" }
@@ -914,7 +914,7 @@ private fun AnnualTopChrome(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
+                            maxLines = 2,
                         )
                     }
                 }
@@ -1058,7 +1058,8 @@ private fun DesktopChapterRail(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
@@ -1086,7 +1087,8 @@ private fun DesktopChapterRail(
                             text = currentTrackName,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            maxLines = 1,
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }

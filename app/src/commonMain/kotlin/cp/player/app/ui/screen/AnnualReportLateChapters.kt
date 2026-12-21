@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -203,13 +204,13 @@ internal fun HabitsChapter(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
-                                maxLines = 1,
+                                maxLines = 2,
                             )
                             CpText(
                                 text = "${night.artist} · ${ins.annualLatestNightTime(night.dateKey, "${pad2(night.hour)}:${pad2(night.minute)}")}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xCCF2F4FF),
-                                maxLines = 1,
+                                maxLines = 2,
                             )
                         }
                     }
@@ -248,6 +249,7 @@ internal fun HabitsChapter(
                                         text = ins.annualSourceName(src.sourceType),
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
                                         modifier = Modifier.weight(1f),
                                     )
                                     CpText(
@@ -371,6 +373,7 @@ internal fun PersonaChapter(
                         text = ins.annualPersonaQuote(report.persona.id),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = Int.MAX_VALUE,
                         modifier = Modifier.padding(18.dp),
                     )
                 }
@@ -616,6 +619,7 @@ internal fun FinaleChapter(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.primary,
+                        maxLines = 2,
                     )
                     val topTrack = report.topTracks.firstOrNull()?.name ?: ins.noData
                     val topArtist = report.topArtists.firstOrNull()?.name ?: ins.noData
@@ -623,6 +627,7 @@ internal fun FinaleChapter(
                         text = "${formatDurationShort(report.totalMs, strings)} · $topArtist · 《$topTrack》",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
                     )
                 }
             }
@@ -660,11 +665,11 @@ internal fun FinaleChapter(
                         onClick = onPlayTopTracks,
                         enabled = report.topTracks.isNotEmpty(),
                         shape = CircleShape,
-                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     ) {
                         Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null)
                         Spacer(Modifier.width(10.dp))
-                        CpText(ins.annualPlayTopTracks, fontWeight = FontWeight.Bold)
+                        CpText(ins.annualPlayTopTracks, fontWeight = FontWeight.Bold, maxLines = 2)
                     }
 
                     Row(
@@ -675,11 +680,11 @@ internal fun FinaleChapter(
                             onClick = onSavePlaylist,
                             enabled = !savingPlaylist && report.topTracks.isNotEmpty(),
                             shape = MaterialTheme.shapes.extraLarge,
-                            modifier = Modifier.weight(1f).height(54.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 54.dp),
                         ) {
                             Icon(Icons.Filled.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            CpText(ins.annualSavePlaylist, maxLines = 1)
+                            CpText(ins.annualSavePlaylist, maxLines = 2)
                         }
                         FilledTonalButton(
                             onClick = onExportPoster,
@@ -689,11 +694,11 @@ internal fun FinaleChapter(
                                 containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                             ),
-                            modifier = Modifier.weight(1f).height(54.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 54.dp),
                         ) {
                             Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            CpText(ins.annualExportPoster, maxLines = 1)
+                            CpText(ins.annualExportPoster, maxLines = 2)
                         }
                     }
 
@@ -708,11 +713,11 @@ internal fun FinaleChapter(
                     OutlinedButton(
                         onClick = onShareSummary,
                         shape = CircleShape,
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                     ) {
                         Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        CpText(ins.annualShareSummary)
+                        CpText(ins.annualShareSummary, maxLines = 2)
                     }
 
                     // 跨年续章歌单卡：把年度记忆接力到下一年
@@ -778,18 +783,20 @@ internal fun FinaleChapter(
                                     text = ins.annualNextMixSubtitle,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                                    maxLines = 3,
                                 )
                                 FilledTonalButton(
                                     onClick = onGenerateNextMix,
                                     enabled = !generatingMix && report.topTracks.isNotEmpty(),
                                     shape = CircleShape,
-                                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                                 ) {
                                     Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
                                     CpText(
                                         text = if (generatingMix) ins.annualNextMixGenerating else ins.annualNextMixGenerate,
                                         fontWeight = FontWeight.Bold,
+                                        maxLines = 2,
                                     )
                                 }
                             } else {
@@ -798,7 +805,7 @@ internal fun FinaleChapter(
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
-                                    maxLines = 2,
+                                    maxLines = 4,
                                 )
                                 val preview = nextMix.tracks.take(4).joinToString(" · ") { "《${it.name}》" }
                                 if (preview.isNotBlank()) {
@@ -806,7 +813,7 @@ internal fun FinaleChapter(
                                         text = preview,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
-                                        maxLines = 2,
+                                        maxLines = 3,
                                     )
                                 }
                                 Row(
@@ -816,21 +823,21 @@ internal fun FinaleChapter(
                                     Button(
                                         onClick = onPlayNextMix,
                                         shape = CircleShape,
-                                        modifier = Modifier.weight(1f).height(42.dp),
+                                        modifier = Modifier.weight(1f).heightIn(min = 42.dp),
                                     ) {
                                         Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        CpText(ins.annualNextMixPlay, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                        CpText(ins.annualNextMixPlay, style = MaterialTheme.typography.labelLarge, maxLines = 2)
                                     }
                                     FilledTonalButton(
                                         onClick = onSaveNextMix,
                                         enabled = !savingPlaylist,
                                         shape = CircleShape,
-                                        modifier = Modifier.weight(1f).height(42.dp),
+                                        modifier = Modifier.weight(1f).heightIn(min = 42.dp),
                                     ) {
                                         Icon(Icons.Filled.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        CpText(ins.annualNextMixSave, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                        CpText(ins.annualNextMixSave, style = MaterialTheme.typography.labelLarge, maxLines = 2)
                                     }
                                 }
                             }
@@ -866,12 +873,13 @@ internal fun FinaleChapter(
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        maxLines = 2,
                                     )
                                     CpText(
                                         text = ins.annualAiSetupPromptNote,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.82f),
-                                        maxLines = 2,
+                                        maxLines = 3,
                                     )
                                 }
                                 Icon(
