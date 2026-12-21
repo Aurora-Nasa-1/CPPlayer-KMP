@@ -53,6 +53,8 @@ internal class AppUiPrefsStore(
         const val KEY_SHOW_MINI_PLAYER_LYRICS = "show_mini_player_lyrics"
         const val KEY_MINI_PLAYER_FLOATING = "mini_player_floating"
         const val KEY_SHOW_RUBY_LYRICS = "show_ruby_lyrics"
+        const val KEY_SHOW_ROMANIZATION_LYRICS = "show_romanization_lyrics"
+        const val KEY_LYRICS_ALIGNMENT_MODE = "lyrics_alignment_mode"
         const val KEY_LYRICS_WORD_SEGMENTATION = "lyrics_word_segmentation"
         const val KEY_SMART_KARAOKE_LRC = "smart_karaoke_lrc_enabled"
         const val KEY_ISOLATION_SWITCH_ACCOUNT = "isolation_switch_account"
@@ -166,6 +168,14 @@ internal class AppUiPrefsStore(
     val showMiniPlayerLyricsPref = boolPref(settingsProvider, KEY_SHOW_MINI_PLAYER_LYRICS, default = true)
     val miniPlayerFloatingPref = boolPref(settingsProvider, KEY_MINI_PLAYER_FLOATING, default = false)
     val showRubyLyricsPref = boolPref(settingsProvider, KEY_SHOW_RUBY_LYRICS, default = true)
+    val showRomanizationLyricsPref = boolPref(settingsProvider, KEY_SHOW_ROMANIZATION_LYRICS, default = true)
+    val lyricsAlignmentModePref = StoredPref<LyricsAlignmentMode>(
+        storage = settingsProvider,
+        key = KEY_LYRICS_ALIGNMENT_MODE,
+        decode = { LyricsAlignmentMode.fromStorageKey(it) },
+        encode = { it.storageKey },
+        normalize = { it },
+    )
     val lyricsWordSegmentationPref = boolPref(settingsProvider, KEY_LYRICS_WORD_SEGMENTATION, default = true)
     val smartKaraokeLrcPref = boolPref(settingsProvider, KEY_SMART_KARAOKE_LRC, default = false) { enabled ->
         playbackProvider().setSmartKaraokeLrcEnabled(enabled)
@@ -247,4 +257,17 @@ internal class AppUiPrefsStore(
     fun restoreAggressiveStandby() = applyAggressiveStandby(aggressiveStandbyPref.value)
 
     val heatmapGreenPref = boolPref(settingsProvider, KEY_HEATMAP_GREEN, default = false)
+}
+
+/** 歌词对齐方式（全局偏好）：自动跟随 TTML 对唱声部，或强制靠左 / 靠右。 */
+enum class LyricsAlignmentMode(val storageKey: String) {
+    AUTO("auto"),
+    START("start"),
+    END("end"),
+    ;
+
+    companion object {
+        fun fromStorageKey(raw: String?): LyricsAlignmentMode =
+            entries.firstOrNull { it.storageKey == raw } ?: AUTO
+    }
 }

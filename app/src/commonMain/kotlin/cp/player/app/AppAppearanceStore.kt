@@ -70,6 +70,7 @@ internal class AppAppearanceStore(
         const val KEY_CUSTOM_BACKGROUND_PLAYER_BLUR = "custom_background_player_blur"
         const val KEY_CUSTOM_BACKGROUND_GLASS = "custom_background_glass"
         const val KEY_DESKTOP_PLAYER_VOLUME_VISIBLE = "desktop_player_volume_visible"
+        const val KEY_DESKTOP_PLAYER_SPECTRUM_VISIBLE = "desktop_player_spectrum_visible"
         const val KEY_DESKTOP_PLAYER_EXPRESSIVE_STYLE = "desktop_player_expressive_style"
     }
 
@@ -149,6 +150,7 @@ internal class AppAppearanceStore(
     val fluidBackgroundDarkOverlayPref = boolPref(settingsProvider, KEY_FLUID_BACKGROUND_DARK_OVERLAY, default = true)
     val fluidBackgroundFollowPlayerPref = boolPref(settingsProvider, KEY_FLUID_BACKGROUND_FOLLOW_PLAYER, default = true)
     val desktopPlayerVolumeVisiblePref = boolPref(settingsProvider, KEY_DESKTOP_PLAYER_VOLUME_VISIBLE, default = true)
+    val desktopPlayerSpectrumVisiblePref = boolPref(settingsProvider, KEY_DESKTOP_PLAYER_SPECTRUM_VISIBLE, default = true)
     val desktopPlayerExpressiveStylePref = boolPref(settingsProvider, KEY_DESKTOP_PLAYER_EXPRESSIVE_STYLE, default = true)
 
     val fluidBackgroundFpsPref = StoredPref(

@@ -45,6 +45,8 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -57,6 +59,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
@@ -425,9 +428,14 @@ internal fun DesktopLyricsFabMenu(
     aiLyricsTranslationEnabled: Boolean,
     moreSheets: PlayerMoreSheetState,
     onToggleTranslation: () -> Unit,
+    spectrumVisible: Boolean = true,
+    onToggleSpectrumVisible: (() -> Unit)? = null,
+    onOpenRealtimeSpectrum: (() -> Unit)? = null,
+    onOpenAudioEffects: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val s = cpStrings()
+    val isZh = s.player.songInfo == "歌曲信息"
     FloatingActionButtonMenu(
         expanded = expanded,
         modifier = modifier,
@@ -463,6 +471,48 @@ internal fun DesktopLyricsFabMenu(
                 },
                 icon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
                 text = { CpText(s.ai.lyricsTranslationAction) },
+            )
+        }
+        if (onToggleSpectrumVisible != null) {
+            FloatingActionButtonMenuItem(
+                onClick = {
+                    onExpandedChange(false)
+                    onToggleSpectrumVisible()
+                },
+                icon = { Icon(Icons.Rounded.GraphicEq, contentDescription = null) },
+                text = {
+                    CpText(
+                        if (spectrumVisible) {
+                            if (isZh) "隐藏播放页频谱" else "Hide Spectrum Strip"
+                        } else {
+                            if (isZh) "显示播放页频谱" else "Show Spectrum Strip"
+                        },
+                    )
+                },
+            )
+        }
+        if (onOpenRealtimeSpectrum != null) {
+            FloatingActionButtonMenuItem(
+                onClick = {
+                    onExpandedChange(false)
+                    onOpenRealtimeSpectrum()
+                },
+                icon = { Icon(Icons.Rounded.Equalizer, contentDescription = null) },
+                text = {
+                    CpText(if (isZh) "实时频谱分析仪" else "Real-Time Spectrum")
+                },
+            )
+        }
+        if (onOpenAudioEffects != null) {
+            FloatingActionButtonMenuItem(
+                onClick = {
+                    onExpandedChange(false)
+                    onOpenAudioEffects()
+                },
+                icon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
+                text = {
+                    CpText(if (isZh) "音效与音频引擎" else "Audio Effects & Engine")
+                },
             )
         }
         FloatingActionButtonMenuItem(

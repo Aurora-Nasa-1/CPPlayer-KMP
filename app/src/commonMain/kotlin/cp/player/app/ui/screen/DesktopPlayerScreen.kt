@@ -59,6 +59,7 @@ import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.BackHandler
 import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.presentation.navigation.AppRoute
+import cp.player.app.ui.component.AmbientSpectrumStrip
 import cp.player.app.ui.component.CpContextMenu
 import cp.player.app.ui.component.CpExpressiveTransportCluster
 import cp.player.app.ui.component.CpHoverReveal
@@ -73,6 +74,7 @@ import cp.player.app.ui.component.PlayerMoreSheets
 import cp.player.app.ui.component.PlayerSecondarySheet
 import cp.player.app.ui.component.PlayerSheet
 import cp.player.app.ui.component.PlayerTrackInfoBlock
+import cp.player.app.ui.component.RealtimeSpectrumDialog
 import cp.player.app.ui.component.TrackArtistText
 import cp.player.app.ui.component.cpFluidBackground
 import cp.player.app.ui.component.cpPressScale
@@ -351,11 +353,13 @@ internal fun DesktopPlayerLayout(
     }
     var isZenMode by remember { mutableStateOf(false) }
     var fabMenuExpanded by remember { mutableStateOf(false) }
+    var showRealtimeSpectrum by remember(track.id) { mutableStateOf(false) }
     val expressiveStyle by AppModel.desktopPlayerExpressiveStyleFlow.collectAsState()
     val toggleDesktopPlayerStyle = {
         AppModel.setDesktopPlayerExpressiveStyle(!expressiveStyle)
     }
     val desktopVolumeVisible by AppModel.desktopPlayerVolumeVisibleFlow.collectAsState()
+    val desktopSpectrumVisible by AppModel.desktopPlayerSpectrumVisibleFlow.collectAsState()
     val showVolume = !isZenMode && (!desktop || desktopVolumeVisible)
     val supportsComments = rememberActiveProviderSupports(ProviderCapability.COMMENTS)
 
@@ -389,6 +393,13 @@ internal fun DesktopPlayerLayout(
 
     BackHandler(enabled = isZenMode) {
         isZenMode = false
+    }
+
+    if (showRealtimeSpectrum) {
+        RealtimeSpectrumDialog(
+            track = track,
+            onDismiss = { showRealtimeSpectrum = false },
+        )
     }
 
     BoxWithConstraints(
@@ -662,6 +673,22 @@ internal fun DesktopPlayerLayout(
                                 Spacer(Modifier.height(metrics.titleToSeek))
                             }
 
+                            AnimatedVisibility(
+                                visible = desktopSpectrumVisible,
+                                enter = fadeIn(CpMotion.effects()) + expandVertically(CpMotion.spatial()),
+                                exit = fadeOut(CpMotion.effects()) + shrinkVertically(CpMotion.spatial()),
+                            ) {
+                                AmbientSpectrumStrip(
+                                    isPlaying = state.isPlaying,
+                                    height = if (metrics.isShort) 24.dp else 32.dp,
+                                    centered = true,
+                                    onClick = { showRealtimeSpectrum = true },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = if (metrics.isShort) 4.dp else 6.dp),
+                                )
+                            }
+
                             DesktopProgressSection(
                                 state = state,
                                 positionFlow = positionFlow,
@@ -775,6 +802,12 @@ internal fun DesktopPlayerLayout(
                                 aiLyricsTranslationEnabled = aiLyricsTranslationEnabled,
                                 moreSheets = moreSheets,
                                 onToggleTranslation = toggleTranslation,
+                                spectrumVisible = desktopSpectrumVisible,
+                                onToggleSpectrumVisible = {
+                                    AppModel.setDesktopPlayerSpectrumVisible(!desktopSpectrumVisible)
+                                },
+                                onOpenRealtimeSpectrum = { showRealtimeSpectrum = true },
+                                onOpenAudioEffects = { navigator.push(AppRoute.AudioEngineSettings) },
                                 modifier = Modifier.align(Alignment.BottomEnd),
                             )
                         }

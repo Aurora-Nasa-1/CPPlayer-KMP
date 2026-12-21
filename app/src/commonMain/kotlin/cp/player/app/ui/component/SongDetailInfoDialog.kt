@@ -87,6 +87,7 @@ fun SongDetailInfoDialog(
     val localPath = remember(track.id) { resolveAnalyzableLocalPath(track.id) }
     val isLocal = remember(track.id) { localTrackPath(track.id) != null }
     var showSpectrum by remember(track.id) { mutableStateOf(false) }
+    var showRealtimeSpectrum by remember(track.id) { mutableStateOf(false) }
     val localItem = remember(track.id) {
         localPath?.let { path ->
             runCatching {
@@ -411,6 +412,14 @@ fun SongDetailInfoDialog(
                             ),
                         )
                     }
+                    add(
+                        DetailRow(
+                            label = if (isZh) "实时频谱分析仪" else "Real-Time Spectrum",
+                            value = if (isZh) "查看真实源与重采样后实时 FFT 频谱对比" else "Live dual-tap FFT spectrum (real vs resampled)",
+                            icon = Icons.Rounded.GraphicEq,
+                            onClick = { showRealtimeSpectrum = true },
+                        ),
+                    )
                     if (!localPath.isNullOrBlank()) {
                         add(
                             DetailRow(
@@ -496,6 +505,13 @@ fun SongDetailInfoDialog(
             sampleRateHint = localItem?.metadata?.sampleRateHz ?: 0,
             bitDepthHint = localItem?.metadata?.bitDepth ?: 0,
             onDismiss = { showSpectrum = false },
+        )
+    }
+
+    if (showRealtimeSpectrum) {
+        RealtimeSpectrumDialog(
+            track = track,
+            onDismiss = { showRealtimeSpectrum = false },
         )
     }
 }

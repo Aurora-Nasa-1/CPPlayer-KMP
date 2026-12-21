@@ -780,8 +780,44 @@ object RustEngine {
         return runCatching { nativeSetFfmpegConfig(mode, customPath) }.getOrDefault(false)
     }
 
+    /**
+     * 读取实时双采样点（真实源 / 重采样后）FFT 频谱 JSON 快照。
+     */
+    fun getRealtimeSpectrumJson(
+        logScale: Boolean = true,
+        binCount: Int = 128,
+        minHz: Float = 0f,
+        maxHz: Float = 0f,
+    ): String? {
+        if (!_isAvailable) return null
+        val clamped = binCount.coerceIn(32, 256)
+        if (maxHz > minHz + 50f) {
+            try {
+                return nativeGetRealtimeSpectrumRange(logScale, clamped, minHz, maxHz)
+            } catch (_: UnsatisfiedLinkError) {
+                // Fall back to full-band call on older native libs.
+            } catch (_: Throwable) {
+                return null
+            }
+        }
+        return try {
+            nativeGetRealtimeSpectrum(logScale, clamped)
+        } catch (_: UnsatisfiedLinkError) {
+            null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     private external fun nativeSetDsdOutputMode(mode: Int): Boolean
     private external fun nativeSetResamplerConfig(targetRateHz: Int, algorithm: Int): Boolean
+    private external fun nativeGetRealtimeSpectrum(logScale: Boolean, binCount: Int): String?
+    private external fun nativeGetRealtimeSpectrumRange(
+        logScale: Boolean,
+        binCount: Int,
+        minHz: Float,
+        maxHz: Float,
+    ): String?
     private external fun nativeSetFfmpegConfig(mode: Int, customPath: String): Boolean
     private external fun nativeIsFfmpegAvailable(): Boolean
     private external fun nativeSetDapBitPerfectEnabled(enabled: Boolean): Boolean

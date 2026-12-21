@@ -63,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -201,8 +202,14 @@ fun QueueContent(
 
     var searchQuery by remember { mutableStateOf("") }
     var isSearchActive by remember { mutableStateOf(false) }
+    var isSearchFocused by remember { mutableStateOf(false) }
     var searchFocusNonce by remember { mutableStateOf(0) }
     val searchFocusRequester = remember { FocusRequester() }
+    DisposableEffect(isSearchActive, isSearchFocused) {
+        if (!isSearchActive || !isSearchFocused) return@DisposableEffect onDispose {}
+        val endSession = cp.player.app.shortcut.TextInputShortcutGuard.beginSession()
+        onDispose { endSession() }
+    }
     val surfaceActive = LocalKeyboardSurfaceActive.current
     val searchFocusEntry = remember(searchFocusRequester) {
         PageSearchFocusRegistry.Entry(
@@ -423,7 +430,8 @@ fun QueueContent(
                             onValueChange = { searchQuery = it },
                             modifier = Modifier
                                 .weight(1f)
-                                .focusRequester(searchFocusRequester),
+                                .focusRequester(searchFocusRequester)
+                                .onFocusChanged { isSearchFocused = it.isFocused },
                             textStyle = MaterialTheme.typography.bodyMedium.copy(
                                 color = MaterialTheme.colorScheme.onSurface,
                             ),

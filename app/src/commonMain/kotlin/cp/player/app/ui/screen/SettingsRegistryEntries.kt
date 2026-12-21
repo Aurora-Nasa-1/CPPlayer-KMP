@@ -348,6 +348,18 @@ internal fun generalEntries(): List<SettingsEntry> = listOf(
                     keywords = listOf("注音", "假名", "振假名", "日文", "furigana"),
                 )
                 item(
+                    id = "mobile_player_lyrics_romanization",
+                    titleOf = { it.playback.showRomanizationLyrics },
+                    subtitleOf = { it.playback.showRomanizationLyricsSubtitle },
+                    keywords = listOf("罗马音", "音译", "拼音", "读音", "romanization", "romaji"),
+                )
+                item(
+                    id = "mobile_player_lyrics_alignment",
+                    titleOf = { it.playback.lyricsAlignmentMode },
+                    subtitleOf = { it.playback.lyricsAlignmentModeSubtitle },
+                    keywords = listOf("歌词位置", "靠左", "靠右", "对齐", "对唱", "alignment", "left", "right"),
+                )
+                item(
                     id = "mobile_player_lyrics_segmentation",
                     titleOf = { it.playback.lyricsWordSegmentation },
                     subtitleOf = { it.playback.lyricsWordSegmentationSubtitle },

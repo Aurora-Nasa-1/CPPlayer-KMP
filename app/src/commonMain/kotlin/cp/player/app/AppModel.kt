@@ -490,6 +490,8 @@ object AppModel {
 
     val desktopPlayerVolumeVisibleFlow: StateFlow<Boolean> get() = appearance.desktopPlayerVolumeVisiblePref.flow
     fun setDesktopPlayerVolumeVisible(visible: Boolean) = appearance.desktopPlayerVolumeVisiblePref.set(visible)
+    val desktopPlayerSpectrumVisibleFlow: StateFlow<Boolean> get() = appearance.desktopPlayerSpectrumVisiblePref.flow
+    fun setDesktopPlayerSpectrumVisible(visible: Boolean) = appearance.desktopPlayerSpectrumVisiblePref.set(visible)
 
     val desktopPlayerExpressiveStyleFlow: StateFlow<Boolean> get() = appearance.desktopPlayerExpressiveStylePref.flow
     fun setDesktopPlayerExpressiveStyle(expressive: Boolean) = appearance.desktopPlayerExpressiveStylePref.set(expressive)
@@ -760,6 +762,14 @@ object AppModel {
     val showRubyLyricsFlow: StateFlow<Boolean> get() = uiPrefs.showRubyLyricsPref.flow
     fun showRubyLyrics(): Boolean = uiPrefs.showRubyLyricsPref.value
     fun setShowRubyLyrics(enabled: Boolean) = uiPrefs.showRubyLyricsPref.set(enabled)
+
+    val showRomanizationLyricsFlow: StateFlow<Boolean> get() = uiPrefs.showRomanizationLyricsPref.flow
+    fun showRomanizationLyrics(): Boolean = uiPrefs.showRomanizationLyricsPref.value
+    fun setShowRomanizationLyrics(enabled: Boolean) = uiPrefs.showRomanizationLyricsPref.set(enabled)
+
+    val lyricsAlignmentModeFlow: StateFlow<LyricsAlignmentMode> get() = uiPrefs.lyricsAlignmentModePref.flow
+    fun lyricsAlignmentMode(): LyricsAlignmentMode = uiPrefs.lyricsAlignmentModePref.value
+    fun setLyricsAlignmentMode(mode: LyricsAlignmentMode) = uiPrefs.lyricsAlignmentModePref.set(mode)
 
     val mobilePlayerCustomConfigFlow: StateFlow<MobilePlayerCustomConfig> get() = uiPrefs.mobilePlayerCustomConfigFlow
     fun mobilePlayerCustomConfig(): MobilePlayerCustomConfig = uiPrefs.mobilePlayerCustomConfigFlow.value
