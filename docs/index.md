@@ -61,25 +61,30 @@ features:
 | Provider | [WORKFLOWS](dev/providers/WORKFLOWS.md) | 按业务域组合方法 |
 | Provider | [JS](dev/providers/JS.md) | JS / TS 差异：受控 context、单脚本打包 |
 | Provider | [NATIVE](dev/providers/NATIVE.md) | JNI 符号、Wire 字节格式、C ABI v1 |
-| 参考 | [SDK_OPERATIONS](dev/providers/SDK_OPERATIONS.md) | 164 个业务操作：tag、方法名、能力名、请求 / 响应 |
-| 参考 | [SDK_TYPES](dev/providers/SDK_TYPES.md) | 162 个 DTO：字段、类型、默认值、可空性 |
+| Provider | [OPTIONAL_CACHE_AND_IMAGES](dev/providers/OPTIONAL_CACHE_AND_IMAGES.md) | 宿主运行态同步、`imageResize` 声明与透明缓存 |
+| Provider | [GA_FREEZE_CHECKLIST](dev/providers/GA_FREEZE_CHECKLIST.md) | 三层兼容边界、冻结面与变更禁令 |
+| Provider | [CONTRACT_REVISIONS](dev/providers/CONTRACT_REVISIONS.md) | `contractRevision` 修订记录（当前修订 4） |
+| 参考 | [SDK_OPERATIONS](dev/providers/SDK_OPERATIONS.md) | 176 个业务操作：tag、方法名、能力名、请求 / 响应 |
+| 参考 | [SDK_TYPES](dev/providers/SDK_TYPES.md) | 182 个 DTO：字段、类型、默认值、可空性 |
 | 架构 | [ARCHITECTURE](dev/ARCHITECTURE.md) | 模块职责、数据链、生命周期、源集 |
 | 规范 | [CODING_STYLE](dev/CODING_STYLE.md) | AI 文档分层、格式、编码习惯与注释规范 |
 | 规范 | [FEATURE_FLAGS](dev/FEATURE_FLAGS.md) | Feature Flag 分级、求值优先级与生命周期 |
 | 架构 | [BUILD](dev/BUILD.md) | 环境、构建、测试、验证脚本、并行会话隔离 |
 | 架构 | [INTEGRATION_API](dev/INTEGRATION_API.md) | 对外集成 API v1：发现、鉴权、端点、SSE |
-| 架构 | [FLICK_ENGINE](dev/FLICK_ENGINE.md) | 桌面播放链路、能力矩阵、seek / gapless 契约 |
+| 架构 | [FLICK_ENGINE](dev/FLICK_ENGINE.md) | FlickEngine 播放链路（apiLevel 6）、能力矩阵与跨平台构建 |
+| 架构 | [IMAGE_AND_CACHE_PIPELINE](dev/IMAGE_AND_CACHE_PIPELINE.md) | 缓存、多档封面与低内存运行架构 |
 | 架构 | [FONTS](dev/FONTS.md) | 中日拉丁字体栈与字体开关 |
 | 架构 | [I18N](dev/I18N.md) | 文案接口树、语言策略、新增文案流程 |
 | 歌词 | [LYRICS_PLUGIN](dev/lyrics/LYRICS_PLUGIN.md) | Lyrico 兼容插件：包结构、Platform API、回退链 |
 | 发布 | [RELEASE](dev/RELEASE.md) | 版本号、tag 通道、CI、桌面打包、更新链 |
+| 发布 | [UPDATE_INTEGRITY](dev/UPDATE_INTEGRITY.md) | 客户端完整性校验与自定义更新源 |
 | 归档 | [history](history/index.md) | 已被取代的设计与过程记录 |
 
 ## 名词
 
 | 名词 | 含义 |
 |---|---|
-| `kmp-sdk-v1` | 当前 Provider 契约主版本，写在 manifest 的 `contract` |
+| `kmp-sdk-v1` | 当前 Provider 契约主版本（修订 `4`），写在 manifest 的 `contract` |
 | 能力（capability） | 运行期声明，如 `tracks.search` |
 | 操作（operation） | schema 的 tag，如 `2`；Wire 与 JNI 用它选方法 |
 | typed 业务操作 | 强类型 SDK 方法，相对于早期 `callApi(method, Map)` 字符串协议 |

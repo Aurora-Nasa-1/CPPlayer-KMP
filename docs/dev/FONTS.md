@@ -135,4 +135,4 @@ lyrics-ui 2.0.1 在准备阶段会把 `SyncedLine` 转成单音节 `KaraokeLine`
 ## 相关
 
 - UI 规范：[CONTRIBUTING 第 3 节](../../CONTRIBUTING.md#3-compose--ui)
-- 字库设置在设置页的归属：[USER_GUIDE 第 3 节](../USER_GUIDE.md#3-功能与入口)
+- 字库设置在设置页的归属：[USER_GUIDE 第 3 节](../USER_GUIDE.md#3-日常使用)

@@ -662,5 +662,5 @@ zip -r example-lrc-hub.zip example-lrc-hub/
 ## 相关
 
 - 音源插件：[providers/index](../providers/index.md)
-- 用户侧歌词设置：[USER_GUIDE 第 3 节](../../USER_GUIDE.md#3-功能与入口)
+- 用户侧歌词设置：[USER_GUIDE 歌词与来源](../../USER_GUIDE.md#33-歌词与来源)
 - 架构：[ARCHITECTURE](../ARCHITECTURE.md)

@@ -422,7 +422,7 @@ CPPlayer-Plugins-KMP/
       "kind": "provider",
       "name": "NeteaseCloudMusicApi-RS",
       "version": "1.2.2",
-      "description": "基于 KMP SDK v1 重构的网易云原生音源，支持 164 项业务操作、动态音质与 Native 会话。",
+      "description": "基于 KMP SDK v1 重构的网易云原生音源，支持 176 项业务操作、动态音质与 Native 会话。",
       "author": "Aurora-Nasa-1",
       "homepage": "https://github.com/Aurora-Nasa-1/3rd-CPPlayer-netcloudMusic-Muti",
       "changelog": "v1.2.2: 修复 SDK v1 下每日推荐、私人 FM 与心动模式不可用的问题，补全推荐能力声明并严格限制返回数量。",

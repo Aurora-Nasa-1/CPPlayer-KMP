@@ -91,12 +91,12 @@ tag `1` 永远保留给只有两字段的旧失败；新库只有在 `Problem` �
 
 ### 3.3 操作码
 
-`operation` 即 [SDK_OPERATIONS](SDK_OPERATIONS.md) 第一列的 tag，`2..176`（排除 `6..9` 运行时操作）为业务操作。请求按该操作的请求 DTO 编码，响应按响应 DTO 编码。
+`operation` 即 [SDK_OPERATIONS](SDK_OPERATIONS.md) 第一列的 tag，`2..181`（排除 `6..9` 运行时操作）为业务操作。请求按该操作的请求 DTO 编码，响应按响应 DTO 编码。
 
 | 操作码 | 含义 | 要求 |
 |---|---|---|
 | `1` | `CAPABILITIES` | 原生包必须实现：请求 `Bytes`，响应 `Capabilities { supported: List<String> }` |
-| `2..176` | 业务操作（排除 `6..9`） | 按 tag 编码 |
+| `2..181` | 业务操作（排除 `6..9`） | 按 tag 编码 |
 | `6..9` | `HTTP` / `SHA256` / `STORAGEGET` / `STORAGESET` | SDK 有 DTO，宿主不向原生包派发 |
 
 宿主每次调用前先取能力表；不实现 `operation = 1`，所有业务调用都会以 `Unsupported` 结束。

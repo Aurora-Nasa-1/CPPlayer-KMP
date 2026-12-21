@@ -80,7 +80,7 @@ Repository / PlaybackController / MediaResolver / Integration
 | 转发模型 | `SocialEvent.forwardedFrom` 使用非递归 `EventOrigin`，只保留一层快照，避免原生 Provider 生成无限大小结构 |
 | 导航能力 | `socialFeed` / `messages` 由 Provider 能力派生；不支持或被用户隐藏时入口物理移除，不请求未读数 |
 
-当前 SDK 契约含 164 个业务操作。除歌曲与目录读取外，登录、推荐、评论 / 私信、一起听、MV / 视频、DJ、日历 / 动态、云盘、目录写操作与 DRM 播放已有类型化链路。
+当前 SDK 契约含 176 个业务操作（`contractRevision = 4`）。除歌曲与目录读取外，登录、推荐、评论 / 私信、一起听、MV / 视频、DJ、日历 / 动态、云盘、目录写操作与 DRM 播放已有类型化链路。
 
 `ExtendedOperations`、扩展 JS / JNI 分发、Host 方法与统一层方法由同一 schema 生成，旧编号不变。操作清单见 [SDK_OPERATIONS](providers/SDK_OPERATIONS.md)，批次范围与未移植类别见[迁移状态](../history/SDK_MIGRATION_STATUS.md)。
 

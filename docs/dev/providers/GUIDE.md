@@ -188,7 +188,7 @@ Provider 协议与清单归一化行为完全一致。
 | 文件 / 数据库 / UI | 无权限 |
 | JNI | 只承载业务 DTO，不得恢复旧 JSON endpoint 映射 |
 
-> 上面这张表只对 **JS（L1）与 JAR 适配器（L2）** 成立。原生包（L3）拿不到宿主 HTTP：tag `6..9` 不派发给它，`sdkOrigins` 不生效，4 MiB 与 15 秒截止也不由宿主施加。原生作者自己选 HTTP 客户端、自己限流，边界靠商店审核（[NATIVE 3.3](NATIVE.md#33-操作码)、[GA 清单 P0-2](GA_FREEZE_CHECKLIST.md#p0-2-native-包没有宿主-runtime白名单不生效)）。
+> 上面这张表只对 **JS（L1）与 JAR 适配器（L2）** 成立。原生包（L3）拿不到宿主 HTTP：tag `6..9` 不派发给它，`sdkOrigins` 不生效，4 MiB 与 15 秒截止也不由宿主施加。原生作者自己选 HTTP 客户端、自己限流，边界靠商店审核（[NATIVE 3.3](NATIVE.md#33-操作码)、[兼容性与冻结规则 3.1](GA_FREEZE_CHECKLIST.md#31-安全边界差异)）。
 
 | 限制 | 值 |
 |---|---|

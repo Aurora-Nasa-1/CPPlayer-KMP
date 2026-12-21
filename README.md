@@ -52,7 +52,7 @@ CPPlayer 是一款支持 Android、Windows、macOS 和 Linux 的音乐播放器�
 |---|---|
 | **平台** | Android、Windows、macOS 和 Linux。桌面端支持原生窗口操作与全局快捷键。 |
 | **音频播放** | 桌面端支持 WASAPI Exclusive 独占输出与 DSD 解码；播放过的无损音频可缓存到本地。 |
-| **音效** | 10 频段参数均衡器、预设、声道平衡、响度归一化和削顶保护。 |
+| **音效** | 参数均衡器、前级增益、声道平衡、响度均衡、削顶保护；FlickEngine 桌面端与 Android 另支持 FFT 卷积（IR）、360° 环绕/全景声、耳机互馈与 STFT 上混器。 |
 | **歌词** | 支持逐字歌词、本地 `.lrc` / `.ttml` 文件、AMLL 词库及 Lyrico 歌词插件，可设置来源优先级。 |
 | **音源插件** | 在线内容由插件提供。登录会话按音源和账号隔离。 |
 | **设备间播放** | 同一 Wi-Fi 网络内可发现设备并转移播放进度、同步听歌记录；也可向支持的外部接收端推送音频流。 |
@@ -84,7 +84,7 @@ CPPlayer 不包含受版权保护的在线音源，在线内容由插件提供�
 
 <br />
 
-CPPlayer 使用 Kotlin Multiplatform 与 Compose Multiplatform。`provider-sdk-kmp` 定义 Provider 契约，包含 164 个业务操作。宿主通过 `MusicBackend` 访问后端；Kotlin、JavaScript、JNI 和 C ABI 适配器使用同一组类型化操作。音源需实现 `search`、`get` 和 `resolve` 等基础操作；DRM 可通过 `resolveDrm` 与 `exchangeLicense` 接入。
+CPPlayer 使用 Kotlin Multiplatform 与 Compose Multiplatform。`provider-sdk-kmp` 定义 Provider 契约（`kmp-sdk-v1`，修订 4），包含 176 个业务操作与 182 个 DTO。宿主通过 `MusicBackend` 访问后端；Kotlin、JavaScript、JNI 和 C ABI 适配器使用同一组类型化操作。音源实现 `search`、`get` 和 `resolve` 即可接入；DRM 可通过 `resolveDrm` 与 `exchangeLicense` 接入。
 
 | 模块 | 职责 |
 |---|---|
