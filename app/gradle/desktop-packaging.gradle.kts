@@ -27,6 +27,9 @@ private val openJ9GcJvmArgs = extra["cpOpenJ9GcJvmArgs"] as List<String>
 private val desktopRunHeapArgs = extra["cpDesktopRunHeapArgs"] as List<String>
 
 @Suppress("UNCHECKED_CAST")
+private val gcJvmArgs = extra["cpGcJvmArgs"] as List<String>
+
+@Suppress("UNCHECKED_CAST")
 private val serialGcJvmArgs = extra["cpSerialGcJvmArgs"] as List<String>
 
 private val hostJbrPlatform = extra["cpHostJbrPlatform"] as String?
@@ -334,7 +337,7 @@ tasks.matching { it.name == "compileKotlinDesktop" }.configureEach {
     finalizedBy(writeDesktopRuntimeClasspath)
 }
 
-// 本地开发运行家族：固定 debug 渠道、Serial GC，并与打包产物保持同一运行时（JBR / opt-in OpenJ9）。
+// 本地开发运行家族：固定 debug 渠道、默认 Shenandoah GC（可通过 -Pcp.gc 覆盖），并与打包产物保持同一运行时（JBR / opt-in OpenJ9）。
 // ⚠️ 必须包在 afterEvaluate 里：Nucleus/Compose 插件在其 afterEvaluate 覆盖 run 任务 jvmArgs，后注册才能保留生效。
 afterEvaluate {
     val runtimeHomeForRun = if (usingOpenJ9Run) resolvedOpenJ9Home else resolvedJbrHome
@@ -359,8 +362,8 @@ afterEvaluate {
                 .filterNot { it in gcSelectionFlags || it in openJ9GcJvmArgs }
                 .filterNot { it.startsWith("-Xms") || it.startsWith("-Xmx") || it.startsWith("-Xmn") }
                 .filterNot { usingOpenJ9Run && it.startsWith("-Xlog:gc") }
-                .plus(if (usingOpenJ9Run) openJ9GcJvmArgs else serialGcJvmArgs)
-                .plus(if (usingOpenJ9Run) desktopRunHeapArgs.filterNot { it.startsWith("-Xmn") } else desktopRunHeapArgs)
+                .plus(if (usingOpenJ9Run) openJ9GcJvmArgs else gcJvmArgs)
+                .plus(desktopRunHeapArgs)
                 .plus(
                     listOf(
                         "-Dcp.player.releaseChannel=debug",

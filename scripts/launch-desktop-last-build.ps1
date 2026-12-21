@@ -3,6 +3,8 @@
 param(
     [switch]$Console,
     [switch]$RefreshClasspath,
+    # 默认使用 JBR 25 + Generational Shenandoah GC（与开发测试目标一致）；如需改用 OpenJ9 再显式加 -OpenJ9。
+    [switch]$OpenJ9,
     # 桌面（javaw）模式默认接管软件 stdout/stderr 并在本窗口实时回显 + 落盘；
     # 日志量过大或只想静默跑时加 -NoLog 关掉。
     [switch]$NoLog,
@@ -127,13 +129,15 @@ function Test-OpenJ9Home([string]$HomeDir) {
     return $text.Contains('IMPLEMENTOR="IBM Corporation"') -or $text.Contains('openj9.jvm')
 }
 
-# 选择 Windows JVM：优先 OpenJ9（与 Linux 发版同厂商），其次 release 同款 jlink 精简 JBR，
-# 最后完整 .jbr / E:\java / JAVA_HOME / PATH。
+# 选择 Windows JVM：显式 -OpenJ9 时才用 Semeru OpenJ9；默认使用 release 同款 jlink 精简 JBR（JDK 25），
+# 最后回退完整 .jbr / E:\java / JAVA_HOME / PATH。
 function Get-WindowsJvm([string]$ExeName) {
-    $openJ9Exe = Join-Path $openJ9Root "bin\$ExeName"
-    if ((Test-Path -LiteralPath $openJ9Exe -PathType Leaf) -and (Test-OpenJ9Home $openJ9Root)) {
-        $script:usingOpenJ9 = $true
-        return $openJ9Exe
+    if ($OpenJ9) {
+        $openJ9Exe = Join-Path $openJ9Root "bin\$ExeName"
+        if ((Test-Path -LiteralPath $openJ9Exe -PathType Leaf) -and (Test-OpenJ9Home $openJ9Root)) {
+            $script:usingOpenJ9 = $true
+            return $openJ9Exe
+        }
     }
     $script:usingOpenJ9 = $false
 
@@ -264,9 +268,17 @@ function New-AppSnapshot {
     $gcArgs = if ($script:usingOpenJ9) {
         @('-Xgcpolicy:gencon', '-Xgc:concurrentScavenge', '-Xtune:virtualized', '-Xsoftmx:96m', '-Xmn16m')
     } else {
-        @('-Xmn48m', '-XX:+UseSerialGC')
+        @(
+            '-XX:+UnlockExperimentalVMOptions',
+            '-XX:+UseShenandoahGC',
+            '-XX:ShenandoahGCMode=generational',
+            '-XX:+ShenandoahUncommit',
+            '-XX:ShenandoahUncommitDelay=30000',
+            '-XX:+UseStringDeduplication',
+            '-XX:+UseCompactObjectHeaders'
+        )
     }
-    $heapArgs = if ($script:usingOpenJ9) { @('-Xms32m', '-Xmx128m') } else { @('-Xms64m', '-Xmx192m') }
+    $heapArgs = if ($script:usingOpenJ9) { @('-Xms32m', '-Xmx128m') } else { @('-Xms64m', '-Xmx256m') }
     # 接管日志时把 JVM 标准流钉成 UTF-8：中文 Windows 上 JVM 默认按 936(GBK) 输出，
     # 而原生库（Rust）固定写 UTF-8，混在一起无论按哪边解码，窗口里总有一半是乱码。
     $encodingArgs = if ($captureLog) { @('-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8') } else { @() }

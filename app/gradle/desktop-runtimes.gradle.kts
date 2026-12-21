@@ -318,7 +318,7 @@ private val desktopCommonJvmArgs = (listOf(
     "-Dcp.player.gitSha=$gitSha",
 ) + previewJvmArgs + (if (usingOpenJ9) openJ9GcJvmArgs else gcJvmArgs) + compactHeadersArgs).distinct()
 
-private val desktopRunHeapArgs = listOf("-Xms64m", "-Xmx192m", "-Xmn48m")
+private val desktopRunHeapArgs = listOf("-Xms64m", "-Xmx256m")
 
 extra["cpHostJbrPlatform"] = hostJbrPlatform
 extra["cpResolvedJbrHome"] = resolvedJbrHome
@@ -333,4 +333,5 @@ extra["cpDesktopCommonJvmArgs"] = desktopCommonJvmArgs
 extra["cpGcSelectionFlags"] = gcSelectionFlags
 extra["cpOpenJ9GcJvmArgs"] = openJ9GcJvmArgs
 extra["cpDesktopRunHeapArgs"] = desktopRunHeapArgs
+extra["cpGcJvmArgs"] = gcJvmArgs
 extra["cpSerialGcJvmArgs"] = gcJvmArgsFor("serial")
