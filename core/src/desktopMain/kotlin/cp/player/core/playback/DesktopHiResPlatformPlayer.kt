@@ -699,7 +699,12 @@ class DesktopHiResPlatformPlayer(
         } else {
             FlickPeqMapper.PeqPlan.EMPTY
         }
-        val fx = if (config.enabled) FlickPeqMapper.fxPlan(config.mixer) else FlickPeqMapper.FxPlan.OFF
+        val spatialConvSupported = DesktopHiResEngine.supportsSpatialAndConvolver
+        val fx = if (config.enabled) {
+            FlickPeqMapper.fxPlan(config.mixer, normalizedFx = spatialConvSupported)
+        } else {
+            FlickPeqMapper.FxPlan.OFF
+        }
         val dynamics = FlickPeqMapper.dynamicsPlan(
             leveling = config.leveling,
             compressor = config.compressor,
@@ -708,7 +713,6 @@ class DesktopHiResPlatformPlayer(
         )
         val dynamicsSupported = DesktopHiResEngine.supportsExtendedFeatures
         val preampSupported = DesktopHiResEngine.supportsPreamp
-        val spatialConvSupported = DesktopHiResEngine.supportsSpatialAndConvolver
         val upmixerSupported = DesktopHiResEngine.supportsUpmixer
         val peqSignature = peq.signature()
         val fxSignature = fx.signature()
@@ -763,7 +767,12 @@ class DesktopHiResPlatformPlayer(
         } else {
             FlickPeqMapper.PeqPlan.EMPTY
         }
-        val fx = if (config.enabled) FlickPeqMapper.fxPlan(config.mixer) else FlickPeqMapper.FxPlan.OFF
+        val spatialConvSupported = DesktopHiResEngine.supportsSpatialAndConvolver
+        val fx = if (config.enabled) {
+            FlickPeqMapper.fxPlan(config.mixer, normalizedFx = spatialConvSupported)
+        } else {
+            FlickPeqMapper.FxPlan.OFF
+        }
         val dynamics = FlickPeqMapper.dynamicsPlan(
             leveling = config.leveling,
             compressor = config.compressor,
@@ -771,7 +780,6 @@ class DesktopHiResPlatformPlayer(
             overallEnabled = config.enabled,
         )
         val dynamicsSupported = DesktopHiResEngine.supportsExtendedFeatures
-        val spatialConvSupported = DesktopHiResEngine.supportsSpatialAndConvolver
         val upmixerSupported = DesktopHiResEngine.supportsUpmixer
         val convolver = FlickPeqMapper.convolverPlan(config.convolver, config.enabled)
         val spatial = FlickPeqMapper.spatialPlan(config.spatial, config.enabled)

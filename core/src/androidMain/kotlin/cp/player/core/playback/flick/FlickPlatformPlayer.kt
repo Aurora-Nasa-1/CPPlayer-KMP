@@ -1114,7 +1114,11 @@ internal class FlickPlatformPlayer(
             FlickPeqMapper.PeqPlan.EMPTY
         }
         RustEngine.setEqualizerV3(peq.active, peq.freqsHz, peq.gainsDb, peq.qs, peq.types)
-        val fx = if (config.enabled) FlickPeqMapper.fxPlan(config.mixer) else FlickPeqMapper.FxPlan.OFF
+        val fx = if (config.enabled) {
+            FlickPeqMapper.fxPlan(config.mixer, normalizedFx = RustEngine.supportsSpatialAndConvolver)
+        } else {
+            FlickPeqMapper.FxPlan.OFF
+        }
         RustEngine.setFx(
             enabled = fx.enabled,
             balance = fx.balance,

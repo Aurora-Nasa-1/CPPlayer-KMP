@@ -307,9 +307,11 @@ object FlickPeqMapper {
      * - [MixerConfig.monoOutput] 开启时强制 `width = 0f`（声道折叠为单声道）；
      * - 否则优先使用 [MixerConfig.stereoWidth]（0..2，1.0 为原样），偏离 1.0 时直接映射；
      *   若 [MixerConfig.stereoWidth] 仍为 1.0 而旧字段 [MixerConfig.virtualizerStrength] > 0，则兼容映射到 `1.0..1.5`；
-     * - [MixerConfig.reverbPreset] 为 [ReverbPreset.OFF] 时 `mix/feedback/damp` 显式清零，避免带出默认混响尾巴。
+     * - [MixerConfig.reverbPreset] 为 [ReverbPreset.OFF] 时 `mix/feedback/damp` 显式清零，避免带出默认混响尾巴；
+     * - [normalizedFx] 为 `true` 时（FlickEngine apiLevel ≥ 5，已合入 `wet_norm` 湿声/反馈归一化），
+     *   下发完整可听的房间混响参数；旧版未归一化二进制保持安全低反馈参数防自激。
      */
-    fun fxPlan(config: MixerConfig): FxPlan {
+    fun fxPlan(config: MixerConfig, normalizedFx: Boolean = false): FxPlan {
         val balance = config.balance.coerceIn(MixerConfig.BALANCE_MIN, MixerConfig.BALANCE_MAX)
         val width = when {
             config.monoOutput -> 0f
@@ -318,7 +320,7 @@ object FlickPeqMapper {
             else -> 1f + config.virtualizerStrength
                 .coerceIn(MixerConfig.VIRTUALIZER_MIN, MixerConfig.VIRTUALIZER_MAX) * 0.5f
         }
-        val reverb = reverbParamsFor(config.reverbPreset)
+        val reverb = reverbParamsFor(config.reverbPreset, normalizedFx)
         val enabled = abs(balance) > 1e-4f ||
             abs(width - 1f) > 1e-4f ||
             config.reverbPreset != ReverbPreset.OFF
@@ -348,7 +350,83 @@ object FlickPeqMapper {
         val feedback: Float,
     )
 
-    private fun reverbParamsFor(preset: ReverbPreset): SpatialReverbTuning = when (preset) {
+    private fun reverbParamsFor(
+        preset: ReverbPreset,
+        normalizedFx: Boolean,
+    ): SpatialReverbTuning = if (normalizedFx) {
+        normalizedReverbParamsFor(preset)
+    } else {
+        legacyReverbParamsFor(preset)
+    }
+
+    private fun normalizedReverbParamsFor(preset: ReverbPreset): SpatialReverbTuning = when (preset) {
+        ReverbPreset.OFF -> SpatialReverbTuning(
+            damp = CLEAN_FX_DAMP,
+            filterHz = DEFAULT_FX_FILTER_HZ,
+            delayMs = DEFAULT_FX_DELAY_MS,
+            size = DEFAULT_FX_SIZE,
+            mix = CLEAN_FX_MIX,
+            feedback = CLEAN_FX_FEEDBACK,
+        )
+        ReverbPreset.STUDIO -> SpatialReverbTuning(
+            damp = 0.55f,
+            filterHz = 5_500f,
+            delayMs = 45f,
+            size = 0.28f,
+            mix = 0.18f,
+            feedback = 0.32f,
+        )
+        ReverbPreset.SMALL_ROOM -> SpatialReverbTuning(
+            damp = 0.50f,
+            filterHz = 6_000f,
+            delayMs = 75f,
+            size = 0.42f,
+            mix = 0.22f,
+            feedback = 0.40f,
+        )
+        ReverbPreset.MEDIUM_ROOM -> SpatialReverbTuning(
+            damp = 0.45f,
+            filterHz = 6_500f,
+            delayMs = 120f,
+            size = 0.58f,
+            mix = 0.26f,
+            feedback = 0.48f,
+        )
+        ReverbPreset.LARGE_ROOM -> SpatialReverbTuning(
+            damp = 0.38f,
+            filterHz = 6_800f,
+            delayMs = 180f,
+            size = 0.72f,
+            mix = 0.30f,
+            feedback = 0.55f,
+        )
+        ReverbPreset.HALL -> SpatialReverbTuning(
+            damp = 0.32f,
+            filterHz = 7_200f,
+            delayMs = 240f,
+            size = 0.85f,
+            mix = 0.34f,
+            feedback = 0.62f,
+        )
+        ReverbPreset.CHURCH -> SpatialReverbTuning(
+            damp = 0.26f,
+            filterHz = 6_400f,
+            delayMs = 340f,
+            size = 0.94f,
+            mix = 0.38f,
+            feedback = 0.68f,
+        )
+        ReverbPreset.PLATE -> SpatialReverbTuning(
+            damp = 0.15f,
+            filterHz = 9_500f,
+            delayMs = 140f,
+            size = 0.68f,
+            mix = 0.32f,
+            feedback = 0.56f,
+        )
+    }
+
+    private fun legacyReverbParamsFor(preset: ReverbPreset): SpatialReverbTuning = when (preset) {
         ReverbPreset.OFF -> SpatialReverbTuning(
             damp = CLEAN_FX_DAMP,
             filterHz = DEFAULT_FX_FILTER_HZ,

@@ -324,6 +324,26 @@ class FlickPeqMapperTest {
         assertTrue(hall.mix > 0.15f && hall.feedback > 0.15f)
         assertEquals(1f, hall.width, 1e-6f)
 
+        val hallNormalized = FlickPeqMapper.fxPlan(
+            MixerConfig(reverbPreset = ReverbPreset.HALL),
+            normalizedFx = true,
+        )
+        assertTrue(hallNormalized.enabled)
+        assertTrue(hallNormalized.mix > hall.mix && hallNormalized.feedback > hall.feedback)
+        assertTrue(hallNormalized.delayMs > hall.delayMs)
+        assertEquals(1f, hallNormalized.width, 1e-6f)
+
+        // Ensure every normalized reverb preset stays strictly stable on apiLevel >= 5 SpatialFx.
+        ReverbPreset.entries.filter { it != ReverbPreset.OFF }.forEach { preset ->
+            val plan = FlickPeqMapper.fxPlan(MixerConfig(reverbPreset = preset), normalizedFx = true)
+            val effFeedback = plan.feedback * (1f - plan.damp * 0.25f)
+            assertTrue(
+                effFeedback < 0.70f,
+                "Reverb preset $preset has unsafe normalized feedback=$effFeedback",
+            )
+            assertTrue(plan.mix in 0.15f..0.45f, "Reverb preset $preset mix=${plan.mix} out of expected range")
+        }
+
         // Ensure every reverb preset stays strictly stable even on unnormalized legacy SpatialFx binaries,
         // where coherent feedback loop gain equals (1 + crossfeed)^2 * feedback * (1 - damp * 0.25).
         ReverbPreset.entries.filter { it != ReverbPreset.OFF }.forEach { preset ->
