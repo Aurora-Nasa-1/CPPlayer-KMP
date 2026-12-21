@@ -1,5 +1,6 @@
 package cp.player.app.insights
 
+import cp.player.core.download.DownloadCompanionFiles
 import cp.player.core.insights.Insights
 import cp.player.core.insights.InsightsTrackMeta
 import cp.player.core.insights.PlayRecord
@@ -201,14 +202,7 @@ internal object ListeningCoverEnricher {
                 !task.localPath.isNullOrBlank() &&
                 localFileExists(task.localPath!!)
             ) {
-                val basePath = task.localPath!!.substringBeforeLast('.', "")
-                if (basePath.isNotBlank()) {
-                    when {
-                        localFileExists("$basePath.jpg") -> toLocalFileUri("$basePath.jpg")
-                        localFileExists("$basePath.png") -> toLocalFileUri("$basePath.png")
-                        else -> null
-                    }
-                } else null
+                DownloadCompanionFiles.findCoverUri(task.localPath!!)
             } else null
             val meta = InsightsTrackMeta(
                 coverUrl = usableCover(sidecarCover) ?: usableCover(task.coverUrl),

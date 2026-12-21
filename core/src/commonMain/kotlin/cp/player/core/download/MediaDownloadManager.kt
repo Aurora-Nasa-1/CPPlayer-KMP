@@ -170,9 +170,8 @@ class MediaDownloadManagerImpl(
                 ) {
                     task.copy(status = DownloadStatus.FAILED, error = "本地文件丢失，请重新下载")
                 } else if (task.status == DownloadStatus.COMPLETED && (task.album == null || task.durationMs <= 0L)) {
-                    val base = task.localPath?.substringBeforeLast('.', "")
-                    val jsonPath = base?.let { "$it.json" }
-                    if (jsonPath != null && PlatformSupport.exists(jsonPath)) {
+                    val jsonPath = task.localPath?.let { DownloadCompanionFiles.findExisting(it, "json") }
+                    if (jsonPath != null) {
                         val cloudMeta = runCatching {
                             PlatformSupport.readTextFile(jsonPath)?.let {
                                 Json.decodeFromString(DownloadCloudMetadata.serializer(), it)
@@ -395,12 +394,7 @@ class MediaDownloadManagerImpl(
     private fun deliverCompleted(task: DownloadTask) {
         val callback = onCompleted ?: return
         val path = task.localPath ?: return
-        val basePath = path.substringBeforeLast('.', "")
-        val localCoverPath = if (basePath.isNotBlank()) {
-            if (PlatformSupport.exists("$basePath.jpg")) "$basePath.jpg"
-            else if (PlatformSupport.exists("$basePath.png")) "$basePath.png"
-            else null
-        } else null
+        val localCoverUri = DownloadCompanionFiles.findCoverUri(path)
         val item = LocalMediaItem(
             path = path,
             title = task.title,
@@ -410,7 +404,7 @@ class MediaDownloadManagerImpl(
 
             sizeBytes = PlatformSupport.fileSize(path),
             mediaType = task.mediaType,
-            coverUri = localCoverPath?.let { "file:///$it" } ?: task.coverUrl,
+            coverUri = localCoverUri ?: task.coverUrl,
             source = LocalMediaOrigin.DOWNLOADED,
             lastModified = PlatformSupport.fileLastModified(path),
             originalMediaId = task.mediaId,

@@ -468,6 +468,8 @@ class DownloadsPresenter(
     /** 彻底删除本地文件并移出曲库。 */
     override fun deleteLocalFile(item: LocalMediaItem, strings: CpStrings) {
         removeLocalItem(item, strings)
+        // 先删伴生文件：SAF 文档删除后无法再反查其文件名与兄弟文档
+        cp.player.core.download.DownloadCompanionFiles.deleteAll(item.path)
         runCatching { cp.player.core.util.PlatformSupport.deleteRecursively(item.path) }
         notify("已删除本地文件")
     }

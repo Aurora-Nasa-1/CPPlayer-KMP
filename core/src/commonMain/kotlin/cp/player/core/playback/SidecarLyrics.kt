@@ -1,6 +1,7 @@
 package cp.player.core.playback
 
 import cp.player.core.model.LyricsInfo
+import cp.player.core.util.PlatformDocuments
 import cp.player.core.util.PlatformSupport
 
 /**
@@ -19,9 +20,10 @@ import cp.player.core.util.PlatformSupport
  * 可信（尤其是冷门曲 / 现场版 / 自制翻译）。因此本地歌曲一旦命中边车歌词就直接采用，
  * 不再去打 AMLL 或音源接口。
  *
- * ### 为什么 content:// 要跳过
- * Android SAF 导入的文件只有 `content://` URI，没有可拼接的目录路径，
- * 无法定位「同目录同名文件」。这类条目仍会走在线歌词来源。
+ * ### content:// 的处理
+ * Android SAF 导入的文件只有 `content://` URI，没有可拼接的目录路径；
+ * 但 SAF 下载产物（tree 限定文档 URI）位于下载根目录下，可按同名在根目录查找兄弟文档，
+ * 因此这类条目同样能命中下载时落地的 `.lrc`。其他 provider 的 content:// 仍走在线歌词来源。
  */
 internal object SidecarLyrics {
 
@@ -54,7 +56,21 @@ internal object SidecarLyricLoader {
      */
     fun load(audioPath: String): Pair<List<SyncedLyricLine>, LyricsInfo>? {
         if (audioPath.isBlank()) return null
-        // content:// / 其他带 scheme 的 URI：没有可拼接的目录路径。
+        // Android SAF 下载产物（content:// 文档 URI）：在同目录（下载根目录）下按同名找边车文件。
+        if (audioPath.startsWith("content://")) {
+            val displayName = PlatformDocuments.displayName(audioPath) ?: return null
+            val baseName = displayName.substringBeforeLast('.', "")
+            if (baseName.isBlank()) return null
+            for (extension in EXTENSIONS) {
+                for (candidateExt in listOf(extension, extension.uppercase())) {
+                    val candidate = PlatformDocuments.findSibling(audioPath, "$baseName.$candidateExt") ?: continue
+                    val raw = PlatformSupport.readTextFile(candidate) ?: continue
+                    parse(raw, extension)?.let { return it }
+                }
+            }
+            return null
+        }
+        // 其他带 scheme 的 URI：没有可拼接的目录路径。
         if (audioPath.contains("://")) return null
 
         val separator = maxOf(audioPath.lastIndexOf('/'), audioPath.lastIndexOf('\\'))
@@ -70,17 +86,21 @@ internal object SidecarLyricLoader {
                 val raw = PlatformSupport.readTextFile(candidate) ?: continue
                 // .lrc 也可能是增强 LRC（带 <mm:ss.xx> 词级标签）：parseEnhancedLrc 在
                 // 没有词级标签时会退化成行级，与 parseLrc 结果一致，因此统一走它。
-                val lines = LyricsParser.parseText(raw)
-                if (lines.isEmpty()) continue
-                return lines to LyricsInfo(
-                    source = "Sidecar .$extension",
-                    format = extension.uppercase(),
-                    hasWordLevel = lines.any { it.words.isNotEmpty() },
-                    hasTranslation = lines.any { !it.translation.isNullOrBlank() },
-                    hasPhonetic = lines.any { !it.romanization.isNullOrBlank() },
-                )
+                parse(raw, extension)?.let { return it }
             }
         }
         return null
+    }
+
+    private fun parse(raw: String, extension: String): Pair<List<SyncedLyricLine>, LyricsInfo>? {
+        val lines = LyricsParser.parseText(raw)
+        if (lines.isEmpty()) return null
+        return lines to LyricsInfo(
+            source = "Sidecar .$extension",
+            format = extension.uppercase(),
+            hasWordLevel = lines.any { it.words.isNotEmpty() },
+            hasTranslation = lines.any { !it.translation.isNullOrBlank() },
+            hasPhonetic = lines.any { !it.romanization.isNullOrBlank() },
+        )
     }
 }

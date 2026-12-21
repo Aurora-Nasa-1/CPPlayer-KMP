@@ -6,8 +6,10 @@ import cp.player.core.model.DownloadStatus
 import cp.player.core.model.DownloadTask
 import cp.player.core.music.SongUrl
 import cp.player.core.music.UnifiedMusicSource
+import cp.player.core.util.PlatformDocuments
 import cp.player.core.util.PlatformSupport
 import cp.player.core.util.currentTimeMillis
+import cp.player.core.util.documentMimeTypeFor
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineName
@@ -152,7 +154,15 @@ class DownloadEngine(
             jobsMutex.withLock { jobs[id] }?.cancelAndJoin()
             // cancelAndJoin 之后重新读取最新 localPath：下载协程可能已写入新路径，
             // 提前快照会漏删新生成的 .part
-            taskById(id)?.localPath?.let { PlatformSupport.deleteRecursively("$it.part") }
+            taskById(id)?.let { task ->
+                task.localPath?.let { target ->
+                    PlatformSupport.deleteRecursively(partPathFor(task.id, target))
+                    // SAF 目标在分配路径时已创建空文档，取消时一并删掉，避免目录里留下 0 字节文件
+                    if (DownloadCompanionFiles.isContentUri(target)) {
+                        PlatformSupport.deleteRecursively(target)
+                    }
+                }
+            }
         }
     }
 
@@ -187,10 +197,11 @@ class DownloadEngine(
             jobsMutex.withLock { jobs.remove(id) }
             val task = taskById(id)
             if (deleteFile && task != null) {
-                task.localPath?.let {
-                    PlatformSupport.deleteRecursively(it)
-                    PlatformSupport.deleteRecursively("$it.part")
-                    deleteCompanionFiles(it)
+                task.localPath?.let { target ->
+                    // 先删伴生文件：SAF 文档删除后无法再反查其文件名与兄弟文档
+                    DownloadCompanionFiles.deleteAll(target)
+                    PlatformSupport.deleteRecursively(partPathFor(task.id, target))
+                    PlatformSupport.deleteRecursively(target)
                 }
             }
             _tasks.update { list -> list.filterNot { it.id == id } }
@@ -217,10 +228,11 @@ class DownloadEngine(
             if (deleteFile) {
                 val targets = _tasks.value.filter { it.id in idSet }
                 targets.forEach { task ->
-                    task.localPath?.let {
-                        PlatformSupport.deleteRecursively(it)
-                        PlatformSupport.deleteRecursively("$it.part")
-                        deleteCompanionFiles(it)
+                    task.localPath?.let { target ->
+                        // 先删伴生文件：SAF 文档删除后无法再反查其文件名与兄弟文档
+                        DownloadCompanionFiles.deleteAll(target)
+                        PlatformSupport.deleteRecursively(partPathFor(task.id, target))
+                        PlatformSupport.deleteRecursively(target)
                     }
                 }
             }
@@ -253,13 +265,15 @@ class DownloadEngine(
             val reserved = allocatePathLocked(task.title, task.artist, sourceExtension(sourcePath))
             // 在临界区里先落一个空 `.part` 占位：否则并发的另一次转换 / 下载看不见这条预订，
             // 会算出同一个目标文件名（同名不同曲），后写的会把先写的那份整个覆盖掉。
-            PlatformSupport.writeTextFile("$reserved.part", "")
+            PlatformSupport.writeTextFile(partPathFor(task.id, reserved), "")
             reserved
         }
         return withContext(cp.player.core.util.PlatformDispatchers.IO) {
-            val parentDir = targetPath.substringBeforeLast('/', "")
-            if (parentDir.isNotBlank()) PlatformSupport.ensureDir(parentDir)
-            val partPath = "$targetPath.part"
+            if (!DownloadCompanionFiles.isContentUri(targetPath)) {
+                val parentDir = targetPath.substringBeforeLast('/', "")
+                if (parentDir.isNotBlank()) PlatformSupport.ensureDir(parentDir)
+            }
+            val partPath = partPathFor(task.id, targetPath)
             // 目标文件以「复制到 .part → 核对字节数 → 原子改名」的顺序落地：
             // 中途磁盘满 / 进程被杀只会留下 .part，绝不会出现一个「看起来完整」的坏文件。
             if (!PlatformSupport.copyFile(sourcePath, partPath) ||
@@ -338,7 +352,11 @@ class DownloadEngine(
                 }
                 resumeRetried = true
                 // 读最新 localPath（旧快照可能尚未写入首次解析的路径）
-                taskById(id)?.localPath?.let { PlatformSupport.deleteRecursively("$it.part") }
+                taskById(id)?.let { latest ->
+                    latest.localPath?.let { target ->
+                        PlatformSupport.deleteRecursively(partPathFor(latest.id, target))
+                    }
+                }
             } catch (e: Exception) {
                 attempts++
                 if (attempts > MAX_RETRIES) {
@@ -368,10 +386,13 @@ class DownloadEngine(
         // 2. 确定目标路径（首次解析后持久化到 localPath，保证续传稳定）；
         //    「解析路径 + 写入 localPath」整体置于 pathMutex 临界区完成路径预订，
         //    避免不同 mediaId 同名任务并发解析出同一目标路径、交错写同一 .part
-        val targetPath = task.localPath?.takeIf { it.isNotBlank() }
+        val persistedTarget = task.localPath?.takeIf { it.isNotBlank() }
+            ?.takeIf { !DownloadCompanionFiles.isContentUri(it) || PlatformSupport.exists(it) }
+        val targetPath = persistedTarget
             ?: pathMutex.withLock {
-                // 锁内复查：等锁期间可能已被其它分支写入
+                // 锁内复查：等锁期间可能已被其它分支写入（SAF 文档被外部删除时需重新分配）
                 val locked = taskById(task.id)?.localPath?.takeIf { it.isNotBlank() }
+                    ?.takeIf { !DownloadCompanionFiles.isContentUri(it) || PlatformSupport.exists(it) }
                 if (locked != null) {
                     locked
                 } else {
@@ -385,11 +406,13 @@ class DownloadEngine(
                 }
             }
         ensureNotInterrupted(task.id)
-        val parentDir = targetPath.substringBeforeLast('/', "")
-        if (parentDir.isNotBlank()) PlatformSupport.ensureDir(parentDir)
+        if (!DownloadCompanionFiles.isContentUri(targetPath)) {
+            val parentDir = targetPath.substringBeforeLast('/', "")
+            if (parentDir.isNotBlank()) PlatformSupport.ensureDir(parentDir)
+        }
 
         // 3. 断点续传：已有 .part 则带 Range 头
-        val partPath = "$targetPath.part"
+        val partPath = partPathFor(task.id, targetPath)
         val resumeBytes = if (PlatformSupport.exists(partPath)) PlatformSupport.fileSize(partPath) else 0L
         val headers = buildMap {
             songUrl.headers?.let { putAll(it) }
@@ -503,6 +526,22 @@ class DownloadEngine(
             append(sanitizeFileName(title))
             artist?.takeIf { it.isNotBlank() }?.let { append(" - ").append(sanitizeFileName(it)) }
         }.ifBlank { "download" }
+        if (DownloadCompanionFiles.isContentUri(root)) {
+            // Android SAF 目录树：通过 ContentResolver 在用户选定目录下创建文档，
+            // 以 tree 限定的文档 URI 作为最终 localPath。
+            if (!PlatformDocuments.isTreeUri(root) || !PlatformDocuments.hasPersistedAccess(root)) {
+                throw DownloadFailedException("下载目录授权已失效，请重新选择下载目录")
+            }
+            val existingNames = PlatformDocuments.listChildNames(root).toMutableSet()
+            var candidate = "$base.$ext"
+            var ordinal = 2
+            while (candidate in existingNames) {
+                candidate = "$base ($ordinal).$ext"
+                ordinal++
+            }
+            return PlatformDocuments.createDocument(root, candidate, documentMimeTypeFor(candidate))
+                ?: throw DownloadFailedException("无法在所选下载目录中创建文件：$candidate")
+        }
         val taken = _tasks.value.mapNotNull { it.localPath }.toSet()
         var candidate = "$base.$ext"
         var ordinal = 2
@@ -632,22 +671,38 @@ class DownloadEngine(
         }
     }
 
-    private fun deleteCompanionFiles(audioPath: String) {
-        val basePath = audioPath.substringBeforeLast('.', "")
-        if (basePath.isNotBlank()) {
-            PlatformSupport.deleteRecursively("$basePath.lrc")
-            PlatformSupport.deleteRecursively("$basePath.jpg")
-            PlatformSupport.deleteRecursively("$basePath.png")
-            PlatformSupport.deleteRecursively("$basePath.json")
+    /** 目标为本地路径时 `.part` 与目标同目录；SAF 文档则统一放到应用私有临时目录。 */
+    private fun partPathFor(taskId: String, targetPath: String): String {
+        if (DownloadCompanionFiles.isContentUri(targetPath)) {
+            PlatformSupport.ensureDir(config.partDir)
+            return config.partPathFor(taskId)
         }
+        return "$targetPath.part"
+    }
+
+    /** 解析与目标同目录的伴生文件路径/URI；SAF 目录下按需创建兄弟文档。 */
+    private fun companionPath(targetPath: String, ext: String, mimeType: String, create: Boolean): String? {
+        if (DownloadCompanionFiles.isContentUri(targetPath)) {
+            val fileName = DownloadCompanionFiles.companionName(targetPath, ext) ?: return null
+            return if (create) PlatformDocuments.createSibling(targetPath, fileName, mimeType)
+            else PlatformDocuments.findSibling(targetPath, fileName)
+        }
+        val base = targetPath.substringBeforeLast('.', "")
+        if (base.isBlank()) return null
+        val candidate = "$base.$ext"
+        return if (create) candidate else candidate.takeIf { PlatformSupport.exists(it) }
     }
 
     /**
      * 下载伴生资源（歌词 .lrc、封面 .jpg/.png、云数据 .json），并补全任务的专辑/时长/封面等云端元数据。
      */
     private suspend fun downloadCompanionAssets(task: DownloadTask, targetPath: String): DownloadTask {
-        val basePath = targetPath.substringBeforeLast('.', "")
-        if (basePath.isBlank()) return task
+        val isContent = DownloadCompanionFiles.isContentUri(targetPath)
+        if (isContent) {
+            if (DownloadCompanionFiles.baseFileName(targetPath).isBlank()) return task
+        } else if (targetPath.substringBeforeLast('.', "").isBlank()) {
+            return task
+        }
 
         var effectiveAlbum = task.album
         var effectiveDurationMs = task.durationMs
@@ -669,14 +724,16 @@ class DownloadEngine(
         }
 
         // 1. 伴生歌词：若 .lrc 不存在，拉取歌词并落地为同名边车歌词
-        val lrcPath = "$basePath.lrc"
-        if (!PlatformSupport.exists(lrcPath)) {
+        val lrcExisting = companionPath(targetPath, "lrc", documentMimeTypeFor("x.lrc"), create = false)
+        if (lrcExisting == null) {
             runCatching {
                 when (val lyricRes = source.getLyric(task.mediaId)) {
                     is BackendResult.Success -> {
                         val lrcText = lyricRes.data
                         if (lrcText.isNotBlank()) {
-                            PlatformSupport.writeTextFile(lrcPath, lrcText)
+                            companionPath(targetPath, "lrc", documentMimeTypeFor("x.lrc"), create = true)?.let { lrcPath ->
+                                PlatformSupport.writeTextFile(lrcPath, lrcText)
+                            }
                         }
                     }
                     else -> Unit
@@ -686,23 +743,39 @@ class DownloadEngine(
 
         // 2. 伴生封面：若 .jpg/.png 不存在，下载封面并落地
         val coverExt = if (effectiveCoverUrl?.contains(".png", ignoreCase = true) == true) "png" else "jpg"
-        val coverPath = "$basePath.$coverExt"
-        val altCoverPath = if (coverExt == "jpg") "$basePath.png" else "$basePath.jpg"
-        if (!PlatformSupport.exists(coverPath) && !PlatformSupport.exists(altCoverPath) && !effectiveCoverUrl.isNullOrBlank()) {
+        val altCoverExt = if (coverExt == "jpg") "png" else "jpg"
+        val existingCover = companionPath(targetPath, coverExt, documentMimeTypeFor("x.$coverExt"), create = false)
+            ?: companionPath(targetPath, altCoverExt, documentMimeTypeFor("x.$altCoverExt"), create = false)
+        if (existingCover == null && !effectiveCoverUrl.isNullOrBlank()) {
             runCatching {
-                val coverPart = "$coverPath.part"
-                executor.download(effectiveCoverUrl, emptyMap(), coverPart, 0L) { _, _ -> }
-                if (PlatformSupport.exists(coverPart) && PlatformSupport.fileSize(coverPart) > 0L) {
-                    PlatformSupport.moveFile(coverPart, coverPath)
-                } else {
+                val coverPath = companionPath(targetPath, coverExt, documentMimeTypeFor("x.$coverExt"), create = true)
+                    ?: return@runCatching
+                val coverPart = if (isContent) {
+                    PlatformSupport.ensureDir(config.partDir)
+                    config.partPathFor("${task.id}#cover.$coverExt")
+                } else "$coverPath.part"
+                try {
+                    executor.download(effectiveCoverUrl, emptyMap(), coverPart, 0L) { _, _ -> }
+                    if (PlatformSupport.exists(coverPart) && PlatformSupport.fileSize(coverPart) > 0L) {
+                        if (!PlatformSupport.moveFile(coverPart, coverPath)) {
+                            PlatformSupport.deleteRecursively(coverPart)
+                            if (isContent) PlatformSupport.deleteRecursively(coverPath)
+                        }
+                    } else {
+                        PlatformSupport.deleteRecursively(coverPart)
+                        if (isContent) PlatformSupport.deleteRecursively(coverPath)
+                    }
+                } catch (t: Throwable) {
                     PlatformSupport.deleteRecursively(coverPart)
+                    if (isContent) PlatformSupport.deleteRecursively(coverPath)
+                    throw t
                 }
             }
         }
 
         // 3. 伴生云数据：落地 JSON
-        val jsonPath = "$basePath.json"
-        if (!PlatformSupport.exists(jsonPath)) {
+        val jsonExisting = companionPath(targetPath, "json", documentMimeTypeFor("x.json"), create = false)
+        if (jsonExisting == null) {
             runCatching {
                 val metadata = DownloadCloudMetadata(
                     mediaId = task.mediaId,
@@ -718,7 +791,9 @@ class DownloadEngine(
                     DownloadCloudMetadata.serializer(),
                     metadata
                 )
-                PlatformSupport.writeTextFile(jsonPath, jsonText)
+                companionPath(targetPath, "json", documentMimeTypeFor("x.json"), create = true)?.let { jsonPath ->
+                    PlatformSupport.writeTextFile(jsonPath, jsonText)
+                }
             }
         }
 

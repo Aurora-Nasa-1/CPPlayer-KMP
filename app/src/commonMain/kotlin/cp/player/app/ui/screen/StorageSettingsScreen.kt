@@ -47,6 +47,7 @@ import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.ui.navigation.pageModel
 import cp.player.app.ui.util.UiEvents
 import cp.player.app.ui.util.formatBytes
+import cp.player.core.util.PlatformDocuments
 
 /**
  * 下载与存储（存储管理页）。
@@ -100,10 +101,17 @@ private fun StorageSettingsContent(
     val s = cpStrings()
     val downloadDir by AppModel.downloadDirFlow.collectAsState()
     val isAndroid = isAndroidPlatform()
+    // Android 自定义下载目录以 SAF 目录树 URI（content://）保存；默认仍是应用私有目录。
+    val customAndroidDir = if (isAndroid) downloadDir.takeIf { it.startsWith("content://") } else null
+    val showOpenDir = !isAndroid || customAndroidDir != null
     val pickDownloadDir = rememberDirectoryPicker { path ->
         if (!path.isNullOrBlank()) {
-            AppModel.setDownloadDir(path)
-            UiEvents.notify(s.storage.dirUpdated)
+            if (isAndroid && (!PlatformDocuments.isTreeUri(path) || !PlatformDocuments.hasPersistedAccess(path))) {
+                UiEvents.notify(s.storage.downloadDirPermissionFailed)
+            } else {
+                AppModel.setDownloadDir(path)
+                UiEvents.notify(s.storage.dirUpdated)
+            }
         }
     }
     var showCustomCapacityDialog by remember { mutableStateOf(false) }
@@ -124,8 +132,9 @@ private fun StorageSettingsContent(
 
     val body: @Composable (Modifier) -> Unit = { pageModifier ->
         SettingsPage(pageModifier) {
-            // ---- 下载区：桌面 3 行（下载音乐 / 目录 / 打开目录），Android 2 行 ----
-            val downloadRows = if (isAndroid) 2 else 3
+            // ---- 下载区：桌面始终 3 行（下载音乐 / 目录 / 打开目录），
+            //      Android 仅在自定义了 SAF 目录时显示「打开目录」，默认私有目录仍为 2 行 ----
+            val downloadRows = if (showOpenDir) 3 else 2
             SettingsSection(s.storage.sectionDownload) {
                 SettingsClickItem(
                     title = s.storage.downloadedMusic,
@@ -143,17 +152,17 @@ private fun StorageSettingsContent(
                 )
                 SettingsClickItem(
                     title = s.storage.downloadDir,
-                    subtitle = if (isAndroid) {
-                        s.storage.downloadDirAndroid
-                    } else {
-                        downloadDir.ifBlank { s.storage.downloadDirDefault }
+                    subtitle = when {
+                        isAndroid -> customAndroidDir?.let { PlatformDocuments.displayName(it) ?: it }
+                            ?: s.storage.downloadDirAndroid
+                        else -> downloadDir.ifBlank { s.storage.downloadDirDefault }
                     },
                     index = 1,
                     total = downloadRows,
                     icon = Icons.Filled.FolderOpen,
-                    onClick = if (isAndroid) null else ({ pickDownloadDir() }),
+                    onClick = { pickDownloadDir() },
                 )
-                if (!isAndroid) {
+                if (showOpenDir) {
                     SettingsClickItem(
                         title = s.storage.openDir,
                         subtitle = s.storage.openDirNote,
@@ -161,7 +170,7 @@ private fun StorageSettingsContent(
                         total = downloadRows,
                         icon = Icons.AutoMirrored.Filled.OpenInNew,
                         onClick = {
-                            val target = downloadDir
+                            val target = (if (isAndroid) customAndroidDir else downloadDir).orEmpty()
                             openDirOrNotify(target) {
                                 s.storage.openDirFailed(target.ifBlank { s.storage.dirUnset })
                             }

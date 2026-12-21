@@ -135,6 +135,7 @@ actual object PlatformSupport {
     }
 
     actual fun deleteRecursively(path: String): Boolean {
+        if (path.startsWith("content://")) return PlatformDocuments.delete(path)
         val file = File(path)
         if (!file.exists()) return true
         if (file.deleteRecursively()) return true
@@ -188,7 +189,9 @@ actual object PlatformSupport {
         false
     }
 
-    actual fun readTextFile(path: String): String? = File(path).takeIf { it.exists() }?.readText()
+    actual fun readTextFile(path: String): String? =
+        if (path.startsWith("content://")) PlatformDocuments.readText(path)
+        else File(path).takeIf { it.exists() }?.readText()
 
     actual fun sha256Hex(path: String): String? = runCatching {
         val file = File(path)
@@ -205,63 +208,93 @@ actual object PlatformSupport {
         md.digest().joinToString("") { b -> (b.toInt() and 0xFF).toString(16).padStart(2, '0') }
     }.getOrNull()
 
-    actual fun exists(path: String): Boolean = File(path).exists()
+    actual fun exists(path: String): Boolean =
+        if (path.startsWith("content://")) PlatformDocuments.exists(path) else File(path).exists()
 
-    actual fun fileSize(path: String): Long = File(path).takeIf { it.exists() }?.length() ?: 0L
+    actual fun fileSize(path: String): Long =
+        if (path.startsWith("content://")) PlatformDocuments.size(path)
+        else File(path).takeIf { it.exists() }?.length() ?: 0L
 
-    actual fun fileLastModified(path: String): Long = File(path).takeIf { it.exists() }?.lastModified() ?: 0L
+    actual fun fileLastModified(path: String): Long =
+        if (path.startsWith("content://")) PlatformDocuments.lastModified(path)
+        else File(path).takeIf { it.exists() }?.lastModified() ?: 0L
 
-    actual fun ensureDir(path: String): Boolean = File(path).let { if (it.exists()) it.isDirectory else it.mkdirs() }
+    actual fun ensureDir(path: String): Boolean {
+        if (path.startsWith("content://")) {
+            return PlatformDocuments.exists(path) ||
+                (PlatformDocuments.isTreeUri(path) && PlatformDocuments.hasPersistedAccess(path))
+        }
+        return File(path).let { if (it.exists()) it.isDirectory else it.mkdirs() }
+    }
 
-    actual fun moveFile(src: String, dest: String): Boolean = try {
-        java.nio.file.Files.move(File(src).toPath(), File(dest).toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-        true
-    } catch (e: Exception) {
-        try {
-            java.nio.file.Files.move(File(src).toPath(), File(dest).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    actual fun moveFile(src: String, dest: String): Boolean {
+        // Android SAF 文档无法 rename：整文件拷入目标文档后删除临时文件
+        if (dest.startsWith("content://")) {
+            return PlatformDocuments.copyFromFile(dest, src) && deleteRecursively(src)
+        }
+        if (src.startsWith("content://")) {
+            return PlatformDocuments.copyToFile(src, dest) && PlatformDocuments.delete(src)
+        }
+        return try {
+            java.nio.file.Files.move(File(src).toPath(), File(dest).toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
             true
-        } catch (e2: Exception) {
-            File(src).renameTo(File(dest))
+        } catch (e: Exception) {
+            try {
+                java.nio.file.Files.move(File(src).toPath(), File(dest).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                true
+            } catch (e2: Exception) {
+                File(src).renameTo(File(dest))
+            }
         }
     }
 
-    actual fun copyFile(src: String, dest: String): Boolean = try {
-        val source = File(src)
-        val target = File(dest)
-        if (!source.isFile) {
+    actual fun copyFile(src: String, dest: String): Boolean {
+        if (dest.startsWith("content://")) return PlatformDocuments.copyFromFile(dest, src)
+        if (src.startsWith("content://")) return PlatformDocuments.copyToFile(src, dest)
+        return try {
+            val source = File(src)
+            val target = File(dest)
+            if (!source.isFile) {
+                false
+            } else {
+                target.parentFile?.mkdirs()
+                source.copyTo(target, overwrite = true)
+                // 字节数必须对上：半截拷贝（磁盘满 / 进程被杀）当成成功会让缓存转下载产出坏文件
+                target.length() == source.length()
+            }
+        } catch (e: Exception) {
             false
-        } else {
-            target.parentFile?.mkdirs()
-            source.copyTo(target, overwrite = true)
-            // 字节数必须对上：半截拷贝（磁盘满 / 进程被杀）当成成功会让缓存转下载产出坏文件
-            target.length() == source.length()
         }
-    } catch (e: Exception) {
-        false
     }
 
-    actual fun writeTextFile(path: String, content: String): Boolean = try {
-        val file = File(path)
-        file.parentFile?.mkdirs()
-        file.writeText(content)
-        true
-    } catch (e: Exception) {
-        false
-    }
+    actual fun writeTextFile(path: String, content: String): Boolean =
+        if (path.startsWith("content://")) PlatformDocuments.writeText(path, content)
+        else try {
+            val file = File(path)
+            file.parentFile?.mkdirs()
+            file.writeText(content)
+            true
+        } catch (e: Exception) {
+            false
+        }
 
-    actual fun readBinaryFile(path: String): ByteArray? = runCatching {
-        val file = File(path)
-        if (file.isFile) file.readBytes() else null
-    }.getOrNull()
+    actual fun readBinaryFile(path: String): ByteArray? =
+        if (path.startsWith("content://")) PlatformDocuments.readBytes(path)
+        else runCatching {
+            val file = File(path)
+            if (file.isFile) file.readBytes() else null
+        }.getOrNull()
 
-    actual fun writeBinaryFile(path: String, bytes: ByteArray): Boolean = try {
-        val file = File(path)
-        file.parentFile?.mkdirs()
-        FileOutputStream(file).use { it.write(bytes) }
-        true
-    } catch (e: Exception) {
-        false
-    }
+    actual fun writeBinaryFile(path: String, bytes: ByteArray): Boolean =
+        if (path.startsWith("content://")) PlatformDocuments.writeBytes(path, bytes)
+        else try {
+            val file = File(path)
+            file.parentFile?.mkdirs()
+            FileOutputStream(file).use { it.write(bytes) }
+            true
+        } catch (e: Exception) {
+            false
+        }
 
     /**
      * 追加一行。
@@ -440,7 +473,11 @@ actual object PlatformSupport {
         }
     }
 
-    actual fun readEmbeddedLyrics(path: String): String? = runCatching {
-        cp.player.core.media.AudioMetadataReader.read(path)?.lyrics
-    }.getOrNull()
+    actual fun readEmbeddedLyrics(path: String): String? {
+        // SAF 文档 URI 无随机文件路径，内嵌歌词解析器基于 RandomAccessFile；跳过（边车歌词仍可读）
+        if (path.startsWith("content://")) return null
+        return runCatching {
+            cp.player.core.media.AudioMetadataReader.read(path)?.lyrics
+        }.getOrNull()
+    }
 }

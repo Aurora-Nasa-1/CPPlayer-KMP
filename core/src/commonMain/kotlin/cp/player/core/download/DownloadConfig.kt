@@ -25,6 +25,18 @@ class DownloadConfig(
     /** 最大并发下载数 */
     val maxConcurrent: Int = MAX_CONCURRENT
 
+    /**
+     * SAF 目录树下载时的临时 `.part` 目录（应用私有数据目录下）。
+     *
+     * Android 的 SAF 文档只能通过 `ContentResolver` 顺序流式写入，无法像本地文件那样
+     * 随机 seek 续传；因此先落到应用私有目录的 `.part`，完成后再整文件拷入目标文档。
+     */
+    val partDir: String
+        get() = PlatformSupport.dataDir(context) + "/download-parts"
+
+    /** 为指定任务生成稳定的 `.part` 临时文件路径（跨进程重启后可继续续传）。 */
+    fun partPathFor(taskId: String): String = "$partDir/${stableKey(taskId)}.part"
+
     /** 更新自定义下载根目录（传 null 清除，恢复平台默认） */
     fun setRootDir(path: String?) {
         settings.putString(KEY_DOWNLOAD_ROOT_DIR, path)
@@ -36,5 +48,16 @@ class DownloadConfig(
 
         /** 最大并发下载数 */
         const val MAX_CONCURRENT = 3
+
+        /** 把任意任务 id（含 `://`、`/` 等字符）映射为安全的文件名片段。 */
+        private fun stableKey(id: String): String {
+            var h1 = -3750763034362895579L // FNV-1a 64-bit offset basis
+            var h2 = 5381L
+            for (ch in id) {
+                h1 = (h1 xor ch.code.toLong()) * 1099511628211L
+                h2 = h2 * 33 + ch.code
+            }
+            return "${h1.toString(16)}_${h2.toString(16)}"
+        }
     }
 }
