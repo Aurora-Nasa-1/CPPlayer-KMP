@@ -43,7 +43,6 @@ import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.theme.cpElevatedSurface
 import cp.player.app.ui.theme.LocalAppFontFamilies
 import cp.player.app.ui.theme.LocalIsDarkTheme
-import cp.player.app.ui.theme.containsHan
 import cp.player.app.ui.theme.withJapaneseTypesetting
 import cp.player.core.lyrics.RubySegment
 import cp.player.core.lyrics.RubyText
@@ -134,7 +133,6 @@ fun LyricContent(
 
     val appFonts = LocalAppFontFamilies.current
     val japaneseLyrics = remember(lines) { lines.any { RubyText.strip(it.text).hasLyricKana() } }
-    val hasHan = remember(lines) { lines.any { it.text.containsHan() } }
     // 用户是否开启日文注音假名开关，以及歌词文本本身是否含有注音标记
     val showRubySetting by cp.player.app.AppModel.showRubyLyricsFlow.collectAsState()
     val wordSegmentation by cp.player.app.AppModel.lyricsWordSegmentationFlow.collectAsState()
@@ -205,27 +203,23 @@ fun LyricContent(
     }
 
     // ⚠️ 歌词字体路由策略：
-    // - 逐字行（KaraokeLine）由 [ScriptFontLyricsProfile] 在库内部切 span：拉丁 → Google Sans Flex，
-    //   日文汉字/假名 → Noto Sans JP，中文汉字 → MiSans。
-    // - 普通行（SyncedLine，无逐字时间戳）库直接通过 Text(style) 渲染、不走 profile；
-    //   因此 normalStyle 与 accompanimentStyle 需显式绑定日文/中文字体家族，
-    //   防止普通行的日文汉字回退到系统简中/MiSans。
+    // - 所有行（含普通行：lyrics-ui 2.0.1 在准备阶段会把 SyncedLine 转成单音节 KaraokeLine）
+    //   都进 lyrics-ui 的 profile 分派：含汉字/假名的音节由 [ScriptFontLyricsProfile] 切 span
+    //   （日文 → Noto Sans JP，中文 → MiSans，同句拉丁 → Google Sans Flex）；纯拉丁音节
+    //   落到库内置 FallbackProfile，**原样沿用 normalStyle / accompanimentStyle 的 fontFamily**。
+    // - 因此 normalStyle / accompanimentStyle 的 fontFamily 必须是拉丁家族（Google Sans Flex），
+    //   绝不能按整首歌的语言换成 Noto Sans JP / MiSans：那会让日文 / 中文歌里的英文行
+    //   （或只夹了一句中日文的英文歌）整首英文都变成 CJK 字体。
+    // - 中日文由 profile 的逐 run span 负责，不需要在行级样式上绑 CJK 家族。
     val currentTextStyle = MaterialTheme.typography.headlineMedium
-    val lyricFamily = when {
-        japaneseLyrics -> appFonts.japanese ?: FontFamily.SansSerif
-        hasHan -> appFonts.misans ?: FontFamily.SansSerif
-        else -> currentTextStyle.fontFamily
-    }
-    val normalStyle = remember(currentTextStyle, japaneseLyrics, wordSegmentation, lyricFamily, lineFontSize) {
+    val normalStyle = remember(currentTextStyle, japaneseLyrics, wordSegmentation, lineFontSize) {
         currentTextStyle.lyricLineStyle(lineFontSize)
             .forLyricLanguage(japaneseLyrics, wordSegmentation)
-            .copy(fontFamily = lyricFamily)
     }
 
-    val accompanimentStyle = remember(currentTextStyle, japaneseLyrics, wordSegmentation, lyricFamily, lineFontSize) {
+    val accompanimentStyle = remember(currentTextStyle, japaneseLyrics, wordSegmentation, lineFontSize) {
         currentTextStyle.copy(
             fontSize = lineFontSize * (20f / 28f),
-            fontFamily = lyricFamily,
             fontWeight = FontWeight.Bold,
             textMotion = TextMotion.Animated,
         ).forLyricLanguage(japaneseLyrics, wordSegmentation)

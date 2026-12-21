@@ -17,8 +17,10 @@ import cp.player.app.ui.theme.buildAppStyledText
 /**
  * 歌词的**逐 run 字体路由**，交给歌词库当 `renderProfiles` 用。
  *
- * 只接**含汉字或假名**的音节（[matches]）。纯拉丁行继续走内置 `LatinProfile`，
- * 此时样式家族就是 Google Sans Flex，不做任何 span。
+ * 只接**含汉字或假名**的音节（[matches]）。纯拉丁音节继续落到库内置的
+ * `FallbackProfile`，此时它拿到的 `style` 就是 `normalStyle` —— 因此
+ * `LyricContent` 必须把 `normalStyle.fontFamily` 设成拉丁家族（Google Sans Flex），
+ * 不能设成歌曲级的 CJK 家族，否则英文行会整行变成 Noto Sans JP / MiSans。
  */
 class ScriptFontLyricsProfile(
     families: AppFontFamilies,
@@ -56,13 +58,16 @@ class ScriptFontLyricsProfile(
         style: TextStyle,
     ): List<ProfileTextUnit> {
         val text = group.joinToString("") { it.content }
-        if (text.isEmpty()) return CjkProfile.prepare(line, group, measurer, style)
+        // 抹掉 style 里的 CJK 家族：拉丁 run 不套 span，必须继承 Google Sans Flex。
+        val measureStyle = style.copy(fontFamily = latinFamily)
+        if (text.isEmpty()) return CjkProfile.prepare(line, group, measurer, measureStyle)
         val isJapaneseLine = isJapaneseLyrics || line.syllables.any { it.content.hasLyricKana() }
         val styled = buildAppStyledText(text, families, isJapanese = isJapaneseLine)
-        if (styled.spanStyles.isEmpty()) return CjkProfile.prepare(line, group, measurer, style)
+        if (styled.spanStyles.isEmpty()) {
+            return CjkProfile.prepare(line, group, measurer, measureStyle)
+        }
 
-        val measureStyle = style.copy(fontFamily = latinFamily)
         val layout = measurer.measure(styled, measureStyle, softWrap = false)
-        return CjkProfile.prepare(MeasuredLyricsLine(layout, group), group, measurer, style)
+        return CjkProfile.prepare(MeasuredLyricsLine(layout, group), group, measurer, measureStyle)
     }
 }

@@ -64,4 +64,13 @@ class ScriptFontLyricsRoutingTest {
         // 假名音节应被接管
         assertTrue(profile.matches(KaraokeSyllable(content = "が", start = 1000, end = 2000, phonetic = "")))
     }
+
+    @Test
+    fun `scriptFontLyricsProfile leaves pure latin syllables to the library fallback`() {
+        // 纯拉丁音节不归本 profile 管，落到库内置 FallbackProfile，原样沿用 normalStyle 的
+        // fontFamily —— 所以 normalStyle 必须是 Google Sans Flex，不能是歌曲级 CJK 家族。
+        val profile = cp.player.app.ui.component.ScriptFontLyricsProfile(testFamilies, isJapaneseLyrics = true)
+        assertTrue(!profile.matches(KaraokeSyllable(content = "Hello", start = 0, end = 1000, phonetic = "")))
+        assertTrue(!profile.matches(KaraokeSyllable(content = " ", start = 1000, end = 1100, phonetic = "")))
+    }
 }

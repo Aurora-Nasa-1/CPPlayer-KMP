@@ -56,18 +56,18 @@ Compose 没有「按字形回退」的字体栈，一个 `TextStyle` 只能落�
 | 改造前 | `LyricContent` 整行 `copy(fontFamily = Noto Sans JP)` | 一句日语歌词里的 `Tokyo` / `03:45` / `Go!` 全是 Noto 的拉丁字形 |
 | 为什么错 | `TextScript.LATIN` 的语义是不套 span、沿用样式默认家族 | 整行换家族把默认值从 Google Sans Flex 改成 Noto，绕过了整张路由表 |
 
-正解是 `app/src/commonMain/.../ui/component/ScriptFontLyricsProfile.kt`。
+正解是 `app/src/jvmMain/.../ui/component/ScriptFontLyricsProfile.jvm.kt`。
 
 | 实现点 | 要求 |
 |---|---|
-| 接口 | `LyricsProfile`；`matches` 只接含汉字或假名的音节（纯拉丁行仍走内置 `LatinProfile`） |
+| 接口 | `LyricsProfile`；`matches` 只接含汉字或假名的音节（纯拉丁音节落到库内置 `FallbackProfile`） |
 | `groups` / `wrap` / `effects` | 委派给内置 `CjkProfile`，不抄：ICU 词界 + 均衡折行是最复杂的部分，抄了每次升版本都要重对 |
-| 自有逻辑 | 只在 `prepare(line, group, measurer, style)`：用 `buildAppStyledText` 生成带 font span 的 `AnnotatedString`，`measure` 成 layout 后交回 `CjkProfile` |
+| 自有逻辑 | 只在 `prepare(line, group, measurer, style)`：用 `buildAppStyledText` 生成带 font span 的 `AnnotatedString`，测量时把家族换成 `latinFamily`（Google Sans Flex），成 layout 后交回 `CjkProfile` |
 | 为什么 span 能穿透 | `DefaultLyricsProfile.draw` 直接 `drawText(unit.layout)` |
-| 分词后的汉字 | 单个 syllable 或 group（如「運命」「君」）常只含汉字无假名；按整首歌或整行是否日语（`isJapaneseLyrics` / `line.syllables.any { it.content.containsKana() }`）路由到 Noto Sans JP，避免误判成 MiSans |
+| 分词后的汉字 | 单个 syllable 或 group（如「運命」「君」）常只含汉字无假名；按整首歌或整行是否日语（`isJapaneseLyrics` / `line.syllables.any { it.content.hasLyricKana() }`）路由到 Noto Sans JP，避免误判成 MiSans |
 | 量不出 span | 原样委派（如 Android 未下载日文字体），不凭空多量一次 |
 
-普通行（`SyncedLine`，无逐字时间戳）在歌词库内部直接 `Text(style)` 绘制、不走 profile。因此 `LyricContent` 为普通行样式绑定 `appFonts.japanese`（日文歌词）/ `appFonts.misans`（中文歌词）。逐字行测量时会抹去西文字体干扰，保证拉丁字符仍走 Google Sans Flex。
+lyrics-ui 2.0.1 在准备阶段会把 `SyncedLine` 转成单音节 `KaraokeLine`，普通 LRC 与逐字歌词都会进 profile 分派；但**纯拉丁音节**不匹配本 profile，由库内置 `FallbackProfile` 处理，它原样沿用 `normalStyle` / `accompanimentStyle` 的 `fontFamily`。所以 `LyricContent` 的 `normalStyle` / `accompanimentStyle` 必须保持拉丁家族（Google Sans Flex），**不能**按整首歌语言换成 Noto Sans JP / MiSans——否则日文 / 中文歌里的英文行、或只夹了一句中日文的英文歌，整首英文都会变成 CJK 字体。中日文一律由 profile 的逐 run span 负责。
 
 ### 3.2 诊断页的例外
 
