@@ -89,9 +89,24 @@ class LocalTrackInfoDialogTest {
             "文件路径要落到父目录，否则 target.isDirectory 会把所有歌曲判成失败",
         )
         assertTrue("if (!target.exists()) return@runCatching false" in source, "路径不存在时应快速失败")
-        assertTrue("/select," in source, "Windows 上应使用 explorer.exe /select,<file> 定位文件")
+        assertTrue(
+            "WindowsShellReveal.reveal(target.absolutePath)" in source,
+            "Windows 上文件定位应走 Shell API（SHOpenFolderAndSelectItems），不能再用会被 ProcessBuilder 整体加引号的 /select, 参数",
+        )
         // 断言真实调用形态，而不是 KDoc 里出现的 `open -R` 字样。
         assertTrue("listOf(\"open\", \"-R\"," in source, "macOS 上应使用 open -R 显示文件")
+    }
+
+    @Test
+    fun `Windows Shell 文件定位的 downcall 签名已登记原生镜像元数据`() {
+        val reveal = readSource("src/desktopMain/kotlin/cp/player/app/platform/WindowsShellReveal.kt")
+        assertTrue("SHOpenFolderAndSelectItems" in reveal, "应调用 SHOpenFolderAndSelectItems 打开父目录并选中文件")
+        assertTrue("ILCreateFromPathW" in reveal, "应通过 ILCreateFromPathW 把文件路径转成 PIDL")
+        val metadata = readSource("graalvm/reachability-metadata.json").replace(Regex("\\s+"), "")
+        assertTrue(
+            "\"returnType\":\"jint\",\"parameterTypes\":[\"void*\",\"jint\",\"void*\",\"jint\"]" in metadata,
+            "SHOpenFolderAndSelectItems 的 jint(void*, jint, void*, jint) 签名必须登记在 foreign.downcalls，否则原生镜像运行期抛 MissingForeignRegistrationError",
+        )
     }
 
     @Test

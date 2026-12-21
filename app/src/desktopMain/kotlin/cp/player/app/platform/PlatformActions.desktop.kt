@@ -219,8 +219,10 @@ actual fun imageCacheSizeBytes(): Long = runCatching {
  * 于是所有歌曲行传进来的文件路径恒为 false —— 按钮点了没反应，且调用方没有
  * 失败提示。现在按目标类型分流：
  *
- * - Windows：目录用 `explorer.exe <dir>`；文件用 `explorer.exe /select,<file>`，
- *   资源管理器会打开父目录并选中该文件。
+ * - Windows：目录用 `explorer.exe <dir>`；文件走 [WindowsShellReveal] 的
+ *   `SHOpenFolderAndSelectItems` 打开父目录并选中该文件。**不用**
+ *   `explorer.exe /select,<file>`：`ProcessBuilder` 会给含空格的参数整体加引号，
+ *   资源管理器认不出被引号包住的 `/select,`，会退回打开「文档」文件夹。
  * - macOS：文件用 `open -R`（Reveal in Finder），目录用 `open`。
  * - Linux：`xdg-open <dir>`（没有「选中文件」的统一协议）。
  */
@@ -233,13 +235,13 @@ actual fun openInFileManager(path: String): Boolean = runCatching {
     val os = System.getProperty("os.name").orEmpty()
     when {
         os.startsWith("Windows", ignoreCase = true) -> {
-            val command = if (isDirectory) {
-                listOf("explorer.exe", dir.absolutePath)
-            } else {
-                // `/select,` 与路径必须是同一个参数：拆成两个参数 explorer 只会打开默认目录。
-                listOf("explorer.exe", "/select,${target.absolutePath}")
+            if (isDirectory) {
+                ProcessBuilder("explorer.exe", dir.absolutePath).start()
+            } else if (!WindowsShellReveal.reveal(target.absolutePath)) {
+                // Shell API 失败时退回打开所在目录（仍不用 /select,：带空格路径会被
+                // ProcessBuilder 整体加引号而退回「文档」）。路径本身有效，打开目录总有反馈。
+                ProcessBuilder("explorer.exe", dir.absolutePath).start()
             }
-            ProcessBuilder(command).start()
             true
         }
         os.startsWith("Mac OS", ignoreCase = true) -> {
