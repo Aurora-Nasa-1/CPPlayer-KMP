@@ -38,6 +38,9 @@ internal object DesktopSkiaLifecycle {
     @Volatile
     private var cachedDirectContext: DirectContext? = null
 
+    /** 返回主窗口当前绑定的 Skia GPU DirectContext（供 Picture/RenderNode 内离屏特效复用）。 */
+    fun currentDirectContext(): DirectContext? = cachedDirectContext
+
     @Volatile
     private var attachedTaoWindow: Any? = null
 

@@ -74,6 +74,8 @@ import cp.player.app.ui.component.LocalPlayerTopInset
 import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.SmoothPositionSource
 import cp.player.app.ui.component.resolveFluidPalette
+import cp.player.app.ui.lyrics.special.RainyWindowBackdrop
+import cp.player.app.ui.lyrics.special.SpecialLyricPrefs
 import cp.player.app.ui.theme.CoverFluidPaletteCache
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.util.DesktopShell
@@ -98,6 +100,9 @@ internal fun PosterLyricTheaterScreen(
     val s = cpStrings()
     var selectedStyleIndex by rememberSaveable { mutableIntStateOf(0) }
     val style = PosterLyricStyle.fromSetting(selectedStyleIndex)
+    var rainConfig by remember { mutableStateOf(SpecialLyricPrefs.loadRainyWindowConfig()) }
+    var rainWipeTrigger by remember { mutableIntStateOf(0) }
+    var rainRefogTrigger by remember { mutableIntStateOf(0) }
 
     val track = playback.currentTrack
     val trackId = track?.id
@@ -199,6 +204,7 @@ internal fun PosterLyricTheaterScreen(
             1 to s.wall.styleClock,
             2 to s.wall.styleColorField,
             3 to s.wall.styleGlow,
+            4 to s.wall.styleRainyWindow,
         )
     }
     val currentStyleLabel = styleOptions.firstOrNull { it.first == selectedStyleIndex }?.second ?: s.wall.styleOrbit
@@ -257,31 +263,86 @@ internal fun PosterLyricTheaterScreen(
                         }
                     }
                 }
-                .pointerInput(Unit) {
+                .pointerInput(style) {
+                    if (style == PosterLyricStyle.RainyWindow) return@pointerInput
                     detectDragGestures { change, _ -> change.consume() }
                 }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) {
-                    if (stylePicker) {
-                        stylePicker = false
-                    } else {
-                        controlsVisible = !controlsVisible
+                .pointerInput(style, stylePicker) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val startPos = down.position
+                        var movedFar = false
+                        var up = false
+                        while (!up) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null) {
+                                up = true
+                            } else {
+                                if ((change.position - startPos).getDistance() > viewConfiguration.touchSlop) {
+                                    movedFar = true
+                                }
+                                if (!change.pressed) {
+                                    up = true
+                                }
+                            }
+                        }
+                        if (!movedFar) {
+                            if (stylePicker) {
+                                stylePicker = false
+                            } else {
+                                controlsVisible = !controlsVisible
+                            }
+                            activityTick++
+                        }
                     }
                 },
         ) {
-            PosterLyricScene(
-                style = style,
-                lyrics = lyrics,
-                currentIndex = currentIndex,
-                position = smoothPosition,
-                time = time,
-                fallbackTitle = track?.name ?: s.player.lyricsIdle,
-                fallbackSubtitle = statusSubtitle,
-                ambientColors = ambientColors,
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (style == PosterLyricStyle.RainyWindow) {
+                RainyWindowBackdrop(
+                    config = rainConfig,
+                    accentColors = ambientColors,
+                    playing = playing,
+                    wipeTrigger = rainWipeTrigger,
+                    refogTrigger = rainRefogTrigger,
+                    onPointerInteract = { activityTick++ },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                0f to Color.Black.copy(alpha = 0.20f),
+                                0.56f to Color.Black.copy(alpha = 0.06f),
+                                1f to Color.Transparent,
+                            ),
+                        ),
+                )
+                RainyWindowLyricStage(
+                    lyrics = lyrics,
+                    currentIndex = currentIndex,
+                    position = smoothPosition,
+                    showTranslation = rainConfig.showTranslation,
+                    fallbackTitle = track?.name ?: s.player.lyricsIdle,
+                    fallbackSubtitle = statusSubtitle ?: track?.artist,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 32.dp, vertical = 96.dp),
+                )
+            } else {
+                PosterLyricScene(
+                    style = style,
+                    lyrics = lyrics,
+                    currentIndex = currentIndex,
+                    position = smoothPosition,
+                    time = time,
+                    fallbackTitle = track?.name ?: s.player.lyricsIdle,
+                    fallbackSubtitle = statusSubtitle,
+                    ambientColors = ambientColors,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
 
         AnimatedVisibility(
@@ -399,33 +460,58 @@ internal fun PosterLyricTheaterScreen(
                         enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { -it / 3 },
                         exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 3 },
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            styleOptions.forEach { (index, label) ->
-                                val selected = selectedStyleIndex == index
-                                CpText(
-                                    text = label,
-                                    color = if (selected) Color(0xFF101014) else Color.White.copy(alpha = 0.88f),
-                                    fontSize = 12.5.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(if (selected) Color.White else Color.Black.copy(alpha = 0.45f))
-                                        .border(
-                                            0.6.dp,
-                                            if (selected) Color.White else Color.White.copy(alpha = 0.22f),
-                                            CircleShape,
-                                        )
-                                        .clickable {
-                                            selectedStyleIndex = index
-                                            controlsVisible = true
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                styleOptions.forEach { (index, label) ->
+                                    val selected = selectedStyleIndex == index
+                                    CpText(
+                                        text = label,
+                                        color = if (selected) Color(0xFF101014) else Color.White.copy(alpha = 0.88f),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (selected) Color.White else Color.Black.copy(alpha = 0.45f))
+                                            .border(
+                                                0.6.dp,
+                                                if (selected) Color.White else Color.White.copy(alpha = 0.22f),
+                                                CircleShape,
+                                            )
+                                            .clickable {
+                                                selectedStyleIndex = index
+                                                controlsVisible = true
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                                    )
+                                }
+                            }
+                            if (style == PosterLyricStyle.RainyWindow) {
+                                WallRainyWindowControlsBar(
+                                    config = rainConfig,
+                                    isZh = s.player.songInfo == "歌曲信息",
+                                    onConfigChange = { updated ->
+                                        rainConfig = updated
+                                        SpecialLyricPrefs.saveRainyWindowConfig(updated)
+                                        activityTick++
+                                    },
+                                    onWipeAll = {
+                                        rainWipeTrigger++
+                                        activityTick++
+                                    },
+                                    onRefogAll = {
+                                        rainRefogTrigger++
+                                        activityTick++
+                                    },
                                 )
                             }
                         }

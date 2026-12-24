@@ -59,7 +59,7 @@ import kotlin.random.Random
 import cp.player.app.ui.component.CpText
 
 internal enum class PosterLyricStyle {
-    Orbit, Clock, ColorField, Glow;
+    Orbit, Clock, ColorField, Glow, RainyWindow;
     companion object {
         fun fromSetting(value: Int) = entries.getOrElse(value) { Orbit }
     }
@@ -277,6 +277,7 @@ internal fun PosterLyricScene(
                             PosterLyricStyle.Clock -> 30.sp
                             PosterLyricStyle.ColorField -> 42.sp
                             PosterLyricStyle.Glow -> 36.sp
+                            PosterLyricStyle.RainyWindow -> 38.sp
                         }
                         // CpText 的 fontSize 参数只覆盖字号，不会自动放大默认 lineHeight。
                         // 主歌词现在允许多行，行高必须跟着字号走，否则 36sp 的字会叠在
@@ -286,6 +287,7 @@ internal fun PosterLyricScene(
                             PosterLyricStyle.Clock -> 36.sp
                             PosterLyricStyle.ColorField -> 50.sp
                             PosterLyricStyle.Glow -> 44.sp
+                            PosterLyricStyle.RainyWindow -> 48.sp
                         }
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -422,6 +424,7 @@ private fun PosterSceneBackdrop(
                     PosterLyricStyle.Glow -> 0.30f
                     PosterLyricStyle.Orbit -> 0.28f
                     PosterLyricStyle.Clock -> 0.24f
+                    PosterLyricStyle.RainyWindow -> 0.22f
                 }
                 val blobMotion = if (style == PosterLyricStyle.ColorField) 1.0f else 0.72f
                 for (i in 0..2) {
@@ -601,6 +604,7 @@ private fun PosterSceneBackdrop(
                             }
                         }
                     }
+                    PosterLyricStyle.RainyWindow -> Unit
                 }
                 if (style != PosterLyricStyle.ColorField && style != PosterLyricStyle.Glow) {
                     val count = minOf(24, points.size)

@@ -102,6 +102,7 @@ interface WallStrings {
     val styleClock: String
     val styleColorField: String
     val styleGlow: String
+    val styleRainyWindow: String
 }
 
 object WallStringsZh : WallStrings {
@@ -190,6 +191,7 @@ object WallStringsZh : WallStrings {
     override val styleClock = "时计"
     override val styleColorField = "凝彩"
     override val styleGlow = "绘光"
+    override val styleRainyWindow = "雨窗"
 }
 
 object WallStringsEn : WallStrings {
@@ -278,4 +280,5 @@ object WallStringsEn : WallStrings {
     override val styleClock = "Clock"
     override val styleColorField = "Color field"
     override val styleGlow = "Glow"
+    override val styleRainyWindow = "Rain"
 }

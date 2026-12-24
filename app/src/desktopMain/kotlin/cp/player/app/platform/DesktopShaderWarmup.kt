@@ -1,6 +1,7 @@
 package cp.player.app.platform
 
 import cp.player.app.ui.component.DesktopFluidShaderHolder
+import cp.player.app.ui.lyrics.special.DesktopRainyWindowShaderHolder
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.BlendMode
 import org.jetbrains.skia.Canvas
@@ -36,14 +37,14 @@ import java.util.concurrent.atomic.AtomicBoolean
  *    字形等高频管线提前编译进 Windows 驱动 `D3DSCache` / `DXCache`。子进程在 8 秒内受控退出，
  *    既彻底隔离 900MB 级的驱动编译原生峰值与潜在崩溃风险，又不拖慢 Velopack 钩子。
  * 2. **运行时首帧后分片兜底预热**：
- *    对便携版或驱动缓存失效后的首开，在主窗口稳定出帧数帧后每帧仅预热 1 个管线（共 5 步）
+ *    对便携版或驱动缓存失效后的首开，在主窗口稳定出帧数帧后每帧仅预热 1 个管线（共 6 步）
  *    并立即回收 scratch GPU 资源，避免进入歌词页瞬间再遭遇 SkSL/BlendMode.Plus 冷编译卡顿。
  */
 internal object DesktopShaderWarmup {
 
     internal const val WARMUP_SHADERS_ARG = "--warmup-shaders"
 
-    private const val TOTAL_STEPS = 5
+    private const val TOTAL_STEPS = 6
     private const val WARMUP_SETTLE_FRAMES = 6
     private const val DEFAULT_SPAWN_TIMEOUT_SECONDS = 8L
 
@@ -53,11 +54,6 @@ internal object DesktopShaderWarmup {
     private var runtimeSurface: Surface? = null
     private var runtimeSurfaceCtx: DirectContext? = null
 
-    /**
-     * 在 Velopack 安装/升级钩子里拉起隔离的 `--warmup-shaders` 子进程进行无窗口着色器预热。
-     *
-     * 严守 Velopack 15~30s 钩子上限：超时强杀并静默吞掉异常，绝不影响安装结果。
-     */
     fun spawnBoundedWarmupIfSafe(
         timeoutSeconds: Long = DEFAULT_SPAWN_TIMEOUT_SECONDS,
         exePathOverride: String? = null,
@@ -88,9 +84,6 @@ internal object DesktopShaderWarmup {
         }
     }
 
-    /**
-     * `--warmup-shaders` 子进程主流程：无窗口建立 ANGLE 上下文并预热核心 Skia 管线。
-     */
     fun warmupHeadlessProcess() {
         if (!System.getProperty("os.name").orEmpty().contains("win", ignoreCase = true)) return
         runCatching {
@@ -109,7 +102,6 @@ internal object DesktopShaderWarmup {
                 for (step in 0 until TOTAL_STEPS) {
                     drawWarmupStep(canvas, 32f, 32f, step)
                 }
-                // 同步提交一次让 ANGLE 完成 GLSL -> HLSL -> DXBC 并写入驱动缓存
                 surface.flushAndSubmit(true)
                 DesktopSkiaLifecycle.purgeContextAfterWarmup(ctx)
             } finally {
@@ -118,14 +110,9 @@ internal object DesktopShaderWarmup {
                 runCatching { glIface?.close() }
             }
         }
-        // 安装后在原生镜像中顺手落盘 NVAPI 固定刷新率配置（几十毫秒，失败自动跳过）
         runCatching { WindowsNvapiVrr.applyNowSync() }
     }
 
-    /**
-     * 主窗口首帧稳定后在渲染线程每帧推进 1 步轻量预热，完成后立即清理 scratch 纹理。
-     * 热路径在完成后只做一次布尔原子读取，零堆分配。
-     */
     fun stepInFrame(ctx: DirectContext) {
         if (runtimeWarmupFinished.get()) return
         if (settleFrames < WARMUP_SETTLE_FRAMES) {
@@ -167,6 +154,7 @@ internal object DesktopShaderWarmup {
             2 -> warmBlurFilter(canvas, width, height)
             3 -> warmVerticesAndBlendModes(canvas, width, height)
             4 -> warmTextAndImageSampling(canvas, width, height)
+            5 -> warmRainyWindowSksl(canvas, width, height)
         }
     }
 
@@ -270,7 +258,6 @@ internal object DesktopShaderWarmup {
                 BlendMode.MODULATE,
                 paint,
             )
-            // 歌词逐字高亮与遮罩常用混合模式
             paint.blendMode = BlendMode.PLUS
             paint.color = 0x66FFFFFF
             canvas.drawRect(Rect.makeWH(width * 0.7f, height * 0.5f), paint)
@@ -310,6 +297,46 @@ internal object DesktopShaderWarmup {
             runCatching { bitmap.close() }
             runCatching { line.close() }
             runCatching { font.close() }
+            paint.close()
+        }
+    }
+
+    private fun warmRainyWindowSksl(canvas: Canvas, width: Float, height: Float) {
+        val effect = DesktopRainyWindowShaderHolder.windowEffect ?: return
+        val builder = RuntimeShaderBuilder(effect)
+        val paint = Paint().apply { isDither = true }
+        val bitmap = Bitmap()
+        var dummyImage: Image? = null
+        var dummyShader: Shader? = null
+        try {
+            if (bitmap.allocPixels(ImageInfo.makeN32Premul(4, 4))) {
+                bitmap.erase(0x00000000)
+                dummyImage = Image.makeFromBitmap(bitmap)
+                dummyShader = dummyImage.makeShader(
+                    FilterTileMode.CLAMP,
+                    FilterTileMode.CLAMP,
+                    SamplingMode.LINEAR,
+                    null,
+                )
+                builder.uniform("uResolution", width, height)
+                builder.uniform("uTime", 21.6f)
+                builder.uniform("uRain", 0.92f)
+                builder.uniform("uFog", 0.68f)
+                builder.uniform("uTone", 0f)
+                builder.uniform("uCoverTint1", 0.25f, 0.45f, 0.72f)
+                builder.uniform("uCoverTint2", 0.45f, 0.28f, 0.56f)
+                builder.uniform("uWipeMaskSize", 4f, 4f)
+                builder.child("uWipeMask", dummyShader)
+                builder.makeShader().use { g ->
+                    paint.shader = g
+                    canvas.drawRect(Rect.makeWH(width, height), paint)
+                    paint.shader = null
+                }
+            }
+        } finally {
+            runCatching { dummyShader?.close() }
+            runCatching { dummyImage?.close() }
+            runCatching { bitmap.close() }
             paint.close()
         }
     }
