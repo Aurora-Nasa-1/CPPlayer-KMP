@@ -236,9 +236,6 @@ fun App(
             val startDestination = remember(initialized, state, onboardingDone) {
                 AppState.startDestination(initialized, state, onboardingDone)
             }
-            val launchRevealState = cp.player.app.ui.component.rememberAppLaunchRevealState(
-                isReady = startDestination !is AppStartDestination.Loading,
-            )
             val start = remember(startDestination, s) {
                 when (startDestination) {
                     AppStartDestination.Loading -> AppNavKey.Startup(s.common.initializingBackend)
@@ -552,15 +549,7 @@ fun App(
                         }
                     }
                     Box(Modifier.fillMaxSize().then(mouseNavModifier).then(pageWheelFallbackModifier)) {
-                        Column(
-                            Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    val revealScale = launchRevealState.contentScale
-                                    scaleX = revealScale
-                                    scaleY = revealScale
-                                },
-                        ) {
+                        Column(Modifier.fillMaxSize()) {
                             // 标题栏的**占位**（不是标题栏本身）：它和下面的内容同处一个 Column，
                             // 所以非沉浸态的内容位置与改造前完全一致；沉浸态收成 0，
                             // 内容才真的顶到窗口上沿、让背景铺满。
@@ -712,13 +701,6 @@ fun App(
                                 }
                             }
                         }
-
-                        // 启动进入动画覆盖层：放在标题栏下方，让桌面窗口控制栏立即可拖拽/关闭，
-                        // 同时在主内容完成首轮组合与绘制前稳稳遮住加载与抖动。
-                        cp.player.app.ui.component.AppLaunchOverlay(
-                            state = launchRevealState,
-                            statusMessage = s.common.initializingBackend,
-                        )
 
                         // 桌面自绘窗口标题栏。**覆盖在内容之上**（不是 Column 里的第一行）：
                         // 只有这样播放页的背景才能长到窗口顶边、从标题栏底下透上来，
