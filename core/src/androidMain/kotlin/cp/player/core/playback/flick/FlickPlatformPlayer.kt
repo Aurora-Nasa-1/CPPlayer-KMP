@@ -209,8 +209,8 @@ internal class FlickPlatformPlayer(
             supportsBalance = true,
             supportsVirtualizer = true,
             supportsLeveling = false,
-            supportsFilterTypes = true,
-            supportsTone = true,
+            supportsFilterTypes = RustEngine.supportsFilterTypes,
+            supportsTone = RustEngine.supportsFilterTypes,
             supportsStereoWidth = true,
             supportsMonoOutput = true,
             supportsReverb = true,
@@ -1109,7 +1109,11 @@ internal class FlickPlatformPlayer(
 
     private fun applyAudioEffectLocked(config: AudioEffectConfig) {
         val peq = if (config.enabled) {
-            FlickPeqMapper.peqPlan(config.equalizer, config.tone, supportsFilterTypes = true)
+            FlickPeqMapper.peqPlan(
+                config.equalizer,
+                config.tone,
+                supportsFilterTypes = RustEngine.supportsFilterTypes,
+            )
         } else {
             FlickPeqMapper.PeqPlan.EMPTY
         }

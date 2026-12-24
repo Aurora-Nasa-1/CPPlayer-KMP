@@ -77,7 +77,9 @@ class AudioEffectSettingsScreen : RoutePage {
     override fun Content() {
         val navigator = LocalAppNavigator.current
         val s = cpStrings()
-        val capabilities = remember { AppModel.audioEffectCapabilities() }
+        // 能力位随当前播放引擎变化：切换引擎后必须重新读取，不能只在首次进入页面时记住一次。
+        val enginePref by AppModel.audioEngineFlow.collectAsState()
+        val capabilities = remember(enginePref) { AppModel.audioEffectCapabilities() }
         val supported = capabilities.supportsAny
 
         val persisted by AppModel.audioEffectFlow.collectAsState()

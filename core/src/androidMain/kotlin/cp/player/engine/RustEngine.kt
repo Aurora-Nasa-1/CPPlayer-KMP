@@ -361,7 +361,9 @@ object RustEngine {
 
     val apiLevel: Int
         get() {
-            if (!isInitialized) return 1
+            // nativeGetEngineApiLevel 只返回编译期常量，不依赖 nativeInit；
+            // 只要 .so 已加载就能查询，避免设置页在引擎初始化前读到假能力位 1。
+            if (!_isAvailable) return 1
             val cached = cachedApiLevel
             if (cached > 0) return cached
             val queried = try {
@@ -372,6 +374,8 @@ object RustEngine {
             cachedApiLevel = queried
             return queried
         }
+
+    val supportsFilterTypes: Boolean get() = apiLevel >= 3
 
     val supportsSpatialAndConvolver: Boolean get() = apiLevel >= 5
 
