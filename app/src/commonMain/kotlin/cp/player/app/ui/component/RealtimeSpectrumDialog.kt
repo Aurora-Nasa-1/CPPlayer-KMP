@@ -1059,12 +1059,20 @@ private fun RealtimeDiffScope(
     onCursorMove: (Float) -> Unit,
 ) {
     val halfSpan = diffScale.halfSpanDb
+    // Bins below this level in both taps are noise-floor estimates: their dB
+    // difference is dominated by random periodogram variance, not filter response.
+    val gateDb = RT_MIN_DB + 22f
+    fun diffAt(index: Int): Float {
+        val r = realBins.getOrElse(index) { RT_MIN_DB }
+        val o = outBins.getOrElse(index) { RT_MIN_DB }
+        return if (max(r, o) <= gateDb) 0f else o - r
+    }
     val cursorIdx = (cursorX * (RT_BIN_COUNT - 1)).roundToInt().coerceIn(0, RT_BIN_COUNT - 1)
-    val deltaAtCursor = outBins.getOrElse(cursorIdx) { RT_MIN_DB } - realBins.getOrElse(cursorIdx) { RT_MIN_DB }
+    val deltaAtCursor = diffAt(cursorIdx)
 
     var maxAbsDelta = 0f
     for (i in 0 until min(realBins.size, outBins.size)) {
-        val d = abs(outBins[i] - realBins[i])
+        val d = abs(diffAt(i))
         if (d > maxAbsDelta) maxAbsDelta = d
     }
 
@@ -1128,7 +1136,7 @@ private fun RealtimeDiffScope(
                 val last = n - 1
                 val barStep = w / n
                 for (i in 0 until n) {
-                    val d = outBins[i] - realBins[i]
+                    val d = diffAt(i)
                     if (abs(d) < 0.05f) continue
                     val x = i * barStep
                     val y = diffToY(d)
@@ -1145,7 +1153,7 @@ private fun RealtimeDiffScope(
                 val path = Path()
                 for (i in 0..last) {
                     val x = (i.toFloat() / last) * w
-                    val y = diffToY(outBins[i] - realBins[i])
+                    val y = diffToY(diffAt(i))
                     if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 }
                 drawPath(
