@@ -53,4 +53,24 @@ class LibraryScreenModel(initialPlaylistId: Long? = null) : ViewModel() {
     fun download(playlist: PlaylistSummary) {
         presenter.download(playlist)
     }
+
+    fun refreshAlbums() {
+        presenter.refreshAlbums()
+    }
+
+    fun playAlbum(
+        album: cp.player.core.music.AlbumSummary,
+        addOnly: Boolean = false,
+        playNext: Boolean = false,
+    ) {
+        presenter.playAlbum(album, addOnly = addOnly, playNext = playNext)
+    }
+
+    fun downloadAlbum(album: cp.player.core.music.AlbumSummary) {
+        presenter.downloadAlbum(album)
+    }
+
+    fun unfavoriteAlbum(album: cp.player.core.music.AlbumSummary) {
+        presenter.unfavoriteAlbum(album)
+    }
 }

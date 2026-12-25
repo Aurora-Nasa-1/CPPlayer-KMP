@@ -1243,7 +1243,7 @@ internal fun NarrowLayout(
  * 点击激活时：随 [progress] 平滑向左扩展成带输入框、清空按钮、结果计数徽标与关闭按钮的完整搜索栏。
  */
 @Composable
-private fun PlaylistTopBarSearchBar(
+internal fun PlaylistTopBarSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     isActive: Boolean,
@@ -1252,7 +1252,11 @@ private fun PlaylistTopBarSearchBar(
     expandedWidth: Dp,
     progress: Float,
     modifier: Modifier = Modifier,
-    searchContentDescription: String = "搜索",
+    searchContentDescription: String = cpStrings().common.search,
+    hint: String = cpStrings().library.trackSearchHint,
+    countLabel: (Int) -> String = cpStrings().library::trackSearchResultCount,
+    clearContentDescription: String = cpStrings().library.trackSearchClear,
+    closeContentDescription: String = cpStrings().library.trackSearchClose,
 ) {
     val width = 40.dp + (expandedWidth - 40.dp) * progress
     val focusRequester = remember { FocusRequester() }
@@ -1321,7 +1325,7 @@ private fun PlaylistTopBarSearchBar(
                             ) {
                                 if (query.isEmpty()) {
                                     CpText(
-                                        text = "搜索歌曲、歌手、专辑...",
+                                        text = hint,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -1338,7 +1342,7 @@ private fun PlaylistTopBarSearchBar(
                             color = cpNestedSurface(),
                         ) {
                             CpText(
-                                text = "$resultCount 首",
+                                text = countLabel(resultCount),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -1351,7 +1355,7 @@ private fun PlaylistTopBarSearchBar(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
-                                contentDescription = "清除",
+                                contentDescription = clearContentDescription,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp),
                             )
@@ -1364,7 +1368,7 @@ private fun PlaylistTopBarSearchBar(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
-                            contentDescription = "关闭搜索",
+                            contentDescription = closeContentDescription,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )

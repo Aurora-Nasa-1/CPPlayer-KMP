@@ -76,9 +76,12 @@ import cp.player.app.ui.component.playlistShareText
 import cp.player.app.ui.component.rememberActiveProviderSupports
 import cp.player.app.ui.component.AddToLocalPlaylistDialog
 import cp.player.app.ui.component.AddToPlaylistSheet
+import cp.player.app.ui.component.AlbumMenuActions
+import cp.player.app.ui.component.AlbumOptionsSheet
 import cp.player.app.ui.component.CpConfirmDialog
 import cp.player.app.ui.component.SongDetailInfoDialog
 import cp.player.app.ui.component.SongOptionsSheet
+import cp.player.app.ui.component.albumShareText
 import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.legacySegmentGridShape
 import cp.player.app.ui.util.UiEvents
@@ -87,6 +90,7 @@ import cp.player.core.local.LocalGridSort
 import cp.player.core.local.LocalLibraryAggregator
 import cp.player.core.media.LocalMediaItem
 import cp.player.core.media.LocalMediaOrigin
+import cp.player.core.music.AlbumSummary
 import cp.player.core.music.TrackSummary
 import cp.player.app.ui.model.DownloadsScreenModel
 import cp.player.app.ui.model.DownloadsUiState
@@ -132,6 +136,7 @@ private fun LibraryScreenContent(model: LibraryScreenModel) {
     val s = cpStrings()
     val state by model.state.collectAsState()
     var selectedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
+    var selectedAlbum by remember { mutableStateOf<AlbumSummary?>(null) }
     // 「删除歌单 / 取消收藏」的二次确认。此前本页自己写了一份 AlertDialog，
     // 现在收敛到全应用统一的 [CpConfirmHost] —— 与歌单详情页、侧栏、用户主页同一份文案。
     val confirm = cp.player.app.ui.component.rememberConfirmState()
@@ -264,6 +269,46 @@ private fun LibraryScreenContent(model: LibraryScreenModel) {
             )
         }
     }
+    val albumMenuActions: (AlbumSummary) -> AlbumMenuActions = { album ->
+        val albumId = album.resourceId.ifBlank { album.id.toString() }
+        val validArtistResId = album.artistResourceId?.takeIf { it.isNotBlank() && it != "0" }
+            ?: album.artistId?.takeIf { it > 0L }?.toString()
+        val validArtistId = album.artistId?.takeIf { it > 0L }
+        AlbumMenuActions(
+            isFavorite = true,
+            onPlay = { model.playAlbum(album) },
+            onPlayNext = { model.playAlbum(album, playNext = true) },
+            onAddToQueue = { model.playAlbum(album, addOnly = true) },
+            onDownload = {
+                confirm.requestDownloadAll(s, album.name, album.trackCount) {
+                    model.downloadAlbum(album)
+                }
+            },
+            onOpenArtist = if (validArtistResId != null) {
+                {
+                    navigator.push(
+                        AppRoute.UserProfile(
+                            uid = validArtistId ?: 0L,
+                            displayName = album.artistName,
+                            resourceId = validArtistResId,
+                        ),
+                    )
+                }
+            } else {
+                null
+            },
+            onToggleFavorite = {
+                confirm.request(
+                    title = s.album.unfavoriteAlbumAction,
+                    message = s.album.unfavoriteAlbumMessage(album.name),
+                    confirmLabel = s.album.unfavoriteAlbumAction,
+                    destructive = false,
+                    onConfirm = { model.unfavoriteAlbum(album) },
+                )
+            },
+            onShare = { shareText(albumShareText(albumId, album.name)) },
+        )
+    }
     val useMobileTabScaffold = !expanded &&
         LocalMobileTabChrome.current != null &&
         LocalShellTopBarHost.current == null &&
@@ -279,9 +324,9 @@ private fun LibraryScreenContent(model: LibraryScreenModel) {
                 overview = overview,
                 supportsCloud = supportsCloud,
                 isLocalMode = isLocalMode,
-                // Mobile defaults to a dense list for faster scanning and one-handed actions.
-                // The desktop preference remains independent and is remembered across visits.
-                gridView = if (expanded) gridView else false,
+                // Mobile keeps Playlists as a dense list for faster scanning and shows
+                // saved Albums as a 2-column cover grid. Desktop keeps its saved preference.
+                gridView = if (expanded) gridView else state.selectedTab == 1,
                 onGridViewChange = { gridView = it },
                 compact = !expanded,
                 actions = DesktopLibraryActions(
@@ -306,6 +351,10 @@ private fun LibraryScreenContent(model: LibraryScreenModel) {
                     onPlaylistOptions = { selectedPlaylist = it },
                     isOwner = model::isOwner,
                     menuActionsOf = playlistMenuActions,
+                    onRetryAlbums = model::refreshAlbums,
+                    onOpenAlbum = { album -> navigator.push(AppRoute.AlbumDetail(album.id, album)) },
+                    onAlbumOptions = { selectedAlbum = it },
+                    albumMenuActionsOf = albumMenuActions,
                 ),
             ) {
                 LocalLibrarySection(
@@ -354,6 +403,14 @@ private fun LibraryScreenContent(model: LibraryScreenModel) {
             } else {
                 null
             },
+        )
+    }
+
+    selectedAlbum?.let { album ->
+        AlbumOptionsSheet(
+            album = album,
+            actions = albumMenuActions(album),
+            onDismiss = { selectedAlbum = null },
         )
     }
 

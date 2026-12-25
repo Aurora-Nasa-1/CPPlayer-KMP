@@ -102,10 +102,10 @@ class AlbumHeaderLayoutTest {
         val playBounds = onNodeWithText("全部播放").fetchSemanticsNode().boundsInRoot
         val shuffleBounds = onNodeWithContentDescription("随机播放").fetchSemanticsNode().boundsInRoot
         val favoriteBounds = onNodeWithText("收藏专辑").fetchSemanticsNode().boundsInRoot
-        val queueBounds = onNodeWithText("添加到队列").fetchSemanticsNode().boundsInRoot
-        val searchBounds = onNodeWithText("搜索").fetchSemanticsNode().boundsInRoot
-        val downloadBounds = onNodeWithText("下载全部").fetchSemanticsNode().boundsInRoot
-        val selectBounds = onNodeWithText("多选").fetchSemanticsNode().boundsInRoot
+        val queueBounds = onNodeWithContentDescription("添加到队列").fetchSemanticsNode().boundsInRoot
+        val searchBounds = onNodeWithContentDescription("搜索").fetchSemanticsNode().boundsInRoot
+        val downloadBounds = onNodeWithContentDescription("下载全部").fetchSemanticsNode().boundsInRoot
+        val selectBounds = onNodeWithContentDescription("多选").fetchSemanticsNode().boundsInRoot
         val moreBounds = onNodeWithContentDescription("更多").fetchSemanticsNode().boundsInRoot
 
         assertTrue(

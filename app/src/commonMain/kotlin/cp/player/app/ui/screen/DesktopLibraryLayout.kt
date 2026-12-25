@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
@@ -98,6 +99,9 @@ import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.ProvideCpTextFullDisplay
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LocalWindowChromeActive
+import cp.player.app.ui.component.AlbumCoverCard
+import cp.player.app.ui.component.AlbumItem
+import cp.player.app.ui.component.AlbumMenuActions
 import cp.player.app.ui.component.PlaylistItem
 import cp.player.app.ui.component.PlaylistMenuActions
 import cp.player.app.ui.component.SmartScrollActionPill
@@ -113,6 +117,7 @@ import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.app.ui.wall.PosterWallIcon
+import cp.player.core.music.AlbumSummary
 import cp.player.core.music.PlaylistSummary
 
 internal class DesktopLibraryActions(
@@ -135,6 +140,10 @@ internal class DesktopLibraryActions(
     val onPlaylistOptions: (PlaylistSummary) -> Unit,
     val isOwner: (PlaylistSummary) -> Boolean,
     val menuActionsOf: (PlaylistSummary) -> PlaylistMenuActions?,
+    val onRetryAlbums: () -> Unit = {},
+    val onOpenAlbum: (AlbumSummary) -> Unit = {},
+    val onAlbumOptions: (AlbumSummary) -> Unit = {},
+    val albumMenuActionsOf: (AlbumSummary) -> AlbumMenuActions? = { null },
 )
 
 /**
@@ -167,8 +176,13 @@ internal fun DesktopLibraryLayout(
 ) {
     val s = cpStrings()
     val playlistList = !gridView && state.selectedTab == 0
-    val playlistGap = CpSpacing.playlistRowGap
-    val sectionTail = if (playlistList) CpSpacing.section - playlistGap else 0.dp
+    val albumList = !gridView && state.selectedTab == 1
+    val rowGap = when {
+        playlistList -> CpSpacing.playlistRowGap
+        albumList -> CpSpacing.listRowGap
+        else -> CpSpacing.section
+    }
+    val sectionTail = if (playlistList || albumList) CpSpacing.section - rowGap else 0.dp
     val customInterfaceBg = LocalCustomInterfaceBackgroundActive.current
     val liquidGlass = LocalLiquidGlassEnabled.current
     val isDark = LocalIsDarkTheme.current
@@ -197,19 +211,32 @@ internal fun DesktopLibraryLayout(
             min = if (compact) 2 else 3,
         )
         val subKey = "tab=${state.selectedTab}:grid=$gridView"
-        val itemKeys = remember(state.playlists, state.selectedTab, gridView, columns) {
-            if (state.selectedTab != 0) emptyList()
-            else if (gridView) state.playlists.chunked(columns).map { it.first().resourceId }
-            else state.playlists.map { it.resourceId }
+        val itemKeys = remember(state.playlists, state.favoriteAlbums, state.selectedTab, gridView, columns) {
+            when (state.selectedTab) {
+                0 -> if (gridView) state.playlists.chunked(columns).map { it.first().resourceId }
+                else state.playlists.map { it.resourceId }
+                1 -> if (gridView) {
+                    state.favoriteAlbums.chunked(columns).map { it.first().let { a -> a.resourceId.ifBlank { a.id.toString() } } }
+                } else {
+                    state.favoriteAlbums.map { a -> a.resourceId.ifBlank { a.id.toString() } }
+                }
+                else -> emptyList()
+            }
         }
         // 页头固定三段（身份刊头 / 快捷入口 / 曲库工具栏），两端一致。
-        val headerCount = 3 + (if (state.error != null) 1 else 0)
+        val headerCount = 3 +
+            (if (state.selectedTab == 0 && state.error != null) 1 else 0) +
+            (if (state.selectedTab == 1 && state.albumsError != null) 1 else 0)
         val smartScroll = rememberSmartLazyListState(
             routeKey = "tab:library",
             subKey = subKey,
             itemKeys = itemKeys,
             headerCount = headerCount,
-            isContentReady = state.selectedTab != 0 || !state.loading || state.playlists.isNotEmpty(),
+            isContentReady = when (state.selectedTab) {
+                0 -> !state.loading || state.playlists.isNotEmpty()
+                1 -> !state.albumsLoading || state.favoriteAlbums.isNotEmpty()
+                else -> true
+            },
             respondToActiveTabTap = true,
             hintOnlyRestore = true,
         )
@@ -225,9 +252,7 @@ internal fun DesktopLibraryLayout(
             // 顶部 contentPadding 置 0、交由首项内部 padding 控制，使 visibleItemsInfo.offset
             // 与 drawBehind 的视口 Y 坐标完全对齐（beforeContentPadding = 0）。
             contentPadding = PaddingValues(bottom = CpSpacing.pageTop),
-            verticalArrangement = Arrangement.spacedBy(
-                if (playlistList) playlistGap else CpSpacing.section,
-            ),
+            verticalArrangement = Arrangement.spacedBy(rowGap),
             modifier = Modifier
                 .fillMaxSize()
                 .clipToBounds()
@@ -447,17 +472,28 @@ internal fun DesktopLibraryLayout(
                             // 副标题从「有没有离线」扩展成「有多少」：这是这一段的
                             // 唯一量词，用户扫一眼就知道下面这一屏值得滚多久。
                             CpText(
-                                if (state.selectedTab != 0) {
-                                    s.library.libraryOffline
-                                } else {
-                                    s.library.libraryPlaylistsCount(state.playlists.size)
+                                when (state.selectedTab) {
+                                    1 -> s.library.libraryAlbumsCount(state.favoriteAlbums.size)
+                                    2 -> s.library.libraryOffline
+                                    else -> s.library.libraryPlaylistsCount(state.playlists.size)
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (!compact && state.selectedTab == 0) {
+                        if (!compact && state.selectedTab != 2) {
                             DesktopLibraryViewToggle(gridView, onGridViewChange)
+                        }
+                        if (compact) {
+                            // 窄屏：动作钮移到标题行右侧，为下方「歌单 / 专辑 / 本地」三段切换留出整行宽度。
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                DesktopLibraryActionButton(s.library.searchLibrary, Icons.Filled.Search, actions.onSearch)
+                                DesktopLibraryActionButton(s.library.importPlaylist, Icons.Filled.FileUpload, actions.onImport)
+                                DesktopLibraryActionButton(s.library.newPlaylist, Icons.Filled.Add, actions.onCreatePlaylist)
+                            }
                         }
                     }
                     Row(
@@ -466,24 +502,118 @@ internal fun DesktopLibraryLayout(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         CpConnectedChoice(
-                            selectedIndex = state.selectedTab.coerceIn(0, 1),
-                            labels = listOf(s.library.tabPlaylists, s.downloads.tabLocalLibrary),
+                            selectedIndex = state.selectedTab.coerceIn(0, 2),
+                            labels = listOf(s.library.tabPlaylists, s.library.tabAlbums, s.downloads.tabLocalLibrary),
                             onSelect = actions.onSelectTab,
                         )
                         Spacer(Modifier.weight(1f))
-                        if (compact) {
-                            // 窄屏：三个动作按钮贴着分段右侧。桌面已把它们上移到
-                            // 快捷入口标题行，这里不再重复画。
-                            DesktopLibraryActionButton(s.library.searchLibrary, Icons.Filled.Search, actions.onSearch)
-                            DesktopLibraryActionButton(s.library.importPlaylist, Icons.Filled.FileUpload, actions.onImport)
-                            DesktopLibraryActionButton(s.library.newPlaylist, Icons.Filled.Add, actions.onCreatePlaylist)
-                        }
                     }
                 }
             }
             when {
-                state.selectedTab != 0 -> item(key = "local") {
+                state.selectedTab == 2 -> item(key = "local") {
                     Box(itemBounds) { localContent() }
+                }
+                state.selectedTab == 1 -> when {
+                    state.albumsLoading && state.favoriteAlbums.isEmpty() -> item(key = "albums-loading") {
+                        Column(itemBounds.padding(vertical = 4.dp)) {
+                            CpText(
+                                text = s.library.syncingAlbumsNote,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            )
+                            CpSongRowSkeleton(rows = 4)
+                        }
+                    }
+                    state.favoriteAlbums.isEmpty() -> item(key = "albums-empty") {
+                        Box(itemBounds) {
+                            ProvideCpTextFullDisplay {
+                                ContentState(
+                                    title = when {
+                                        state.albumsError != null -> s.library.albumsLoadFailed
+                                        isLocalMode -> s.downloads.tabLocalLibrary
+                                        else -> s.library.noAlbums
+                                    },
+                                    message = state.albumsError ?: if (isLocalMode) s.library.libraryOffline else s.library.noAlbumsNote,
+                                    error = state.albumsError != null,
+                                    actionLabel = when {
+                                        state.albumsError != null -> s.library.retry
+                                        isLocalMode -> s.downloads.tabLocalLibrary
+                                        else -> null
+                                    },
+                                    onAction = when {
+                                        state.albumsError != null -> actions.onRetryAlbums
+                                        isLocalMode -> actions.onLocal
+                                        else -> null
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        if (state.albumsError != null) {
+                            item(key = "albums-refresh-error") {
+                                Row(itemBounds, verticalAlignment = Alignment.CenterVertically) {
+                                    CpText(
+                                        state.albumsError,
+                                        Modifier.weight(1f),
+                                        color = MaterialTheme.colorScheme.error,
+                                        maxLines = 3,
+                                    )
+                                    TextButton(onClick = actions.onRetryAlbums) { CpText(s.library.retry) }
+                                }
+                            }
+                        }
+                        if (gridView) {
+                            items(
+                                state.favoriteAlbums.chunked(columns),
+                                key = { row ->
+                                    val first = row.first()
+                                    "album-grid-${first.resourceId.ifBlank { first.id }}"
+                                },
+                            ) { row ->
+                                Row(itemBounds, horizontalArrangement = Arrangement.spacedBy(CpSpacing.pageHorizontal)) {
+                                    row.forEach { album ->
+                                        val key = album.resourceId.ifBlank { album.id.toString() }
+                                        AlbumCoverCard(
+                                            album = album,
+                                            fillWidth = true,
+                                            onClick = {
+                                                smartScroll.markNavigateForward(key)
+                                                actions.onOpenAlbum(album)
+                                            },
+                                            onOptionsClick = { actions.onAlbumOptions(album) },
+                                            menuActions = actions.albumMenuActionsOf(album),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .smartScrollHighlight(smartScroll.highlightedItemKey == key),
+                                        )
+                                    }
+                                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
+                        } else {
+                            itemsIndexed(
+                                state.favoriteAlbums,
+                                key = { _, album -> "album-list-${album.resourceId.ifBlank { album.id }}" },
+                            ) { index, album ->
+                                val key = album.resourceId.ifBlank { album.id.toString() }
+                                AlbumItem(
+                                    album = album,
+                                    index = index,
+                                    total = state.favoriteAlbums.size,
+                                    onClick = {
+                                        smartScroll.markNavigateForward(key)
+                                        actions.onOpenAlbum(album)
+                                    },
+                                    onOptionsClick = { actions.onAlbumOptions(album) },
+                                    actions = actions.albumMenuActionsOf(album),
+                                    modifier = itemBounds.smartScrollHighlight(smartScroll.highlightedItemKey == key),
+                                )
+                            }
+                        }
+                    }
                 }
                 state.loading && state.playlists.isEmpty() -> item(key = "loading") {
                     Box(itemBounds) { CpSongRowSkeleton(rows = 4) }

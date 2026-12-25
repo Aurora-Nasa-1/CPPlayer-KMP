@@ -1,6 +1,7 @@
 package cp.player.app.ui.component
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -8,6 +9,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.indication
@@ -15,6 +17,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,16 +30,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -159,95 +168,178 @@ fun AlbumCoverCard(
     modifier: Modifier = Modifier,
     fillWidth: Boolean = false,
     onPlayClick: (() -> Unit)? = null,
+    onOptionsClick: (() -> Unit)? = null,
+    menuActions: AlbumMenuActions? = null,
 ) {
     val s = cpStrings()
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val playBtnInteraction = remember { MutableInteractionSource() }
     val playBtnHovered by playBtnInteraction.collectIsHoveredAsState()
-    val showPlayButton = onPlayClick != null && (isHovered || playBtnHovered)
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    val resolvedMenuItems = menuActions?.let { albumContextMenuItems(it) }
+    val hasMenu = !resolvedMenuItems.isNullOrEmpty()
+    val showMoreButton = onOptionsClick != null || hasMenu
+    val useAnchoredMenu = hasMenu && (LocalWindowChromeActive.current || onOptionsClick == null)
+    val effectivePlay = onPlayClick ?: menuActions?.onPlay
+    val activeHover = isHovered || playBtnHovered
+    val showPlayButton = effectivePlay != null && activeHover
+
     val imageScale by animateFloatAsState(
-        targetValue = if (isHovered || playBtnHovered) 1.045f else 1f,
+        targetValue = if (activeHover) 1.035f else 1f,
         animationSpec = CpMotion.spatialFast(),
         label = "albumCoverHoverScale",
     )
-    Column(
-        modifier = modifier
-            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(160.dp))
-            .cpPressScale(interactionSource, pressedScale = 0.96f)
-            .hoverable(interactionSource)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            ),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(MaterialTheme.shapes.extraLarge)
-                .indication(interactionSource, LocalIndication.current),
+    val coverBorder by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (activeHover) 0.55f else 0.20f),
+        animationSpec = CpMotion.effects(),
+        label = "albumCoverBorder",
+    )
+
+    val widthMod = if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(160.dp)
+    val cardContent: @Composable (Modifier) -> Unit = { rootMod ->
+        Column(
+            modifier = rootMod
+                .then(widthMod)
+                .cpPressScale(interactionSource, pressedScale = 0.97f)
+                .hoverable(interactionSource)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                ),
         ) {
-            AlbumCoverThumb(
-                coverUrl = album.coverUrl,
-                corner = 28.dp,
+            Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = imageScale
-                        scaleY = imageScale
-                    },
-            )
-            androidx.compose.animation.AnimatedVisibility(
-                visible = showPlayButton,
-                enter = fadeIn(CpMotion.effectsFast()) + scaleIn(CpMotion.spatialFast(), initialScale = 0.72f),
-                exit = fadeOut(CpMotion.effectsFast()) + scaleOut(CpMotion.spatialFast(), targetScale = 0.72f),
-                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .clip(MaterialTheme.shapes.large)
+                    .border(1.dp, coverBorder, MaterialTheme.shapes.large)
+                    .indication(interactionSource, LocalIndication.current),
             ) {
-                Surface(
-                    onClick = { onPlayClick?.invoke() },
-                    interactionSource = playBtnInteraction,
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shadowElevation = 6.dp,
+                AlbumCoverThumb(
+                    coverUrl = album.coverUrl,
+                    corner = 16.dp,
+                    targetPx = 512,
+                    placeholderBucketPx = 256,
                     modifier = Modifier
-                        .size(38.dp)
-                        .hoverable(playBtnInteraction)
-                        .cpPressScale(playBtnInteraction, pressedScale = 0.90f),
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = imageScale
+                            scaleY = imageScale
+                        },
+                )
+                AnimatedVisibility(
+                    visible = activeHover,
+                    enter = fadeIn(CpMotion.effects()),
+                    exit = fadeOut(CpMotion.effects()),
+                    modifier = Modifier.fillMaxSize(),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = s.library.playAll,
-                            modifier = Modifier.size(22.dp),
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(
+                                0.55f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.28f),
+                            ),
+                        ),
+                    )
+                }
+                AnimatedVisibility(
+                    visible = showPlayButton,
+                    enter = fadeIn(CpMotion.effectsFast()) + scaleIn(CpMotion.spatialFast(), initialScale = 0.82f),
+                    exit = fadeOut(CpMotion.effectsFast()) + scaleOut(CpMotion.effectsFast(), targetScale = 0.82f),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
+                ) {
+                    Surface(
+                        onClick = { effectivePlay?.invoke() },
+                        interactionSource = playBtnInteraction,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .hoverable(playBtnInteraction)
+                            .cpPressScale(playBtnInteraction, pressedScale = 0.90f),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = s.library.playAll,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    // 标题放在封面下方而不是压在图上：专辑名普遍比歌单名长（常带版本后缀），
+                    // 压在图里两行截断会把关键信息吃掉。
+                    CpText(
+                        album.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        minLines = if (showMoreButton) 1 else 2,
+                    )
+                    // 先存进局部变量再判空：`artistName` 是跨模块的公开属性，
+                    // Kotlin 不会对它做 smart cast。
+                    val artistName = album.artistName
+                    val meta = if (showMoreButton) {
+                        albumSubtitle(album, s)
+                    } else {
+                        artistName.orEmpty()
+                    }
+                    if (meta.isNotBlank()) {
+                        CpText(
+                            meta,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
                         )
+                    }
+                }
+                if (showMoreButton) {
+                    val moreButton: @Composable () -> Unit = {
+                        CpHoverReveal(fullText = s.player.more, placement = CpHoverRevealPlacement.Above) {
+                            IconButton(
+                                onClick = {
+                                    if (useAnchoredMenu) menuExpanded = true else onOptionsClick?.invoke()
+                                },
+                            ) {
+                                Icon(
+                                    Icons.Rounded.MoreVert,
+                                    contentDescription = s.player.more,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    if (useAnchoredMenu) {
+                        CpAnchoredMenu(
+                            expanded = menuExpanded,
+                            onDismiss = { menuExpanded = false },
+                            items = resolvedMenuItems,
+                        ) { moreButton() }
+                    } else {
+                        moreButton()
                     }
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        // 标题放在封面**下方**而不是压在图上：专辑名普遍比歌单名长（常带版本后缀），
-        // 压在图里两行截断会把关键信息吃掉。
-        CpText(
-            album.name,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            maxLines = 2,
-            minLines = 2,
-        )
-        // 先存进局部变量再判空：`artistName` 是**跨模块的公开属性**，
-        // Kotlin 不会对它做 smart cast（其它模块可能改成 var）。
-        val artistName = album.artistName
-        if (!artistName.isNullOrBlank()) {
-            CpText(
-                artistName,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
+    }
+
+    if (hasMenu) {
+        CpContextMenu(items = resolvedMenuItems, modifier = modifier) {
+            cardContent(Modifier)
         }
+    } else {
+        cardContent(modifier)
     }
 }
 
@@ -262,6 +354,9 @@ fun AlbumCoverThumb(
     coverUrl: String?,
     corner: Dp,
     modifier: Modifier = Modifier,
+    targetPx: Int = 256,
+    targetSizeDp: Dp? = null,
+    placeholderBucketPx: Int? = null,
 ) {
     Box(
         modifier
@@ -274,11 +369,24 @@ fun AlbumCoverThumb(
             Icons.Rounded.Album,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(28.dp),
+            modifier = Modifier.size(if ((targetSizeDp?.value ?: 0f) >= 140f || targetPx >= 512) 48.dp else 28.dp),
         )
         if (!coverUrl.isNullOrBlank()) {
+            val request = if (targetSizeDp != null) {
+                rememberCoverImageRequest(
+                    coverUrl,
+                    targetSizeDp = targetSizeDp,
+                    placeholderBucketPx = placeholderBucketPx,
+                )
+            } else {
+                rememberCoverImageRequest(
+                    coverUrl,
+                    targetPx = targetPx,
+                    placeholderBucketPx = placeholderBucketPx,
+                )
+            }
             AsyncImage(
-                model = rememberCoverImageRequest(coverUrl, targetPx = 256),
+                model = request,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,

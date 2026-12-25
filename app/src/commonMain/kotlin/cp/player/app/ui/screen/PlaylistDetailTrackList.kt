@@ -764,6 +764,8 @@ internal fun M3EPlayShufflePillGroup(
     hasTracks: Boolean,
     modifier: Modifier = Modifier.fillMaxWidth(),
     isDesktopWide: Boolean = false,
+    playLabel: String = cpStrings().library.playAll,
+    shuffleDescription: String = cpStrings().player.shuffle,
 ) {
     val height = if (isDesktopWide) 64.dp else 54.dp
     val playIconSize = if (isDesktopWide) 28.dp else 24.dp
@@ -775,13 +777,13 @@ internal fun M3EPlayShufflePillGroup(
         leadingContent = {
             Icon(
                 imageVector = Icons.Filled.PlayArrow,
-                contentDescription = "播放全部",
+                contentDescription = playLabel,
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(playIconSize),
             )
             Spacer(Modifier.width(10.dp))
             CpText(
-                text = "全部播放",
+                text = playLabel,
                 style = if (isDesktopWide) {
                     MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                 } else {
@@ -794,7 +796,7 @@ internal fun M3EPlayShufflePillGroup(
         trailingContent = {
             Icon(
                 imageVector = Icons.Filled.Shuffle,
-                contentDescription = "随机播放",
+                contentDescription = shuffleDescription,
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(shuffleIconSize),
             )

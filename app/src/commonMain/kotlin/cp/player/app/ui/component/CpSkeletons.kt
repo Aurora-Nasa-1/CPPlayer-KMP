@@ -453,7 +453,7 @@ fun CpChatBubblesSkeleton(
 
 /** 多行文字的占位：最后一行**短一截**，否则看起来像一个段落方块而不像文字。 */
 @Composable
-private fun TextBlockSkeleton(
+internal fun TextBlockSkeleton(
     lines: Int,
     lastLineFraction: Float,
 ) {

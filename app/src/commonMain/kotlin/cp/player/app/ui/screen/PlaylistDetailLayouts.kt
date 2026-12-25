@@ -430,7 +430,7 @@ internal fun WideLayout(
     )
 }
 
-private enum class ExpressiveActionShape {
+internal enum class ExpressiveActionShape {
     /** 圆形图标钮（46dp × 46dp，按压收缩为 12dp 圆角）。 */
     Circle,
     /** 圆角方形图标钮（46dp × 46dp，14dp 圆角，按压收缩为 8dp）。 */
@@ -439,12 +439,13 @@ private enum class ExpressiveActionShape {
     WideSquare,
 }
 
-private data class ExpressiveClusterAction(
+internal data class ExpressiveClusterAction(
     val id: String,
     val label: String,
     val icon: ImageVector,
     val shape: ExpressiveActionShape,
     val active: Boolean = false,
+    val enabled: Boolean = true,
     val containerColor: Color? = null,
     val contentColor: Color? = null,
     val onClick: () -> Unit,
@@ -569,7 +570,7 @@ private fun M3EPlaylistExpressiveActionCluster(
 }
 
 @Composable
-private fun ExpressiveClusterButton(
+internal fun ExpressiveClusterButton(
     action: ExpressiveClusterAction,
     modifier: Modifier = Modifier,
 ) {
@@ -578,8 +579,8 @@ private fun ExpressiveClusterButton(
     val pressed by interactionSource.collectIsPressedAsState()
 
     val targetCorner = when (action.shape) {
-        ExpressiveActionShape.Circle -> if (pressed) 12.dp else 23.dp
-        ExpressiveActionShape.Square, ExpressiveActionShape.WideSquare -> if (pressed) 8.dp else 14.dp
+        ExpressiveActionShape.Circle -> if (pressed && action.enabled) 12.dp else 23.dp
+        ExpressiveActionShape.Square, ExpressiveActionShape.WideSquare -> if (pressed && action.enabled) 8.dp else 14.dp
     }
     val cornerRadius by animateDpAsState(
         targetValue = targetCorner,
@@ -593,11 +594,12 @@ private fun ExpressiveClusterButton(
         action.containerColor != null -> action.containerColor
         else -> cpCardSurface()
     }
-    val targetContent = when {
+    val baseContent = when {
         action.active -> colors.onPrimaryContainer
         action.contentColor != null -> action.contentColor
         else -> colors.onSurface
     }
+    val targetContent = if (action.enabled) baseContent else baseContent.copy(alpha = 0.38f)
     val containerColor by animateColorAsState(
         targetValue = targetContainer,
         animationSpec = CpMotion.effects(),
@@ -613,6 +615,7 @@ private fun ExpressiveClusterButton(
     val buttonContent: @Composable () -> Unit = {
         Surface(
             onClick = action.onClick,
+            enabled = action.enabled,
             shape = shape,
             color = containerColor,
             contentColor = contentColor,
@@ -620,7 +623,7 @@ private fun ExpressiveClusterButton(
             modifier = modifier
                 .height(46.dp)
                 .then(if (isIconOnly) Modifier.width(46.dp) else Modifier)
-                .cpPressScale(interactionSource, pressedScale = 0.94f),
+                .then(if (action.enabled) Modifier.cpPressScale(interactionSource, pressedScale = 0.94f) else Modifier),
         ) {
             if (isIconOnly) {
                 Box(contentAlignment = Alignment.Center) {

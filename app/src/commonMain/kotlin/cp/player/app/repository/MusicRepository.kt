@@ -274,6 +274,17 @@ class MusicRepository(
         return MusicReadCaches.playlists.peek(readCacheKey("account:playlists:$uid"))
     }
 
+    internal fun peekCurrentUserAlbums(
+        limit: Int = 100,
+        offset: Int = 0,
+    ): SwrCache.CachePeek<List<AlbumSummary>>? {
+        val providerId = currentProviderId()
+        val uid = AppModel.userProfileFlow.value?.resourceId
+            ?: runCatching { cp.player.app.auth.AccountStore.activeUid(providerId) }.getOrNull()
+            ?: return null
+        return MusicReadCaches.albums.peek(readCacheKey("account:albums:$uid:$limit:$offset"))
+    }
+
     internal fun peekTopPlaylists(limit: Int = 30): SwrCache.CachePeek<List<PlaylistSummary>>? =
         MusicReadCaches.playlists.peek(readCacheKey("home:top-playlists:$limit"))
 
@@ -412,6 +423,7 @@ class MusicRepository(
         )
         val ok = (unifiedSource?.subscribeAlbum(canonicalId, subscribe) as? BackendResult.Success)?.data == true
         if (ok) {
+            MusicReadCaches.albums.invalidateMatching { it.contains("|account:albums:") }
             AppModel.notifyAlbumFavoriteResourceChanged(id)
             cp.player.core.insights.TasteHookHub.shared.emit(
                 providerId = AppModel.activeProviderId(),
@@ -873,12 +885,23 @@ class MusicRepository(
      * 统一走 [cp.player.core.music.UnifiedMusicSource]；音源声明了
      * `accounts.albums` 能力才有数据，否则返回 Unsupported。
      */
-    suspend fun getUserAlbums(limit: Int = 100, offset: Int = 0): MusicResult<List<AlbumSummary>> {
+    suspend fun getUserAlbums(
+        limit: Int = 100,
+        offset: Int = 0,
+        onRefresh: ((MusicResult<List<AlbumSummary>>) -> Unit)? = null,
+    ): MusicResult<List<AlbumSummary>> {
         val uid = AppModel.userProfileFlow.value?.resourceId
             ?: AppModel.activeProviderId().let { cp.player.app.auth.AccountStore.activeUid(it) }
             ?: return BackendResult.Error("未登录或登录已过期")
-        return unifiedSource?.getUserAlbums(uid, limit, offset)
-            ?: BackendResult.Unsupported("Unified music source is not configured")
+        return cacheRead(
+            MusicReadCaches.albums,
+            "account:albums:$uid:$limit:$offset",
+            shouldCache = { it.isNotEmpty() },
+            onRefresh = onRefresh,
+        ) {
+            unifiedSource?.getUserAlbums(uid, limit, offset)
+                ?: BackendResult.Unsupported("Unified music source is not configured")
+        }
     }
 
     /**
