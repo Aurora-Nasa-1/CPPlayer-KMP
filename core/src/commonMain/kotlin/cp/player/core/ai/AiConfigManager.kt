@@ -8,45 +8,23 @@ import cp.player.core.util.defaultSettingsStorage
 import cp.player.core.util.readSecret
 import cp.player.core.util.sealSecret
 import io.ktor.client.HttpClient
-import io.ktor.client.plugins.timeout
-import io.ktor.client.request.get
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsChannel
-import io.ktor.client.statement.bodyAsText
-import io.ktor.http.ContentType
-import io.ktor.http.HttpStatusCode
-import io.ktor.http.contentType
-import io.ktor.http.isSuccess
-import io.ktor.utils.io.readUTF8Line
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.float
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
-import kotlin.time.TimeSource
 
 /**
  * AI 服务与多功能能力的中心化配置与通信管理器。
  */
 class AiConfigManager(
     private val storage: SettingsStorage = defaultSettingsStorage(SETTINGS_NAMESPACE),
-    private val httpClient: HttpClient = createHttpClient(),
+    internal val httpClient: HttpClient = createHttpClient(),
     private val cipher: SecretCipher = defaultSecretCipher(),
 ) {
     companion object {
         const val SETTINGS_NAMESPACE = "cp_ai_settings"
-        private const val EMBEDDING_BATCH_SIZE = 32
+        internal const val EMBEDDING_BATCH_SIZE = 32
 
         private const val KEY_ENABLED = "ai_enabled"
         private const val KEY_PROVIDER = "ai_provider"
@@ -104,7 +82,7 @@ class AiConfigManager(
             THINK_BLOCK_REGEX.replace(raw, "").trim()
     }
 
-    private val json = Json {
+    internal val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
     }
@@ -119,7 +97,7 @@ class AiConfigManager(
     /** 用量记录（仅聚合计数）与预算守卫。 */
     val usage: AiUsageTracker = AiUsageTracker(storage)
 
-    private fun guardBudget(config: AiConfig) {
+    internal fun guardBudget(config: AiConfig) {
         if (usage.isOverBudget(config.tokenBudget)) {
             throw AiException(
                 AiErrorKind.QUOTA, null,
@@ -128,10 +106,11 @@ class AiConfigManager(
         }
     }
 
-    private fun recordUsage(label: String?, body: String?, estimateFrom: Array<String?>) {
+    internal fun recordUsage(label: String?, body: String?, estimateFrom: Array<String?>) {
         val exact = body?.let { AiUsageTracker.parseUsageTokens(it) }
         usage.record(label ?: "其他", exact ?: AiUsageTracker.estimateTokens(*estimateFrom), exact != null)
     }
+
     init {
         migratePlaintextSecrets()
     }
@@ -316,104 +295,25 @@ class AiConfigManager(
         )
     }
 
+    /** 基于当前配置创建用于进阶 AI 搜索的 Streamable HTTP MCP 客户端（未启用或地址无效返回 null）。 */
+    fun createAiSearchMcpClient(config: AiConfig = currentConfig): McpHttpClient? {
+        if (!config.hasAiSearchMcpConfig()) return null
+        return McpHttpClient(
+            serverUrl = config.aiSearchMcpServerUrl.trim(),
+            authToken = config.aiSearchMcpAuthToken.trim(),
+            httpClient = httpClient,
+        )
+    }
+
+    // ============ 连通测试、模型探测与向量化（见 AiConfigDiagnostics.kt） ============
+
     /**
      * 测试与当前 Base URI 及 API Key 的连通性。
      *
      * @return 成功返回网络延迟 (ms)，失败返回对应异常。
      */
-    suspend fun testConnection(config: AiConfig = currentConfig): Result<Long> = runCatching {
-        val timeSource = TimeSource.Monotonic
-        val base = config.normalizedBaseUri()
-        val mark = timeSource.markNow()
-
-        // 优先探测 /models 端点（标准 OpenAI 规范）
-        val modelsUrl = "$base/models"
-        val response = runCatching {
-            httpClient.get(modelsUrl) {
-                if (config.apiKey.isNotBlank()) {
-                    aiAuth(config.apiKey)
-                }
-                timeout {
-                    requestTimeoutMillis = 8000
-                    connectTimeoutMillis = 5000
-                }
-            }
-        }.getOrNull()
-
-        if (response != null && (response.status.isSuccess() || response.status == HttpStatusCode.Unauthorized || response.status == HttpStatusCode.Forbidden)) {
-            val latency = mark.elapsedNow().inWholeMilliseconds
-            if (response.status == HttpStatusCode.Unauthorized || response.status == HttpStatusCode.Forbidden) {
-                throw IllegalStateException("认证失败 (HTTP ${response.status.value}): 请检查 API Key 是否正确")
-            }
-            return@runCatching latency
-        }
-
-        // 备用探测：发送最简 chat completion 探针
-        val chatUrl = "$base/chat/completions"
-        val probeBody = buildJsonObject {
-            put("model", config.model.trim())
-            put("messages", buildJsonArray {
-                add(buildJsonObject {
-                    put("role", "user")
-                    put("content", "ping")
-                })
-            })
-            put("max_tokens", 1)
-        }.toString()
-
-        val chatResponse = httpClient.post(chatUrl) {
-            if (config.apiKey.isNotBlank()) {
-                aiAuth(config.apiKey)
-            }
-            contentType(ContentType.Application.Json)
-            setBody(probeBody)
-            timeout {
-                requestTimeoutMillis = 10000
-                connectTimeoutMillis = 6000
-            }
-        }
-
-        val latency = mark.elapsedNow().inWholeMilliseconds
-        if (chatResponse.status.isSuccess()) {
-            val body = runCatching { chatResponse.bodyAsText() }.getOrDefault("")
-            AiDebugLog.record(
-                feature = "连接测试",
-                model = config.model.trim(),
-                endpoint = "POST $chatUrl",
-                requestMeta = "probe",
-                promptPreview = "ping",
-                rawResponse = body,
-                success = true,
-                elapsedMs = latency,
-                statusSummary = "HTTP ${chatResponse.status.value} · ${latency}ms",
-            )
-            latency
-        } else if (chatResponse.status == HttpStatusCode.Unauthorized || chatResponse.status == HttpStatusCode.Forbidden) {
-            val body = runCatching { chatResponse.bodyAsText() }.getOrDefault("")
-            AiDebugLog.record(
-                feature = "连接测试",
-                model = config.model.trim(),
-                endpoint = "POST $chatUrl",
-                rawResponse = body,
-                success = false,
-                elapsedMs = latency,
-                statusSummary = "认证失败 HTTP ${chatResponse.status.value}",
-            )
-            throw IllegalStateException("认证失败 (HTTP ${chatResponse.status.value}): API Key 无效或配额超限")
-        } else {
-            val body = runCatching { chatResponse.bodyAsText() }.getOrDefault("")
-            AiDebugLog.record(
-                feature = "连接测试",
-                model = config.model.trim(),
-                endpoint = "POST $chatUrl",
-                rawResponse = body,
-                success = false,
-                elapsedMs = latency,
-                statusSummary = "HTTP ${chatResponse.status.value}",
-            )
-            throw IllegalStateException("端点响应异常 (HTTP ${chatResponse.status.value}): ${body.take(120)}")
-        }
-    }
+    suspend fun testConnection(config: AiConfig = currentConfig): Result<Long> =
+        performTestConnection(config)
 
     /**
      * 获取当前服务商支持或开放的可用模型标识符列表。
@@ -421,74 +321,8 @@ class AiConfigManager(
      * 优先尝试调用 `/models` 或 Ollama 的 `/api/tags`；若失败或端点不支持，
      * 自动回退并返回当前供应商预置的常用推荐模型列表，确保界面随时可用。
      */
-    suspend fun fetchAvailableModels(config: AiConfig = currentConfig): Result<List<String>> = runCatching {
-        val base = config.normalizedBaseUri()
-        val fetchedModels = mutableListOf<String>()
-
-        // 1. 尝试标准 OpenAI /models 端点
-        runCatching {
-            val modelsUrl = "$base/models"
-            val response = httpClient.get(modelsUrl) {
-                if (config.apiKey.isNotBlank()) {
-                    aiAuth(config.apiKey)
-                }
-                timeout {
-                    requestTimeoutMillis = 10000
-                    connectTimeoutMillis = 5000
-                }
-            }
-            if (response.status.isSuccess()) {
-                val text = response.bodyAsText()
-                val parsed = json.parseToJsonElement(text).jsonObject
-                val dataArray = parsed["data"]?.jsonArray
-                if (dataArray != null) {
-                    for (item in dataArray) {
-                        val obj = item.jsonObject
-                        val id = obj["id"]?.jsonPrimitive?.contentOrNull
-                            ?: obj["name"]?.jsonPrimitive?.contentOrNull
-                        if (!id.isNullOrBlank()) {
-                            fetchedModels.add(id.trim())
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. 如果是 Ollama 且常规获取为空，尝试专用 /api/tags
-        if (fetchedModels.isEmpty() && config.provider == AiProviderType.OLLAMA) {
-            runCatching {
-                val host = if (base.endsWith("/v1")) base.removeSuffix("/v1") else base
-                val tagsUrl = "$host/api/tags"
-                val response = httpClient.get(tagsUrl) {
-                    timeout {
-                        requestTimeoutMillis = 6000
-                        connectTimeoutMillis = 4000
-                    }
-                }
-                if (response.status.isSuccess()) {
-                    val parsed = json.parseToJsonElement(response.bodyAsText()).jsonObject
-                    val modelsArray = parsed["models"]?.jsonArray
-                    if (modelsArray != null) {
-                        for (item in modelsArray) {
-                            val name = item.jsonObject["name"]?.jsonPrimitive?.contentOrNull
-                            if (!name.isNullOrBlank()) {
-                                fetchedModels.add(name.trim())
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3. 去重与模型排序
-        val distinctList = fetchedModels.distinct()
-        if (distinctList.isNotEmpty()) {
-            return@runCatching distinctList
-        }
-
-        // 4. 若在线获取未果或无返回，回退到当前服务商的内置预设模型列表
-        config.provider.presetModels
-    }
+    suspend fun fetchAvailableModels(config: AiConfig = currentConfig): Result<List<String>> =
+        performFetchAvailableModels(config)
 
     /**
      * 批量向量化文本（OpenAI 兼容 `/embeddings` 接口）。
@@ -499,87 +333,23 @@ class AiConfigManager(
     suspend fun embedTexts(
         texts: List<String>,
         config: AiConfig = currentConfig,
-    ): Result<List<List<Float>>> = runCatching {
-        require(texts.isNotEmpty()) { "没有需要向量化的文本" }
-        require(config.hasEmbeddingConfig()) { "请先在 AI 设置中配置向量化模型与接口" }
-        guardBudget(config)
-        val model = config.effectiveEmbeddingModel()
-        val dims = config.effectiveEmbeddingDimensions()
-        val base = config.effectiveEmbeddingBaseUri()
-        val key = config.effectiveEmbeddingApiKey()
-        val url = "$base/embeddings"
-        val startedAt = TimeSource.Monotonic.markNow()
-        val all = ArrayList<List<Float>>(texts.size)
-        for (batch in texts.chunked(EMBEDDING_BATCH_SIZE)) {
-            suspend fun postEmbeddings(includeDimensions: Boolean): io.ktor.client.statement.HttpResponse {
-                val payload = buildJsonObject {
-                    put("model", model)
-                    put("input", buildJsonArray { batch.forEach { add(JsonPrimitive(it)) } })
-                    if (includeDimensions && dims > 0) {
-                        put("dimensions", dims)
-                    }
-                }.toString()
-                return httpClient.post(url) {
-                    aiAuth(key)
-                    contentType(ContentType.Application.Json)
-                    setBody(payload)
-                    timeout {
-                        requestTimeoutMillis = 30_000
-                        connectTimeoutMillis = 8_000
-                        socketTimeoutMillis = 30_000
-                    }
-                }
-            }
+    ): Result<List<List<Float>>> = performEmbedTexts(texts, config)
 
-            val body = aiRetry {
-                var response = postEmbeddings(includeDimensions = dims > 0)
-                var text = response.bodyAsText()
-                if (dims > 0 && (response.status == HttpStatusCode.BadRequest || response.status == HttpStatusCode.UnprocessableEntity)) {
-                    response = postEmbeddings(includeDimensions = false)
-                    text = response.bodyAsText()
-                }
-                if (!response.status.isSuccess()) {
-                    throw aiHttpError(response.status.value, text, response.headers["Retry-After"])
-                }
-                text
-            }
-            val data = json.parseToJsonElement(body).jsonObject["data"]?.jsonArray
-                ?: throw IllegalStateException("向量化响应缺少 data 字段")
-            val ordered = data.mapIndexed { fallbackIndex, element ->
-                val obj = element.jsonObject
-                val index = obj["index"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: fallbackIndex
-                val vector = obj["embedding"]?.jsonArray
-                    ?.map { it.jsonPrimitive.float }
-                    ?: throw IllegalStateException("向量化响应缺少 embedding 字段")
-                index to vector
-            }.sortedBy { it.first }
-            require(ordered.size == batch.size) {
-                "向量化响应数量不匹配：期望 ${batch.size}，实际 ${ordered.size}"
-            }
-            all += ordered.map { it.second }
-        }
-        usage.record("向量化", AiUsageTracker.estimateTokens(*texts.toTypedArray()), false)
-        val elapsed = startedAt.elapsedNow().inWholeMilliseconds
-        AiDebugLog.record(
-            feature = "向量化",
-            model = model,
-            endpoint = "POST $url",
-            requestMeta = "texts=${texts.size}",
-            rawResponse = "dim=${all.firstOrNull()?.size ?: 0}",
-            success = true,
-            elapsedMs = elapsed,
-            statusSummary = "向量化 ${texts.size} 条 · ${elapsed}ms",
-        )
-        all
-    }
+    /**
+     * 发起真实的 AI 文本与乐理生成能力测试。
+     *
+     * 测量首字响应延迟（TTFT）与总执行延迟。无 Key 时直接失败，不生成占位内容。
+     */
+    suspend fun runGenerationTest(
+        prompt: String = "请用严谨专业且生动的一句话，介绍适合夜间沉浸的音乐风格及其声场均衡特征。",
+        config: AiConfig = currentConfig,
+        onChunk: (String) -> Unit = {},
+    ): Result<GenerationTestResult> = performRunGenerationTest(prompt, config, onChunk)
+
+    // ============ 文本对话与 Agent 请求（见 AiChatClient.kt） ============
 
     /**
      * 发起 OpenAI 兼容格式的流式对话请求。
-     *
-     * @param prompt 用户或上下文提示词
-     * @param systemPrompt 可选系统指令
-     * @param onChunk 实时增量文本回调
-     * @return 最终聚合的完整响应内容
      */
     suspend fun streamChat(
         prompt: String,
@@ -588,138 +358,7 @@ class AiConfigManager(
         config: AiConfig = currentConfig,
         debugFeature: String? = null,
         modelOverride: String? = null,
-    ): Result<String> {
-        val mark = TimeSource.Monotonic.markNow()
-        val base = config.normalizedBaseUri()
-        val chatUrl = "$base/chat/completions"
-        val rawBodyForLog = StringBuilder()
-        val effectiveModel = modelOverride?.trim()?.ifEmpty { null } ?: config.model.trim()
-
-        val result = runCatching {
-            require(config.hasValidCredentials()) { "请先在设置中填写 API Key" }
-            guardBudget(config)
-
-            val requestPayload = buildJsonObject {
-                put("model", effectiveModel)
-                put("stream", config.streamEnabled)
-                if (!isReasoningModel(effectiveModel)) {
-                    put("temperature", config.temperature)
-                }
-                put("messages", buildJsonArray {
-                    if (!systemPrompt.isNullOrBlank()) {
-                        add(buildJsonObject {
-                            put("role", "system")
-                            put("content", systemPrompt)
-                        })
-                    }
-                    add(buildJsonObject {
-                        put("role", "user")
-                        put("content", prompt)
-                    })
-                })
-            }.toString()
-
-            val fullResponse = StringBuilder()
-
-            if (!config.streamEnabled) {
-                val text = aiRetry {
-                    val response = httpClient.post(chatUrl) {
-                        aiAuth(config.apiKey)
-                        contentType(ContentType.Application.Json)
-                        setBody(requestPayload)
-                    }
-                    val t = response.bodyAsText()
-                    if (!response.status.isSuccess()) {
-                        throw aiHttpError(response.status.value, t, response.headers["Retry-After"])
-                    }
-                    t
-                }
-                rawBodyForLog.append(text)
-                val parsed = json.parseToJsonElement(text).jsonObject
-                val content = parsed["choices"]?.jsonArray?.firstOrNull()?.jsonObject
-                    ?.get("message")?.jsonObject
-                    ?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty()
-                onChunk(content)
-                recordUsage(debugFeature, text, arrayOf(prompt, systemPrompt, content))
-                return@runCatching content
-            }
-
-            // 仅「建立连接 + 状态码检查」阶段重试；流一旦开始读取就不再重试，避免重复输出
-            val response = aiRetry {
-                val r = httpClient.post(chatUrl) {
-                    aiAuth(config.apiKey)
-                    contentType(ContentType.Application.Json)
-                    setBody(requestPayload)
-                    timeout {
-                        requestTimeoutMillis = 60000
-                        socketTimeoutMillis = 30000
-                    }
-                }
-                if (!r.status.isSuccess()) {
-                    val errBody = runCatching { r.bodyAsText() }.getOrDefault("")
-                    rawBodyForLog.append(errBody)
-                    throw aiHttpError(r.status.value, errBody, r.headers["Retry-After"])
-                }
-                r
-            }
-
-            val channel = response.bodyAsChannel()
-            while (!channel.isClosedForRead) {
-                val line = channel.readUTF8Line() ?: break
-                val trimmed = line.trim()
-                if (trimmed.startsWith("data:")) {
-                    val dataPayload = trimmed.removePrefix("data:").trim()
-                    if (dataPayload == "[DONE]") break
-                    if (dataPayload.isNotEmpty()) {
-                        runCatching {
-                            val element = json.parseToJsonElement(dataPayload).jsonObject
-                            val delta = element["choices"]?.jsonArray?.firstOrNull()?.jsonObject
-                                ?.get("delta")?.jsonObject
-                                ?.get("content")?.jsonPrimitive?.contentOrNull
-                            if (!delta.isNullOrEmpty()) {
-                                fullResponse.append(delta)
-                                onChunk(delta)
-                            }
-                        }
-                    }
-                }
-            }
-
-            rawBodyForLog.clear()
-            rawBodyForLog.append(fullResponse)
-            recordUsage(debugFeature, null, arrayOf(prompt, systemPrompt, fullResponse.toString()))
-            fullResponse.toString()
-        }
-
-        if (debugFeature != null) {
-            val elapsed = mark.elapsedNow().inWholeMilliseconds
-            val promptLog = buildString {
-                if (!systemPrompt.isNullOrBlank()) {
-                    appendLine("[System]")
-                    appendLine(systemPrompt)
-                }
-                appendLine("[User]")
-                append(prompt)
-            }
-            val rawOut = result.getOrNull() ?: rawBodyForLog.toString().ifBlank { result.exceptionOrNull()?.message.orEmpty() }
-            AiDebugLog.record(
-                feature = debugFeature,
-                model = effectiveModel,
-                endpoint = "POST $chatUrl",
-                requestMeta = "stream=${config.streamEnabled}, temp=${config.temperature}",
-                promptPreview = promptLog,
-                rawResponse = rawOut,
-                success = result.isSuccess,
-                elapsedMs = elapsed,
-                statusSummary = if (result.isSuccess) {
-                    "返回 ${rawOut.length} 字符"
-                } else {
-                    result.exceptionOrNull()?.message ?: "请求失败"
-                },
-            )
-        }
-        return result
-    }
+    ): Result<String> = performStreamChat(prompt, systemPrompt, onChunk, config, debugFeature, modelOverride)
 
     internal fun buildOpenAiTextChatPayload(
         model: String,
@@ -730,41 +369,9 @@ class AiConfigManager(
         jsonSchema: JsonObject? = null,
         schemaName: String = "response",
         useJsonObjectFallback: Boolean = false,
-    ): JsonObject = buildJsonObject {
-        put("model", model)
-        put("stream", false)
-        if (!isReasoningModel(model)) {
-            put("temperature", temperature)
-        }
-        if (jsonMode) {
-            if (jsonSchema != null && !useJsonObjectFallback) {
-                put("response_format", buildJsonObject {
-                    put("type", "json_schema")
-                    put("json_schema", buildJsonObject {
-                        put("name", schemaName)
-                        put("strict", true)
-                        put("schema", jsonSchema)
-                    })
-                })
-            } else {
-                put("response_format", buildJsonObject {
-                    put("type", "json_object")
-                })
-            }
-        }
-        put("messages", buildJsonArray {
-            if (!systemPrompt.isNullOrBlank()) {
-                add(buildJsonObject {
-                    put("role", "system")
-                    put("content", systemPrompt)
-                })
-            }
-            add(buildJsonObject {
-                put("role", "user")
-                put("content", prompt)
-            })
-        })
-    }
+    ): JsonObject = buildOpenAiTextChatPayloadJson(
+        model, prompt, systemPrompt, temperature, jsonMode, jsonSchema, schemaName, useJsonObjectFallback,
+    )
 
     internal fun buildGeminiNativeTextChatPayload(
         prompt: String,
@@ -773,44 +380,9 @@ class AiConfigManager(
         jsonMode: Boolean,
         jsonSchema: JsonObject? = null,
         model: String = "",
-    ): JsonObject = buildJsonObject {
-        if (!systemPrompt.isNullOrBlank()) {
-            put("systemInstruction", buildJsonObject {
-                put("parts", buildJsonArray {
-                    add(buildJsonObject { put("text", systemPrompt) })
-                })
-            })
-        }
-        put("contents", buildJsonArray {
-            add(buildJsonObject {
-                put("role", "user")
-                put("parts", buildJsonArray {
-                    add(buildJsonObject { put("text", prompt) })
-                })
-            })
-        })
-        put("generationConfig", buildJsonObject {
-            if (!isReasoningModel(model)) {
-                put("temperature", temperature)
-            }
-            if (jsonMode) {
-                put("responseMimeType", "application/json")
-                if (jsonSchema != null) {
-                    put("responseSchema", jsonSchema)
-                }
-            }
-        })
-    }
-
-    /** 基于当前配置创建用于进阶 AI 搜索的 Streamable HTTP MCP 客户端（未启用或地址无效返回 null）。 */
-    fun createAiSearchMcpClient(config: AiConfig = currentConfig): McpHttpClient? {
-        if (!config.hasAiSearchMcpConfig()) return null
-        return McpHttpClient(
-            serverUrl = config.aiSearchMcpServerUrl.trim(),
-            authToken = config.aiSearchMcpAuthToken.trim(),
-            httpClient = httpClient,
-        )
-    }
+    ): JsonObject = buildGeminiNativeTextChatPayloadJson(
+        prompt, systemPrompt, temperature, jsonMode, jsonSchema, model,
+    )
 
     /**
      * 发起单轮多工具 Agent 请求（支持 OpenAI Responses API、Chat Completions、Gemini 原生工具调用）。
@@ -829,145 +401,9 @@ class AiConfigManager(
         timeoutMs: Long = 20_000L,
         debugFeature: String? = null,
         config: AiConfig = currentConfig,
-    ): Result<AiAgentTurnResponse> {
-        val mark = TimeSource.Monotonic.markNow()
-        val base = config.normalizedBaseUri()
-        val effectiveModel = modelOverride?.trim()?.ifEmpty { null } ?: config.model.trim()
-        val temperature = (temperatureOverride ?: config.temperature).coerceIn(0f, 1f)
-        val isGeminiNative = isNativeGeminiEndpoint(config.provider, base)
-        var usedEndpoint = ""
-
-        val result = runCatching {
-            require(config.hasValidCredentials()) { "请先在 AI 设置中配置接口与 API Key" }
-            require(effectiveModel.isNotEmpty()) { "请先配置有效的模型标识" }
-            guardBudget(config)
-
-            if (isGeminiNative) {
-                usedEndpoint = "$base/models/$effectiveModel:generateContent"
-                val payload = AiAgentProtocol.buildGeminiNativeToolsPayload(
-                    model = effectiveModel,
-                    systemPrompt = systemPrompt,
-                    messages = messages,
-                    tools = tools,
-                    temperature = temperature,
-                ).toString()
-                val bodyText = aiRetry {
-                    val response = httpClient.post(usedEndpoint) {
-                        aiAuth(config.apiKey, gemini = true)
-                        contentType(ContentType.Application.Json)
-                        setBody(payload)
-                        timeout {
-                            requestTimeoutMillis = timeoutMs
-                            connectTimeoutMillis = 12_000
-                            socketTimeoutMillis = timeoutMs
-                        }
-                    }
-                    val t = response.bodyAsText()
-                    if (!response.status.isSuccess()) {
-                        throw aiHttpError(response.status.value, t, response.headers["Retry-After"])
-                    }
-                    t
-                }
-                val parsed = AiAgentProtocol.parseGeminiNativeToolsOutput(bodyText)
-                recordUsage(debugFeature, bodyText, arrayOf(systemPrompt, parsed.text))
-                parsed
-            } else {
-                suspend fun postResponses(): Pair<HttpStatusCode, String> {
-                    val url = "$base/responses"
-                    usedEndpoint = url
-                    val payload = AiAgentProtocol.buildOpenAiResponsesPayload(
-                        model = effectiveModel,
-                        systemPrompt = systemPrompt,
-                        messages = messages,
-                        tools = tools,
-                        temperature = temperature,
-                    ).toString()
-                    val response = httpClient.post(url) {
-                        if (config.apiKey.isNotBlank()) aiAuth(config.apiKey)
-                        contentType(ContentType.Application.Json)
-                        setBody(payload)
-                        timeout {
-                            requestTimeoutMillis = timeoutMs
-                            connectTimeoutMillis = 12_000
-                            socketTimeoutMillis = timeoutMs
-                        }
-                    }
-                    return response.status to response.bodyAsText()
-                }
-
-                suspend fun postChatTools(): Pair<HttpStatusCode, String> {
-                    val url = "$base/chat/completions"
-                    usedEndpoint = url
-                    val payload = AiAgentProtocol.buildOpenAiChatToolsPayload(
-                        model = effectiveModel,
-                        systemPrompt = systemPrompt,
-                        messages = messages,
-                        tools = tools,
-                        temperature = temperature,
-                    ).toString()
-                    val response = httpClient.post(url) {
-                        if (config.apiKey.isNotBlank()) aiAuth(config.apiKey)
-                        contentType(ContentType.Application.Json)
-                        setBody(payload)
-                        timeout {
-                            requestTimeoutMillis = timeoutMs
-                            connectTimeoutMillis = 12_000
-                            socketTimeoutMillis = timeoutMs
-                        }
-                    }
-                    return response.status to response.bodyAsText()
-                }
-
-                val parsed = aiRetry {
-                    if (config.openAiResponsesApiEnabled) {
-                        val (respStatus, respBody) = postResponses()
-                        if (respStatus.isSuccess()) {
-                            return@aiRetry AiAgentProtocol.parseOpenAiResponsesOutput(respBody)
-                        }
-                        val canFallbackToChat = respStatus == HttpStatusCode.NotFound ||
-                            respStatus == HttpStatusCode.MethodNotAllowed ||
-                            respStatus == HttpStatusCode.BadRequest ||
-                            respStatus == HttpStatusCode.UnprocessableEntity ||
-                            respStatus == HttpStatusCode.NotImplemented
-                        if (!canFallbackToChat) {
-                            throw aiHttpError(respStatus.value, respBody)
-                        }
-                    }
-                    val (chatStatus, chatBody) = postChatTools()
-                    if (!chatStatus.isSuccess()) {
-                        throw aiHttpError(chatStatus.value, chatBody)
-                    }
-                    AiAgentProtocol.parseOpenAiChatToolsOutput(chatBody)
-                }
-                recordUsage(debugFeature, parsed.rawResponse, arrayOf(systemPrompt, parsed.text))
-                parsed
-            }
-        }
-
-        if (debugFeature != null) {
-            val elapsed = mark.elapsedNow().inWholeMilliseconds
-            val turn = result.getOrNull()
-            val summary = if (turn != null) {
-                "${turn.protocol.label} · 工具=${turn.toolCalls.size} · 文本=${turn.text.length} 字符"
-            } else {
-                result.exceptionOrNull()?.message ?: "请求失败"
-            }
-            AiDebugLog.record(
-                feature = debugFeature,
-                model = effectiveModel,
-                endpoint = "POST $usedEndpoint",
-                requestMeta = "agent=true, tools=${tools.size}, messages=${messages.size}",
-                promptPreview = systemPrompt.orEmpty().take(400),
-                rawResponse = turn?.let { "calls=${it.toolCalls.map { c -> c.name }}\n${it.text}" }
-                    ?: result.exceptionOrNull()?.message.orEmpty(),
-                success = result.isSuccess,
-                elapsedMs = elapsed,
-                statusSummary = summary,
-            )
-        }
-        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-        return result
-    }
+    ): Result<AiAgentTurnResponse> = performRequestAgentTurn(
+        systemPrompt, messages, tools, modelOverride, temperatureOverride, timeoutMs, debugFeature, config,
+    )
 
     /**
      * 发起非流式文本对话请求（支持 OpenAI 兼容 `/chat/completions` 与原生 Gemini `generateContent`，
@@ -984,199 +420,12 @@ class AiConfigManager(
         timeoutMs: Long = 60_000L,
         debugFeature: String? = null,
         config: AiConfig = currentConfig,
-    ): Result<String> {
-        val mark = TimeSource.Monotonic.markNow()
-        val base = config.normalizedBaseUri()
-        val effectiveModel = modelOverride?.trim()?.ifEmpty { null } ?: config.model.trim()
-        val temperature = (temperatureOverride ?: config.temperature).coerceIn(0f, 1f)
-        val isGeminiNative = isNativeGeminiEndpoint(config.provider, base)
-        val endpointUrl = if (isGeminiNative) {
-            "$base/models/$effectiveModel:generateContent"
-        } else {
-            "$base/chat/completions"
-        }
-        val rawBodyForLog = StringBuilder()
+    ): Result<String> = performRequestTextChat(
+        prompt, systemPrompt, modelOverride, temperatureOverride, jsonMode,
+        jsonSchema, schemaName, timeoutMs, debugFeature, config,
+    )
 
-        val result = runCatching {
-            require(config.hasValidCredentials()) { "请先在 AI 设置中配置接口与 API Key" }
-            require(effectiveModel.isNotEmpty()) { "请先配置有效的模型标识" }
-            guardBudget(config)
-
-            if (isGeminiNative) {
-                val url = endpointUrl
-                suspend fun postGemini(schema: JsonObject?): io.ktor.client.statement.HttpResponse {
-                    val payload = buildGeminiNativeTextChatPayload(
-                        prompt = prompt,
-                        systemPrompt = systemPrompt,
-                        temperature = temperature,
-                        jsonMode = jsonMode,
-                        jsonSchema = schema,
-                        model = effectiveModel,
-                    ).toString()
-                    return httpClient.post(url) {
-                        aiAuth(config.apiKey, gemini = true)
-                        contentType(ContentType.Application.Json)
-                        setBody(payload)
-                        timeout {
-                            requestTimeoutMillis = timeoutMs
-                            connectTimeoutMillis = 15_000
-                            socketTimeoutMillis = timeoutMs
-                        }
-                    }
-                }
-                val bodyText = aiRetry {
-                    var response = postGemini(schema = if (jsonMode) jsonSchema else null)
-                    var t = response.bodyAsText()
-                    if (jsonMode && jsonSchema != null &&
-                        (response.status == HttpStatusCode.BadRequest || response.status == HttpStatusCode.UnprocessableEntity)
-                    ) {
-                        response = postGemini(schema = null)
-                        t = response.bodyAsText()
-                    }
-                    if (!response.status.isSuccess()) {
-                        throw aiHttpError(response.status.value, t, response.headers["Retry-After"])
-                    }
-                    t
-                }
-                rawBodyForLog.append(bodyText)
-                val content = stripThinkingTags(extractGeminiNativeText(bodyText))
-                recordUsage(debugFeature, bodyText, arrayOf(prompt, systemPrompt, content))
-                rawBodyForLog.clear()
-                rawBodyForLog.append(content)
-                content
-            } else {
-                suspend fun postOpenAi(useJsonMode: Boolean, useSchema: Boolean): io.ktor.client.statement.HttpResponse {
-                    val payload = buildOpenAiTextChatPayload(
-                        model = effectiveModel,
-                        prompt = prompt,
-                        systemPrompt = systemPrompt,
-                        temperature = temperature,
-                        jsonMode = useJsonMode,
-                        jsonSchema = if (useSchema) jsonSchema else null,
-                        schemaName = schemaName,
-                        useJsonObjectFallback = !useSchema,
-                    ).toString()
-                    return httpClient.post(endpointUrl) {
-                        if (config.apiKey.isNotBlank()) {
-                            aiAuth(config.apiKey)
-                        }
-                        contentType(ContentType.Application.Json)
-                        setBody(payload)
-                        timeout {
-                            requestTimeoutMillis = timeoutMs
-                            connectTimeoutMillis = 15_000
-                            socketTimeoutMillis = timeoutMs
-                        }
-                    }
-                }
-
-                val bodyText = aiRetry {
-                    var response = postOpenAi(useJsonMode = jsonMode, useSchema = jsonSchema != null)
-                    var text = response.bodyAsText()
-                    fun isFormatError() =
-                        response.status == HttpStatusCode.BadRequest || response.status == HttpStatusCode.UnprocessableEntity
-                    if (jsonMode && jsonSchema != null && isFormatError()) {
-                        response = postOpenAi(useJsonMode = true, useSchema = false)
-                        text = response.bodyAsText()
-                    }
-                    if (jsonMode && isFormatError()) {
-                        response = postOpenAi(useJsonMode = false, useSchema = false)
-                        text = response.bodyAsText()
-                    }
-                    if (!response.status.isSuccess()) {
-                        throw aiHttpError(response.status.value, text, response.headers["Retry-After"])
-                    }
-                    text
-                }
-                rawBodyForLog.append(bodyText)
-                val content = stripThinkingTags(extractOpenAiChatText(bodyText))
-                recordUsage(debugFeature, bodyText, arrayOf(prompt, systemPrompt, content))
-                rawBodyForLog.clear()
-                rawBodyForLog.append(content)
-                content
-            }
-        }
-
-        if (debugFeature != null) {
-            val elapsed = mark.elapsedNow().inWholeMilliseconds
-            val promptLog = buildString {
-                if (!systemPrompt.isNullOrBlank()) {
-                    appendLine("[System]")
-                    appendLine(systemPrompt)
-                }
-                appendLine("[User]")
-                append(prompt)
-            }
-            val rawOut = result.getOrNull() ?: rawBodyForLog.toString().ifBlank { result.exceptionOrNull()?.message.orEmpty() }
-            AiDebugLog.record(
-                feature = debugFeature,
-                model = effectiveModel,
-                endpoint = "POST $endpointUrl",
-                requestMeta = "stream=false, temp=$temperature, json=$jsonMode",
-                promptPreview = promptLog,
-                rawResponse = rawOut,
-                success = result.isSuccess,
-                elapsedMs = elapsed,
-                statusSummary = if (result.isSuccess) {
-                    "返回 ${rawOut.length} 字符"
-                } else {
-                    result.exceptionOrNull()?.message ?: "请求失败"
-                },
-            )
-        }
-        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-        return result
-    }
-
-    /**
-     * 发起真实的 AI 文本与乐理生成能力测试。
-     *
-     * 测量首字响应延迟（TTFT）与总执行延迟。无 Key 时直接失败，不生成占位内容。
-     *
-     * @param prompt 测试提示词
-     * @param config 目标配置
-     * @param onChunk 增量内容回调
-     * @return 生成测试综合结果
-     */
-    suspend fun runGenerationTest(
-        prompt: String = "请用严谨专业且生动的一句话，介绍适合夜间沉浸的音乐风格及其声场均衡特征。",
-        config: AiConfig = currentConfig,
-        onChunk: (String) -> Unit = {},
-    ): Result<GenerationTestResult> = runCatching {
-        val timeSource = TimeSource.Monotonic
-        val startTime = timeSource.markNow()
-        var firstTokenTime: Long? = null
-
-        // 在线真实请求测试
-        val fullContent = StringBuilder()
-        val chatResult = streamChat(
-            prompt = prompt,
-            systemPrompt = "你是一名资深的音乐声学工程师与乐理评论家，回答严谨精准，不包含表情符号。",
-            onChunk = { chunk ->
-                if (firstTokenTime == null && chunk.isNotBlank()) {
-                    firstTokenTime = startTime.elapsedNow().inWholeMilliseconds
-                }
-                fullContent.append(chunk)
-                onChunk(chunk)
-            },
-            config = config,
-            debugFeature = "生成测试",
-        )
-
-        val totalTime = startTime.elapsedNow().inWholeMilliseconds
-        if (chatResult.isSuccess) {
-            GenerationTestResult(
-                success = true,
-                content = fullContent.toString().ifEmpty { chatResult.getOrDefault("") },
-                model = config.model,
-                firstTokenLatencyMs = firstTokenTime ?: totalTime,
-                totalLatencyMs = totalTime,
-            )
-        } else {
-            val ex = chatResult.exceptionOrNull()
-            throw (ex ?: IllegalStateException("生成测试未产生有效响应"))
-        }
-    }
+    // ============ 多模态音频请求（见 AiMultimodalAudioClient.kt） ============
 
     /**
      * 发起带音频输入的多模态模型请求（兼容 OpenAI `input_audio` 与原生 Gemini `generateContent`）。
@@ -1240,136 +489,8 @@ class AiConfigManager(
         return config.provider == AiProviderType.OPENAI || base.contains("api.openai.com")
     }
 
-    private suspend fun sendMultimodalAudioRequest(
-        prompt: String,
-        systemPrompt: String?,
-        audioBytes: ByteArray?,
-        audioFilePath: String?,
-        audioByteCount: Long,
-        audioFormat: String,
-        modelOverride: String?,
-        temperatureOverride: Float?,
-        jsonMode: Boolean,
-        timeoutMs: Long,
-        config: AiConfig,
-    ): Result<String> = runCatching {
-        require(config.hasValidCredentials()) { "请先在 AI 设置中配置接口与 API Key" }
-        require(audioByteCount > 0L) { "音频数据为空" }
-        guardBudget(config)
-        val effectiveModel = modelOverride?.trim()?.ifEmpty { null } ?: config.model.trim()
-        require(effectiveModel.isNotEmpty()) { "请先配置有效的模型标识" }
-        val temperature = (temperatureOverride ?: config.temperature).coerceIn(0f, 1f)
-        val normalizedFormat = normalizeAudioFormat(audioFormat)
-        val base = config.normalizedBaseUri()
-        val sentinel = findUniqueSentinel(prompt, systemPrompt)
-
-        if (isNativeGeminiEndpoint(config.provider, base)) {
-            val url = "$base/models/$effectiveModel:generateContent"
-            val template = buildGeminiNativeAudioPayload(
-                prompt = prompt,
-                systemPrompt = systemPrompt,
-                audioBase64 = sentinel,
-                mimeType = audioMimeTypeOf(normalizedFormat),
-                temperature = temperature,
-                jsonMode = jsonMode,
-            ).toString()
-            val (prefixBytes, suffixBytes) = splitPayloadAroundSentinel(template, sentinel)
-            val response = httpClient.post(url) {
-                aiAuth(config.apiKey, gemini = true)
-                setBody(
-                    createStreamingJsonAudioContent(
-                        prefixBytes = prefixBytes,
-                        suffixBytes = suffixBytes,
-                        audioBytes = audioBytes,
-                        audioFilePath = audioFilePath,
-                        audioByteCount = audioByteCount,
-                    ),
-                )
-                timeout {
-                    requestTimeoutMillis = timeoutMs
-                    connectTimeoutMillis = 15_000
-                    socketTimeoutMillis = timeoutMs
-                }
-            }
-            val bodyText = response.bodyAsText()
-            if (!response.status.isSuccess()) {
-                throw aiHttpError(response.status.value, bodyText, response.headers["Retry-After"])
-            }
-            extractGeminiNativeText(bodyText).also { recordUsage("逐字对齐", bodyText, arrayOf(prompt, it)) }
-        } else {
-            val chatUrl = "$base/chat/completions"
-
-            suspend fun postOpenAi(withResponseFormat: Boolean): io.ktor.client.statement.HttpResponse {
-                val template = buildOpenAiMultimodalAudioPayload(
-                    model = effectiveModel,
-                    prompt = prompt,
-                    systemPrompt = systemPrompt,
-                    audioBase64 = sentinel,
-                    audioFormat = normalizedFormat,
-                    temperature = temperature,
-                    jsonMode = withResponseFormat,
-                ).toString()
-                val (prefixBytes, suffixBytes) = splitPayloadAroundSentinel(template, sentinel)
-                return httpClient.post(chatUrl) {
-                    if (config.apiKey.isNotBlank()) {
-                        aiAuth(config.apiKey)
-                    }
-                    setBody(
-                        createStreamingJsonAudioContent(
-                            prefixBytes = prefixBytes,
-                            suffixBytes = suffixBytes,
-                            audioBytes = audioBytes,
-                            audioFilePath = audioFilePath,
-                            audioByteCount = audioByteCount,
-                        ),
-                    )
-                    timeout {
-                        requestTimeoutMillis = timeoutMs
-                        connectTimeoutMillis = 15_000
-                        socketTimeoutMillis = timeoutMs
-                    }
-                }
-            }
-
-            var response = postOpenAi(withResponseFormat = jsonMode)
-            var bodyText = response.bodyAsText()
-            // 部分第三方代理或旧版 audio 模型不支持 response_format=json_object，遇 400/422 自动回退一次
-            if (jsonMode && (response.status == HttpStatusCode.BadRequest || response.status == HttpStatusCode.UnprocessableEntity)) {
-                response = postOpenAi(withResponseFormat = false)
-                bodyText = response.bodyAsText()
-            }
-            if (!response.status.isSuccess()) {
-                throw aiHttpError(response.status.value, bodyText, response.headers["Retry-After"])
-            }
-            extractOpenAiChatText(bodyText).also { recordUsage("逐字对齐", bodyText, arrayOf(prompt, it)) }
-        }
-    }
-
-    private fun findUniqueSentinel(prompt: String, systemPrompt: String?): String {
-        var idx = 0
-        while (true) {
-            val candidate = "__CP_AUDIO_B64_SLOT_${idx}__"
-            if (!prompt.contains(candidate) && (systemPrompt == null || !systemPrompt.contains(candidate))) {
-                return candidate
-            }
-            idx++
-        }
-    }
-
-    private fun splitPayloadAroundSentinel(template: String, sentinel: String): Pair<ByteArray, ByteArray> {
-        val pos = template.indexOf(sentinel)
-        require(pos >= 0) { "无法构造流式音频 JSON 模板" }
-        val prefix = template.substring(0, pos).encodeToByteArray()
-        val suffix = template.substring(pos + sentinel.length).encodeToByteArray()
-        return prefix to suffix
-    }
-
-    internal fun isNativeGeminiEndpoint(provider: AiProviderType, normalizedBaseUri: String): Boolean {
-        val clean = normalizedBaseUri.trim().trimEnd('/').lowercase()
-        if (clean.endsWith("/openai")) return false
-        return provider == AiProviderType.GEMINI ||
-            clean.contains("generativelanguage.googleapis.com")
-    }
+    internal fun isNativeGeminiEndpoint(provider: AiProviderType, normalizedBaseUri: String): Boolean =
+        isNativeGeminiUrl(provider, normalizedBaseUri)
 
     internal fun buildOpenAiMultimodalAudioPayload(
         model: String,
@@ -1379,40 +500,9 @@ class AiConfigManager(
         audioFormat: String,
         temperature: Float,
         jsonMode: Boolean = false,
-    ): JsonObject = buildJsonObject {
-        put("model", model)
-        put("stream", false)
-        put("temperature", temperature)
-        if (jsonMode) {
-            put("response_format", buildJsonObject {
-                put("type", "json_object")
-            })
-        }
-        put("messages", buildJsonArray {
-            if (!systemPrompt.isNullOrBlank()) {
-                add(buildJsonObject {
-                    put("role", "system")
-                    put("content", systemPrompt)
-                })
-            }
-            add(buildJsonObject {
-                put("role", "user")
-                put("content", buildJsonArray {
-                    add(buildJsonObject {
-                        put("type", "text")
-                        put("text", prompt)
-                    })
-                    add(buildJsonObject {
-                        put("type", "input_audio")
-                        put("input_audio", buildJsonObject {
-                            put("data", audioBase64)
-                            put("format", normalizeAudioFormat(audioFormat))
-                        })
-                    })
-                })
-            })
-        })
-    }
+    ): JsonObject = buildOpenAiMultimodalAudioPayloadJson(
+        model, prompt, systemPrompt, audioBase64, audioFormat, temperature, jsonMode,
+    )
 
     internal fun buildGeminiNativeAudioPayload(
         prompt: String,
@@ -1421,77 +511,9 @@ class AiConfigManager(
         mimeType: String,
         temperature: Float,
         jsonMode: Boolean,
-    ): JsonObject = buildJsonObject {
-        if (!systemPrompt.isNullOrBlank()) {
-            put("systemInstruction", buildJsonObject {
-                put("parts", buildJsonArray {
-                    add(buildJsonObject { put("text", systemPrompt) })
-                })
-            })
-        }
-        put("contents", buildJsonArray {
-            add(buildJsonObject {
-                put("role", "user")
-                put("parts", buildJsonArray {
-                    add(buildJsonObject { put("text", prompt) })
-                    add(buildJsonObject {
-                        put("inline_data", buildJsonObject {
-                            put("mime_type", mimeType)
-                            put("data", audioBase64)
-                        })
-                    })
-                })
-            })
-        })
-        put("generationConfig", buildJsonObject {
-            put("temperature", temperature)
-            if (jsonMode) {
-                put("responseMimeType", "application/json")
-            }
-        })
-    }
+    ): JsonObject = buildGeminiNativeAudioPayloadJson(
+        prompt, systemPrompt, audioBase64, mimeType, temperature, jsonMode,
+    )
 
-    private fun extractOpenAiChatText(rawJson: String): String {
-        val parsed = json.parseToJsonElement(rawJson).jsonObject
-        val contentElement = parsed["choices"]?.jsonArray?.firstOrNull()?.jsonObject
-            ?.get("message")?.jsonObject
-            ?.get("content")
-        return when {
-            contentElement == null -> ""
-            contentElement is kotlinx.serialization.json.JsonPrimitive -> contentElement.contentOrNull.orEmpty()
-            contentElement is kotlinx.serialization.json.JsonArray -> contentElement.joinToString("") { part ->
-                runCatching { part.jsonObject["text"]?.jsonPrimitive?.contentOrNull.orEmpty() }.getOrDefault("")
-            }
-            else -> ""
-        }
-    }
-
-    private fun extractGeminiNativeText(rawJson: String): String {
-        val parsed = json.parseToJsonElement(rawJson).jsonObject
-        val parts = parsed["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
-            ?.get("content")?.jsonObject
-            ?.get("parts")?.jsonArray ?: return ""
-        return parts.joinToString("") { part ->
-            runCatching { part.jsonObject["text"]?.jsonPrimitive?.contentOrNull.orEmpty() }.getOrDefault("")
-        }
-    }
-
-    internal fun normalizeAudioFormat(format: String): String = when (format.trim().lowercase().removePrefix(".")) {
-        "mpeg", "mp3" -> "mp3"
-        "wave", "wav" -> "wav"
-        "flac" -> "flac"
-        "ogg", "opus" -> "ogg"
-        "aac", "adts" -> "aac"
-        "m4a", "mp4" -> "m4a"
-        else -> "mp3"
-    }
-
-    private fun audioMimeTypeOf(format: String): String = when (normalizeAudioFormat(format)) {
-        "wav" -> "audio/wav"
-        "flac" -> "audio/flac"
-        "ogg" -> "audio/ogg"
-        "aac" -> "audio/aac"
-        "m4a" -> "audio/mp4"
-        else -> "audio/mpeg"
-    }
+    internal fun normalizeAudioFormat(format: String): String = normalizeAudioFormatValue(format)
 }
