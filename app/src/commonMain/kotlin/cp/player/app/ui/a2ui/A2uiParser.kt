@@ -27,7 +27,11 @@ internal data class A2uiJsonBatch(
  */
 internal object A2uiJsonFramer {
     fun drain(input: String): A2uiJsonBatch {
-        val sanitized = stripThinkingAndFences(input)
+        val (completePart, unclosedThinkTail) = splitCompleteAndUnclosedThink(input)
+        val sanitized = completePart
+            .replace("```json", "\n")
+            .replace("```JSON", "\n")
+            .replace("```", "\n")
         val objects = mutableListOf<String>()
         var start = -1
         var depth = 0
@@ -66,29 +70,43 @@ internal object A2uiJsonFramer {
             }
         }
 
+        val partialJson = if (start >= 0) sanitized.substring(start) else ""
+        val partialTagTail = if (start < 0 && unclosedThinkTail.isEmpty()) {
+            trailingThinkOpenerPrefix(sanitized)
+        } else {
+            ""
+        }
         return A2uiJsonBatch(
             objects = objects,
-            remainder = if (start >= 0) sanitized.substring(start) else "",
+            remainder = partialJson + unclosedThinkTail + partialTagTail,
         )
     }
 
-    private fun stripThinkingAndFences(raw: String): String {
-        var text = raw
-        while (true) {
-            val openIdx = text.indexOf("<think>")
-            if (openIdx < 0) break
-            val closeIdx = text.indexOf("</think>", startIndex = openIdx + 7)
-            text = if (closeIdx >= 0) {
-                text.removeRange(openIdx, closeIdx + 8)
-            } else {
-                // 流式输出尚未闭合 </think> 时先截断推理部分，避免把推理文本里的 `{` 当成 UI 消息。
-                text.substring(0, openIdx)
+    /** 保留流式分片末尾尚未收齐的 `<think>` 前缀（如 `<`、`<th`、`<thin`），避免逐字符流式时丢失推理块状态。 */
+    private fun trailingThinkOpenerPrefix(text: String): String {
+        val tag = "<think>"
+        val maxLen = minOf(tag.length - 1, text.length)
+        for (len in maxLen downTo 1) {
+            if (text.endsWith(tag.substring(0, len), ignoreCase = true)) {
+                return text.substring(text.length - len)
             }
         }
-        return text
-            .replace("```json", "\n")
-            .replace("```JSON", "\n")
-            .replace("```", "\n")
+        return ""
+    }
+
+    private fun splitCompleteAndUnclosedThink(raw: String): Pair<String, String> {
+        var text = raw
+        while (true) {
+            val openIdx = text.indexOf("<think>", ignoreCase = true)
+            if (openIdx < 0) return text to ""
+            val closeIdx = text.indexOf("</think>", startIndex = openIdx + 7, ignoreCase = true)
+            if (closeIdx >= 0) {
+                text = text.removeRange(openIdx, closeIdx + 8)
+            } else {
+                // 流式输出尚未闭合 </think> 时保留未闭合前缀供后续 chunk 拼接，防止把推理文本里的 `{` 当成 UI 消息。
+                return text.substring(0, openIdx) to text.substring(openIdx)
+            }
+        }
     }
 }
 
@@ -209,6 +227,7 @@ internal object A2uiEnvelopeParser {
                 rootId = obj.string("id") ?: "root"
                 flattenComponent(obj, graph, counter, suggestedId = rootId)
             }
+            if (graph.isEmpty()) error("未识别的 A2UI 组件结构")
             val dataModel = obj["dataModel"]?.asObjectOrNull()?.toPlainMap().orEmpty()
             out += A2uiParsedMessage.DirectSurface(
                 surfaceId = surfaceId,

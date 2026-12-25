@@ -235,6 +235,7 @@ class A2uiRuntime internal constructor() {
 
             is A2uiParsedMessage.UpdateComponents -> {
                 val existing = surfaces.firstOrNull { it.id == message.surfaceId }
+                if (existing == null && message.nodes.isEmpty()) return
                 val base = existing ?: A2uiSurfaceState(
                     id = message.surfaceId,
                     scene = activeScene,
@@ -363,7 +364,8 @@ internal class A2uiActionHandler internal constructor(
 
             "search_similar" -> {
                 val query = context.textValue("query", "q")
-                    ?: AppModel.playback.state.value.currentTrack?.let { "${it.name} ${it.artist}" }
+                    ?: runCatching { AppModel.playback.state.value.currentTrack }.getOrNull()
+                        ?.let { "${it.name} ${it.artist}" }
                     ?: return
                 performHaptic()
                 navigator.push(AppRoute.Search(query))

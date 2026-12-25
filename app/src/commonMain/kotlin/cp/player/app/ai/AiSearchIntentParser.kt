@@ -137,11 +137,11 @@ internal object AiSearchIntentParser {
     )
 
     private val LANGUAGE_PATTERNS: List<Pair<Regex, String>> = listOf(
-        Regex("华语|国语|普通话|中文歌|中文") to "华语",
-        Regex("粤语|广东话|港乐") to "粤语",
-        Regex("英语|英文|欧美") to "英语",
-        Regex("日语|日文|日系|j-?pop", RegexOption.IGNORE_CASE) to "日语",
-        Regex("韩语|韩文|韩国|k-?pop", RegexOption.IGNORE_CASE) to "韩语",
+        Regex("华语|国语|普通话|中文歌|中文|mandarin|chinese", RegexOption.IGNORE_CASE) to "华语",
+        Regex("粤语|广东话|港乐|cantonese", RegexOption.IGNORE_CASE) to "粤语",
+        Regex("英语|英文|欧美|english", RegexOption.IGNORE_CASE) to "英语",
+        Regex("日语|日文|日系|j-?pop|japanese", RegexOption.IGNORE_CASE) to "日语",
+        Regex("韩语|韩文|韩国|k-?pop|korean", RegexOption.IGNORE_CASE) to "韩语",
         Regex("纯音乐|器乐|无人声|instrumental", RegexOption.IGNORE_CASE) to "纯音乐",
     )
 
@@ -172,7 +172,7 @@ internal object AiSearchIntentParser {
         "(?:类似|像|和|跟)\\s*《?([\\u4e00-\\u9fffA-Za-z0-9\\s·-]{2,20}?)》?\\s*(?:那样|一样|风格|类似|差不多)?(?:的歌|歌曲|音乐|$)",
     )
     private val NEGATION_CN_REGEX = Regex(
-        "(?:不要|别放|别推|别来|别|排除|去掉|不含|不听|不喜欢|除了)([\\u4e00-\\u9fffA-Za-z0-9&+-]{1,18})",
+        "(?:不要|别放|别推|别来|别|排除|去掉|不含|不听|不想听|不喜欢|除了|不(?=伤感|悲伤|吵|丧|压抑|忧郁|失恋|苦情))([\\u4e00-\\u9fffA-Za-z0-9&+-]{1,18})",
     )
     private val NEGATION_EN_REGEX = Regex(
         "\\b(?:without|exclude|no|not)\\s+([a-z0-9&+-]{2,20})",
@@ -520,11 +520,19 @@ internal object AiSearchIntentParser {
     }
 
     private fun cleanExclusionTerm(raw: String): String {
-        val text = trimAffixes(
+        val prefixes = listOf("太", "很", "非常", "那种", "这些", "什么")
+        var text = trimAffixes(
             raw = raw,
-            prefixes = listOf("太", "很", "非常", "那种", "这些", "什么"),
-            suffixes = listOf("的歌", "歌曲", "风格", "类型", "音乐", "的"),
+            prefixes = prefixes,
+            suffixes = listOf("的歌", "歌曲", "风格", "类型", "的"),
         )
+        if (text !in EXCLUDE_ALIASES && text !in LANGUAGE_SYNONYMS && text !in STYLE_ALIASES) {
+            text = trimAffixes(
+                raw = text,
+                prefixes = prefixes,
+                suffixes = listOf("音乐"),
+            )
+        }
         return if (text.lowercase() in STOP_WORDS) "" else text
     }
 
@@ -542,7 +550,13 @@ internal object AiSearchIntentParser {
                 if (token.length >= 2 && token !in STOP_WORDS) phrases += token
             }
 
-            Regex("[\\u4e00-\\u9fff]+").findAll(cleaned).forEach { runMatch ->
+            // 兼容日文假名与韩文谚文，避免纯日韩查询被完全丢弃
+            Regex("[\\u3040-\\u30ff\\uac00-\\ud7af\\u1100-\\u11ff]+").findAll(cleaned).forEach { m ->
+                val token = m.value.trim()
+                if (token.length >= 2) phrases += token
+            }
+
+            Regex("[\\u4e00-\\u9fff\\u3040-\\u30ff]+").findAll(cleaned).forEach { runMatch ->
                 val run = runMatch.value
                 if (run.length < 2) return@forEach
                 val subPhrase = StringBuilder()

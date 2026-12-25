@@ -223,8 +223,7 @@ internal object AiSearchScoring {
     }
 
     private fun buildExclusionTerms(excludeTerms: List<String>): List<List<String>> {
-        val aliasTables = listOf(
-            AiSearchIntentParser.EXCLUDE_ALIASES,
+        val symmetricTables = listOf(
             AiSearchIntentParser.STYLE_ALIASES,
             AiSearchIntentParser.LANGUAGE_SYNONYMS,
         )
@@ -233,7 +232,9 @@ internal object AiSearchScoring {
             if (clean.isEmpty()) return@mapNotNull null
             val expanded = LinkedHashSet<String>()
             expanded += clean
-            for (table in aliasTables) {
+            // EXCLUDE_ALIASES 为上位词→下位词映射（如 摇滚→金属），仅做正向展开以免排除「金属」误杀全部「摇滚」。
+            AiSearchIntentParser.EXCLUDE_ALIASES[clean]?.forEach { expanded += it.lowercase() }
+            for (table in symmetricTables) {
                 table[clean]?.forEach { expanded += it.lowercase() }
                 for ((k, values) in table) {
                     if (values.any { it.equals(clean, ignoreCase = true) }) {

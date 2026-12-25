@@ -263,12 +263,12 @@ class AiQueueContinueEngine {
             }
             val picks = LinkedHashSet<Int>()
             picksArray?.forEach { elem ->
-                val idx = elem.jsonPrimitive.intOrNull
+                val idx = (elem as? JsonPrimitive)?.intOrNull
                 if (idx != null && idx in 0 until candidateCount) {
                     picks += idx
                 }
             }
-            val reason = parsed["reason"]?.jsonPrimitive?.contentOrNull
+            val reason = (parsed["reason"] as? JsonPrimitive)?.contentOrNull
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
                 ?.take(36)
