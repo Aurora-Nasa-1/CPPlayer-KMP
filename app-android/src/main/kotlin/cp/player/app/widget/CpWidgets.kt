@@ -38,14 +38,19 @@ import kotlin.math.abs
  *
  * 架构说明（方案 A）：
  * - 彻底移除 Glance 每帧 Compose 重组与 CPU 位图推图；
- * - 播放态波浪进度条使用原生 ProgressBar + AnimatedVectorDrawable（在 Launcher 本地 60/120Hz 循环渲染，0 帧位图 IPC）；
+ * - 播放态波浪进度条使用 indeterminate ProgressBar + AnimatedVectorDrawable 作为顶层绘制源
+ *   （ProgressBar 仅在 indeterminate 模式下会自动启动 Animatable，在 Launcher 本地 60/120Hz 循环渲染，0 帧波浪位图 IPC）；
+ * - 右侧未播放区通过反向裁剪（RTL ClipDrawable）的卡片底色遮罩层与轨道层覆盖，仅更新进度整数即可精确裁切流动波浪；
  * - 仅在结构性变化（切歌、封面、歌词、播放/暂停、收藏、循环、随机、队列、主题色）时执行完整 updateAppWidget；
- * - 播放中仅每 500ms 发送一次极轻量的 partiallyUpdateAppWidget（只更新进度整数）。
+ * - 播放中仅每 500ms 发送一次极轻量的 partiallyUpdateAppWidget（不触碰波浪 AVD 本身，避免打断动画）。
  */
 object AndroidWidgetBridge : PlatformWidgetHost.Sink {
 
     private const val PROGRESS_TICK_MS = 500L
     private const val PROGRESS_MAX = 1000
+    private const val WAVE_TRACK_GAP_WIDE = 16
+    private const val WAVE_TRACK_GAP_SQUARE = 32
+    private const val WAVE_MASK_BITMAP_WIDTH = 256
     private const val PERSIST_INTERVAL_MS = 10_000L
     private const val WIDGET_IDS_REFRESH_MS = 5_000L
 
@@ -340,24 +345,39 @@ object AndroidWidgetBridge : PlatformWidgetHost.Sink {
         progressInt: Int,
     ) {
         val isWavyActive = state.isPlaying && !state.isBuffering
-        val progressBarId = if (isWavyActive) R.id.widget_progress_wavy else R.id.widget_progress_flat
+        val dotVisibility = if (progressInt < 990) View.VISIBLE else View.GONE
+        val maskBitmap = if (isWavyActive && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            createWaveMaskBitmap(resolveWidgetColors(context, state).cardBg, progressInt)
+        } else {
+            null
+        }
+
+        fun applyPartial(layoutRes: Int, trackGapUnits: Int): RemoteViews =
+            RemoteViews(context.packageName, layoutRes).apply {
+                if (isWavyActive) {
+                    val (maskInt, trackInt) = computeWaveMaskAndTrack(progressInt, trackGapUnits)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        setProgressBar(R.id.widget_progress_wavy_mask, PROGRESS_MAX, maskInt, false)
+                    } else if (maskBitmap != null) {
+                        setImageViewBitmap(R.id.widget_progress_wavy_mask_img, maskBitmap)
+                    }
+                    setProgressBar(R.id.widget_progress_wavy_track, PROGRESS_MAX, trackInt, false)
+                } else {
+                    setProgressBar(R.id.widget_progress_flat, PROGRESS_MAX, progressInt, false)
+                }
+                setViewVisibility(R.id.widget_progress_dot, dotVisibility)
+            }
 
         if (barIds.isNotEmpty()) {
-            val rv = RemoteViews(context.packageName, R.layout.cp_widget_bar_4x1).apply {
-                setProgressBar(progressBarId, PROGRESS_MAX, progressInt, false)
-            }
+            val rv = applyPartial(R.layout.cp_widget_bar_4x1, WAVE_TRACK_GAP_WIDE)
             barIds.forEach { id -> runCatching { awm.partiallyUpdateAppWidget(id, rv) } }
         }
         if (cardIds.isNotEmpty()) {
-            val rv = RemoteViews(context.packageName, R.layout.cp_widget_control_4x2).apply {
-                setProgressBar(progressBarId, PROGRESS_MAX, progressInt, false)
-            }
+            val rv = applyPartial(R.layout.cp_widget_control_4x2, WAVE_TRACK_GAP_WIDE)
             cardIds.forEach { id -> runCatching { awm.partiallyUpdateAppWidget(id, rv) } }
         }
         if (squareIds.isNotEmpty()) {
-            val rv = RemoteViews(context.packageName, R.layout.cp_widget_square_2x2).apply {
-                setProgressBar(progressBarId, PROGRESS_MAX, progressInt, false)
-            }
+            val rv = applyPartial(R.layout.cp_widget_square_2x2, WAVE_TRACK_GAP_SQUARE)
             squareIds.forEach { id -> runCatching { awm.partiallyUpdateAppWidget(id, rv) } }
         }
     }
@@ -433,7 +453,7 @@ object AndroidWidgetBridge : PlatformWidgetHost.Sink {
             context = context,
         )
 
-        bindProgress(this, colors, progressInt, isWavyActive)
+        bindProgress(this, colors, progressInt, isWavyActive, WAVE_TRACK_GAP_WIDE)
     }
 
     private fun buildControlCardRemoteViews(
@@ -480,7 +500,7 @@ object AndroidWidgetBridge : PlatformWidgetHost.Sink {
             context = context,
         )
 
-        bindProgress(this, colors, progressInt, isWavyActive)
+        bindProgress(this, colors, progressInt, isWavyActive, WAVE_TRACK_GAP_WIDE)
 
         setImageViewResource(
             R.id.widget_btn_shuffle_bg,
@@ -647,7 +667,7 @@ object AndroidWidgetBridge : PlatformWidgetHost.Sink {
             if (!state.currentLyric.isNullOrBlank()) colors.primary else colors.onSurfaceVariant,
         )
 
-        bindProgress(this, colors, progressInt, isWavyActive)
+        bindProgress(this, colors, progressInt, isWavyActive, WAVE_TRACK_GAP_SQUARE)
 
         bindIconPill(
             rv = this,
@@ -722,14 +742,33 @@ object AndroidWidgetBridge : PlatformWidgetHost.Sink {
         colors: ResolvedWidgetColors,
         progressInt: Int,
         isWavyActive: Boolean,
+        trackGapUnits: Int,
     ) {
         if (isWavyActive) {
+            val (maskInt, trackInt) = computeWaveMaskAndTrack(progressInt, trackGapUnits)
             rv.setViewVisibility(R.id.widget_progress_wavy, View.VISIBLE)
+            rv.setViewVisibility(R.id.widget_progress_wavy_track, View.VISIBLE)
             rv.setViewVisibility(R.id.widget_progress_flat, View.GONE)
-            rv.setProgressBar(R.id.widget_progress_wavy, PROGRESS_MAX, progressInt, false)
-            applyProgressTintCompat(rv, R.id.widget_progress_wavy, colors)
+            rv.setProgressBar(R.id.widget_progress_wavy_track, PROGRESS_MAX, trackInt, false)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                rv.setViewVisibility(R.id.widget_progress_wavy_mask, View.VISIBLE)
+                rv.setViewVisibility(R.id.widget_progress_wavy_mask_img, View.GONE)
+                rv.setProgressBar(R.id.widget_progress_wavy_mask, PROGRESS_MAX, maskInt, false)
+                applyWavyTintCompat(rv, colors)
+            } else {
+                rv.setViewVisibility(R.id.widget_progress_wavy_mask, View.GONE)
+                rv.setViewVisibility(R.id.widget_progress_wavy_mask_img, View.VISIBLE)
+                rv.setImageViewBitmap(
+                    R.id.widget_progress_wavy_mask_img,
+                    createWaveMaskBitmap(colors.cardBg, progressInt),
+                )
+            }
         } else {
             rv.setViewVisibility(R.id.widget_progress_wavy, View.GONE)
+            rv.setViewVisibility(R.id.widget_progress_wavy_mask, View.GONE)
+            rv.setViewVisibility(R.id.widget_progress_wavy_mask_img, View.GONE)
+            rv.setViewVisibility(R.id.widget_progress_wavy_track, View.GONE)
             rv.setViewVisibility(R.id.widget_progress_flat, View.VISIBLE)
             rv.setProgressBar(R.id.widget_progress_flat, PROGRESS_MAX, progressInt, false)
             applyProgressTintCompat(rv, R.id.widget_progress_flat, colors)
@@ -739,6 +778,40 @@ object AndroidWidgetBridge : PlatformWidgetHost.Sink {
             R.id.widget_progress_dot,
             if (progressInt < 990) View.VISIBLE else View.GONE,
         )
+    }
+
+    private fun computeWaveMaskAndTrack(progressInt: Int, trackGapUnits: Int): Pair<Int, Int> {
+        val safeProgress = progressInt.coerceIn(0, PROGRESS_MAX)
+        val maskInt = (PROGRESS_MAX - safeProgress).coerceIn(0, PROGRESS_MAX)
+        val gap = if (safeProgress in 1..989) trackGapUnits else 0
+        val trackInt = (maskInt - gap).coerceIn(0, PROGRESS_MAX)
+        return maskInt to trackInt
+    }
+
+    private fun createWaveMaskBitmap(cardBgArgb: Int, progressInt: Int): Bitmap {
+        val opaqueBg = cardBgArgb or 0xFF000000.toInt()
+        val cutX = ((progressInt.coerceIn(0, PROGRESS_MAX).toFloat() / PROGRESS_MAX) * WAVE_MASK_BITMAP_WIDTH)
+            .toInt()
+            .coerceIn(0, WAVE_MASK_BITMAP_WIDTH)
+        val pixels = IntArray(WAVE_MASK_BITMAP_WIDTH)
+        for (i in cutX until WAVE_MASK_BITMAP_WIDTH) {
+            pixels[i] = opaqueBg
+        }
+        return Bitmap.createBitmap(pixels, WAVE_MASK_BITMAP_WIDTH, 1, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun applyWavyTintCompat(
+        rv: RemoteViews,
+        colors: ResolvedWidgetColors,
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val activeTint = ColorStateList.valueOf(colors.primary)
+            val maskTint = ColorStateList.valueOf(colors.cardBg or 0xFF000000.toInt())
+            val trackTint = ColorStateList.valueOf((colors.onSurfaceVariant and 0x00FFFFFF) or 0x33000000)
+            rv.setColorStateList(R.id.widget_progress_wavy, "setIndeterminateTintList", activeTint)
+            rv.setColorStateList(R.id.widget_progress_wavy_mask, "setProgressTintList", maskTint)
+            rv.setColorStateList(R.id.widget_progress_wavy_track, "setProgressTintList", trackTint)
+        }
     }
 
     private fun applyProgressTintCompat(

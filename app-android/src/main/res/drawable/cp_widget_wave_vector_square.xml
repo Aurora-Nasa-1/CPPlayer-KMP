@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="144dp"
+    android:height="12dp"
+    android:viewportWidth="144"
+    android:viewportHeight="12">
+    <group android:name="wave_shift">
+        <path
+            android:pathData="M0,6 C3,1.8 9,1.8 12,6 C15,10.2 21,10.2 24,6 C27,1.8 33,1.8 36,6 C39,10.2 45,10.2 48,6 C51,1.8 57,1.8 60,6 C63,10.2 69,10.2 72,6 C75,1.8 81,1.8 84,6 C87,10.2 93,10.2 96,6 C99,1.8 105,1.8 108,6 C111,10.2 117,10.2 120,6 C123,1.8 129,1.8 132,6 C135,10.2 141,10.2 144,6 C147,1.8 153,1.8 156,6 C159,10.2 165,10.2 168,6"
+            android:strokeColor="@color/cp_widget_primary"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="2.6" />
+    </group>
+</vector>

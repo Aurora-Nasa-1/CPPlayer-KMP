@@ -112,9 +112,37 @@
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
+                android:indeterminate="true"
+                android:indeterminateDrawable="@drawable/cp_widget_progress_wavy_avd_square"
+                android:indeterminateOnly="false"
+                android:visibility="gone" />
+
+            <ProgressBar
+                android:id="@+id/widget_progress_wavy_mask"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
                 android:indeterminate="false"
                 android:max="1000"
-                android:progressDrawable="@drawable/cp_widget_progress_wavy"
+                android:progressDrawable="@drawable/cp_widget_progress_mask_rtl"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/widget_progress_wavy_mask_img"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:scaleType="fitXY"
+                android:visibility="gone" />
+
+            <ProgressBar
+                android:id="@+id/widget_progress_wavy_track"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:indeterminate="false"
+                android:max="1000"
+                android:progressDrawable="@drawable/cp_widget_progress_track_rtl"
                 android:visibility="gone" />
 
             <ProgressBar
