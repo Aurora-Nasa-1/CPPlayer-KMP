@@ -459,6 +459,7 @@ internal class Media3PlatformPlayer(
      */
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
+            val hasError = runCatching { player.playerError != null }.getOrDefault(false)
             _state.value = when (playbackState) {
                 Player.STATE_BUFFERING -> PlatformPlaybackState.Buffering
                 Player.STATE_READY -> {
@@ -466,7 +467,15 @@ internal class Media3PlatformPlayer(
                     if (player.isPlaying) PlatformPlaybackState.Playing else PlatformPlaybackState.Paused
                 }
                 Player.STATE_ENDED -> PlatformPlaybackState.Ended
-                else -> PlatformPlaybackState.Idle
+                else -> {
+                    // ExoPlayer 报错时会先回调 onPlayerError，再回调 onPlaybackStateChanged(STATE_IDLE)；
+                    // 若无条件覆写为 Idle，错误态会被吞掉，导致自动重试/过期 URL 刷新永不触发。
+                    if (hasError && _state.value is PlatformPlaybackState.Error) {
+                        _state.value
+                    } else {
+                        PlatformPlaybackState.Idle
+                    }
+                }
             }
             publishPosition()
         }
@@ -491,15 +500,24 @@ internal class Media3PlatformPlayer(
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            // ⚠️ ExoPlayer 播完时，同一事件批内先回调 onPlaybackStateChanged(STATE_ENDED)
-            // （写入 Ended），紧接着回调 onIsPlayingChanged(false)。这里若无条件覆写，
-            // Ended 会在主线程上被 Paused 同步吞掉 —— 消费端（PlaybackControllerImpl.
-            // observePlatform，同样挂在主线程）恢复执行时两次赋值都已完成，
-            // StateFlow 只能看到 Paused ⇒ onTrackEnded() 永远不触发，播完不切下一首。
-            // 所以 STATE_ENDED 时保持 Ended 不动，等 load() 下一首时状态自然翻转。
-            val ended = runCatching { player.playbackState }
-                .getOrDefault(Player.STATE_IDLE) == Player.STATE_ENDED
-            if (ended) {
+            // ⚠️ ExoPlayer 播完或切歌出错时，同一事件批内会先回调 onPlaybackStateChanged /
+            // onPlayerError，紧接着回调 onIsPlayingChanged(false)。这里若无条件覆写，
+            // Ended / Error / Idle 会在主线程上被 Paused 同步吞掉 —— 消费端（同样挂在主线程）
+            // 只能看到 Paused ⇒ onTrackEnded() 与自动重试/过期链接刷新全部失效，
+            // 表现为「切到下一首直接暂停，且必须手动回 App 点播放」。
+            val playbackState = runCatching { player.playbackState }
+                .getOrDefault(Player.STATE_IDLE)
+            val hasError = runCatching { player.playerError != null }.getOrDefault(false)
+            val playWhenReady = runCatching { player.playWhenReady }.getOrDefault(false)
+            if (playbackState == Player.STATE_ENDED) {
+                publishPosition()
+                return
+            }
+            if (!isPlaying && (playbackState == Player.STATE_IDLE || hasError)) {
+                publishPosition()
+                return
+            }
+            if (!isPlaying && playbackState == Player.STATE_BUFFERING && playWhenReady) {
                 publishPosition()
                 return
             }

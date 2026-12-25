@@ -354,13 +354,14 @@ class PlaybackControllerImpl(
             val retrying = (ps as? PlatformPlaybackState.Error)
                 ?.let { mediaLoader.onPlatformError(it.message) } == true
             val keepRetrySpinner = ps == PlatformPlaybackState.Idle && mediaLoader.isRetryPending
+            val keepBufferingOnEnd = ended && canAdvanceOnTrackEnd()
             if (playing || ps == PlatformPlaybackState.Ready) mediaLoader.onPlatformRecovered()
             updateState {
                 it.copy(
                     isPlaying = playing,
-                    isBuffering = buffering || retrying || keepRetrySpinner,
+                    isBuffering = buffering || retrying || keepRetrySpinner || keepBufferingOnEnd,
                     error = when {
-                        retrying || keepRetrySpinner || playing || ps == PlatformPlaybackState.Ready || ps == PlatformPlaybackState.Buffering -> null
+                        retrying || keepRetrySpinner || keepBufferingOnEnd || playing || ps == PlatformPlaybackState.Ready || ps == PlatformPlaybackState.Buffering -> null
                         else -> error ?: it.error
                     },
                 )
@@ -1055,14 +1056,16 @@ class PlaybackControllerImpl(
             } ?: return@launch
             navigationSeq += 1
             mediaLoader.onNativeTrackStarted(mediaId, entry.summary)
+            val errAfterTransition = platform.state.value as? PlatformPlaybackState.Error
+            val retryingAfterTransition = errAfterTransition?.let { mediaLoader.onPlatformError(it.message) } == true
             pushQueueState()
             updateState {
                 it.copy(
                     currentTrack = entry.summary,
                     durationMs = entry.summary?.durationMs?.takeIf { duration -> duration > 0L } ?: 0L,
                     positionMs = 0L,
-                    isBuffering = false,
-                    error = null,
+                    isBuffering = retryingAfterTransition,
+                    error = if (retryingAfterTransition) null else errAfterTransition?.message,
                 )
             }
             if (entry.summary == null) {
@@ -1070,6 +1073,16 @@ class PlaybackControllerImpl(
             }
             ensureLyricsForCurrentIfNeeded()
         }
+    }
+
+    private fun canAdvanceOnTrackEnd(): Boolean {
+        val currentId = queueManager.currentEntry?.mediaId ?: return false
+        if (!mediaLoader.engineReady || mediaLoader.playingMediaId != currentId) return false
+        return !sleepAfterTrack && (
+            queueManager.repeatMode != RepeatMode.OFF ||
+                queueManager.shuffleEnabled ||
+                queueManager.currentIndex < queueManager.size - 1
+            )
     }
 
     private fun onTrackEnded() {
@@ -1082,7 +1095,7 @@ class PlaybackControllerImpl(
             scrobbler.flush()
             if (sleepAfterTrack) {
                 cancelSleepTimer()
-                updateState { it.copy(isPlaying = false) }
+                updateState { it.copy(isPlaying = false, isBuffering = false) }
                 return@launch
             }
             when (queueManager.repeatMode) {
@@ -1107,7 +1120,7 @@ class PlaybackControllerImpl(
                     if (target == null) {
                         scrobbler.cancel()
                         scrobbler.resetCounts()
-                        updateState { it.copy(isPlaying = false, positionMs = 0L) }
+                        updateState { it.copy(isPlaying = false, isBuffering = false, positionMs = 0L) }
                         return@launch
                     }
                     pushQueueState()

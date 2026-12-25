@@ -7,6 +7,7 @@ import cp.player.core.music.TrackSummary
 import cp.player.core.music.UnifiedMusicSource
 import cp.player.core.util.PlatformSupport
 import cp.player.core.util.SettingsStorage
+import cp.player.core.util.currentTimeMillis
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -492,8 +493,8 @@ internal class PlaybackMediaLoader(
                 if (preloadAttempt === attempt) preloadAttempt = null
                 return@launch
             }
-            val songUrl = urlResult.getOrNull()
-            if (songUrl == null || songUrl.url.isBlank()) {
+            val songUrl = urlResult.getOrNull()?.takeIf(::isPreloadUsable)
+            if (songUrl == null) {
                 attempt.urlResult.complete(urlResult)
                 if (preloadAttempt === attempt) preloadAttempt = null
                 return@launch
@@ -681,11 +682,11 @@ internal class PlaybackMediaLoader(
                     codec = inferredCodec,
                 )
             } else {
-                var preloadedSongUrl = readyPreload?.songUrl
+                var preloadedSongUrl = readyPreload?.songUrl?.takeIf(::isPreloadUsable)
                 if (preloadedSongUrl == null && pendingPreload != null) {
                     val pendingResult = withTimeoutOrNull(1_500L) { pendingPreload.urlResult.await() }
                     preloadedSongUrl = (pendingResult as? BackendResult.Success)?.data
-                        ?.takeIf { it.url.isNotBlank() }
+                        ?.takeIf(::isPreloadUsable)
                 }
                 if (pendingPreload != null || readyPreload != null) {
                     pendingPreload?.urlResult?.complete(null)
@@ -1051,4 +1052,14 @@ internal class PlaybackMediaLoader(
 
     private fun <T> cp.player.core.BackendResult<T>.getOrNull(): T? =
         (this as? cp.player.core.BackendResult.Success)?.data
+
+    private fun isPreloadUsable(songUrl: SongUrl?): Boolean {
+        if (songUrl == null || songUrl.url.isBlank()) return false
+        val expireAt = songUrl.expireAt ?: return true
+        return expireAt > currentTimeMillis() + PRELOAD_EXPIRE_GUARD_MS
+    }
+
+    private companion object {
+        const val PRELOAD_EXPIRE_GUARD_MS = 60_000L
+    }
 }

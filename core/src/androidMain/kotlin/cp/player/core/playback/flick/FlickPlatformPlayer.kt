@@ -361,10 +361,13 @@ internal class FlickPlatformPlayer(
             val epoch = queueEpoch.incrementAndGet()
             scope.launch(RustEngine.engineDispatcher) {
                 val seekOk = RustEngine.seek(target / 1000.0)
-                if (requeue != null && seekOk && queueEpoch.get() == epoch) {
-                    val requeued = enqueueOnEngineLocked(requeue.source, requeue.headers)
+                if (requeue != null && queueEpoch.get() == epoch) {
+                    val requeued = seekOk && enqueueOnEngineLocked(requeue.source, requeue.headers)
                     if (requeued && queueEpoch.get() == epoch) {
                         hasQueuedNext = true
+                    } else if (queueEpoch.get() == epoch) {
+                        if (lastQueuedNext === requeue) lastQueuedNext = null
+                        queuedMediaIds.remove(requeue.source)
                     }
                 }
             }
@@ -560,9 +563,9 @@ internal class FlickPlatformPlayer(
     }
 
     private fun handleTrackEnded() {
-        releasePlaybackWakeLock()
         _state.value = PlatformPlaybackState.Ended
-        // 若队列已播到末尾且短时间内没有下一首 load() 进来，主动释放 USB 独占，避免空闲占着声卡。
+        // 若队列已播到末尾且短时间内没有下一首 load() 进来，再统一释放唤醒锁与 USB 独占。
+        // 切歌过渡期（等待网络解析下一首 URL 并 load）不能提前放锁，否则熄屏 Doze 下 CPU 会休眠导致停播。
         scheduleSettledEndUsbRelease()
     }
 
@@ -578,6 +581,7 @@ internal class FlickPlatformPlayer(
             delay(SETTLED_END_RELEASE_DELAY_MS)
             val current = _state.value
             if (playbackEpoch.get() == epoch && (current == PlatformPlaybackState.Ended || current == PlatformPlaybackState.Idle)) {
+                releasePlaybackWakeLock()
                 if (usbDirectActive || lifecycleManager.hasUsbExclusiveActive()) {
                     withContext(RustEngine.engineDispatcher) {
                         val nowState = _state.value
@@ -593,6 +597,17 @@ internal class FlickPlatformPlayer(
     private fun handleNativeTransition(path: String) {
         val mediaId = resolveNativeTransitionMediaId(currentMediaId, queuedMediaIds, path) ?: return
         seekTracker.cancel()
+        val transitioned = lastQueuedNext?.takeIf { it.mediaId == mediaId }
+        if (transitioned != null) {
+            currentUrl = transitioned.source
+            lastLoadRequest = LoadRequest(transitioned.source, 0L, transitioned.headers, null)
+        } else {
+            val matchedSource = queuedMediaIds.entries.firstOrNull { it.value == mediaId }?.key ?: path
+            if (matchedSource.isNotBlank()) {
+                currentUrl = matchedSource
+                lastLoadRequest = LoadRequest(matchedSource, 0L, emptyMap(), null)
+            }
+        }
         // 排队的下一首已被引擎提升为当前曲：这个标记随之作废，等新的 preload 再置位。
         queueEpoch.incrementAndGet()
         awaitingFreshProgress = false
@@ -763,6 +778,13 @@ internal class FlickPlatformPlayer(
             replayEngineStateLocked()
             if (req.startPositionMs > 0L) {
                 seekTracker.request(req.startPositionMs, engineReady = false, origin = SeekOrigin.START_POSITION)
+            } else {
+                // openTrackInRustLocked 会重置原生引擎队列；若不触发 start seek 回排，必须清掉旧的排队标记，
+                // 避免 nativeCrossfadeReady / queuedMediaIds 残留旧曲目状态。
+                queueEpoch.incrementAndGet()
+                hasQueuedNext = false
+                lastQueuedNext = null
+                queuedMediaIds.clear()
             }
         }
     }
@@ -846,10 +868,11 @@ internal class FlickPlatformPlayer(
         }
 
         audioRouteDirtyWhilePaused = false
+        val resumeEpoch = playbackEpoch.get()
         scope.launch(RustEngine.engineDispatcher) {
-            if (isReleased) return@launch
+            if (isReleased || playbackEpoch.get() != resumeEpoch) return@launch
             val resumed = RustEngine.resume()
-            if (!resumed && req != null) {
+            if (!resumed && req != null && !isReleased && playbackEpoch.get() == resumeEpoch) {
                 // Oboe / AAudio 流在长时间暂停后可能已失效；自动重装出声而不是静默无声。
                 val resumePos = currentResumePositionMs(req.startPositionMs)
                 _state.value = PlatformPlaybackState.Buffering
