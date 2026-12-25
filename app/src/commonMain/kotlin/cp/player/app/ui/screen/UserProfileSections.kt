@@ -567,7 +567,8 @@ internal fun LazyListScope.userProfileSongsSection(
  */
 internal fun LazyListScope.userProfilePlaylistsSection(
     playlists: List<PlaylistSummary>,
-    isMe: Boolean,
+    isPlaylistOwner: (PlaylistSummary) -> Boolean,
+    isPlaylistFavorite: (PlaylistSummary) -> Boolean,
     s: CpStrings,
     playlistActions: HomePresenter,
     confirm: CpConfirmState,
@@ -590,14 +591,15 @@ internal fun LazyListScope.userProfilePlaylistsSection(
     }
     items(playlists.size, key = { "pl-${playlists[it].resourceId}" }) { index ->
         val playlist = playlists[index]
-        val owner = playlistActions.isPlaylistOwner(playlist)
+        val owner = isPlaylistOwner(playlist)
+        val favorite = isPlaylistFavorite(playlist)
         val askDelete: () -> Unit = {
             requestPlaylistDeleteConfirm(confirm, playlistActions, playlist, owner, s)
         }
         val menuActions = if (playlistActions.isServerPlaylist(playlist)) {
             PlaylistMenuActions(
                 isOwner = owner,
-                isFavorite = true,
+                isFavorite = favorite,
                 onPlay = { playlistActions.playPlaylist(playlist, s) },
                 onAddToQueue = { playlistActions.queuePlaylist(playlist, s) },
                 onDownload = {
@@ -606,7 +608,7 @@ internal fun LazyListScope.userProfilePlaylistsSection(
                     }
                 },
                 onShare = { shareText(playlistShareText(playlist.resourceId, playlist.name)) },
-                onToggleFavorite = if (!owner) askDelete else null,
+                onToggleFavorite = if (!owner && favorite) askDelete else null,
                 onDelete = if (owner) askDelete else null,
             )
         } else {
@@ -619,7 +621,8 @@ internal fun LazyListScope.userProfilePlaylistsSection(
         ) {
             PlaylistItem(
                 playlist = playlist,
-                isOwner = isMe,
+                isOwner = owner,
+                isFavorite = favorite,
                 modifier = Modifier
                     .padding(vertical = 1.dp)
                     .smartScrollHighlight(highlightedItemKey == "pl-${playlist.resourceId}"),

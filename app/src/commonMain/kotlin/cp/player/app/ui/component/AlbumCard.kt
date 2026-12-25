@@ -1,6 +1,5 @@
 package cp.player.app.ui.component
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -230,7 +229,7 @@ fun AlbumCoverCard(
                             scaleY = imageScale
                         },
                 )
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = activeHover,
                     enter = fadeIn(CpMotion.effects()),
                     exit = fadeOut(CpMotion.effects()),
@@ -245,7 +244,7 @@ fun AlbumCoverCard(
                         ),
                     )
                 }
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = showPlayButton,
                     enter = fadeIn(CpMotion.effectsFast()) + scaleIn(CpMotion.spatialFast(), initialScale = 0.82f),
                     exit = fadeOut(CpMotion.effectsFast()) + scaleOut(CpMotion.effectsFast(), targetScale = 0.82f),

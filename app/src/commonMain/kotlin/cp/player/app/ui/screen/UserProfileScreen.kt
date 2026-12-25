@@ -240,6 +240,31 @@ private fun UserProfileContent(
             me?.resourceId == resolved.resolvedUserResourceId ||
             me?.resourceId == resolved.resolvedArtistResourceId
     } ?: (me?.resourceId == uid)
+    var userPlaylistIds by remember(sourceGeneration, accountGeneration, me?.resourceId) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    LaunchedEffect(me, playlistGeneration, sourceGeneration, accountGeneration, isMe, bundle?.playlists) {
+        if (me == null) {
+            userPlaylistIds = emptySet()
+        } else if (!isMe && bundle?.playlists?.isNotEmpty() == true) {
+            val res = withContext(PlatformDispatchers.IO) {
+                runCatching { AppModel.musicRepository.getCurrentUserPlaylists() }.getOrNull()
+            }
+            if (res is BackendResult.Success) {
+                userPlaylistIds = res.data.map { it.resourceId }.toSet()
+            }
+        }
+    }
+    val isPlaylistOwner: (PlaylistSummary) -> Boolean = { playlist ->
+        me != null &&
+            (isMe || (playlist.resourceId.isNotBlank() && playlist.resourceId in userPlaylistIds)) &&
+            playlistActions.isPlaylistOwner(playlist)
+    }
+    val isPlaylistFavorite: (PlaylistSummary) -> Boolean = { playlist ->
+        me != null &&
+            (isMe || (playlist.resourceId.isNotBlank() && playlist.resourceId in userPlaylistIds)) &&
+            !playlistActions.isPlaylistOwner(playlist)
+    }
     // 私信按钮的真实目标 id：优先解析出的 userId，解析不出就用入口 id。
     // 入口 id 非数字（canonical 形态）时 onOpenChat 本就为 null，这里给 0L 兜底不导航。
     val resolvedChatTarget = bundle?.resolvedUserResourceId?.toLongOrNull() ?: uid.toLongOrNull() ?: 0L
@@ -608,7 +633,8 @@ private fun UserProfileContent(
 
                     userProfilePlaylistsSection(
                         playlists = bundle.playlists,
-                        isMe = isMe,
+                        isPlaylistOwner = isPlaylistOwner,
+                        isPlaylistFavorite = isPlaylistFavorite,
                         s = s,
                         playlistActions = playlistActions,
                         confirm = confirm,
@@ -682,7 +708,8 @@ private fun UserProfileContent(
     // 歌单「更多」：桌面端弹锚定菜单（与右键、侧栏、歌单详情页同一份 items），
     // 非桌面（触屏 / 无窗口 chrome 的宽屏平板）回落到底部弹层 —— 与搜索页一致。
     playlistOptionsTarget?.let { playlist ->
-        val owner = playlistActions.isPlaylistOwner(playlist)
+        val owner = isPlaylistOwner(playlist)
+        val favorite = isPlaylistFavorite(playlist)
         // 两个入口（锚定菜单 / 底部弹层）共用同一个确认请求，文案只写一处。
         val askDelete: () -> Unit = {
             requestPlaylistDeleteConfirm(confirm, playlistActions, playlist, owner, s)
@@ -708,8 +735,8 @@ private fun UserProfileContent(
                 playlistOptionsTarget = null
             },
             onDelete = if (owner) askDelete else null,
-            isFavorite = true,
-            onToggleFavorite = if (!owner) askDelete else null,
+            isFavorite = favorite,
+            onToggleFavorite = if (!owner && favorite) askDelete else null,
             onShare = { shareText(playlistShareText(playlist.resourceId, playlist.name)) },
             coverUrl = playlist.coverUrl,
         )
