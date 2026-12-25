@@ -139,6 +139,7 @@ internal class SearchActions(
     private val likedIds: Set<String>,
     private val favoriteAlbumIds: Set<String>,
     private val onAlbumFavoriteChanged: (String, Boolean) -> Unit,
+    private val userPlaylistIds: Set<String>,
     private val navigator: AppNavigator,
     val strings: CpStrings,
     private val confirm: CpConfirmState,
@@ -146,6 +147,18 @@ internal class SearchActions(
     val sheets: SearchSheetState,
 ) {
     fun isLiked(trackId: String): Boolean = AppModel.isTrackLiked(trackId, likedIds)
+
+    fun isPlaylistOwner(playlist: PlaylistSummary): Boolean =
+        hasUserProfile &&
+            playlist.resourceId.isNotBlank() &&
+            playlist.resourceId in userPlaylistIds &&
+            playlistActions.isPlaylistOwner(playlist)
+
+    fun isPlaylistFavorite(playlist: PlaylistSummary): Boolean =
+        hasUserProfile &&
+            playlist.resourceId.isNotBlank() &&
+            playlist.resourceId in userPlaylistIds &&
+            !playlistActions.isPlaylistOwner(playlist)
 
     fun mediaIdOf(trackId: String): String = toMediaId(trackId)
 
@@ -330,7 +343,8 @@ internal class SearchActions(
     }
 
     fun playlistMenuActions(playlist: PlaylistSummary): PlaylistMenuActions = PlaylistMenuActions(
-        isOwner = false,
+        isOwner = isPlaylistOwner(playlist),
+        isFavorite = isPlaylistFavorite(playlist),
         onPlay = {
             playlistActions.playPlaylist(playlist, strings)
             sheets.playlistTarget = null
@@ -735,15 +749,18 @@ internal fun SearchKeywordContent(
                         }
                         SearchType.PLAYLIST -> itemsIndexed(result.playlists, key = { _, playlist -> "playlist-${playlist.resourceId}" }) { _, playlist ->
                             val playlistKey = "playlist-${playlist.resourceId}"
+                            val isOwner = actions.isPlaylistOwner(playlist)
+                            val isFavorite = actions.isPlaylistFavorite(playlist)
                             PlaylistItem(
                                 playlist = playlist,
-                                isOwner = false,
+                                isOwner = isOwner,
+                                isFavorite = isFavorite,
                                 modifier = Modifier.smartScrollHighlight(resultSmartScroll.highlightedItemKey == playlistKey),
                                 onClick = {
                                     resultSmartScroll.markNavigateForward(playlistKey)
                                     actions.openPlaylist(playlist)
                                 },
-                                // 搜索结果里的歌单都来自上游，isOwner 恒 false；桌面端「更多 / 右键」与曲库共用同一份动作集合。
+                                // 搜索结果可能包含自建、已收藏和未收藏的公开歌单；按账号歌单集实时判定，避免全部显示「已收藏歌单」。
                                 onOptionsClick = { actions.sheets.playlistTarget = playlist },
                                 menuActions = if (playlist.isRemote) actions.playlistMenuActions(playlist) else null,
                             )
@@ -811,7 +828,8 @@ internal fun SearchModalSheets(
         val menuActions = actions.playlistMenuActions(playlist)
         PlaylistOptionsSheet(
             playlistName = playlist.name,
-            isOwner = false,
+            isOwner = menuActions.isOwner,
+            isFavorite = menuActions.isFavorite,
             onDismiss = { sheets.playlistTarget = null },
             onPlay = { menuActions.onPlay?.invoke() },
             onAddToQueue = { menuActions.onAddToQueue?.invoke() },

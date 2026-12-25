@@ -108,8 +108,12 @@ class SearchScreen(
         var favoriteAlbumIds by remember { mutableStateOf<Set<String>>(emptySet()) }
         val userProfile by AppModel.userProfileFlow.collectAsState()
         val albumFavoriteGeneration by AppModel.albumFavoriteGeneration.collectAsState()
+        val playlistGeneration by AppModel.playlistGeneration.collectAsState()
         val sourceGeneration by AppModel.sourceGeneration.collectAsState()
         val accountGeneration by AppModel.accountGeneration.collectAsState()
+        var userPlaylistIds by remember(sourceGeneration, accountGeneration, userProfile?.resourceId) {
+            mutableStateOf<Set<String>>(emptySet())
+        }
         LaunchedEffect(state.searchType, userProfile, albumFavoriteGeneration, sourceGeneration, accountGeneration) {
             if (userProfile == null) {
                 favoriteAlbumIds = emptySet()
@@ -119,6 +123,18 @@ class SearchScreen(
                 }
                 if (res is BackendResult.Success) {
                     favoriteAlbumIds = res.data.map { it.resourceId }.toSet()
+                }
+            }
+        }
+        LaunchedEffect(state.searchType, userProfile, playlistGeneration, sourceGeneration, accountGeneration) {
+            if (userProfile == null) {
+                userPlaylistIds = emptySet()
+            } else if (state.searchType == SearchType.PLAYLIST) {
+                val res = withContext(PlatformDispatchers.IO) {
+                    runCatching { AppModel.musicRepository.getCurrentUserPlaylists() }.getOrNull()
+                }
+                if (res is BackendResult.Success) {
+                    userPlaylistIds = res.data.map { it.resourceId }.toSet()
                 }
             }
         }
@@ -156,6 +172,7 @@ class SearchScreen(
             onAlbumFavoriteChanged = { resourceId, favored ->
                 favoriteAlbumIds = if (favored) favoriteAlbumIds + resourceId else favoriteAlbumIds - resourceId
             },
+            userPlaylistIds = userPlaylistIds,
             navigator = navigator,
             strings = s,
             confirm = confirm,

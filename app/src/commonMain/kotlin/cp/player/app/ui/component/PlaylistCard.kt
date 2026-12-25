@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import cp.player.core.music.PlaylistSummary
+import cp.player.app.i18n.CpStrings
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.anim.coverFlightSource
@@ -57,6 +58,26 @@ import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.rememberCoverImageRequest
+
+/**
+ * 歌单卡片副标题里的归属标签：
+ * - 自建歌单：[ContextMenuStrings.ownedPlaylist]
+ * - 非自建且已收藏：[ContextMenuStrings.favoritedPlaylist] · 创建者
+ * - 非自建且未收藏：[ContextMenuStrings.publicPlaylist] · 创建者
+ */
+internal fun playlistItemOwnerLabel(
+    strings: CpStrings,
+    isOwner: Boolean,
+    isFavorite: Boolean,
+    creatorName: String?,
+): String {
+    val creator = creatorName?.takeIf(String::isNotBlank) ?: strings.contextMenu.unknownCreator
+    return when {
+        isOwner -> strings.contextMenu.ownedPlaylist
+        isFavorite -> "${strings.contextMenu.favoritedPlaylist} · $creator"
+        else -> "${strings.contextMenu.publicPlaylist} · $creator"
+    }
+}
 
 /**
  * 媒体库歌单列表项（Library 页面使用）。
@@ -78,6 +99,12 @@ fun PlaylistItem(
     onClick: () -> Unit,
     onOptionsClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * 是否为当前账号已收藏的歌单（仅在 [isOwner] 为 false 时生效）。
+     * 媒体库等「已入库」列表保持默认 true；搜索结果等公开列表应按真实收藏状态传入，
+     * 避免未收藏的歌单也显示「已收藏歌单」。
+     */
+    isFavorite: Boolean = true,
     /**
      * 歌单动作。非 null 时桌面端「更多」与右键共用 [playlistContextMenuItems] 的输出；
      * 手机 / 触屏仍走 [onOptionsClick] 的底部弹层。
@@ -140,11 +167,7 @@ fun PlaylistItem(
                         maxLines = 1,
                     )
                     Spacer(Modifier.height(2.dp))
-                    val ownerStr = if (isOwner) {
-                        s.contextMenu.ownedPlaylist
-                    } else {
-                        s.contextMenu.favoritedPlaylist + " · " + (playlist.creatorName ?: s.contextMenu.unknownCreator)
-                    }
+                    val ownerStr = playlistItemOwnerLabel(s, isOwner, isFavorite, playlist.creatorName)
                     val countStr = if (playlist.trackCount > 0) s.contextMenu.trackCount(playlist.trackCount) else ""
                     CpText(
                         text = listOf(ownerStr, countStr).filter { it.isNotEmpty() }.joinToString(" · "),
