@@ -252,3 +252,12 @@ jobs:
         with:
           version: cp.player@${{ steps.meta.outputs.version }}
           environment: production
+
+  sync-mirror:
+    # GITHUB_TOKEN 创建/更新 Release 不会触发其他 workflow 的 on: release，
+    # 因此这里显式复用同步工作流，避免发版后镜像索引滞后数小时。
+    needs: [android]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/sync-b2-mirror.yml
+    secrets: inherit

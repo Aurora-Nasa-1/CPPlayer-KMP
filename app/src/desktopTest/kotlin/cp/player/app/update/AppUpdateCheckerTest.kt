@@ -189,4 +189,17 @@ class AppUpdateCheckerTest {
         assertTrue(AppUpdateChecker.compareVersions("debug-v1.14.3", "1.14.2") > 0)
     }
 
+    @Test
+    fun `update status preserves optional diagnostics`() {
+        val status = AppUpdateChecker.UpdateStatus(
+            update = null,
+            announcement = null,
+            errorMessage = "mirror: HTTP 403",
+            sourceUrl = null,
+            fromCache = false,
+        )
+        assertEquals("mirror: HTTP 403", status.errorMessage)
+        assertFalse(status.fromCache)
+    }
+
 }

@@ -37,6 +37,7 @@ on:
   schedule:
     # 每 6 小时同步一次插件仓库索引与新增插件包
     - cron: "0 */6 * * *"
+  workflow_call:
   workflow_dispatch:
     inputs:
       max_releases:
@@ -284,12 +285,16 @@ jobs:
           slim_releases = []
           uploaded_app_assets = 0
           skipped_app_assets = 0
+          mirrored_bin_count = 0
 
           for idx, rel in enumerate(raw_releases):
               tag = str(rel.get("tag_name") or "").strip()
               if not tag:
                   continue
-              mirror_this_release = sync_binaries and not rel.get("draft", False) and idx < max_bin_releases
+              is_stable_release = not rel.get("draft", False) and not rel.get("prerelease", False)
+              mirror_this_release = sync_binaries and is_stable_release and mirrored_bin_count < max_bin_releases
+              if mirror_this_release:
+                  mirrored_bin_count += 1
               slim_assets = []
               for asset in rel.get("assets") or []:
                   name = str(asset.get("name") or "").strip()

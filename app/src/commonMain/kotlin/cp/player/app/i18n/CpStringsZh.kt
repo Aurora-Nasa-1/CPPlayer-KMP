@@ -1827,6 +1827,7 @@ object CpStringsZh : CpStrings {
         override val checkingUpdate = "正在检查..."
         override fun foundUpdate(v: String) = "发现新版本: v$v"
         override val alreadyLatest = "已是最新版本"
+        override fun updateCheckFailed(reason: String) = "检查失败：$reason"
         override val projectSection = "项目信息"
         override val githubProject = "GitHub 项目"
         override val qqGroup = "软件与文档（QQ 群）"

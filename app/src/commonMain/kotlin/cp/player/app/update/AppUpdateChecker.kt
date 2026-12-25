@@ -10,11 +10,13 @@ import cp.player.core.flags.RemoteConfigManager
 import cp.player.core.network.MirrorSourceConfig
 import cp.player.core.util.SemVer
 import cp.player.core.util.createHttpClient
+import cp.player.core.util.currentTimeMillis
 import cp.player.core.util.defaultSettingsStorage
 import cp.player.core.util.runCatchingExceptCancellation
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -84,6 +86,16 @@ object AppUpdateChecker {
     data class UpdateStatus(
         val update: UpdateResult?,
         val announcement: RemoteAnnouncement?,
+        val errorMessage: String? = null,
+        val sourceUrl: String? = null,
+        val fromCache: Boolean = false,
+    )
+
+    private data class ReleasesFetchResult(
+        val releases: List<GitHubRelease>,
+        val sourceUrl: String? = null,
+        val fromCache: Boolean = false,
+        val errorMessage: String? = null,
     )
 
     @Serializable
@@ -178,7 +190,7 @@ object AppUpdateChecker {
         val remoteContext = RemoteConfigManager.currentContext()
         val repository = AppUpdateSource.activeRepository()
 
-        val legacyManifest = fetchRemoteManifest(repository)
+        val legacyManifest = fetchRemoteManifest(repository, forceRefresh = forceRefresh)
         val mergedAnnouncements = buildList {
             remoteEval?.announcements?.forEach { ann ->
                 add(
@@ -213,9 +225,9 @@ object AppUpdateChecker {
 
         val announcement = mergedAnnouncements
             .firstOrNull { it.isVisibleFor(AppVersion.versionName) }
-        val fetched = fetchReleases(repository)
+        val fetchOutcome = fetchReleases(repository, forceRefresh = forceRefresh)
 
-        val releases = fetched.filter { it.isCandidate() }
+        val releases = fetchOutcome.releases.filter { it.isCandidate() }
         val rolloutGatedReleases = if (respectRollout && remoteDoc?.appUpdateRollout != null) {
             releases.filter { release ->
                 RemoteConfigEvaluator.isUpdateAllowedForRollout(
@@ -269,44 +281,75 @@ object AppUpdateChecker {
                 versionChangelogs = versionChangelogs,
             )
         }
-        return UpdateStatus(update = update, announcement = announcement)
+        return UpdateStatus(
+            update = update,
+            announcement = announcement,
+            errorMessage = fetchOutcome.errorMessage,
+            sourceUrl = fetchOutcome.sourceUrl,
+            fromCache = fetchOutcome.fromCache,
+        )
     }
 
-    private suspend fun fetchReleases(repository: UpstreamRepository): List<GitHubRelease> {
+    private suspend fun fetchReleases(
+        repository: UpstreamRepository,
+        forceRefresh: Boolean = false,
+    ): ReleasesFetchResult {
         val cacheStorage = runCatching { defaultSettingsStorage(AppUpdateSettings.RELEASES_CACHE_NAMESPACE) }.getOrNull()
         val cacheSuffix = AppUpdateSource.cacheKeySuffix(repository)
         val etagKey = "${KEY_RELEASES_ETAG}_$cacheSuffix"
         val jsonKey = "${KEY_RELEASES_JSON}_$cacheSuffix"
-        val cachedEtag = cacheStorage?.getString(etagKey)?.takeIf { it.isNotBlank() }
+        val cachedEtag = if (forceRefresh) null else cacheStorage?.getString(etagKey)?.takeIf { it.isNotBlank() }
         val cachedList = cacheStorage?.getString(jsonKey)?.let { raw ->
             runCatching { json.decodeFromString<List<GitHubRelease>>(raw) }.getOrNull()
         }
+        val errors = mutableListOf<String>()
 
         // 开启镜像源且当前为官方上游时，优先拉取静态 releases-index.json，失败自动回退 GitHub API。
         if (repository.kind == UpstreamKind.OFFICIAL && MirrorSourceConfig.isMirrorEnabled()) {
-            val mirrorReleases = runCatchingExceptCancellation {
-                val mirrorUrl = MirrorSourceConfig.appReleasesIndexUrl()
+            val now = currentTimeMillis()
+            val cacheBustToken = if (forceRefresh) now else now / 120_000L
+            val mirrorUrl = MirrorSourceConfig.appReleasesIndexUrl(cacheBustToken = cacheBustToken)
+            val mirrorOutcome = runCatchingExceptCancellation {
                 val response = client.get(mirrorUrl) {
+                    timeout {
+                        connectTimeoutMillis = 8_000
+                        socketTimeoutMillis = 12_000
+                        requestTimeoutMillis = 15_000
+                    }
                     header("Accept", "application/json")
                     header("User-Agent", "CPPlayer/${AppVersion.versionName}")
                 }
-                if (!response.status.isSuccess()) return@runCatchingExceptCancellation null
+                if (!response.status.isSuccess()) {
+                    error("HTTP ${response.status.value}")
+                }
                 val list = response.body<List<GitHubRelease>>()
-                list.takeIf { it.isNotEmpty() }
-            }.getOrNull()
+                list.takeIf { it.isNotEmpty() } ?: error("empty release index")
+            }
+            val mirrorReleases = mirrorOutcome.getOrNull()
             if (mirrorReleases != null) {
                 runCatching {
                     cacheStorage?.putString(jsonKey, json.encodeToString(mirrorReleases))
+                    // 清掉旧的 GitHub API ETag，避免后续回退 GitHub 时误发旧 ETag 拿到 304。
+                    cacheStorage?.remove(etagKey)
                 }
-                return mirrorReleases
+                return ReleasesFetchResult(releases = mirrorReleases, sourceUrl = mirrorUrl)
+            }
+            mirrorOutcome.exceptionOrNull()?.let { err ->
+                errors += "mirror: ${err.message ?: err::class.simpleName ?: "error"}"
             }
         }
 
         val all = mutableListOf<GitHubRelease>()
         var page1Etag: String? = null
+        var notModifiedFromCache = false
         for (page in 1..MAX_RELEASE_PAGES) {
             val outcome = runCatchingExceptCancellation {
                 val response = client.get(repository.releasesApiUrl) {
+                    timeout {
+                        connectTimeoutMillis = 8_000
+                        socketTimeoutMillis = 12_000
+                        requestTimeoutMillis = 15_000
+                    }
                     header("Accept", "application/vnd.github.v3+json")
                     header("User-Agent", "CPPlayer/${AppVersion.versionName}")
                     if (page == 1 && cachedEtag != null && cachedList != null) {
@@ -316,35 +359,75 @@ object AppUpdateChecker {
                     parameter("page", page.toString())
                 }
                 if (page == 1 && response.status == HttpStatusCode.NotModified && cachedList != null) {
-                    return cachedList
+                    notModifiedFromCache = true
+                    return@runCatchingExceptCancellation emptyList<GitHubRelease>()
                 }
-                if (!response.status.isSuccess()) return@runCatchingExceptCancellation null
+                if (!response.status.isSuccess()) {
+                    error("HTTP ${response.status.value}")
+                }
                 if (page == 1) {
                     page1Etag = response.headers[HttpHeaders.ETag]
                 }
                 response.body<List<GitHubRelease>>()
             }
-            val pageItems = outcome.getOrNull() ?: break
+            if (notModifiedFromCache) {
+                return ReleasesFetchResult(
+                    releases = cachedList.orEmpty(),
+                    sourceUrl = repository.releasesApiUrl,
+                    fromCache = true,
+                )
+            }
+            val pageItems = outcome.getOrElse { err ->
+                if (all.isEmpty()) {
+                    errors += "upstream: ${err.message ?: err::class.simpleName ?: "error"}"
+                }
+                null
+            } ?: break
             if (pageItems.isEmpty()) break
             all += pageItems
             if (pageItems.size < RELEASE_PAGE_SIZE) break
         }
-        if (all.isNotEmpty() && cacheStorage != null) {
-            runCatching {
-                cacheStorage.putString(jsonKey, json.encodeToString(all))
-                if (!page1Etag.isNullOrBlank()) {
-                    cacheStorage.putString(etagKey, page1Etag)
+        if (all.isNotEmpty()) {
+            cacheStorage?.let { storage ->
+                runCatching {
+                    storage.putString(jsonKey, json.encodeToString(all))
+                    if (!page1Etag.isNullOrBlank()) {
+                        storage.putString(etagKey, page1Etag)
+                    }
                 }
             }
-            return all
+            return ReleasesFetchResult(releases = all, sourceUrl = repository.releasesApiUrl)
         }
-        return cachedList ?: all
+        val combinedError = errors.joinToString("; ").takeIf { it.isNotBlank() }
+        return if (cachedList != null) {
+            ReleasesFetchResult(
+                releases = cachedList,
+                fromCache = true,
+                errorMessage = combinedError,
+            )
+        } else {
+            ReleasesFetchResult(
+                releases = emptyList(),
+                errorMessage = combinedError ?: "empty releases response",
+            )
+        }
     }
 
-    private suspend fun fetchRemoteManifest(repository: UpstreamRepository): RemoteUpdateManifest? {
+    private suspend fun fetchRemoteManifest(
+        repository: UpstreamRepository,
+        forceRefresh: Boolean = false,
+    ): RemoteUpdateManifest? {
         if (repository.kind == UpstreamKind.OFFICIAL && MirrorSourceConfig.isMirrorEnabled()) {
+            val now = currentTimeMillis()
+            val cacheBustToken = if (forceRefresh) now else now / 120_000L
+            val mirrorUrl = MirrorSourceConfig.appUpdateManifestUrl(cacheBustToken = cacheBustToken)
             val mirrored = runCatchingExceptCancellation {
-                val response = client.get(MirrorSourceConfig.appUpdateManifestUrl()) {
+                val response = client.get(mirrorUrl) {
+                    timeout {
+                        connectTimeoutMillis = 6_000
+                        socketTimeoutMillis = 8_000
+                        requestTimeoutMillis = 10_000
+                    }
                     header("Accept", "application/json")
                     header("User-Agent", "CPPlayer/${AppVersion.versionName}")
                 }
@@ -354,6 +437,11 @@ object AppUpdateChecker {
         }
         return runCatchingExceptCancellation {
             val response = client.get(repository.updateManifestUrl) {
+                timeout {
+                    connectTimeoutMillis = 6_000
+                    socketTimeoutMillis = 8_000
+                    requestTimeoutMillis = 10_000
+                }
                 header("Accept", "application/vnd.github.raw+json")
                 header("User-Agent", "CPPlayer/${AppVersion.versionName}")
             }

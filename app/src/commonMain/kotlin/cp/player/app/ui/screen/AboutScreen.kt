@@ -83,6 +83,7 @@ class AboutScreen : RoutePage {
 
         var isChecking by remember { mutableStateOf(false) }
         var updateResult by remember { mutableStateOf<AppUpdateChecker.UpdateResult?>(null) }
+        var updateCheckError by remember { mutableStateOf<String?>(null) }
         var showUpdateDialog by remember { mutableStateOf(false) }
         var showDestructiveConfirm by remember { mutableStateOf(false) }
         var legacyModules by remember { mutableStateOf<List<LegacyProviderModule>>(emptyList()) }
@@ -154,6 +155,7 @@ class AboutScreen : RoutePage {
                         subtitle = when {
                             isChecking -> s.checkingUpdate
                             updateResult != null -> s.foundUpdate(updateResult!!.versionName)
+                            updateCheckError != null -> s.updateCheckFailed(updateCheckError!!)
                             else -> s.alreadyLatest
                         },
                         enabled = !isChecking,
@@ -169,10 +171,12 @@ class AboutScreen : RoutePage {
                         onClick = {
                             scope.launch {
                                 isChecking = true
-                                val result = AppUpdateChecker.checkUpdate()
-                                updateResult = result
+                                updateCheckError = null
+                                val status = AppUpdateChecker.checkStatus(forceRefresh = true)
+                                updateResult = status.update
+                                updateCheckError = if (status.update == null) status.errorMessage else null
                                 isChecking = false
-                                if (result != null) showUpdateDialog = true
+                                if (status.update != null) showUpdateDialog = true
                             }
                         },
                     )

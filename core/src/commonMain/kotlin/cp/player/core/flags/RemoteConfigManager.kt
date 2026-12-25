@@ -8,6 +8,7 @@ import cp.player.core.util.currentTimeMillis
 import cp.player.core.util.defaultSettingsStorage
 import cp.player.core.util.runCatchingExceptCancellation
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
@@ -168,10 +169,19 @@ object RemoteConfigManager {
         val cachedEtag = if (force) null else storage.getString(KEY_CACHED_ETAG)?.takeIf { it.isNotBlank() }
         var lastError = "all endpoints unreachable"
 
-        val activeEndpoints = customEndpoints ?: MirrorSourceConfig.remoteConfigEndpoints(GITHUB_ENDPOINTS)
+        val cacheBustToken = if (force) now else now / 60_000L
+        val activeEndpoints = customEndpoints ?: MirrorSourceConfig.remoteConfigEndpoints(
+            githubEndpoints = GITHUB_ENDPOINTS,
+            cacheBustToken = cacheBustToken,
+        )
         for (endpoint in activeEndpoints) {
             val attempt = runCatchingExceptCancellation {
                 val response = client.get(endpoint) {
+                    timeout {
+                        connectTimeoutMillis = 6_000
+                        socketTimeoutMillis = 8_000
+                        requestTimeoutMillis = 10_000
+                    }
                     header(HttpHeaders.Accept, "application/json")
                     header(HttpHeaders.UserAgent, "CPPlayer/$appVersion")
                     if (cachedEtag != null) {

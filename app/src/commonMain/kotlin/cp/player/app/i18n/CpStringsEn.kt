@@ -1926,6 +1926,7 @@ object CpStringsEn : CpStrings {
         override val checkingUpdate = "Checking for updates..."
         override fun foundUpdate(v: String) = "New version found: v$v"
         override val alreadyLatest = "Up to date"
+        override fun updateCheckFailed(reason: String) = "Check failed: $reason"
         override val projectSection = "Project"
         override val githubProject = "GitHub Repository"
         override val qqGroup = "Software & Docs (QQ Group)"

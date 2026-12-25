@@ -2165,6 +2165,7 @@ interface AboutStrings {
     val checkingUpdate: String
     fun foundUpdate(v: String): String
     val alreadyLatest: String
+    fun updateCheckFailed(reason: String): String
     val projectSection: String
     val githubProject: String
     val qqGroup: String

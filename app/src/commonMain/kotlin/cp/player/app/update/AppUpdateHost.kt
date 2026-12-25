@@ -63,6 +63,24 @@ fun AppUpdateHost() {
     var pendingAsset by remember { mutableStateOf<AppUpdateChecker.UpdateAsset?>(null) }
     var operationError by remember { mutableStateOf<String?>(null) }
 
+    suspend fun runUpdateCheck() {
+        // 客户端完整性校验必须先于自动检查更新：哈希不匹配会关闭自动更新并锁存，
+        // 此时直接跳过本次自动检查，避免向不可信客户端继续拉取更新信息。
+        val integrity = ClientIntegrityManager.verify()
+        if (integrity.status == IntegrityStatus.MISMATCH) {
+            return
+        }
+        val status = AppUpdateChecker.checkStatus()
+        updateResult = status.update
+        announcement = status.announcement?.takeIf {
+            noticeStorage.getString("seen_announcement_id") != it.id
+        }
+        // Kazumi: 自动检查受「自动更新」开关与完整性锁存共同控制；手动检查不经过这里。
+        val autoUpdateEnabled = AppUpdateSettings.isAutoUpdateEnabled(updateSettings)
+        showDialog = status.update != null && autoUpdateEnabled
+        showAnnouncement = status.update == null && announcement != null
+    }
+
     LaunchedEffect(Unit) {
         launch {
             combine(AppModel.userProfileFlow, AppModel.activeProviderFlow) { profile, provider ->
@@ -74,21 +92,9 @@ fun AppUpdateHost() {
                 )
             }
         }
-        // 客户端完整性校验必须先于自动检查更新：哈希不匹配会关闭自动更新并锁存，
-        // 此时直接跳过本次自动检查，避免向不可信客户端继续拉取更新信息。
-        val integrity = ClientIntegrityManager.verify()
-        if (integrity.status == IntegrityStatus.MISMATCH) {
-            return@LaunchedEffect
+        if (!showMirrorPrompt) {
+            runUpdateCheck()
         }
-        val status = AppUpdateChecker.checkStatus()
-        updateResult = status.update
-        announcement = status.announcement?.takeIf {
-            noticeStorage.getString("seen_announcement_id") != it.id
-        }
-        // Kazumi: 自动检查受「自动更新」开关与完整性锁存共同控制；手动检查不经过这里。
-        val autoUpdateEnabled = AppUpdateSettings.isAutoUpdateEnabled(updateSettings)
-        showDialog = status.update != null && autoUpdateEnabled
-        showAnnouncement = status.update == null && announcement != null
     }
 
     val result = updateResult
@@ -134,6 +140,7 @@ fun AppUpdateHost() {
             onDismissRequest = {
                 MirrorSourceConfig.markChinaPromptShown()
                 showMirrorPrompt = false
+                scope.launch { runUpdateCheck() }
             },
             title = { CpText(aboutStrings.mirrorPromptTitle) },
             text = { CpText(aboutStrings.mirrorPromptBody, maxLines = Int.MAX_VALUE) },
@@ -143,7 +150,10 @@ fun AppUpdateHost() {
                         MirrorSourceConfig.setMode(NetworkMirrorMode.MIRROR)
                         MirrorSourceConfig.markChinaPromptShown()
                         showMirrorPrompt = false
-                        scope.launch { RemoteConfigManager.refresh(force = true) }
+                        scope.launch {
+                            RemoteConfigManager.refresh(force = true)
+                            runUpdateCheck()
+                        }
                     },
                 ) { CpText(aboutStrings.mirrorPromptUseMirror) }
             },
@@ -153,6 +163,7 @@ fun AppUpdateHost() {
                         MirrorSourceConfig.setMode(NetworkMirrorMode.GITHUB)
                         MirrorSourceConfig.markChinaPromptShown()
                         showMirrorPrompt = false
+                        scope.launch { runUpdateCheck() }
                     },
                 ) { CpText(aboutStrings.mirrorPromptKeepGithub) }
             },

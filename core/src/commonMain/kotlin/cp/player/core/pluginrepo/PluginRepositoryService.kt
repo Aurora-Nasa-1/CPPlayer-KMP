@@ -303,6 +303,7 @@ class PluginRepositoryService(
                         val candidates = MirrorSourceConfig.pluginCatalogUrls(
                             officialUrl = DEFAULT_CATALOG_URL,
                             fallbackV1Url = V1_DEFAULT_CATALOG_URL,
+                            cacheBustToken = currentTimeMillis() / 300_000L,
                         )
                         var fetched: String? = null
                         var lastError: Exception? = null

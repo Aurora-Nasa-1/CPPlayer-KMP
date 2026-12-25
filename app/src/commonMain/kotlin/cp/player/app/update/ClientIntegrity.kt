@@ -12,6 +12,7 @@ import cp.player.core.util.createHttpClient
 import cp.player.core.util.currentTimeMillis
 import cp.player.core.util.runCatchingExceptCancellation
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
@@ -388,6 +389,11 @@ object ClientIntegrityManager {
     ): ManifestFetch = runCatchingExceptCancellation {
         val tag = releaseTagFor(version, channel)
         val releaseResp = client.get(repo.releaseByTagApiUrl(tag)) {
+            timeout {
+                connectTimeoutMillis = 6_000
+                socketTimeoutMillis = 8_000
+                requestTimeoutMillis = 10_000
+            }
             header(HttpHeaders.Accept, "application/vnd.github.v3+json")
             header(HttpHeaders.UserAgent, "CPPlayer/${AppVersion.versionName}")
         }
@@ -411,6 +417,11 @@ object ClientIntegrityManager {
                 return@runCatchingExceptCancellation ManifestFetch.Unavailable("insecure integrity asset url")
             }
             val assetResp = client.get(url) {
+                timeout {
+                    connectTimeoutMillis = 6_000
+                    socketTimeoutMillis = 8_000
+                    requestTimeoutMillis = 10_000
+                }
                 header(HttpHeaders.Accept, "application/json")
                 header(HttpHeaders.UserAgent, "CPPlayer/${AppVersion.versionName}")
             }
@@ -459,6 +470,11 @@ object ClientIntegrityManager {
                 }
                 if (sidecar != null && sidecar.browserDownloadUrl.startsWith("https://", ignoreCase = true)) {
                     val sidecarResp = client.get(sidecar.browserDownloadUrl) {
+                        timeout {
+                            connectTimeoutMillis = 6_000
+                            socketTimeoutMillis = 8_000
+                            requestTimeoutMillis = 10_000
+                        }
                         header(HttpHeaders.UserAgent, "CPPlayer/${AppVersion.versionName}")
                     }
                     if (sidecarResp.status.isSuccess()) {

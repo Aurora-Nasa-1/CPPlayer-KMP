@@ -117,10 +117,11 @@ object MirrorSourceConfig {
     fun remoteConfigEndpoints(
         githubEndpoints: List<String>,
         storage: SettingsStorage? = null,
+        cacheBustToken: Long? = null,
     ): List<String> {
         ensureLoaded(storage)
         if (_state.value.mode != NetworkMirrorMode.MIRROR) return githubEndpoints
-        val mirrorUrl = "${_state.value.activeBaseUrl}/remote-config/v1/config.json"
+        val mirrorUrl = withCacheBust("${_state.value.activeBaseUrl}/remote-config/v1/config.json", cacheBustToken)
         return (listOf(mirrorUrl) + githubEndpoints).distinct()
     }
 
@@ -129,23 +130,36 @@ object MirrorSourceConfig {
         officialUrl: String,
         fallbackV1Url: String,
         storage: SettingsStorage? = null,
+        cacheBustToken: Long? = null,
     ): List<String> {
         ensureLoaded(storage)
         val githubChain = listOf(officialUrl, fallbackV1Url).distinct()
         if (_state.value.mode != NetworkMirrorMode.MIRROR) return githubChain
-        val mirrorUrl = "${_state.value.activeBaseUrl}/plugins/v2/index.json"
+        val mirrorUrl = withCacheBust("${_state.value.activeBaseUrl}/plugins/v2/index.json", cacheBustToken)
         return (listOf(mirrorUrl) + githubChain).distinct()
     }
 
     /** 静态 Release 列表镜像 URL（MIRROR 模式优先请求，替代 `api.github.com`）。 */
-    fun appReleasesIndexUrl(storage: SettingsStorage? = null): String {
+    fun appReleasesIndexUrl(
+        storage: SettingsStorage? = null,
+        cacheBustToken: Long? = null,
+    ): String {
         ensureLoaded(storage)
-        return "${_state.value.activeBaseUrl}/app/releases-index.json"
+        return withCacheBust("${_state.value.activeBaseUrl}/app/releases-index.json", cacheBustToken)
     }
 
     /** 静态更新公告清单镜像 URL。 */
-    fun appUpdateManifestUrl(storage: SettingsStorage? = null): String {
+    fun appUpdateManifestUrl(
+        storage: SettingsStorage? = null,
+        cacheBustToken: Long? = null,
+    ): String {
         ensureLoaded(storage)
-        return "${_state.value.activeBaseUrl}/app/app-update.json"
+        return withCacheBust("${_state.value.activeBaseUrl}/app/app-update.json", cacheBustToken)
+    }
+
+    internal fun withCacheBust(url: String, cacheBustToken: Long?): String {
+        if (cacheBustToken == null) return url
+        val separator = if ('?' in url) '&' else '?'
+        return "$url${separator}t=$cacheBustToken"
     }
 }
