@@ -723,7 +723,7 @@ private fun CpContextMenuBottomSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             groups.forEach { group ->
                 Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
@@ -778,13 +778,16 @@ private fun CpContextMenuBottomSheet(
                             color = containerColor,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
+                                .heightIn(min = SheetRowMinHeight)
                                 .cpPressScale(interaction, pressedScale = 0.985f),
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    .padding(
+                                        horizontal = SheetRowHorizontalPadding,
+                                        vertical = SheetRowVerticalPadding,
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 item.icon?.let {
@@ -792,13 +795,13 @@ private fun CpContextMenuBottomSheet(
                                         it,
                                         contentDescription = null,
                                         tint = iconTint,
-                                        modifier = Modifier.size(21.dp),
+                                        modifier = Modifier.size(SheetRowIconSize),
                                     )
-                                    Spacer(Modifier.width(14.dp))
+                                    Spacer(Modifier.width(SheetRowIconGap))
                                 }
                                 CpText(
                                     item.label,
-                                    style = MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.titleMedium,
                                     color = contentColor,
                                     fontWeight = if (item.isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                     maxLines = 1,
@@ -809,7 +812,7 @@ private fun CpContextMenuBottomSheet(
                                         Icons.Rounded.Check,
                                         contentDescription = null,
                                         tint = colors.onSecondaryContainer,
-                                        modifier = Modifier.size(19.dp),
+                                        modifier = Modifier.size(SheetRowTrailingIconSize),
                                     )
                                 }
                             }
