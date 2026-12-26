@@ -81,7 +81,7 @@ class A2uiActionHandlerTest {
     }
 
     @Test
-    fun `real dj surface carries play and eq actions for self built m3e renderer`() {
+    fun `dj overview is compact and syncs the real eq preset`() {
         val track = A2uiTrackRef(
             mediaId = "netease://song/42",
             title = "测试曲目",
@@ -90,12 +90,22 @@ class A2uiActionHandlerTest {
             coverUrl = null,
             durationMs = 120_000,
         )
-        val messages = A2uiAgent.djMessages(track, emptyList(), AiStringsZh)
-        val update = messages.last()
+        val queue = listOf(A2uiTrackRef("netease://song/43", "下一首", "歌手", null, null, 100_000))
+        val update = A2uiAgent.djMessages(track, queue, AiStringsZh, initialEqPreset = "night").last()
+        val data = A2uiAgent.djMessages(track, queue, AiStringsZh, initialEqPreset = "night")[1]
 
-        assertTrue(update.contains("\"name\":\"play_track\""))
-        assertTrue(update.contains("\"mediaId\":\"netease://song/42\""))
-        assertTrue(update.contains("\"component\":\"EqPresetCard\""))
-        assertTrue(update.contains("\"preset\":\"vocal\""))
+        assertTrue(update.contains("\"name\":\"set_eq_preset\""))
+        assertTrue(update.contains("\"component\":\"ButtonGroup\""))
+        assertTrue(!update.contains("QuickPromptRow"))
+        assertTrue(!update.contains("SplitButton"))
+        assertTrue(!update.contains("5-Band EQ"))
+        assertTrue(data.contains("\"/eq/preset\":\"night\""))
+    }
+
+    @Test
+    fun `detectEqPreset maps live gains and falls back to custom`() {
+        assertEquals("flat", detectEqPreset(false, listOf(6f, 4f, 1f, 0f, -1f)))
+        assertEquals("bass", detectEqPreset(true, listOf(6f, 4f, 1f, 0f, -1f)))
+        assertEquals("custom", detectEqPreset(true, listOf(1f, 7f, -3f, 2f, 5f)))
     }
 }

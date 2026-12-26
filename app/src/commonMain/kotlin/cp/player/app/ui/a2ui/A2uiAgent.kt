@@ -12,6 +12,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import kotlin.math.abs
 
 internal data class A2uiAgentContext(
     val prompt: String,
@@ -59,7 +60,7 @@ internal object A2uiAgent {
         }
         val sceneGuidance = when (context.scene) {
             A2uiScene.DJ_DESK ->
-                "当前场景是【私人 DJ 台】：优先用 HeroBanner 呈现曲目/氛围主题，用 Callout 做乐评解读，附 2~3 张 EqPresetCard 调音建议，并用 TrackList 与 QuickPromptRow 提供下一步互动。"
+                "当前场景是【私人 DJ 台】：优先用紧凑的 HeroBanner 呈现曲目/氛围主题，用 1 个 Callout 做简短乐评解读，附 2~3 张 EqPresetCard 调音建议，并用 TrackList 呈现真实推荐曲目；不要重复生成与顶部相同的快捷场景按钮。"
             A2uiScene.CURATE_PLAYLIST ->
                 "当前场景是【情景歌单编排】：用 HeroBanner 命名歌单主题并附标签，用 Callout 说明编排思路，用 TrackList（带批量播放/入队）组织真实曲目，并在 QuickPromptRow 给出延展方向。"
             A2uiScene.AUDIO_TUNING ->
@@ -105,6 +106,7 @@ internal object A2uiAgent {
         track: A2uiTrackRef,
         queue: List<A2uiTrackRef>,
         strings: AiStrings,
+        initialEqPreset: String = "flat",
     ): List<String> {
         val surfaceId = "cp_dj_${currentTimeMillis()}_${track.mediaId.hashCode().toUInt()}"
         val upcoming = queue.filterNot { it.mediaId == track.mediaId }.take(4)
@@ -117,65 +119,28 @@ internal object A2uiAgent {
             add(buildJsonObject {
                 put("id", "dj_hero")
                 put("component", "HeroBanner")
-                put("eyebrow", strings.djDeskTitle)
                 put("title", track.title)
                 put("subtitle", listOfNotNull(track.artist, heroMeta.joinToString(" · ").ifBlank { null }).joinToString(" · "))
                 track.coverUrl?.takeIf { it.isNotBlank() }?.let { put("imageUrl", it) }
                 put("shapePreset", "cookie")
                 put("tone", "primary")
-                putJsonArray("badges") {
-                    add(strings.djNowPlayingFallback)
-                    if (upcoming.isNotEmpty()) add("${upcoming.size} ${strings.djQueueTitle}")
-                }
-            })
-
-            add(buildJsonObject {
-                put("id", "dj_primary_split")
-                put("component", "SplitButton")
-                put("primaryLabel", strings.djPlayNow)
-                put("primaryIcon", "play")
-                putJsonObject("primaryAction") {
-                    putJsonObject("event") {
-                        put("name", "play_track")
-                        putJsonObject("context") { put("mediaId", track.mediaId) }
-                    }
-                }
-                put("secondaryLabel", strings.djPlayNext)
-                put("secondaryIcon", "queue")
-                putJsonObject("secondaryAction") {
-                    putJsonObject("event") {
-                        put("name", "enqueue_track")
-                        putJsonObject("context") { put("mediaId", track.mediaId) }
-                    }
-                }
-            })
-
-            add(buildJsonObject {
-                put("id", "dj_quick_prompts")
-                put("component", "QuickPromptRow")
-                putJsonArray("prompts") {
-                    add(promptChip(strings.djAskAi, strings.djAskAiPrompt(track.title, track.artist), "auto_awesome", A2uiScene.DJ_DESK))
-                    add(promptChip(strings.djFindSimilar, strings.djFindSimilarPrompt(track.title, track.artist), "search", A2uiScene.SEARCH_COPILOT))
-                    add(promptChip(strings.djSceneTuneAction, strings.djTunePrompt(track.title, track.artist), "tune", A2uiScene.AUDIO_TUNING))
-                    add(promptChip(strings.djSceneCurateAction, strings.djCuratePrompt(track.title, track.artist), "music", A2uiScene.CURATE_PLAYLIST))
-                }
             })
 
             add(buildJsonObject {
                 put("id", "dj_eq_section")
                 put("component", "Section")
                 put("title", strings.djSoundTitle)
-                put("badge", "5-Band EQ")
                 putJsonArray("children") {
                     add(buildJsonObject {
-                        put("id", "dj_eq_grid")
-                        put("component", "Grid")
-                        put("columns", 3)
-                        put("spacing", "sm")
-                        putJsonArray("children") {
-                            add(eqCard("eq_vocal", "vocal", strings.djEqVocal, "+3dB Mid"))
-                            add(eqCard("eq_night", "night", strings.djEqNight, "Warm Low"))
-                            add(eqCard("eq_flat", "flat", strings.djEqFlat, "0dB Ref"))
+                        put("id", "dj_eq_group")
+                        put("component", "ButtonGroup")
+                        put("bindSelected", "/eq/preset")
+                        put("selectedKey", initialEqPreset)
+                        putJsonArray("items") {
+                            add(eqChipItem("flat", strings.djEqFlat, "equalizer"))
+                            add(eqChipItem("vocal", strings.djEqVocal, "vocal"))
+                            add(eqChipItem("night", strings.djEqNight, "night"))
+                            add(eqChipItem("bass", strings.djEqBass, "bass"))
                         }
                     })
                 }
@@ -187,7 +152,6 @@ internal object A2uiAgent {
                     put("component", "TrackList")
                     put("title", strings.djQueueTitle)
                     put("showBatchActions", true)
-                    put("playAllLabel", strings.djPlayAll)
                     put("enqueueAllLabel", strings.djEnqueueAll)
                     putJsonArray("items") {
                         upcoming.forEach { item -> add(item.toJson()) }
@@ -200,7 +164,7 @@ internal object A2uiAgent {
             surfaceId = surfaceId,
             scene = A2uiScene.DJ_DESK,
             rootChildren = rootChildren,
-            initialData = mapOf("/eq/preset" to "flat"),
+            initialData = mapOf("/eq/preset" to initialEqPreset),
         )
     }
 
@@ -371,21 +335,6 @@ internal object A2uiAgent {
             put("tone", "primary")
         })
 
-        context.nowPlaying?.let { now ->
-            add(buildJsonObject {
-                put("id", "synth_now")
-                put("component", "TrackItem")
-                put("mediaId", now.mediaId)
-                put("title", now.title)
-                put("artist", now.artist)
-                now.album?.let { put("album", it) }
-                now.coverUrl?.let { put("coverUrl", it) }
-                put("durationMs", now.durationMs)
-                put("badge", strings.djSynthNowTitle)
-                put("compact", true)
-            })
-        }
-
         if (tracks.isNotEmpty()) {
             add(buildJsonObject {
                 put("id", "synth_tracks")
@@ -424,16 +373,25 @@ internal object A2uiAgent {
         }
     }
 
-    private fun promptChip(
+    private fun eqChipItem(
+        preset: String,
         label: String,
-        prompt: String,
         icon: String,
-        scene: A2uiScene,
     ): JsonObject = buildJsonObject {
+        put("key", preset)
         put("label", label)
-        put("prompt", prompt)
         put("icon", icon)
-        put("scene", scene.wireValue)
+        putJsonObject("action") {
+            putJsonObject("event") {
+                put("name", "set_eq_preset")
+                putJsonObject("context") {
+                    put("preset", preset)
+                    eqPresetGains(preset)?.let { gains ->
+                        putJsonArray("gains") { gains.forEach { add(it) } }
+                    }
+                }
+            }
+        }
     }
 
     private fun eqCard(
@@ -506,4 +464,19 @@ private fun formatDuration(durationMs: Long): String {
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
     return "$minutes:${seconds.toString().padStart(2, '0')}"
+}
+
+internal fun detectEqPreset(eqEnabled: Boolean, gains: List<Float>): String {
+    if (!eqEnabled) return "flat"
+    val normalized = normalizeEqGains(gains) ?: return "flat"
+    val candidates = listOf("flat", "vocal", "night", "bass", "bright")
+    for (preset in candidates) {
+        val target = eqPresetGains(preset) ?: continue
+        if (target.size == normalized.size &&
+            target.indices.all { idx -> abs(target[idx] - normalized[idx]) <= 0.25f }
+        ) {
+            return preset
+        }
+    }
+    return "custom"
 }

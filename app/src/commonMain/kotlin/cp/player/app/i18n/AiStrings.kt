@@ -264,6 +264,7 @@ interface AiStrings {
     val djEmptyNoTrack: String
     val djEmptyDisabled: String
     val djGenerating: String
+    val djBackToOverview: String
 
     // —— 本地编排 Surface ——
     fun djSynthTitle(prompt: String): String
@@ -595,12 +596,12 @@ object AiStringsZh : AiStrings {
     override val djRawOutputTitle = "调试原文（模型输出）"
 
     override val djDeskTitle = "私人 DJ 台"
-    override val djDeskEntryNote = "M3E A2UI 实时编排 · 歌曲解读 · 声场与队列"
+    override val djDeskEntryNote = "曲目解读 · 声场调音 · 队列编排"
     override val djNowPlayingFallback = "正在播放"
     override val djPlayNow = "立即播放"
     override val djPlayNext = "下一首播放"
     override val djFindSimilar = "找相似"
-    override val djAskAi = "让 AI 解读这首歌"
+    override val djAskAi = "解读这首歌"
     override fun djAskAiPrompt(title: String, artist: String) =
         "请从编曲、声场、情绪和适合的聆听场景出发，解读《$title》（$artist）。不要编造曲目数据。"
     override fun djFindSimilarPrompt(title: String, artist: String) =
@@ -610,9 +611,9 @@ object AiStringsZh : AiStrings {
     override val djEqVocal = "人声"
     override val djEqNight = "夜间"
     override val djEqFlat = "平直"
-    override val djEqBass = "低频增强"
-    override val djEqBright = "明亮通透"
-    override val djQueueTitle = "队列接下来"
+    override val djEqBass = "低频"
+    override val djEqBright = "明亮"
+    override val djQueueTitle = "接下来"
     override val djPlay = "播放"
     override val djEnqueue = "加入队列"
     override val djPlayAll = "全部播放"
@@ -620,7 +621,7 @@ object AiStringsZh : AiStrings {
     override val djSceneTuneAction = "适配声场"
     override val djSceneCurateAction = "编排歌单"
     override val djSceneInsightsAction = "听歌洞察"
-    override val djPromptPlaceholder = "描述听歌场景、情绪或想要的声场…"
+    override val djPromptPlaceholder = "说说你想听的场景、情绪或声场…"
     override val djOpenAudioEffects = "打开均衡器与音效设置"
     override val djOpenInsightsPage = "查看完整听歌洞察"
     override val djSynthTuningIntro = "已结合当前曲风与 5 段均衡器，点击任一预设即可实时写入声场。"
@@ -636,6 +637,7 @@ object AiStringsZh : AiStrings {
     override val djEmptyNoTrack = "暂无播放曲目。先播放一首歌，再打开私人 DJ 台。"
     override val djEmptyDisabled = "AI 生成式界面已在设置中关闭。"
     override val djGenerating = "正在生成"
+    override val djBackToOverview = "返回总览"
 
     override fun djSynthTitle(prompt: String) = "为「$prompt」编排"
     override val djSynthSearchedIntro = "以下曲目来自当前音源的真实搜索结果，可直接播放或加入队列。"
@@ -648,17 +650,17 @@ object AiStringsZh : AiStrings {
 
     override val statusPromptRequired = "请输入听歌场景"
     override val statusDisabled = "AI 生成式界面已在设置中关闭"
-    override val statusPreparing = "正在准备 A2UI 上下文"
+    override val statusPreparing = "正在准备上下文…"
     override val statusNoKeyOfflineDisabled = "未配置 API Key，且无 Key 编排已关闭"
-    override val statusLocalSearching = "未配置 API Key，正在从真实音乐库检索并编排"
-    override fun statusConnecting(provider: String) = "正在连接 $provider"
-    override val statusReceiving = "正在接收 M3E A2UI 编排消息"
-    override val statusOnlineFallback = "在线推理失败，已回退到真实曲目本地编排"
-    override val statusNoSurfaceFallback = "模型未返回可渲染界面，已改用真实曲目本地编排"
-    override val statusNoSurface = "没有收到可渲染的 M3E A2UI 消息"
-    override fun statusReceived(count: Int) = "已接收 $count 条 A2UI 消息"
+    override val statusLocalSearching = "正在从曲库检索并编排…"
+    override fun statusConnecting(provider: String) = "正在连接 $provider…"
+    override val statusReceiving = "正在为你编排…"
+    override val statusOnlineFallback = "在线推理失败，已改用曲库编排"
+    override val statusNoSurfaceFallback = "未生成有效视图，已改用曲库编排"
+    override val statusNoSurface = "没有收到可展示的内容"
+    override fun statusReceived(count: Int) = "已就绪"
     override val statusFailed = "生成失败"
-    override val statusParseFailed = "无法解析 A2UI 消息"
+    override val statusParseFailed = "内容解析失败"
 
     override val actionPlayStarted = "开始播放所选曲目"
     override fun actionPlayStartedCount(count: Int) = "已开始播放 $count 首曲目"
@@ -972,12 +974,12 @@ object AiStringsEn : AiStrings {
     override val djRawOutputTitle = "Debug raw output"
 
     override val djDeskTitle = "Private DJ desk"
-    override val djDeskEntryNote = "Live M3E A2UI arrangement · track notes · sound field & queue"
+    override val djDeskEntryNote = "Track notes · sound field · queue"
     override val djNowPlayingFallback = "Now playing"
     override val djPlayNow = "Play now"
     override val djPlayNext = "Play next"
     override val djFindSimilar = "Find similar"
-    override val djAskAi = "Ask AI about this track"
+    override val djAskAi = "Explain track"
     override fun djAskAiPrompt(title: String, artist: String) =
         "Describe \"$title\" by $artist in terms of arrangement, sound stage, mood and listening context. " +
             "Do not invent track data."
@@ -989,7 +991,7 @@ object AiStringsEn : AiStrings {
     override val djEqVocal = "Vocal"
     override val djEqNight = "Night"
     override val djEqFlat = "Flat"
-    override val djEqBass = "Bass boost"
+    override val djEqBass = "Bass"
     override val djEqBright = "Bright"
     override val djQueueTitle = "Up next"
     override val djPlay = "Play"
@@ -999,7 +1001,7 @@ object AiStringsEn : AiStrings {
     override val djSceneTuneAction = "Tune sound"
     override val djSceneCurateAction = "Curate mix"
     override val djSceneInsightsAction = "Insights"
-    override val djPromptPlaceholder = "Describe a mood, scene, or EQ…"
+    override val djPromptPlaceholder = "Ask about mood, scene, or EQ…"
     override val djOpenAudioEffects = "Open equalizer & audio effects"
     override val djOpenInsightsPage = "View full listening insights"
     override val djSynthTuningIntro = "Tap any 5-band preset below to apply a tailored sound field immediately."
@@ -1015,6 +1017,7 @@ object AiStringsEn : AiStrings {
     override val djEmptyNoTrack = "Nothing is playing. Start a track before opening the private DJ desk."
     override val djEmptyDisabled = "AI-generated interfaces are disabled in Settings."
     override val djGenerating = "Generating"
+    override val djBackToOverview = "Overview"
 
     override fun djSynthTitle(prompt: String) = "Arranged for \"$prompt\""
     override val djSynthSearchedIntro =
@@ -1029,18 +1032,17 @@ object AiStringsEn : AiStrings {
 
     override val statusPromptRequired = "Describe the listening scenario"
     override val statusDisabled = "AI-generated interfaces are disabled in Settings"
-    override val statusPreparing = "Preparing the A2UI context"
+    override val statusPreparing = "Preparing context…"
     override val statusNoKeyOfflineDisabled = "No API key configured, and local arranging is turned off"
-    override val statusLocalSearching = "No API key; arranging real results from the music library"
-    override fun statusConnecting(provider: String) = "Connecting to $provider"
-    override val statusReceiving = "Receiving M3E A2UI messages"
-    override val statusOnlineFallback = "Online request failed; fell back to real local tracks"
-    override val statusNoSurfaceFallback = "The model returned no renderable surface; using real local tracks"
-    override val statusNoSurface = "No renderable M3E A2UI messages were received"
-    override fun statusReceived(count: Int) =
-        if (count == 1) "Received 1 A2UI message" else "Received $count A2UI messages"
+    override val statusLocalSearching = "Searching your library…"
+    override fun statusConnecting(provider: String) = "Connecting to $provider…"
+    override val statusReceiving = "Arranging your view…"
+    override val statusOnlineFallback = "Online request failed; fell back to library tracks"
+    override val statusNoSurfaceFallback = "Couldn't render the AI reply; using library tracks"
+    override val statusNoSurface = "Nothing renderable was returned"
+    override fun statusReceived(count: Int) = "Ready"
     override val statusFailed = "Generation failed"
-    override val statusParseFailed = "Could not parse the A2UI message"
+    override val statusParseFailed = "Could not parse response"
 
     override val actionPlayStarted = "Playing the selected track"
     override fun actionPlayStartedCount(count: Int) =

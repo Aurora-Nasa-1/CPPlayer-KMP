@@ -34,12 +34,13 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -57,7 +58,6 @@ import cp.player.app.i18n.AiStrings
 import cp.player.app.ui.component.CpArtworkImage
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpSpacing
-import cp.player.app.ui.component.CpSplitButton
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.cpBounceClickable
 import cp.player.app.ui.component.rememberSegmentShape
@@ -84,38 +84,77 @@ internal fun RenderTrackList(
     if (resolvedItems.isEmpty()) return
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!node.title.isNullOrBlank()) {
-            val title = interpolate(node.title, surface)
-            CpText(text = title, style = CpExpTitle.sectionCompact(title), color = MaterialTheme.colorScheme.onSurface)
-        }
-
         val playableIds = resolvedItems.mapNotNull { it.mediaId.takeIf(String::isNotBlank) }
-        if (node.showBatchActions && playableIds.size > 1) {
-            CpSplitButton(
-                onLeadingClick = {
-                    onDispatch(surface.id, node.id, A2uiActionSpec("play_tracks", mapOf("mediaIds" to playableIds)))
-                },
-                leadingContent = {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
+        val showBatch = node.showBatchActions && playableIds.size > 1
+        val showPlayAll = showBatch && !node.playAllLabel.isNullOrBlank()
+        val showEnqueueAll = showBatch && (node.enqueueAllLabel != null || !showPlayAll)
+
+        if (!node.title.isNullOrBlank() || showBatch) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!node.title.isNullOrBlank()) {
+                    val title = interpolate(node.title, surface)
                     CpText(
-                        text = node.playAllLabel ?: strings.djPlayAll,
-                        style = CpTextStyles.labelLargeEmphasized,
-                        maxLines = 1,
+                        text = title,
+                        style = CpExpTitle.sectionCompact(title),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
                     )
-                },
-                onTrailingClick = {
-                    onDispatch(surface.id, node.id, A2uiActionSpec("enqueue_all", mapOf("mediaIds" to playableIds)))
-                },
-                trailingContent = {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.PlaylistAdd,
-                        contentDescription = node.enqueueAllLabel ?: strings.djEnqueueAll,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                modifier = Modifier.fillMaxWidth().height(44.dp),
-            )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                if (showBatch) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (showPlayAll) {
+                            TextButton(
+                                onClick = {
+                                    onDispatch(surface.id, node.id, A2uiActionSpec("play_tracks", mapOf("mediaIds" to playableIds)))
+                                },
+                                shapes = ButtonDefaults.shapes(),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                CpText(
+                                    text = node.playAllLabel.orEmpty(),
+                                    style = CpTextStyles.labelLargeEmphasized,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        if (showEnqueueAll) {
+                            val label = node.enqueueAllLabel?.takeIf { it.isNotBlank() } ?: strings.djEnqueueAll
+                            TextButton(
+                                onClick = {
+                                    onDispatch(surface.id, node.id, A2uiActionSpec("enqueue_all", mapOf("mediaIds" to playableIds)))
+                                },
+                                shapes = ButtonDefaults.shapes(),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                    contentDescription = if (showPlayAll) label else null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                if (!showPlayAll) {
+                                    Spacer(Modifier.width(4.dp))
+                                    CpText(
+                                        text = label,
+                                        style = CpTextStyles.labelLargeEmphasized,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
@@ -181,11 +220,11 @@ internal fun RenderTrackItem(
         modifier = modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale },
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = if (compact) 8.dp else 10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = if (compact) 8.dp else 9.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val artSize = if (compact) 42.dp else 48.dp
+            val artSize = if (compact) 40.dp else 46.dp
             Box(modifier = Modifier.size(artSize).aspectRatio(1f).clip(MaterialTheme.shapes.medium)) {
                 CpArtworkImage(
                     request = rememberCoverImageRequest(spec.coverUrl, targetSizeDp = artSize),
@@ -244,20 +283,23 @@ internal fun RenderTrackItem(
             }
 
             if (showActions) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (isPlayable) {
-                        FilledTonalIconButton(
-                            onClick = {
-                                onDispatch(surface.id, "${nodeId}_enqueue", A2uiActionSpec("enqueue_track", mapOf("mediaId" to spec.mediaId)))
-                            },
-                            modifier = Modifier.size(34.dp),
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = cpNestedSurface()),
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = strings.djEnqueue, modifier = Modifier.size(18.dp))
-                        }
-                    }
+                if (isPlayable) {
                     FilledTonalIconButton(
-                        onClick = { onDispatch(surface.id, "${nodeId}_play", primaryAction) },
+                        onClick = {
+                            onDispatch(surface.id, "${nodeId}_enqueue", A2uiActionSpec("enqueue_track", mapOf("mediaId" to spec.mediaId)))
+                        },
+                        modifier = Modifier.size(34.dp),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = cpNestedSurface()),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            contentDescription = strings.djEnqueue,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                } else {
+                    FilledTonalIconButton(
+                        onClick = { onDispatch(surface.id, "${nodeId}_search", primaryAction) },
                         modifier = Modifier.size(34.dp),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -265,8 +307,8 @@ internal fun RenderTrackItem(
                         ),
                     ) {
                         Icon(
-                            imageVector = if (isPlayable) Icons.Rounded.PlayArrow else Icons.Rounded.Search,
-                            contentDescription = if (isPlayable) strings.djPlay else strings.djFindSimilar,
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = strings.djFindSimilar,
                             modifier = Modifier.size(18.dp),
                         )
                     }

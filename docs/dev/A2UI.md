@@ -22,7 +22,7 @@ CPPlayer 已移除第三方 `ai.littlepress.a2ui` / `material3-a2ui` 依赖，�
 | `ui/a2ui/A2uiRenderer.kt` | M3E Compose 渲染器（`A2uiSurfaceHost`、`CpShimmerBox` 流式骨架、全部 M3E 节点） |
 | `ui/a2ui/A2uiAgent.kt` | 多场景系统提示词、`djMessages` 首屏编排与离线真实数据编排 |
 | `ui/a2ui/A2uiFeature.kt` | `FeatureFlag.A2UI_ENTRY` 入口门控 |
-| `ui/component/LivingDjDeskSheet.kt` | 私人 DJ 台弹层（场景快捷切换 + 自由提问控制台 + 全舞台 A2UI Surface） |
+| `ui/component/LivingDjDeskSheet.kt` | 私人 DJ 台（手机底部弹层 / 桌面右侧抽屉；极简顶栏 + A2UI 舞台 + 单行意图栏 + 固定底部输入栏） |
 
 ## 3. 内置 M3E 组件目录（`cpplayer://a2ui/m3e/v1`）
 
@@ -52,7 +52,7 @@ CPPlayer 已移除第三方 `ai.littlepress.a2ui` / `material3-a2ui` 依赖，�
 
 | 界面位置 | 对应 `A2uiScene` | 用途 |
 |---|---|---|
-| 播放页「更多」面板 / 桌面播放页 FAB 菜单（`LivingDjDeskSheet`） | `DJ_DESK` | 当前首屏完整私人 DJ 台：Hero 氛围、乐评解读、声场与队列互动 |
+| 播放页「更多」面板 / 桌面播放页 FAB 菜单（`LivingDjDeskSheet`） | `DJ_DESK` | 总览：紧凑曲目 Hero、与真实 EQ 同步的单行快速声场、接下来 4 首；AI 结果态切歌不清空，需「返回总览」 |
 | 音效设置页（`AudioEffectSettingsScreen`） | `AUDIO_TUNING` | 根据曲风/耳机/听音场景生成并一键应用 5 段 EQ 曲线（`EqPresetCard`） |
 | 曲库搜索页（`LibrarySearchScreen`） | `SEARCH_COPILOT` | 将自然语言找歌意图编排为分主题可播放卡片流与跟进提示词 |
 | 首页 / 每日推荐 / 歌单生成（`HomeScreen`、`HomeGeneratedPlaylistScreen`） | `CURATE_PLAYLIST` | 情景歌单编排（通勤/深夜/专注），带 `SplitButton` 一键全播/入队 |

@@ -58,8 +58,8 @@ class A2uiRuntimeTest {
         assertEquals(1, runtime.surfaces.size)
         val djSurface = runtime.surfaces.single()
         assertTrue(djSurface.nodes.values.any { it is A2uiNode.HeroBannerNode })
-        assertTrue(djSurface.nodes.values.any { it is A2uiNode.SplitButtonNode })
-        assertTrue(djSurface.nodes.values.any { it is A2uiNode.EqPresetCardNode })
+        assertTrue(djSurface.nodes.values.any { it is A2uiNode.ButtonGroupNode })
+        assertTrue(djSurface.nodes.values.none { it is A2uiNode.SplitButtonNode || it is A2uiNode.QuickPromptRowNode })
 
         // 同时兼容标准 v0.9 扁平邻接表输出
         val legacyFlat = """

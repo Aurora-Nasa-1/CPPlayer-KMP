@@ -7,6 +7,7 @@
 package cp.player.app.ui.a2ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.Button
@@ -140,31 +142,31 @@ internal fun RenderHeroBanner(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.linearGradient(colors = listOf(containerTint.copy(alpha = 0.88f), cpCardSurface())))
-                .padding(18.dp),
+                .background(Brush.linearGradient(colors = listOf(containerTint.copy(alpha = 0.56f), cpCardSurface())))
+                .padding(14.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val imageUrl = node.imageUrl?.let { interpolate(it, surface) }
                     if (!imageUrl.isNullOrBlank()) {
-                        Box(modifier = Modifier.size(84.dp).aspectRatio(1f).clip(artShape)) {
+                        Box(modifier = Modifier.size(64.dp).aspectRatio(1f).clip(artShape)) {
                             CpArtworkImage(
-                                request = rememberCoverImageRequest(imageUrl, targetSizeDp = 84.dp),
+                                request = rememberCoverImageRequest(imageUrl, targetSizeDp = 64.dp),
                                 contentDescription = node.title,
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop,
-                                placeholder = { CpCoverPlaceholder(modifier = Modifier.fillMaxSize(), corner = 18.dp) },
+                                placeholder = { CpCoverPlaceholder(modifier = Modifier.fillMaxSize(), corner = 14.dp) },
                             )
                         }
                     } else {
                         CpShapeBadge(
                             icon = Icons.Rounded.AutoAwesome,
                             polygon = node.shapePreset.toPolygon(),
-                            size = 64.dp,
+                            size = 52.dp,
                             containerColor = containerTint,
                             contentColor = onContainer,
                         )
@@ -503,10 +505,12 @@ internal fun RenderButtonGroup(
     val activeKey = node.bindSelected?.let { path -> surface.dataModel[normalizePointer(path)]?.toString() } ?: node.selectedKey
 
     if (node.bindSelected != null || activeKey != null) {
-        FlowRow(
-            modifier = modifier.fillMaxWidth(),
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             node.items.forEach { item ->
                 val checked = item.key == activeKey || item.selected
