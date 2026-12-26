@@ -62,6 +62,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -720,7 +721,7 @@ fun QueueContent(
                                 checked = shuffleEnabled,
                                 onCheckedChange = { onShuffle() },
                                 shapes = if (modeCount == 1) {
-                                    ToggleButtonDefaults.shapes(
+                                    ToggleButtonShapes(
                                         shape = CircleShape,
                                         pressedShape = RoundedCornerShape(16.dp),
                                         checkedShape = RoundedCornerShape(16.dp),
@@ -747,7 +748,7 @@ fun QueueContent(
                                 checked = repeatMode != RepeatMode.OFF,
                                 onCheckedChange = { onRepeat() },
                                 shapes = if (modeCount == 1) {
-                                    ToggleButtonDefaults.shapes(
+                                    ToggleButtonShapes(
                                         shape = CircleShape,
                                         pressedShape = RoundedCornerShape(16.dp),
                                         checkedShape = RoundedCornerShape(16.dp),
@@ -775,7 +776,7 @@ fun QueueContent(
                 ToggleButton(
                     checked = showMoreOverlay,
                     onCheckedChange = { showMoreOverlay = it },
-                    shapes = ToggleButtonDefaults.shapes(
+                    shapes = ToggleButtonShapes(
                         shape = CircleShape,
                         pressedShape = RoundedCornerShape(16.dp),
                         checkedShape = RoundedCornerShape(16.dp),
