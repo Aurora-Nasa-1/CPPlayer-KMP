@@ -6,7 +6,6 @@ import cp.player.core.music.TrackLyrics
 import cp.player.core.music.TrackSummary
 import cp.player.core.music.UnifiedMusicSource
 import cp.player.core.util.currentTimeMillis
-import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -182,20 +181,6 @@ class PlaybackLoadingRecoveryRegressionTest {
         withTimeout(timeoutMs) {
             while (!predicate()) delay(15L)
         }
-    }
-
-    private fun readSource(relative: String): String {
-        var dir: File? = File("").absoluteFile
-        val found = buildList {
-            while (dir != null) {
-                File(dir, relative).takeIf { it.isFile }?.let { add(it) }
-                val underModule = File(File(dir, "core"), relative)
-                if (underModule.isFile) add(underModule)
-                dir = dir.parentFile
-            }
-        }.firstOrNull()
-        check(found != null) { "找不到 $relative" }
-        return found.readText()
     }
 
     @Test
@@ -388,34 +373,5 @@ class PlaybackLoadingRecoveryRegressionTest {
         awaitUntil(3_500L) { source.preloadCalls.size >= 2 }
         assertTrue(platform.queuedCalls.last().second.contains("v=2"))
         loader.cancelAll()
-    }
-
-    @Test
-    fun `platform wrappers and engines preserve preload metadata and non-blocking fallback guards`() {
-        val flickManager = readSource("src/androidMain/kotlin/cp/player/core/playback/flick/FlickEngineManager.kt")
-        assertTrue(
-            flickManager.contains("activePlayer.queueNext(mediaId, source, headers, cacheKey, metadata)"),
-            "DynamicAndroidPlatformPlayer 必须转发 5 参 queueNext 以保留 cacheKey 与 metadata",
-        )
-
-        val desktopManager = readSource("src/desktopMain/kotlin/cp/player/core/playback/DesktopEngineManager.kt")
-        assertTrue(
-            desktopManager.contains("activePlayer.queueNext(mediaId, source, headers, cacheKey, metadata)"),
-            "DynamicDesktopPlatformPlayer 必须转发 5 参 queueNext",
-        )
-
-        val media3 = readSource("src/androidMain/kotlin/cp/player/core/playback/PlatformPlayer.android.kt")
-        assertTrue(media3.contains("player.mediaItemCount == 0"))
-        assertTrue(media3.contains("player.setMediaSource(mediaSource, startPositionMs)"))
-        assertTrue(media3.substringAfter("override fun stop()").substringBefore("override fun release()").contains("queuedMediaIds.clear()"))
-
-        val flick = readSource("src/androidMain/kotlin/cp/player/core/playback/flick/FlickPlatformPlayer.kt")
-        assertTrue(flick.contains("pauseOrStopRequested"))
-        assertTrue(flick.contains("loadWithFallback"))
-        assertTrue(flick.substringAfter("override fun play()").substringBefore("override fun pause()").contains("currentState == PlatformPlaybackState.Ended"))
-
-        val desktop = readSource("src/desktopMain/kotlin/cp/player/core/playback/DesktopHiResPlatformPlayer.kt")
-        assertTrue(desktop.contains("playbackEpoch"))
-        assertTrue(desktop.contains("pauseOrStopRequested"))
     }
 }

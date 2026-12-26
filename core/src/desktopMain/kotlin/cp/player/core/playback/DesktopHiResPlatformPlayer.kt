@@ -465,6 +465,8 @@ class DesktopHiResPlatformPlayer(
         loadResolved(url, startPositionMs, headers, metadata, expectedEpoch = loadEpoch)
     }
 
+    private fun isStale(epoch: Long): Boolean = isReleased || playbackEpoch.get() != epoch
+
     private suspend fun loadResolved(
         url: String,
         startPositionMs: Long,
@@ -472,42 +474,31 @@ class DesktopHiResPlatformPlayer(
         metadata: PlaybackMetadata?,
         expectedEpoch: Long,
     ) {
-        if (isReleased || playbackEpoch.get() != expectedEpoch) return
+        if (isStale(expectedEpoch)) return
         when (val resolved = resolvePlayablePath(url, headers, metadata)) {
-            is ResolvedSource.Local -> {
-                if (isReleased || playbackEpoch.get() != expectedEpoch) return
-                startLocalPlayback(resolved.path, startPositionMs, expectedEpoch)
-            }
+            is ResolvedSource.Local -> startLocalPlayback(resolved.path, startPositionMs, expectedEpoch)
 
             is ResolvedSource.Stream -> {
-                // 新版 DLL：把 URL 连同鉴权头直接交给引擎的 Range 数据源，**零等待出声**。
                 val streamOk = withContext(DesktopHiResEngine.engineDispatcher) {
-                    if (isReleased || playbackEpoch.get() != expectedEpoch) return@withContext false
-                    DesktopHiResEngine.playUrl(resolved.url, resolved.headers)
+                    !isStale(expectedEpoch) && DesktopHiResEngine.playUrl(resolved.url, resolved.headers)
                 }
-                if (isReleased || playbackEpoch.get() != expectedEpoch) return
+                if (isStale(expectedEpoch)) return
                 if (streamOk) {
                     logger.info("Streaming directly (Range-seekable): ${resolved.url}")
                     withContext(DesktopHiResEngine.engineDispatcher) {
-                        if (isReleased || playbackEpoch.get() != expectedEpoch) return@withContext
-                        replayEngineStateLocked()
+                        if (!isStale(expectedEpoch)) replayEngineStateLocked()
                     }
-                    if (isReleased || playbackEpoch.get() != expectedEpoch) return
-                    if (startPositionMs > 0L) {
-                        // 引擎的 play_url 不接受起始位置；交给 PendingSeekTracker 在
-                        // 源就绪后补发一次 seek。源头是 [SeekOrigin.START_POSITION]，
-                        // 落不了地也不该弹「该音源不支持拖动」。
+                    if (!isStale(expectedEpoch) && startPositionMs > 0L) {
                         seekTracker.request(startPositionMs, engineReady = false, origin = SeekOrigin.START_POSITION)
                     }
                 } else {
-                    // 直连失败**（旧 DLL 无此符号 / CDN 拒绝）**：退回整首落盘再播。
-                    // localizer.localize() 在 engineDispatcher 外执行，不阻塞暂停/停止/切歌。
+                    // 直连失败：在 engineDispatcher 外落盘回退，避免阻塞暂停/停止/切歌。
                     logger.warning("Direct streaming unavailable, falling back to local buffering: ${resolved.url}")
                     val cached = localizer.cachedPath(resolved.cacheKey)
                     val local = cached ?: localizer.localize(
                         resolved.url, resolved.cacheKey, resolved.headers, resolved.meta,
                     )
-                    if (isReleased || playbackEpoch.get() != expectedEpoch) return
+                    if (isStale(expectedEpoch)) return
                     if (local != null) {
                         startLocalPlayback(local, startPositionMs, expectedEpoch)
                     } else {
@@ -519,7 +510,7 @@ class DesktopHiResPlatformPlayer(
             }
 
             is ResolvedSource.Unavailable -> {
-                if (isReleased || playbackEpoch.get() != expectedEpoch) return
+                if (isStale(expectedEpoch)) return
                 println("[CPPlayer Hi-Res Player] Stream unavailable: ${resolved.reason}")
                 _state.value = PlatformPlaybackState.Error(
                     "当前音频内核不支持直连网络流，且本地缓冲失败（${resolved.reason}）",
@@ -553,12 +544,12 @@ class DesktopHiResPlatformPlayer(
     }
 
     private suspend fun startLocalPlayback(path: String, startPositionMs: Long, expectedEpoch: Long) {
-        if (isReleased || playbackEpoch.get() != expectedEpoch) return
+        if (isStale(expectedEpoch)) return
         println("[CPPlayer Hi-Res Player] Playing physical path: $path")
         withContext(DesktopHiResEngine.engineDispatcher) {
-            if (isReleased || playbackEpoch.get() != expectedEpoch) return@withContext
+            if (isStale(expectedEpoch)) return@withContext
             val ok = DesktopHiResEngine.play(path)
-            if (isReleased || playbackEpoch.get() != expectedEpoch) return@withContext
+            if (isStale(expectedEpoch)) return@withContext
             if (!ok) {
                 _state.value = PlatformPlaybackState.Error("Failed to open audio track in Desktop Hi-Res engine: $path")
             } else {
