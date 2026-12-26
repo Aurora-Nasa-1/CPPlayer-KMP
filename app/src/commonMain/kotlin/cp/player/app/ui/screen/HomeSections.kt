@@ -456,8 +456,9 @@ internal fun CoverTile(
 ) {
     val overImage = !coverUrl.isNullOrBlank()
     val flightModifier = if (flightKey != null) Modifier.coverFlightSource(flightKey, corner) else Modifier
+    val cardShape = cp.player.app.ui.theme.rememberCpCornerShape(corner)
     Column(
-        modifier = modifier.fillMaxWidth().cpBounceClickable(shape = RoundedCornerShape(corner), onClick = onClick),
+        modifier = modifier.fillMaxWidth().cpBounceClickable(shape = cardShape, onClick = onClick),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).then(flightModifier)) {
             // 统一占位块永远铺在最底层。封面 URL 有值但图还没到 / 已经挂了时，
@@ -472,7 +473,7 @@ internal fun CoverTile(
                 AsyncImage(
                     model = rememberCoverImageRequest(coverUrl, targetPx = 512),
                     contentDescription = null,
-                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(corner)),
+                    modifier = Modifier.fillMaxSize().clip(cardShape),
                     contentScale = ContentScale.Crop,
                 )
             }
@@ -482,7 +483,7 @@ internal fun CoverTile(
                 if (overImage) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
             if (overImage) {
                 Box(
-                    Modifier.fillMaxSize().clip(RoundedCornerShape(corner)).background(
+                    Modifier.fillMaxSize().clip(cardShape).background(
                         // ⚠️ 分数 colorStops：绝对像素的 startY 一旦越过元素高度会翻转方向。
                         Brush.verticalGradient(
                             0.45f to Color.Transparent,

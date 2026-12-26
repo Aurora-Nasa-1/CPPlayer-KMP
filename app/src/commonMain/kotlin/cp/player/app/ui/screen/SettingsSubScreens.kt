@@ -252,6 +252,7 @@ class AppearanceSettingsScreen(
         val fixedColorPresetId by AppModel.fixedColorPresetIdFlow.collectAsState()
         val playerCoverScope by AppModel.playerCoverScopeFlow.collectAsState()
         val pureBlack by AppModel.pureBlackFlow.collectAsState()
+        val smoothCorners by AppModel.smoothCornersFlow.collectAsState()
         val bottomBarAutoHide by AppModel.bottomBarAutoHideFlow.collectAsState()
         val bottomBarStyle by AppModel.bottomBarStyleFlow.collectAsState()
         val bottomBarCompact by AppModel.bottomBarCompactFlow.collectAsState()
@@ -318,6 +319,13 @@ class AppearanceSettingsScreen(
                             searchId = "appearance_pure_black",
                         )
                     }
+                    switchItem(
+                        title = s.appearance.smoothCorners,
+                        subtitle = s.appearance.smoothCornersNote,
+                        checked = smoothCorners,
+                        onCheckedChange = AppModel::setSmoothCorners,
+                        searchId = "appearance_smooth_corners",
+                    )
                     segmentedItem(
                         title = s.appearance.colorSource,
                         subtitle = colorSource.description(s, platformAvailable),

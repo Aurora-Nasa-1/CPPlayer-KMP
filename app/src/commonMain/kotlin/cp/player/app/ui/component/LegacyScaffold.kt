@@ -80,7 +80,7 @@ fun LegacyModalBottomSheet(
             containerColor = resolvedContainerColor,
             // 底部弹窗形状收敛到 `CpShapes.sheet` —— 原先这里、`MoreOptionsSheet`、
             // `DownloadsScreen` 各写了一遍同样的「上两角 32dp」，改一次要改三处。
-            shape = CpShapes.sheet,
+            shape = CpShapes.sheetShape(),
             dragHandle = {
                 BottomSheetDefaults.DragHandle(
                     color = MaterialTheme.colorScheme.outlineVariant,

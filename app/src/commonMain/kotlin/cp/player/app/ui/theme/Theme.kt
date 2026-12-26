@@ -108,6 +108,8 @@ fun CpTheme(
      * 各款字体的单独开关状态（对应 [AppFontFace]），未显式指定时默认全部开启。
      */
     fontFaceEnabled: Map<AppFontFace, Boolean> = defaultFontFaceEnabledMap,
+    /** 是否启用连续曲率平滑圆角（同时控制 `MaterialTheme.shapes` 与 [LocalSmoothCornersEnabled]）。 */
+    smoothCorners: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val dark = when (themeMode) {
@@ -220,6 +222,7 @@ fun CpTheme(
         LocalThemeMode provides themeMode,
         LocalIsDarkTheme provides dark,
         LocalPureBlack provides (dark && pureBlack),
+        LocalSmoothCornersEnabled provides smoothCorners,
         LocalAppFontFamilies provides appFontFamilies,
     ) {
         // Expressive 主题：相对普通 `MaterialTheme` 的差别就是注入 `MotionScheme`，
@@ -232,7 +235,7 @@ fun CpTheme(
             colorScheme = colorScheme,
             motionScheme = motionScheme,
             typography = typography,
-            shapes = AppShapes,
+            shapes = if (smoothCorners) SmoothAppShapes else AppShapes,
         ) {
             // 移动端/移动预览全局关闭水波纹，把按压反馈交给形状变形、缩放与挤让；
             // 桌面端保留极轻的 hover/focus 反馈同时淡化点击波纹。

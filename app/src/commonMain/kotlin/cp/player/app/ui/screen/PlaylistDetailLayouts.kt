@@ -587,7 +587,7 @@ internal fun ExpressiveClusterButton(
         animationSpec = CpMotion.spatialFast(),
         label = "playlist_action_corner_${action.id}",
     )
-    val shape = RoundedCornerShape(cornerRadius)
+    val shape = cp.player.app.ui.theme.rememberCpCornerShape(cornerRadius)
 
     val targetContainer = when {
         action.active -> colors.primaryContainer

@@ -292,7 +292,7 @@ fun CpCardRowSkeleton(
             // （与 `MobileHomeSkeleton` 里卡片用 Low 是同一条理由。）
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = if (segmented) legacySegmentShape(index, rows) else MaterialTheme.shapes.largeIncreased,
+                shape = if (segmented) legacySegmentShape(index, rows, smooth = cp.player.app.ui.theme.LocalSmoothCornersEnabled.current) else MaterialTheme.shapes.largeIncreased,
                 color = cpCardSurface(),
             ) {
                 Row(
@@ -352,7 +352,7 @@ fun CpContactListSkeleton(
         repeat(rows) { index ->
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = legacySegmentShape(index, rows),
+                shape = legacySegmentShape(index, rows, smooth = cp.player.app.ui.theme.LocalSmoothCornersEnabled.current),
                 color = cpCardSurface(),
             ) {
                 Row(

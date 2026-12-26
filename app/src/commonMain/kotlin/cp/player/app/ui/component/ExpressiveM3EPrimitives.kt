@@ -219,59 +219,13 @@ class CpSmoothCornerShape(
     private val cornerRadius: Dp,
     private val smoothness: Float = 4f,
 ) : Shape {
-
-    private data class Corner(val cx: Double, val cy: Double, val a0: Double, val a1: Double)
+    private val delegate = cp.player.app.ui.theme.SmoothCornerShape(cornerRadius, smoothness)
 
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density,
-    ): Outline {
-        val w = size.width
-        val h = size.height
-        val r = with(density) { cornerRadius.toPx() }.coerceIn(0f, minOf(w, h) / 2f)
-        val path = Path()
-        if (r <= 0.5f) {
-            path.addRect(Rect(0f, 0f, w, h))
-            return Outline.Generic(path)
-        }
-
-        val n = smoothness.coerceAtLeast(2f).toDouble()
-        val rd = r.toDouble()
-        val steps = 26
-
-        // 超椭圆角点：以 (cx, cy) 为该角圆弧中心、半径 rd，取角度 theta 处的外四分之一弧点。
-        // n=2 是普通圆；n>2 时曲线更贴直边、在角部更方满，即连续圆角（squircle）。
-        fun cornerPoint(cx: Double, cy: Double, theta: Double): Offset {
-            val c = cos(theta)
-            val s = sin(theta)
-            val e = 2.0 / n
-            val x = cx + rd * sign(c) * abs(c).pow(e)
-            val y = cy + rd * sign(s) * abs(s).pow(e)
-            return Offset(x.toFloat(), y.toFloat())
-        }
-
-        // 顺时针绕四角：TL(π→3π/2) → TR(3π/2→2π) → BR(0→π/2) → BL(π/2→π)。
-        // 每段弧的 i=0 采样点正是上一条直边的终点，lineTo 过去即自动连上直边，无需手动画线；
-        // 末角结束后 close() 补上左边。角度端点的浮点误差在亚像素级，不影响填充。
-        val corners = listOf(
-            Corner(rd, rd, PI, 3.0 * PI / 2.0),
-            Corner(w - rd, rd, 3.0 * PI / 2.0, 2.0 * PI),
-            Corner(w - rd, h - rd, 0.0, PI / 2.0),
-            Corner(rd, h - rd, PI / 2.0, PI),
-        )
-
-        corners.forEachIndexed { index, corner ->
-            for (i in 0..steps) {
-                val t = i / steps.toDouble()
-                val theta = corner.a0 + (corner.a1 - corner.a0) * t
-                val p = cornerPoint(corner.cx, corner.cy, theta)
-                if (index == 0 && i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
-            }
-        }
-        path.close()
-        return Outline.Generic(path)
-    }
+    ): Outline = delegate.createOutline(size, layoutDirection, density)
 
     override fun equals(other: Any?): Boolean =
         other is CpSmoothCornerShape &&

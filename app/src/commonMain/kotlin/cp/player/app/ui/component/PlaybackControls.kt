@@ -239,7 +239,7 @@ private fun PlayPauseSurface(
             haptics.perform(cp.player.app.ui.feedback.CpHaptic.Confirm)
             onClick()
         },
-        shape = RoundedCornerShape(corner),
+        shape = cp.player.app.ui.theme.rememberCpCornerShape(corner),
         modifier = modifier,
         color = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,

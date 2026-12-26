@@ -375,7 +375,7 @@ fun CpCoverPlaceholder(
     }
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(corner))
+            .clip(cp.player.app.ui.theme.rememberCpCornerShape(corner))
             .background(backgroundBrush),
         contentAlignment = Alignment.Center,
     ) {
@@ -605,7 +605,7 @@ fun Modifier.cpBounceClickable(
 
 @Composable
 fun Modifier.cpExpressiveClip(radius: Dp = 28.dp): Modifier =
-    this.clip(RoundedCornerShape(radius))
+    this.clip(cp.player.app.ui.theme.rememberCpCornerShape(radius))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

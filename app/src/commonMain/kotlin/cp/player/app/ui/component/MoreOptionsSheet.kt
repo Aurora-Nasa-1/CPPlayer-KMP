@@ -1159,7 +1159,7 @@ private fun SheetQuickActionTile(
         modifier = modifier
             .height(SheetQuickActionHeight)
             .cpPressScale(interaction, pressedScale = 0.96f),
-        shape = RoundedCornerShape(corner),
+        shape = cp.player.app.ui.theme.rememberCpCornerShape(corner),
         color = bg,
         contentColor = ink,
         interactionSource = interaction,

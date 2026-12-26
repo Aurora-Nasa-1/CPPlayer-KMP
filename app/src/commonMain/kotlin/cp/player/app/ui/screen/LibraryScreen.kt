@@ -928,7 +928,13 @@ internal fun LocalCategoryGrid(
                     row.forEachIndexed { columnIndex, item ->
                         LocalCategoryTile(
                             item = item,
-                            shape = legacySegmentGridShape(rowIndex, rows.size, columnIndex, row.size),
+                            shape = legacySegmentGridShape(
+                                rowIndex,
+                                rows.size,
+                                columnIndex,
+                                row.size,
+                                smooth = cp.player.app.ui.theme.LocalSmoothCornersEnabled.current,
+                            ),
                             onClick = { onOpenLocal(item.tab) },
                             modifier = Modifier.weight(1f),
                         )

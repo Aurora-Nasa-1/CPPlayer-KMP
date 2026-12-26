@@ -192,9 +192,13 @@ fun LegacyListItem(
  * 需要"按下变形"时用 [rememberSegmentShape]；这个函数保留给**没有按压态**的
  * 调用点（例如 SettingsKit 里由外层 `Switch` 承担交互的行）。
  */
-fun legacySegmentShape(index: Int, total: Int): Shape {
+fun legacySegmentShape(
+    index: Int,
+    total: Int,
+    smooth: Boolean = false,
+): Shape {
     val c = segmentCorners(index, total)
-    return RoundedCornerShape(c[0], c[1], c[2], c[3])
+    return cp.player.app.ui.theme.cpCornerShape(c[0], c[1], c[2], c[3], smooth = smooth)
 }
 
 /**
@@ -213,16 +217,18 @@ fun legacySegmentGridShape(
     rowCount: Int,
     column: Int,
     rowSize: Int,
+    smooth: Boolean = false,
 ): Shape {
     val top = row == 0
     val bottom = row == rowCount - 1
     val start = column == 0
     val end = column == rowSize - 1
-    return RoundedCornerShape(
+    return cp.player.app.ui.theme.cpCornerShape(
         topStart = if (top && start) SegmentOuterRadius else SegmentInnerRadius,
         topEnd = if (top && end) SegmentOuterRadius else SegmentInnerRadius,
         bottomEnd = if (bottom && end) SegmentOuterRadius else SegmentInnerRadius,
         bottomStart = if (bottom && start) SegmentOuterRadius else SegmentInnerRadius,
+        smooth = smooth,
     )
 }
 
@@ -247,12 +253,13 @@ fun rememberSegmentShape(
     swiping: Boolean = false,
 ): Shape {
     val targetRadius = if (emphasized) EmphasizedPillRadius else SegmentOuterRadius
+    val smooth = cp.player.app.ui.theme.LocalSmoothCornersEnabled.current
     val morph by animateFloatAsState(
         targetValue = if (pressed || emphasized || swiping) 1f else 0f,
         animationSpec = CpMotion.spatial(),
         label = "segmentShapeMorph",
     )
-    return segmentShapeAt(index, total, morph, targetOuterRadius = targetRadius)
+    return segmentShapeAt(index, total, morph, targetOuterRadius = targetRadius, smooth = smooth)
 }
 
 /**
@@ -272,13 +279,15 @@ fun segmentShapeAt(
     morph: Float,
     outerRadius: Dp = SegmentOuterRadius,
     targetOuterRadius: Dp = outerRadius,
+    smooth: Boolean = false,
 ): Shape {
     val c = segmentCorners(index, total, outerRadius)
-    return RoundedCornerShape(
+    return cp.player.app.ui.theme.cpCornerShape(
         topStart = lerp(c[0], targetOuterRadius, morph),
         topEnd = lerp(c[1], targetOuterRadius, morph),
         bottomEnd = lerp(c[2], targetOuterRadius, morph),
         bottomStart = lerp(c[3], targetOuterRadius, morph),
+        smooth = smooth,
     )
 }
 

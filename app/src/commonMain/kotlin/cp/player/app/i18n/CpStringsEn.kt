@@ -261,6 +261,8 @@ object CpStringsEn : CpStrings {
 
         override val pureBlack = "Pure black"
         override val pureBlackNote = "Use a pure black background in the dark theme — easier on OLED screens"
+        override val smoothCorners = "Smooth corners"
+        override val smoothCornersNote = "Use continuous squircle corners for the player, artwork, cards, bars, and sheets"
         override val autoHideBottomBar = "Auto-hide bottom bar"
         override val autoHideBottomBarNote =
             "Collapse the bottom navigation bar when scrolling up, bring it back when scrolling down"

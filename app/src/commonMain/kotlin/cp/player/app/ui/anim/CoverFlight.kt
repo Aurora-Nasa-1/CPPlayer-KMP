@@ -371,6 +371,7 @@ private fun CoverFlightRenderer(
     val corner = flight.fromCorner + (toCorner - flight.fromCorner) * t
     val scale = 1f + 0.05f * (1f - t) * lift
 
+    val smoothCorners = cp.player.app.ui.theme.LocalSmoothCornersEnabled.current
     if (fade > 0.004f && width > 0f && height > 0f) {
         Box(
             Modifier
@@ -380,7 +381,7 @@ private fun CoverFlightRenderer(
                     alpha = fade
                     scaleX = scale
                     scaleY = scale
-                    shape = RoundedCornerShape(corner)
+                    shape = cp.player.app.ui.theme.cpCornerShape(corner, smooth = smoothCorners)
                     clip = true
                     shadowElevation = with(density) { 12.dp.toPx() } * (1f - t) * (0.5f + 0.5f * lift)
                 }

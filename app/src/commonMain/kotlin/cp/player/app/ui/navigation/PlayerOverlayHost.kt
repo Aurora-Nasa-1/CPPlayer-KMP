@@ -253,6 +253,7 @@ internal fun PlayerOverlayHost(
         tween(CpMotion.PlayerExpandMs, easing = FastOutSlowInEasing)
     } else CpMotion.effects<Float>()
 
+    val smoothCorners = cp.player.app.ui.theme.LocalSmoothCornersEnabled.current
     Box(modifier.fillMaxSize()) {
         transition.AnimatedVisibility(
             visible = { it },
@@ -287,7 +288,13 @@ internal fun PlayerOverlayHost(
                     if (clip) {
                         val top = topScreenCorner * rounding
                         val bottom = bottomScreenCorner * rounding
-                        shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+                        shape = cp.player.app.ui.theme.cpCornerShape(
+                            topStart = top,
+                            topEnd = top,
+                            bottomEnd = bottom,
+                            bottomStart = bottom,
+                            smooth = smoothCorners,
+                        )
                     }
                 }
                 Box(Modifier.fillMaxSize().then(sheet)) {

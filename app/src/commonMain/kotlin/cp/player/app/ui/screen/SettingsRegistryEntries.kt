@@ -86,6 +86,12 @@ internal fun generalEntries(): List<SettingsEntry> = listOf(
                     subtitleOf = { it.appearance.pureBlackNote },
                     keywords = listOf("纯黑", "oled", "amoled", "纯黑背景", "黑色", "省电", "black"),
                 )
+                item(
+                    id = "appearance_smooth_corners",
+                    titleOf = { it.appearance.smoothCorners },
+                    subtitleOf = { it.appearance.smoothCornersNote },
+                    keywords = listOf("平滑圆角", "连续圆角", "圆角", "超椭圆", "squircle", "smooth corners", "continuous corners", "corner", "shape"),
+                )
             }
             section({ it.appearance.sectionCustomBackground }) {
                 item(

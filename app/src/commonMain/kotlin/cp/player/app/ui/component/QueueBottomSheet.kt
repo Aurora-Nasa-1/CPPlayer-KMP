@@ -332,7 +332,7 @@ fun QueueContent(
         }
     }
 
-    val containerShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val containerShape = cp.player.app.ui.theme.rememberCpCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
     Box(
         modifier = modifier
@@ -461,7 +461,7 @@ fun QueueContent(
                 if (isSearchActive) {
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = cp.player.app.ui.theme.rememberCpCornerShape(18.dp),
                         color = rowCardColor,
                     ) {
                         Row(
@@ -521,7 +521,7 @@ fun QueueContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false),
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                shape = cp.player.app.ui.theme.rememberCpCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 color = listLayerColor,
             ) {
                 LazyScrollColumn(
@@ -951,7 +951,7 @@ private fun QueueOverlayActionButton(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(16.dp),
+        shape = cp.player.app.ui.theme.rememberCpCornerShape(16.dp),
         color = containerColor,
         contentColor = contentColor,
         shadowElevation = 0.dp,
@@ -1044,7 +1044,8 @@ private fun QueueRow(
         animationSpec = CpMotion.spatial(),
         label = "queueCoverCornerMorph",
     )
-    val coverShape = remember(coverCorner) { RoundedCornerShape(coverCorner) }
+    val coverShape = cp.player.app.ui.theme.rememberCpCornerShape(coverCorner)
+    val rowShape = cp.player.app.ui.theme.rememberCpCornerShape(rowCorner)
     val scale by animateFloatAsState(
         targetValue = if (dragging) 1.02f else 1f,
         animationSpec = CpMotion.spatial(),
@@ -1071,10 +1072,10 @@ private fun QueueRow(
                     scaleX = scale
                     scaleY = scale
                     this.shadowElevation = shadowElevation.toPx()
-                    shape = RoundedCornerShape(rowCorner)
+                    shape = rowShape
                     clip = false
                 },
-            shape = remember(rowCorner) { RoundedCornerShape(rowCorner) },
+            shape = rowShape,
             color = animatedBg,
         ) {
             Row(

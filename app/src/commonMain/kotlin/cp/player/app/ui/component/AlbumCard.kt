@@ -101,7 +101,7 @@ fun AlbumItem(
                     Modifier
                         .size(52.dp)
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(thumbCorner))
+                        .clip(cp.player.app.ui.theme.rememberCpCornerShape(thumbCorner))
                         .background(cpNestedSurface()),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -360,7 +360,7 @@ fun AlbumCoverThumb(
     Box(
         modifier
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(corner))
+            .clip(cp.player.app.ui.theme.rememberCpCornerShape(corner))
             .background(cpNestedSurface()),
         contentAlignment = Alignment.Center,
     ) {

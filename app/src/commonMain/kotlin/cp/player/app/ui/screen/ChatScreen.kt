@@ -66,7 +66,6 @@ import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.CpChatBubblesSkeleton
 import cp.player.app.ui.component.CpLoadingIndicator
 import cp.player.app.ui.component.CpRouteScaffold
-import cp.player.app.ui.component.CpSmoothCornerShape
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LazyScrollColumn
@@ -401,7 +400,7 @@ private fun EmbeddedPeerHeader(
     onOpenProfile: (() -> Unit)?,
     onClose: () -> Unit,
 ) {
-    val shape = remember { CpSmoothCornerShape(22.dp) }
+    val shape = cp.player.app.ui.theme.rememberCpCornerShape(22.dp)
     Surface(
         shape = shape,
         color = cpCardSurface(),

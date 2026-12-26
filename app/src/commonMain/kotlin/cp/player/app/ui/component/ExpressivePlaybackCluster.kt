@@ -160,7 +160,7 @@ fun CpPlayPauseButton(
         },
         modifier = modifier.size(size),
         enabled = enabled,
-        shape = RoundedCornerShape(corner),
+        shape = cp.player.app.ui.theme.rememberCpCornerShape(corner),
         color = containerColor,
         contentColor = contentColor,
         interactionSource = interaction,
@@ -245,11 +245,11 @@ fun CpExpressiveConnectedIconCluster(
             )
             val startR = if (index == 0) outerRadius else innerCorner
             val endR = if (index == actions.lastIndex) outerRadius else innerCorner
-            val shape = RoundedCornerShape(
+            val shape = cp.player.app.ui.theme.rememberCpCornerShape(
                 topStart = startR,
-                bottomStart = startR,
                 topEnd = endR,
                 bottomEnd = endR,
+                bottomStart = startR,
             )
             Surface(
                 onClick = action.onClick,
@@ -403,7 +403,7 @@ fun CpExpressiveTransportCluster(
                 .weight(playWeight)
                 .height(resolvedHeight)
                 .cpPressScale(playInteraction, pressedScale = 0.96f),
-            shape = RoundedCornerShape(playCorner.coerceAtLeast(0.dp)),
+            shape = cp.player.app.ui.theme.rememberCpCornerShape(playCorner.coerceAtLeast(0.dp)),
             color = centerBg,
             contentColor = centerInk,
             interactionSource = playInteraction,
@@ -469,7 +469,7 @@ private fun ExpressiveSkipPill(
         modifier = modifier
             .height(height)
             .cpPressScale(interactionSource, pressedScale = 0.96f),
-        shape = RoundedCornerShape(corner.coerceAtLeast(0.dp)),
+        shape = cp.player.app.ui.theme.rememberCpCornerShape(corner.coerceAtLeast(0.dp)),
         color = containerColor,
         contentColor = contentColor,
         interactionSource = interactionSource,

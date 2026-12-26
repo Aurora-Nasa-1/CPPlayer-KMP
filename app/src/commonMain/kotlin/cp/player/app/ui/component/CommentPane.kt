@@ -346,7 +346,7 @@ private fun CommentRow(
     modifier: Modifier = Modifier,
 ) {
     val isDark = LocalIsDarkTheme.current
-    val cardShape = remember { CpSmoothCornerShape(22.dp) }
+    val cardShape = cp.player.app.ui.theme.rememberCpCornerShape(22.dp)
     val resolvedBg = if (comment.isHot) {
         lerp(cardColor, MaterialTheme.colorScheme.tertiaryContainer, if (isDark) 0.16f else 0.22f)
     } else {
@@ -449,7 +449,7 @@ private fun FloorSection(
         ) {
             if (floor != null) {
                 Surface(
-                    shape = CpSmoothCornerShape(18.dp),
+                    shape = cp.player.app.ui.theme.rememberCpCornerShape(18.dp),
                     color = floorColor,
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 ) {

@@ -503,10 +503,10 @@ internal fun AppNavigationBar(
         else -> BorderStroke(width = 1.dp, brush = floatingRimBrush)
     }
     val barShape = if (isFullWidth) {
-        RoundedCornerShape(topStart = animatedCorner, topEnd = animatedCorner)
+        cp.player.app.ui.theme.rememberCpCornerShape(topStart = animatedCorner, topEnd = animatedCorner)
     } else {
         val clampedCornerDp = animatedCorner.coerceAtMost((contentHeight.value / 2f).dp)
-        RoundedCornerShape(clampedCornerDp)
+        cp.player.app.ui.theme.rememberCpCornerShape(clampedCornerDp)
     }
     // 悬浮胶囊顶部额外留出阴影呼吸余量：在常规/收缩裁切时都不会切掉顶边或顶部阴影。
     val topShadowRoom = if (isFullWidth) 0.dp else 12.dp
@@ -584,7 +584,7 @@ internal fun AppNavigationBar(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .clip(RoundedCornerShape(20.dp))
+                                .clip(cp.player.app.ui.theme.rememberCpCornerShape(20.dp))
                                 .clickable(
                                     enabled = collapse < 0.95f,
                                     onClick = { handleTabClick(tab, selected) },

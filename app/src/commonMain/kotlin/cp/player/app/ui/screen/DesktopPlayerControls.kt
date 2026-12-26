@@ -842,7 +842,7 @@ private fun PlayerPlayPauseButton(
     Surface(
         onClick = onClick,
         modifier = Modifier.size(size).cpPressScale(interaction, pressedScale = 0.96f),
-        shape = RoundedCornerShape(corner),
+        shape = cp.player.app.ui.theme.rememberCpCornerShape(corner),
         color = if (subtle) colors.primaryContainer else colors.primary,
         contentColor = iconColor,
         border = subtleBorder,

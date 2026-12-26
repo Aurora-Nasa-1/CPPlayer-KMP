@@ -386,7 +386,7 @@ internal fun CpContextMenuPanel(
     val menuPanelPadding = 3.dp
     val panelShape = MaterialTheme.shapes.extraLarge
     val groupOuterRadius = 25.dp
-    val groupShape = RoundedCornerShape(groupOuterRadius)
+    val groupShape = cp.player.app.ui.theme.rememberCpCornerShape(groupOuterRadius)
     val groupInnerPadding = 2.dp
     val rowOuterRadius = 23.dp
     val panelBorder = if (liquidGlass) {
@@ -621,7 +621,13 @@ private fun CpContextMenuRow(
     // ⚠️ 这里**不用** rememberSegmentShape：它内部有自己的 spatial() 进度，
     // 与下面变色的 morph 不是同一个动画，必然错拍。直接以 morph 插值四角，
     // 圆角与颜色由同一条进度驱动、同拍起止（见 segmentShapeAt 的 KDoc）。
-    val segmentShape = segmentShapeAt(segmentIndex, segmentTotal, morph, outerRadius = outerRadius)
+    val segmentShape = segmentShapeAt(
+        segmentIndex,
+        segmentTotal,
+        morph,
+        outerRadius = outerRadius,
+        smooth = cp.player.app.ui.theme.LocalSmoothCornersEnabled.current,
+    )
     // 颜色不走独立的 animateColorAsState（那会和圆角的 morph 各跑各的、错拍）：
     // 直接按 morph 在「静止底 ↔ 悬停色」之间 lerp，按下再在此之上叠状态层。
     // 选中项静止即满进度（morph 目标 1），自动得到悬停色填充，不必再单列分支。

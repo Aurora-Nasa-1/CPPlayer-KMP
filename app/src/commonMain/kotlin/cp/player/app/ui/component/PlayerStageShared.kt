@@ -170,7 +170,7 @@ internal fun PlayerArtworkStage(
         animationSpec = CpMotion.spatialSlow(),
         label = "playerArtworkElevation",
     )
-    val shape = remember(corner) { RoundedCornerShape(corner) }
+    val shape = cp.player.app.ui.theme.rememberCpCornerShape(corner)
     val targetPx = with(LocalDensity.current) { size.toPx() }.toInt().coerceIn(160, 1024)
 
     val borderBrush = remember(isDark) {

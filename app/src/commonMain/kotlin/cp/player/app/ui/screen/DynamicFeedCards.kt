@@ -81,7 +81,6 @@ import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpExpandableText
 import cp.player.app.ui.component.CpLoadingIndicator
 import cp.player.app.ui.component.CpShimmerBox
-import cp.player.app.ui.component.CpSmoothCornerShape
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LiquidGlassPreset
 import cp.player.app.ui.component.LocalLiquidGlassEnabled
@@ -127,7 +126,7 @@ internal fun DynamicPostCard(
     val isOwn = selfId.isNotBlank() && post.userId == selfId
     val isDark = LocalIsDarkTheme.current
     val liquidGlass = LocalLiquidGlassEnabled.current
-    val cardShape = remember { CpSmoothCornerShape(28.dp) }
+    val cardShape = cp.player.app.ui.theme.rememberCpCornerShape(28.dp)
     val isQuoteHighlight = post.text.length in 1..64 &&
         post.imageUrls.isEmpty() &&
         !post.hasResource &&
@@ -299,7 +298,7 @@ private fun DynamicEditorialQuote(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = CpSmoothCornerShape(20.dp),
+        shape = cp.player.app.ui.theme.rememberCpCornerShape(20.dp),
         color = cpNestedSurface(),
     ) {
         Row(
@@ -514,7 +513,7 @@ private fun DynamicImageGrid(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEachIndexed { colIndex, url ->
                     val isLastOverflow = overflow > 0 && rowIndex == rows.lastIndex && colIndex == row.lastIndex
-                    val shape = remember(cornerRadius) { CpSmoothCornerShape(cornerRadius) }
+                    val shape = cp.player.app.ui.theme.rememberCpCornerShape(cornerRadius)
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -565,8 +564,8 @@ private fun DynamicResourceCard(
     val container = MaterialTheme.colorScheme.secondaryContainer
     val onContainer = MaterialTheme.colorScheme.onSecondaryContainer
     val glow = MaterialTheme.colorScheme.tertiary
-    val cardShape = remember { CpSmoothCornerShape(20.dp) }
-    val thumbShape = remember { CpSmoothCornerShape(14.dp) }
+    val cardShape = cp.player.app.ui.theme.rememberCpCornerShape(20.dp)
+    val thumbShape = cp.player.app.ui.theme.rememberCpCornerShape(14.dp)
 
     Surface(
         modifier = modifier
@@ -669,7 +668,7 @@ private fun DynamicForwardCard(
     onPreviewImage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = remember { CpSmoothCornerShape(20.dp) }
+    val shape = cp.player.app.ui.theme.rememberCpCornerShape(20.dp)
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
@@ -784,7 +783,7 @@ internal fun DynamicSkeletonCard() {
     val highlight = MaterialTheme.colorScheme.surfaceBright
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = CpSmoothCornerShape(28.dp),
+        shape = cp.player.app.ui.theme.rememberCpCornerShape(28.dp),
         color = cpCardSurface(),
     ) {
         Column(Modifier.fillMaxWidth().padding(20.dp)) {
@@ -800,7 +799,7 @@ internal fun DynamicSkeletonCard() {
             Spacer(Modifier.height(8.dp))
             CpShimmerBox(Modifier.fillMaxWidth(0.74f).height(14.dp), MaterialTheme.shapes.extraSmall, base, highlight)
             Spacer(Modifier.height(14.dp))
-            CpShimmerBox(Modifier.fillMaxWidth().height(84.dp), CpSmoothCornerShape(20.dp), base, highlight)
+            CpShimmerBox(Modifier.fillMaxWidth().height(84.dp), cp.player.app.ui.theme.rememberCpCornerShape(20.dp), base, highlight)
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 repeat(3) {

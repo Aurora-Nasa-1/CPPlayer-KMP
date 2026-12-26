@@ -137,7 +137,7 @@ fun PlaylistItem(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier.size(60.dp).aspectRatio(1f).clip(RoundedCornerShape(thumbCorner))
+                    Modifier.size(60.dp).aspectRatio(1f).clip(cp.player.app.ui.theme.rememberCpCornerShape(thumbCorner))
                         .background(cpNestedSurface())
                         .coverFlightSource(CoverFlight.playlistKey(playlist.resourceId), thumbCorner),
                     contentAlignment = Alignment.Center,

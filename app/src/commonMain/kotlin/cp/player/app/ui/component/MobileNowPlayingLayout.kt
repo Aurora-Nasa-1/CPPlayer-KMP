@@ -752,7 +752,7 @@ private fun PlayerIconButton(
             .semantics {
                 if (selected != null) this.selected = selected
             },
-        shape = RoundedCornerShape(corner.coerceAtLeast(0.dp)),
+        shape = cp.player.app.ui.theme.rememberCpCornerShape(corner.coerceAtLeast(0.dp)),
         color = containerColor,
         contentColor = contentColor,
         interactionSource = interactionSource,

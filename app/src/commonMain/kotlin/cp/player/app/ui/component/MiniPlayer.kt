@@ -320,7 +320,7 @@ fun SharedTransitionScope.MiniPlayer(
         animationSpec = CpMotion.spatial(),
         label = "miniCoverCornerMorph",
     )
-    val coverShape = remember(coverCorner) { RoundedCornerShape(coverCorner.coerceAtLeast(0.dp)) }
+    val coverShape = cp.player.app.ui.theme.rememberCpCornerShape(coverCorner.coerceAtLeast(0.dp))
     val press = rememberPressedScale()
     val s = cpStrings()
     val showLyrics by AppModel.showMiniPlayerLyricsFlow.collectAsState()
@@ -450,14 +450,12 @@ fun SharedTransitionScope.MiniPlayer(
         animationSpec = CpMotion.spatial(),
         label = "miniPlayerTopCorner",
     )
-    val currentShape = remember(animatedTopCorner, animatedBottomCorner) {
-        RoundedCornerShape(
-            topStart = animatedTopCorner.coerceAtLeast(0.dp),
-            topEnd = animatedTopCorner.coerceAtLeast(0.dp),
-            bottomStart = animatedBottomCorner.coerceAtLeast(0.dp),
-            bottomEnd = animatedBottomCorner.coerceAtLeast(0.dp),
-        )
-    }
+    val currentShape = cp.player.app.ui.theme.rememberCpCornerShape(
+        topStart = animatedTopCorner.coerceAtLeast(0.dp),
+        topEnd = animatedTopCorner.coerceAtLeast(0.dp),
+        bottomEnd = animatedBottomCorner.coerceAtLeast(0.dp),
+        bottomStart = animatedBottomCorner.coerceAtLeast(0.dp),
+    )
 
     // 队列弹层 / 「更多」弹层的开关。
     var showQueueSheet by remember { mutableStateOf(false) }

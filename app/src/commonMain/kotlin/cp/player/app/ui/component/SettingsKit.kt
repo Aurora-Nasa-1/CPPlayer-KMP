@@ -584,7 +584,7 @@ internal fun SettingsOptionBlockItem(
     controlContent: @Composable () -> Unit,
 ) {
     Surface(
-        shape = legacySegmentShape(index, total),
+        shape = legacySegmentShape(index, total, smooth = cp.player.app.ui.theme.LocalSmoothCornersEnabled.current),
         color = resolveContainer(containerColor),
         modifier = modifier.fillMaxWidth().heightIn(min = CpSpacing.formRowMinHeight),
     ) {
@@ -699,7 +699,7 @@ fun SettingsSliderItem(
     containerColor: Color = Color.Unspecified,
 ) {
     Surface(
-        shape = legacySegmentShape(index, total),
+        shape = legacySegmentShape(index, total, smooth = cp.player.app.ui.theme.LocalSmoothCornersEnabled.current),
         color = resolveContainer(containerColor),
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -900,7 +900,7 @@ fun SettingsTextInputItem(
     val strings = cpStrings()
 
     Surface(
-        shape = legacySegmentShape(index, total),
+        shape = legacySegmentShape(index, total, smooth = cp.player.app.ui.theme.LocalSmoothCornersEnabled.current),
         color = resolveContainer(containerColor),
         modifier = modifier.fillMaxWidth().heightIn(min = CpSpacing.formRowMinHeight),
     ) {

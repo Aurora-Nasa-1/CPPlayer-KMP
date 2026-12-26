@@ -60,7 +60,6 @@ import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.component.CpAutoSizeText
 import cp.player.app.ui.component.CpCoverPolygons
 import cp.player.app.ui.component.CpMorphShape
-import cp.player.app.ui.component.CpSmoothCornerShape
 import cp.player.app.ui.component.CpShapeBadge
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
@@ -474,7 +473,7 @@ private fun HomeSpotlightCard(
     Surface(
         onClick = entry.onClick,
         interactionSource = interaction,
-        shape = CpSmoothCornerShape(28.dp),
+        shape = cp.player.app.ui.theme.rememberCpCornerShape(28.dp),
         color = containerColor,
         contentColor = contentColor,
         modifier = modifier
@@ -700,7 +699,7 @@ private fun DesktopQuickEntryCard(
     Surface(
         onClick = entry.onClick,
         interactionSource = interaction,
-        shape = CpSmoothCornerShape(26.dp),
+        shape = cp.player.app.ui.theme.rememberCpCornerShape(26.dp),
         color = containerColor,
         contentColor = contentColor,
         modifier = modifier
@@ -806,7 +805,7 @@ private fun HomeSecondaryEntry(
     Surface(
         onClick = entry.onClick,
         interactionSource = interaction,
-        shape = CpSmoothCornerShape(24.dp),
+        shape = cp.player.app.ui.theme.rememberCpCornerShape(24.dp),
         color = cpCardSurface(),
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = modifier
@@ -953,7 +952,7 @@ internal fun HomeGenreExploreCards(
                     val interaction = remember { MutableInteractionSource() }
                     Surface(
                         onClick = { onSelectGenre(query) },
-                        shape = CpSmoothCornerShape(24.dp),
+                        shape = cp.player.app.ui.theme.rememberCpCornerShape(24.dp),
                         color = bg,
                         contentColor = fg,
                         interactionSource = interaction,

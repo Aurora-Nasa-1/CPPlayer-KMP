@@ -241,7 +241,7 @@ private fun DownloadsScreenContent(model: DownloadsScreenModel, modifier: Modifi
         Surface(
             Modifier.fillMaxSize(),
             // 同 LegacyScaffold：底部弹窗形状统一取 `CpShapes.sheet`。
-            shape = CpShapes.sheet,
+            shape = CpShapes.sheetShape(),
             // 面板底 = 页面层；卡片取 `settingsRowContainer()`（= 卡片层）。
             // ⚠️ 两者**必须**分属不同层：曾经面板与卡片都用 `surfaceContainerLow`，
             // 浅色下完全同色、整列任务糊成一片（离屏渲图实测：卡片边界只剩进度条那一根线），

@@ -1322,6 +1322,7 @@ internal fun AppTheme(content: @Composable () -> Unit) {
         cp.player.app.ui.theme.resolveFixedSeedColor(fixedColorPresetId)
     }
     val pureBlack by AppModel.pureBlackFlow.collectAsState()
+    val smoothCorners by AppModel.smoothCornersFlow.collectAsState()
     val paletteStyle by AppModel.paletteStyleFlow.collectAsState()
     val coverSeed by AppModel.coverSeedFlow.collectAsState()
     val wallpaperSeed by AppModel.wallpaperSeedFlow.collectAsState()
@@ -1343,6 +1344,7 @@ internal fun AppTheme(content: @Composable () -> Unit) {
         customBackgroundSeed = customBgInterfaceSeed,
         fontRoundness = fontRoundness,
         fontFaceEnabled = fontFaceEnabled,
+        smoothCorners = smoothCorners,
         // 触觉执行器必须在内容**之前**提供：它依赖 LocalView，而 LocalView 要在
         // setContent 的组合树里才拿得到宿主 View。放在主题内层可以保证
         // Navigator / 各 Screen 都在作用域内。

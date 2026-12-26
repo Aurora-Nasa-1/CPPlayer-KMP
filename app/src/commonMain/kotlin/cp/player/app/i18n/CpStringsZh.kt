@@ -261,6 +261,8 @@ object CpStringsZh : CpStrings {
 
         override val pureBlack = "纯黑模式"
         override val pureBlackNote = "深色下使用纯黑背景，OLED 更省电"
+        override val smoothCorners = "平滑圆角"
+        override val smoothCornersNote = "为全屏播放器、封面、卡片、底栏与弹层启用连续曲率圆角"
         override val autoHideBottomBar = "自动隐藏底栏"
         override val autoHideBottomBarNote = "上滑收起底栏，下滑恢复"
         override val bottomBarStyle = "底栏样式"

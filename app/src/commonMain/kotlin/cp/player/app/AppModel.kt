@@ -489,6 +489,10 @@ object AppModel {
     fun pureBlack(): Boolean = appearance.pureBlackPref.read()
     fun setPureBlack(enabled: Boolean) = appearance.pureBlackPref.set(enabled)
 
+    val smoothCornersFlow: StateFlow<Boolean> get() = appearance.smoothCornersPref.flow
+    fun smoothCorners(): Boolean = appearance.smoothCornersPref.read()
+    fun setSmoothCorners(enabled: Boolean) = appearance.smoothCornersPref.set(enabled)
+
     val fluidBackgroundFlow: StateFlow<Boolean> get() = appearance.fluidBackgroundPref.flow
     fun fluidBackground(): Boolean = appearance.fluidBackgroundPref.read()
     fun setFluidBackground(enabled: Boolean) = appearance.fluidBackgroundPref.set(enabled)

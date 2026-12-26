@@ -62,7 +62,6 @@ import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpDialog
 import cp.player.app.ui.component.CpLinearProgress
 import cp.player.app.ui.component.CpLoadingIndicator
-import cp.player.app.ui.component.CpSmoothCornerShape
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LegacyModalBottomSheet
@@ -273,7 +272,7 @@ internal fun DynamicCommentSheet(
 @Composable
 private fun DynamicCommentRow(comment: Comment) {
     Surface(
-        shape = CpSmoothCornerShape(18.dp),
+        shape = cp.player.app.ui.theme.rememberCpCornerShape(18.dp),
         color = cpSheetInnerSurface(),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -425,7 +424,7 @@ internal fun DynamicComposer(
                 minLines = 3,
                 maxLines = 6,
                 isError = length > 140,
-                shape = CpSmoothCornerShape(20.dp),
+                shape = cp.player.app.ui.theme.rememberCpCornerShape(20.dp),
             )
 
             Row(
@@ -447,7 +446,7 @@ internal fun DynamicComposer(
 
             if (songTitle != null) {
                 Surface(
-                    shape = CpSmoothCornerShape(20.dp),
+                    shape = cp.player.app.ui.theme.rememberCpCornerShape(20.dp),
                     color = if (hasAttachment) MaterialTheme.colorScheme.secondaryContainer else cpSheetInnerSurface(),
                     contentColor = if (hasAttachment) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.fillMaxWidth(),
@@ -458,7 +457,7 @@ internal fun DynamicComposer(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Box(
-                            Modifier.size(44.dp).clip(CpSmoothCornerShape(10.dp)),
+                            Modifier.size(44.dp).clip(cp.player.app.ui.theme.rememberCpCornerShape(10.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
                             CpCoverPlaceholder(Modifier.fillMaxSize(), corner = 10.dp)
@@ -494,7 +493,7 @@ internal fun DynamicComposer(
                 }
             } else if (!canPublishText) {
                 Surface(
-                    shape = CpSmoothCornerShape(16.dp),
+                    shape = cp.player.app.ui.theme.rememberCpCornerShape(16.dp),
                     color = cpSheetInnerSurface(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -570,7 +569,7 @@ internal fun ForwardDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Surface(
-                    shape = CpSmoothCornerShape(16.dp),
+                    shape = cp.player.app.ui.theme.rememberCpCornerShape(16.dp),
                     color = cpSheetInnerSurface(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -594,7 +593,7 @@ internal fun ForwardDialog(
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { CpText("说点什么…") },
                     maxLines = 4,
-                    shape = CpSmoothCornerShape(16.dp),
+                    shape = cp.player.app.ui.theme.rememberCpCornerShape(16.dp),
                     supportingText = {
                         CpText(
                             "${text.length}/200",

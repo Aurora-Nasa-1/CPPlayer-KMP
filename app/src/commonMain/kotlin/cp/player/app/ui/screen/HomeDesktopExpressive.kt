@@ -61,7 +61,6 @@ import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpPlayPauseButton
 import cp.player.app.ui.component.CpPlayingEqualizer
-import cp.player.app.ui.component.CpSmoothCornerShape
 import cp.player.app.ui.component.CpSplitButton
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpWavyProgress
@@ -215,7 +214,7 @@ internal fun DesktopDailyHero(
         modifier = Modifier
             .fillMaxWidth()
             .height(heroHeight)
-            .clip(CpSmoothCornerShape(if (compact) 32.dp else 40.dp))
+            .clip(cp.player.app.ui.theme.rememberCpCornerShape(if (compact) 32.dp else 40.dp))
             .background(container)
             // 右上角一团同族暖光：让整块紫面有光源方向，而不是一片平涂。
             .drawBehind {
@@ -558,7 +557,7 @@ private fun RecentRailCard(
     Surface(
         onClick = onClick,
         modifier = modifier.height(68.dp),
-        shape = CpSmoothCornerShape(20.dp),
+        shape = cp.player.app.ui.theme.rememberCpCornerShape(20.dp),
         color = if (isCurrent) scheme.secondaryContainer else cpCardSurface(),
         contentColor = if (isCurrent) scheme.onSecondaryContainer else scheme.onSurface,
     ) {
@@ -656,7 +655,7 @@ internal fun DesktopPlaylistStage(
                         Modifier
                             .weight(1f)
                             .height(260.dp)
-                            .clip(CpSmoothCornerShape(28.dp))
+                            .clip(cp.player.app.ui.theme.rememberCpCornerShape(28.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainer),
                     )
                 }
@@ -752,7 +751,7 @@ private fun ChartBoardTile(
             onClick()
         },
         modifier = modifier,
-        shape = CpSmoothCornerShape(28.dp),
+        shape = cp.player.app.ui.theme.rememberCpCornerShape(28.dp),
         color = if (featured) scheme.surfaceContainerHigh else cpCardSurface(),
         contentColor = scheme.onSurface,
     ) {
@@ -846,7 +845,7 @@ internal fun DesktopNewAlbumRail(
                         Modifier
                             .fillMaxWidth()
                             .aspectRatio(1f)
-                            .clip(CpSmoothCornerShape(20.dp)),
+                            .clip(cp.player.app.ui.theme.rememberCpCornerShape(20.dp)),
                     ) {
                         CpCoverPlaceholder(Modifier.fillMaxSize(), corner = 20.dp, animated = false)
                         if (!album.coverUrl.isNullOrBlank()) {

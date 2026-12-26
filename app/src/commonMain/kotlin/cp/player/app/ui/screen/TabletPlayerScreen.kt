@@ -1151,7 +1151,7 @@ private fun TabletPortraitContent(
                                 modifier = Modifier
                                     // 涟漪跟随封面当前圆角（播放 12dp / 暂停 14dp），
                                     // 外层 clickable 不先 clip 会在圆角封面上露出方角。
-                                    .clip(RoundedCornerShape(if (state.isPlaying) 12.dp else 14.dp))
+                                    .clip(cp.player.app.ui.theme.rememberCpCornerShape(if (state.isPlaying) 12.dp else 14.dp))
                                     .clickable(
                                         role = Role.Button,
                                         onClickLabel = s.player.backToPlayer,

@@ -27,7 +27,6 @@ import cp.player.app.ui.component.CommentPane
 import cp.player.app.ui.component.CpAppBarStyle
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpRouteScaffold
-import cp.player.app.ui.component.CpSmoothCornerShape
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.model.CommentScreenModel
 import cp.player.app.ui.navigation.LocalAppNavigator
@@ -82,8 +81,8 @@ class CommentScreen(val id: String, val type: String = "music") : RoutePage {
                     modifier = Modifier.widthIn(max = 860.dp).fillMaxSize(),
                     headerContent = matchedTrack?.let { track ->
                         {
-                            val headerShape = remember { CpSmoothCornerShape(22.dp) }
-                            val coverShape = remember { CpSmoothCornerShape(14.dp) }
+                            val headerShape = cp.player.app.ui.theme.rememberCpCornerShape(22.dp)
+                            val coverShape = cp.player.app.ui.theme.rememberCpCornerShape(14.dp)
                             Surface(
                                 shape = headerShape,
                                 color = cpCardSurface(),

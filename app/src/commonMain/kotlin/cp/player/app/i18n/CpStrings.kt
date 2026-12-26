@@ -431,6 +431,8 @@ interface AppearanceStrings {
 
     val pureBlack: String
     val pureBlackNote: String
+    val smoothCorners: String
+    val smoothCornersNote: String
     val autoHideBottomBar: String
     val autoHideBottomBarNote: String
     val bottomBarStyle: String

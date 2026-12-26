@@ -232,7 +232,7 @@ fun SongItem(
         animationSpec = CpMotion.spatial(),
         label = "songCoverCornerMorph",
     )
-    val coverShape = remember(coverCorner) { RoundedCornerShape(coverCorner) }
+    val coverShape = cp.player.app.ui.theme.rememberCpCornerShape(coverCorner)
 
     // 起点按「行实例 + track.id」绑定：同一首歌在多个列表同时出现时互不覆盖；
     // 列表项原地复用换歌时同步刷新 sourceKey 并清理旧曲注册，避免闭包持有失效 key。
@@ -672,8 +672,13 @@ private fun SwipeableSongRow(
     val extraPx = with(density) { SongSwipeOvershootDp.toPx() }
     val currentOffset = offsetX.value
     val isVisualActive = isDragging || abs(currentOffset) > 0.5f
-    val slotShape = remember(index, total) {
-        legacySegmentShape(index.coerceAtLeast(0), total.coerceAtLeast(1))
+    val smoothCorners = cp.player.app.ui.theme.LocalSmoothCornersEnabled.current
+    val slotShape = remember(index, total, smoothCorners) {
+        legacySegmentShape(
+            index.coerceAtLeast(0),
+            total.coerceAtLeast(1),
+            smooth = smoothCorners,
+        )
     }
 
     val gestureModifier = Modifier.pointerInput(trackId, thresholdPx, extraPx) {
