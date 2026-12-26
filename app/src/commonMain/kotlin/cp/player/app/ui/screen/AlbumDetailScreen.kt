@@ -433,6 +433,11 @@ private fun AlbumDetailContent(
         searchQuery.isNotBlank() -> "${filteredTracks.size} / ${allTracks.size}"
         else -> s.album.albumMeta(allTracks.size, formatTimeMs(totalDurationMs))
     }
+    val narrowTrackListSubtitle = when {
+        allTracks.isEmpty() -> state.error ?: s.album.noPlayableTracks
+        searchQuery.isNotBlank() -> "${filteredTracks.size} / ${allTracks.size}"
+        else -> null
+    }
 
     val albumTrackRows: LazyListScope.() -> Unit = {
         if (filteredTracks.isEmpty()) {
@@ -555,7 +560,6 @@ private fun AlbumDetailContent(
                         favoritePending = state.favoritePending,
                         allTracks = allTracks,
                         filteredTracks = filteredTracks,
-                        totalDurationMs = totalDurationMs,
                         selectionMode = state.selectionMode,
                         selectedIds = state.selectedIds,
                         allSelected = allSelected,
@@ -575,7 +579,7 @@ private fun AlbumDetailContent(
                         onDownloadAll = confirmDownloadAll,
                         onMore = { showAlbumSheet = true },
                         onOpenArtist = albumActions?.onOpenArtist,
-                        trackListSubtitle = trackListSubtitle,
+                        trackListSubtitle = narrowTrackListSubtitle,
                         listState = narrowListState,
                         smartScrollPill = narrowSmartScroll.activePill,
                         onTriggerPill = narrowSmartScroll::triggerPill,
@@ -806,7 +810,6 @@ private fun AlbumNarrowLayout(
     favoritePending: Boolean,
     allTracks: List<TrackSummary>,
     filteredTracks: List<TrackSummary>,
-    totalDurationMs: Long,
     selectionMode: Boolean,
     selectedIds: Set<String>,
     allSelected: Boolean,
@@ -826,7 +829,7 @@ private fun AlbumNarrowLayout(
     onDownloadAll: () -> Unit,
     onMore: () -> Unit,
     onOpenArtist: (() -> Unit)?,
-    trackListSubtitle: String,
+    trackListSubtitle: String?,
     listState: androidx.compose.foundation.lazy.LazyListState,
     smartScrollPill: cp.player.app.ui.component.SmartScrollPill?,
     onTriggerPill: () -> Unit,
@@ -1118,7 +1121,6 @@ private fun AlbumNarrowLayout(
                                 AlbumCompactHero(
                                     detail = detail,
                                     trackCount = allTracks.size,
-                                    totalDurationMs = totalDurationMs,
                                     isFavorite = isFavorite,
                                     favoritePending = favoritePending,
                                     onToggleFavorite = onToggleFavorite,

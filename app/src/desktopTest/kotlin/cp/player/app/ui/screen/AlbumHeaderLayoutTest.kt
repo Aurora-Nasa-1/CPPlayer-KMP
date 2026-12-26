@@ -87,6 +87,7 @@ class AlbumHeaderLayoutTest {
                                                 onToggleSearch = {},
                                                 onToggleSelection = {},
                                                 onMore = {},
+                                                onOpenArtist = {},
                                             )
                                         }
                                     }
@@ -107,7 +108,14 @@ class AlbumHeaderLayoutTest {
         val downloadBounds = onNodeWithContentDescription("下载全部").fetchSemanticsNode().boundsInRoot
         val selectBounds = onNodeWithContentDescription("多选").fetchSemanticsNode().boundsInRoot
         val moreBounds = onNodeWithContentDescription("更多").fetchSemanticsNode().boundsInRoot
+        val artistBounds = onNodeWithText("独立乐队", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val releaseBounds = onNodeWithText("CP Records", substring = true, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
+        assertTrue(
+            abs(artistBounds.top - releaseBounds.top) <= 1f &&
+                abs(artistBounds.bottom - releaseBounds.bottom) <= 1f,
+            "歌手($artistBounds) 与发行信息($releaseBounds) 应在同一水平线上齐平",
+        )
         assertTrue(
             abs(favoriteBounds.top - queueBounds.top) <= 1f &&
                 abs(favoriteBounds.bottom - queueBounds.bottom) <= 1f,
@@ -135,5 +143,45 @@ class AlbumHeaderLayoutTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `mobile album compact hero aligns artist and release pills and hides track meta`() = runComposeUiTest {
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                CpTheme(themeMode = ThemeMode.DARK) {
+                    ProvideCpStrings(AppLanguage.ZH_HANS) {
+                        Surface(
+                            modifier = Modifier.fillMaxSize(),
+                            color = MaterialTheme.colorScheme.surface,
+                        ) {
+                            AlbumCompactHero(
+                                detail = sampleAlbum(),
+                                trackCount = 12,
+                                isFavorite = false,
+                                favoritePending = false,
+                                onToggleFavorite = {},
+                                onPlayAll = {},
+                                onShuffle = {},
+                                onAddToQueue = {},
+                                onDownloadAll = {},
+                                onMore = {},
+                                onOpenArtist = {},
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val artistBounds = onNodeWithText("独立乐队", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val releaseBounds = onNodeWithText("CP Records", substring = true, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            abs(artistBounds.top - releaseBounds.top) <= 1f &&
+                abs(artistBounds.bottom - releaseBounds.bottom) <= 1f,
+            "手机端歌手($artistBounds) 与发行信息($releaseBounds) 应在同一水平线上齐平",
+        )
+        onNodeWithText("12 首", substring = true).assertDoesNotExist()
     }
 }

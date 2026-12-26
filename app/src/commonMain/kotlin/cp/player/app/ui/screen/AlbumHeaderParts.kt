@@ -54,6 +54,7 @@ import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.SecondaryActionChip
 import cp.player.app.ui.component.SecondaryActionItem
 import cp.player.app.ui.component.TextBlockSkeleton
+import cp.player.app.ui.component.cpBounceClickable
 import cp.player.app.ui.component.epochMillisToYear
 import cp.player.app.ui.theme.CoverFluidPaletteCache
 import cp.player.app.ui.theme.LocalIsDarkTheme
@@ -440,7 +441,6 @@ internal fun AlbumHeader(
 internal fun AlbumCompactHero(
     detail: AlbumDetail,
     trackCount: Int,
-    totalDurationMs: Long,
     isFavorite: Boolean,
     favoritePending: Boolean,
     onToggleFavorite: () -> Unit,
@@ -461,7 +461,6 @@ internal fun AlbumCompactHero(
         yearLabel?.takeIf { it.isNotBlank() },
         detail.company?.takeIf { it.isNotBlank() },
     ).joinToString(" · ")
-    val trackMeta = if (hasTracks) s.album.albumMeta(trackCount, formatTimeMs(totalDurationMs)) else null
 
     Column(
         modifier = modifier
@@ -527,11 +526,11 @@ internal fun AlbumCompactHero(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        if (!detail.artistName.isNullOrBlank() || releaseLabel.isNotBlank() || !trackMeta.isNullOrBlank()) {
+        if (!detail.artistName.isNullOrBlank() || releaseLabel.isNotBlank()) {
             AlbumMetaPills(
                 artistName = detail.artistName,
                 releaseLabel = releaseLabel,
-                trackMeta = trackMeta,
+                trackMeta = null,
                 onOpenArtist = onOpenArtist,
                 centered = false,
             )
@@ -620,6 +619,7 @@ private fun AlbumMetaPills(
             Arrangement.spacedBy(8.dp)
         },
         verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         if (artist != null) {
             AlbumMetaPill(
@@ -646,7 +646,15 @@ private fun AlbumMetaPill(
     onClick: (() -> Unit)? = null,
 ) {
     val tint = if (accent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    val pillContent: @Composable () -> Unit = {
+    Surface(
+        shape = CircleShape,
+        color = cpCardSurface(),
+        modifier = if (onClick != null) {
+            Modifier.cpBounceClickable(shape = CircleShape, onClick = onClick)
+        } else {
+            Modifier
+        },
+    ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -665,22 +673,6 @@ private fun AlbumMetaPill(
                 color = tint,
                 maxLines = 1,
             )
-        }
-    }
-    if (onClick != null) {
-        Surface(
-            onClick = onClick,
-            shape = CircleShape,
-            color = cpCardSurface(),
-        ) {
-            pillContent()
-        }
-    } else {
-        Surface(
-            shape = CircleShape,
-            color = cpCardSurface(),
-        ) {
-            pillContent()
         }
     }
 }
