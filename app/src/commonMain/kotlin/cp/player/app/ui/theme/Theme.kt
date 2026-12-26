@@ -298,16 +298,16 @@ internal fun ColorScheme.withPureBlackSurfaces(): ColorScheme {
     fun oledStep(gray: Int, tint: Float): Color =
         lerp(Color(gray, gray, gray), primary, tint)
 
-    val highest = oledStep(0x21, 0.045f)
+    val highest = oledStep(0x1C, 0.028f)
     return copy(
         surface = Color.Black,
         background = Color.Black,
         surfaceDim = Color.Black,
-        surfaceBright = oledStep(0x2B, 0.05f),
+        surfaceBright = oledStep(0x24, 0.032f),
         surfaceContainerLowest = Color.Black,
-        surfaceContainerLow = oledStep(0x0A, 0.02f),
-        surfaceContainer = oledStep(0x11, 0.03f),
-        surfaceContainerHigh = oledStep(0x19, 0.04f),
+        surfaceContainerLow = oledStep(0x08, 0.012f),
+        surfaceContainer = oledStep(0x0E, 0.018f),
+        surfaceContainerHigh = oledStep(0x15, 0.024f),
         surfaceContainerHighest = highest,
         // M3 要求 surfaceVariant 与 surfaceContainerHighest 等值（前者已弃用，只是别名）。
         // 不等值会让仍在读 surfaceVariant 的旧代码比同页其它容器暗一档。

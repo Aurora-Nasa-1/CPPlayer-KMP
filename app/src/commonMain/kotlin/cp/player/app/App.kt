@@ -135,6 +135,7 @@ fun App(
         AppModel.syncPlaybackQuality()
         AppModel.syncAudioEffect()
         AppModel.syncFade()
+        AppModel.syncPlaybackSpeedAndPitch()
         AppModel.syncFlickEngineToggles()
         AppModel.syncSmartKaraokeLrc()
         AppModel.restoreLocalServer()

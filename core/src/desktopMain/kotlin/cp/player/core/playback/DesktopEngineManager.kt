@@ -128,6 +128,10 @@ internal class DynamicDesktopPlatformPlayer(
 
     override val playbackSpeed: Float
         get() = if (drmActive) webViewDrmPlayer?.playbackSpeed ?: 1f else activePlayer.playbackSpeed
+    override val supportsPlaybackPitch: Boolean
+        get() = if (drmActive) webViewDrmPlayer?.supportsPlaybackPitch ?: false else activePlayer.supportsPlaybackPitch
+    override val playbackPitch: Float
+        get() = if (drmActive) webViewDrmPlayer?.playbackPitch ?: 1f else activePlayer.playbackPitch
     override val supportsGaplessQueue: Boolean get() = !drmActive && activePlayer.supportsGaplessQueue
     private val _nativeTrackTransitions = MutableStateFlow<NativeTrackTransition?>(null)
     override val nativeTrackTransitions: StateFlow<NativeTrackTransition?> = _nativeTrackTransitions.asStateFlow()
@@ -165,6 +169,7 @@ internal class DynamicDesktopPlatformPlayer(
     private var lastEffectConfig: AudioEffectConfig? = null
     /** 用户设定的倍速；null = 从未改过（引擎默认 1.0，不必重放）。 */
     private var lastPlaybackSpeed: Float? = null
+    private var lastPlaybackPitch: Float? = null
     /** 用户设定的引擎侧交叉淡化（enabled, durationMs）。 */
     private var lastCrossfade: Pair<Boolean, Long>? = null
     /** 用户设定的引擎侧交叉淡化曲线（0..3）。 */
@@ -278,6 +283,7 @@ internal class DynamicDesktopPlatformPlayer(
         // 热切换（标准 ↔ 独占、VIP 状态变化）之后引擎是全新的，
         // 用户之前设过的倍速与淡化必须重放，否则一换引擎就悄悄回原速。
         lastPlaybackSpeed?.let { player.setPlaybackSpeed(it) }
+        lastPlaybackPitch?.let { player.setPlaybackPitch(it) }
         lastCrossfade?.let { (enabled, durationMs) -> player.setNativeCrossfade(enabled, durationMs) }
         lastCrossfadeCurve?.let { curve -> player.setNativeCrossfadeCurve(curve) }
     }
@@ -413,6 +419,11 @@ internal class DynamicDesktopPlatformPlayer(
     override fun setPlaybackSpeed(speed: Float) {
         lastPlaybackSpeed = speed
         if (drmActive) webViewDrmPlayer?.setPlaybackSpeed(speed) else activePlayer.setPlaybackSpeed(speed)
+    }
+
+    override fun setPlaybackPitch(pitch: Float) {
+        lastPlaybackPitch = pitch
+        if (drmActive) webViewDrmPlayer?.setPlaybackPitch(pitch) else activePlayer.setPlaybackPitch(pitch)
     }
 
     override suspend fun queueNext(source: String, headers: Map<String, String>): Boolean =

@@ -1733,6 +1733,18 @@ interface PlayerStrings {
     val lyricOffsetReset: String
     val lyricOffsetHint: String
 
+    // —— 播放倍速与变调 ——
+    val playbackSpeed: String
+    val playbackSpeedTitle: String
+    val playbackSpeedNote: String
+    val playbackPitch: String
+    val playbackPitchReset: String
+    val playbackPreservePitch: String
+    val playbackPreservePitchNote: String
+    val playbackPitchUnsupported: String
+    val playbackSpeedUnsupported: String
+    fun playbackPitchSemitonesLabel(semitones: String): String
+
     // —— 「更多」弹层（播放页） ——
     val exploreSimilar: String
     val exploreSimilarNote: String

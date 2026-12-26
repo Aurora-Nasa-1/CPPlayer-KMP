@@ -188,6 +188,7 @@ internal class DynamicAndroidPlatformPlayer(
     private var lastVolume: Float = 1.0f
     private var lastEffectConfig: AudioEffectConfig? = null
     private var lastPlaybackSpeed: Float? = null
+    private var lastPlaybackPitch: Float? = null
     private var lastCrossfade: Pair<Boolean, Long>? = null
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -241,6 +242,8 @@ internal class DynamicAndroidPlatformPlayer(
 
     override val supportsPlaybackSpeed: Boolean get() = activePlayer.supportsPlaybackSpeed
     override val playbackSpeed: Float get() = activePlayer.playbackSpeed
+    override val supportsPlaybackPitch: Boolean get() = activePlayer.supportsPlaybackPitch
+    override val playbackPitch: Float get() = activePlayer.playbackPitch
     override val supportsNativeCrossfade: Boolean get() = activePlayer.supportsNativeCrossfade
     override val nativeCrossfadeReady: Boolean get() = activePlayer.nativeCrossfadeReady
     override val supportsGaplessQueue: Boolean get() = activePlayer.supportsGaplessQueue
@@ -415,6 +418,7 @@ internal class DynamicAndroidPlatformPlayer(
         player.setVolume(lastVolume)
         lastEffectConfig?.let { player.applyAudioEffect(it) }
         lastPlaybackSpeed?.let { player.setPlaybackSpeed(it) }
+        lastPlaybackPitch?.let { player.setPlaybackPitch(it) }
         lastCrossfade?.let { player.setNativeCrossfade(it.first, it.second) }
     }
 
@@ -546,6 +550,11 @@ internal class DynamicAndroidPlatformPlayer(
     override fun setPlaybackSpeed(speed: Float) {
         lastPlaybackSpeed = speed
         activePlayer.setPlaybackSpeed(speed)
+    }
+
+    override fun setPlaybackPitch(pitch: Float) {
+        lastPlaybackPitch = pitch
+        activePlayer.setPlaybackPitch(pitch)
     }
 
     override fun setNativeCrossfade(enabled: Boolean, durationMs: Long) {

@@ -677,6 +677,7 @@ internal class Media3PlatformPlayer(
                 applySeekToEngine(0L)
             }
             player.volume = (lastRequestedVolume * focusController.currentDuckGain).coerceIn(0f, 1f)
+            player.setPlaybackParameters(androidx.media3.common.PlaybackParameters(lastPlaybackSpeed, lastPlaybackPitch))
             player.play()
         }
     }
@@ -984,6 +985,45 @@ internal class Media3PlatformPlayer(
     private var lastRequestedVolume: Float = 1f
 
     override fun getVolume(): Float = lastRequestedVolume
+
+    // ============ 倍速与变调 ============
+
+    @Volatile
+    private var lastPlaybackSpeed: Float = 1f
+
+    @Volatile
+    private var lastPlaybackPitch: Float = 1f
+
+    override val supportsPlaybackSpeed: Boolean = true
+    override val supportsPlaybackPitch: Boolean = true
+    override val playbackSpeed: Float get() = lastPlaybackSpeed
+    override val playbackPitch: Float get() = lastPlaybackPitch
+
+    override fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.takeIf { it.isFinite() }
+            ?.coerceIn(PlaybackTempoPitchConfig.MIN_SPEED, PlaybackTempoPitchConfig.MAX_SPEED)
+            ?: 1f
+        lastPlaybackSpeed = clamped
+        applyPlaybackParameters()
+    }
+
+    override fun setPlaybackPitch(pitch: Float) {
+        val clamped = pitch.takeIf { it.isFinite() }
+            ?.coerceIn(PlaybackTempoPitchConfig.MIN_PITCH, PlaybackTempoPitchConfig.MAX_PITCH)
+            ?: 1f
+        lastPlaybackPitch = clamped
+        applyPlaybackParameters()
+    }
+
+    private fun applyPlaybackParameters() {
+        val speed = lastPlaybackSpeed
+        val pitch = lastPlaybackPitch
+        postToMainThread {
+            if (!isReleased) {
+                player.setPlaybackParameters(androidx.media3.common.PlaybackParameters(speed, pitch))
+            }
+        }
+    }
 
     // ============ 音效 ============
 

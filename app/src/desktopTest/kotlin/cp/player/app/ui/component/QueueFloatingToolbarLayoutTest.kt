@@ -20,11 +20,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
- * 播放列表悬浮工具条的版式与接线回归。
- *
- * 工具条不占布局行、覆盖在列表之上；宽度与对齐只能靠离屏出图核对，
- * 编译和单测量都看不出来。随机 / 循环从三段式播放器的传输行收纳进队列，
- * 用接线断言兜住，避免哪天又被搬回主界面。
+ * 播放列表悬浮工具条与双色分层版式回归测试。
  */
 class QueueFloatingToolbarLayoutTest {
 
@@ -43,7 +39,7 @@ class QueueFloatingToolbarLayoutTest {
     }
 
     @Test
-    fun `悬浮工具条离屏出图后覆盖在列表底部中央`() {
+    fun `悬浮工具条离屏出图后覆盖在列表底部中央且深浅分层清晰`() {
         val queue = List(12) { i ->
             QueueItem(
                 mediaId = "local://audio/track-$i",
@@ -54,94 +50,97 @@ class QueueFloatingToolbarLayoutTest {
                 durationMs = 200_000L,
             )
         }
-        var capsuleArgb = 0
-        var selectedArgb = 0
-        val scene = ImageComposeScene(width = 360, height = 640, density = Density(1f)) {
-            CpTheme(themeMode = ThemeMode.DARK) {
-                // 取主题里的容器色 / 选中色作为像素标记，避免把列表卡片色误判成胶囊。
-                capsuleArgb = MaterialTheme.colorScheme.surfaceContainerHigh.toArgb()
-                selectedArgb = MaterialTheme.colorScheme.primaryContainer.toArgb()
-                Box(Modifier.fillMaxSize()) {
-                    QueueContent(
-                        queue = queue,
-                        currentIndex = 0,
-                        onPlayAt = {},
-                        onRemove = {},
-                        onMove = { _, _ -> },
-                        onClear = {},
-                        shuffleEnabled = true,
-                        repeatMode = RepeatMode.ONE,
-                        onShuffle = {},
-                        onRepeat = {},
-                        modifier = Modifier.fillMaxSize(),
-                    )
+        for (mode in listOf(ThemeMode.DARK, ThemeMode.LIGHT)) {
+            var capsuleArgb = 0
+            var selectedArgb = 0
+            var moreBgArgb = 0
+            val scene = ImageComposeScene(width = 360, height = 640, density = Density(1f)) {
+                CpTheme(themeMode = mode) {
+                    capsuleArgb = if (mode == ThemeMode.DARK) {
+                        MaterialTheme.colorScheme.surfaceContainerHighest.toArgb()
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLowest.toArgb()
+                    }
+                    selectedArgb = MaterialTheme.colorScheme.primaryContainer.toArgb()
+                    moreBgArgb = MaterialTheme.colorScheme.secondaryContainer.toArgb()
+                    Box(Modifier.fillMaxSize()) {
+                        QueueContent(
+                            queue = queue,
+                            currentIndex = 0,
+                            onPlayAt = {},
+                            onRemove = {},
+                            onMove = { _, _ -> },
+                            onClear = {},
+                            onClose = null,
+                            shuffleEnabled = true,
+                            repeatMode = RepeatMode.ONE,
+                            onShuffle = {},
+                            onRepeat = {},
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
-        }
-        try {
-            scene.render()
-            val bytes = scene.render().encodeToData()?.bytes ?: error("ImageComposeScene PNG encode failed")
-            val image = readPng(bytes)
-            val out = File("build/queue-floating-toolbar-preview.png")
-            out.parentFile?.mkdirs()
-            out.writeBytes(bytes)
-            // 工具条居中悬浮：同一高度上，中央应被胶囊容器覆盖，两侧仍是列表区域。
-            assertNotEquals(
-                image.getRGB(8, 604), image.getRGB(180, 604),
-                "悬浮工具条必须绘制在列表之上，且位于底部中央",
-            )
+            try {
+                scene.render()
+                val bytes = scene.render().encodeToData()?.bytes ?: error("ImageComposeScene PNG encode failed")
+                val image = readPng(bytes)
+                val suffix = if (mode == ThemeMode.DARK) "dark" else "light"
+                val out = File("build/queue-floating-toolbar-preview-$suffix.png")
+                out.parentFile?.mkdirs()
+                out.writeBytes(bytes)
 
-            val y = 604
-            val bg = capsuleArgb
-            val selected = selectedArgb
-            val bgXs = (0 until image.width).filter { image.getRGB(it, y) == bg }
-            assertTrue(bgXs.isNotEmpty(), "工具条中心行必须出现胶囊容器底色")
-            val capsuleLeft = bgXs.min()
-            val capsuleRight = bgXs.max()
-            assertTrue(
-                abs((capsuleLeft + capsuleRight) - image.width) <= 3,
-                "胶囊必须水平居中，实测左右边界 $capsuleLeft / $capsuleRight",
-            )
+                // 工具条居中悬浮：640 - 14(bottom pad) - 34(half of 68dp bar) = 592。
+                val y = 592
+                assertNotEquals(
+                    image.getRGB(8, y), image.getRGB(180, y),
+                    "悬浮工具条必须绘制在列表之上，且位于底部中央 ($suffix)",
+                )
 
-            // 两个选中圆之间必须留出容器底色：相切或连成一块时中点会是圆底/图标色。
-            val selectedXs = (0 until image.width).filter { image.getRGB(it, y) == selected }
-            assertTrue(selectedXs.size >= 20, "两个选中态圆底应出现在工具条里")
-            val gapCenter = (selectedXs.min() + selectedXs.max()) / 2
-            assertTrue(
-                (gapCenter - 2..gapCenter + 2).all { image.getRGB(it, y) == bg },
-                "两个选中圆之间必须留出至少 4px 间隙，不能挤在一起",
-            )
+                val bg = capsuleArgb
+                val bgXs = (0 until image.width).filter { image.getRGB(it, y) == bg }
+                assertTrue(bgXs.isNotEmpty(), "工具条中心行必须出现胶囊容器底色 ($suffix)")
+                val capsuleLeft = bgXs.min()
+                val capsuleRight = bgXs.max()
+                assertTrue(
+                    abs((capsuleLeft + capsuleRight) - image.width) <= 4,
+                    "胶囊必须水平居中，实测左右边界 $capsuleLeft / $capsuleRight ($suffix)",
+                )
 
-            // 分组竖线：第二个圆右侧的一小段窗口里要有明显亮于容器底色的像素。
-            assertTrue(
-                (selectedXs.max() + 6..selectedXs.max() + 20)
-                    .any { luma(image.getRGB(it, y)) > luma(bg) + 2500 },
-                "随机 / 循环与队列动作之间的竖直分隔线必须可见",
-            )
-        } finally {
-            scene.close()
+                // M3E 连通组（随机/循环选中态）与右侧更多按钮都必须可见。
+                val selectedXs = (0 until image.width).filter { image.getRGB(it, y) == selectedArgb }
+                val moreXs = (0 until image.width).filter { image.getRGB(it, y) == moreBgArgb }
+                assertTrue(selectedXs.size >= 40, "两个连通选中按钮应出现在工具条左侧 ($suffix)")
+                assertTrue(moreXs.size >= 20, "更多按钮应出现在工具条右侧 ($suffix)")
+                assertTrue(moreXs.min() > selectedXs.max(), "更多按钮必须位于 M3E 按钮组右侧 ($suffix)")
+            } finally {
+                scene.close()
+            }
         }
     }
 
     @Test
-    fun `随机与循环收纳进播放列表且不占主界面传输行`() {
+    fun `接下来界面满足无关闭按钮分层大圆角无阴影M3E按钮组与渐暗浮层接线`() {
         val sheet = readSource("src/commonMain/kotlin/cp/player/app/ui/component/QueueBottomSheet.kt")
         val host = readSource("src/commonMain/kotlin/cp/player/app/ui/component/ModernPlayerView.kt")
         val layout = readSource("src/commonMain/kotlin/cp/player/app/ui/component/MobileNowPlayingLayout.kt")
         assertTrue("shuffleEnabled = state.shuffleEnabled" in host, "三段式播放器应把随机状态传给队列弹层")
         assertTrue("onRepeat = onRepeat" in host, "三段式播放器应把循环回调传给队列弹层")
-        assertTrue("contentPadding = PaddingValues(bottom = 96.dp)" in sheet, "悬浮工具条必须给列表留出底部留白")
         assertFalse("Icons.Rounded.Shuffle" in layout, "主界面传输行不应再出现随机按钮")
         assertFalse("Icons.Rounded.Repeat" in layout, "主界面传输行不应再出现循环按钮")
-        assertTrue("QueueFloatingToolbar {" in sheet, "队列工具条必须使用居中的自定义胶囊容器")
-        assertFalse("CpFloatingToolbar {" in sheet, "官方悬浮工具条会把按钮挤向左侧，不能用于队列")
-    }
 
-    /** 0xAARRGGBB 的近似亮度，用于判断竖线与容器底色是否有足够对比。 */
-    private fun luma(argb: Int): Int {
-        val r = (argb ushr 16) and 0xFF
-        val g = (argb ushr 8) and 0xFF
-        val b = argb and 0xFF
-        return 30 * r + 59 * g + 11 * b
+        // 手机端取消 X 关闭按钮（仅桌面侧边抽屉传 onClose）
+        assertTrue("onClose = null," in sheet, "移动端 QueueBottomSheet 应取消右上角 X 关闭按钮")
+        // 双色圆角分层 + 列表默认大圆角
+        assertTrue("queueHeaderLayerColor()" in sheet, "顶部抬头区应使用独立层级底色")
+        assertTrue("queueListLayerColor()" in sheet, "歌曲列表区应使用另一层级底色")
+        assertTrue("if (isCurrent) 28.dp else 24.dp" in sheet, "歌曲列表行默认应使用大圆角")
+        // 无阴影加大悬浮栏 + M3E 按钮组 + 更多渐暗浮层三矩形按钮
+        assertTrue("shadowElevation = 0.dp" in sheet, "底部悬浮栏必须取消阴影")
+        assertTrue(".height(68.dp)" in sheet, "底部悬浮栏应加大尺寸")
+        assertTrue("ButtonGroupDefaults.ConnectedSpaceBetween" in sheet, "悬浮栏应使用 M3E 连通按钮组")
+        assertTrue("Brush.verticalGradient(" in sheet, "更多浮层应使用从上而下的渐暗背景")
+        assertTrue("QueueOverlayActionButton(" in sheet, "更多浮层应包含悬浮矩形操作按钮")
+        assertTrue("QueueFloatingToolbar {" in sheet, "队列工具条必须使用自定义居中胶囊容器")
     }
 }

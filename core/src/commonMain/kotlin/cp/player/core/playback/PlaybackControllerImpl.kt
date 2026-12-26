@@ -996,11 +996,20 @@ class PlaybackControllerImpl(
         get() = platform.supportsPlaybackSpeed
 
     override fun setPlaybackSpeed(speed: Float) {
-        val clamped = speed.coerceIn(0.25f, 4.0f)
+        val clamped = speed.coerceIn(PlaybackTempoPitchConfig.MIN_SPEED, PlaybackTempoPitchConfig.MAX_SPEED)
         platform.setPlaybackSpeed(clamped)
         // 只写用户设定的值；不支持的平台能力位为 false，UI 根本不会调到，
         // 所以这里不需要「引擎是否真的接受」的回读。
         updateState { it.copy(playbackSpeed = clamped) }
+    }
+
+    override val supportsPlaybackPitch: Boolean
+        get() = platform.supportsPlaybackPitch
+
+    override fun setPlaybackPitch(pitch: Float) {
+        val clamped = pitch.coerceIn(PlaybackTempoPitchConfig.MIN_PITCH, PlaybackTempoPitchConfig.MAX_PITCH)
+        platform.setPlaybackPitch(clamped)
+        updateState { it.copy(playbackPitch = clamped) }
     }
 
     override fun setFade(config: FadeConfig) {

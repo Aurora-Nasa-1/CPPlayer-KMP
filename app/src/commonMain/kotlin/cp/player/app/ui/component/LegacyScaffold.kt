@@ -63,6 +63,7 @@ fun LegacyModalBottomSheet(
     bottomPadding: androidx.compose.ui.unit.Dp = 32.dp,
     /** 列表型弹层（队列等）传 true，跳过半展开档位；表单/动作型保持默认。 */
     skipPartiallyExpanded: Boolean = false,
+    containerColor: androidx.compose.ui.graphics.Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     @Suppress("DEPRECATION")
@@ -70,12 +71,13 @@ fun LegacyModalBottomSheet(
         skipPartiallyExpanded = skipPartiallyExpanded,
     )
     val hasHardwareKeyboard = LocalHardwareKeyboardConnected.current
+    val resolvedContainerColor = containerColor ?: cp.player.app.ui.theme.cpSheetSurface()
     // 把 SheetState 交给内容区：动作点击后要调用原生 hide() 下滑，而不是自己模拟位移动画。
     CompositionLocalProvider(LocalSheetState provides sheetState) {
         ModalBottomSheet(
             onDismissRequest = onDismissRequest,
             sheetState = sheetState,
-            containerColor = cp.player.app.ui.theme.cpSheetSurface(),
+            containerColor = resolvedContainerColor,
             // 底部弹窗形状收敛到 `CpShapes.sheet` —— 原先这里、`MoreOptionsSheet`、
             // `DownloadsScreen` 各写了一遍同样的「上两角 32dp」，改一次要改三处。
             shape = CpShapes.sheet,

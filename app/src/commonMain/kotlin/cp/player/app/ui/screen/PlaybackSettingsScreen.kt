@@ -188,6 +188,35 @@ class PlaybackSettingsScreen(
                             total = total,
                         )
                     }
+                    item { index, total ->
+                        val tempoPitch by AppModel.tempoPitchFlow.collectAsState()
+                        val tempoBadge = if (tempoPitch.isDefault) {
+                            cp.player.core.playback.PlaybackTempoPitch.formatSpeedPreset(tempoPitch.clampedSpeed)
+                        } else {
+                            val speedPart = cp.player.core.playback.PlaybackTempoPitch.formatSpeed(tempoPitch.clampedSpeed)
+                            if (kotlin.math.abs(tempoPitch.clampedSemitones) >= 0.05f) {
+                                "$speedPart · ${cp.player.core.playback.PlaybackTempoPitch.formatSemitones(tempoPitch.clampedSemitones)}st"
+                            } else {
+                                speedPart
+                            }
+                        }
+                        var showSpeedDialog by remember { mutableStateOf(false) }
+                        SettingsClickItem(
+                            title = s.player.playbackSpeed,
+                            modifier = Modifier.settingsSearchTarget("playback_speed_pitch", targetSettingId),
+                            subtitle = s.player.playbackSpeedNote,
+                            trailingContent = { SettingsBadge(tempoBadge) },
+                            showChevron = true,
+                            onClick = { showSpeedDialog = true },
+                            index = index,
+                            total = total,
+                        )
+                        if (showSpeedDialog) {
+                            cp.player.app.ui.component.PlaybackSpeedDialog(
+                                onDismiss = { showSpeedDialog = false },
+                            )
+                        }
+                    }
                 }
 
                 // 2. 音频输出内核 / 输出模式

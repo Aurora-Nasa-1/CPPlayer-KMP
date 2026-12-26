@@ -67,4 +67,11 @@ data class PlaybackUiState(
      * 决定是否显示倍速控件 —— 不支持的引擎上不给一排无效按钮。
      */
     val playbackSpeed: Float = 1f,
+    /**
+     * 当前音高系数，`1.0` = 原调（范围 `0.5..2.0`，对应 ±12 半音）。
+     *
+     * 放在参数表末尾以保持按位置构造的兼容性，配合
+     * [cp.player.core.playback.PlaybackController.supportsPlaybackPitch] 使用。
+     */
+    val playbackPitch: Float = 1f,
 )

@@ -208,6 +208,14 @@ interface PlaybackController {
      */
     fun setPlaybackSpeed(speed: Float) {}
 
+    /** 当前平台是否支持独立变调（pitch shift）。不支持的引擎默认 false。 */
+    val supportsPlaybackPitch: Boolean get() = false
+
+    /**
+     * 设置音高系数，`1.0` = 原调，实现自行夹紧范围（`0.5..2.0`）。不支持时静默忽略。
+     */
+    fun setPlaybackPitch(pitch: Float) {}
+
     // ============ 淡入淡出 ============
 
     /**

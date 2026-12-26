@@ -82,6 +82,15 @@ interface PlatformMediaPlayer {
     /** 设置播放速度，范围由实现自行夹紧；不支持时静默忽略。 */
     fun setPlaybackSpeed(speed: Float) {}
 
+    /** 是否支持独立变调（pitch shift）。不支持的实现恒为 false。 */
+    val supportsPlaybackPitch: Boolean get() = false
+
+    /** 当前音高系数，`1.0` = 原调，范围通常为 `0.5..2.0`（±12 半音）。 */
+    val playbackPitch: Float get() = 1f
+
+    /** 设置音高系数，范围由实现自行夹紧；不支持时静默忽略。 */
+    fun setPlaybackPitch(pitch: Float) {}
+
     /** 是否支持把下一首源直接排进引擎，由引擎做真正的无缝衔接（gapless / crossfade）。 */
     val supportsGaplessQueue: Boolean get() = false
 

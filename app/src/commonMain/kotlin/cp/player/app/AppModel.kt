@@ -61,6 +61,7 @@ import cp.player.core.music.TrackSummary
 import cp.player.core.playback.AndroidAudioFocusConfig
 import cp.player.core.playback.AudioEffectCapabilities
 import cp.player.core.playback.AudioEffectConfig
+import cp.player.core.playback.PlaybackTempoPitchConfig
 import cp.player.core.playback.AutoPlayCustomType
 import cp.player.core.playback.AutoPlayMode
 import cp.player.core.playback.EqualizerViewMode
@@ -644,6 +645,17 @@ object AppModel {
     fun fade(): FadeConfig = playbackPrefs.fade()
     fun setFade(config: FadeConfig) = playbackPrefs.setFade(config)
     fun syncFade() = playbackPrefs.syncFade()
+
+    val tempoPitchFlow: StateFlow<PlaybackTempoPitchConfig> get() = playbackPrefs.tempoPitchFlow
+    fun tempoPitch(): PlaybackTempoPitchConfig = playbackPrefs.tempoPitch()
+    fun supportsPlaybackSpeed(): Boolean = playbackPrefs.supportsPlaybackSpeed()
+    fun supportsPlaybackPitch(): Boolean = playbackPrefs.supportsPlaybackPitch()
+    fun setTempoPitch(config: PlaybackTempoPitchConfig) = playbackPrefs.setTempoPitch(config)
+    fun setPlaybackSpeed(speed: Float) = playbackPrefs.setPlaybackSpeed(speed)
+    fun setPlaybackPitchSemitones(semitones: Float) = playbackPrefs.setPlaybackPitchSemitones(semitones)
+    fun setPlaybackPreservePitch(preserve: Boolean) = playbackPrefs.setPlaybackPreservePitch(preserve)
+    fun resetPlaybackSpeedAndPitch() = playbackPrefs.resetPlaybackSpeedAndPitch()
+    fun syncPlaybackSpeedAndPitch() = playbackPrefs.syncPlaybackSpeedAndPitch()
 
     val qualityLevels: List<String> get() = playbackPrefs.qualityLevels
 

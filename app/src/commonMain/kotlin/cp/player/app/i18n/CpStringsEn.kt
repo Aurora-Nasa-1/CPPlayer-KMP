@@ -1548,6 +1548,17 @@ object CpStringsEn : CpStrings {
         override val lyricOffsetReset = "Reset to 0"
         override val lyricOffsetHint = "Click 'Advance' if lyrics lag behind audio; click 'Delay' if lyrics rush ahead. Automatically saved for this track."
 
+        override val playbackSpeed = "Speed & pitch"
+        override val playbackSpeedTitle = "Playback Speed & Pitch"
+        override val playbackSpeedNote = "Adjust tempo and pitch shift; saved automatically"
+        override val playbackPitch = "Pitch shift (semitones)"
+        override val playbackPitchReset = "Reset"
+        override val playbackPreservePitch = "Preserve pitch"
+        override val playbackPreservePitchNote = "When off, changing speed shifts pitch naturally (vinyl / tape effect)"
+        override val playbackPitchUnsupported = "The active audio engine does not support pitch shifting yet (switch to Media3 on Android; the bundled Flick native library currently exposes speed control only)"
+        override val playbackSpeedUnsupported = "The active audio engine does not support playback speed control"
+        override fun playbackPitchSemitonesLabel(semitones: String) = "$semitones st"
+
         override val miniMode = "Mini mode"
         override val miniModeRestore = "Restore window"
         override val miniModePin = "Always on top"

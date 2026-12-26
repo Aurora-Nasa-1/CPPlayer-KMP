@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -97,6 +98,8 @@ fun PlayerMoreBottomSheet(
     onToggleImmersiveLyrics: (() -> Unit)? = null,
     onOpenPlayerSettings: () -> Unit = {},
     onOpenAudioEffects: (() -> Unit)? = null,
+    onOpenPlaybackSpeed: (() -> Unit)? = null,
+    playbackSpeedBadge: String? = null,
 ) {
     if (LocalWindowChromeActive.current) {
         DesktopRightSideDrawer(onDismissRequest = onDismiss, width = 420.dp) {
@@ -122,6 +125,8 @@ fun PlayerMoreBottomSheet(
                 onToggleImmersiveLyrics = onToggleImmersiveLyrics,
                 onOpenPlayerSettings = onOpenPlayerSettings,
                 onOpenAudioEffects = onOpenAudioEffects,
+                onOpenPlaybackSpeed = onOpenPlaybackSpeed,
+                playbackSpeedBadge = playbackSpeedBadge,
                 onOpenDjDesk = onOpenDjDesk,
                 onOpenLyricPoster = onOpenLyricPoster,
                 onTranslateLyricsWithAi = onTranslateLyricsWithAi,
@@ -158,6 +163,8 @@ fun PlayerMoreBottomSheet(
                 onToggleImmersiveLyrics = onToggleImmersiveLyrics,
                 onOpenPlayerSettings = onOpenPlayerSettings,
                 onOpenAudioEffects = onOpenAudioEffects,
+                onOpenPlaybackSpeed = onOpenPlaybackSpeed,
+                playbackSpeedBadge = playbackSpeedBadge,
                 onOpenDjDesk = onOpenDjDesk,
                 onOpenLyricPoster = onOpenLyricPoster,
                 onTranslateLyricsWithAi = onTranslateLyricsWithAi,
@@ -203,6 +210,8 @@ fun PlayerMoreContent(
     onToggleImmersiveLyrics: (() -> Unit)? = null,
     onOpenPlayerSettings: () -> Unit = {},
     onOpenAudioEffects: (() -> Unit)? = null,
+    onOpenPlaybackSpeed: (() -> Unit)? = null,
+    playbackSpeedBadge: String? = null,
     onClose: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -463,6 +472,24 @@ fun PlayerMoreContent(
                                     },
                                 ),
                             )
+                            if (onOpenPlaybackSpeed != null) {
+                                add(
+                                    MoreListEntry(
+                                        label = s.player.playbackSpeed,
+                                        badge = playbackSpeedBadge,
+                                        icon = Icons.Rounded.Speed,
+                                        highlighted = playbackSpeedBadge != null,
+                                        showChevron = true,
+                                        onClick = {
+                                            feedback.run(
+                                                playbackSpeedBadge ?: s.player.playbackSpeed,
+                                                { onOpenPlaybackSpeed() },
+                                                true,
+                                            )
+                                        },
+                                    ),
+                                )
+                            }
                             add(
                                 MoreListEntry(
                                     label = s.player.lyricOffset,

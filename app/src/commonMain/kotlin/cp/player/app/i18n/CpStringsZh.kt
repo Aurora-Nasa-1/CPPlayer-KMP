@@ -1454,6 +1454,17 @@ object CpStringsZh : CpStrings {
         override val lyricOffsetReset = "重置为 0"
         override val lyricOffsetHint = "当歌词慢了（滞后）点击「提前」；歌词快了（抢跑）点击「延后」。设置将按歌曲自动记忆保存。"
 
+        override val playbackSpeed = "倍速与变调"
+        override val playbackSpeedTitle = "播放倍速与变调"
+        override val playbackSpeedNote = "调整播放速度与音高偏移，设置自动记忆"
+        override val playbackPitch = "音调偏移（半音）"
+        override val playbackPitchReset = "重置默认"
+        override val playbackPreservePitch = "保持原调"
+        override val playbackPreservePitchNote = "关闭后变速时会自然升降调（类似黑胶 / 磁带效果）"
+        override val playbackPitchUnsupported = "当前音频内核暂不支持独立变调（Android 切换至 Media3 标准内核后可用；Flick 原生内核目前仅支持保持原调的变速播放）"
+        override val playbackSpeedUnsupported = "当前音频内核暂不支持倍速播放"
+        override fun playbackPitchSemitonesLabel(semitones: String) = "$semitones 半音"
+
         override val miniMode = "迷你模式"
         override val miniModeRestore = "还原窗口"
         override val miniModePin = "始终置顶"

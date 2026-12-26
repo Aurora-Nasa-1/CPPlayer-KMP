@@ -53,6 +53,7 @@ class PlayerMoreSheetState {
     var showDevicePicker by mutableStateOf(false)
     var showSimilarSongs by mutableStateOf(false)
     var showLyricOffset by mutableStateOf(false)
+    var showPlaybackSpeed by mutableStateOf(false)
     var showDjDesk by mutableStateOf(false)
     var showLyricPoster by mutableStateOf(false)
 }
@@ -113,6 +114,17 @@ fun PlayerMoreSheets(
         } else {
             null
         }
+        val tempoPitch by AppModel.tempoPitchFlow.collectAsState()
+        val speedBadge = if (tempoPitch.isDefault) {
+            null
+        } else {
+            val speedPart = cp.player.core.playback.PlaybackTempoPitch.formatSpeed(tempoPitch.clampedSpeed)
+            if (kotlin.math.abs(tempoPitch.clampedSemitones) >= 0.05f) {
+                "$speedPart · ${cp.player.core.playback.PlaybackTempoPitch.formatSemitones(tempoPitch.clampedSemitones)}st"
+            } else {
+                speedPart
+            }
+        }
         PlayerMoreBottomSheet(
             track = track,
             isDownloaded = AppModel.isDownloaded(track.id),
@@ -170,6 +182,8 @@ fun PlayerMoreSheets(
             onOpenAudioEffects = {
                 appNavigator.pushRoot(AppRoute.AudioEngineSettings)
             },
+            onOpenPlaybackSpeed = { sheets.showPlaybackSpeed = true },
+            playbackSpeedBadge = speedBadge,
             onOpenDjDesk = { sheets.showDjDesk = true },
             onOpenLyricPoster = { sheets.showLyricPoster = true },
             onTranslateLyricsWithAi = onTranslateAction,
@@ -244,6 +258,12 @@ fun PlayerMoreSheets(
         LyricOffsetDialog(
             track = track,
             onDismiss = { sheets.showLyricOffset = false },
+        )
+    }
+
+    if (sheets.showPlaybackSpeed) {
+        PlaybackSpeedDialog(
+            onDismiss = { sheets.showPlaybackSpeed = false },
         )
     }
 

@@ -23,6 +23,8 @@ import cp.player.core.playback.FlickEngineSettings
 import cp.player.core.playback.FlickEngineToggles
 import cp.player.core.playback.PlaybackController
 import cp.player.core.playback.PlaybackSessionSettings
+import cp.player.core.playback.PlaybackTempoPitch
+import cp.player.core.playback.PlaybackTempoPitchConfig
 import cp.player.core.playback.UserEqualizerPreset
 import cp.player.core.provider.BackendProvider
 import cp.player.core.util.SettingsStorage
@@ -437,6 +439,47 @@ internal class AppPlaybackPrefsStore(
     fun syncFade() {
         installSmartMixMoodHints()
         runCatching { playback.setFade(_fade.value) }
+    }
+
+    // ---- 播放倍速与变调 ----
+
+    private val _tempoPitch = MutableStateFlow(PlaybackTempoPitch.read(settings))
+    val tempoPitchFlow: StateFlow<PlaybackTempoPitchConfig> = _tempoPitch.asStateFlow()
+    fun tempoPitch(): PlaybackTempoPitchConfig = _tempoPitch.value
+
+    fun supportsPlaybackSpeed(): Boolean =
+        runCatching { playback.supportsPlaybackSpeed }.getOrDefault(false)
+
+    fun supportsPlaybackPitch(): Boolean =
+        runCatching { playback.supportsPlaybackPitch }.getOrDefault(false)
+
+    fun setTempoPitch(config: PlaybackTempoPitchConfig) {
+        val normalized = config.copy(
+            speed = config.clampedSpeed,
+            pitchSemitones = config.clampedSemitones,
+        )
+        PlaybackTempoPitch.write(settings, normalized)
+        _tempoPitch.value = normalized
+        applyTempoPitchToEngine(normalized)
+    }
+
+    fun setPlaybackSpeed(speed: Float) = setTempoPitch(_tempoPitch.value.copy(speed = speed))
+
+    fun setPlaybackPitchSemitones(semitones: Float) =
+        setTempoPitch(_tempoPitch.value.copy(pitchSemitones = semitones))
+
+    fun setPlaybackPreservePitch(preserve: Boolean) =
+        setTempoPitch(_tempoPitch.value.copy(preservePitch = preserve))
+
+    fun resetPlaybackSpeedAndPitch() = setTempoPitch(PlaybackTempoPitchConfig.DEFAULT)
+
+    fun syncPlaybackSpeedAndPitch() {
+        applyTempoPitchToEngine(_tempoPitch.value)
+    }
+
+    private fun applyTempoPitchToEngine(config: PlaybackTempoPitchConfig) {
+        runCatching { playback.setPlaybackSpeed(config.clampedSpeed) }
+        runCatching { playback.setPlaybackPitch(config.effectivePitch) }
     }
 
     // ---- 播放音质与歌词来源 ----

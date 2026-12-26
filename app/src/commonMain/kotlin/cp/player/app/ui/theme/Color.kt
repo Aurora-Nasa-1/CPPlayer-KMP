@@ -120,10 +120,10 @@ internal fun ColorScheme.withConsistentContainerPairs(dark: Boolean): ColorSchem
  * 两者必须分开：M3E 的 surface 本来就是「带一点主题色相的中性色」，背景完全去色
  * 会丢掉分组模型的味道；而文字带色相压在同色相底色上才是「脏 + 发糊」的真正来源。
  *
- * - 背景 [SurfaceNeutralization]：0.18 —— 保留更明显的主题色调，但不至于整屏染色；
+ * - 背景 [SurfaceNeutralization]：0.28 —— 克制地保留主题色调，避免深/浅色大面积底色染色过重；
  * - 文字 [ContentNeutralization]：0.92 —— 近乎中性，保证任何种子色下都可读。
  */
-private const val SurfaceNeutralization = 0.18f
+private const val SurfaceNeutralization = 0.28f
 private const val ContentNeutralization = 0.92f
 
 /**
@@ -183,40 +183,40 @@ private fun Color.hctOutlineCapped(cleanMaxChroma: Double, muddyMaxChroma: Doubl
 }
 
 /**
- * 把**普通深色**阶梯在 HCT 空间校准成丝绒质感的宽阶梯：
+ * 把**普通深色**阶梯在 HCT 空间校准成克制深邃的阶梯：
  *
- * - 既避开 SPEC_2025 默认 L\*4.1 过黑导致卡片与页面贴死的问题，也避免线性 RGB 调亮时的暗部偏色；
- * - 保留 3.5~4.5 个 Tone 的清晰级差：`page(T7)` → `Low(T10.5)` → `Container(T13.5)` →
- *   `High 卡片(T17.5)` → `Highest 浮层(T22.0)` → `Bright(T25.5)`；
- * - 对黄/褐/橄榄区间做与浅色同源的污色抑制，深色封面下底色深邃洁净；
+ * - 相对旧版降低整体明度与彩度染色（`cleanMaxChroma` 9.5→5.2），让大面积深色底更沉稳耐看；
+ * - 保留 3.0~3.5 个 Tone 的清晰级差：`page(T5.0)` → `Low(T8.0)` → `Container(T11.0)` →
+ *   `High 卡片(T14.5)` → `Highest 浮层(T18.0)` → `Bright(T21.5)`；
+ * - 对黄/褐/橄榄区间做更收敛的污色抑制，深色封面下底色深邃洁净；
  * - `onSurface` 落在 Tone 92 的柔白墨色，夜间阅读不刺眼且对比度充足。
  *
  * ⚠️ **普通深色不需要为 OLED 熄屏让步** —— 那是独立开关 `pureBlack` 的事。
  */
 internal fun ColorScheme.withReadableDarkSurfaces(): ColorScheme {
     fun Color.darkSurface(targetTone: Double, chromaScale: Double = 1.0): Color =
-        hctCapped(targetTone = targetTone, cleanMaxChroma = 9.5, muddyMaxChroma = 3.2, chromaScale = chromaScale)
+        hctCapped(targetTone = targetTone, cleanMaxChroma = 5.2, muddyMaxChroma = 1.8, chromaScale = chromaScale)
 
-    val page = surface.darkSurface(targetTone = 7.0, chromaScale = 0.75)
-    val highest = surfaceContainerHighest.darkSurface(targetTone = 22.0, chromaScale = 1.08)
+    val page = surface.darkSurface(targetTone = 5.0, chromaScale = 0.60)
+    val highest = surfaceContainerHighest.darkSurface(targetTone = 18.0, chromaScale = 0.90)
     return copy(
         background = page,
-        onBackground = onBackground.hctAt(targetTone = 92.0, maxChroma = 2.0),
+        onBackground = onBackground.hctAt(targetTone = 92.0, maxChroma = 1.8),
         surface = page,
-        onSurface = onSurface.hctAt(targetTone = 92.0, maxChroma = 2.0),
-        surfaceDim = surfaceDim.darkSurface(targetTone = 6.0, chromaScale = 0.7),
-        surfaceBright = surfaceBright.darkSurface(targetTone = 25.5, chromaScale = 1.1),
-        surfaceContainerLowest = surfaceContainerLowest.darkSurface(targetTone = 4.5, chromaScale = 0.65),
-        surfaceContainerLow = surfaceContainerLow.darkSurface(targetTone = 10.5, chromaScale = 0.85),
-        surfaceContainer = surfaceContainer.darkSurface(targetTone = 13.5, chromaScale = 0.95),
-        surfaceContainerHigh = surfaceContainerHigh.darkSurface(targetTone = 17.5, chromaScale = 1.0),
+        onSurface = onSurface.hctAt(targetTone = 92.0, maxChroma = 1.8),
+        surfaceDim = surfaceDim.darkSurface(targetTone = 4.0, chromaScale = 0.55),
+        surfaceBright = surfaceBright.darkSurface(targetTone = 21.5, chromaScale = 0.92),
+        surfaceContainerLowest = surfaceContainerLowest.darkSurface(targetTone = 3.0, chromaScale = 0.55),
+        surfaceContainerLow = surfaceContainerLow.darkSurface(targetTone = 8.0, chromaScale = 0.68),
+        surfaceContainer = surfaceContainer.darkSurface(targetTone = 11.0, chromaScale = 0.78),
+        surfaceContainerHigh = surfaceContainerHigh.darkSurface(targetTone = 14.5, chromaScale = 0.85),
         surfaceContainerHighest = highest,
         surfaceVariant = highest, // M3: surfaceVariant 是 Highest 的别名
-        onSurfaceVariant = onSurfaceVariant.hctAt(targetTone = 74.0, maxChroma = 5.5),
-        outline = outline.hctOutlineCapped(cleanMaxChroma = 10.0, muddyMaxChroma = 4.5),
-        outlineVariant = outlineVariant.hctOutlineCapped(cleanMaxChroma = 10.0, muddyMaxChroma = 4.5),
-        inverseSurface = inverseSurface.hctCapped(targetTone = 92.0, cleanMaxChroma = 6.5, muddyMaxChroma = 3.0),
-        inverseOnSurface = inverseOnSurface.hctAt(targetTone = 15.0, maxChroma = 2.0),
+        onSurfaceVariant = onSurfaceVariant.hctAt(targetTone = 73.0, maxChroma = 3.5),
+        outline = outline.hctOutlineCapped(cleanMaxChroma = 6.0, muddyMaxChroma = 2.5),
+        outlineVariant = outlineVariant.hctOutlineCapped(cleanMaxChroma = 6.0, muddyMaxChroma = 2.5),
+        inverseSurface = inverseSurface.hctCapped(targetTone = 92.0, cleanMaxChroma = 4.5, muddyMaxChroma = 2.0),
+        inverseOnSurface = inverseOnSurface.hctAt(targetTone = 13.0, maxChroma = 1.8),
     )
 }
 
@@ -224,40 +224,40 @@ internal fun ColorScheme.withReadableDarkSurfaces(): ColorScheme {
  * 浅色模式下按 HCT 空间校准成**通透协调的 M3E 表面阶梯**。
  *
  * - **回归标准 M3E Tone 间距**：`Lowest` 纯白 `T100` / `Bright` `T99` / `surface` `T98` /
- *   `Low` `T96` / `Container` `T94` / `High` `T92` / `Highest` `T90` / `Dim` `T87`，
- *   与卡片模型（`T94` 分组底 + `T96` 栏位/Chrome + `T100` 白卡）拉开充足呼吸感；
- * - **适度保留主题染色**：蓝/紫/青/粉/红允许 `Chroma ≤ 10.5`，让页面底色与强调容器色属于同一套调色板；
- *   褐/琥珀/黄/橄榄区间（45°..105°，含两侧 20° 缓冲）平滑收紧到 `2.2`，消除纸面发黄发脏；
- * - **描边与字色**：`outline` / `outlineVariant` 保留 `NeutralVariant` 色调（上限 `10.0`，黄褐 `4.0`），
- *   不再压到比表面还灰；`onSurface` 回到标准 `T10`、`onSurfaceVariant` 回到 `T30`。
+ *   `Low` `T96` / `Container` `T93.5` / `High` `T91.5` / `Highest` `T89` / `Dim` `T86.5`，
+ *   与卡片模型（`T93.5` 分组底 + `T96` 栏位/Chrome + `T100` 白卡）拉开充足呼吸感；
+ * - **克制保留主题染色**：蓝/紫/青/粉/红允许 `Chroma ≤ 8.2`，让页面底色与强调容器色属于同一套调色板；
+ *   褐/琥珀/黄/橄榄区间（45°..105°，含两侧 20° 缓冲）平滑收紧到 `1.8`，消除纸面发黄发脏；
+ * - **描边与字色**：`outline` / `outlineVariant` 保留 `NeutralVariant` 色调（上限 `7.5`，黄褐 `3.0`），
+ *   `onSurface` 保持 `T10`、`onSurfaceVariant` 保持 `T30`。
  *
  * ⚠️ **不动** `primary*` / `secondary*` / `tertiary*` / `error*`。
  */
 internal fun ColorScheme.withStandardLightM3ESurfaces(): ColorScheme {
     fun Color.lightSurface(targetTone: Double, chromaScale: Double = 1.0): Color =
-        hctCapped(targetTone = targetTone, cleanMaxChroma = 10.5, muddyMaxChroma = 2.2, chromaScale = chromaScale)
+        hctCapped(targetTone = targetTone, cleanMaxChroma = 8.2, muddyMaxChroma = 1.8, chromaScale = chromaScale)
 
-    val page = surfaceContainer.lightSurface(targetTone = 94.0, chromaScale = 1.0)
-    val base = surface.lightSurface(targetTone = 98.0, chromaScale = 0.72)
-    val highest = surfaceContainerHighest.lightSurface(targetTone = 90.0, chromaScale = 1.15)
+    val page = surfaceContainer.lightSurface(targetTone = 93.5, chromaScale = 0.92)
+    val base = surface.lightSurface(targetTone = 98.0, chromaScale = 0.65)
+    val highest = surfaceContainerHighest.lightSurface(targetTone = 89.0, chromaScale = 1.05)
     return copy(
         background = base,
-        onBackground = onBackground.hctAt(targetTone = 10.0, maxChroma = 2.0),
+        onBackground = onBackground.hctAt(targetTone = 10.0, maxChroma = 1.8),
         surface = base,
-        onSurface = onSurface.hctAt(targetTone = 10.0, maxChroma = 2.0),
-        surfaceBright = surfaceBright.lightSurface(targetTone = 99.0, chromaScale = 0.5),
-        surfaceDim = surfaceDim.lightSurface(targetTone = 87.0, chromaScale = 1.15),
+        onSurface = onSurface.hctAt(targetTone = 10.0, maxChroma = 1.8),
+        surfaceBright = surfaceBright.lightSurface(targetTone = 99.0, chromaScale = 0.45),
+        surfaceDim = surfaceDim.lightSurface(targetTone = 86.5, chromaScale = 1.05),
         surfaceContainerLowest = Color.White,
-        surfaceContainerLow = surfaceContainerLow.lightSurface(targetTone = 96.0, chromaScale = 0.9),
+        surfaceContainerLow = surfaceContainerLow.lightSurface(targetTone = 96.0, chromaScale = 0.82),
         surfaceContainer = page,
-        surfaceContainerHigh = surfaceContainerHigh.lightSurface(targetTone = 92.0, chromaScale = 1.08),
+        surfaceContainerHigh = surfaceContainerHigh.lightSurface(targetTone = 91.5, chromaScale = 0.98),
         surfaceContainerHighest = highest,
         surfaceVariant = highest,
-        onSurfaceVariant = onSurfaceVariant.hctAt(targetTone = 30.0, maxChroma = 6.0),
-        outline = outline.hctOutlineCapped(cleanMaxChroma = 10.0, muddyMaxChroma = 4.0),
-        outlineVariant = outlineVariant.hctOutlineCapped(cleanMaxChroma = 10.0, muddyMaxChroma = 4.0),
-        inverseSurface = inverseSurface.hctCapped(targetTone = 20.0, cleanMaxChroma = 7.0, muddyMaxChroma = 2.8),
-        inverseOnSurface = inverseOnSurface.hctAt(targetTone = 95.0, maxChroma = 2.0),
+        onSurfaceVariant = onSurfaceVariant.hctAt(targetTone = 30.0, maxChroma = 4.5),
+        outline = outline.hctOutlineCapped(cleanMaxChroma = 7.5, muddyMaxChroma = 3.0),
+        outlineVariant = outlineVariant.hctOutlineCapped(cleanMaxChroma = 7.5, muddyMaxChroma = 3.0),
+        inverseSurface = inverseSurface.hctCapped(targetTone = 20.0, cleanMaxChroma = 5.5, muddyMaxChroma = 2.2),
+        inverseOnSurface = inverseOnSurface.hctAt(targetTone = 95.0, maxChroma = 1.8),
     )
 }
 
