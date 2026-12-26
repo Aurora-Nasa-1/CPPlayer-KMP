@@ -134,6 +134,8 @@ internal class FlickPlatformPlayer(
      * 又写回上一首断开的时间；引擎上报 Playing 或原生换源后解除。
      */
     @Volatile private var awaitingFreshProgress = false
+    @Volatile private var pauseOrStopRequested = false
+    @Volatile private var lastLoadStartPosMs = 0L
 
     private val _nativeTrackTransitions = MutableStateFlow<NativeTrackTransition?>(null)
     override val nativeTrackTransitions: StateFlow<NativeTrackTransition?> = _nativeTrackTransitions.asStateFlow()
@@ -437,7 +439,14 @@ internal class FlickPlatformPlayer(
         // 若被其覆盖，UI 会误以为已停止而非暂停。Paused/Ended 需要守住当前状态直到下次 load/play。
         if (needsReloadOnPlay &&
             _state.value == PlatformPlaybackState.Paused &&
-            newState == PlatformPlaybackState.Idle
+            (newState == PlatformPlaybackState.Idle || newState == PlatformPlaybackState.Buffering)
+        ) {
+            return
+        }
+        // 暂停/停止指令刚下发但尚未在引擎线程执行时，丢弃旧播放流程残留的 Buffering/Playing，
+        // 避免界面重新转圈或误重新持唤醒锁。
+        if (pauseOrStopRequested &&
+            (newState == PlatformPlaybackState.Buffering || newState == PlatformPlaybackState.Playing)
         ) {
             return
         }
@@ -472,15 +481,17 @@ internal class FlickPlatformPlayer(
     private fun handleProgress(event: AudioEvent.Progress) {
         // 无论是否 awaitingFreshProgress，都先同步 USB 直通真实状态，避免 Buffering 期间误判重绑。
         syncUsbDirectActiveFromEngine()
+        val actualPosMs = (event.positionSecs * 1000.0).toLong()
         // 换曲后引擎尚未切到新源（load 到引擎处理 PlayPrepared 之间）轮询到的仍是上一首的进度；
-        // 有等待落地的 seek 时交给 seekTracker 处理乐观值，其余一律丢弃。
+        // 若进度已明显回到新曲起始位置附近，解除屏蔽，避免因 Playing 事件丢失而永久停在缓冲中。
         if (awaitingFreshProgress &&
             _state.value == PlatformPlaybackState.Buffering &&
             seekTracker.targetMs == null
         ) {
-            return
+            val nearStart = kotlin.math.abs(actualPosMs - lastLoadStartPosMs) <= 1_500L
+            if (!nearStart) return
+            awaitingFreshProgress = false
         }
-        val actualPosMs = (event.positionSecs * 1000.0).toLong()
         val durMs = (event.durationSecs * 1000.0).toLong()
 
         if (durMs > 0 && _durationMs.value != durMs) {
@@ -611,6 +622,8 @@ internal class FlickPlatformPlayer(
         // 排队的下一首已被引擎提升为当前曲：这个标记随之作废，等新的 preload 再置位。
         queueEpoch.incrementAndGet()
         awaitingFreshProgress = false
+        pauseOrStopRequested = false
+        lastLoadStartPosMs = 0L
         lastQueuedNext = null
         hasQueuedNext = false
         engineKnownDurationMs = 0L
@@ -659,10 +672,12 @@ internal class FlickPlatformPlayer(
         currentMediaId = metadata?.id
         currentUrl = url
         needsReloadOnPlay = false
+        pauseOrStopRequested = false
         audioRouteDirtyWhilePaused = false
         formatRebindAttempted = false
         usbRouteRebindAttempted = false
         preparedUsbRate = 0
+        lastLoadStartPosMs = startPositionMs
         lastReportedEnginePositionMs = startPositionMs
         awaitingFreshProgress = true
         val req = LoadRequest(url, startPositionMs, headers, metadata)
@@ -682,9 +697,43 @@ internal class FlickPlatformPlayer(
         _state.value = PlatformPlaybackState.Buffering
         acquirePlaybackWakeLock()
 
+        loadWithFallback(req, loadEpoch, forcePermissionPrompt = false)
+    }
+
+    /**
+     * 先在专属 JNI 线程直连打开；若直连失败且为 HTTP 流，先释放 engineDispatcher
+     * 再执行本地落盘回退，避免大文件下载阻塞 pause/stop/seek/load。
+     */
+    private suspend fun loadWithFallback(
+        req: LoadRequest,
+        expectedEpoch: Long,
+        forcePermissionPrompt: Boolean,
+    ) {
+        val openedDirect = withContext(RustEngine.engineDispatcher) {
+            if (isReleased || playbackEpoch.get() != expectedEpoch) return@withContext true
+            loadOnEngineThreadLocked(req, forcePermissionPrompt = forcePermissionPrompt, deferErrorOnHttpFailure = true)
+        }
+        if (openedDirect || isReleased || playbackEpoch.get() != expectedEpoch) return
+
+        val isHttp = req.url.startsWith("http://", ignoreCase = true) ||
+            req.url.startsWith("https://", ignoreCase = true)
+        if (!isHttp) return
+
+        val cacheKey = req.metadata?.cacheKey?.takeIf { it.isNotBlank() } ?: req.url
+        val fallbackPath = localizer.cachedPath(cacheKey)
+            ?: localizer.localize(req.url, cacheKey, req.headers, null)
+        if (isReleased || playbackEpoch.get() != expectedEpoch) return
+
         withContext(RustEngine.engineDispatcher) {
-            if (!isReleased && playbackEpoch.get() == loadEpoch) {
-                loadOnEngineThreadLocked(req)
+            if (isReleased || playbackEpoch.get() != expectedEpoch) return@withContext
+            if (fallbackPath != null && RustEngine.ensureInitialized(context) && RustEngine.play(fallbackPath)) {
+                finalizeOpenedTrackLocked(req, acquiredUsb = false, targetSampleRate = 48_000, targetBitDepth = 24, targetChannels = 2)
+            } else {
+                if (lifecycleManager.hasUsbExclusiveActive()) {
+                    releaseUsbAndShutdownLocked()
+                }
+                releasePlaybackWakeLock()
+                _state.value = PlatformPlaybackState.Error("Failed to open source in Hi-Res engine: ${req.url}")
             }
         }
     }
@@ -692,12 +741,13 @@ internal class FlickPlatformPlayer(
     private suspend fun loadOnEngineThreadLocked(
         req: LoadRequest,
         forcePermissionPrompt: Boolean = false,
-    ) {
-        if (isReleased) return
+        deferErrorOnHttpFailure: Boolean = false,
+    ): Boolean {
+        if (isReleased) return true
         if (!RustEngine.ensureInitialized(context)) {
             releasePlaybackWakeLock()
             _state.value = PlatformPlaybackState.Error("Hi-Res Engine native library not available")
-            return
+            return false
         }
 
         val usbExclusive = isUsbExclusiveEnabled()
@@ -706,7 +756,7 @@ internal class FlickPlatformPlayer(
             releaseUsbAndShutdownLocked()
             if (!RustEngine.ensureInitialized(context)) {
                 _state.value = PlatformPlaybackState.Error("Hi-Res Engine native library not available")
-                return
+                return false
             }
         }
 
@@ -765,31 +815,48 @@ internal class FlickPlatformPlayer(
             if (acquiredUsb || lifecycleManager.hasUsbExclusiveActive()) {
                 releaseUsbAndShutdownLocked()
             }
+            val isHttp = req.url.startsWith("http://", ignoreCase = true) ||
+                req.url.startsWith("https://", ignoreCase = true)
+            if (deferErrorOnHttpFailure && isHttp) {
+                return false
+            }
             releasePlaybackWakeLock()
             _state.value = PlatformPlaybackState.Error("Failed to open source in Hi-Res engine: ${req.url}")
+            return false
         } else {
-            val directNow = syncUsbDirectActiveFromEngine()
-            if (acquiredUsb && !directNow) {
-                // Rust 静默回退到了 AAudio：立即释放 Java UsbDeviceConnection 与直通注册态，
-                // 不重启当前 AAudio 流，并按需补上 API 34+ Bit-Perfect Mixer。
-                lifecycleManager.releaseUsbRegistrationIfFallback()
-                lifecycleManager.applySystemBitPerfectFallback(targetSampleRate, targetBitDepth, targetChannels)
-            }
-            replayEngineStateLocked()
-            if (req.startPositionMs > 0L) {
-                seekTracker.request(req.startPositionMs, engineReady = false, origin = SeekOrigin.START_POSITION)
-            } else {
-                // openTrackInRustLocked 会重置原生引擎队列；若不触发 start seek 回排，必须清掉旧的排队标记，
-                // 避免 nativeCrossfadeReady / queuedMediaIds 残留旧曲目状态。
-                queueEpoch.incrementAndGet()
-                hasQueuedNext = false
-                lastQueuedNext = null
-                queuedMediaIds.clear()
-            }
+            finalizeOpenedTrackLocked(req, acquiredUsb, targetSampleRate, targetBitDepth, targetChannels)
+            return true
         }
     }
 
-    private suspend fun openTrackInRustLocked(req: LoadRequest): Boolean {
+    private fun finalizeOpenedTrackLocked(
+        req: LoadRequest,
+        acquiredUsb: Boolean,
+        targetSampleRate: Int,
+        targetBitDepth: Int,
+        targetChannels: Int,
+    ) {
+        val directNow = syncUsbDirectActiveFromEngine()
+        if (acquiredUsb && !directNow) {
+            // Rust 静默回退到了 AAudio：立即释放 Java UsbDeviceConnection 与直通注册态，
+            // 不重启当前 AAudio 流，并按需补上 API 34+ Bit-Perfect Mixer。
+            lifecycleManager.releaseUsbRegistrationIfFallback()
+            lifecycleManager.applySystemBitPerfectFallback(targetSampleRate, targetBitDepth, targetChannels)
+        }
+        replayEngineStateLocked()
+        if (req.startPositionMs > 0L) {
+            seekTracker.request(req.startPositionMs, engineReady = false, origin = SeekOrigin.START_POSITION)
+        } else {
+            // openTrackInRustLocked 会重置原生引擎队列；若不触发 start seek 回排，必须清掉旧的排队标记，
+            // 避免 nativeCrossfadeReady / queuedMediaIds 残留旧曲目状态。
+            queueEpoch.incrementAndGet()
+            hasQueuedNext = false
+            lastQueuedNext = null
+            queuedMediaIds.clear()
+        }
+    }
+
+    private fun openTrackInRustLocked(req: LoadRequest): Boolean {
         val isHttp = req.url.startsWith("http://", ignoreCase = true) ||
             req.url.startsWith("https://", ignoreCase = true)
         val cachedPath = if (isHttp) {
@@ -801,13 +868,7 @@ internal class FlickPlatformPlayer(
         return if (cachedPath != null) {
             RustEngine.play(cachedPath)
         } else {
-            val direct = RustEngine.playUrl(req.url, req.headers)
-            if (direct || !isHttp) direct else {
-                val cacheKey = req.metadata?.cacheKey?.takeIf { it.isNotBlank() } ?: req.url
-                val cached = localizer.cachedPath(cacheKey)
-                val fallback = cached ?: localizer.localize(req.url, cacheKey, req.headers, null)
-                fallback?.let(RustEngine::play) ?: false
-            }
+            RustEngine.playUrl(req.url, req.headers)
         }
     }
 
@@ -838,28 +899,39 @@ internal class FlickPlatformPlayer(
             _state.value = PlatformPlaybackState.Error("音频焦点被其他应用占用，无法开始播放")
             return
         }
+        pauseOrStopRequested = false
         val usbExclusive = isUsbExclusiveEnabled()
         val directNow = syncUsbDirectActiveFromEngine()
         val req = lastLoadRequest
+        val currentState = _state.value
         if (req != null) acquirePlaybackWakeLock()
-        val shouldReload = needsReloadOnPlay ||
+        val isRestartFromEnd = currentState == PlatformPlaybackState.Ended || currentState == PlatformPlaybackState.Idle
+        val shouldReload = isRestartFromEnd ||
+            needsReloadOnPlay ||
             audioRouteDirtyWhilePaused ||
             !RustEngine.isEngineInitialized ||
             (usbExclusive && !directNow && lifecycleManager.hasConnectedUsbAudioDevice()) ||
             (!usbExclusive && (directNow || lifecycleManager.hasUsbExclusiveActive()))
 
         if (shouldReload && req != null) {
-            val resumePos = currentResumePositionMs(req.startPositionMs)
+            val resumePos = if (currentState == PlatformPlaybackState.Ended) {
+                0L
+            } else {
+                currentResumePositionMs(req.startPositionMs)
+            }
             val epoch = playbackEpoch.incrementAndGet()
             needsReloadOnPlay = false
             audioRouteDirtyWhilePaused = false
             formatRebindAttempted = false
             usbRouteRebindAttempted = false
+            lastLoadStartPosMs = resumePos
+            awaitingFreshProgress = true
             _state.value = PlatformPlaybackState.Buffering
-            scope.launch(RustEngine.engineDispatcher) {
+            scope.launch {
                 if (!isReleased && playbackEpoch.get() == epoch) {
-                    loadOnEngineThreadLocked(
+                    loadWithFallback(
                         req = req.copy(startPositionMs = resumePos),
+                        expectedEpoch = epoch,
                         forcePermissionPrompt = true,
                     )
                 }
@@ -869,14 +941,18 @@ internal class FlickPlatformPlayer(
 
         audioRouteDirtyWhilePaused = false
         val resumeEpoch = playbackEpoch.get()
-        scope.launch(RustEngine.engineDispatcher) {
-            if (isReleased || playbackEpoch.get() != resumeEpoch) return@launch
-            val resumed = RustEngine.resume()
+        scope.launch {
+            val resumed = withContext(RustEngine.engineDispatcher) {
+                if (isReleased || playbackEpoch.get() != resumeEpoch) return@withContext true
+                RustEngine.resume()
+            }
             if (!resumed && req != null && !isReleased && playbackEpoch.get() == resumeEpoch) {
                 // Oboe / AAudio 流在长时间暂停后可能已失效；自动重装出声而不是静默无声。
                 val resumePos = currentResumePositionMs(req.startPositionMs)
+                lastLoadStartPosMs = resumePos
+                awaitingFreshProgress = true
                 _state.value = PlatformPlaybackState.Buffering
-                loadOnEngineThreadLocked(req.copy(startPositionMs = resumePos))
+                loadWithFallback(req.copy(startPositionMs = resumePos), resumeEpoch, forcePermissionPrompt = false)
             }
         }
     }
@@ -900,6 +976,7 @@ internal class FlickPlatformPlayer(
 
     private fun pauseInternal(releaseUsb: Boolean, forceShutdownOnRouteChange: Boolean) {
         settledEndReleaseJob?.cancel()
+        pauseOrStopRequested = true
         val epoch = playbackEpoch.incrementAndGet()
         val resumePos = currentResumePositionMs(0L)
         lastLoadRequest = lastLoadRequest?.copy(startPositionMs = resumePos)
@@ -1057,6 +1134,7 @@ internal class FlickPlatformPlayer(
 
     override fun stop() {
         settledEndReleaseJob?.cancel()
+        pauseOrStopRequested = true
         val epoch = playbackEpoch.incrementAndGet()
         seekTracker.cancel()
         awaitingFreshProgress = false
@@ -1067,6 +1145,7 @@ internal class FlickPlatformPlayer(
         lifecycleManager.clearSystemBitPerfectFallback()
         lifecycleManager.abandonAudioFocus()
         lastLoadRequest = lastLoadRequest?.copy(startPositionMs = 0L)
+        lastReportedEnginePositionMs = 0L
         needsReloadOnPlay = true
         _positionMs.value = 0L
         _state.value = PlatformPlaybackState.Idle
@@ -1082,6 +1161,7 @@ internal class FlickPlatformPlayer(
 
     override fun release() {
         isReleased = true
+        pauseOrStopRequested = true
         playbackEpoch.incrementAndGet()
         settledEndReleaseJob?.cancel()
         scope.cancel()

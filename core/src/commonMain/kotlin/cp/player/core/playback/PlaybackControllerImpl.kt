@@ -355,7 +355,11 @@ class PlaybackControllerImpl(
                 ?.let { mediaLoader.onPlatformError(it.message) } == true
             val keepRetrySpinner = ps == PlatformPlaybackState.Idle && mediaLoader.isRetryPending
             val keepBufferingOnEnd = ended && canAdvanceOnTrackEnd()
-            if (playing || ps == PlatformPlaybackState.Ready) mediaLoader.onPlatformRecovered()
+            when {
+                playing || ps == PlatformPlaybackState.Ready -> mediaLoader.onPlatformRecovered()
+                ps == PlatformPlaybackState.Buffering -> mediaLoader.onPlatformBuffering()
+                ps !is PlatformPlaybackState.Error -> mediaLoader.onPlatformNotBuffering()
+            }
             updateState {
                 it.copy(
                     isPlaying = playing,
@@ -374,6 +378,7 @@ class PlaybackControllerImpl(
         platform.positionMs.onEach { pos ->
             val currentMediaId = queueManager.currentEntry?.mediaId
             if (mediaLoader.shouldIgnoreEnginePosition(currentMediaId)) return@onEach
+            mediaLoader.onPlaybackProgress(pos)
             fadeController.maybeStartFadeOut(pos, currentDurationMs(), currentMediaId, mediaLoader.engineReady)
             updateState { current ->
                 val nextIndex = PlaybackLyricsLoader.computeLyricIndex(
@@ -423,6 +428,7 @@ class PlaybackControllerImpl(
         if (mediaIds.isEmpty()) return false
         mediaLoader.onQueueReplaced()
         navMutex.withLock {
+            navigationSeq += 1
             queueManager.replaceQueue(mediaIds, startIndex, sourceId)
         }
         pushQueueState()
@@ -468,6 +474,7 @@ class PlaybackControllerImpl(
         if (mediaIds.isEmpty()) return
         mediaLoader.onQueueReplaced()
         navMutex.withLock {
+            navigationSeq += 1
             queueManager.replaceQueue(mediaIds, startIndex, sourceId)
         }
         lyricsMediaId = null
@@ -500,6 +507,7 @@ class PlaybackControllerImpl(
         val res = navMutex.withLock {
             val result = queueManager.removeQueueItem(index) ?: return@withLock null
             if (result.isQueueEmpty) {
+                navigationSeq += 1
                 mediaLoader.onCurrentRemoved()
                 platform.stop()
                 clearState()
@@ -516,6 +524,7 @@ class PlaybackControllerImpl(
 
     override suspend fun clearQueue() {
         navMutex.withLock {
+            navigationSeq += 1
             queueManager.cancel()
             mediaLoader.onQueueCleared()
             queueManager.clear()
@@ -536,7 +545,9 @@ class PlaybackControllerImpl(
 
     override suspend fun playAt(index: Int) {
         val ok = navMutex.withLock {
-            queueManager.playAt(index)
+            val moved = queueManager.playAt(index)
+            if (moved) navigationSeq += 1
+            moved
         }
         if (ok) playCurrent()
     }
@@ -1058,13 +1069,15 @@ class PlaybackControllerImpl(
             mediaLoader.onNativeTrackStarted(mediaId, entry.summary)
             val errAfterTransition = platform.state.value as? PlatformPlaybackState.Error
             val retryingAfterTransition = errAfterTransition?.let { mediaLoader.onPlatformError(it.message) } == true
+            val isEngineBuffering = !retryingAfterTransition && platform.state.value == PlatformPlaybackState.Buffering
+            if (isEngineBuffering) mediaLoader.onPlatformBuffering()
             pushQueueState()
             updateState {
                 it.copy(
                     currentTrack = entry.summary,
                     durationMs = entry.summary?.durationMs?.takeIf { duration -> duration > 0L } ?: 0L,
                     positionMs = 0L,
-                    isBuffering = retryingAfterTransition,
+                    isBuffering = retryingAfterTransition || isEngineBuffering,
                     error = if (retryingAfterTransition) null else errAfterTransition?.message,
                 )
             }
@@ -1117,7 +1130,7 @@ class PlaybackControllerImpl(
                     }
                     if (stale) return@launch
                     val target = next
-                    if (target == null) {
+                    if (target == null || queueManager.currentEntry == null) {
                         scrobbler.cancel()
                         scrobbler.resetCounts()
                         updateState { it.copy(isPlaying = false, isBuffering = false, positionMs = 0L) }

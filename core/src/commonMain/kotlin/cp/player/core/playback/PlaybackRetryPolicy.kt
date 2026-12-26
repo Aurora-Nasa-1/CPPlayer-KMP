@@ -54,6 +54,15 @@ internal object PlaybackRetryPolicy {
             text.contains("expired url")
     }
 
+    /** Native engine open failures often indicate a stale/rejected stream URL that succeeds after refresh. */
+    fun isEngineOpenError(message: String?): Boolean {
+        val text = message?.lowercase().orEmpty()
+        if (text.isEmpty()) return false
+        return text.contains("failed to open source") ||
+            text.contains("failed to open audio track") ||
+            text.contains("直连与本地缓冲均失败")
+    }
+
     private fun matchesTransientText(value: String?): Boolean {
         val text = value?.lowercase().orEmpty()
         if (Regex("(?:response code|http(?: status)?):?\\s*(?:5\\d\\d|408|429)\\b").containsMatchIn(text)) return true

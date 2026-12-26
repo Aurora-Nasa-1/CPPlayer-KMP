@@ -559,6 +559,14 @@ internal class DynamicAndroidPlatformPlayer(
     override suspend fun queueNext(mediaId: String, source: String, headers: Map<String, String>): Boolean =
         activePlayer.queueNext(mediaId, source, headers)
 
+    override suspend fun queueNext(
+        mediaId: String,
+        source: String,
+        headers: Map<String, String>,
+        cacheKey: String?,
+        metadata: PlaybackMetadata?,
+    ): Boolean = activePlayer.queueNext(mediaId, source, headers, cacheKey, metadata)
+
     override fun reloadEngine() {
         checkAndSwitchEngine(force = true)
     }

@@ -80,6 +80,10 @@ class DesktopHiResPlatformPlayer(
     private val queuedMediaIds = ConcurrentHashMap<String, String>()
     @Volatile private var lastQueuedNext: QueuedNextRequest? = null
     private val queueEpoch = AtomicLong(0L)
+    private val playbackEpoch = AtomicLong(0L)
+    @Volatile private var isReleased = false
+    @Volatile private var pauseOrStopRequested = false
+    @Volatile private var lastLoadStartPosMs = 0L
 
     // WASAPI 独占只存在于 Windows：macOS（CoreAudio）/ Linux（ALSA）恒为共享输出。
     override val supportsExclusiveAudio: Boolean
@@ -326,6 +330,12 @@ class DesktopHiResPlatformPlayer(
         // ⇒ PlaybackControllerImpl.onTrackEnded() 永远不触发、播完不切下一首。
         // 与 PlatformPlayer.android.kt 的 STATE_ENDED 保护同构：Ended 只能被
         // Playing/Buffering（新曲开始）覆写，不能被 Idle/Paused 吞掉。
+        // 暂停/停止指令刚下发但尚未在引擎线程执行时，丢弃旧播放流程残留的 Buffering/Playing。
+        if (pauseOrStopRequested &&
+            (newState == PlatformPlaybackState.Buffering || newState == PlatformPlaybackState.Playing)
+        ) {
+            return
+        }
         if (_state.value == PlatformPlaybackState.Ended &&
             (newState == PlatformPlaybackState.Idle || newState == PlatformPlaybackState.Paused)
         ) {
@@ -340,15 +350,17 @@ class DesktopHiResPlatformPlayer(
     }
 
     private fun handleProgress(event: DesktopAudioEvent.Progress) {
+        val actualPosMs = (event.positionSecs * 1000.0).toLong()
         // 换曲后引擎尚未切到新源（load 到 PlayPrepared 生效之间）轮询到的仍是上一首的进度；
-        // 有等待落地的 seek 时交给 seekTracker 处理乐观值，其余一律丢弃。
+        // 若进度已明显回到新曲起始位置附近，解除屏蔽，避免因 Playing 事件丢失而永久停在缓冲中。
         if (awaitingFreshProgress &&
             _state.value == PlatformPlaybackState.Buffering &&
             seekTracker.targetMs == null
         ) {
-            return
+            val nearStart = kotlin.math.abs(actualPosMs - lastLoadStartPosMs) <= 1_500L
+            if (!nearStart) return
+            awaitingFreshProgress = false
         }
-        val actualPosMs = (event.positionSecs * 1000.0).toLong()
         val durMs = (event.durationSecs * 1000.0).toLong()
 
         if (durMs > 0 && _durationMs.value != durMs) {
@@ -401,6 +413,8 @@ class DesktopHiResPlatformPlayer(
         // 排队的下一首已被引擎提升为当前曲：总长与排队标记都属于上一首，必须作废。
         queueEpoch.incrementAndGet()
         awaitingFreshProgress = false
+        pauseOrStopRequested = false
+        lastLoadStartPosMs = 0L
         lastQueuedNext = null
         hasQueuedNext = false
         engineKnownDurationMs = 0L
@@ -430,6 +444,7 @@ class DesktopHiResPlatformPlayer(
         headers: Map<String, String>,
         metadata: PlaybackMetadata?,
     ) {
+        val loadEpoch = playbackEpoch.incrementAndGet()
         queueEpoch.incrementAndGet()
         lastQueuedNext = null
         queuedMediaIds.clear()
@@ -439,13 +454,15 @@ class DesktopHiResPlatformPlayer(
         currentMediaId = metadata?.id
         lastLoadRequest = LoadRequest(url, startPositionMs, headers, metadata)
         seekTracker.cancel()
+        pauseOrStopRequested = false
+        lastLoadStartPosMs = startPositionMs
         lastReportedEnginePositionMs = startPositionMs
         awaitingFreshProgress = true
         _durationMs.value = metadata?.durationMs ?: 0L
         _positionMs.value = startPositionMs
         _state.value = PlatformPlaybackState.Buffering
 
-        loadResolved(url, startPositionMs, headers, metadata)
+        loadResolved(url, startPositionMs, headers, metadata, expectedEpoch = loadEpoch)
     }
 
     private suspend fun loadResolved(
@@ -453,20 +470,29 @@ class DesktopHiResPlatformPlayer(
         startPositionMs: Long,
         headers: Map<String, String>,
         metadata: PlaybackMetadata?,
+        expectedEpoch: Long,
     ) {
+        if (isReleased || playbackEpoch.get() != expectedEpoch) return
         when (val resolved = resolvePlayablePath(url, headers, metadata)) {
-            is ResolvedSource.Local -> startLocalPlayback(resolved.path, startPositionMs)
+            is ResolvedSource.Local -> {
+                if (isReleased || playbackEpoch.get() != expectedEpoch) return
+                startLocalPlayback(resolved.path, startPositionMs, expectedEpoch)
+            }
 
             is ResolvedSource.Stream -> {
                 // 新版 DLL：把 URL 连同鉴权头直接交给引擎的 Range 数据源，**零等待出声**。
                 val streamOk = withContext(DesktopHiResEngine.engineDispatcher) {
+                    if (isReleased || playbackEpoch.get() != expectedEpoch) return@withContext false
                     DesktopHiResEngine.playUrl(resolved.url, resolved.headers)
                 }
+                if (isReleased || playbackEpoch.get() != expectedEpoch) return
                 if (streamOk) {
                     logger.info("Streaming directly (Range-seekable): ${resolved.url}")
                     withContext(DesktopHiResEngine.engineDispatcher) {
+                        if (isReleased || playbackEpoch.get() != expectedEpoch) return@withContext
                         replayEngineStateLocked()
                     }
+                    if (isReleased || playbackEpoch.get() != expectedEpoch) return
                     if (startPositionMs > 0L) {
                         // 引擎的 play_url 不接受起始位置；交给 PendingSeekTracker 在
                         // 源就绪后补发一次 seek。源头是 [SeekOrigin.START_POSITION]，
@@ -475,14 +501,15 @@ class DesktopHiResPlatformPlayer(
                     }
                 } else {
                     // 直连失败**（旧 DLL 无此符号 / CDN 拒绝）**：退回整首落盘再播。
-                    // 这条兜底让新旧 DLL 用同一份宿主代码都能出声。
+                    // localizer.localize() 在 engineDispatcher 外执行，不阻塞暂停/停止/切歌。
                     logger.warning("Direct streaming unavailable, falling back to local buffering: ${resolved.url}")
                     val cached = localizer.cachedPath(resolved.cacheKey)
                     val local = cached ?: localizer.localize(
                         resolved.url, resolved.cacheKey, resolved.headers, resolved.meta,
                     )
+                    if (isReleased || playbackEpoch.get() != expectedEpoch) return
                     if (local != null) {
-                        startLocalPlayback(local, startPositionMs)
+                        startLocalPlayback(local, startPositionMs, expectedEpoch)
                     } else {
                         _state.value = PlatformPlaybackState.Error(
                             "无法播放该网络音频：直连与本地缓冲均失败（${resolved.host}）",
@@ -492,6 +519,7 @@ class DesktopHiResPlatformPlayer(
             }
 
             is ResolvedSource.Unavailable -> {
+                if (isReleased || playbackEpoch.get() != expectedEpoch) return
                 println("[CPPlayer Hi-Res Player] Stream unavailable: ${resolved.reason}")
                 _state.value = PlatformPlaybackState.Error(
                     "当前音频内核不支持直连网络流，且本地缓冲失败（${resolved.reason}）",
@@ -524,10 +552,13 @@ class DesktopHiResPlatformPlayer(
         }
     }
 
-    private suspend fun startLocalPlayback(path: String, startPositionMs: Long) {
+    private suspend fun startLocalPlayback(path: String, startPositionMs: Long, expectedEpoch: Long) {
+        if (isReleased || playbackEpoch.get() != expectedEpoch) return
         println("[CPPlayer Hi-Res Player] Playing physical path: $path")
         withContext(DesktopHiResEngine.engineDispatcher) {
+            if (isReleased || playbackEpoch.get() != expectedEpoch) return@withContext
             val ok = DesktopHiResEngine.play(path)
+            if (isReleased || playbackEpoch.get() != expectedEpoch) return@withContext
             if (!ok) {
                 _state.value = PlatformPlaybackState.Error("Failed to open audio track in Desktop Hi-Res engine: $path")
             } else {
@@ -593,29 +624,41 @@ class DesktopHiResPlatformPlayer(
     }
 
     override fun play() {
+        if (isReleased) return
+        pauseOrStopRequested = false
         val currentState = _state.value
         val req = lastLoadRequest
         if ((currentState == PlatformPlaybackState.Ended || currentState == PlatformPlaybackState.Idle) && req != null) {
+            val epoch = playbackEpoch.incrementAndGet()
+            lastLoadStartPosMs = 0L
+            awaitingFreshProgress = true
+            _state.value = PlatformPlaybackState.Buffering
             scope.launch {
-                _state.value = PlatformPlaybackState.Buffering
-                loadResolved(req.url, 0L, req.headers, req.metadata)
+                loadResolved(req.url, 0L, req.headers, req.metadata, expectedEpoch = epoch)
             }
             return
         }
+        val resumeEpoch = playbackEpoch.get()
         scope.launch {
             val resumed = withContext(DesktopHiResEngine.engineDispatcher) {
+                if (isReleased || playbackEpoch.get() != resumeEpoch) return@withContext true
                 DesktopHiResEngine.resume()
             }
-            if (!resumed && req != null) {
+            if (!resumed && req != null && !isReleased && playbackEpoch.get() == resumeEpoch) {
                 val resumePos = maxOf(_positionMs.value, lastReportedEnginePositionMs).coerceAtLeast(0L)
+                lastLoadStartPosMs = resumePos
+                awaitingFreshProgress = true
                 _state.value = PlatformPlaybackState.Buffering
-                loadResolved(req.url, resumePos, req.headers, req.metadata)
+                loadResolved(req.url, resumePos, req.headers, req.metadata, expectedEpoch = resumeEpoch)
             }
         }
     }
 
     override fun pause() {
+        pauseOrStopRequested = true
+        val epoch = playbackEpoch.incrementAndGet()
         scope.launch(DesktopHiResEngine.engineDispatcher) {
+            if (isReleased || playbackEpoch.get() != epoch) return@launch
             DesktopHiResEngine.pause()
         }
     }
@@ -638,19 +681,27 @@ class DesktopHiResPlatformPlayer(
     }
 
     override fun stop() {
+        pauseOrStopRequested = true
+        val epoch = playbackEpoch.incrementAndGet()
         seekTracker.cancel()
         awaitingFreshProgress = false
+        lastReportedEnginePositionMs = 0L
+        lastLoadStartPosMs = 0L
         queueEpoch.incrementAndGet()
         lastQueuedNext = null
         queuedMediaIds.clear()
         hasQueuedNext = false
         scope.launch(DesktopHiResEngine.engineDispatcher) {
+            if (isReleased || playbackEpoch.get() != epoch) return@launch
             DesktopHiResEngine.stop()
         }
         _state.value = PlatformPlaybackState.Idle
     }
 
     override fun release() {
+        isReleased = true
+        pauseOrStopRequested = true
+        playbackEpoch.incrementAndGet()
         eventJob?.cancel()
         eventJob = null
         effectJob?.cancel()

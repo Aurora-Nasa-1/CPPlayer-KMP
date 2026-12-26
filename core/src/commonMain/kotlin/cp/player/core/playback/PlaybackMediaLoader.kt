@@ -118,9 +118,16 @@ internal class PlaybackMediaLoader(
     private var loadJob: Job? = null
     private var localizeJob: Job? = null
     private var preloadJob: Job? = null
+    private var preloadLyricsJob: Job? = null
     private var retryJob: Job? = null
+    private var bufferingWatchdogJob: Job? = null
     private var retryMediaId: String? = null
     private var retryAttempts = 0
+    private var stallRetries = 0
+    @Volatile private var activeUrlCameFromPreload = false
+    @Volatile private var preloadRefreshAttempted = false
+    @Volatile private var lastActualLevel: String = "exhigh"
+    @Volatile private var lastProgressObservedMs = -1L
     @Volatile private var preloadAttempt: PreloadAttempt? = null
     @Volatile private var resolvedPreload: ResolvedPreload? = null
     @Volatile private var preloadedKey: String? = null
@@ -185,16 +192,22 @@ internal class PlaybackMediaLoader(
         activeHandoff = null
         userPaused = false
         cancelRetry()
+        cancelBufferingWatchdog()
         cancelPreload()
         loadJob?.cancel()
         loadGeneration++
         restoredResume = null
+        activeUrlCameFromPreload = false
+        preloadRefreshAttempted = false
+        stallRetries = 0
+        lastProgressObservedMs = -1L
     }
 
     fun onQueueCleared() {
         activeHandoff = null
         userPaused = false
         cancelRetry()
+        cancelBufferingWatchdog()
         cancelPreload()
         loadJob?.cancel()
         loadGeneration++
@@ -205,12 +218,17 @@ internal class PlaybackMediaLoader(
         localized = null
         playingFromLocal = false
         lastDrm = null
+        activeUrlCameFromPreload = false
+        preloadRefreshAttempted = false
+        stallRetries = 0
+        lastProgressObservedMs = -1L
     }
 
     fun onCurrentRemoved() {
         activeHandoff = null
         userPaused = false
         cancelRetry()
+        cancelBufferingWatchdog()
         cancelPreload()
         loadJob?.cancel()
         loadGeneration++
@@ -218,26 +236,41 @@ internal class PlaybackMediaLoader(
         deferredSeek = null
         playingMediaId = null
         lastDrm = null
+        activeUrlCameFromPreload = false
+        preloadRefreshAttempted = false
+        stallRetries = 0
+        lastProgressObservedMs = -1L
     }
 
     fun onUserPaused() {
         userPaused = true
         cancelRetry()
+        cancelBufferingWatchdog()
         if (!engineReady && loadJob?.isActive == true) {
             loadJob?.cancel()
             loadGeneration++
+        }
+        if (getState().isBuffering) {
             updateState { it.copy(isBuffering = false) }
         }
     }
 
     fun onUserResumed() {
         userPaused = false
+        val ready = resolvedPreload
+        if (ready != null && !isPreloadUsable(ready.songUrl)) {
+            cancelPreload()
+        }
+        if (engineReady && preloadNextEnabled && preloadedKey == null && preloadJob?.isActive != true) {
+            triggerPreloadNext()
+        }
     }
 
     fun onNativeTrackStarted(mediaId: String, summary: TrackSummary?) {
         val nativePreload = resolvedPreload?.takeIf { it.mediaId == mediaId }
         activeHandoff = null
         cancelRetry()
+        cancelBufferingWatchdog()
         cancelPreload()
         fadeController.onNativeTrackStarted()
         loadJob?.cancel()
@@ -252,6 +285,10 @@ internal class PlaybackMediaLoader(
         localized = null
         playingFromLocal = false
         lastDrm = null
+        activeUrlCameFromPreload = nativePreload != null
+        preloadRefreshAttempted = false
+        stallRetries = 0
+        lastProgressObservedMs = -1L
         loadGeneration++
         if (nativePreload != null) {
             startNativeTransitionLocalize(mediaId, summary, nativePreload, loadGeneration)
@@ -262,24 +299,116 @@ internal class PlaybackMediaLoader(
     fun cancelAll() {
         activeHandoff = null
         cancelRetry()
+        cancelBufferingWatchdog()
         cancelPreload()
         loadJob?.cancel()
         localizeJob?.cancel()
         engineReady = false
         deferredSeek = null
         lastDrm = null
+        activeUrlCameFromPreload = false
+        preloadRefreshAttempted = false
+        stallRetries = 0
+        lastProgressObservedMs = -1L
     }
 
     fun onPlatformError(message: String): Boolean {
+        cancelBufferingWatchdog()
         if (userPaused) return false
         val mediaId = playingMediaId ?: getCurrentEntry()?.mediaId ?: return false
         return schedulePlaybackRetry(mediaId, loadGeneration, message, requirePlatformError = true)
     }
 
-    /** Cancel a pending error retry if the engine recovered on its own. */
+    /** Cancel pending error/stall retries when the engine recovers, and ensure next preload is armed. */
     fun onPlatformRecovered() {
         retryJob?.cancel()
         retryJob = null
+        cancelBufferingWatchdog()
+        stallRetries = 0
+        if (!userPaused && engineReady && preloadNextEnabled && preloadedKey == null && preloadJob?.isActive != true) {
+            triggerPreloadNext()
+        }
+    }
+
+    fun onPlatformNotBuffering() {
+        cancelBufferingWatchdog()
+    }
+
+    fun onPlaybackProgress(positionMs: Long) {
+        if (positionMs < 0L) return
+        val prev = lastProgressObservedMs
+        lastProgressObservedMs = positionMs
+        if (prev >= 0L && positionMs > prev) {
+            stallRetries = 0
+        }
+    }
+
+    internal var bufferingStallTimeoutMs: Long = BUFFERING_STALL_TIMEOUT_MS
+
+    /**
+     * Bounded watchdog for async engines (Media3 / Flick / Desktop Hi-Res) that enter Buffering
+     * and never transition to Playing or Error (e.g. hung CDN, stale preload, dropped Playing event).
+     */
+    fun onPlatformBuffering() {
+        if (userPaused) return
+        val mediaId = playingMediaId ?: getCurrentEntry()?.mediaId ?: return
+        if (bufferingWatchdogJob?.isActive == true) return
+        val expectedGen = loadGeneration
+        val startPos = maxOf(lastProgressObservedMs, getState().positionMs).coerceAtLeast(0L)
+        bufferingWatchdogJob = scope.launch {
+            var baselinePos = startPos
+            while (true) {
+                delay(bufferingStallTimeoutMs)
+                if (userPaused || loadGeneration != expectedGen || playingMediaId != mediaId ||
+                    getCurrentEntry()?.mediaId != mediaId
+                ) {
+                    return@launch
+                }
+                if (platform.state.value != PlatformPlaybackState.Buffering) {
+                    return@launch
+                }
+                // Wait while metadata/URL resolution in loadJob is still actively running.
+                if (!engineReady && loadJob?.isActive == true) {
+                    continue
+                }
+                val observedPos = maxOf(lastProgressObservedMs, getState().positionMs).coerceAtLeast(0L)
+                if (observedPos > baselinePos + PROGRESS_ALIVE_DELTA_MS) {
+                    baselinePos = observedPos
+                    stallRetries = 0
+                    continue
+                }
+                bufferingWatchdogJob = null
+                handleBufferingStall(mediaId, expectedGen, cacheNamespaceOf(mediaId))
+                return@launch
+            }
+        }
+    }
+
+    private suspend fun handleBufferingStall(mediaId: String, expectedGen: Int, namespace: String) {
+        if (userPaused || loadGeneration != expectedGen || playingMediaId != mediaId) return
+        if (activeUrlCameFromPreload && !preloadRefreshAttempted) {
+            preloadRefreshAttempted = true
+            playCurrent(activeHandoff, isAutoRetry = true)
+            return
+        }
+        if (stallRetries < MAX_STALL_RETRIES) {
+            stallRetries++
+            playCurrent(activeHandoff, isAutoRetry = true)
+            return
+        }
+        if (lastActualLevel != "standard") {
+            val downgraded = retryWithStandardQuality(mediaId, expectedGen, namespace)
+            if (downgraded) return
+        }
+        deferredSeek = null
+        platform.stop()
+        playingMediaId = null
+        updateState { it.copy(isBuffering = false, error = "加载超时，请重试") }
+    }
+
+    private fun cancelBufferingWatchdog() {
+        bufferingWatchdogJob?.cancel()
+        bufferingWatchdogJob = null
     }
 
     private fun schedulePlaybackRetry(
@@ -290,7 +419,9 @@ internal class PlaybackMediaLoader(
     ): Boolean {
         val isTransient = PlaybackRetryPolicy.isTransient(message)
         val isExpiredUrl = PlaybackRetryPolicy.isExpiredUrlError(message)
-        if (!isTransient && !isExpiredUrl) return false
+        val isEngineOpen = PlaybackRetryPolicy.isEngineOpenError(message)
+        val canRefreshPreload = activeUrlCameFromPreload && !preloadRefreshAttempted
+        if (!isTransient && !isExpiredUrl && !isEngineOpen && !canRefreshPreload) return false
         if (userPaused) return false
         if (retryMediaId != mediaId) {
             retryJob?.cancel()
@@ -299,6 +430,7 @@ internal class PlaybackMediaLoader(
         }
         val maxAttempts = if (isTransient) 2 else 1
         if (retryAttempts >= maxAttempts) return false
+        if (canRefreshPreload) preloadRefreshAttempted = true
         val attempt = ++retryAttempts
         retryJob?.cancel()
         retryJob = scope.launch {
@@ -327,6 +459,8 @@ internal class PlaybackMediaLoader(
         preloadGeneration++
         preloadJob?.cancel()
         preloadJob = null
+        preloadLyricsJob?.cancel()
+        preloadLyricsJob = null
         preloadAttempt?.urlResult?.complete(null)
         preloadAttempt = null
         resolvedPreload = null
@@ -430,9 +564,12 @@ internal class PlaybackMediaLoader(
             fun isCurrentRequest() = preloadGeneration == requestGeneration &&
                 (loadGeneration == currentGen || getCurrentEntry()?.mediaId == nextMediaId) &&
                 qualityLevel == requestedLevel && cacheNamespaceOf(nextMediaId) == namespace
-            if (preloadedKey == requestKey) return@launch
+            if (preloadedKey == requestKey && resolvedPreload?.let { isPreloadUsable(it.songUrl) } != false) {
+                return@launch
+            }
             if (resolvedPreload?.let {
-                    it.mediaId == nextMediaId && it.requestedLevel == requestedLevel && it.namespace == namespace
+                    it.mediaId == nextMediaId && it.requestedLevel == requestedLevel &&
+                        it.namespace == namespace && isPreloadUsable(it.songUrl)
                 } != true
             ) {
                 resolvedPreload = null
@@ -447,22 +584,23 @@ internal class PlaybackMediaLoader(
 
             if (!isCurrentRequest()) return@launch
 
-            runCatching {
-                lyricsLoader.loadLyrics(nextMediaId, targetEntry.summary)
-            }
-
-            if (!isCurrentRequest()) return@launch
-
             val downloadedNext = downloadedFileResolver(nextMediaId)
             if (downloadedNext != null) {
                 if (!platform.supportsGaplessQueue) {
                     preloadedKey = requestKey
+                    launchPreloadLyrics(nextMediaId, summary, requestGeneration, currentGen, requestedLevel, namespace)
                     return@launch
                 }
                 val queued = platform.queueNext(nextMediaId, downloadedNext, emptyMap())
                 if (queued) {
                     preloadedKey = requestKey
+                } else if (isCurrentRequest()) {
+                    delay(QUEUE_NEXT_RETRY_DELAY_MS)
+                    if (isCurrentRequest() && platform.queueNext(nextMediaId, downloadedNext, emptyMap())) {
+                        preloadedKey = requestKey
+                    }
                 }
+                launchPreloadLyrics(nextMediaId, summary, requestGeneration, currentGen, requestedLevel, namespace)
                 return@launch
             }
 
@@ -505,7 +643,10 @@ internal class PlaybackMediaLoader(
             // Encrypted streams must never enter the disk cache, the gapless
             // queue or the background localizer: those paths only understand
             // clear bytes and would either fail or persist ciphertext.
-            if (songUrl.drm != null) return@launch
+            if (songUrl.drm != null) {
+                launchPreloadLyrics(nextMediaId, summary, requestGeneration, currentGen, requestedLevel, namespace)
+                return@launch
+            }
             val actualLevel = songUrl.level.ifBlank { requestedLevel }
             val cacheKey = cacheKeyOf(nextMediaId, actualLevel, namespace)
 
@@ -518,25 +659,34 @@ internal class PlaybackMediaLoader(
 
             if (platform.supportsGaplessQueue) {
                 val cached = downloadedNext ?: streamLocalizer.cachedPath(cacheKey)
-                val queued = if (cached != null) {
+                val preloadMetadata = PlaybackMetadata(
+                    id = nextMediaId,
+                    title = summary?.name.orEmpty(),
+                    artist = summary?.artist,
+                    album = summary?.album,
+                    coverUrl = summary?.coverUrl,
+                    durationMs = summary?.durationMs ?: 0L,
+                    cacheKey = cacheKey,
+                )
+                suspend fun tryQueue(): Boolean = if (cached != null) {
                     platform.queueNext(nextMediaId, cached, headers)
                 } else {
                     // 远程预取必须带上稳定缓存键与展示元信息：Media3 会在排队阶段
                     // 把下一首写进磁盘缓存，缺这两样就会落成「未知曲目」且无法复用。
-                    val preloadMetadata = PlaybackMetadata(
-                        id = nextMediaId,
-                        title = summary?.name.orEmpty(),
-                        artist = summary?.artist,
-                        album = summary?.album,
-                        coverUrl = summary?.coverUrl,
-                        durationMs = summary?.durationMs ?: 0L,
-                        cacheKey = cacheKey,
-                    )
                     platform.queueNext(nextMediaId, songUrl.url, headers, cacheKey, preloadMetadata)
                 }
+                val queued = tryQueue()
                 if (queued) {
                     preloadedKey = requestKey
+                } else if (isCurrentRequest() && isPreloadUsable(songUrl)) {
+                    // 异步引擎可能尚未完成当前曲目装载（如 Media3 仍 IDLE 或 Rust 仍在开流），
+                    // 短暂等待后补排一次，避免本曲剩余时间内一直没有无缝衔接/预缓冲。
+                    delay(QUEUE_NEXT_RETRY_DELAY_MS)
+                    if (isCurrentRequest() && isPreloadUsable(songUrl) && tryQueue()) {
+                        preloadedKey = requestKey
+                    }
                 }
+                launchPreloadLyrics(nextMediaId, summary, requestGeneration, currentGen, requestedLevel, namespace)
                 return@launch
             }
 
@@ -553,6 +703,34 @@ internal class PlaybackMediaLoader(
 
             if (isCurrentRequest()) {
                 preloadedKey = requestKey
+                launchPreloadLyrics(nextMediaId, summary, requestGeneration, currentGen, requestedLevel, namespace)
+            }
+        }
+    }
+
+    private fun launchPreloadLyrics(
+        nextMediaId: String,
+        summary: TrackSummary?,
+        requestGeneration: Int,
+        currentGen: Int,
+        requestedLevel: String,
+        namespace: String,
+    ) {
+        preloadLyricsJob?.cancel()
+        preloadLyricsJob = scope.launch {
+            if (preloadGeneration != requestGeneration ||
+                (loadGeneration != currentGen && getCurrentEntry()?.mediaId != nextMediaId) ||
+                qualityLevel != requestedLevel ||
+                cacheNamespaceOf(nextMediaId) != namespace
+            ) {
+                return@launch
+            }
+            try {
+                lyricsLoader.loadLyrics(nextMediaId, summary)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // 歌词预取失败不影响下一首音频预加载。
             }
         }
     }
@@ -565,13 +743,22 @@ internal class PlaybackMediaLoader(
         val entry = getCurrentEntry() ?: return
         activeHandoff = handoff
         userPaused = false
+        cancelBufferingWatchdog()
         val requestedLevel = qualityLevel
         val namespace = cacheNamespaceOf(entry.mediaId)
-        val pendingPreload = preloadAttempt?.takeIf {
-            it.mediaId == entry.mediaId && it.requestedLevel == requestedLevel && it.namespace == namespace
+        val pendingPreload = if (!isAutoRetry) {
+            preloadAttempt?.takeIf {
+                it.mediaId == entry.mediaId && it.requestedLevel == requestedLevel && it.namespace == namespace
+            }
+        } else {
+            null
         }
-        val readyPreload = resolvedPreload?.takeIf {
-            it.mediaId == entry.mediaId && it.requestedLevel == requestedLevel && it.namespace == namespace
+        val readyPreload = if (!isAutoRetry) {
+            resolvedPreload?.takeIf {
+                it.mediaId == entry.mediaId && it.requestedLevel == requestedLevel && it.namespace == namespace
+            }
+        } else {
+            null
         }
         if (pendingPreload == null && readyPreload == null) cancelPreload()
         retryJob?.cancel()
@@ -579,7 +766,10 @@ internal class PlaybackMediaLoader(
         if (!isAutoRetry || retryMediaId != entry.mediaId) {
             retryMediaId = entry.mediaId
             retryAttempts = 0
+            preloadRefreshAttempted = false
+            stallRetries = 0
         }
+        activeUrlCameFromPreload = false
         fadeController.onTrackPreparing()
         advanceNavSeq()
         engineReady = false
@@ -595,6 +785,7 @@ internal class PlaybackMediaLoader(
         val samePlayback = (previousMediaId != null && previousMediaId == entry.mediaId) ||
             restoredResume?.first == entry.mediaId
         if (!samePlayback) {
+            lastProgressObservedMs = -1L
             updateState { it.copy(positionMs = 0L, activeLyricIndex = -1) }
         }
         val gen = ++loadGeneration
@@ -660,6 +851,7 @@ internal class PlaybackMediaLoader(
             if (downloadedLocal != null && (pendingPreload != null || readyPreload != null)) {
                 cancelPreload()
             }
+            var usedPreloadedUrl = false
             val finalSongUrl: SongUrl = if (downloadedLocal != null) {
                 val ext = downloadedLocal.substringAfterLast('.', "").lowercase()
                 val inferredCodec = when (ext) {
@@ -699,6 +891,7 @@ internal class PlaybackMediaLoader(
                     ) resolvedPreload = null
                     preloadedKey = null
                 }
+                usedPreloadedUrl = preloadedSongUrl != null
                 var urlResult = if (preloadedSongUrl != null) {
                     BackendResult.Success(preloadedSongUrl)
                 } else {
@@ -722,6 +915,7 @@ internal class PlaybackMediaLoader(
                     if (fallbackUrl != null && fallbackUrl.url.isBlank().not()) {
                         urlResult = fallbackResult
                         remoteSongUrl = fallbackUrl
+                        usedPreloadedUrl = false
                     }
                 }
                 if (remoteSongUrl != null && remoteSongUrl.url.isNotBlank()) {
@@ -732,6 +926,7 @@ internal class PlaybackMediaLoader(
                     val cachedStream = streamLocalizer.cachedPath(tempCacheKey)
                         ?: streamLocalizer.findByMediaId(mediaId, namespace)?.let { streamLocalizer.entryPath(it.id) }
                     if (cachedStream != null) {
+                        usedPreloadedUrl = false
                         val ext = cachedStream.substringAfterLast('.', "").lowercase()
                         val inferredLevel = if (ext == "flac") "lossless" else "standard"
                         SongUrl(
@@ -761,7 +956,9 @@ internal class PlaybackMediaLoader(
                     }
                 }
             }
+            activeUrlCameFromPreload = usedPreloadedUrl
             val actualLevel = finalSongUrl.level.ifBlank { requestedLevel }
+            lastActualLevel = actualLevel
             val resolvedFormat = AudioFormatInfo(
                 codecName = finalSongUrl.codec?.uppercase() ?: when (actualLevel) {
                     "lossless", "hires", "jymaster" -> "FLAC"
@@ -796,9 +993,15 @@ internal class PlaybackMediaLoader(
                 finalSongUrl.cookie?.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
             }
             val resume = restoredResume
+            val retryPos = if (isAutoRetry && previousMediaId == mediaId) {
+                getState().positionMs.takeIf { it > 0L }
+            } else {
+                null
+            }
             val startAt = handoff?.let { clampSeek(it.requestedPositionMs).also { start -> it.startAtMs = start } }
                 ?: consumeDeferredSeek(mediaId)
                 ?: resume?.takeIf { it.first == mediaId }?.second
+                ?: retryPos?.let(::clampSeek)
                 ?: 0L
             val cacheKey = cacheKeyOf(mediaId, actualLevel, namespace)
             val drm = finalSongUrl.drm
@@ -865,6 +1068,9 @@ internal class PlaybackMediaLoader(
                 }
                 consumeDeferredSeek(mediaId)?.let { platform.seekTo(it) }
                 platform.play()
+                if (platform.state.value == PlatformPlaybackState.Buffering) {
+                    onPlatformBuffering()
+                }
                 fadeController.startFadeIn()
                 persistSession()
                 if (drm == null && localizing && cachedLocal == null && !isLocalFile &&
@@ -988,12 +1194,17 @@ internal class PlaybackMediaLoader(
             }
             val summary = getCurrentEntry()?.summary
             if (restartIfSourceChanged(mediaId, namespace, gen)) return true
+            lastActualLevel = fallback.level.ifBlank { "standard" }
+            activeUrlCameFromPreload = false
             lastDrm = null
             localized = null
             playingFromLocal = false
+            val retryStartAt = activeHandoff?.startAtMs
+                ?: getState().positionMs.takeIf { it > 0L && playingMediaId == mediaId }?.let(::clampSeek)
+                ?: 0L
             platform.load(
                 fallback.url,
-                startPositionMs = activeHandoff?.startAtMs ?: 0L,
+                startPositionMs = retryStartAt,
                 headers = headers,
                 metadata = summary?.let {
                     PlaybackMetadata(
@@ -1003,7 +1214,7 @@ internal class PlaybackMediaLoader(
                         album = it.album,
                         coverUrl = it.coverUrl,
                         durationMs = it.durationMs,
-                        cacheKey = cacheKeyOf(mediaId, fallback.level.ifBlank { "standard" }, namespace),
+                        cacheKey = cacheKeyOf(mediaId, lastActualLevel, namespace),
                     )
                 },
             )
@@ -1017,6 +1228,9 @@ internal class PlaybackMediaLoader(
                 return true
             }
             platform.play()
+            if (platform.state.value == PlatformPlaybackState.Buffering) {
+                onPlatformBuffering()
+            }
             fadeController.startFadeIn()
             refreshLyrics()
             true
@@ -1059,7 +1273,11 @@ internal class PlaybackMediaLoader(
         return expireAt > currentTimeMillis() + PRELOAD_EXPIRE_GUARD_MS
     }
 
-    private companion object {
+    internal companion object {
         const val PRELOAD_EXPIRE_GUARD_MS = 60_000L
+        const val QUEUE_NEXT_RETRY_DELAY_MS = 2_000L
+        const val BUFFERING_STALL_TIMEOUT_MS = 15_000L
+        const val PROGRESS_ALIVE_DELTA_MS = 250L
+        const val MAX_STALL_RETRIES = 1
     }
 }

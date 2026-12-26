@@ -273,7 +273,11 @@ internal class PlaybackQueueManager(
                 if (queueGeneration != gen) return@launch
                 val mediaIds = chunk.mapNotNull { _queue.getOrNull(it)?.mediaId }
                 if (mediaIds.isEmpty()) continue
-                val result = (source.getTrackDetails(mediaIds) as? cp.player.core.BackendResult.Success)?.data ?: emptyList()
+                val response = PlaybackRetryPolicy.retryTransient(
+                    isCurrent = { queueGeneration == gen },
+                    request = { source.getTrackDetails(mediaIds) },
+                )
+                val result = (response as? cp.player.core.BackendResult.Success)?.data ?: emptyList()
                 val map = result.associateBy { it.id }
                 if (queueGeneration != gen) return@launch
 
