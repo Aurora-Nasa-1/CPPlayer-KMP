@@ -12,7 +12,8 @@ import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.PlatformCloseBehaviorSetting
 import cp.player.app.platform.canPostMessageNotifications
 import cp.player.app.platform.messageNotificationsSupported
-import cp.player.app.platform.requestMessageNotificationPermission
+import cp.player.app.platform.permissionRevision
+import cp.player.app.platform.requestNotificationPermissionWithResult
 import cp.player.app.presentation.messagenotify.MessageNotifyContract
 import cp.player.app.presentation.messagenotify.MessageNotifyPresenter
 import cp.player.app.ui.component.CpRouteScaffold
@@ -47,6 +48,10 @@ class MessageNotifySettingsScreen : RoutePage {
         val navigator = LocalAppNavigator.current
         val model = pageModel { MessageNotifySettingsModel() }
         val state by model.state.collectAsState()
+        val permRev by permissionRevision.collectAsState()
+        val notificationsAllowed = androidx.compose.runtime.remember(permRev) {
+            canPostMessageNotifications()
+        }
         val allStrings = cpStrings()
         val strings = allStrings.messageNotify
 
@@ -64,7 +69,12 @@ class MessageNotifySettingsScreen : RoutePage {
                             title = strings.masterLabel,
                             subtitle = strings.masterHint,
                             checked = state.master,
-                            onCheckedChange = model::setMaster,
+                            onCheckedChange = { enabled ->
+                                if (enabled && !canPostMessageNotifications()) {
+                                    requestNotificationPermissionWithResult(openSettingsIfBlocked = false)
+                                }
+                                model.setMaster(enabled)
+                            },
                             index = 0,
                             total = 1,
                         )
@@ -72,13 +82,15 @@ class MessageNotifySettingsScreen : RoutePage {
 
                     // 权限被系统关掉时**必须**明说：否则用户开了开关却一条都收不到，
                     // 只会以为功能坏了（应用层看不到系统层的拦截）。
-                    if (!canPostMessageNotifications()) {
+                    if (!notificationsAllowed) {
                         SettingsSection(strings.permissionMissing) {
                             SettingsClickItem(
                                 title = strings.grantPermission,
                                 index = 0,
                                 total = 1,
-                                onClick = { requestMessageNotificationPermission() },
+                                onClick = {
+                                    requestNotificationPermissionWithResult(openSettingsIfBlocked = true)
+                                },
                             )
                         }
                     }
@@ -93,7 +105,12 @@ class MessageNotifySettingsScreen : RoutePage {
                                     title = contact.nickname.ifBlank { allStrings.account.unknownUser },
                                     subtitle = contact.lastMessage,
                                     checked = true,
-                                    onCheckedChange = { on -> model.setSubscribed(contact.userId, on) },
+                                    onCheckedChange = { on ->
+                                        if (on && !canPostMessageNotifications()) {
+                                            requestNotificationPermissionWithResult(openSettingsIfBlocked = false)
+                                        }
+                                        model.setSubscribed(contact.userId, on)
+                                    },
                                     index = index,
                                     total = followed.size,
                                 )

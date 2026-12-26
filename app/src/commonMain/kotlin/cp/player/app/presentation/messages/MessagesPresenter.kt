@@ -2,6 +2,8 @@ package cp.player.app.presentation.messages
 
 import cp.player.app.AppModel
 import cp.player.app.i18n.CpStrings
+import cp.player.app.platform.canPostMessageNotifications
+import cp.player.app.platform.requestMessageNotificationPermission
 import cp.player.core.BackendResult
 import cp.player.core.model.Contact
 import kotlinx.coroutines.CancellationException
@@ -123,6 +125,9 @@ class MessagesPresenter(
      * 结果同步回 state（否则铃铛图标不会变 —— 见 [MessagesUiState.subscribedUids]）。
      */
     fun setNotifySubscribed(uid: Long, enabled: Boolean) {
+        if (enabled && !canPostMessageNotifications()) {
+            requestMessageNotificationPermission()
+        }
         AppModel.toggleMessageNotify(uid, enabled)
         _state.value = _state.value.copy(subscribedUids = AppModel.messageNotifySubscribedUids())
     }

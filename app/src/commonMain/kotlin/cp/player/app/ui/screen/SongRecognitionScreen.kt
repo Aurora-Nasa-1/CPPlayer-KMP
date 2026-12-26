@@ -60,6 +60,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +82,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import cp.player.app.platform.hasAudioRecordPermission
+import cp.player.app.platform.permissionRevision
+import cp.player.app.platform.requestAudioRecordPermission
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.component.CpAppBarStyle
 import cp.player.app.ui.component.CpCircularWavyProgressIndeterminate
@@ -103,6 +107,7 @@ private sealed interface RecognitionUiState {
     data object Idle : RecognitionUiState
     data object Listening : RecognitionUiState
     data object Matching : RecognitionUiState
+    data object PermissionRequired : RecognitionUiState
     data class Matched(val matches: List<RecognizedSongMatch>) : RecognitionUiState
     data class NoMatch(val message: String) : RecognitionUiState
     data class Error(val message: String) : RecognitionUiState
@@ -128,16 +133,23 @@ class SongRecognitionScreen(
         val recorder = remember { createPlatformAudioRecorder() }
         val amplitude by recorder.amplitude.collectAsState()
 
+        val permRev by permissionRevision.collectAsState()
         var uiState by remember { mutableStateOf<RecognitionUiState>(RecognitionUiState.Idle) }
         var showManualPanel by remember { mutableStateOf(!extractor.isAvailable) }
         var manualFp by remember { mutableStateOf("") }
         var manualDuration by remember { mutableStateOf("6") }
 
+        LaunchedEffect(permRev) {
+            if (uiState is RecognitionUiState.PermissionRequired && hasAudioRecordPermission()) {
+                uiState = RecognitionUiState.Idle
+            }
+        }
+
         DisposableEffect(Unit) {
             onDispose { recorder.stop() }
         }
 
-        fun startListening() {
+        fun beginRecording() {
             if (uiState is RecognitionUiState.Listening || uiState is RecognitionUiState.Matching) return
             uiState = RecognitionUiState.Listening
             scope.launch {
@@ -174,10 +186,29 @@ class SongRecognitionScreen(
                         }
                     },
                     onFailure = { err ->
-                        uiState = RecognitionUiState.Error(err.message ?: "无法启动麦克风录音")
+                        uiState = if (!hasAudioRecordPermission()) {
+                            RecognitionUiState.PermissionRequired
+                        } else {
+                            RecognitionUiState.Error(err.message ?: "无法启动麦克风录音")
+                        }
                     },
                 )
             }
+        }
+
+        fun startListening() {
+            if (uiState is RecognitionUiState.Listening || uiState is RecognitionUiState.Matching) return
+            if (!hasAudioRecordPermission()) {
+                requestAudioRecordPermission(openSettingsIfBlocked = false) { granted ->
+                    if (granted) {
+                        beginRecording()
+                    } else {
+                        uiState = RecognitionUiState.PermissionRequired
+                    }
+                }
+                return
+            }
+            beginRecording()
         }
 
         fun stopListening() {
@@ -262,6 +293,33 @@ class SongRecognitionScreen(
                     }
 
                     Spacer(Modifier.height(24.dp))
+
+                    AnimatedVisibility(
+                        visible = uiState is RecognitionUiState.PermissionRequired,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            FilledTonalButton(
+                                onClick = {
+                                    requestAudioRecordPermission(openSettingsIfBlocked = true) { granted ->
+                                        if (granted) beginRecording()
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+                                shapes = ButtonDefaults.shapes(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Mic,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                CpText("授权麦克风权限")
+                            }
+                            Spacer(Modifier.height(20.dp))
+                        }
+                    }
 
                     // 识别结果卡片列表
                     AnimatedVisibility(
@@ -702,6 +760,7 @@ private fun statusCopy(state: RecognitionUiState): Pair<String, String> = when (
     RecognitionUiState.Idle -> "轻触开始听歌识曲" to "采集约 6 秒 8kHz 单声道音频，匹配网易云曲库"
     RecognitionUiState.Listening -> "正在聆听…" to "请将麦克风靠近声源，再次点击可提前结束"
     RecognitionUiState.Matching -> "正在识别歌曲…" to "正在向网易云 /api/music/audio/match 发起匹配"
+    RecognitionUiState.PermissionRequired -> "需要麦克风权限" to "听歌识曲需要录音权限以采集环境音频，请先授权"
     is RecognitionUiState.Matched -> "已找到匹配歌曲" to "点击结果卡片即可在当前音源中搜索播放"
     is RecognitionUiState.NoMatch -> "暂未识别到" to state.message
     is RecognitionUiState.Error -> "识别出错" to state.message

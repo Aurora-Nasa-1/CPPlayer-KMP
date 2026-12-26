@@ -149,13 +149,16 @@ actual fun defaultFontRoundness(): Int = if (Build.VERSION.SDK_INT >= 36) 100 el
  * ⚠️ 返回值必须是**真的写进去了没有** —— 调用方拿它决定「这张图以后还要不要再试」。
  * 下面两条失败路径（系统拒绝 insert、Q 以下写公共目录抛 SecurityException）都返回 false：
  * - API 29+：`MediaStore.insert` 可能返回 null（媒体库被禁用 / 名额满）；
- * - API 24–28：写 `Pictures` 公共目录**需要 WRITE_EXTERNAL_STORAGE**，本应用清单里没有
- *   （见 app-android 的 AndroidManifest.xml），因此这段在 7/8/9 上必定抛 SecurityException
- *   ⇒ 以前被 catch 成一句「保存失败」toast，现在照样如实返回 false，让自动保存下次再试。
- *   要真正修好它得补权限 + 运行时申请流程，不属于这里。
+ * - API 24–28：写 `Pictures` 公共目录需要 `WRITE_EXTERNAL_STORAGE`（清单已声明 `maxSdkVersion="28"`），
+ *   未授权时先发起运行时权限申请并返回 false，让自动保存下次再试。
  */
 actual fun saveQrCodeToGallery(base64Image: String, fileName: String): Boolean {
     val ctx = ctxOrNull ?: return false
+    if (!hasLegacyStorageWritePermission()) {
+        requestLegacyStorageWritePermission()
+        sendPlatformToast("请先授予存储权限后重试保存")
+        return false
+    }
     var bitmap: Bitmap? = null
     return try {
         val cleanBase64 = base64Image
@@ -185,6 +188,11 @@ actual fun saveImageToLocal(
 ): ImageSaveResult {
     val ctx = ctxOrNull ?: return ImageSaveResult.Failed
     if (imageBytes.isEmpty()) return ImageSaveResult.Failed
+    if (!hasLegacyStorageWritePermission()) {
+        requestLegacyStorageWritePermission()
+        sendPlatformToast("请先授予存储权限后重试保存")
+        return ImageSaveResult.Failed
+    }
     var bitmap: Bitmap? = null
     return try {
         bitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
@@ -322,6 +330,11 @@ actual suspend fun downloadAndInstallUpdate(
     beforeInstall: suspend () -> Boolean,
 ): Boolean {
     val ctx = ctxOrNull ?: return false
+    if (!canInstallUnknownPackages()) {
+        openUnknownAppSourcesSettings()
+        sendPlatformToast("请先允许安装未知应用，授权后重试更新")
+        return false
+    }
     val safeFileName = fileName
         .substringAfterLast('/')
         .substringAfterLast('\\')
@@ -367,6 +380,11 @@ actual suspend fun downloadAndInstallUpdate(
         }
         if (!beforeInstall()) {
             sendPlatformToast("更新前清理任务未能保存，已阻止安装；现有模块未删除")
+            return false
+        }
+        if (!canInstallUnknownPackages()) {
+            openUnknownAppSourcesSettings()
+            sendPlatformToast("请先允许安装未知应用，授权后重试安装")
             return false
         }
         val installIntent = Intent(Intent.ACTION_VIEW).apply {

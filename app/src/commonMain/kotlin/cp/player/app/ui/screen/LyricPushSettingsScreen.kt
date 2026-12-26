@@ -21,7 +21,11 @@ import cp.player.app.AppModel
 import cp.player.app.i18n.CpStrings
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.ShizukuState
+import cp.player.app.platform.canPostMessageNotifications
+import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.platform.openUrl
+import cp.player.app.platform.permissionRevision
+import cp.player.app.platform.requestNotificationPermissionWithResult
 import cp.player.app.platform.requestShizukuPermission
 import cp.player.app.platform.shizukuState
 import cp.player.app.ui.component.CpRouteScaffold
@@ -31,6 +35,7 @@ import cp.player.app.ui.component.SettingsHeroCard
 import cp.player.app.ui.component.SettingsNote
 import cp.player.app.ui.component.SettingsNoteGroup
 import cp.player.app.ui.component.SettingsPage
+import cp.player.app.ui.component.SettingsSection
 import cp.player.app.ui.component.SettingsSegmentedItem
 import cp.player.app.ui.component.SettingsSliderItem
 import cp.player.app.ui.component.SettingsSwitchItem
@@ -70,6 +75,8 @@ class LyricPushSettingsScreen : RoutePage {
         val navigator = LocalAppNavigator.current
         val s = cpStrings()
         val config by AppModel.lyricPushConfigFlow.collectAsState()
+        val permRev by permissionRevision.collectAsState()
+        val notificationsAllowed = remember(permRev) { canPostMessageNotifications() }
 
         CpRouteScaffold(
             title = s.lyricPush.screenTitle,
@@ -81,6 +88,18 @@ class LyricPushSettingsScreen : RoutePage {
                     subtitle = s.lyricPush.entrySubtitle,
                     icon = Icons.Filled.Subtitles,
                 )
+                if (isAndroidPlatform() && !notificationsAllowed) {
+                    SettingsSection(s.messageNotify.permissionMissing) {
+                        SettingsClickItem(
+                            title = s.messageNotify.grantPermission,
+                            index = 0,
+                            total = 1,
+                            onClick = {
+                                requestNotificationPermissionWithResult(openSettingsIfBlocked = true)
+                            },
+                        )
+                    }
+                }
                 SettingsNoteGroup(
                     notes = listOf(
                         s.lyricPush.note,
@@ -100,6 +119,13 @@ class LyricPushSettingsScreen : RoutePage {
             }
         }
     }
+}
+
+private fun toggleWithNotificationPermission(enabled: Boolean, setter: (Boolean) -> Unit) {
+    if (enabled && !canPostMessageNotifications()) {
+        requestNotificationPermissionWithResult(openSettingsIfBlocked = false)
+    }
+    setter(enabled)
 }
 
 // ============ 1. 渠道总开关 ============
@@ -177,7 +203,7 @@ private fun channelsSection(s: CpStrings, config: LyricPushConfig) {
                     s.lyricPush.superIslandNote
                 },
                 checked = config.xiaomiSuperIslandEnabled,
-                onCheckedChange = AppModel::setXiaomiSuperIslandEnabled,
+                onCheckedChange = { toggleWithNotificationPermission(it, AppModel::setXiaomiSuperIslandEnabled) },
                 icon = Icons.Filled.PhoneAndroid,
                 index = index,
                 total = total,
@@ -189,7 +215,7 @@ private fun channelsSection(s: CpStrings, config: LyricPushConfig) {
                 title = s.lyricPush.statusBar,
                 subtitle = s.lyricPush.statusBarNote,
                 checked = config.statusBarLyricEnabled,
-                onCheckedChange = AppModel::setStatusBarLyricEnabled,
+                onCheckedChange = { toggleWithNotificationPermission(it, AppModel::setStatusBarLyricEnabled) },
                 icon = Icons.Filled.Subtitles,
                 index = index,
                 total = total,
@@ -210,7 +236,7 @@ private fun channelsSection(s: CpStrings, config: LyricPushConfig) {
                     title = s.lyricPush.headsUp,
                     subtitle = s.lyricPush.headsUpNote,
                     checked = config.headsUpLyricEnabled,
-                    onCheckedChange = AppModel::setHeadsUpLyricEnabled,
+                    onCheckedChange = { toggleWithNotificationPermission(it, AppModel::setHeadsUpLyricEnabled) },
                     icon = Icons.Filled.NotificationsActive,
                     index = index,
                     total = total,
@@ -223,7 +249,7 @@ private fun channelsSection(s: CpStrings, config: LyricPushConfig) {
                 title = s.lyricPush.mediaNotification,
                 subtitle = s.lyricPush.mediaNotificationNote,
                 checked = config.mediaNotificationLyricEnabled,
-                onCheckedChange = AppModel::setMediaNotificationLyricEnabled,
+                onCheckedChange = { toggleWithNotificationPermission(it, AppModel::setMediaNotificationLyricEnabled) },
                 icon = Icons.Filled.Cast,
                 index = index,
                 total = total,
@@ -478,9 +504,14 @@ private fun superIslandSection(s: CpStrings, config: LyricPushConfig) {
                 ),
                 selectedIndex = island.xmsfMode.ordinal,
                 onSelect = {
-                    AppModel.setXiaomiSuperIsland(
-                        island.copy(xmsfMode = XiaomiSuperIslandConfig.XmsfIsolationMode.entries[it]),
-                    )
+                    val nextMode = XiaomiSuperIslandConfig.XmsfIsolationMode.entries[it]
+                    val wasOff = island.xmsfMode == XiaomiSuperIslandConfig.XmsfIsolationMode.OFF
+                    AppModel.setXiaomiSuperIsland(island.copy(xmsfMode = nextMode))
+                    if (wasOff && nextMode != XiaomiSuperIslandConfig.XmsfIsolationMode.OFF &&
+                        shizukuState() == ShizukuState.UNAUTHORIZED
+                    ) {
+                        requestShizukuPermission { }
+                    }
                 },
                 index = index,
                 total = total,
@@ -526,8 +557,9 @@ private fun superIslandSection(s: CpStrings, config: LyricPushConfig) {
 @Composable
 private fun ShizukuGrantItem(enabled: Boolean, index: Int, total: Int) {
     val s = cpStrings()
+    val permRev by permissionRevision.collectAsState()
     var state by remember { mutableStateOf(shizukuState()) }
-    LaunchedEffect(Unit) { state = shizukuState() }
+    LaunchedEffect(permRev) { state = shizukuState() }
     SettingsClickItem(
         title = s.lyricPush.islandShizuku,
         subtitle = when (state) {
@@ -606,7 +638,7 @@ private fun liveUpdateSection(s: CpStrings, config: LyricPushConfig) {
                 title = s.lyricPush.liveUpdate,
                 subtitle = s.lyricPush.liveUpdateNote,
                 checked = enabled,
-                onCheckedChange = AppModel::setLiveUpdateEnabled,
+                onCheckedChange = { toggleWithNotificationPermission(it, AppModel::setLiveUpdateEnabled) },
                 icon = Icons.Filled.NotificationsActive,
                 index = index,
                 total = total,

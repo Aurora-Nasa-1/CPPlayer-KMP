@@ -22,18 +22,37 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.media3.session.MediaSessionService
+import cp.player.app.platform.canPostMessageNotifications
 import cp.player.app.platform.dispatchAndroidShortcutKeyEvent
 import cp.player.app.platform.handleMessageNotificationIntent
 import cp.player.app.platform.notifyHardwareKeyboardChanged
 import cp.player.app.platform.notifyMediaReadPermissionGranted
+import cp.player.app.platform.notifyPermissionStateChanged
+import cp.player.app.platform.openAppPermissionSettings
+import cp.player.app.platform.openNotificationSettings
 import cp.player.app.platform.provideAppContext
+import cp.player.app.platform.sendPlatformToast
+import cp.player.app.platform.setAudioRecordPermissionRequester
 import cp.player.app.platform.setMediaPermissionRequester
+import cp.player.app.platform.setMediaScanPermissionWithResultRequester
 import cp.player.app.platform.setNotificationPermissionRequester
+import cp.player.app.platform.setNotificationPermissionWithResultRequester
 import cp.player.app.platform.setPlatformBackDispatcher
+import cp.player.app.platform.setStorageWritePermissionRequester
 import cp.player.app.ui.util.PageScrollRegistry
 import cp.player.core.playback.flick.FlickEngineManager
 
 class MainActivity : ComponentActivity() {
+    private var pendingAudioRecordCallback: ((Boolean) -> Unit)? = null
+    private var pendingMediaReadCallback: ((Boolean) -> Unit)? = null
+    private var pendingStorageWriteCallback: ((Boolean) -> Unit)? = null
+    private var pendingNotificationCallback: ((Boolean) -> Unit)? = null
+    private var pendingNotificationOpenSettingsIfBlocked: Boolean = false
+
+    private val permissionPrefs by lazy {
+        getSharedPreferences(PERMISSION_PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -48,11 +67,28 @@ class MainActivity : ComponentActivity() {
                 false
             }
         }
-        // 把媒体权限申请入口注册给 app 层（本地扫描 permissionDenied 时经此触发系统授权弹窗）
-        setMediaPermissionRequester { requestMediaReadPermission() }
-        // 私信通知的权限入口同理：用户在消息页开启某个联系人的推送、但系统通知被关掉时，
-        // app 层经此再弹一次授权框（启动时那次用户可能拒过）。
-        setNotificationPermissionRequester { requestNotificationPermissionIfNeeded() }
+        // 把媒体权限申请入口注册给 app 层（本地扫描前 / permissionDenied 时经此触发系统授权弹窗）
+        setMediaPermissionRequester {
+            runOnUiThread { requestMediaReadPermission() }
+        }
+        setMediaScanPermissionWithResultRequester { openSettingsIfBlocked, onResult ->
+            runOnUiThread { requestMediaReadPermissionInternal(openSettingsIfBlocked, onResult) }
+        }
+        // 通知权限入口（私信、歌词投放、设置页等）
+        setNotificationPermissionRequester {
+            runOnUiThread { requestNotificationPermissionIfNeeded(openSettingsIfBlocked = false) }
+        }
+        setNotificationPermissionWithResultRequester { openSettingsIfBlocked, onResult ->
+            runOnUiThread { requestNotificationPermissionIfNeeded(openSettingsIfBlocked = openSettingsIfBlocked, onResult = onResult) }
+        }
+        // 听歌识曲麦克风录音权限入口
+        setAudioRecordPermissionRequester { openSettingsIfBlocked, onResult ->
+            runOnUiThread { requestAudioRecordPermissionInternal(openSettingsIfBlocked, onResult) }
+        }
+        // Android 7–9 相册写入权限入口
+        setStorageWritePermissionRequester { onResult ->
+            runOnUiThread { requestStorageWritePermissionInternal(onResult) }
+        }
         val app = application as CPPlayerApplication
         app.ensureAppVersionInitialized()
         app.backend
@@ -88,7 +124,7 @@ class MainActivity : ComponentActivity() {
         // Android 13+ 媒体通知（含播放控制按钮）受 POST_NOTIFICATIONS 运行时权限约束：
         // 未授权时通知被系统静默拦截 —— 播放器明明在放，通知栏/锁屏却什么都没有。
         // 首次启动即申请；用户拒绝也只是收不到通知，不影响会话本身的锁屏/蓝牙控制。
-        requestNotificationPermissionIfNeeded()
+        requestNotificationPermissionIfNeeded(openSettingsIfBlocked = false, showDeniedToast = false)
 
         val composeView = ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -247,11 +283,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        notifyPermissionStateChanged()
+    }
+
     override fun onDestroy() {
         if (instance === this) {
             instance = null
             setPlatformBackDispatcher(null)
+            setMediaPermissionRequester(null)
+            setMediaScanPermissionWithResultRequester(null)
+            setNotificationPermissionRequester(null)
+            setNotificationPermissionWithResultRequester(null)
+            setAudioRecordPermissionRequester(null)
+            setStorageWritePermissionRequester(null)
         }
+        pendingAudioRecordCallback = null
+        pendingMediaReadCallback = null
+        pendingStorageWriteCallback = null
+        pendingNotificationCallback = null
         // 解绑媒体会话服务。服务本身由 startService 的 START_STICKY 语义与
         // 「正在播放」的前台资格保活，会话不随 Activity 销毁而消失。
         runCatching { unbindService(mediaSessionConnection) }
@@ -276,11 +327,134 @@ class MainActivity : ComponentActivity() {
         override fun onServiceDisconnected(name: ComponentName?) = Unit
     }
 
-    /** Android 13+ 申请通知权限（媒体通知需要）；低版本或已授权时为空操作。 */
-    private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT < 33) return
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
-        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
+    private fun markPermissionAsked(permission: String) {
+        permissionPrefs.edit().putBoolean(permission, true).apply()
+    }
+
+    private fun isPermanentlyDenied(permission: String): Boolean =
+        checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED &&
+            permissionPrefs.getBoolean(permission, false) &&
+            !shouldShowRequestPermissionRationale(permission)
+
+    /** 申请通知权限（媒体通知、私信通知、歌词投放通知共用）。 */
+    private fun requestNotificationPermissionIfNeeded(
+        openSettingsIfBlocked: Boolean = false,
+        showDeniedToast: Boolean = true,
+        onResult: ((Boolean) -> Unit)? = null,
+    ) {
+        if (canPostMessageNotifications()) {
+            onResult?.invoke(true)
+            return
+        }
+        if (Build.VERSION.SDK_INT < 33) {
+            if (openSettingsIfBlocked) {
+                sendPlatformToast("请在系统设置中开启通知权限")
+                openNotificationSettings()
+            }
+            onResult?.invoke(false)
+            return
+        }
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+            // 运行时权限已授予，但系统总开关被用户手动关闭
+            if (openSettingsIfBlocked) {
+                sendPlatformToast("请在系统设置中开启通知权限")
+                openNotificationSettings()
+            }
+            onResult?.invoke(false)
+            return
+        }
+        if (isPermanentlyDenied(permission)) {
+            if (openSettingsIfBlocked) {
+                sendPlatformToast("通知权限已被关闭，请在系统设置中开启")
+                openNotificationSettings()
+            } else if (showDeniedToast) {
+                sendPlatformToast("通知权限未开启，请前往系统设置授权")
+            }
+            onResult?.invoke(false)
+            return
+        }
+        pendingNotificationCallback = onResult
+        pendingNotificationOpenSettingsIfBlocked = openSettingsIfBlocked
+        markPermissionAsked(permission)
+        requestPermissions(arrayOf(permission), REQ_NOTIFICATIONS)
+    }
+
+    /** 申请听歌识曲麦克风录音权限。 */
+    private fun requestAudioRecordPermissionInternal(
+        openSettingsIfBlocked: Boolean,
+        onResult: (Boolean) -> Unit,
+    ) {
+        val permission = Manifest.permission.RECORD_AUDIO
+        if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+            onResult(true)
+            return
+        }
+        if (isPermanentlyDenied(permission)) {
+            if (openSettingsIfBlocked) {
+                sendPlatformToast("麦克风权限已被拒绝，请在系统设置中开启")
+                openAppPermissionSettings()
+            }
+            onResult(false)
+            return
+        }
+        pendingAudioRecordCallback = onResult
+        markPermissionAsked(permission)
+        requestPermissions(arrayOf(permission), REQ_RECORD_AUDIO)
+    }
+
+    /** 申请本地媒体读取权限。 */
+    private fun requestMediaReadPermissionInternal(
+        openSettingsIfBlocked: Boolean,
+        onResult: ((Boolean) -> Unit)? = null,
+    ) {
+        if (hasMediaReadPermission()) {
+            onResult?.invoke(true)
+            return
+        }
+        val primary = primaryMediaReadPermission()
+        if (isPermanentlyDenied(primary)) {
+            if (openSettingsIfBlocked) {
+                sendPlatformToast("媒体读取权限已被拒绝，请在系统设置中授权")
+                openAppPermissionSettings()
+            } else {
+                sendPlatformToast("媒体读取权限未开启，请前往系统设置授权")
+            }
+            onResult?.invoke(false)
+            return
+        }
+        val missing = requiredMediaReadPermissions()
+            .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+            .toTypedArray()
+        if (missing.isEmpty()) {
+            onResult?.invoke(true)
+            return
+        }
+        pendingMediaReadCallback = onResult
+        missing.forEach(::markPermissionAsked)
+        requestPermissions(missing, REQ_MEDIA_READ)
+    }
+
+    /** 申请 Android 7–9 公共相册写入权限。 */
+    private fun requestStorageWritePermissionInternal(onResult: (Boolean) -> Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            onResult(true)
+            return
+        }
+        val permission = Manifest.permission.WRITE_EXTERNAL_STORAGE
+        if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+            onResult(true)
+            return
+        }
+        if (isPermanentlyDenied(permission)) {
+            sendPlatformToast("存储权限已被拒绝，请在系统设置中授权")
+            openAppPermissionSettings()
+            onResult(false)
+            return
+        }
+        pendingStorageWriteCallback = onResult
+        markPermissionAsked(permission)
+        requestPermissions(arrayOf(permission), REQ_STORAGE_WRITE)
     }
 
     override fun onRequestPermissionsResult(
@@ -289,46 +463,89 @@ class MainActivity : ComponentActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_MEDIA_READ && hasMediaReadPermission()) {
-            // 授权完成 → 通知 app 层（可据此自动重试扫描）
-            notifyMediaReadPermissionGranted()
+        notifyPermissionStateChanged()
+        when (requestCode) {
+            REQ_MEDIA_READ -> {
+                val granted = hasMediaReadPermission()
+                val cb = pendingMediaReadCallback
+                pendingMediaReadCallback = null
+                if (granted) {
+                    // 授权完成 → 通知 app 层（可据此自动重试扫描）
+                    notifyMediaReadPermissionGranted()
+                }
+                cb?.invoke(granted)
+            }
+            REQ_NOTIFICATIONS -> {
+                val granted = canPostMessageNotifications()
+                val cb = pendingNotificationCallback
+                val openSettings = pendingNotificationOpenSettingsIfBlocked
+                pendingNotificationCallback = null
+                pendingNotificationOpenSettingsIfBlocked = false
+                if (!granted && openSettings && Build.VERSION.SDK_INT >= 33 &&
+                    isPermanentlyDenied(Manifest.permission.POST_NOTIFICATIONS)
+                ) {
+                    sendPlatformToast("请在系统设置中开启通知权限")
+                    openNotificationSettings()
+                }
+                cb?.invoke(granted)
+            }
+            REQ_RECORD_AUDIO -> {
+                val granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+                val cb = pendingAudioRecordCallback
+                pendingAudioRecordCallback = null
+                cb?.invoke(granted)
+            }
+            REQ_STORAGE_WRITE -> {
+                val granted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+                    checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                    PackageManager.PERMISSION_GRANTED
+                val cb = pendingStorageWriteCallback
+                pendingStorageWriteCallback = null
+                cb?.invoke(granted)
+            }
         }
     }
 
     companion object {
+        private const val PERMISSION_PREFS_NAME = "cp_permissions"
         private const val REQ_MEDIA_READ = 1001
         private const val REQ_NOTIFICATIONS = 1002
+        private const val REQ_RECORD_AUDIO = 1003
+        private const val REQ_STORAGE_WRITE = 1004
 
         @Volatile
         private var instance: MainActivity? = null
 
-        /** 当前平台所需的媒体读取权限（API 33+ 为 AUDIO+VIDEO，低版本为 READ_EXTERNAL_STORAGE）。 */
+        /** 本地音频扫描所必需的核心权限（API 33+ 为 READ_MEDIA_AUDIO，低版本为 READ_EXTERNAL_STORAGE）。 */
+        fun primaryMediaReadPermission(): String =
+            if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+            else Manifest.permission.READ_EXTERNAL_STORAGE
+
+        /** 当前平台申请媒体读取时请求的权限列表（API 33+ 同时请求 AUDIO+VIDEO）。 */
         fun requiredMediaReadPermissions(): Array<String> =
             if (Build.VERSION.SDK_INT >= 33) arrayOf(
                 Manifest.permission.READ_MEDIA_AUDIO,
                 Manifest.permission.READ_MEDIA_VIDEO,
             ) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
 
-        /** 是否已持有所需的全部媒体读取权限。 */
+        /**
+         * 是否已持有本地音频扫描所需的权限。
+         * 与 `AndroidLocalMediaSource.hasMediaReadPermission()` 保持一致：
+         * API 33+ 只要求 `READ_MEDIA_AUDIO`，避免用户仅授权音频、拒绝视频时无法触发自动重试。
+         */
         fun hasMediaReadPermission(): Boolean {
             val activity = instance ?: return false
-            return requiredMediaReadPermissions().all {
-                activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
-            }
+            return activity.checkSelfPermission(primaryMediaReadPermission()) ==
+                PackageManager.PERMISSION_GRANTED
         }
 
         /**
          * 供 UI 调用的最小权限请求入口：
-         * 本地媒体扫描（LocalMediaSource.scan）报 permissionDenied 时调用此方法引导授权。
+         * 本地媒体扫描前或报 permissionDenied 时调用此方法引导授权。
          */
         fun requestMediaReadPermission() {
-            val activity = instance ?: return
-            val missing = requiredMediaReadPermissions()
-                .filter { activity.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-                .toTypedArray()
-            if (missing.isNotEmpty()) {
-                activity.requestPermissions(missing, REQ_MEDIA_READ)
-            }
+            instance?.requestMediaReadPermissionInternal(openSettingsIfBlocked = false)
         }
     }
 }

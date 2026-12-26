@@ -53,6 +53,12 @@ actual fun messageNotificationsSupported(): Boolean = true
 
 actual fun canPostMessageNotifications(): Boolean {
     val ctx = ctxOrNull ?: return false
+    if (Build.VERSION.SDK_INT >= 33 &&
+        ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+        PackageManager.PERMISSION_GRANTED
+    ) {
+        return false
+    }
     // API 24+ 都有 NotificationManager.areNotificationsEnabled()（24 起进公开 API）。
     return runCatching {
         (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).areNotificationsEnabled()
@@ -60,7 +66,12 @@ actual fun canPostMessageNotifications(): Boolean {
 }
 
 actual fun requestMessageNotificationPermission() {
-    permissionRequester?.invoke()
+    val requester = permissionRequester
+    if (requester != null) {
+        requester()
+    } else {
+        requestNotificationPermissionWithResult(openSettingsIfBlocked = false)
+    }
 }
 
 actual fun postMessageNotification(notification: MessageNotification) {

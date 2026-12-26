@@ -19,6 +19,7 @@ import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.desktopPlatform
 import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.platform.isIgnoringBatteryOptimizations
+import cp.player.app.platform.permissionRevision
 import cp.player.app.platform.requestIgnoreBatteryOptimizations
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.component.CpRouteScaffold
@@ -754,7 +755,8 @@ class PlaybackSettingsScreen(
                 if (isAndroidPlatform()) {
                     SettingsSection(s.playback.sectionBackground) {
                         val scope = rememberCoroutineScope()
-                        var batteryIgnored by remember {
+                        val permRev by permissionRevision.collectAsState()
+                        var batteryIgnored by remember(permRev) {
                             mutableStateOf(isIgnoringBatteryOptimizations())
                         }
                         SettingsClickItem(

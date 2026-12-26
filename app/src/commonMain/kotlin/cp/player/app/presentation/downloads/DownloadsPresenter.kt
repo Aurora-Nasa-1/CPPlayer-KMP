@@ -2,7 +2,9 @@ package cp.player.app.presentation.downloads
 
 import cp.player.app.AppModel
 import cp.player.app.i18n.CpStrings
+import cp.player.app.platform.hasMediaScanPermission
 import cp.player.app.platform.requestMediaScanPermission
+import cp.player.app.platform.requestMediaScanPermissionWithResult
 import cp.player.app.platform.setOnMediaPermissionGranted
 import cp.player.app.presentation.UiPresenter
 import cp.player.core.local.LocalGridSort
@@ -398,6 +400,16 @@ class DownloadsPresenter(
      */
     override fun startScan(strings: CpStrings) {
         if (_state.value.scanning) return
+        if (!hasMediaScanPermission()) {
+            requestMediaScanPermissionWithResult(openSettingsIfBlocked = true) { granted ->
+                if (granted) {
+                    startScan(strings)
+                } else {
+                    notify(strings.downloads.permissionRequested)
+                }
+            }
+            return
+        }
         scope.launch {
             _state.value = _state.value.copy(scanning = true, scanProgress = null)
             var permissionDenied = false
@@ -405,14 +417,16 @@ class DownloadsPresenter(
                 AppModel.localMedia.scan().collect { progress ->
                     if (progress.permissionDenied) permissionDenied = true
                     // 不翻译：`errorMessage` 是 core 扫描层给的原始串（平台层文案，见 I18N.md 批次 7）。
-                    progress.errorMessage?.let { notify(it) }
+                    if (!progress.permissionDenied) {
+                        progress.errorMessage?.let { notify(it) }
+                    }
                     _state.value = _state.value.copy(scanProgress = progress)
                 }
             }
             _state.value = _state.value.copy(scanning = false)
             when {
                 permissionDenied -> {
-                    // 触发平台权限申请（Android 弹系统授权框；Desktop 空实现）
+                    // 兜底：权限在扫描中途被收回时再次引导授权
                     requestMediaScanPermission()
                     notify(strings.downloads.permissionRequested)
                     // 授权完成后自动重试一次扫描
