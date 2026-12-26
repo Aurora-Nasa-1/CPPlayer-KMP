@@ -1,5 +1,6 @@
 package cp.player.core.playback
 
+import cp.player.core.playback.smartmix.SmartMixPlan
 import cp.player.core.util.SettingsStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -11,7 +12,8 @@ import kotlin.concurrent.Volatile
  * 职责：
  * 1. 维护用户真实音量（[userVolume]）作为唯一事实源，防止淡出残值污染用户设置。
  * 2. 管理切歌淡入与曲末淡出斜坡（[FadeRunner]）。
- * 3. 监听播放进度并在曲末按剩余时长触发平滑淡出，且保证单曲内不重复触发。
+ * 3. 监听播放进度并在曲末（或智能混音计算出的尾奏切出点）触发平滑淡出，且保证单曲内不重复触发。
+ * 4. 在启用原生双源交叉淡化时下发时长与曲线并在引擎确认起手后让位。
  */
 internal class PlaybackFadeController(
     private val platform: PlatformPlayer,
@@ -25,6 +27,13 @@ internal class PlaybackFadeController(
     @Volatile
     var fadeConfig: FadeConfig = fadeSettings?.let { FadeSettings.read(it) } ?: FadeConfig.OFF
         private set
+
+    @Volatile
+    var activeSmartMixPlan: SmartMixPlan? = null
+        private set
+
+    @Volatile
+    private var pendingFadeInPlan: SmartMixPlan? = null
 
     @Volatile
     private var fadeOutStartedFor: String? = null
@@ -67,10 +76,28 @@ internal class PlaybackFadeController(
     init {
         if (fadeConfig.enabled) {
             platform.setNativeCrossfade(true, fadeConfig.durationMsClamped.toLong())
+            if (fadeConfig.curve != MixCurve.AUTO) {
+                platform.setNativeCrossfadeCurve(fadeConfig.curve.nativeCode)
+            }
         }
         scope.launch {
             platform.nativeCrossfadeStartedEvents.collect { onNativeCrossfadeStarted() }
         }
+    }
+
+    private fun effectiveNativeDurationMs(config: FadeConfig, plan: SmartMixPlan?): Long {
+        if (config.smartMixEnabled && plan != null) return plan.nativeDurationMs.toLong()
+        return config.durationMsClamped.toLong()
+    }
+
+    private fun effectiveNativeCurveCode(config: FadeConfig, plan: SmartMixPlan?): Int {
+        if (config.smartMixEnabled && plan != null) return plan.curve.nativeCode
+        return if (config.curve == MixCurve.AUTO) MixCurve.EQUAL_POWER.nativeCode else config.curve.nativeCode
+    }
+
+    private fun effectiveHostCurve(config: FadeConfig, plan: SmartMixPlan?): FadeCurve.Curve {
+        if (config.smartMixEnabled && plan != null) return plan.curve.toFadeCurve()
+        return if (config.curve == MixCurve.AUTO) FadeCurve.DEFAULT else config.curve.toFadeCurve()
     }
 
     fun setUserVolume(volume: Float): Float {
@@ -81,22 +108,36 @@ internal class PlaybackFadeController(
         return v
     }
 
+    fun setSmartMixPlan(plan: SmartMixPlan?) {
+        activeSmartMixPlan = plan
+        val cfg = fadeConfig
+        if (!cfg.enabled) return
+        if (cfg.smartMixEnabled && plan != null) {
+            platform.setNativeCrossfade(true, plan.nativeDurationMs.toLong())
+            platform.setNativeCrossfadeCurve(plan.curve.nativeCode)
+        } else if (!cfg.smartMixEnabled) {
+            platform.setNativeCrossfade(true, cfg.durationMsClamped.toLong())
+            platform.setNativeCrossfadeCurve(effectiveNativeCurveCode(cfg, null))
+        }
+    }
+
     fun setFade(config: FadeConfig) {
         fadeConfig = config
         fadeSettings?.let { FadeSettings.write(it, config) }
+        val plan = if (config.smartMixEnabled) activeSmartMixPlan else null
         // 配置**始终**下发给引擎（含关闭），即便此刻它不会生效。
-        // 能否生效是逐曲变化的（见 useNativeCrossfade）：本曲拿不到总长时宿主在自己跑斜坡，
-        // 下一首拿到了就该由引擎接手 —— 那时用户不会再动这个开关，补发就来不及了。
-        // 不再用 supportsNativeCrossfade 守卫：构造/热切换或扩展能力位滞后时也能先记入平台实现。
-        platform.setNativeCrossfade(config.enabled, config.durationMsClamped.toLong())
+        platform.setNativeCrossfade(config.enabled, effectiveNativeDurationMs(config, plan))
+        if (config.enabled) {
+            platform.setNativeCrossfadeCurve(effectiveNativeCurveCode(config, plan))
+        }
         if (!config.enabled) {
             fadeRunner.cancel()
             nativeCrossfadeActive = false
+            pendingFadeInPlan = null
             platform.setVolume(userVolume)
             return
         }
         if (useNativeCrossfade) {
-            // 引擎接管：音量必须恒等于用户音量，宿主不再碰（可能刚从中断的斜坡里退出）。
             fadeRunner.cancel()
             platform.setVolume(userVolume)
         }
@@ -110,10 +151,6 @@ internal class PlaybackFadeController(
 
     /**
      * 引擎确认双源淡化真正开始（StateChanged(crossfading)）。
-     *
-     * 此刻引擎用两个解码源各自的增益曲线做混合，宿主必须立刻停掉自己的全局音量斜坡并把
-     * 平台音量恢复到用户值，否则会与引擎曲线叠加成「淡出两次」。ready 但事件未到之前不调用本方法，
-     * 宿主斜坡仍可作为引擎不触发时的兜底。
      */
     fun onNativeCrossfadeStarted() {
         if (!useNativeCrossfade) return
@@ -127,17 +164,27 @@ internal class PlaybackFadeController(
         fadeRunner.cancel()
         fadeOutStartedFor = null
         nativeCrossfadeActive = false
+        pendingFadeInPlan = null
         platform.setVolume(userVolume)
     }
 
     /**
+     * 消费上一首自动衔接留下的「下一曲切入偏移」（用于跳过开头静音/空前奏）。
+     * 仅在 `smartMixEnabled` 且与 [mediaId] 精确匹配时返回一次并清空，不影响手动点播或断点续播。
+     */
+    fun consumePendingIntroOffsetMs(mediaId: String): Long? {
+        val plan = pendingFadeInPlan ?: return null
+        val cfg = fadeConfig
+        if (!cfg.enabled || !cfg.smartMixEnabled) return null
+        if (plan.nextMediaId != mediaId) return null
+        val offset = plan.fadeInStartOffsetMs
+        if (offset < 350L) return null
+        // 不清空 pendingFadeInPlan，留给接下来的 startFadeIn() 使用时长与曲线。
+        return offset
+    }
+
+    /**
      * 在显式重新装载或播放音源前预武装淡入静音。
-     *
-     * 原生引擎在 `play` / `playUrl` 调用内就可能起播，而 [startFadeIn] 要等
-     * `load()` / `play()` 返回后才把音量压到 0，于是会先漏出一帧用户音量。
-     * 必须在发起原生装载前完成置零。原生双源交叉淡化换源不要调用本方法：
-     * 那条路径由引擎自身的双源增益负责，并通过 [onNativeCrossfadeStarted] /
-     * [onNativeTrackStarted] 交回宿主音量。
      */
     fun armFadeIn() {
         val cfg = fadeConfig
@@ -149,22 +196,35 @@ internal class PlaybackFadeController(
     fun startFadeIn() {
         if (useNativeCrossfade) return
         val cfg = fadeConfig
+        val plan = pendingFadeInPlan
+        pendingFadeInPlan = null
         if (!cfg.enabled || !cfg.fadeIn) {
             fadeRunner.cancel()
             platform.setVolume(userVolume)
             return
         }
+        val effectiveDuration = if (cfg.smartMixEnabled && plan != null) {
+            plan.durationMs
+        } else {
+            cfg.durationMsClamped
+        }
+        val curve = effectiveHostCurve(cfg, plan)
         platform.setVolume(0f)
         fadeRunner.start(
             from = 0f,
             to = userVolume,
-            durationMs = cfg.durationMsClamped,
+            durationMs = effectiveDuration,
+            curve = curve,
         )
     }
 
-    fun maybeStartFadeOut(pos: Long, durationMs: Long?, currentMediaId: String?, engineReady: Boolean) {
-        // ready 仅武装前提；只有引擎真正起手淡化（active）后才完全让位。
-        // active=false 时即便已排下一首，宿主仍按元数据时长跑兜底斜坡，防止引擎因未知总长不触发而空窗。
+    fun maybeStartFadeOut(
+        pos: Long,
+        durationMs: Long?,
+        currentMediaId: String?,
+        engineReady: Boolean,
+        onOutroTrimFinished: (() -> Unit)? = null,
+    ) {
         if (useNativeCrossfade && nativeCrossfadeActive) return
         val cfg = fadeConfig
         if (!cfg.enabled || !cfg.fadeOut) return
@@ -173,15 +233,42 @@ internal class PlaybackFadeController(
         val total = durationMs ?: return
         if (total <= 0L) return
 
-        val remaining = total - pos
-        if (remaining > cfg.durationMsClamped || remaining <= 0L) return
+        val plan = if (cfg.smartMixEnabled) {
+            activeSmartMixPlan?.takeIf { it.currentMediaId == currentMediaId }
+        } else {
+            null
+        }
+
+        val targetDurationMs = plan?.durationMs?.toLong() ?: cfg.durationMsClamped.toLong()
+        val triggerStartMs = plan?.fadeOutStartMs?.coerceIn(0L, (total - 250L).coerceAtLeast(0L))
+            ?: (total - targetDurationMs).coerceAtLeast(0L)
+
+        if (pos < triggerStartMs || pos >= total) return
 
         fadeOutStartedFor = currentMediaId
-        val effective = remaining.coerceAtMost(cfg.durationMsClamped.toLong()).toInt()
+        if (plan != null) {
+            pendingFadeInPlan = plan
+        }
+        val remaining = (total - pos).coerceAtLeast(1L)
+        val effective = remaining.coerceAtMost(targetDurationMs).toInt()
+        val shouldTrimTail = plan != null &&
+            onOutroTrimFinished != null &&
+            remaining - effective >= 1_200L
+
         fadeRunner.start(
             from = currentPlatformVolume(),
             to = 0f,
             durationMs = effective,
+            curve = effectiveHostCurve(cfg, plan),
+            onFinished = if (shouldTrimTail) {
+                {
+                    if (fadeConfig.enabled && fadeConfig.smartMixEnabled && !nativeCrossfadeActive) {
+                        onOutroTrimFinished.invoke()
+                    }
+                }
+            } else {
+                null
+            },
         )
     }
 
@@ -191,5 +278,6 @@ internal class PlaybackFadeController(
     fun cancel() {
         fadeRunner.cancel()
         fadeOutStartedFor = null
+        pendingFadeInPlan = null
     }
 }

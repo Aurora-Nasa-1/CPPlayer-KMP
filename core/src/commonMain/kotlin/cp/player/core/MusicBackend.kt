@@ -305,6 +305,17 @@ class MusicBackend private constructor(
     /** 智能逐字歌词的「原曲能量校直」服务（针对异常长时间行收口歌唱结束点）。 */
     val karaokeVocalEnd: KaraokeVocalEndService by karaokeVocalEndLazy
 
+    private val smartMixServiceLazy = lazy {
+        cp.player.core.playback.smartmix.SmartMixService(
+            context = context,
+            streamLocalizer = streamLocalizerLazy.value,
+            downloadedFileResolver = ::resolveDownloadedAudioPath,
+        )
+    }
+
+    /** 智能混音特征提取与缓存服务（BPM / 情绪 / 前尾奏切入点）。 */
+    val smartMixService: cp.player.core.playback.smartmix.SmartMixService by smartMixServiceLazy
+
     private val aiLyricsTranslationLazy = lazy {
         AiLyricsTranslationService(
             context = context,
@@ -395,6 +406,7 @@ class MusicBackend private constructor(
             aiKaraokeAlignmentService = aiKaraokeAlignmentLazy.value,
             aiLyricsTranslationService = aiLyricsTranslationLazy.value,
             karaokeVocalEndService = karaokeVocalEndLazy.value,
+            smartMixService = smartMixServiceLazy.value,
         )
     }
 

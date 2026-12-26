@@ -158,6 +158,12 @@ interface PlatformMediaPlayer {
     fun setNativeCrossfade(enabled: Boolean, durationMs: Long) {}
 
     /**
+     * 配置引擎侧交叉淡化曲线：0 = 等功率，1 = 线性，2 = 平方根，3 = S 曲线。
+     * 不支持运行时切曲线的平台静默忽略。
+     */
+    fun setNativeCrossfadeCurve(curveCode: Int) {}
+
+    /**
      * 引擎能否**直接**播放并定位 http(s) 流。
      *
      * `true` 时，宿主不应再为了「让拖动生效」而把正在播的流切成本地副本 ——

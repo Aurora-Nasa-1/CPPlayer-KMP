@@ -915,6 +915,7 @@ internal class PlaybackMediaLoader(
                 ?: consumeDeferredSeek(mediaId)
                 ?: resume?.takeIf { it.first == mediaId }?.second
                 ?: retryPos?.let(::clampSeek)
+                ?: fadeController.consumePendingIntroOffsetMs(mediaId)?.let(::clampSeek)
                 ?: 0L
             val cacheKey = cacheKeyOf(mediaId, actualLevel, namespace)
             val drm = finalSongUrl.drm

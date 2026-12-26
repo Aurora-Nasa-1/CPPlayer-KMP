@@ -167,6 +167,8 @@ internal class DynamicDesktopPlatformPlayer(
     private var lastPlaybackSpeed: Float? = null
     /** 用户设定的引擎侧交叉淡化（enabled, durationMs）。 */
     private var lastCrossfade: Pair<Boolean, Long>? = null
+    /** 用户设定的引擎侧交叉淡化曲线（0..3）。 */
+    private var lastCrossfadeCurve: Int? = null
 
     init {
         bindUnderlyingPlayer(activePlayer)
@@ -277,6 +279,7 @@ internal class DynamicDesktopPlatformPlayer(
         // 用户之前设过的倍速与淡化必须重放，否则一换引擎就悄悄回原速。
         lastPlaybackSpeed?.let { player.setPlaybackSpeed(it) }
         lastCrossfade?.let { (enabled, durationMs) -> player.setNativeCrossfade(enabled, durationMs) }
+        lastCrossfadeCurve?.let { curve -> player.setNativeCrossfadeCurve(curve) }
     }
 
     private fun switchEngine(target: DesktopPlayerEngineType) {
@@ -429,6 +432,12 @@ internal class DynamicDesktopPlatformPlayer(
     override fun setNativeCrossfade(enabled: Boolean, durationMs: Long) {
         lastCrossfade = enabled to durationMs
         activePlayer.setNativeCrossfade(enabled, durationMs)
+    }
+
+    override fun setNativeCrossfadeCurve(curveCode: Int) {
+        val clamped = curveCode.coerceIn(0, 3)
+        lastCrossfadeCurve = clamped
+        activePlayer.setNativeCrossfadeCurve(clamped)
     }
 
     override fun reloadEngine() {

@@ -11,6 +11,9 @@ import cp.player.core.api.LyricsSourceMode
 import cp.player.core.BackendResult
 import cp.player.core.music.TrackSummary
 import cp.player.core.music.UnifiedMusicSource
+import cp.player.core.playback.smartmix.SmartMixPlan
+import cp.player.core.playback.smartmix.SmartMixService
+import cp.player.core.playback.smartmix.SongMoodHint
 import cp.player.core.util.SettingsStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -58,10 +61,14 @@ class PlaybackControllerImpl(
     private val aiKaraokeAlignmentService: AiKaraokeAlignmentService? = null,
     private val aiLyricsTranslationService: AiLyricsTranslationService? = null,
     private val karaokeVocalEndService: KaraokeVocalEndService? = null,
+    private val smartMixService: SmartMixService? = null,
 ) : PlaybackController {
 
     private val _state = MutableStateFlow(PlaybackUiState())
     override val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
+
+    private val _smartMixPlan = MutableStateFlow<SmartMixPlan?>(null)
+    override val smartMixPlan: StateFlow<SmartMixPlan?> = _smartMixPlan.asStateFlow()
 
     override val seekFailures: kotlinx.coroutines.flow.SharedFlow<SeekFailure>
         get() = platform.seekFailures
@@ -128,6 +135,7 @@ class PlaybackControllerImpl(
     private var aiLyricsJob: Job? = null
     private var aiTranslationJob: Job? = null
     private var karaokeVocalEndJob: Job? = null
+    private var smartMixJob: Job? = null
     @Volatile private var lyricsMediaId: String? = null
 
     // ============ 收藏状态 ============
@@ -379,7 +387,17 @@ class PlaybackControllerImpl(
             val currentMediaId = queueManager.currentEntry?.mediaId
             if (mediaLoader.shouldIgnoreEnginePosition(currentMediaId)) return@onEach
             mediaLoader.onPlaybackProgress(pos)
-            fadeController.maybeStartFadeOut(pos, currentDurationMs(), currentMediaId, mediaLoader.engineReady)
+            fadeController.maybeStartFadeOut(
+                pos = pos,
+                durationMs = currentDurationMs(),
+                currentMediaId = currentMediaId,
+                engineReady = mediaLoader.engineReady,
+                onOutroTrimFinished = {
+                    if (queueManager.repeatMode != RepeatMode.ONE && canAdvanceOnTrackEnd()) {
+                        onTrackEnded()
+                    }
+                },
+            )
             updateState { current ->
                 val nextIndex = PlaybackLyricsLoader.computeLyricIndex(
                     lyrics = current.lyrics,
@@ -399,6 +417,14 @@ class PlaybackControllerImpl(
             // 换曲装载窗口里引擎上报的仍是上一首的总长，不得覆盖当前曲的时长。
             if (mediaLoader.shouldIgnoreEnginePosition(queueManager.currentEntry?.mediaId)) return@onEach
             updateState { it.copy(durationMs = dur) }
+            val existing = _smartMixPlan.value
+            if (fadeController.fadeConfig.enabled &&
+                fadeController.fadeConfig.smartMixEnabled &&
+                existing != null &&
+                existing.currentProfile.durationMs != dur
+            ) {
+                refreshSmartMixPlanInternal()
+            }
         }.launchIn(scope)
 
         platform.formatInfo.onEach { info ->
@@ -651,6 +677,7 @@ class PlaybackControllerImpl(
         updateState { it.copy(repeatMode = mode) }
         persistPlaybackModes()
         mediaLoader.triggerPreloadNext()
+        refreshSmartMixPlanInternal()
     }
 
     override fun toggleShuffle() {
@@ -658,6 +685,7 @@ class PlaybackControllerImpl(
         updateState { it.copy(shuffleEnabled = shuffle) }
         persistPlaybackModes()
         mediaLoader.triggerPreloadNext()
+        refreshSmartMixPlanInternal()
     }
 
     // ============ 收藏 ============
@@ -977,10 +1005,93 @@ class PlaybackControllerImpl(
 
     override fun setFade(config: FadeConfig) {
         fadeController.setFade(config)
+        refreshSmartMixPlanInternal()
     }
 
     override fun fadeConfiguration(): FadeConfig =
         fadeController.fadeConfig
+
+    override fun setSmartMixMoodHintProvider(provider: (mediaId: String) -> SongMoodHint?) {
+        smartMixService?.moodHintProvider = provider
+        refreshSmartMixPlanInternal()
+    }
+
+    override fun refreshSmartMixPlan() {
+        refreshSmartMixPlanInternal()
+    }
+
+    private fun refreshSmartMixPlanInternal() {
+        smartMixJob?.cancel()
+        smartMixJob = null
+        val service = smartMixService
+        val cfg = fadeController.fadeConfig
+        if (service == null || !cfg.enabled || !cfg.smartMixEnabled || queueManager.repeatMode == RepeatMode.ONE) {
+            _smartMixPlan.value = null
+            fadeController.setSmartMixPlan(null)
+            return
+        }
+        val currentEntry = queueManager.currentEntry ?: run {
+            _smartMixPlan.value = null
+            fadeController.setSmartMixPlan(null)
+            return
+        }
+        val nextIndex = queueManager.computeNext(autoAdvance = true)
+        val nextEntry = nextIndex?.takeIf { it != queueManager.currentIndex }?.let { queueManager.getEntry(it) }
+        if (nextEntry == null) {
+            _smartMixPlan.value = null
+            fadeController.setSmartMixPlan(null)
+            return
+        }
+        val curDuration = currentDurationMs() ?: currentEntry.summary?.durationMs ?: 0L
+        val nextDuration = nextEntry.summary?.durationMs ?: 0L
+        val immediatePlan = service.planTransition(
+            currentMediaId = currentEntry.mediaId,
+            currentSummary = currentEntry.summary,
+            currentDurationMs = curDuration,
+            nextMediaId = nextEntry.mediaId,
+            nextSummary = nextEntry.summary,
+            nextDurationMs = nextDuration,
+            userConfig = cfg,
+        )
+        _smartMixPlan.value = immediatePlan
+        fadeController.setSmartMixPlan(immediatePlan)
+
+        val needAnalyzeCurrent = service.getCachedPcmProfile(currentEntry.mediaId) == null
+        val needAnalyzeNext = service.getCachedPcmProfile(nextEntry.mediaId) == null
+        if (!needAnalyzeCurrent && !needAnalyzeNext) return
+
+        val curId = currentEntry.mediaId
+        val nextId = nextEntry.mediaId
+        val curSummary = currentEntry.summary
+        val nextSummary = nextEntry.summary
+        val seqAtLaunch = navigationSeq
+        smartMixJob = scope.launch {
+            var updated = false
+            if (needAnalyzeCurrent) {
+                val analyzed = service.analyzeIfLocal(curId, curSummary, curDuration)
+                if (analyzed != null) updated = true
+            }
+            if (needAnalyzeNext) {
+                val analyzed = service.analyzeIfLocal(nextId, nextSummary, nextDuration)
+                if (analyzed != null) updated = true
+            }
+            if (!updated) return@launch
+            if (navigationSeq != seqAtLaunch) return@launch
+            if (!fadeController.fadeConfig.enabled || !fadeController.fadeConfig.smartMixEnabled) return@launch
+            if (queueManager.currentEntry?.mediaId != curId) return@launch
+            val refined = service.planTransition(
+                currentMediaId = curId,
+                currentSummary = curSummary,
+                currentDurationMs = currentDurationMs() ?: curDuration,
+                nextMediaId = nextId,
+                nextSummary = nextSummary,
+                nextDurationMs = nextDuration,
+                userConfig = fadeController.fadeConfig,
+            )
+            _smartMixPlan.value = refined
+            fadeController.setSmartMixPlan(refined)
+        }
+    }
 
     override val isSmartKaraokeLrcEnabled: Boolean
         get() = lyricsLoader.smartKaraokeLrcEnabled
@@ -1028,6 +1139,7 @@ class PlaybackControllerImpl(
         aiLyricsJob?.cancel()
         aiTranslationJob?.cancel()
         karaokeVocalEndJob?.cancel()
+        smartMixJob?.cancel()
         mediaLoader.cancelAll()
         sleepTimerJob?.cancel()
         favoritesManager.cancel()
@@ -1214,6 +1326,7 @@ class PlaybackControllerImpl(
             )
         }
         persistSession()
+        refreshSmartMixPlanInternal()
     }
 
     private fun clearState() {
@@ -1221,6 +1334,10 @@ class PlaybackControllerImpl(
         scrobbler.cancel()
         scrobbler.resetCounts()
         lyricsMediaId = null
+        smartMixJob?.cancel()
+        smartMixJob = null
+        _smartMixPlan.value = null
+        fadeController.setSmartMixPlan(null)
         updateState {
             it.copy(
                 currentTrack = null,

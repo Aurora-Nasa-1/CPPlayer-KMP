@@ -207,6 +207,7 @@ class DesktopHiResPlatformPlayer(
     @Volatile private var awaitingFreshProgress = false
 
     @Volatile private var lastCrossfadeConfig: Pair<Boolean, Long>? = null
+    @Volatile private var lastCrossfadeCurve: Int? = null
     @Volatile private var lastPlaybackSpeed: Float? = null
     @Volatile private var lastAudioEffectConfig: AudioEffectConfig? = null
     @Volatile private var lastLoadRequest: LoadRequest? = null
@@ -222,6 +223,15 @@ class DesktopHiResPlatformPlayer(
 
     override val supportsSeekableRemoteStreams: Boolean
         get() = DesktopHiResEngine.supportsExtendedFeatures
+
+    override fun setNativeCrossfadeCurve(curveCode: Int) {
+        val clamped = curveCode.coerceIn(0, 3)
+        lastCrossfadeCurve = clamped
+        if (!DesktopHiResEngine.supportsExtendedFeatures) return
+        scope.launch(DesktopHiResEngine.engineDispatcher) {
+            DesktopHiResEngine.setCrossfadeCurve(clamped)
+        }
+    }
 
     @Volatile private var currentVolume = 1.0f
     private var lastReportedEnginePositionMs = 0L
@@ -529,6 +539,10 @@ class DesktopHiResPlatformPlayer(
         val cf = lastCrossfadeConfig
         if (cf != null && DesktopHiResEngine.supportsExtendedFeatures) {
             DesktopHiResEngine.setCrossfade(cf.first, cf.second / 1000f)
+        }
+        val curve = lastCrossfadeCurve
+        if (curve != null && DesktopHiResEngine.supportsExtendedFeatures) {
+            DesktopHiResEngine.setCrossfadeCurve(curve)
         }
         val cfg = lastAudioEffectConfig
         if (cfg != null) {

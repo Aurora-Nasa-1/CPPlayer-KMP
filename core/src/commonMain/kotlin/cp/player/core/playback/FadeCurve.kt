@@ -3,6 +3,7 @@ package cp.player.core.playback
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * 淡入淡出音量曲线纯函数计算（与调度层 [FadeRunner] 解耦以便单测）。
@@ -12,11 +13,13 @@ import kotlin.math.sin
  */
 object FadeCurve {
 
-    /** 曲线类型：单播放器默认用 [EXPONENTIAL_ISH]（幂函数，听感自然），[EQUAL_POWER] 用于双轨交叉淡入淡出。 */
+    /** 曲线类型：单播放器默认用 [EXPONENTIAL_ISH]（幂函数，听感自然），其余曲线与原生交叉淡化保持对齐。 */
     enum class Curve {
         LINEAR,
         EQUAL_POWER,
         EXPONENTIAL_ISH,
+        SQRT,
+        S_CURVE,
     }
 
     /** 本仓单播放器淡入淡出采用的曲线。 */
@@ -36,13 +39,14 @@ object FadeCurve {
             // 线性：比例就等于时间。
             Curve.LINEAR -> p
             // 等功率：用 sin 的 1/4 周期当进度形状。
-            // ⚠️ 注意这里返回的是 `sin(p·π/2)`，**不是**等功率音量包络本身 ——
-            // 两者在这个方向上数值一致（因为起点 0、终点 1），
-            // 但语义不同：这个是进度，见下面的 fadeOut 才是包络。
             Curve.EQUAL_POWER -> sin(p * (PI / 2)).toFloat()
             // 0.8 次幂：pow(0.5, 0.8) = 0.574 —— 比线性略快抬起来，
             // 小声时更快可闻，符合"淡入要趁早听出来"的直觉。
             Curve.EXPONENTIAL_ISH -> powApprox(p, 0.8f)
+            // 平方根：sqrt(p)² + sqrt(1-p)² = 1，能量恒定且起步更利落。
+            Curve.SQRT -> sqrt(p)
+            // S 曲线（smoothstep）：起止都平缓、中段自然过渡。
+            Curve.S_CURVE -> p * p * (3f - 2f * p)
         }
     }
 
@@ -73,6 +77,8 @@ object FadeCurve {
             // 1.5 次幂：pow(0.5, 1.5) = 0.354，比线性掉得慢（尾部更缓），
             // 听感上「渐弱」而不是「被掐掉」。
             Curve.EXPONENTIAL_ISH -> powApprox(1f - p, 1.5f)
+            Curve.SQRT -> sqrt((1f - p).coerceIn(0f, 1f))
+            Curve.S_CURVE -> 1f - (p * p * (3f - 2f * p))
         }
     }
 

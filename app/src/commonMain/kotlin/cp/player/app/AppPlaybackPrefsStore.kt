@@ -411,13 +411,31 @@ internal class AppPlaybackPrefsStore(
     val fadeFlow: StateFlow<FadeConfig> = _fade.asStateFlow()
     fun fade(): FadeConfig = _fade.value
 
+    private fun installSmartMixMoodHints() {
+        runCatching {
+            playback.setSmartMixMoodHintProvider { mediaId ->
+                val store = cp.player.app.ai.SongProfileStore.shared
+                val profile = store.get(mediaId)
+                    ?: cp.player.core.music.CPMediaId.parseOrNull(mediaId)?.resourceId?.let { store.get(it) }
+                    ?: return@setSmartMixMoodHintProvider null
+                cp.player.core.playback.smartmix.SongMoodHint(
+                    styles = profile.styles,
+                    moods = profile.moods,
+                    scenes = profile.scenes,
+                )
+            }
+        }
+    }
+
     fun setFade(config: FadeConfig) {
         FadeSettings.write(settings, config)
+        installSmartMixMoodHints()
         runCatching { playback.setFade(config) }
         _fade.value = config
     }
 
     fun syncFade() {
+        installSmartMixMoodHints()
         runCatching { playback.setFade(_fade.value) }
     }
 

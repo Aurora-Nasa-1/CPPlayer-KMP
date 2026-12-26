@@ -889,6 +889,19 @@ interface PlaybackStrings {
     val fadeDurationNote: String
     /** 时长滑杆的当前值标签（如「3.0 秒」）。含数字 ⇒ 必须是函数（语序不同）。 */
     fun fadeDurationSeconds(seconds: String): String
+    val smartMixToggle: String get() = "Smart Mix (Auto)"
+    val smartMixNote: String get() = "Dynamically adjust crossfade timing, curve, and cue points based on mood, BPM, and intro/outro energy"
+    val fadeDurationSmartNote: String get() = "Preferred baseline length; Smart Mix adjusts automatically per track pair"
+    val mixCurveTitle: String get() = "Transition curve"
+    val mixCurveNote: String get() = "Shape of volume blending between tracks"
+    val mixCurveAuto: String get() = "Auto (Smart)"
+    val mixCurveEqualPower: String get() = "Equal Power"
+    val mixCurveLinear: String get() = "Linear"
+    val mixCurveSqrt: String get() = "Square Root"
+    val mixCurveSCurve: String get() = "S-Curve"
+    val smartMixPlanIdle: String get() = "Play a queue with a next track to preview Smart Mix timing."
+    val smartMixSourcePcm: String get() = "Audio PCM"
+    val smartMixSourceMeta: String get() = "Metadata estimate"
 
     val sectionBackground: String
     val batteryWhitelist: String

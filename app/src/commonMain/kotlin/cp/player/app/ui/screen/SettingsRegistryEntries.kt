@@ -626,7 +626,11 @@ internal fun generalEntries(): List<SettingsEntry> = listOf(
                 id = "playback_crossfade",
                 titleOf = { it.playback.sectionFade },
                 subtitleOf = { it.playback.fadeNote },
-                keywords = listOf("淡入淡出", "淡入", "淡出", "渐变", "平滑过渡", "切歌过渡", "crossfade", "fade"),
+                keywords = listOf(
+                    "交叉淡入淡出", "淡入淡出", "淡入", "淡出", "渐变", "平滑过渡", "切歌过渡",
+                    "智能混音", "自动混音", "混音", "情绪", "切入点", "bpm", "曲线",
+                    "crossfade", "fade", "smart mix", "automix",
+                ),
                 sectionOf = { it.playback.sectionFade },
             )
             item(

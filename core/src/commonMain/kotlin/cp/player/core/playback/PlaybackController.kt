@@ -224,6 +224,16 @@ interface PlaybackController {
     /** 当前生效的淡入淡出配置（设置页用来回填控件）。默认关闭。 */
     fun fadeConfiguration(): FadeConfig = FadeConfig.OFF
 
+    /** 当前「当前曲 → 下一曲」计算出的智能混音方案（关闭或队列无下一首时为 null）。 */
+    val smartMixPlan: StateFlow<cp.player.core.playback.smartmix.SmartMixPlan?>
+        get() = NoSmartMixPlan
+
+    /** 注入可选的外部歌曲情绪/风格提示（例如来自 AI 歌曲画像缓存）。 */
+    fun setSmartMixMoodHintProvider(provider: (mediaId: String) -> cp.player.core.playback.smartmix.SongMoodHint?) {}
+
+    /** 手动触发重算当前智能混音方案（如队列或情绪标签更新后）。 */
+    fun refreshSmartMixPlan() {}
+
     // ============ 智能逐字歌词 (Beta) ============
 
     /**
@@ -262,3 +272,6 @@ interface PlaybackController {
         const val SLEEP_AFTER_TRACK = 0
     }
 }
+
+private val NoSmartMixPlan: StateFlow<cp.player.core.playback.smartmix.SmartMixPlan?> =
+    kotlinx.coroutines.flow.MutableStateFlow(null)
