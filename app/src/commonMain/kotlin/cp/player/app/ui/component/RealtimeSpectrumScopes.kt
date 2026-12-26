@@ -37,6 +37,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cp.player.core.spectrum.RealtimeSpectrumSnapshot
@@ -62,6 +63,7 @@ internal fun RealtimeSpectrumCanvas(
     cursorX: Float,
     onCursorMove: (Float) -> Unit,
     onWheelZoom: (Float) -> Unit,
+    compact: Boolean = false,
 ) {
     val cursorIdx = (cursorX * (RT_BIN_COUNT - 1)).roundToInt().coerceIn(0, RT_BIN_COUNT - 1)
     val cursorFreq = rtFreqAt(cursorX, minHz, maxHz, logScale)
@@ -72,10 +74,10 @@ internal fun RealtimeSpectrumCanvas(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(260.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .height(if (compact) 200.dp else 240.dp)
+            .clip(RoundedCornerShape(if (compact) 14.dp else 16.dp))
             .background(ScopeBackground)
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(if (compact) 14.dp else 16.dp))
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -185,6 +187,7 @@ internal fun RealtimeSpectrumCanvas(
                     showReal = showReal,
                     showOut = showOut,
                     compare = isCompare,
+                    barCount = if (compact) 48 else 64,
                     w = w,
                     plotBottom = padTop + plotH,
                     dbToY = ::dbToY,
@@ -246,39 +249,46 @@ internal fun RealtimeSpectrumCanvas(
                     fontSize = 9.sp,
                     fontFamily = FontFamily.Monospace,
                     color = Color.White.copy(alpha = 0.46f),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
 
-        // 顶部高精度读数浮标
+        // 顶部读数浮标（预留左侧 dBFS 刻度宽度避免重叠）
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(8.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .padding(start = 34.dp, end = 6.dp, top = 6.dp)
+                .clip(RoundedCornerShape(7.dp))
                 .background(Color.Black.copy(alpha = 0.68f))
-                .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
-                .padding(horizontal = 9.dp, vertical = 4.dp),
+                .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(7.dp))
+                .padding(horizontal = if (compact) 7.dp else 9.dp, vertical = 3.dp),
         ) {
+            val freqLabel = if (compact) rtFormatFreq(cursorFreq).replace(" ", "") else rtFormatFreq(cursorFreq)
+            val sign = if (deltaDb >= 0f) "+" else ""
             val readout = when (viewMode) {
                 RealtimeViewMode.RealOnly ->
-                    "${rtFormatFreq(cursorFreq)}  SRC ${rtFmt1(realDbAtCursor)} dB"
+                    if (compact) "$freqLabel S ${rtFmt1(realDbAtCursor)}"
+                    else "$freqLabel  SRC ${rtFmt1(realDbAtCursor)} dB"
                 RealtimeViewMode.FinalOnly ->
-                    "${rtFormatFreq(cursorFreq)}  FINAL ${rtFmt1(outDbAtCursor)} dB"
-                RealtimeViewMode.CompareFinal -> {
-                    val sign = if (deltaDb >= 0f) "+" else ""
-                    "${rtFormatFreq(cursorFreq)}  PRE ${rtFmt1(realDbAtCursor)}  FINAL ${rtFmt1(outDbAtCursor)}  Δ${sign}${rtFmt1(deltaDb)} dB"
-                }
-                RealtimeViewMode.CompareResample -> {
-                    val sign = if (deltaDb >= 0f) "+" else ""
-                    "${rtFormatFreq(cursorFreq)}  SRC ${rtFmt1(realDbAtCursor)}  RES ${rtFmt1(outDbAtCursor)}  Δ${sign}${rtFmt1(deltaDb)} dB"
-                }
+                    if (compact) "$freqLabel F ${rtFmt1(outDbAtCursor)}"
+                    else "$freqLabel  FINAL ${rtFmt1(outDbAtCursor)} dB"
+                RealtimeViewMode.CompareFinal ->
+                    if (compact) "$freqLabel P ${rtFmt1(realDbAtCursor)} F ${rtFmt1(outDbAtCursor)} Δ$sign${rtFmt1(deltaDb)}"
+                    else "$freqLabel  PRE ${rtFmt1(realDbAtCursor)}  FINAL ${rtFmt1(outDbAtCursor)}  Δ$sign${rtFmt1(deltaDb)} dB"
+                RealtimeViewMode.CompareResample ->
+                    if (compact) "$freqLabel S ${rtFmt1(realDbAtCursor)} R ${rtFmt1(outDbAtCursor)} Δ$sign${rtFmt1(deltaDb)}"
+                    else "$freqLabel  SRC ${rtFmt1(realDbAtCursor)}  RES ${rtFmt1(outDbAtCursor)}  Δ$sign${rtFmt1(deltaDb)} dB"
             }
             Text(
                 text = readout,
-                fontSize = 10.sp,
+                fontSize = if (compact) 9.sp else 10.sp,
                 fontFamily = FontFamily.Monospace,
                 color = Color.White.copy(alpha = 0.92f),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 
@@ -291,7 +301,8 @@ internal fun RealtimeSpectrumCanvas(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             val labels = listOf(0f, 0.25f, 0.5f, 0.75f, 1f).map { f ->
-                rtFormatFreq(rtFreqAt(f, minHz, maxHz, logScale))
+                val raw = rtFormatFreq(rtFreqAt(f, minHz, maxHz, logScale))
+                if (compact) raw.replace(" ", "") else raw
             }
             labels.forEach { label ->
                 Text(
@@ -299,6 +310,8 @@ internal fun RealtimeSpectrumCanvas(
                     fontSize = 9.sp,
                     fontFamily = FontFamily.Monospace,
                     color = Color.White.copy(alpha = 0.52f),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -307,17 +320,18 @@ internal fun RealtimeSpectrumCanvas(
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .padding(horizontal = 16.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color.Black.copy(alpha = 0.72f))
                     .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
             ) {
                 Text(
                     text = when {
-                        engineUnsupported && isZh -> "当前后端不支持实时双采样点 FFT（需最新版 FlickEngine 原生库）"
-                        engineUnsupported -> "Current engine build does not expose real-time dual-tap FFT yet"
-                        isZh -> "正在等待音频流输入…"
-                        else -> "Waiting for live audio stream…"
+                        engineUnsupported && isZh -> "当前后端不支持实时双采样点 FFT"
+                        engineUnsupported -> "Real-time dual-tap FFT unavailable"
+                        isZh -> "等待音频流…"
+                        else -> "Waiting for audio…"
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White.copy(alpha = 0.85f),
@@ -343,6 +357,7 @@ internal fun RealtimeDiffScope(
     onCycleScale: () -> Unit,
     cursorX: Float,
     onCursorMove: (Float) -> Unit,
+    compact: Boolean = false,
 ) {
     val halfSpan = diffScale.halfSpanDb
     // Bins below this level in both taps are noise-floor estimates: their dB
@@ -365,10 +380,10 @@ internal fun RealtimeDiffScope(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(108.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .height(if (compact) 84.dp else 96.dp)
+            .clip(RoundedCornerShape(if (compact) 12.dp else 14.dp))
             .background(ScopeBackground)
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(if (compact) 12.dp else 14.dp))
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -386,7 +401,7 @@ internal fun RealtimeDiffScope(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val padTop = 22f
+            val padTop = 24f
             val padBottom = 8f
             val plotH = (h - padTop - padBottom).coerceAtLeast(1f)
             val zeroY = padTop + plotH * 0.5f
@@ -465,50 +480,69 @@ internal fun RealtimeDiffScope(
             )
         }
 
-        // 左上角标题与灵敏度说明
+        // 顶部单行标题与量程切换（避免窄屏左右浮标重叠）
         Row(
             modifier = Modifier
-                .align(Alignment.TopStart)
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val diffTitle = when (viewMode) {
-                RealtimeViewMode.CompareFinal -> if (isZh) "差异 Δ (FINAL − PRE)" else "Diff Δ (FINAL − PRE)"
-                else -> if (isZh) "差异 Δ (RES − SRC)" else "Diff Δ (RES − SRC)"
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val diffTitle = when (viewMode) {
+                    RealtimeViewMode.CompareFinal ->
+                        if (compact) "Δ FIN−PRE" else if (isZh) "差异 Δ (FINAL − PRE)" else "Diff Δ (FINAL − PRE)"
+                    else ->
+                        if (compact) "Δ RES−SRC" else if (isZh) "差异 Δ (RES − SRC)" else "Diff Δ (RES − SRC)"
+                }
+                Text(
+                    text = diffTitle,
+                    fontSize = if (compact) 9.sp else 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.Monospace,
+                    color = Color.White.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (compact) "MAX ${rtFmt1(maxAbsDelta)}" else "MAX ${rtFmt1(maxAbsDelta)} dB",
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = Color.White.copy(alpha = 0.50f),
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
-            Text(
-                text = diffTitle,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
-                color = Color.White.copy(alpha = 0.78f),
-            )
-            Text(
-                text = "MAX ${rtFmt1(maxAbsDelta)} dB",
-                fontSize = 9.sp,
-                fontFamily = FontFamily.Monospace,
-                color = Color.White.copy(alpha = 0.50f),
-            )
-        }
 
-        // 右上角量程切换按钮（点击循环 ±3 / ±12 / ±36 dB）
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color.White.copy(alpha = 0.08f))
-                .clickable(onClick = onCycleScale)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-        ) {
-            val sign = if (deltaAtCursor >= 0f) "+" else ""
-            Text(
-                text = "${rtFormatFreq(rtFreqAt(cursorX, minHz, maxHz, logScale))}  ${sign}${rtFmt1(deltaAtCursor)} dB  [${diffScale.label}]",
-                fontSize = 9.sp,
-                fontFamily = FontFamily.Monospace,
-                color = Color.White.copy(alpha = 0.85f),
-            )
+            // 右侧量程切换按钮（点击循环 ±3 / ±12 / ±36 dB）
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .clickable(onClick = onCycleScale)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                val sign = if (deltaAtCursor >= 0f) "+" else ""
+                val readout = if (compact) {
+                    "$sign${rtFmt1(deltaAtCursor)} · ${diffScale.label.replace(" ", "")}"
+                } else {
+                    "${rtFormatFreq(rtFreqAt(cursorX, minHz, maxHz, logScale))}  $sign${rtFmt1(deltaAtCursor)} dB  [${diffScale.label}]"
+                }
+                Text(
+                    text = readout,
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = Color.White.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }
@@ -575,11 +609,11 @@ private fun DrawScope.drawSpectrumBars(
     showReal: Boolean,
     showOut: Boolean,
     compare: Boolean,
+    barCount: Int,
     w: Float,
     plotBottom: Float,
     dbToY: (Float) -> Float,
 ) {
-    val barCount = 64
     val step = w / barCount
     val groupPad = 1.5f
     val binsPerBar = (RT_BIN_COUNT / barCount).coerceAtLeast(1)

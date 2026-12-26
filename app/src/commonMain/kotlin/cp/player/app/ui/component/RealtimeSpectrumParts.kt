@@ -81,78 +81,108 @@ internal fun SignalTelemetryCard(
     rmsDb: Float,
     cutoffHz: Float,
     isZh: Boolean,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(if (compact) 12.dp else 14.dp)
+    val formatLine = buildList {
+        if (sampleRateHz > 0) {
+            add(if (compact) "${rtFmt1(sampleRateHz / 1000f)}k" else "${rtFmt1(sampleRateHz / 1000f)} kHz")
+        }
+        if (bitDepth > 0) {
+            add(if (compact) "${bitDepth}b" else "${bitDepth}-bit")
+        }
+        if (channels > 0) add("${channels}ch")
+    }.joinToString(" · ").ifBlank { "—" }
+
     Column(
         modifier = modifier
             .clip(shape)
             .background(cpSheetInnerSurface())
-            .border(0.8.dp, accent.copy(alpha = 0.28f), shape)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .border(0.8.dp, accent.copy(alpha = 0.26f), shape)
+            .padding(
+                horizontal = if (compact) 10.dp else 12.dp,
+                vertical = if (compact) 8.dp else 9.dp,
+            ),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp),
     ) {
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Box(Modifier.size(7.dp).clip(CircleShape).background(accent))
+            Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
             Text(
                 text = title,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (!compact) {
+                Text(
+                    text = formatLine,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.Monospace,
+                    color = accent,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        if (compact) {
+            Text(
+                text = formatLine,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.Monospace,
+                color = accent,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        val formatLine = buildList {
-            if (sampleRateHz > 0) add("${rtFmt1(sampleRateHz / 1000f)} kHz")
-            if (bitDepth > 0) add("${bitDepth}-bit")
-            if (channels > 0) add("${channels}ch")
-        }.joinToString(" · ").ifBlank { "—" }
-        Text(
-            text = formatLine,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = FontFamily.Monospace,
-            color = accent,
-            maxLines = 1,
-        )
-        MeterBar(label = "PK", db = peakDb, color = accent)
-        MeterBar(label = "RMS", db = rmsDb, color = accent.copy(alpha = 0.7f))
+        MeterBar(label = "PK", db = peakDb, color = accent, compact = compact)
+        MeterBar(label = "RMS", db = rmsDb, color = accent.copy(alpha = 0.72f), compact = compact)
         Text(
             text = if (isZh) {
-                "实测截止 ${if (cutoffHz > 0f) rtFormatFreq(cutoffHz) else "—"}"
+                "截止 ${if (cutoffHz > 0f) rtFormatFreq(cutoffHz) else "—"}"
             } else {
-                "Cutoff ${if (cutoffHz > 0f) rtFormatFreq(cutoffHz) else "—"}"
+                "Cut ${if (cutoffHz > 0f) rtFormatFreq(cutoffHz) else "—"}"
             },
-            style = MaterialTheme.typography.labelSmall,
+            fontSize = if (compact) 9.5.sp else 10.sp,
+            fontFamily = FontFamily.Monospace,
             color = colors.onSurfaceVariant,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
 @Composable
-private fun MeterBar(label: String, db: Float, color: Color) {
+private fun MeterBar(label: String, db: Float, color: Color, compact: Boolean) {
     val fraction = ((db - RT_MIN_DB) / RT_DB_SPAN).coerceIn(0f, 1f)
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
     ) {
         Text(
             text = label,
             fontSize = 9.sp,
             fontFamily = FontFamily.Monospace,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(22.dp),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.width(if (compact) 19.dp else 22.dp),
         )
         Box(
             modifier = Modifier
                 .weight(1f)
-                .height(5.dp)
+                .height(if (compact) 4.dp else 5.dp)
                 .clip(RoundedCornerShape(50))
                 .background(Color.White.copy(alpha = 0.08f)),
         ) {
@@ -169,22 +199,9 @@ private fun MeterBar(label: String, db: Float, color: Color) {
             fontSize = 9.sp,
             fontFamily = FontFamily.Monospace,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(34.dp),
-        )
-    }
-}
-
-@Composable
-internal fun LegendDot(color: Color, label: String) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.width(if (compact) 31.dp else 34.dp),
         )
     }
 }
@@ -194,6 +211,7 @@ internal fun RtSegmentedPill(
     options: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -201,7 +219,7 @@ internal fun RtSegmentedPill(
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(cpSheetInnerSurface())
-            .padding(3.dp),
+            .padding(2.dp),
     ) {
         options.forEachIndexed { idx, label ->
             val active = idx == selectedIndex
@@ -211,15 +229,17 @@ internal fun RtSegmentedPill(
                     .clip(RoundedCornerShape(50))
                     .background(if (active) colors.primary.copy(alpha = 0.16f) else Color.Transparent)
                     .clickable { onSelect(idx) }
-                    .padding(vertical = 6.dp),
+                    .padding(horizontal = if (compact) 3.dp else 6.dp, vertical = if (compact) 5.dp else 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (active) colors.primary else colors.onSurfaceVariant,
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -231,6 +251,7 @@ internal fun RtFilterPill(
     text: String,
     active: Boolean,
     enabled: Boolean = true,
+    compact: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -244,11 +265,11 @@ internal fun RtFilterPill(
                 shape = RoundedCornerShape(50),
             )
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 4.dp else 5.dp),
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium,
+            style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
             color = when {
                 !enabled -> colors.onSurfaceVariant.copy(alpha = 0.38f)
@@ -256,28 +277,7 @@ internal fun RtFilterPill(
                 else -> colors.onSurfaceVariant
             },
             maxLines = 1,
-        )
-    }
-}
-
-@Composable
-internal fun RtSpecChip(label: String, value: String) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(cpSheetInnerSurface())
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-        Text(
-            text = value,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = FontFamily.Monospace,
-            color = colors.onSurface,
+            softWrap = false,
         )
     }
 }
