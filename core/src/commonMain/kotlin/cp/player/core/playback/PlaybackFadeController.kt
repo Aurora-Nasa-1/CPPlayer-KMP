@@ -68,9 +68,16 @@ internal class PlaybackFadeController(
     @Volatile
     private var nativeCrossfadeActive = false
 
+    @Volatile
+    private var outputGainMultiplier: Float = 1f
+
+    private fun applyScaledVolume(baseVolume: Float) {
+        platform.setVolume((baseVolume * outputGainMultiplier).coerceIn(0f, 1f))
+    }
+
     private val fadeRunner: FadeRunner = FadeRunner(
         scope = scope,
-        apply = { v -> platform.setVolume(v.coerceIn(0f, 1f)) },
+        apply = { v -> applyScaledVolume(v.coerceIn(0f, 1f)) },
     )
 
     init {
@@ -100,11 +107,32 @@ internal class PlaybackFadeController(
         return if (config.curve == MixCurve.AUTO) FadeCurve.DEFAULT else config.curve.toFadeCurve()
     }
 
+    fun setOutputGainMultiplier(multiplier: Float) {
+        val safe = multiplier.takeIf { it.isFinite() }?.coerceIn(0.05f, 4f) ?: 1f
+        outputGainMultiplier = safe
+        applyScaledVolume(userVolume)
+    }
+
+    fun applyVolumeRamp(durationMs: Long) {
+        val clamped = durationMs.coerceIn(0L, 1500L)
+        if (clamped <= 0L) {
+            applyScaledVolume(userVolume)
+            return
+        }
+        val target = userVolume
+        fadeRunner.start(
+            from = 0f,
+            to = target,
+            durationMs = clamped.toInt(),
+            curve = FadeCurve.Curve.SQRT,
+        )
+    }
+
     fun setUserVolume(volume: Float): Float {
         val v = volume.coerceIn(0f, 1f)
         userVolume = v
         fadeRunner.cancel()
-        platform.setVolume(v)
+        applyScaledVolume(v)
         return v
     }
 

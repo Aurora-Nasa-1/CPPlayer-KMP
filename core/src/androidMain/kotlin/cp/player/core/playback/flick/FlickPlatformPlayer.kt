@@ -103,6 +103,27 @@ internal class FlickPlatformPlayer(
     override val seekFailures: SharedFlow<SeekFailure> = _seekFailures.asSharedFlow()
 
     override val supportsExclusiveAudio: Boolean get() = isUsbExclusiveEnabled()
+    override val isUsbDirectActive: Boolean get() = usbDirectActive
+    override val isBitPerfectMixerActive: Boolean get() = lifecycleManager.isBitPerfectMixerApplied()
+    override val usbHardwareStatus: cp.player.core.playback.UsbHardwareStatus?
+        get() = if (usbDirectActive) RustEngine.getDirectUsbHardwareStatus() else null
+
+    override fun setPreferredOutputDevice(deviceId: String) {
+        val trimmed = deviceId.trim()
+        cp.player.core.playback.AudioOutputSettings.setPreferredOutputDeviceId(storage, trimmed)
+        val matchedUsb = cp.player.core.playback.AndroidAudioOutputMonitor.current()
+            ?.devices?.value?.firstOrNull { it.id == trimmed && it.isUsb }
+        if (matchedUsb != null) {
+            cp.player.core.playback.AudioOutputSettings.setPreferredUsbDacKey(storage, matchedUsb.profileKey)
+        } else if (trimmed.isEmpty()) {
+            cp.player.core.playback.AudioOutputSettings.setPreferredUsbDacKey(storage, "")
+        }
+        if (isUsbExclusiveEnabled() && !isReleased) {
+            usbRouteRebindAttempted = false
+            onUsbAudioRouteChanged()
+        }
+    }
+
     override val supportsSeekableRemoteStreams: Boolean get() = true
     override val supportsPlaybackSpeed: Boolean get() = true
     override val playbackSpeed: Float get() = RustEngine.getPlaybackSpeed()

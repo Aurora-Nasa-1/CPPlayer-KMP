@@ -986,6 +986,23 @@ internal class Media3PlatformPlayer(
 
     override fun getVolume(): Float = lastRequestedVolume
 
+    override fun setPreferredOutputDevice(deviceId: String) {
+        val trimmed = deviceId.trim()
+        postToMainThread {
+            if (isReleased) return@postToMainThread
+            val targetInfo = if (trimmed.isEmpty()) {
+                null
+            } else {
+                AndroidAudioOutputMonitor.getOrCreate(appContext).findAudioDeviceInfo(trimmed)
+            }
+            runCatching {
+                player.setPreferredAudioDevice(targetInfo)
+            }.onFailure {
+                Log.w("Media3PlatformPlayer", "setPreferredAudioDevice failed for '$trimmed': ${it.message}")
+            }
+        }
+    }
+
     // ============ 倍速与变调 ============
 
     @Volatile

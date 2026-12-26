@@ -96,6 +96,7 @@ data class AudioTagInfo(
     val hasEmbeddedCover: Boolean = false,
     val codec: String? = null,
     val lyrics: String? = null,
+    val replayGain: cp.player.core.playback.ReplayGainTags? = null,
 )
 
 /** 由 [AudioTagInfo] 组装可持久化的深度元数据。 */

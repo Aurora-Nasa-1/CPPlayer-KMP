@@ -399,9 +399,10 @@ class PlaybackControllerImpl(
                 },
             )
             updateState { current ->
+                val adjustedPos = VolumeSafetyController.applyLyricLatencyOffset(pos, lyricLatencyOffsetMs)
                 val nextIndex = PlaybackLyricsLoader.computeLyricIndex(
                     lyrics = current.lyrics,
-                    pos = pos,
+                    pos = adjustedPos,
                     hintIndex = current.activeLyricIndex,
                 )
                 if (current.positionMs == pos && current.activeLyricIndex == nextIndex) {
@@ -442,7 +443,10 @@ class PlaybackControllerImpl(
     private data class Quad(val playing: Boolean, val buffering: Boolean, val error: String?, val ended: Boolean)
 
     private fun computeLyricIndex(lyrics: LyricsState, pos: Long): Int =
-        PlaybackLyricsLoader.computeLyricIndex(lyrics, pos)
+        PlaybackLyricsLoader.computeLyricIndex(
+            lyrics,
+            VolumeSafetyController.applyLyricLatencyOffset(pos, lyricLatencyOffsetMs),
+        )
 
     // ============ 队列操作 ============
 
@@ -981,11 +985,104 @@ class PlaybackControllerImpl(
 
     // ============ 音量 / 音效 / 释放 ============
 
+    @Volatile private var lyricLatencyOffsetMs: Int = 0
+    @Volatile private var maxSafeVolumePercent: Int = AudioOutputSettings.MAX_SAFE_VOLUME_PERCENT
+    @Volatile private var deviceMaxVolumeLimit: Float = 1.0f
+    @Volatile private var replayGainConfig: ReplayGainConfig = ReplayGainConfig()
+    @Volatile private var currentTrackReplayGain: ReplayGainTags? = null
+    @Volatile private var _activeReplayGainDb: Float = 0f
+
     override val currentVolume: Float
         get() = fadeController.userVolume
 
+    override val activeReplayGainDb: Float
+        get() = _activeReplayGainDb
+
+    override val supportsExclusiveAudio: Boolean
+        get() = platform.supportsExclusiveAudio
+
+    override val isUsbDirectActive: Boolean
+        get() = platform.isUsbDirectActive
+
+    override val isBitPerfectMixerActive: Boolean
+        get() = platform.isBitPerfectMixerActive
+
+    override val usbHardwareStatus: UsbHardwareStatus?
+        get() = platform.usbHardwareStatus
+
+    override fun setPreferredOutputDevice(deviceId: String) {
+        platform.setPreferredOutputDevice(deviceId)
+    }
+
+    override fun setLyricLatencyOffsetMs(offsetMs: Int) {
+        val clamped = offsetMs.coerceIn(
+            AudioOutputSettings.MIN_LYRIC_LATENCY_OFFSET_MS,
+            AudioOutputSettings.MAX_LYRIC_LATENCY_OFFSET_MS,
+        )
+        lyricLatencyOffsetMs = clamped
+        updateState { current ->
+            val adjusted = VolumeSafetyController.applyLyricLatencyOffset(current.positionMs, clamped)
+            current.copy(activeLyricIndex = PlaybackLyricsLoader.computeLyricIndex(current.lyrics, adjusted))
+        }
+    }
+
+    override fun setReplayGainConfig(config: ReplayGainConfig) {
+        replayGainConfig = config
+        recomputeReplayGain()
+    }
+
+    override fun setCurrentTrackReplayGain(tags: ReplayGainTags?) {
+        currentTrackReplayGain = tags
+        recomputeReplayGain()
+    }
+
+    private fun recomputeReplayGain() {
+        val result = ReplayGainCalculator.compute(
+            mode = replayGainConfig.mode,
+            tags = currentTrackReplayGain,
+            preampDb = replayGainConfig.preampDb,
+            fallbackDb = replayGainConfig.fallbackDb,
+            preventClipping = replayGainConfig.preventClipping,
+            isShuffle = queueManager.shuffleEnabled,
+        )
+        _activeReplayGainDb = result.appliedGainDb
+        fadeController.setOutputGainMultiplier(result.linearMultiplier)
+    }
+
+    override fun setMaxSafeVolumePercent(percent: Int) {
+        maxSafeVolumePercent = percent.coerceIn(
+            AudioOutputSettings.MIN_SAFE_VOLUME_PERCENT,
+            AudioOutputSettings.MAX_SAFE_VOLUME_PERCENT,
+        )
+        val clamped = VolumeSafetyController.clampVolume(
+            fadeController.userVolume,
+            maxSafeVolumePercent,
+            deviceMaxVolumeLimit,
+        )
+        if (clamped < fadeController.userVolume) {
+            setVolume(clamped)
+        }
+    }
+
+    override fun setDeviceMaxVolumeLimit(limit: Float) {
+        deviceMaxVolumeLimit = limit.takeIf { it.isFinite() }?.coerceIn(0.1f, 1.0f) ?: 1.0f
+        val clamped = VolumeSafetyController.clampVolume(
+            fadeController.userVolume,
+            maxSafeVolumePercent,
+            deviceMaxVolumeLimit,
+        )
+        if (clamped < fadeController.userVolume) {
+            setVolume(clamped)
+        }
+    }
+
+    override fun applyVolumeRamp(durationMs: Long) {
+        fadeController.applyVolumeRamp(durationMs)
+    }
+
     override fun setVolume(volume: Float) {
-        val v = fadeController.setUserVolume(volume)
+        val safe = VolumeSafetyController.clampVolume(volume, maxSafeVolumePercent, deviceMaxVolumeLimit)
+        val v = fadeController.setUserVolume(safe)
         updateState { it.copy(volume = v) }
     }
 

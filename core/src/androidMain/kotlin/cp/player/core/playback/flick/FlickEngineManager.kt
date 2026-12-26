@@ -420,6 +420,10 @@ internal class DynamicAndroidPlatformPlayer(
         lastPlaybackSpeed?.let { player.setPlaybackSpeed(it) }
         lastPlaybackPitch?.let { player.setPlaybackPitch(it) }
         lastCrossfade?.let { player.setNativeCrossfade(it.first, it.second) }
+        val savedPreferred = cp.player.core.playback.AudioOutputSettings.preferredOutputDeviceId(storage)
+        if (savedPreferred.isNotEmpty()) {
+            player.setPreferredOutputDevice(savedPreferred)
+        }
     }
 
     private fun switchEngine(target: AndroidPlayerEngineType) {
@@ -590,5 +594,17 @@ internal class DynamicAndroidPlatformPlayer(
 
     override fun releaseExclusiveAudioIfIdle() {
         releaseUsbIfIdle()
+    }
+
+    override val isUsbDirectActive: Boolean get() = activePlayer.isUsbDirectActive
+    override val isBitPerfectMixerActive: Boolean get() = activePlayer.isBitPerfectMixerActive
+    override val usbHardwareStatus: cp.player.core.playback.UsbHardwareStatus? get() = activePlayer.usbHardwareStatus
+
+    override fun setPreferredOutputDevice(deviceId: String) {
+        val trimmed = deviceId.trim()
+        cp.player.core.playback.AudioOutputSettings.setPreferredOutputDeviceId(storage, trimmed)
+        val monitor = cp.player.core.playback.AndroidAudioOutputMonitor.getOrCreate(context, storage)
+        monitor.setPreferredDevice(trimmed)
+        activePlayer.setPreferredOutputDevice(trimmed)
     }
 }

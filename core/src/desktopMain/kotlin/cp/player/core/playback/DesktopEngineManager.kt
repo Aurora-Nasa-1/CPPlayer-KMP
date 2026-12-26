@@ -211,7 +211,9 @@ internal class DynamicDesktopPlatformPlayer(
         val isVip = isVipUser || VipLicenseManager.isVipActive
         val wantsExclusive = preferredEngine?.let { it == DesktopPlayerEngineType.FLICK_EXCLUSIVE }
             ?: PlaybackSessionSettings.wasapiExclusive(storage)
-        return if (isVip && wantsExclusive) {
+        val activeBt = DesktopAudioOutputMonitor.getOrCreate(storage).activeDevice.value?.isBluetooth == true
+        val avoidForBt = activeBt && AudioOutputSettings.btAvoidExclusive(storage)
+        return if (isVip && wantsExclusive && !avoidForBt) {
             DesktopPlayerEngineType.FLICK_EXCLUSIVE
         } else {
             DesktopPlayerEngineType.FLICK_STANDARD
@@ -453,6 +455,11 @@ internal class DynamicDesktopPlatformPlayer(
 
     override fun reloadEngine() {
         checkAndSwitchEngine(force = true)
+    }
+
+    override fun setPreferredOutputDevice(deviceId: String) {
+        DesktopAudioOutputMonitor.getOrCreate(storage).setPreferredDevice(deviceId)
+        checkAndSwitchEngine()
     }
 }
 

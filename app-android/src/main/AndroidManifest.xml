@@ -74,6 +74,9 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!-- USB DAC 源码直通与 UAC2 硬件独占（required=false 保证无 OTG/USB Host 的设备仍可正常安装） -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <!-- 蓝牙耳机/音箱设备识别、电量与 A2DP 编解码器（LDAC/aptX/AAC/SBC）诊断读取 -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <!--
       Android 11（API 30）起的包可见性：不声明 `<queries>` 的话

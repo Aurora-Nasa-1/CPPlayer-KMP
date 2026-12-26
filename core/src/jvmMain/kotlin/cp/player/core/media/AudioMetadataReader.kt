@@ -497,6 +497,7 @@ internal object AudioMetadataReader {
         var track: Int? = null
         var disc: Int? = null
         var lyrics: String? = null
+        var replayGain: cp.player.core.playback.ReplayGainTags? = null
 
         // 元数据块按声明长度**逐个读**，而不是在 96KB 头部窗口里找。
         // 一张 1000×1000 的 PICTURE 就有数百 KB，排在它后面的 VORBIS_COMMENT（歌词所在）
@@ -547,6 +548,7 @@ internal object AudioMetadataReader {
                     track = comments["TRACKNUMBER"]?.substringBefore('/')?.toIntOrNull()
                     disc = comments["DISCNUMBER"]?.substringBefore('/')?.toIntOrNull()
                     lyrics = pickLyrics(comments)
+                    replayGain = cp.player.core.playback.ReplayGainCalculator.parseTagMap(comments)
                 }
                 6 -> hasCover = true // PICTURE
             }
@@ -565,6 +567,7 @@ internal object AudioMetadataReader {
             sampleRateHz = sampleRate, bitDepth = bitDepth, channels = channels,
             hasEmbeddedCover = hasCover, codec = "FLAC",
             lyrics = lyrics,
+            replayGain = replayGain,
         )
     }
 
@@ -790,6 +793,7 @@ internal object AudioMetadataReader {
         var track: Int? = null
         var disc: Int? = null
         var lyrics: String? = null
+        var replayGain: cp.player.core.playback.ReplayGainTags? = null
         if (packets.size >= 2) {
             val comments = when {
                 isOpus -> {
@@ -809,6 +813,7 @@ internal object AudioMetadataReader {
             track = comments["TRACKNUMBER"]?.substringBefore('/')?.toIntOrNull()
             disc = comments["DISCNUMBER"]?.substringBefore('/')?.toIntOrNull()
             lyrics = pickLyrics(comments)
+            replayGain = cp.player.core.playback.ReplayGainCalculator.parseTagMap(comments)
         }
 
         // 时长：最后一个页面的 granule position（Opus 恒按 48kHz 计）
@@ -828,6 +833,7 @@ internal object AudioMetadataReader {
             hasEmbeddedCover = false, // OGG 的封面在 METADATA_BLOCK_PICTURE 里，罕见，不解析
             codec = if (isOpus) "Opus" else "Vorbis",
             lyrics = lyrics,
+            replayGain = replayGain,
         )
     }
 

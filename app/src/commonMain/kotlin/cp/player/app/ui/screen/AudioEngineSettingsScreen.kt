@@ -175,6 +175,7 @@ class AudioEngineSettingsScreen : RoutePage {
             onSelectUsbBitDepth = AppModel::setUsbBitDepth,
             onToggleUsbVerifyClock = AppModel::setUsbVerifyClock,
             onToggleUsbHardwareMute = AppModel::setUsbHardwareMute,
+            extraSections = { AudioOutputAdvancedSections(isAndroid = isAndroid) },
             onBack = { navigator.pop() },
         )
     }
@@ -250,6 +251,7 @@ internal fun AudioEngineSettingsContent(
     onSelectUsbBitDepth: (Int) -> Unit = {},
     onToggleUsbVerifyClock: (Boolean) -> Unit = {},
     onToggleUsbHardwareMute: (Boolean) -> Unit = {},
+    extraSections: @Composable () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val isAndroid = state.isAndroid
@@ -635,6 +637,8 @@ internal fun AudioEngineSettingsContent(
                     SettingsNote(engine.usbHardwareNote)
                 }
             }
+
+            extraSections()
 
             SettingsSection(engine.sectionEffects) {
                 SettingsClickItem(

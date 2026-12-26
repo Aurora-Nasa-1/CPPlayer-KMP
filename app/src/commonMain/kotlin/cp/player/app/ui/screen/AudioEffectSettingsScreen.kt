@@ -388,13 +388,26 @@ class AudioEffectSettingsScreen : RoutePage {
                 }
 
                 if (capabilities.supportsPreamp) {
+                    val initialized by AppModel.initialized.collectAsState()
+                    val headroom = remember(draft, initialized) {
+                        val rgDb = if (initialized) {
+                            runCatching { AppModel.playback.activeReplayGainDb }.getOrDefault(0f)
+                        } else {
+                            0f
+                        }
+                        cp.player.core.playback.AudioHeadroomEstimator.estimate(draft, rgDb)
+                    }
                     PreampGainCard(
                         s = s,
                         preampDb = draft.preampDb,
+                        headroom = headroom,
                         onValueChange = { db ->
                             draft = draft.copy(preampDb = quantizePreampDb(db))
                         },
                         onValueChangeFinished = { commit(draft) },
+                        onApplyRecommended = { recDb ->
+                            commit(draft.copy(preampDb = quantizePreampDb(recDb)))
+                        },
                         onReset = { commit(draft.copy(preampDb = 0f)) },
                     )
                 }
@@ -885,8 +898,10 @@ private fun EffectArcCard(
 internal fun PreampGainCard(
     s: CpStrings,
     preampDb: Float,
+    headroom: cp.player.core.playback.HeadroomEstimate = cp.player.core.playback.HeadroomEstimate.SAFE,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
+    onApplyRecommended: (Float) -> Unit = {},
     onReset: () -> Unit,
 ) {
     val isBypassed = abs(preampDb) <= AudioEffectConfig.PREAMP_AUDIBLE_DB
@@ -953,6 +968,32 @@ internal fun PreampGainCard(
             },
             modifier = Modifier.align(Alignment.CenterHorizontally),
         )
+        if (headroom.clippingRisk) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                CpText(
+                    text = s.engine.signalPathPeakWarning(
+                        formatGain(headroom.estimatedPeakDb),
+                        formatGain(headroom.recommendedPreampDb),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { onApplyRecommended(headroom.recommendedPreampDb) }) {
+                    CpText(s.engine.preampAutoSafeAction(formatGain(headroom.recommendedPreampDb)))
+                }
+            }
+        } else if (headroom.maxEqBoostDb > 0.2f) {
+            CpText(
+                text = s.engine.preampHeadroomOk(formatGain(headroom.maxEqBoostDb)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

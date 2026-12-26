@@ -135,15 +135,22 @@ object RustEngine {
         }
         cp.player.core.playback.FlickEngineToggles.registerUsbHardwareApplier { volumeMode, bitDepth, verifyClock, hwMute ->
             scope.launch(engineDispatcher) {
-                if (hwMute) {
-                    setDirectUsbHardwareMute(true)
+                setDirectUsbHardwareMute(hwMute)
+                when (volumeMode) {
+                    cp.player.core.playback.FlickEngineSettings.USB_VOLUME_MODE_FIXED_MAX -> {
+                        setDirectUsbHardwareVolume(1.0)
+                    }
+                    cp.player.core.playback.FlickEngineSettings.USB_VOLUME_MODE_AUTO_HARDWARE -> {
+                        if (verifyClock) verifyDirectUsbHardwareVolume()
+                    }
+                    else -> Unit
+                }
+                if (verifyClock && isRustDirectUsbSessionActive()) {
+                    val verified = verifyDirectUsbHardwareVolume()
+                    Log.i(TAG, "USB hardware verified=$verified (volumeMode=$volumeMode bitDepth=$bitDepth hwMute=$hwMute)")
                 } else {
-                    setDirectUsbHardwareMute(false)
+                    Log.i(TAG, "USB hardware options applied: volumeMode=$volumeMode bitDepth=$bitDepth verifyClock=$verifyClock hwMute=$hwMute")
                 }
-                if (volumeMode == cp.player.core.playback.FlickEngineSettings.USB_VOLUME_MODE_FIXED_MAX) {
-                    setDirectUsbHardwareVolume(1.0)
-                }
-                Log.i(TAG, "USB hardware options applied: volumeMode=$volumeMode bitDepth=$bitDepth verifyClock=$verifyClock hwMute=$hwMute")
             }
         }
     }
@@ -644,6 +651,21 @@ object RustEngine {
     fun getDirectUsbHardwareStatusJson(): String? {
         if (!isAvailable) return null
         return runCatching { nativeGetDirectUsbHardwareStatusJson() }.getOrNull()
+    }
+
+    /** 读取并解析当前 USB DAC 硬件状态快照。 */
+    fun getDirectUsbHardwareStatus(): cp.player.core.playback.UsbHardwareStatus? {
+        val raw = getDirectUsbHardwareStatusJson()?.takeIf { it.isNotBlank() && it != "null" } ?: return null
+        return runCatching {
+            val json = JSONObject(raw)
+            cp.player.core.playback.UsbHardwareStatus(
+                sessionActive = json.optBoolean("session_active", false),
+                hardwareVolumeSupported = json.optBoolean("hardware_volume_supported", false),
+                volume = json.optDouble("volume", 1.0).coerceIn(0.0, 1.0),
+                muted = json.optBoolean("mute", false),
+                clockVerified = if (json.has("clock_verified")) json.optBoolean("clock_verified") else null,
+            )
+        }.getOrNull()
     }
 
     private fun startPolling() {

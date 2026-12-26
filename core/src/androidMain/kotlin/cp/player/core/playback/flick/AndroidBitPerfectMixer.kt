@@ -44,10 +44,11 @@ internal class AndroidBitPerfectMixer(
         sampleRate: Int,
         bitDepth: Int,
         channels: Int,
+        preferredDeviceId: String? = null,
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
         val am = audioManager ?: return false
-        return applyApi34(am, sampleRate, bitDepth, channels)
+        return applyApi34(am, sampleRate, bitDepth, channels, preferredDeviceId)
     }
 
     @Synchronized
@@ -72,8 +73,9 @@ internal class AndroidBitPerfectMixer(
         sampleRate: Int,
         bitDepth: Int,
         channels: Int,
+        preferredDeviceId: String? = null,
     ): Boolean {
-        val targetDevice = findUsbAudioOutputDevice(am)
+        val targetDevice = findUsbAudioOutputDevice(am, preferredDeviceId)
         if (targetDevice == null) {
             clear()
             return false
@@ -133,10 +135,10 @@ internal class AndroidBitPerfectMixer(
         }
     }
 
-    private fun findUsbAudioOutputDevice(am: AudioManager): AudioDeviceInfo? {
+    private fun findUsbAudioOutputDevice(am: AudioManager, preferredDeviceId: String? = null): AudioDeviceInfo? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
         val devices = runCatching { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull() ?: return null
-        return devices.firstOrNull { info ->
+        val usbDevices = devices.filter { info ->
             info.isSink && when (info.type) {
                 AudioDeviceInfo.TYPE_USB_DEVICE,
                 AudioDeviceInfo.TYPE_USB_HEADSET,
@@ -144,6 +146,16 @@ internal class AndroidBitPerfectMixer(
                 else -> false
             }
         }
+        if (usbDevices.isEmpty()) return null
+        val pref = preferredDeviceId?.trim().orEmpty()
+        if (pref.isNotEmpty()) {
+            usbDevices.firstOrNull { it.id.toString() == pref }?.let { return it }
+            usbDevices.firstOrNull {
+                val pName = it.productName?.toString().orEmpty()
+                pName.isNotBlank() && pref.contains(pName.trim().lowercase())
+            }?.let { return it }
+        }
+        return usbDevices.firstOrNull()
     }
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)

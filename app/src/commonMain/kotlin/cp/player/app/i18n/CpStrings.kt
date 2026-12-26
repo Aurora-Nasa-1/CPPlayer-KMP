@@ -2522,6 +2522,87 @@ interface EngineStrings {
 
     val sectionCredits: String
     val creditsNote: String
+
+    // ===== 信号路径诊断（Signal Path） =====
+    val sectionSignalPath: String
+    val signalPathBitPerfect: String
+    val signalPathLosslessDirect: String
+    val signalPathEnhancedDsp: String
+    val signalPathResampled: String
+    val signalPathBtHiRes: String
+    val signalPathBtLossy: String
+    val signalPathSharedMixer: String
+    val signalPathUnknown: String
+    val signalPathSourceLabel: String
+    val signalPathOutputLabel: String
+    val signalPathBtCodecLabel: String
+    val signalPathDspLabel: String
+    val signalPathDspBypass: String
+    val signalPathUsbClockVerified: String
+    val signalPathUsbClockUnverified: String
+    fun signalPathPeakWarning(peakDb: String, recDb: String): String
+
+    // ===== 首选输出设备（Preferred Device） =====
+    val sectionPreferredDevice: String
+    val preferredDeviceFollowSystem: String
+    val preferredDeviceFollowSystemNote: String
+    val preferredDeviceRefresh: String
+    val preferredDeviceEmpty: String
+    val preferredDeviceActiveBadge: String
+    val preferredDeviceSelectedBadge: String
+    val preferredDeviceDesktopNote: String
+    fun preferredDeviceBattery(percent: Int): String
+
+    // ===== 按设备音频档案（Per-Device Profile） =====
+    val sectionDeviceProfiles: String
+    val deviceProfileAutoApplyTitle: String
+    val deviceProfileAutoApplyNote: String
+    val deviceProfileSaveCurrentTitle: String
+    val deviceProfileSaveCurrentNote: String
+    val deviceProfileApplySuggestedTitle: String
+    val deviceProfileApplySuggestedNote: String
+    val deviceProfileDeleteAction: String
+    val deviceProfileBypassBadge: String
+    val deviceProfileEmpty: String
+    fun deviceProfileMeta(limitPct: Int, offsetMs: Int): String
+
+    // ===== 蓝牙耳机与音箱策略 =====
+    val sectionBluetooth: String
+    val btPauseOnDisconnectTitle: String
+    val btPauseOnDisconnectNote: String
+    val btFallbackMuteTitle: String
+    val btFallbackMuteNote: String
+    val btAutoResumeTitle: String
+    val btAutoResumeNote: String
+    val btAvoidExclusiveTitle: String
+    val btAvoidExclusiveNote: String
+    val btKeepAliveTitle: String
+    val btKeepAliveNote: String
+    val lyricLatencyOffsetTitle: String
+    val lyricLatencyOffsetNote: String
+
+    // ===== 音量安全与 ReplayGain 2.0 =====
+    val sectionVolumeSafety: String
+    val volumeRampOnSwitchTitle: String
+    val volumeRampOnSwitchNote: String
+    val maxSafeVolumeTitle: String
+    val maxSafeVolumeNote: String
+    val sectionReplayGain: String
+    val replayGainModeTitle: String
+    val replayGainOff: String
+    val replayGainTrack: String
+    val replayGainAlbum: String
+    val replayGainAuto: String
+    val replayGainPreampTitle: String
+    val replayGainFallbackTitle: String
+    val replayGainPreventClipTitle: String
+    val replayGainPreventClipNote: String
+    val replayGainNote: String
+
+    // ===== 前级自动防削顶 =====
+    val preampClipWarningTitle: String
+    fun preampAutoSafeAction(db: String): String
+    fun preampHeadroomOk(boostDb: String): String
 }
 
 /**

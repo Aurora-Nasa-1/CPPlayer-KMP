@@ -1119,7 +1119,7 @@ private fun stemModeName(s: CpStrings, mode: StemEmphasisMode): String = when (m
 
 private fun quantizeHalfStep(value: Float): Float = (value * 2f).roundToInt() / 2f
 
-private fun quantizeHalfDb(value: Float): Float {
+internal fun quantizeHalfDb(value: Float): Float {
     val snapped = quantizeHalfStep(value)
     return if (abs(snapped) < 0.25f) 0f else snapped
 }

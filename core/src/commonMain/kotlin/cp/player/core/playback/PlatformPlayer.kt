@@ -288,6 +288,22 @@ interface PlatformPlayer : PlatformMediaPlayer {
 
     /** 在空闲/暂停退至后台或服务清理时释放可抢占的独占声卡句柄。默认空实现。 */
     fun releaseExclusiveAudioIfIdle() {}
+
+    /**
+     * 设置首选输出设备 ID（空串表示跟随系统默认）。
+     * Android Media3 调用 `ExoPlayer.setPreferredAudioDevice`；Android USB 独占据此挑选多 DAC；
+     * 桌面端记录偏好并在需要时触发输出路由联动。
+     */
+    fun setPreferredOutputDevice(deviceId: String) {}
+
+    /** 当前是否正走 UAC2 USB 独占直通会话。 */
+    val isUsbDirectActive: Boolean get() = false
+
+    /** 当前是否已应用 Android 14+ Bit-Perfect Mixer。 */
+    val isBitPerfectMixerActive: Boolean get() = false
+
+    /** 当前 USB DAC 硬件状态快照（未知/非 USB 独占模式为 null）。 */
+    val usbHardwareStatus: UsbHardwareStatus? get() = null
 }
 
 

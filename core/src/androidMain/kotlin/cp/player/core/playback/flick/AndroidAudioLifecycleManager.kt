@@ -229,11 +229,14 @@ class AndroidAudioLifecycleManager(
         return false
     }
 
+    fun isBitPerfectMixerApplied(): Boolean = bitPerfectMixer.isApplied()
+
     fun applySystemBitPerfectFallback(
         sampleRate: Int,
         bitDepth: Int,
         channels: Int,
-    ): Boolean = bitPerfectMixer.applyIfSupported(sampleRate, bitDepth, channels)
+        preferredDeviceId: String? = null,
+    ): Boolean = bitPerfectMixer.applyIfSupported(sampleRate, bitDepth, channels, preferredDeviceId)
 
     fun clearSystemBitPerfectFallback() {
         bitPerfectMixer.clear()
@@ -277,6 +280,16 @@ class AndroidAudioLifecycleManager(
      * 仅在开启 USB 独占且即将播放时接管 USB DAC。
      * 无设备、未授权（异步弹窗授权）或打开失败时返回 false，由上层尝试 API 34+ Bit-Perfect Mixer 或回退 AAudio。
      */
+    private fun matchesPreferredUsbKey(device: UsbDevice, preferredKey: String?): Boolean {
+        val pref = preferredKey?.trim()?.lowercase().orEmpty()
+        if (pref.isEmpty()) return false
+        if (device.deviceName.lowercase() == pref) return true
+        val product = device.productName?.trim()?.lowercase().orEmpty()
+        if (product.isNotEmpty() && (pref == product || pref == "usb:$product")) return true
+        val vidPid = "${device.vendorId}:${device.productId}".lowercase()
+        return pref.contains(vidPid)
+    }
+
     @Synchronized
     fun acquireUsbDeviceForPlayback(
         sampleRate: Int = 48_000,
@@ -286,6 +299,7 @@ class AndroidAudioLifecycleManager(
         isNativeDsd: Boolean = false,
         allowPermissionPrompt: Boolean = true,
         forcePermissionPrompt: Boolean = false,
+        preferredUsbKey: String? = null,
     ): Boolean {
         val um = usbManager ?: return false
         if (!isReceiverRegistered) return false
@@ -298,10 +312,19 @@ class AndroidAudioLifecycleManager(
         // 先清掉系统 HAL Bit-Perfect 偏好，避免 audioserver 与 libusb 同时抢占设备接口。
         bitPerfectMixer.clear()
 
+        val orderedDevices = if (!preferredUsbKey.isNullOrBlank()) {
+            devices.sortedByDescending { matchesPreferredUsbKey(it, preferredUsbKey) }
+        } else {
+            devices
+        }
+
         val currentConn = usbConnection
         val currentName = registeredDeviceName
         if (currentConn != null && currentName != null) {
-            if (devices.any { it.deviceName == currentName }) {
+            val preferredStillPresent = orderedDevices.firstOrNull { matchesPreferredUsbKey(it, preferredUsbKey) }
+            val currentStillPresent = devices.any { it.deviceName == currentName }
+            val switchingToPreferred = preferredStillPresent != null && preferredStillPresent.deviceName != currentName
+            if (currentStillPresent && !switchingToPreferred) {
                 RustEngine.setDirectUsbEnabled(true)
                 RustEngine.setDirectUsbLockEnabled(false)
                 // 校验返回值：若底层 DIRECT_USB_STATE 曾被清空，不能假装复用成功返回 true。
@@ -310,11 +333,11 @@ class AndroidAudioLifecycleManager(
                 }
                 Log.w(TAG, "Existing USB connection lost Rust registration ($currentName); re-registering")
             }
-            // 已记录设备掉线或底层注册态丢失，清理旧句柄后再重新注册。
+            // 已记录设备掉线、切换首选 DAC 或底层注册态丢失，清理旧句柄后再重新注册。
             releaseUsbDevice()
         }
 
-        val grantedDevice = devices.firstOrNull { um.hasPermission(it) }
+        val grantedDevice = orderedDevices.firstOrNull { um.hasPermission(it) }
         if (grantedDevice != null) {
             return tryRegisterUsbDevice(
                 device = grantedDevice,
@@ -329,7 +352,7 @@ class AndroidAudioLifecycleManager(
         if (allowPermissionPrompt) {
             expireStalePendingPermissionRequestLocked()
             val canPromptExisting = forcePermissionPrompt && pendingUsbDevice == null
-            devices.firstOrNull {
+            orderedDevices.firstOrNull {
                 !um.hasPermission(it) && (canPromptExisting || it.deviceName !in permissionRequestedDevices)
             }?.let { requestUsbPermission(it, forcePrompt = canPromptExisting) }
         }
