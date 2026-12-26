@@ -18,7 +18,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -31,6 +38,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import cp.player.app.ui.theme.LocalAppFontFamilies
@@ -222,17 +230,7 @@ fun CpText(
     }
 
     val marquee = if (hasVisualOverflow && maxLines == 1 && effective == CpTextReveal.Marquee) {
-        Modifier.basicMarquee(
-            iterations = Int.MAX_VALUE,
-            // Immediately 而不是 WhileFocused：桌面端没有「焦点在这个文本上」这回事，
-            // 用 WhileFocused 会一直不滚 —— 那就等于没治理。
-            animationMode = MarqueeAnimationMode.Immediately,
-            // ⚠️ 参数名是 repeatDelayMillis（两轮之间的停顿），1.12 起不再有 delayMillis
-            // —— javap `MarqueeDefaults` 只导出 RepeatDelayMillis 可证。
-            repeatDelayMillis = 1_200,
-            spacing = MarqueeSpacing.fractionOfContainer(0.25f),
-            velocity = 30.dp,
-        )
+        Modifier.cpMarquee()
     } else {
         Modifier
     }
@@ -354,13 +352,7 @@ fun CpText(
     }
 
     val marquee = if (hasVisualOverflow && maxLines == 1 && effective == CpTextReveal.Marquee) {
-        Modifier.basicMarquee(
-            iterations = Int.MAX_VALUE,
-            animationMode = MarqueeAnimationMode.Immediately,
-            repeatDelayMillis = 1_200,
-            spacing = MarqueeSpacing.fractionOfContainer(0.25f),
-            velocity = 30.dp,
-        )
+        Modifier.cpMarquee()
     } else {
         Modifier
     }
@@ -401,6 +393,75 @@ fun CpText(
         )
     }
 }
+
+/** 跑马灯左右边缘的渐隐宽度；窄容器下按宽度的 25% 封顶，避免吞掉正文。 */
+private val MARQUEE_EDGE_FADE_WIDTH = 10.dp
+private const val MARQUEE_EDGE_FADE_MAX_FRACTION = 0.25f
+
+/**
+ * 统一跑马灯配置：在 [basicMarquee] 外层叠加左右边缘小渐隐。
+ */
+private fun Modifier.cpMarquee(): Modifier = this
+    .marqueeEdgeFade()
+    .basicMarquee(
+        iterations = Int.MAX_VALUE,
+        // Immediately 而不是 WhileFocused：桌面端没有「焦点在这个文本上」这回事，
+        // 用 WhileFocused 会一直不滚 —— 那就等于没治理。
+        animationMode = MarqueeAnimationMode.Immediately,
+        // ⚠️ 参数名是 repeatDelayMillis（两轮之间的停顿），1.12 起不再有 delayMillis
+        // —— javap `MarqueeDefaults` 只导出 RepeatDelayMillis 可证。
+        repeatDelayMillis = 1_200,
+        spacing = MarqueeSpacing.fractionOfContainer(0.25f),
+        velocity = 30.dp,
+    )
+
+/**
+ * 为跑马灯文字的左右边缘叠加透明渐隐遮罩。
+ *
+ * 必须挂在 [basicMarquee] **之前**：这样拿到的 `size.width` 才是容器可见宽度，
+ * 而不是跑马灯给内部 `Text` 下发的无限宽约束。用离屏层 + [BlendMode.DstIn]
+ * 直接扣文字 alpha，不依赖背景色（流体背景、玻璃底、深浅主题、桌面小组件都适用）。
+ */
+private fun Modifier.marqueeEdgeFade(
+    edgeWidth: Dp = MARQUEE_EDGE_FADE_WIDTH,
+): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithCache {
+        val fadePx = minOf(edgeWidth.toPx(), size.width * MARQUEE_EDGE_FADE_MAX_FRACTION)
+        if (fadePx <= 0f || size.height <= 0f) {
+            return@drawWithCache onDrawWithContent { drawContent() }
+        }
+        val leftFade = Brush.horizontalGradient(
+            0f to Color.Transparent,
+            1f to Color.Black,
+            startX = 0f,
+            endX = fadePx,
+        )
+        val rightStartX = size.width - fadePx
+        val rightFade = Brush.horizontalGradient(
+            0f to Color.Black,
+            1f to Color.Transparent,
+            startX = rightStartX,
+            endX = size.width,
+        )
+        val edgeSize = Size(fadePx, size.height)
+        val rightTopLeft = Offset(rightStartX, 0f)
+        onDrawWithContent {
+            drawContent()
+            drawRect(
+                brush = leftFade,
+                topLeft = Offset.Zero,
+                size = edgeSize,
+                blendMode = BlendMode.DstIn,
+            )
+            drawRect(
+                brush = rightFade,
+                topLeft = rightTopLeft,
+                size = edgeSize,
+                blendMode = BlendMode.DstIn,
+            )
+        }
+    }
 
 /**
  * [CpText] 两个重载共用的渲染层。
