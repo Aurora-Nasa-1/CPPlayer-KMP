@@ -155,6 +155,7 @@ fun LegacyListItem(
         Surface(
             modifier = modifier.fillMaxWidth()
                 .then(glassModifier)
+                .then(if (hasAction) press.second else Modifier)
                 .then(modifierCapture)
                 .clip(resolvedShape)
                 .combinedClickable(
@@ -254,8 +255,9 @@ fun rememberSegmentShape(
 ): Shape {
     val targetRadius = if (emphasized) EmphasizedPillRadius else SegmentOuterRadius
     val smooth = cp.player.app.ui.theme.LocalSmoothCornersEnabled.current
+    val latchedPress = rememberPressLatch(pressed, holdMillis = 120L)
     val morph by animateFloatAsState(
-        targetValue = if (pressed || emphasized || swiping) 1f else 0f,
+        targetValue = if (latchedPress || emphasized || swiping) 1f else 0f,
         animationSpec = CpMotion.spatial(),
         label = "segmentShapeMorph",
     )

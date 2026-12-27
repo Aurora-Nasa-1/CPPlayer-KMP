@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -335,6 +336,22 @@ internal fun LyricsMinimalControlBar(
     val colors = MaterialTheme.colorScheme
     val playInteraction = remember { MutableInteractionSource() }
     val collapseInteraction = remember { MutableInteractionSource() }
+    val playPressed by playInteraction.collectIsPressedAsState()
+    val collapsePressed by collapseInteraction.collectIsPressedAsState()
+    val playCorner by animateDpAsState(
+        targetValue = when {
+            playPressed -> 12.dp
+            state.isPlaying -> 15.dp
+            else -> 24.dp
+        },
+        animationSpec = CpMotion.spatialFast(),
+        label = "lyricsMinimalPlayCorner",
+    )
+    val collapseCorner by animateDpAsState(
+        targetValue = if (collapsePressed) 12.dp else 21.dp,
+        animationSpec = CpMotion.spatialFast(),
+        label = "lyricsMinimalCollapseCorner",
+    )
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -346,8 +363,8 @@ internal fun LyricsMinimalControlBar(
                 .size(48.dp)
                 .cpPressScale(playInteraction, pressedScale = 0.90f)
                 .testTag("player-play-pause"),
-            shape = CircleShape,
-            color = colors.surfaceContainerHighest.copy(alpha = 0.85f),
+            shape = cp.player.app.ui.theme.rememberCpCornerShape(playCorner.coerceAtLeast(0.dp)),
+            color = colors.surfaceContainerHighest.copy(alpha = 0.88f),
             contentColor = colors.onSurface,
             interactionSource = playInteraction,
         ) {
@@ -378,7 +395,7 @@ internal fun LyricsMinimalControlBar(
                 .size(42.dp)
                 .cpPressScale(collapseInteraction, pressedScale = 0.90f)
                 .testTag("player-lyrics-toggle"),
-            shape = CircleShape,
+            shape = cp.player.app.ui.theme.rememberCpCornerShape(collapseCorner.coerceAtLeast(0.dp)),
             color = colors.primaryContainer,
             contentColor = colors.onPrimaryContainer,
             interactionSource = collapseInteraction,

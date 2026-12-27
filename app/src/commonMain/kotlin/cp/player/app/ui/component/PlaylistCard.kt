@@ -1,6 +1,7 @@
 package cp.player.app.ui.component
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,14 +26,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -57,6 +59,7 @@ import cp.player.app.ui.anim.coverFlightSource
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
+import cp.player.app.ui.theme.rememberCpCornerShape
 import cp.player.app.ui.util.rememberCoverImageRequest
 
 /**
@@ -120,16 +123,26 @@ fun PlaylistItem(
     val desktopMenu = menuItems != null && LocalWindowChromeActive.current
     var menuExpanded by remember { mutableStateOf(false) }
     val card: @Composable (Modifier) -> Unit = { cardModifier ->
+        val cardInteraction = remember { MutableInteractionSource() }
+        val rawPressed by cardInteraction.collectIsPressedAsState()
+        val latchedPressed = rememberPressLatch(rawPressed, holdMillis = 110L)
+        val cardCorner by animateDpAsState(
+            targetValue = if (latchedPressed) 14.dp else 20.dp,
+            animationSpec = CpMotion.spatialFast(),
+            label = "playlistCardCorner",
+        )
         Surface(
             onClick = {
                 // 在卡片自身触发：无论哪条调用路径（库列表 / 搜索 / 快捷入口）都覆盖。
                 CoverFlight.openPlaylist(playlist.resourceId, playlist.coverUrl)
                 onClick()
             },
-            modifier = cardModifier.fillMaxWidth(),
-            // 卡片圆角取 `shapes.largeIncreased`(20dp) —— "次级卡片"那一档：
-            // 比列表行（large=16）大、比主卡片（extraLarge=28）小。
-            shape = MaterialTheme.shapes.largeIncreased,
+            interactionSource = cardInteraction,
+            modifier = cardModifier
+                .fillMaxWidth()
+                .cpPressScale(cardInteraction, pressedScale = 0.985f),
+            // 卡片静态圆角与 `shapes.largeIncreased`(20dp) 对齐，按压时弹簧收紧至 14dp。
+            shape = rememberCpCornerShape(cardCorner),
             color = cpCardSurface(),
         ) {
             Row(
@@ -137,7 +150,7 @@ fun PlaylistItem(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier.size(60.dp).aspectRatio(1f).clip(cp.player.app.ui.theme.rememberCpCornerShape(thumbCorner))
+                    Modifier.size(60.dp).aspectRatio(1f).clip(rememberCpCornerShape(thumbCorner))
                         .background(cpNestedSurface())
                         .coverFlightSource(CoverFlight.playlistKey(playlist.resourceId), thumbCorner),
                     contentAlignment = Alignment.Center,
@@ -178,23 +191,22 @@ fun PlaylistItem(
                 }
                 Spacer(Modifier.width(8.dp))
                 val moreButton: @Composable () -> Unit = {
-                    IconButton(onClick = {
-                        if (desktopMenu) menuExpanded = true else onOptionsClick()
-                    }) {
-                        Surface(
-                            shape = CircleShape,
-                            color = cpNestedSurface(),
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Rounded.MoreVert,
-                                    contentDescription = s.contextMenu.moreActions,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
+                    FilledTonalIconButton(
+                        onClick = {
+                            if (desktopMenu) menuExpanded = true else onOptionsClick()
+                        },
+                        shapes = IconButtonDefaults.shapes(),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = cpNestedSurface(),
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.MoreVert,
+                            contentDescription = s.contextMenu.moreActions,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
                 if (desktopMenu) {

@@ -53,6 +53,8 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.ripple
 import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
@@ -399,15 +401,20 @@ fun CpCoverPlaceholder(
 fun CpFloatingToolbar(
     modifier: Modifier = Modifier,
     expanded: Boolean = true,
+    vibrant: Boolean = false,
     containerColor: Color = cpElevatedSurface(),
     content: @Composable RowScope.() -> Unit,
 ) {
     HorizontalFloatingToolbar(
         expanded = expanded,
         modifier = modifier,
-        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
-            toolbarContainerColor = containerColor,
-        ),
+        colors = if (vibrant) {
+            FloatingToolbarDefaults.vibrantFloatingToolbarColors()
+        } else {
+            FloatingToolbarDefaults.standardFloatingToolbarColors(
+                toolbarContainerColor = containerColor,
+            )
+        },
         content = content,
     )
 }
@@ -637,9 +644,18 @@ fun CpRefreshablePage(
         isLaidOut = coords.isAttached && coords.size.width > 0 && coords.size.height > 0
     }
     if (isAndroidPlatform()) {
+        val pullState = rememberPullToRefreshState()
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = onRefresh,
+            state = pullState,
+            indicator = {
+                PullToRefreshDefaults.LoadingIndicator(
+                    state = pullState,
+                    isRefreshing = isRefreshing,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+            },
             modifier = trackedModifier,
         ) {
             content()

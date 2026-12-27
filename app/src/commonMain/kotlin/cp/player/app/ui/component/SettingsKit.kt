@@ -119,20 +119,20 @@ import kotlinx.coroutines.delay
 
 // ============================================================ 行骨架
 
-/** 旧版 `MonetIcon`：46dp 圆形底 + 26dp 图标，用于设置首页的分类入口。 */
+/** AOSP 16 M3E 设置分类图标徽章：42dp 全圆色调底 + 22dp 图标，用于设置首页分类入口。 */
 @Composable
 fun MonetIcon(icon: ImageVector, containerColor: Color, contentColor: Color) {
     Surface(
         shape = CircleShape,
         color = containerColor,
-        modifier = Modifier.size(46.dp),
+        modifier = Modifier.size(42.dp),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(26.dp),
+                modifier = Modifier.size(22.dp),
             )
         }
     }
@@ -341,7 +341,7 @@ fun SettingsClickItem(
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (highlight) settingsRowHighlightContent() else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -682,6 +682,7 @@ private fun SegmentedControl(
  * @param steps 滑轨上的离散档数（不含两端）；0 表示连续。想按 5 一格取 0–100 就传 19
  * @param valueLabel 右上角的当前值标签（如「100」或「100 · 最大」），null 则不显示
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsSliderItem(
     title: String,
@@ -698,6 +699,26 @@ fun SettingsSliderItem(
     enabled: Boolean = true,
     containerColor: Color = Color.Unspecified,
 ) {
+    var dragging by remember { mutableStateOf(false) }
+    val clamped = value.coerceIn(valueRange.start, valueRange.endInclusive)
+    val badgeBg by androidx.compose.animation.animateColorAsState(
+        targetValue = if (dragging) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.secondaryContainer
+        },
+        animationSpec = CpMotion.effectsFast(),
+        label = "settingsSliderBadgeBg",
+    )
+    val badgeInk by androidx.compose.animation.animateColorAsState(
+        targetValue = if (dragging) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        },
+        animationSpec = CpMotion.effectsFast(),
+        label = "settingsSliderBadgeInk",
+    )
     Surface(
         shape = legacySegmentShape(index, total, smooth = cp.player.app.ui.theme.LocalSmoothCornersEnabled.current),
         color = resolveContainer(containerColor),
@@ -719,24 +740,39 @@ fun SettingsSliderItem(
                 subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 contentPadding = PaddingValues(0.dp),
                 trailingContent = valueLabel?.let { label -> {
-                    CpText(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = badgeBg,
+                        contentColor = badgeInk,
+                    ) {
+                        CpText(
+                            text = label,
+                            style = cp.player.app.ui.theme.CpTypography.timecode(MaterialTheme.typography.labelMedium),
+                            fontWeight = FontWeight.SemiBold,
+                            color = badgeInk,
+                            modifier = Modifier
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
                 } },
             )
             Slider(
-                value = value.coerceIn(valueRange.start, valueRange.endInclusive),
-                onValueChange = onValueChange,
-                onValueChangeFinished = onValueChangeFinished,
+                value = clamped,
+                onValueChange = {
+                    dragging = true
+                    onValueChange(it)
+                },
+                onValueChangeFinished = {
+                    dragging = false
+                    onValueChangeFinished?.invoke()
+                },
                 valueRange = valueRange,
                 steps = steps,
                 enabled = enabled,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp, bottom = 2.dp),
+                    .padding(top = 4.dp, bottom = 2.dp),
             )
         }
     }

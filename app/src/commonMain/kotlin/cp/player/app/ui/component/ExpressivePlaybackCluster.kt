@@ -124,7 +124,12 @@ private fun CpEqualizerBar(
 }
 
 /**
- * Expressive 播放 / 暂停按钮（胶囊 ↔ 圆角方形 + 按压圆角收紧 + 图标缩放与交叉淡入）。
+ * AOSP 16 M3E Expressive 播放 / 暂停按钮。
+ *
+ * 对齐 Android 16 SystemUI 媒体控件形态语义：
+ * - 暂停态：正圆胶囊（柔和、邀请点击起播）；
+ * - 播放态：圆角方（`size * 0.30f`，充满张力的活跃方块）；
+ * - 按压态：圆角进一步收紧至 `size * 0.24f` 并叠加图标微缩回弹。
  */
 @Composable
 fun CpPlayPauseButton(
@@ -139,16 +144,17 @@ fun CpPlayPauseButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val latched = rememberPressLatch(pressed, holdMillis = 120L)
     val haptics = LocalCpHaptics.current
 
-    val idleCorner = if (isPlaying) size / 2f else size * 0.36f
+    val idleCorner = if (isPlaying) size * 0.30f else size / 2f
     val corner by animateDpAsState(
-        targetValue = if (pressed) size * 0.30f else idleCorner,
+        targetValue = if (latched) size * 0.24f else idleCorner,
         animationSpec = CpMotion.spatialFast(),
         label = "cpPlayCorner",
     )
     val iconScale by animateFloatAsState(
-        targetValue = if (pressed) 0.86f else 1f,
+        targetValue = if (latched) 0.86f else 1f,
         animationSpec = CpMotion.spatialFast(),
         label = "cpPlayIconScale",
     )
@@ -158,9 +164,11 @@ fun CpPlayPauseButton(
             haptics.perform(CpHaptic.Confirm)
             onClick()
         },
-        modifier = modifier.size(size),
+        modifier = modifier
+            .size(size)
+            .cpPressScale(interaction, pressedScale = 0.96f),
         enabled = enabled,
-        shape = cp.player.app.ui.theme.rememberCpCornerShape(corner),
+        shape = cp.player.app.ui.theme.rememberCpCornerShape(corner.coerceAtLeast(0.dp)),
         color = containerColor,
         contentColor = contentColor,
         interactionSource = interaction,
@@ -173,9 +181,13 @@ fun CpPlayPauseButton(
                 )
             } else {
                 val effectsFast = CpMotion.effectsFast<Float>()
+                val spatialFast = CpMotion.spatialFast<Float>()
                 AnimatedContent(
                     targetState = isPlaying,
-                    transitionSpec = { fadeIn(effectsFast) togetherWith fadeOut(effectsFast) },
+                    transitionSpec = {
+                        (fadeIn(effectsFast) + scaleIn(spatialFast, initialScale = 0.72f)) togetherWith
+                            (fadeOut(effectsFast) + scaleOut(spatialFast, targetScale = 0.72f))
+                    },
                     label = "cpPlayPauseIcon",
                 ) { playing ->
                     val playerStrings = cpStrings().player
@@ -353,17 +365,22 @@ fun CpExpressiveTransportCluster(
 
     val cornerSpec = CpMotion.spatialFast<Dp>()
     val prevCorner by animateDpAsState(
-        targetValue = if (prevLatched) resolvedHeight * 0.26f else resolvedHeight * 0.50f,
+        targetValue = if (prevLatched) resolvedHeight * 0.24f else resolvedHeight * 0.50f,
         animationSpec = cornerSpec,
         label = "cpExpressivePrevCorner",
     )
+    // AOSP 16 SystemUI 媒体控件标志性状态形变：播放中呈雕塑圆角方，暂停时舒展为全圆胶囊，按压进一步收紧。
     val playCorner by animateDpAsState(
-        targetValue = if (playLatched) resolvedHeight * 0.26f else resolvedHeight * 0.50f,
+        targetValue = when {
+            playLatched -> resolvedHeight * 0.22f
+            isPlaying -> resolvedHeight * 0.28f
+            else -> resolvedHeight * 0.50f
+        },
         animationSpec = cornerSpec,
         label = "cpExpressivePlayCorner",
     )
     val nextCorner by animateDpAsState(
-        targetValue = if (nextLatched) resolvedHeight * 0.26f else resolvedHeight * 0.50f,
+        targetValue = if (nextLatched) resolvedHeight * 0.24f else resolvedHeight * 0.50f,
         animationSpec = cornerSpec,
         label = "cpExpressiveNextCorner",
     )
@@ -413,9 +430,13 @@ fun CpExpressiveTransportCluster(
                     CpLoadingIndicator(Modifier.size((playIconSize * 0.85f).coerceAtLeast(24.dp)), color = centerInk)
                 } else {
                     val effectsFast = CpMotion.effectsFast<Float>()
+                    val spatialFast = CpMotion.spatialFast<Float>()
                     AnimatedContent(
                         targetState = isPlaying,
-                        transitionSpec = { fadeIn(effectsFast) togetherWith fadeOut(effectsFast) },
+                        transitionSpec = {
+                            (fadeIn(effectsFast) + scaleIn(spatialFast, initialScale = 0.72f)) togetherWith
+                                (fadeOut(effectsFast) + scaleOut(spatialFast, targetScale = 0.72f))
+                        },
                         label = "cpExpressivePlayIcon",
                     ) { playing ->
                         Icon(

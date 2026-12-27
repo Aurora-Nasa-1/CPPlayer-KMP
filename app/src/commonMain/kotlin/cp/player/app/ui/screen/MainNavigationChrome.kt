@@ -7,14 +7,15 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +34,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MenuOpen
@@ -67,7 +67,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -446,13 +445,13 @@ internal fun AppNavigationBar(
     val isFullWidth = style == BottomBarStyle.FULL_WIDTH
     val animatedBottomBarPadding by animateDpAsState(
         targetValue = if (isFullWidth) 0.dp else FLOATING_BOTTOM_BAR_GAP_DP.dp,
-        animationSpec = tween(400),
+        animationSpec = CpMotion.spatial(),
         label = "bottomBarPadding",
     )
     val targetBarCornerDp = if (isFullWidth) 0.dp else cornerRadiusDp.dp
     val animatedCorner by animateDpAsState(
         targetValue = targetBarCornerDp,
-        animationSpec = tween(400),
+        animationSpec = CpMotion.spatial(),
         label = "bottomBarCorner",
     )
     val contentHeight = if (compact) BOTTOM_BAR_COMPACT_HEIGHT_DP.dp else BOTTOM_BAR_HEIGHT_DP.dp
@@ -481,26 +480,20 @@ internal fun AppNavigationBar(
             if (customInterfaceBg) it.copy(alpha = 0.88f) else it
         }
         else -> {
-            if (isDark) {
-                MaterialTheme.colorScheme.surfaceContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            }.let { if (customInterfaceBg) it.copy(alpha = 0.85f) else it }
+            MaterialTheme.colorScheme.surfaceContainer.let {
+                if (customInterfaceBg) it.copy(alpha = 0.85f) else it
+            }
         }
     }
     val outlineColor = MaterialTheme.colorScheme.outlineVariant
-    val floatingRimBrush = remember(isDark, outlineColor) {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = if (isDark) 0.14f else 0.72f),
-                outlineColor.copy(alpha = if (isDark) 0.22f else 0.28f),
-            ),
-        )
-    }
+    // 原生 M3E 非液态玻璃模式不画仿玻璃白色高光描边，只保留极轻的中性 tonal 轮廓线。
     val navBarBorder = when {
         isFullWidth -> null
         liquidGlass -> rememberLiquidGlassBorder(LiquidGlassPreset.Floating)
-        else -> BorderStroke(width = 1.dp, brush = floatingRimBrush)
+        else -> BorderStroke(
+            width = 1.dp,
+            color = outlineColor.copy(alpha = if (isDark) 0.24f else 0.30f),
+        )
     }
     val barShape = if (isFullWidth) {
         cp.player.app.ui.theme.rememberCpCornerShape(topStart = animatedCorner, topEnd = animatedCorner)
@@ -561,7 +554,7 @@ internal fun AppNavigationBar(
                 shape = barShape,
                 color = navBarContainer,
                 tonalElevation = 0.dp,
-                shadowElevation = if (isFullWidth) 0.dp else if (isDark) 10.dp else 8.dp,
+                shadowElevation = if (isFullWidth) 0.dp else if (isDark) 6.dp else 4.dp,
                 border = navBarBorder,
             ) {
                 Row(
@@ -574,16 +567,40 @@ internal fun AppNavigationBar(
                     tabs.forEachIndexed { index, tab ->
                         val selected = selectedTabKey == tab.key
                         val label = tab.labelOf(s.navigation)
-                        val iconScale by animateFloatAsState(
-                            targetValue = if (selected) 1.08f else 1f,
+                        val indicatorProgress by animateFloatAsState(
+                            targetValue = if (selected) 1f else 0f,
                             animationSpec = CpMotion.spatialFast(),
-                            label = "navIconScale$index",
+                            label = "navIndicatorScaleX$index",
+                        )
+                        val indicatorAlpha by animateFloatAsState(
+                            targetValue = if (selected) 1f else 0f,
+                            animationSpec = CpMotion.effectsFast(),
+                            label = "navIndicatorAlpha$index",
+                        )
+                        val iconTint by androidx.compose.animation.animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            animationSpec = CpMotion.effectsFast(),
+                            label = "navIconTint$index",
+                        )
+                        val labelColor by androidx.compose.animation.animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            animationSpec = CpMotion.effectsFast(),
+                            label = "navLabelColor$index",
                         )
                         val itemInteractionSource = remember { MutableInteractionSource() }
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
+                                .cpPressScale(itemInteractionSource, pressedScale = 0.96f)
                                 .clip(cp.player.app.ui.theme.rememberCpCornerShape(20.dp))
                                 .clickable(
                                     enabled = collapse < 0.95f,
@@ -595,66 +612,40 @@ internal fun AppNavigationBar(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
+                            // M3E ShortNavigationBar 规范：64×32dp 全圆胶囊仅沿 X 轴舒展，体现同一平面切换。
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.size(width = 56.dp, height = 30.dp),
+                                modifier = Modifier.size(width = 64.dp, height = 32.dp),
                             ) {
-                                androidx.compose.animation.AnimatedVisibility(
-                                    visible = selected,
-                                    enter = fadeIn(tween(110)) +
-                                        scaleIn(
-                                            initialScale = 0.82f,
-                                            animationSpec = CpMotion.spatialFast(),
-                                        ),
-                                    exit = fadeOut(tween(100)) +
-                                        scaleOut(
-                                            targetScale = 0.82f,
-                                            animationSpec = tween(100),
-                                        ),
-                                ) {
+                                if (indicatorAlpha > 0.01f) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
+                                            .graphicsLayer {
+                                                scaleX = (0.35f + 0.65f * indicatorProgress).coerceAtLeast(0.01f)
+                                                alpha = indicatorAlpha
+                                            }
                                             .background(
                                                 MaterialTheme.colorScheme.secondaryContainer,
                                                 CircleShape,
                                             ),
                                     )
                                 }
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .graphicsLayer {
-                                            scaleX = iconScale
-                                            scaleY = iconScale
-                                        },
-                                ) {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = label,
-                                        modifier = Modifier.size(22.dp),
-                                        tint = if (selected) {
-                                            MaterialTheme.colorScheme.onSecondaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    )
-                                }
+                                Icon(
+                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = label,
+                                    modifier = Modifier.size(24.dp),
+                                    tint = iconTint,
+                                )
                             }
                             if (!compact) {
-                                Spacer(Modifier.height(3.dp))
+                                Spacer(Modifier.height(4.dp))
                                 CpText(
                                     label,
-                                    fontSize = 12.sp,
-                                    lineHeight = 16.sp,
+                                    style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
+                                    color = labelColor,
                                 )
                             }
                         }
@@ -772,23 +763,58 @@ internal fun AppNavigationRail(
                 ),
             )
             if (showTopActions) {
-                // M3 Expressive 导航栏左上角方形圆角搜索按钮（Rail FAB 语义）
+                // M3E 宽轨 56dp 自适应搜索 FAB（收起 56×56 方圆 FAB，展开平滑舒展为带文案的 Extended FAB）
+                val fabInteraction = remember { MutableInteractionSource() }
+                val fabPressed by fabInteraction.collectIsPressedAsState()
+                val fabCorner by animateDpAsState(
+                    targetValue = if (fabPressed) 12.dp else 16.dp,
+                    animationSpec = CpMotion.spatialFast(),
+                    label = "railSearchFabCorner",
+                )
+                val fabShape = cp.player.app.ui.theme.rememberCpCornerShape(fabCorner.coerceAtLeast(0.dp))
                 Surface(
                     onClick = onOpenSearch,
+                    interactionSource = fabInteraction,
                     modifier = Modifier
-                        .size(52.dp)
-                        .cpPressScale(),
-                    shape = MaterialTheme.shapes.large,
+                        .height(56.dp)
+                        .then(
+                            if (railExpanded) {
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                            } else {
+                                Modifier.widthIn(min = 56.dp)
+                            },
+                        )
+                        .cpPressScale(fabInteraction, pressedScale = 0.96f),
+                    shape = fabShape,
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     shadowElevation = 2.dp,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
                         Icon(
                             Icons.Filled.Search,
-                            contentDescription = s.navigation.tabSearch,
+                            contentDescription = if (railExpanded) null else s.navigation.tabSearch,
                             modifier = Modifier.size(24.dp),
                         )
+                        AnimatedVisibility(
+                            visible = railExpanded,
+                            enter = fadeIn(CpMotion.effectsFast()) + expandHorizontally(CpMotion.spatialFast()),
+                            exit = fadeOut(CpMotion.effectsFast()) + shrinkHorizontally(CpMotion.spatialFast()),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spacer(Modifier.size(12.dp))
+                                CpText(
+                                    text = s.navigation.tabSearch,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
             }

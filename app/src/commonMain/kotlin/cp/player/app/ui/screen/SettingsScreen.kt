@@ -407,11 +407,10 @@ private fun SettingsSubItemRow(
         selected = isSelected,
         showChevron = true,
         leadingContent = {
-            // 选中态只留一层容器，图标跟随高亮内容色，避免同色系撞色。
             MonetIcon(
                 icon = entry.icon,
                 containerColor = if (isSelected) {
-                    Color.Transparent
+                    settingsRowHighlightContent().copy(alpha = 0.14f)
                 } else {
                     entry.accent.container()
                 },
@@ -509,11 +508,11 @@ private fun SettingsRow(
         subtitleMaxLines = 1,
         showChevron = true,
         leadingContent = {
-            // 选中态与 SettingsSubItemRow 一致：图标块透明化，图标跟随高亮内容色。
+            // 选中态保留轻量同心色调底衬，与 AOSP 16 平板双栏设置高亮行视觉重量一致。
             MonetIcon(
                 icon = entry.icon,
                 containerColor = if (isSelected) {
-                    Color.Transparent
+                    settingsRowHighlightContent().copy(alpha = 0.14f)
                 } else {
                     entry.accent.container()
                 },

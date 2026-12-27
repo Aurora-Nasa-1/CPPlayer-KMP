@@ -24,6 +24,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -844,6 +845,34 @@ fun CpPlayerModeBar(
     val segmentHeight = barHeight - outerInset * 2
     val edgeRadius = (segmentHeight - touchInset * 2) / 2
     val iconSize = 24.dp * scale
+    val trailingInteraction = remember { MutableInteractionSource() }
+    val trailingPressed by trailingInteraction.collectIsPressedAsState()
+    val trailingLatched = rememberPressLatch(trailingPressed, holdMillis = 120L)
+    val trailingCorner by animateDpAsState(
+        targetValue = when {
+            trailingLatched -> 16.dp * scale
+            trailingActive -> 18.dp * scale
+            else -> barHeight / 2
+        },
+        animationSpec = CpMotion.spatialFast(),
+        label = "cp-mode-trailing-corner",
+    )
+    val trailingShape = cp.player.app.ui.theme.rememberCpCornerShape(trailingCorner.coerceAtLeast(0.dp))
+    val trailingInnerCorner by animateDpAsState(
+        targetValue = when {
+            trailingLatched -> 12.dp * scale
+            trailingActive -> 14.dp * scale
+            else -> (barHeight - frameInset * 2) / 2
+        },
+        animationSpec = CpMotion.spatialFast(),
+        label = "cp-mode-trailing-inner-corner",
+    )
+    val trailingInnerShape = cp.player.app.ui.theme.rememberCpCornerShape(trailingInnerCorner.coerceAtLeast(0.dp))
+    val trailingFill by animateColorAsState(
+        targetValue = if (trailingActive) scheme.primaryFixed else scheme.onSurface.copy(alpha = 0.08f),
+        animationSpec = CpMotion.effectsFast(),
+        label = "cp-mode-trailing-fill",
+    )
 
     Row(
         modifier = modifier,
@@ -854,12 +883,12 @@ fun CpPlayerModeBar(
             Box(
                 Modifier
                     .weight(1f)
-                    .background(scheme.surfaceContainerLowest.copy(alpha = 0.7f), CircleShape)
+                    .background(scheme.surfaceContainerLowest.copy(alpha = 0.72f), CircleShape)
                     .padding(horizontal = frameInset, vertical = outerInset),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp * scale),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp * scale),
                 ) {
                     segments.forEachIndexed { idx, seg ->
                         CpModeSegmentItem(
@@ -883,19 +912,19 @@ fun CpPlayerModeBar(
 
         Surface(
             onClick = onTrailingClick,
-            modifier = Modifier.size(barHeight),
-            shape = CircleShape,
-            color = scheme.surfaceContainerLowest.copy(alpha = 0.7f),
+            interactionSource = trailingInteraction,
+            modifier = Modifier
+                .size(barHeight)
+                .cpPressScale(trailingInteraction, pressedScale = 0.94f),
+            shape = trailingShape,
+            color = scheme.surfaceContainerLowest.copy(alpha = 0.72f),
             contentColor = if (trailingActive) scheme.onPrimaryFixed else scheme.primary,
         ) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .padding(frameInset)
-                    .background(
-                        if (trailingActive) scheme.primaryFixed else scheme.onSurface.copy(alpha = 0.07f),
-                        CircleShape,
-                    ),
+                    .background(trailingFill, trailingInnerShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(trailingIcon, contentDescription = trailingContentDescription, modifier = Modifier.size(iconSize))
@@ -920,26 +949,50 @@ private fun CpModeSegmentItem(
     iconSize: Dp = 24.dp,
 ) {
     val scale = iconSize / 24.dp
-    val radius by animateDpAsState(
-        targetValue = (if (active) 16.dp else 8.dp) * scale,
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val latched = rememberPressLatch(pressed, holdMillis = 120L)
+    val pillRadius = ((height - verticalInset * 2) / 2).coerceAtLeast(16.dp * scale)
+    // M3E 连通按钮组形变语义：选中态翻转成全圆胶囊，按压态弹性收紧内角，静止未选中保持 8dp 咬合内角。
+    val innerRadius by animateDpAsState(
+        targetValue = when {
+            latched -> 12.dp * scale
+            active -> pillRadius
+            else -> 8.dp * scale
+        },
         animationSpec = CpMotion.spatialFast(),
         label = "cp-mode-shape",
     )
+    val outerCorner by animateDpAsState(
+        targetValue = when {
+            latched -> (pillRadius * 0.65f).coerceAtLeast(12.dp * scale)
+            else -> pillRadius
+        },
+        animationSpec = CpMotion.spatialFast(),
+        label = "cp-mode-outer-shape",
+    )
     val background by animateColorAsState(
-        targetValue = if (active) activeColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
+        targetValue = if (active) activeColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
         animationSpec = CpMotion.effectsFast(),
         label = "cp-mode-color",
     )
-    val shape = RoundedCornerShape(
-        topStart = startRadius ?: radius,
-        bottomStart = startRadius ?: radius,
-        topEnd = endRadius ?: radius,
-        bottomEnd = endRadius ?: radius,
+    val contentInk by animateColorAsState(
+        targetValue = if (active) activeContentColor else MaterialTheme.colorScheme.onSurface,
+        animationSpec = CpMotion.effectsFast(),
+        label = "cp-mode-ink",
     )
-    val interaction = remember { MutableInteractionSource() }
+    val resolvedStart = if (startRadius != null) minOf(startRadius, outerCorner) else innerRadius
+    val resolvedEnd = if (endRadius != null) minOf(endRadius, outerCorner) else innerRadius
+    val shape = cp.player.app.ui.theme.rememberCpCornerShape(
+        topStart = resolvedStart.coerceAtLeast(0.dp),
+        bottomStart = resolvedStart.coerceAtLeast(0.dp),
+        topEnd = resolvedEnd.coerceAtLeast(0.dp),
+        bottomEnd = resolvedEnd.coerceAtLeast(0.dp),
+    )
     Box(
         modifier
             .height(height.coerceAtLeast(48.dp))
+            .cpPressScale(interaction, pressedScale = 0.95f)
             .semantics { stateDescription = description }
             .clickable(
                 interactionSource = interaction,
@@ -951,7 +1004,7 @@ private fun CpModeSegmentItem(
         Surface(
             shape = shape,
             color = background,
-            contentColor = if (active) activeContentColor else MaterialTheme.colorScheme.onSurface,
+            contentColor = contentInk,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(vertical = verticalInset)

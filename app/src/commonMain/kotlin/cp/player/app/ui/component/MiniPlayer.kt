@@ -48,7 +48,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -483,19 +482,6 @@ fun SharedTransitionScope.MiniPlayer(
     }
 
     val outlineColor = MaterialTheme.colorScheme.outlineVariant
-    val glassBorderBrush = remember(isDark, isTabletFloating, outlineColor) {
-        val bottomAlpha = when {
-            isTabletFloating -> if (isDark) 0.14f else 0.22f
-            isDark -> 0.10f
-            else -> 0.18f
-        }
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = if (isDark) 0.16f else 0.55f),
-                outlineColor.copy(alpha = bottomAlpha),
-            ),
-        )
-    }
     val mobileBottomSeamColor = shellOutlineVariant.copy(
         alpha = when {
             pureBlack -> 0.22f
@@ -739,7 +725,10 @@ fun SharedTransitionScope.MiniPlayer(
                 width = 1.dp,
                 color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.18f),
             )
-            else -> BorderStroke(width = 1.dp, brush = glassBorderBrush)
+            else -> BorderStroke(
+                width = 1.dp,
+                color = outlineColor.copy(alpha = if (isDark) 0.22f else 0.28f),
+            )
         },
     ) {
         Column {

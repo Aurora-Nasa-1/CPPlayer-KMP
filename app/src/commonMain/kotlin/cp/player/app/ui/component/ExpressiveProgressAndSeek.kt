@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LoadingIndicatorDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -172,6 +174,25 @@ fun CpLoadingIndicator(
     color: Color = MaterialTheme.colorScheme.primary,
 ) {
     LoadingIndicator(modifier = modifier, color = color)
+}
+
+/**
+ * 容器内变形加载指示器（AOSP 16 M3E `ContainedLoadingIndicator`）。
+ *
+ * 用于独立空白区或列表尾部的短时等待反馈：自带 48dp 圆形容器衬底，
+ * 在深浅主题与复杂背景下都能清晰读出加载态。
+ */
+@Composable
+fun CpContainedLoadingIndicator(
+    modifier: Modifier = Modifier,
+    containerColor: Color = LoadingIndicatorDefaults.containedContainerColor,
+    indicatorColor: Color = LoadingIndicatorDefaults.containedIndicatorColor,
+) {
+    ContainedLoadingIndicator(
+        modifier = modifier,
+        containerColor = containerColor,
+        indicatorColor = indicatorColor,
+    )
 }
 
 /** Expressive 圆形波浪进度指示器（确定进度）。 */

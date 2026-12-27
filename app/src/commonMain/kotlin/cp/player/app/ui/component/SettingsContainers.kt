@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -83,29 +82,20 @@ fun SettingsSection(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
+        // 对齐 AOSP 16 SettingsLib Expressive 分组标题：纯主色强调字阶与卡片左边线齐平，去掉非原生竖条装饰。
+        CpText(
+            text = title,
+            style = CpText.titleSmallEmphasized,
+            color = MaterialTheme.colorScheme.primary,
+            letterSpacing = 0.2.sp,
             modifier = Modifier
                 .padding(
                     start = CpSpacing.formRowHorizontal,
-                    top = CpSpacing.formSectionGap,
+                    top = 14.dp,
                     bottom = CpSpacing.formVertical,
                 )
                 .semantics { heading() },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.width(3.dp).height(14.dp),
-            ) {}
-            CpText(
-                text = title,
-                style = CpText.titleSmallEmphasized,
-                color = MaterialTheme.colorScheme.primary,
-                letterSpacing = 0.4.sp,
-            )
-        }
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -641,11 +631,11 @@ fun SettingsLazyPage(
 fun SettingsBadge(
     text: String,
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = if (LocalIsDarkTheme.current) 0.18f else 0.10f),
-    contentColor: Color = MaterialTheme.colorScheme.primary,
+    containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
 ) {
     Surface(
-        shape = MaterialTheme.shapes.extraSmall,
+        shape = CircleShape,
         color = containerColor,
         contentColor = contentColor,
         modifier = modifier,
@@ -653,8 +643,8 @@ fun SettingsBadge(
         CpText(
             text = text,
             style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
 }
@@ -679,12 +669,12 @@ fun SettingsHeroCard(
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     Surface(
-        shape = MaterialTheme.shapes.largeIncreased,
+        shape = MaterialTheme.shapes.extraLarge,
         color = containerColor,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
@@ -693,16 +683,16 @@ fun SettingsHeroCard(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(44.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }

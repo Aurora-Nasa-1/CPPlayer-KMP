@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -171,6 +173,7 @@ fun CpDialog(
 /**
  * 统一弹窗顶部标题栏（M3E 表达性图标徽章 + 标题/副标题 + 可选操作与关闭钮）。
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CpDialogHeader(
     title: String,
@@ -195,7 +198,7 @@ fun CpDialogHeader(
         ) {
             if (icon != null) {
                 Surface(
-                    shape = MaterialTheme.shapes.large,
+                    shape = CircleShape,
                     color = iconContainerColor,
                     modifier = Modifier.size(44.dp),
                 ) {
@@ -234,6 +237,7 @@ fun CpDialogHeader(
                 FilledTonalIconButton(
                     onClick = onClose,
                     enabled = closeEnabled,
+                    shapes = IconButtonDefaults.shapes(),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
                         containerColor = CpDialogDefaults.innerContainerColor(),
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,

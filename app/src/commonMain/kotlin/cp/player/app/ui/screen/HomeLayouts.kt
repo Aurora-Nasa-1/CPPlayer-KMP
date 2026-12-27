@@ -34,7 +34,7 @@ import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.recent.isRecentTrackPlayable
 import cp.player.app.ui.component.ContentState
-import cp.player.app.ui.component.CpLoadingIndicator
+import cp.player.app.ui.component.CpContainedLoadingIndicator
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LazyScrollColumn
@@ -572,7 +572,7 @@ internal fun MobileHomeLayout(
 @Composable
 private fun HomeLoadingBox() {
     Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-        CpLoadingIndicator(Modifier.size(32.dp))
+        CpContainedLoadingIndicator()
     }
 }
 

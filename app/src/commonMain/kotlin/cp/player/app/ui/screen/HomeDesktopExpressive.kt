@@ -1,8 +1,11 @@
 package cp.player.app.ui.screen
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,12 +37,14 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,15 +71,19 @@ import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpWavyProgress
 import cp.player.app.ui.component.LazyScrollRow
 import cp.player.app.ui.component.LocalWindowChromeActive
-import cp.player.app.ui.component.isTabletLayout
 import cp.player.app.ui.component.PlaylistCoverCard
 import cp.player.app.ui.component.SectionHeader
 import cp.player.app.ui.component.cpBounceClickable
+import cp.player.app.ui.component.cpPressScale
+import cp.player.app.ui.component.isTabletLayout
 import cp.player.app.ui.component.rememberActiveProviderSupports
+import cp.player.app.ui.component.rememberPressLatch
 import cp.player.app.ui.theme.CpExpTitle
+import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpTypography
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpIsCjkScript
+import cp.player.app.ui.theme.rememberCpCornerShape
 import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.music.AlbumSummary
@@ -397,6 +406,7 @@ private fun HeroCoverPanel(
     onOpenPlayer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val s = cpStrings()
     val lead = songs.firstOrNull()
     val track = snapshot.track
     val progress = if (snapshot.durationMs > 0) {
@@ -426,7 +436,7 @@ private fun HeroCoverPanel(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 CpText(
-                    text = if (snapshot.isPlaying) "正在播放" else "已暂停",
+                    text = if (snapshot.isPlaying) s.home.nowPlaying else s.home.paused,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White.copy(alpha = 0.74f),
@@ -544,6 +554,7 @@ internal fun DesktopRecentRail(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RecentRailCard(
     track: TrackSummary,
@@ -554,10 +565,32 @@ private fun RecentRailCard(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val s = cpStrings()
+    val interactionSource = remember { MutableInteractionSource() }
+    val rawPressed by interactionSource.collectIsPressedAsState()
+    val latchedPressed = rememberPressLatch(rawPressed, holdMillis = 110L)
+    val cardCorner by animateDpAsState(
+        targetValue = when {
+            latchedPressed -> 14.dp
+            isCurrent -> 34.dp
+            else -> 20.dp
+        },
+        animationSpec = CpMotion.spatialFast(),
+        label = "recentRailCardCorner",
+    )
+    val coverCorner by animateDpAsState(
+        targetValue = if (isCurrent) 24.dp else 14.dp,
+        animationSpec = CpMotion.spatialFast(),
+        label = "recentRailCoverCorner",
+    )
+    val subtitleColor = if (isCurrent) scheme.onSecondaryContainer.copy(alpha = 0.78f) else scheme.onSurfaceVariant
     Surface(
         onClick = onClick,
-        modifier = modifier.height(68.dp),
-        shape = cp.player.app.ui.theme.rememberCpCornerShape(20.dp),
+        interactionSource = interactionSource,
+        modifier = modifier
+            .height(68.dp)
+            .cpPressScale(interactionSource, pressedScale = 0.98f),
+        shape = rememberCpCornerShape(cardCorner),
         color = if (isCurrent) scheme.secondaryContainer else cpCardSurface(),
         contentColor = if (isCurrent) scheme.onSecondaryContainer else scheme.onSurface,
     ) {
@@ -566,8 +599,8 @@ private fun RecentRailCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp))) {
-                CpCoverPlaceholder(Modifier.fillMaxSize(), corner = 12.dp, animated = false)
+            Box(Modifier.size(48.dp).clip(rememberCpCornerShape(coverCorner))) {
+                CpCoverPlaceholder(Modifier.fillMaxSize(), corner = coverCorner, animated = false)
                 if (!track.coverUrl.isNullOrBlank()) {
                     AsyncImage(
                         model = rememberCoverImageRequest(track.coverUrl, targetPx = 192),
@@ -593,24 +626,23 @@ private fun RecentRailCard(
                 CpText(
                     text = track.artist,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = subtitleColor,
                     maxLines = 1,
                 )
             }
-            Surface(
+            IconButton(
                 onClick = onOptions,
-                shape = CircleShape,
-                color = Color.Transparent,
-                modifier = Modifier.size(32.dp),
+                shapes = IconButtonDefaults.shapes(),
+                colors = IconButtonDefaults.iconButtonColors(
+                    contentColor = subtitleColor,
+                ),
+                modifier = Modifier.size(36.dp),
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Filled.MoreVert,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Icon(
+                    Icons.Filled.MoreVert,
+                    contentDescription = s.contextMenu.moreActions,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
     }
@@ -745,13 +777,23 @@ private fun ChartBoardTile(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val s = cpStrings()
+    val interactionSource = remember { MutableInteractionSource() }
+    val rawPressed by interactionSource.collectIsPressedAsState()
+    val latchedPressed = rememberPressLatch(rawPressed, holdMillis = 110L)
+    val tileCorner by animateDpAsState(
+        targetValue = if (latchedPressed) 18.dp else 28.dp,
+        animationSpec = CpMotion.spatialFast(),
+        label = "chartBoardTileCorner",
+    )
     Surface(
         onClick = {
             CoverFlight.openPlaylist(ranking.resourceId, ranking.coverUrl)
             onClick()
         },
-        modifier = modifier,
-        shape = cp.player.app.ui.theme.rememberCpCornerShape(28.dp),
+        interactionSource = interactionSource,
+        modifier = modifier.cpPressScale(interactionSource, pressedScale = 0.98f),
+        shape = rememberCpCornerShape(tileCorner),
         color = if (featured) scheme.surfaceContainerHigh else cpCardSurface(),
         contentColor = scheme.onSurface,
     ) {
@@ -796,7 +838,7 @@ private fun ChartBoardTile(
                 )
                 val meta = listOfNotNull(
                     ranking.updateFrequency,
-                    "${ranking.trackCount} 首",
+                    s.contextMenu.trackCount(ranking.trackCount),
                 ).joinToString(" · ")
                 CpText(
                     text = meta,

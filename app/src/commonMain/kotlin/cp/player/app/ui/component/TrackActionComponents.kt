@@ -1,15 +1,16 @@
 package cp.player.app.ui.component
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,8 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -26,12 +25,16 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +48,7 @@ import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpCardSurface
-import cp.player.app.ui.theme.cpElevatedSurface
+import cp.player.app.ui.theme.rememberCpCornerShape
 
 /** 次级快捷动作胶囊描述。 */
 internal data class SecondaryActionItem(
@@ -214,14 +217,33 @@ internal fun SecondaryActionChip(
     fallbackContentDescription: String = cpStrings().library.more,
 ) {
     val effectiveContentColor = if (enabled) contentColor else contentColor.copy(alpha = 0.38f)
+    val interactionSource = remember { MutableInteractionSource() }
+    val rawPressed by interactionSource.collectIsPressedAsState()
+    val latchedPressed = rememberPressLatch(rawPressed && enabled, holdMillis = 110L)
+    val corner by animateDpAsState(
+        targetValue = if (latchedPressed) 10.dp else 18.dp,
+        animationSpec = CpMotion.spatialFast(),
+        label = "secondaryChipCorner",
+    )
+    val shape = rememberCpCornerShape(corner)
     Surface(
-        shape = CircleShape,
+        shape = shape,
         color = containerColor,
         modifier = modifier
             .height(36.dp)
             .then(
-                if (enabled) Modifier.cpBounceClickable(shape = CircleShape, onClick = onClick)
-                else Modifier.clip(CircleShape),
+                if (enabled) {
+                    Modifier
+                        .cpPressScale(interactionSource)
+                        .clip(shape)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = ripple(),
+                            onClick = onClick,
+                        )
+                } else {
+                    Modifier.clip(shape)
+                },
             ),
     ) {
         Row(
@@ -249,7 +271,9 @@ internal fun SecondaryActionChip(
 }
 
 /**
- * 多选模式底部悬浮操作胶囊条（全选/取消全选、添加到队列、下载、添加到歌单、可选移除）。
+ * 多选模式底部悬浮操作工具栏（原生 M3E `HorizontalFloatingToolbar`）。
+ *
+ * 采用标准 elevated 容器以保证在任意专辑色主题下，危险操作（error 红）与全选高亮（primaryContainer）均具充足对比度。
  */
 @Composable
 internal fun TrackSelectionFloatingBar(
@@ -273,63 +297,53 @@ internal fun TrackSelectionFloatingBar(
         exit = slideOutVertically(animationSpec = CpMotion.spatial(), targetOffsetY = { it }) + fadeOut(CpMotion.effects()),
         modifier = modifier,
     ) {
-        Surface(
-            shape = CircleShape,
-            color = cpElevatedSurface(),
-            shadowElevation = 6.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-        ) {
-            Row(
-                modifier = Modifier.height(56.dp).padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+        CpFloatingToolbar(expanded = true) {
+            SelectionFloatingToolButton(
+                icon = if (allSelected) Icons.Filled.Deselect else Icons.Filled.SelectAll,
+                label = if (allSelected) s.library.deselectAll else s.library.selectAll,
+                enabled = canSelectAll,
+                selected = allSelected,
+                onClick = onToggleSelectAll,
+            )
+            VerticalDivider(
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .height(22.dp),
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+            )
+            SelectionFloatingToolButton(
+                icon = Icons.AutoMirrored.Filled.QueueMusic,
+                label = s.library.addToQueue,
+                enabled = hasSelection,
+                onClick = onQueueSelected,
+            )
+            SelectionFloatingToolButton(
+                icon = Icons.Filled.Download,
+                label = s.player.download,
+                enabled = hasSelection,
+                onClick = onDownloadSelected,
+            )
+            SelectionFloatingToolButton(
+                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                label = s.player.addToPlaylist,
+                enabled = hasSelection,
+                onClick = onAddSelectedToPlaylist,
+            )
+            if (canDeleteTracks && onRemoveSelected != null) {
                 SelectionFloatingToolButton(
-                    icon = if (allSelected) Icons.Filled.Deselect else Icons.Filled.SelectAll,
-                    label = if (allSelected) s.library.deselectAll else s.library.selectAll,
-                    enabled = canSelectAll,
-                    selected = allSelected,
-                    onClick = onToggleSelectAll,
-                )
-                Box(
-                    Modifier
-                        .padding(horizontal = 4.dp)
-                        .size(width = 2.dp, height = 22.dp)
-                        .clip(RoundedCornerShape(1.dp))
-                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
-                )
-                SelectionFloatingToolButton(
-                    icon = Icons.AutoMirrored.Filled.QueueMusic,
-                    label = s.library.addToQueue,
+                    icon = Icons.Filled.Delete,
+                    label = deleteLabel,
                     enabled = hasSelection,
-                    onClick = onQueueSelected,
+                    danger = true,
+                    onClick = onRemoveSelected,
                 )
-                SelectionFloatingToolButton(
-                    icon = Icons.Filled.Download,
-                    label = s.player.download,
-                    enabled = hasSelection,
-                    onClick = onDownloadSelected,
-                )
-                SelectionFloatingToolButton(
-                    icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-                    label = s.player.addToPlaylist,
-                    enabled = hasSelection,
-                    onClick = onAddSelectedToPlaylist,
-                )
-                if (canDeleteTracks && onRemoveSelected != null) {
-                    SelectionFloatingToolButton(
-                        icon = Icons.Filled.Delete,
-                        label = deleteLabel,
-                        enabled = hasSelection,
-                        danger = true,
-                        onClick = onRemoveSelected,
-                    )
-                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SelectionFloatingToolButton(
     icon: ImageVector,
@@ -341,40 +355,39 @@ private fun SelectionFloatingToolButton(
     danger: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
-    val contentColor = when {
-        !enabled -> colors.onSurface.copy(alpha = 0.38f)
-        selected -> colors.onPrimaryContainer
-        danger -> colors.error
-        else -> colors.onSurface
-    }
+    val containerColor by animateColorAsState(
+        targetValue = if (selected && enabled) colors.primaryContainer else Color.Transparent,
+        animationSpec = CpMotion.effectsFast(),
+        label = "selectionToolBg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            !enabled -> colors.onSurface.copy(alpha = 0.38f)
+            selected -> colors.onPrimaryContainer
+            danger -> colors.error
+            else -> colors.onSurface
+        },
+        animationSpec = CpMotion.effectsFast(),
+        label = "selectionToolFg",
+    )
     val interactionSource = remember { MutableInteractionSource() }
     CpHoverReveal(fullText = label) {
-        Box(
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            shapes = IconButtonDefaults.shapes(),
+            interactionSource = interactionSource,
             modifier = modifier
                 .size(44.dp)
                 .then(if (enabled) Modifier.cpPressScale(interactionSource) else Modifier),
-            contentAlignment = Alignment.Center,
+            colors = IconButtonDefaults.iconButtonColors(
+                containerColor = containerColor,
+                contentColor = contentColor,
+                disabledContainerColor = Color.Transparent,
+                disabledContentColor = colors.onSurface.copy(alpha = 0.38f),
+            ),
         ) {
-            if (selected && enabled) {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(colors.primaryContainer),
-                )
-            }
-            IconButton(
-                onClick = onClick,
-                enabled = enabled,
-                interactionSource = interactionSource,
-                modifier = Modifier.size(44.dp).clip(CircleShape),
-                colors = IconButtonDefaults.iconButtonColors(
-                    contentColor = contentColor,
-                    disabledContentColor = colors.onSurface.copy(alpha = 0.38f),
-                ),
-            ) {
-                Icon(icon, contentDescription = label, modifier = Modifier.size(22.dp))
-            }
+            Icon(icon, contentDescription = label, modifier = Modifier.size(22.dp))
         }
     }
 }

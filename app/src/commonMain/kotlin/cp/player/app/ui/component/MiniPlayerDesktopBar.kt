@@ -6,6 +6,7 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -334,9 +335,20 @@ internal fun MiniBarIconButton(
     tint: Color? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val corner by androidx.compose.animation.core.animateDpAsState(
+        targetValue = when {
+            pressed -> 10.dp
+            active -> 12.dp
+            else -> size / 2
+        },
+        animationSpec = CpMotion.spatialFast(),
+        label = "miniBarBtnCorner",
+    )
+    val buttonShape = cp.player.app.ui.theme.rememberCpCornerShape(corner.coerceAtLeast(0.dp))
     val containerColor by animateColorAsState(
         targetValue = if (active) {
-            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+            MaterialTheme.colorScheme.secondaryContainer
         } else {
             Color.Transparent
         },
@@ -357,7 +369,7 @@ internal fun MiniBarIconButton(
         modifier = modifier
             .size(size)
             .cpPressScale(interactionSource, pressedScale = 0.90f),
-        shape = CircleShape,
+        shape = buttonShape,
         color = containerColor,
         interactionSource = interactionSource,
     ) {

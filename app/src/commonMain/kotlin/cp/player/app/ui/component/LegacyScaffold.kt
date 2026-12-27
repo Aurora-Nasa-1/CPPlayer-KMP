@@ -84,7 +84,7 @@ fun LegacyModalBottomSheet(
             dragHandle = {
                 BottomSheetDefaults.DragHandle(
                     color = MaterialTheme.colorScheme.outlineVariant,
-                    width = 48.dp,
+                    width = 36.dp,
                     height = 4.dp,
                 )
             },

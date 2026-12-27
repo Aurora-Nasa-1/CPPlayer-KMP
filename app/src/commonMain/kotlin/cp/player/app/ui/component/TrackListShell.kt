@@ -1,5 +1,9 @@
 package cp.player.app.ui.component
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,14 +22,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,17 +38,23 @@ import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.CpStrings
 import cp.player.app.i18n.cpStrings
+import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpCardSurface
+import cp.player.app.ui.theme.rememberCpCornerShape
 
 /**
  * 歌曲列表页的统一度量。
@@ -566,7 +577,7 @@ fun <T> TrackListFrame(
             if (status.loadingMore) {
                 item(key = "__loading_more__") {
                     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                        CpLoadingIndicator(Modifier.size(32.dp))
+                        CpContainedLoadingIndicator()
                     }
                 }
             } else if (status.loadMoreError != null) {
@@ -685,7 +696,7 @@ fun TrackSecondaryActionRow(spec: TrackSecondarySpec) {
 }
 
 /**
- * 36dp 圆角动作 chip —— 与改造前 `ActionChip` 同一份尺寸与配色。
+ * 36dp 圆角动作 chip —— 与改造前 `ActionChip` 同一份尺寸与配色，按压时附带 M3E 弹簧圆角收紧反馈。
  *
  * [enabled] 为 false 时置灰且不响应点击（空歌单时「下载全部 / 排序」没有意义）。
  */
@@ -702,12 +713,34 @@ private fun TrackActionChip(
     } else {
         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     }
+    val interactionSource = remember { MutableInteractionSource() }
+    val rawPressed by interactionSource.collectIsPressedAsState()
+    val latchedPressed = rememberPressLatch(rawPressed && enabled, holdMillis = 110L)
+    val corner by animateDpAsState(
+        targetValue = if (latchedPressed) 10.dp else 18.dp,
+        animationSpec = CpMotion.spatialFast(),
+        label = "trackActionChipCorner",
+    )
+    val shape = rememberCpCornerShape(corner)
     Surface(
-        shape = CircleShape,
+        shape = shape,
         color = cpCardSurface(),
         modifier = modifier
             .height(TrackListMetrics.secondaryRowHeight)
-            .then(if (enabled) Modifier.cpBounceClickable(shape = CircleShape, onClick = onClick) else Modifier),
+            .then(
+                if (enabled) {
+                    Modifier
+                        .cpPressScale(interactionSource)
+                        .clip(shape)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = ripple(),
+                            onClick = onClick,
+                        )
+                } else {
+                    Modifier.clip(shape)
+                },
+            ),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -736,6 +769,7 @@ private fun TrackActionChip(
  *
  * 两项时用 `CpSplitButton`（左主右副，与歌单页原有观感一致），一项时退化成单个胶囊。
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TrackPrimaryActionRow(
     actions: List<TrackPrimaryAction>,
@@ -750,6 +784,7 @@ fun TrackPrimaryActionRow(
         FilledTonalButton(
             onClick = { onAction(first) },
             enabled = enabled,
+            shapes = ButtonDefaults.shapesFor(TrackListMetrics.primaryRowHeight),
             modifier = Modifier.fillMaxWidth().height(TrackListMetrics.primaryRowHeight),
         ) {
             Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
