@@ -941,6 +941,7 @@ internal class PlaybackMediaLoader(
                 coverUrl = summary.coverUrl,
                 durationMs = summary.durationMs,
                 cacheKey = cacheKey,
+                formatHint = resolvedFormat,
             )
             lastHeaders = headers
             lastMetadata = metadata

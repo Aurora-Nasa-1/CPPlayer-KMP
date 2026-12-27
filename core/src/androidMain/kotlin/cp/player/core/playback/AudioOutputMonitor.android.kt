@@ -13,6 +13,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.hardware.usb.UsbManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -31,6 +32,18 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Snapshot of a USB DAC currently claimed by our UAC2 exclusive session.
+ * Used to keep the DAC visible in [AndroidAudioOutputMonitor] while `snd-usb-audio` is unbound.
+ */
+internal data class ClaimedUsbDeviceSnapshot(
+    val deviceName: String,
+    val productName: String,
+    val vendorId: Int,
+    val productId: Int,
+    val serial: String?,
+)
 
 /**
  * Android 输出设备监听器：枚举真实输出设备（USB DAC / 有线 / 蓝牙 A2DP / LE Audio / 外放 / HDMI），
@@ -62,6 +75,7 @@ internal class AndroidAudioOutputMonitor(
 
     private val appContext = context.applicationContext ?: context
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val usbManager = appContext.getSystemService(Context.USB_SERVICE) as? UsbManager
     private val bluetoothManager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -84,7 +98,21 @@ internal class AndroidAudioOutputMonitor(
     private var started = false
     @Volatile
     private var a2dpProxy: BluetoothA2dp? = null
+    @Volatile
+    private var activeExclusiveUsb: ClaimedUsbDeviceSnapshot? = null
     private var rawDeviceInfos: Map<String, AudioDeviceInfo> = emptyMap()
+    private val lastKnownUsbDevices = LinkedHashMap<String, AudioOutputDevice>()
+
+    /**
+     * 更新当前由 UAC2 独占会话接管的 USB DAC 快照。
+     * 独占接管期间内核 `snd-usb-audio` 会被剥离，系统 `AudioManager.getDevices()` 暂时看不到该设备；
+     * 保留该快照可避免误触发「设备断开 / 自动切回外放档案 / 信号路径误报扬声器」。
+     */
+    fun setActiveExclusiveUsbDevice(snapshot: ClaimedUsbDeviceSnapshot?) {
+        if (activeExclusiveUsb == snapshot) return
+        activeExclusiveUsb = snapshot
+        mainHandler.post { refresh() }
+    }
 
     private val deviceCallback: AudioDeviceCallback? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -285,11 +313,48 @@ internal class AndroidAudioOutputMonitor(
         }
         rawDeviceInfos = infoMap
 
-        // 推断系统当前活跃默认设备优先级：USB > LE Audio > BT A2DP > 车载 > 有线耳机 > HDMI > 外放
-        val inferredActiveId = mapped.firstOrNull { it.id == preferredId }?.id
-            ?: mapped.maxByOrNull { defaultRoutePriority(it.type) }?.id
+        for (dev in mapped) {
+            if (dev.isUsb) {
+                lastKnownUsbDevices[normalizeDeviceProfileKey(dev.name)] = dev
+            }
+        }
 
-        val finalDevices = mapped.map { dev ->
+        val exclusiveUsb = activeExclusiveUsb
+        val effectiveMapped = if (exclusiveUsb != null) {
+            val physicallyPresent = runCatching {
+                usbManager?.deviceList?.containsKey(exclusiveUsb.deviceName) == true
+            }.getOrDefault(false)
+            val normName = normalizeDeviceProfileKey(exclusiveUsb.productName)
+            val alreadyListed = mapped.any { dev ->
+                dev.isUsb && (
+                    normalizeDeviceProfileKey(dev.name) == normName ||
+                        dev.address.equals(exclusiveUsb.deviceName, ignoreCase = true)
+                    )
+            }
+            if (physicallyPresent && !alreadyListed) {
+                val preserved = prevDevices.firstOrNull {
+                    it.isUsb && normalizeDeviceProfileKey(it.name) == normName
+                } ?: lastKnownUsbDevices[normName]
+                val synthesized = preserved ?: AudioOutputDevice(
+                    id = "usb-exclusive:${exclusiveUsb.deviceName}",
+                    profileKey = "usb:$normName",
+                    name = exclusiveUsb.productName.ifBlank { "USB Audio DAC" },
+                    type = AudioOutputDeviceType.USB_DAC,
+                    address = exclusiveUsb.deviceName,
+                )
+                mapped + synthesized
+            } else {
+                mapped
+            }
+        } else {
+            mapped
+        }
+
+        // 推断系统当前活跃默认设备优先级：USB > LE Audio > BT A2DP > 车载 > 有线耳机 > HDMI > 外放
+        val inferredActiveId = effectiveMapped.firstOrNull { it.id == preferredId }?.id
+            ?: effectiveMapped.maxByOrNull { defaultRoutePriority(it.type) }?.id
+
+        val finalDevices = effectiveMapped.map { dev ->
             dev.copy(
                 isDefault = dev.id == inferredActiveId && preferredId.isBlank(),
                 isActive = dev.id == inferredActiveId,

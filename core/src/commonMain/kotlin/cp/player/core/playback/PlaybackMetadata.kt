@@ -22,4 +22,9 @@ data class PlaybackMetadata(
      * 为 null 时调用方回退为用 URL 当键（本地文件等场景无此问题）。
      */
     val cacheKey: String? = null,
+    /**
+     * 播放前由音源解析给出的格式提示（采样率 / 位深 / 编码），用于 UAC2 USB 独占在首包解码前
+     * 预先协商准确参数，减少按默认采样率错配导致的重绑或回退。
+     */
+    val formatHint: AudioFormatInfo? = null,
 )

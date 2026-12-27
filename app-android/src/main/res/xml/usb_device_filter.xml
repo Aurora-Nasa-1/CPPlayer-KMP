@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Android DeviceFilter matches interfaceClass=1 (USB_CLASS_AUDIO) even when
+         deviceClass is 0 (UAC1 composite) or 239/0xEF (UAC2 IAD), without falsely
+         intercepting USB keyboards, mice, hubs, or flash drives (deviceClass=0). -->
     <usb-device class="1" />
-    <usb-device class="0" />
 </resources>

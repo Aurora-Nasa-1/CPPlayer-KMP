@@ -91,7 +91,7 @@ class PlaybackLoadingRecoveryRegressionTest {
         override fun getVolume(): Float = 1f
     }
 
-    private class FakeSource(
+    private inner class FakeSource(
         private val urlProvider: (mediaId: String, level: String, callIndex: Int) -> BackendResult<SongUrl>,
         private val preloadProvider: ((mediaId: String, level: String, callIndex: Int) -> BackendResult<SongUrl>)? = null,
         private val lyricsGate: CompletableDeferred<Unit>? = null,
