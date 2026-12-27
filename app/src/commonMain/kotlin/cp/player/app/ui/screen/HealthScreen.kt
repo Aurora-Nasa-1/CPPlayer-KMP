@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
@@ -86,6 +87,7 @@ import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.theme.cpSemanticColors
 import cp.player.app.ui.util.UiEvents
+import cp.player.core.monitor.AppLog
 import cp.player.core.monitor.HealthMonitor
 import kotlinx.coroutines.launch
 
@@ -103,6 +105,7 @@ private enum class HealthTab(val icon: ImageVector) {
     PROBE(Icons.Default.BugReport),
     METHODS(Icons.Default.Analytics),
     LOGS(Icons.AutoMirrored.Filled.List),
+    RUNTIME_LOGS(Icons.Default.Terminal),
     STATUS(Icons.Default.Info),
     ;
 
@@ -111,6 +114,7 @@ private enum class HealthTab(val icon: ImageVector) {
         PROBE -> s.tabProbe
         METHODS -> s.tabMethods
         LOGS -> s.tabLogs
+        RUNTIME_LOGS -> s.tabRuntimeLogs
         STATUS -> s.tabStatus
     }
 }
@@ -131,6 +135,13 @@ class HealthScreen : RoutePage {
         var currentTab by remember { mutableStateOf(HealthTab.OVERVIEW) }
         val confirm = rememberConfirmState()
 
+        var rtPaused by remember { mutableStateOf(false) }
+        var rtCategory by remember { mutableStateOf<AppLog.Category?>(null) }
+        var rtMinLevel by remember { mutableStateOf<AppLog.Level?>(null) }
+        var rtSearchQuery by remember { mutableStateOf("") }
+        var rtNewestFirst by remember { mutableStateOf(true) }
+        val rtEntries = rememberRuntimeLogSnapshot(paused = rtPaused)
+
         CpRouteScaffold(
             title = s.screenTitle,
             onBack = { navigator.pop() },
@@ -138,7 +149,16 @@ class HealthScreen : RoutePage {
                 TopBarAction(
                     icon = { Icon(Icons.Filled.DeleteSweep, s.clearLogAction) },
                     onClick = {
-                        if (records.isNotEmpty()) {
+                        if (currentTab == HealthTab.RUNTIME_LOGS) {
+                            if (rtEntries.isNotEmpty()) {
+                                confirm.request(
+                                    title = s.runtimeLogsClearTitle,
+                                    message = s.runtimeLogsClearMessage(rtEntries.size),
+                                    confirmLabel = s.clearConfirm,
+                                    onConfirm = { AppLog.clear() },
+                                )
+                            }
+                        } else if (records.isNotEmpty()) {
                             confirm.request(
                                 title = s.clearTitle,
                                 message = s.clearMessage(records.size),
@@ -170,7 +190,13 @@ class HealthScreen : RoutePage {
             ) {
                 when (currentTab) {
                     HealthTab.OVERVIEW -> {
-                        overviewTabContent(records, overall, s, confirm)
+                        overviewTabContent(
+                            records = records,
+                            overall = overall,
+                            s = s,
+                            confirm = confirm,
+                            onOpenRuntimeLogs = { currentTab = HealthTab.RUNTIME_LOGS },
+                        )
                     }
                     HealthTab.PROBE -> {
                         probeTabContent(s)
@@ -180,6 +206,23 @@ class HealthScreen : RoutePage {
                     }
                     HealthTab.LOGS -> {
                         logsTabContent(records, s)
+                    }
+                    HealthTab.RUNTIME_LOGS -> {
+                        runtimeLogsTabContent(
+                            s = s,
+                            confirm = confirm,
+                            entries = rtEntries,
+                            paused = rtPaused,
+                            onTogglePaused = { rtPaused = !rtPaused },
+                            selectedCategory = rtCategory,
+                            onSelectCategory = { rtCategory = it },
+                            minLevel = rtMinLevel,
+                            onSelectMinLevel = { rtMinLevel = it },
+                            searchQuery = rtSearchQuery,
+                            onSearchQueryChange = { rtSearchQuery = it },
+                            newestFirst = rtNewestFirst,
+                            onToggleOrder = { rtNewestFirst = !rtNewestFirst },
+                        )
                     }
                     HealthTab.STATUS -> {
                         statusTabContent(s)
@@ -199,6 +242,7 @@ private fun LazyListScope.overviewTabContent(
     overall: HealthLevel,
     s: HealthStrings,
     confirm: CpConfirmState,
+    onOpenRuntimeLogs: () -> Unit,
 ) {
     // 1. 系统主动诊断与全面体检卡片
     item(key = "overview_diagnostics") {
@@ -208,7 +252,7 @@ private fun LazyListScope.overviewTabContent(
     // 2. 排障工具箱
     item(key = "overview_toolkit") {
         Spacer(Modifier.height(8.dp))
-        TroubleshootingToolkitCard(s, confirm)
+        TroubleshootingToolkitCard(s, confirm, onOpenRuntimeLogs)
     }
 
     // 3. 全局调用历史统计指标
@@ -575,6 +619,7 @@ private fun DiagnosticItemCard(item: DiagnosticItem, s: HealthStrings) {
 private fun TroubleshootingToolkitCard(
     s: HealthStrings,
     confirm: CpConfirmState,
+    onOpenRuntimeLogs: () -> Unit,
 ) {
     val clipboardManager = LocalClipboardManager.current
     val report by AppDiagnostics.report.collectAsState()
@@ -674,6 +719,13 @@ private fun TroubleshootingToolkitCard(
                         AppDiagnostics.resetAudioPlaybackGate()
                         UiEvents.notify(s.resetAudioEngineDone)
                     },
+                )
+
+                // 6. 查看运行日志（FlickEngine / USB 独占断点）
+                HealthActionButton(
+                    icon = Icons.Filled.Terminal,
+                    label = s.openRuntimeLogsAction,
+                    onClick = onOpenRuntimeLogs,
                 )
             }
         }

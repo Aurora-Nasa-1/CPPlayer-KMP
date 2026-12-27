@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
+import cp.player.core.monitor.AppLog
 
 /**
  * 动态管理 Android Manifest 中的 `USB_DEVICE_ATTACHED` 入口（`UsbDeviceAttachedActivity`）。
@@ -41,10 +42,12 @@ internal object AndroidUsbComponentManager {
                     PackageManager.DONT_KILL_APP,
                 )
                 Log.i(TAG, "Updated USB_DEVICE_ATTACHED entry enabled=$enabled (sdk=${Build.VERSION.SDK_INT})")
+                AppLog.usb(AppLog.Level.INFO, TAG, "USB_DEVICE_ATTACHED alias enabled=$enabled (sdk=${Build.VERSION.SDK_INT})")
             }
         }.onFailure { err ->
             // 测试宿主或非 app-android 宿主中可能不存在该 alias，记录日志但不影响播放初始化。
             Log.d(TAG, "Skip updating USB attach entry ($USB_ATTACH_ALIAS_CLASS): ${err.message}")
+            AppLog.usb(AppLog.Level.DEBUG, TAG, "Skip updating USB attach entry: ${err.message}")
         }
     }
 }

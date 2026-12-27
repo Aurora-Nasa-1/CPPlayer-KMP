@@ -2,6 +2,7 @@ package cp.player.engine
 
 import android.content.Context
 import android.util.Log
+import cp.player.core.monitor.AppLog
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -128,12 +129,15 @@ object RustEngine {
             System.loadLibrary(LIB_NAME)
             _isAvailable = true
             Log.i(TAG, "Rust audio library '$LIB_NAME' loaded successfully.")
+            AppLog.flick(AppLog.Level.INFO, TAG, "Native library '$LIB_NAME' loaded")
         } catch (e: UnsatisfiedLinkError) {
             _isAvailable = false
             Log.w(TAG, "Rust audio library '$LIB_NAME' not found in apk: ${e.message}. Fallback mode active.")
+            AppLog.flick(AppLog.Level.WARN, TAG, "Native library '$LIB_NAME' not found; fallback active", throwable = e)
         } catch (e: Throwable) {
             _isAvailable = false
             Log.e(TAG, "Failed to load rust audio library: ${e.message}", e)
+            AppLog.flick(AppLog.Level.ERROR, TAG, "Failed to load native library '$LIB_NAME'", throwable = e)
         }
         cp.player.core.playback.FlickEngineToggles.registerDsdApplier { mode ->
             scope.launch(engineDispatcher) { setDsdOutputMode(mode) }
@@ -180,45 +184,75 @@ object RustEngine {
             if (success) {
                 sessionSeq.incrementAndGet()
                 isInitialized = true
-                runCatching { nativeSetDsdOutputMode(cp.player.core.playback.FlickEngineToggles.dsdMode) }
-                runCatching {
-                    nativeSetFfmpegConfig(
-                        cp.player.core.playback.FlickEngineToggles.effectiveFfmpegMode,
-                        cp.player.core.playback.FlickEngineToggles.ffmpegPath,
-                    )
-                }
-                runCatching {
-                    nativeSetResamplerConfig(
-                        cp.player.core.playback.FlickEngineToggles.resamplerTargetRate,
-                        cp.player.core.playback.FlickEngineToggles.resamplerAlgorithm,
-                    )
-                }
+                val dsdMode = cp.player.core.playback.FlickEngineToggles.dsdMode
+                val ffmpegMode = cp.player.core.playback.FlickEngineToggles.effectiveFfmpegMode
+                val ffmpegPath = cp.player.core.playback.FlickEngineToggles.ffmpegPath
+                val targetRate = cp.player.core.playback.FlickEngineToggles.resamplerTargetRate
+                val algo = cp.player.core.playback.FlickEngineToggles.resamplerAlgorithm
+                runCatching { nativeSetDsdOutputMode(dsdMode) }
+                runCatching { nativeSetFfmpegConfig(ffmpegMode, ffmpegPath) }
+                runCatching { nativeSetResamplerConfig(targetRate, algo) }
+                AppLog.flick(
+                    AppLog.Level.INFO,
+                    TAG,
+                    "initEngine succeeded (session=${sessionSeq.get()}, apiLevel=$apiLevel)",
+                    "contextOk=$contextSuccess, dsdMode=$dsdMode, ffmpegMode=$ffmpegMode, resamplerRate=$targetRate, resamplerAlgo=$algo",
+                )
                 startPolling()
                 startProgressPolling()
+            } else {
+                AppLog.flick(
+                    AppLog.Level.ERROR,
+                    TAG,
+                    "initEngine returned false",
+                    "contextOk=$contextSuccess",
+                )
             }
             success
         } catch (e: Throwable) {
             Log.e(TAG, "Error during initEngine", e)
+            AppLog.flick(AppLog.Level.ERROR, TAG, "initEngine threw exception", throwable = e)
             false
         }
     }
 
     fun play(path: String): Boolean {
-        if (!isInitialized) return false
+        if (!isInitialized) {
+            AppLog.flick(AppLog.Level.WARN, TAG, "play skipped: engine not initialized")
+            return false
+        }
         return try {
-            nativePlay(path)
+            val ok = nativePlay(path)
+            AppLog.flick(
+                if (ok) AppLog.Level.INFO else AppLog.Level.WARN,
+                TAG,
+                "nativePlay($ok): ${AppLog.sanitizeSource(path)}",
+            )
+            ok
         } catch (e: Throwable) {
             Log.e(TAG, "nativePlay failed for $path", e)
+            AppLog.flick(AppLog.Level.ERROR, TAG, "nativePlay failed: ${AppLog.sanitizeSource(path)}", throwable = e)
             false
         }
     }
 
     fun playUrl(url: String, headers: Map<String, String> = emptyMap()): Boolean {
-        if (!isInitialized) return false
+        if (!isInitialized) {
+            AppLog.flick(AppLog.Level.WARN, TAG, "playUrl skipped: engine not initialized")
+            return false
+        }
         return try {
-            nativePlayUrl(url, flattenHeaders(headers))
+            val ok = nativePlayUrl(url, flattenHeaders(headers))
+            AppLog.flick(
+                if (ok) AppLog.Level.INFO else AppLog.Level.WARN,
+                TAG,
+                "nativePlayUrl($ok): ${AppLog.sanitizeSource(url)}",
+                "headersCount=${headers.size}",
+            )
+            ok
         } catch (e: Throwable) {
             Log.e(TAG, "nativePlayUrl failed", e)
+            AppLog.flick(AppLog.Level.ERROR, TAG, "nativePlayUrl failed: ${AppLog.sanitizeSource(url)}", throwable = e)
             false
         }
     }
@@ -509,7 +543,7 @@ object RustEngine {
      */
     @Synchronized
     fun shutdownEngine() {
-        sessionSeq.incrementAndGet()
+        val nextSession = sessionSeq.incrementAndGet()
         pollJob?.cancel()
         pollJob = null
         progressJob?.cancel()
@@ -518,11 +552,18 @@ object RustEngine {
         isInitialized = false
         cachedApiLevel = 0
         if (wasInit) {
-            runCatching { nativeStop() }.onFailure { Log.w(TAG, "nativeStop error on shutdownEngine", it) }
+            runCatching { nativeStop() }.onFailure {
+                Log.w(TAG, "nativeStop error on shutdownEngine", it)
+                AppLog.flick(AppLog.Level.WARN, TAG, "nativeStop error on shutdownEngine", throwable = it)
+            }
         }
         if (isAvailable) {
-            runCatching { nativeShutdown() }.onFailure { Log.w(TAG, "nativeShutdown error", it) }
+            runCatching { nativeShutdown() }.onFailure {
+                Log.w(TAG, "nativeShutdown error", it)
+                AppLog.flick(AppLog.Level.WARN, TAG, "nativeShutdown error", throwable = it)
+            }
         }
+        AppLog.flick(AppLog.Level.INFO, TAG, "shutdownEngine completed (wasInit=$wasInit, nextSession=$nextSession)")
         _engineState.value = "Idle"
     }
 
@@ -563,13 +604,21 @@ object RustEngine {
     /** 开启/关闭 Rust Direct USB 输出开关（新 .so 使用；旧 .so 不含此符号时安全忽略）。 */
     fun setDirectUsbEnabled(enabled: Boolean): Boolean {
         if (!isAvailable) return false
-        return runCatching { nativeSetDirectUsbEnabled(enabled) }.getOrDefault(false)
+        val ok = runCatching { nativeSetDirectUsbEnabled(enabled) }
+            .onFailure { AppLog.usb(AppLog.Level.WARN, TAG, "nativeSetDirectUsbEnabled($enabled) failed", throwable = it) }
+            .getOrDefault(false)
+        AppLog.usb(AppLog.Level.DEBUG, TAG, "setDirectUsbEnabled($enabled) -> $ok")
+        return ok
     }
 
     /** 控制底层是否在停播时保留 idle interface lock；释放 USB 时务必传 false。 */
     fun setDirectUsbLockEnabled(enabled: Boolean): Boolean {
         if (!isAvailable) return false
-        return runCatching { nativeSetRustDirectUsbLockEnabled(enabled) }.getOrDefault(false)
+        val ok = runCatching { nativeSetRustDirectUsbLockEnabled(enabled) }
+            .onFailure { AppLog.usb(AppLog.Level.WARN, TAG, "nativeSetRustDirectUsbLockEnabled($enabled) failed", throwable = it) }
+            .getOrDefault(false)
+        AppLog.usb(AppLog.Level.DEBUG, TAG, "setDirectUsbLockEnabled($enabled) -> $ok")
+        return ok
     }
 
     /** 预配置 UAC2 USB 独占协商格式，避免未下发格式时直接跳过 USB 输出。 */
@@ -581,9 +630,17 @@ object RustEngine {
         isNativeDsd: Boolean = false,
     ): Boolean {
         if (!isAvailable) return false
-        return runCatching {
+        val ok = runCatching {
             nativeSetRustDirectUsbPlaybackFormat(sampleRate, bitDepth, channels, isDop, isNativeDsd)
+        }.onFailure {
+            AppLog.usb(AppLog.Level.WARN, TAG, "setDirectUsbPlaybackFormat failed", throwable = it)
         }.getOrDefault(false)
+        AppLog.usb(
+            if (ok) AppLog.Level.INFO else AppLog.Level.WARN,
+            TAG,
+            "setDirectUsbPlaybackFormat -> $ok (rate=${sampleRate}Hz, bits=$bitDepth, ch=$channels, dop=$isDop, nativeDsd=$isNativeDsd)",
+        )
+        return ok
     }
 
     fun registerDirectUsbDevice(
@@ -597,8 +654,16 @@ object RustEngine {
     ): Boolean {
         if (!isAvailable) return false
         return try {
-            nativeRegisterRustDirectUsbDevice(fd, vendorId, productId, productName, manufacturer, serial, deviceName)
+            val ok = nativeRegisterRustDirectUsbDevice(fd, vendorId, productId, productName, manufacturer, serial, deviceName)
+            AppLog.usb(
+                if (ok) AppLog.Level.INFO else AppLog.Level.WARN,
+                TAG,
+                "registerDirectUsbDevice -> $ok (fd=$fd, vid:pid=${vendorId.toString(16)}:${productId.toString(16)}, name=${productName ?: "unknown"})",
+                "manufacturer=${manufacturer.orEmpty()}, deviceName=${deviceName.orEmpty()}, hasSerial=${!serial.isNullOrBlank()}",
+            )
+            ok
         } catch (e: Throwable) {
+            AppLog.usb(AppLog.Level.ERROR, TAG, "registerDirectUsbDevice threw exception", throwable = e)
             false
         }
     }
@@ -606,8 +671,11 @@ object RustEngine {
     fun clearDirectUsbPlayback(): Boolean {
         if (!isAvailable) return false
         return try {
-            nativeClearRustDirectUsbPlayback()
+            val ok = nativeClearRustDirectUsbPlayback()
+            AppLog.usb(AppLog.Level.DEBUG, TAG, "clearDirectUsbPlayback -> $ok")
+            ok
         } catch (e: Throwable) {
+            AppLog.usb(AppLog.Level.WARN, TAG, "clearDirectUsbPlayback failed", throwable = e)
             false
         }
     }
@@ -615,8 +683,15 @@ object RustEngine {
     fun waitDirectUsbSessionStopped(timeoutMs: Int): Boolean {
         if (!isAvailable) return true
         return try {
-            nativeWaitRustDirectUsbSessionStopped(timeoutMs)
+            val ok = nativeWaitRustDirectUsbSessionStopped(timeoutMs)
+            AppLog.usb(
+                if (ok) AppLog.Level.INFO else AppLog.Level.WARN,
+                TAG,
+                "waitDirectUsbSessionStopped(timeout=${timeoutMs}ms) -> $ok",
+            )
+            ok
         } catch (e: Throwable) {
+            AppLog.usb(AppLog.Level.ERROR, TAG, "waitDirectUsbSessionStopped failed", throwable = e)
             false
         }
     }
@@ -641,21 +716,26 @@ object RustEngine {
     /** 设置 USB DAC 硬件音量（0.0..1.0，走 UAC2 Feature Unit）。 */
     fun setDirectUsbHardwareVolume(volume: Double): Boolean {
         if (!isAvailable) return false
-        return runCatching {
-            nativeSetDirectUsbHardwareVolume(volume.coerceIn(0.0, 1.0))
-        }.getOrDefault(false)
+        val clamped = volume.coerceIn(0.0, 1.0)
+        val ok = runCatching { nativeSetDirectUsbHardwareVolume(clamped) }.getOrDefault(false)
+        AppLog.usb(AppLog.Level.DEBUG, TAG, "setDirectUsbHardwareVolume($clamped) -> $ok")
+        return ok
     }
 
     /** 设置 USB DAC 硬件静音（走 UAC2 Feature Unit Mute Selector）。 */
     fun setDirectUsbHardwareMute(muted: Boolean): Boolean {
         if (!isAvailable) return false
-        return runCatching { nativeSetDirectUsbHardwareMute(muted) }.getOrDefault(false)
+        val ok = runCatching { nativeSetDirectUsbHardwareMute(muted) }.getOrDefault(false)
+        AppLog.usb(AppLog.Level.DEBUG, TAG, "setDirectUsbHardwareMute($muted) -> $ok")
+        return ok
     }
 
     /** 校验 USB DAC 当前硬件音量与上次下发值是否一致。 */
     fun verifyDirectUsbHardwareVolume(): Boolean {
         if (!isAvailable) return false
-        return runCatching { nativeVerifyDirectUsbHardwareVolume() }.getOrDefault(false)
+        val ok = runCatching { nativeVerifyDirectUsbHardwareVolume() }.getOrDefault(false)
+        AppLog.usb(if (ok) AppLog.Level.INFO else AppLog.Level.WARN, TAG, "verifyDirectUsbHardwareVolume -> $ok")
+        return ok
     }
 
     /** 读取 USB 独占硬件控制状态 JSON（session_active / hardware_volume_supported / volume / mute）。 */
@@ -733,6 +813,12 @@ object RustEngine {
                 "StateChanged" -> {
                     val state = json.optString("state", "Idle")
                     val path = json.optString("path", "").ifEmpty { null }
+                    AppLog.flick(
+                        AppLog.Level.INFO,
+                        TAG,
+                        "Event StateChanged: $state",
+                        path?.let { "path=${AppLog.sanitizeSource(it)}" },
+                    )
                     _engineState.value = state
                     _audioEvents.tryEmit(AudioEvent.StateChanged(state, path))
                 }
@@ -746,21 +832,30 @@ object RustEngine {
                     _audioEvents.tryEmit(progress)
                 }
                 "TrackEnded" -> {
-                    _audioEvents.tryEmit(AudioEvent.TrackEnded(json.optString("path")))
+                    val path = json.optString("path")
+                    AppLog.flick(AppLog.Level.INFO, TAG, "Event TrackEnded: ${AppLog.sanitizeSource(path)}")
+                    _audioEvents.tryEmit(AudioEvent.TrackEnded(path))
                 }
                 "CrossfadeStarted" -> {
-                    _audioEvents.tryEmit(
-                        AudioEvent.CrossfadeStarted(
-                            fromPath = json.optString("from_path"),
-                            toPath = json.optString("to_path"),
-                        )
+                    val fromPath = json.optString("from_path")
+                    val toPath = json.optString("to_path")
+                    AppLog.flick(
+                        AppLog.Level.INFO,
+                        TAG,
+                        "Event CrossfadeStarted",
+                        "from=${AppLog.sanitizeSource(fromPath)} -> to=${AppLog.sanitizeSource(toPath)}",
                     )
+                    _audioEvents.tryEmit(AudioEvent.CrossfadeStarted(fromPath = fromPath, toPath = toPath))
                 }
                 "Error" -> {
-                    _audioEvents.tryEmit(AudioEvent.Error(json.optString("message")))
+                    val message = json.optString("message")
+                    AppLog.flick(AppLog.Level.ERROR, TAG, "Event Error: $message")
+                    _audioEvents.tryEmit(AudioEvent.Error(message))
                 }
                 "NextTrackReady" -> {
-                    _audioEvents.tryEmit(AudioEvent.NextTrackReady(json.optString("path")))
+                    val path = json.optString("path")
+                    AppLog.flick(AppLog.Level.DEBUG, TAG, "Event NextTrackReady: ${AppLog.sanitizeSource(path)}")
+                    _audioEvents.tryEmit(AudioEvent.NextTrackReady(path))
                 }
                 "FormatChanged" -> {
                     val sampleRate = json.optInt("sample_rate", 0)
@@ -768,6 +863,12 @@ object RustEngine {
                     val bitDepth = json.optInt("bit_depth", 0)
                     val channels = json.optInt("channels", 0)
                     val codecName = json.optString("codec_name", "")
+                    AppLog.flick(
+                        AppLog.Level.INFO,
+                        TAG,
+                        "Event FormatChanged: ${codecName.ifEmpty { "PCM" }} ${sampleRate}Hz/${bitDepth}bit/${channels}ch",
+                        "bitrate=$bitrate",
+                    )
                     _audioEvents.tryEmit(
                         AudioEvent.FormatChanged(sampleRate, bitrate, bitDepth, channels, codecName)
                     )

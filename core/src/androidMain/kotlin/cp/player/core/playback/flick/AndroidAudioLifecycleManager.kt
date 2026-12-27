@@ -16,6 +16,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
+import cp.player.core.monitor.AppLog
 import cp.player.core.playback.AndroidAudioFocusController
 import cp.player.core.playback.AndroidAudioOutputMonitor
 import cp.player.core.playback.ClaimedUsbDeviceSnapshot
@@ -171,9 +172,11 @@ class AndroidAudioLifecycleManager(
                 }
             }
             if (shouldNotifyGranted) {
+                AppLog.usb(AppLog.Level.INFO, TAG, "USB permission GRANTED for '${resolvedProductName ?: "USB DAC"}'")
                 onUsbPermissionGranted()
             } else if (shouldNotifyDenied) {
                 Log.w(TAG, "USB audio permission denied by user for $resolvedProductName; falling back to AAudio.")
+                AppLog.usb(AppLog.Level.WARN, TAG, "USB permission DENIED for '${resolvedProductName ?: "unknown"}'; fallback to AAudio")
                 onUsbPermissionDenied()
             }
         }
@@ -204,6 +207,7 @@ class AndroidAudioLifecycleManager(
         )
         isReceiverRegistered = true
         Log.i(TAG, "Audio lifecycle listener registered (USB idle until exclusive playback)")
+        AppLog.usb(AppLog.Level.INFO, TAG, "USB permission receiver registered (idle until exclusive playback)")
     }
 
     /** 停止监听并彻底释放音频焦点、系统 Bit-Perfect 偏好与 USB 独占句柄。 */
@@ -223,6 +227,7 @@ class AndroidAudioLifecycleManager(
             pendingUsbRequestAtMs = 0L
             permissionRequestedDevices.clear()
             Log.i(TAG, "Audio lifecycle listener unregistered")
+            AppLog.usb(AppLog.Level.INFO, TAG, "USB permission receiver unregistered")
         }
     }
 
@@ -374,6 +379,7 @@ class AndroidAudioLifecycleManager(
         if (!isReceiverRegistered) return false
         val devices = um.deviceList.values.filter(::isUsbAudioDevice).sortedBy { it.deviceName }
         if (devices.isEmpty()) {
+            AppLog.usb(AppLog.Level.DEBUG, TAG, "acquireUsbDevice: no USB audio output devices attached")
             releaseUsbDevice(shutdownEngine = false)
             return false
         }
@@ -398,9 +404,15 @@ class AndroidAudioLifecycleManager(
                 RustEngine.setDirectUsbLockEnabled(false)
                 // 校验返回值：若底层 DIRECT_USB_STATE 曾被清空，不能假装复用成功返回 true。
                 if (RustEngine.setDirectUsbPlaybackFormat(sampleRate, bitDepth, channels, isDop, isNativeDsd)) {
+                    AppLog.usb(
+                        AppLog.Level.INFO,
+                        TAG,
+                        "Reusing active USB connection '$currentName' (${sampleRate}Hz/${bitDepth}bit/${channels}ch)",
+                    )
                     return true
                 }
                 Log.w(TAG, "Existing USB connection lost Rust registration ($currentName); re-registering")
+                AppLog.usb(AppLog.Level.WARN, TAG, "Existing USB connection lost Rust registration ($currentName); re-registering")
             }
             // 已记录设备掉线、切换首选 DAC 或底层注册态丢失，先停掉旧会话再清理句柄后重新注册。
             releaseUsbDevice(shutdownEngine = false)
@@ -418,6 +430,12 @@ class AndroidAudioLifecycleManager(
             )
         }
 
+        AppLog.usb(
+            AppLog.Level.INFO,
+            TAG,
+            "acquireUsbDevice: ${orderedDevices.size} USB DAC(s) detected without permission",
+            "allowPrompt=$allowPermissionPrompt, forcePrompt=$forcePermissionPrompt, devices=${orderedDevices.joinToString { "${it.productName}(${it.deviceName})" }}",
+        )
         if (allowPermissionPrompt) {
             expireStalePendingPermissionRequestLocked()
             val canPromptExisting = forcePermissionPrompt && pendingUsbDevice == null
@@ -437,6 +455,7 @@ class AndroidAudioLifecycleManager(
         val elapsed = SystemClock.elapsedRealtime() - pendingUsbRequestAtMs
         if (elapsed > USB_PERMISSION_TIMEOUT_MS) {
             Log.d(TAG, "Clearing stale pending USB permission request for $pending after ${elapsed}ms")
+            AppLog.usb(AppLog.Level.WARN, TAG, "USB permission request timed out for $pending (${elapsed}ms); cleared pending state")
             pendingUsbDevice = null
             pendingUsbRequestAtMs = 0L
             permissionRequestedDevices.remove(pending)
@@ -452,6 +471,13 @@ class AndroidAudioLifecycleManager(
     fun releaseUsbDevice(shutdownEngine: Boolean = false) {
         val hadConnection = usbConnection != null
         val prevDeviceName = registeredDeviceName
+        if (hadConnection || prevDeviceName != null || shutdownEngine) {
+            AppLog.usb(
+                AppLog.Level.INFO,
+                TAG,
+                "releaseUsbDevice(shutdownEngine=$shutdownEngine, hadConn=$hadConnection, dev=${prevDeviceName ?: "none"})",
+            )
+        }
         try {
             RustEngine.setDirectUsbLockEnabled(false)
             RustEngine.setDirectUsbEnabled(false)
@@ -465,6 +491,7 @@ class AndroidAudioLifecycleManager(
                 stopped = RustEngine.waitDirectUsbSessionStopped(USB_SESSION_STOP_TIMEOUT_MS)
                 if (!stopped) {
                     Log.w(TAG, "Timed out waiting for Rust direct USB session to stop; shutting down engine before closing fd")
+                    AppLog.usb(AppLog.Level.WARN, TAG, "Timed out waiting for UAC2 session stop (${USB_SESSION_STOP_TIMEOUT_MS}ms); forcing shutdownEngine")
                 }
             }
             if (shutdownEngine || !stopped) {
@@ -472,6 +499,7 @@ class AndroidAudioLifecycleManager(
             }
         } catch (e: Throwable) {
             Log.e(TAG, "Error during USB release", e)
+            AppLog.usb(AppLog.Level.ERROR, TAG, "Error during releaseUsbDevice", throwable = e)
             if (shutdownEngine) {
                 runCatching { RustEngine.shutdownEngine() }
             }
@@ -494,6 +522,7 @@ class AndroidAudioLifecycleManager(
         if (usbConnection == null && registeredDeviceName == null) return
         val prevDeviceName = registeredDeviceName
         Log.w(TAG, "Rust fell back from direct USB to AAudio; releasing UsbDeviceConnection ($prevDeviceName)")
+        AppLog.usb(AppLog.Level.WARN, TAG, "Rust fell back from direct USB to AAudio; releasing fd ($prevDeviceName)")
         try {
             RustEngine.setDirectUsbLockEnabled(false)
             RustEngine.clearDirectUsbPlayback()
@@ -517,12 +546,17 @@ class AndroidAudioLifecycleManager(
         pendingUsbDevice = device.deviceName
         pendingUsbRequestAtMs = SystemClock.elapsedRealtime()
         permissionRequestedDevices.add(device.deviceName)
-        runCatching { usbManager?.requestPermission(device, permissionIntent) }.onFailure {
-            pendingUsbDevice = null
-            pendingUsbRequestAtMs = 0L
-            permissionRequestedDevices.remove(device.deviceName)
-            Log.w(TAG, "Unable to request USB audio permission", it)
-        }
+        runCatching { usbManager?.requestPermission(device, permissionIntent) }
+            .onSuccess {
+                AppLog.usb(AppLog.Level.INFO, TAG, "Requested USB permission for '${device.productName ?: device.deviceName}' (force=$forcePrompt)")
+            }
+            .onFailure {
+                pendingUsbDevice = null
+                pendingUsbRequestAtMs = 0L
+                permissionRequestedDevices.remove(device.deviceName)
+                Log.w(TAG, "Unable to request USB audio permission", it)
+                AppLog.usb(AppLog.Level.ERROR, TAG, "Failed to request USB permission for '${device.deviceName}'", throwable = it)
+            }
     }
 
     /** 尝试将已授权的 USB DAC 注册到底层 Rust 驱动。 */
@@ -549,6 +583,7 @@ class AndroidAudioLifecycleManager(
         }
         if (conn == null) {
             Log.w(TAG, "Failed to open USB device connection: ${device.deviceName}")
+            AppLog.usb(AppLog.Level.ERROR, TAG, "openDevice returned null for '${device.productName ?: device.deviceName}'")
             return false
         }
 
@@ -573,6 +608,12 @@ class AndroidAudioLifecycleManager(
             }
             val fd = conn.fileDescriptor
             val serial = runCatching { device.serialNumber }.getOrNull()
+            AppLog.usb(
+                AppLog.Level.INFO,
+                TAG,
+                "Claimed/detached ${detachedInterfaceIds.size} audio interface(s) for '${device.productName ?: device.deviceName}' (fd=$fd)",
+                "vid:pid=${device.vendorId.toString(16)}:${device.productId.toString(16)}, target=${sampleRate}Hz/${bitDepth}bit/${channels}ch, dop=$isDop, nativeDsd=$isNativeDsd",
+            )
             // ⚠️ 必须先 registerDirectUsbDevice 再 setDirectUsbPlaybackFormat：
             // Rust 侧 DIRECT_USB_STATE 为 None 时 set_android_usb_playback_format 会直接报错丢弃。
             val registered = fd >= 0 && RustEngine.registerDirectUsbDevice(
@@ -617,6 +658,12 @@ class AndroidAudioLifecycleManager(
                 conn.close()
             }
             Log.i(TAG, "RustEngine.registerDirectUsbDevice result: $ok (fd=$fd, rate=$sampleRate, bits=$bitDepth, name=${device.productName})")
+            AppLog.usb(
+                if (ok) AppLog.Level.INFO else AppLog.Level.WARN,
+                TAG,
+                "USB DAC exclusive setup result=$ok ('${device.productName ?: device.deviceName}')",
+                "fd=$fd, rate=${sampleRate}Hz, bits=$bitDepth, ch=$channels, dop=$isDop, nativeDsd=$isNativeDsd",
+            )
             return ok
         } catch (error: Throwable) {
             runCatching {
@@ -625,6 +672,7 @@ class AndroidAudioLifecycleManager(
             }
             runCatching { conn.close() }
             Log.e(TAG, "Failed to register USB DAC", error)
+            AppLog.usb(AppLog.Level.ERROR, TAG, "Failed to register USB DAC '${device.deviceName}'", throwable = error)
             return false
         } finally {
             eventGuard.onClaimFinished(device.deviceName, ok)

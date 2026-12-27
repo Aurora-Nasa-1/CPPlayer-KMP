@@ -590,7 +590,7 @@ private fun developerEntries(): List<SettingsEntry> = listOf(
         subtitleOf = { it.settings.itemDiagnostics.subtitle },
         icon = Icons.Filled.BugReport,
         accent = SettingsAccent.TERTIARY,
-        keywords = listOf("调试", "健康", "体检", "自检", "接口测试", "日志", "接口", "错误", "health", "debug", "log", "probe"),
+        keywords = listOf("调试", "健康", "体检", "自检", "接口测试", "日志", "运行日志", "断点", "flick", "flickengine", "usb", "独占", "接口", "错误", "health", "debug", "log", "probe", "exclusive"),
         subItems = subItems {
             section({ it.health.screenTitle }) {
                 item(

@@ -9,6 +9,7 @@ import cp.player.app.platform.platformMemoryInfo
 import cp.player.app.presentation.util.formatBytes
 import cp.player.app.version.AppVersion
 import cp.player.core.BackendResult
+import cp.player.core.monitor.AppLog
 import cp.player.core.monitor.HealthMonitor
 import cp.player.core.music.TrackSummary
 import cp.player.core.provider.BackendProvider
@@ -910,6 +911,20 @@ object AppDiagnostics {
                 }
             } else {
                 appendLine("- 无异常记录")
+            }
+            appendLine()
+
+            appendLine("## 4. 最近 FlickEngine / USB 独占运行日志")
+            val engineLogs = AppLog.recent(
+                limit = 40,
+                categories = setOf(AppLog.Category.FLICK_ENGINE, AppLog.Category.USB_EXCLUSIVE),
+            ).asReversed()
+            if (engineLogs.isNotEmpty()) {
+                appendLine("```text")
+                appendLine(AppLog.exportText(engineLogs))
+                appendLine("```")
+            } else {
+                appendLine("- 暂无 FlickEngine / USB 独占运行日志")
             }
         }
     }

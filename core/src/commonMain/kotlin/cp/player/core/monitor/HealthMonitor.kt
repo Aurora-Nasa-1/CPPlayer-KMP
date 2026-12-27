@@ -117,6 +117,20 @@ object HealthMonitor {
             next
         }
         _overallLevelFlow.value = computeOverallLevel(_recordsFlow.value)
+        if (record.level != HealthLevel.OK) {
+            val logLevel = if (record.level == HealthLevel.ERROR) AppLog.Level.ERROR else AppLog.Level.WARN
+            AppLog.log(
+                level = logLevel,
+                category = AppLog.Category.PROVIDER,
+                tag = record.providerId,
+                message = "${record.operation} (${record.durationMs}ms): ${record.errorMessage ?: record.category ?: record.level.name}",
+                detail = listOfNotNull(
+                    record.category?.let { "category=$it" },
+                    record.reason?.let { "reason=$it" },
+                    record.upstreamCode?.let { "code=$it" },
+                ).joinToString(", ").ifBlank { null },
+            )
+        }
     }
 
     fun clearRecords() {

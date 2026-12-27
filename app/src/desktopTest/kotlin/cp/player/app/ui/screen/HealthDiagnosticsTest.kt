@@ -54,7 +54,7 @@ class HealthDiagnosticsTest {
     @Test
     fun `health screen adheres to non truncation font rules`() {
         // 诊断页已拆成多个文件，规则必须覆盖全部。
-        val names = listOf("HealthScreen.kt", "HealthSections.kt", "HealthDiagnosticTabs.kt")
+        val names = listOf("HealthScreen.kt", "HealthSections.kt", "HealthDiagnosticTabs.kt", "HealthRuntimeLogsTab.kt")
         val codeLines = names.flatMap { name ->
             val relative = "src/commonMain/kotlin/cp/player/app/ui/screen/$name"
             var dir: File? = File("").absoluteFile
@@ -116,6 +116,12 @@ class HealthDiagnosticsTest {
         assertFalse(en.probeSearchQuickLyric.isBlank())
         assertFalse(zh.probeCopyResult.isBlank())
         assertFalse(en.probeCopyResult.isBlank())
+        assertFalse(zh.tabRuntimeLogs.isBlank())
+        assertFalse(en.tabRuntimeLogs.isBlank())
+        assertFalse(zh.runtimeLogsTitle.isBlank())
+        assertFalse(en.runtimeLogsTitle.isBlank())
+        assertFalse(zh.openRuntimeLogsAction.isBlank())
+        assertFalse(en.openRuntimeLogsAction.isBlank())
 
         // 验证没有 Markdown 加粗标记混入文案
         assertFalse(zh.diagnosticTitle.contains("**"))

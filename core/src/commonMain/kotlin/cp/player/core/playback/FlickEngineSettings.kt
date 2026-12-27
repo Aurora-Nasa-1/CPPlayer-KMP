@@ -1,5 +1,6 @@
 package cp.player.core.playback
 
+import cp.player.core.monitor.AppLog
 import cp.player.core.util.SettingsStorage
 import kotlin.concurrent.Volatile
 
@@ -316,12 +317,14 @@ object FlickEngineToggles {
     fun applyDsdMode(mode: Int) {
         val clamped = mode.coerceIn(FlickEngineSettings.DSD_MODE_PCM, FlickEngineSettings.DSD_MODE_AUTO)
         dsdMode = clamped
+        AppLog.flick(AppLog.Level.INFO, "FlickToggles", "DSD mode changed -> $clamped")
         dsdApplier?.invoke(clamped)
     }
 
     /** 切换 FFmpeg 开关：先更新快照，再立刻下发给引擎。 */
     fun applyFfmpegEnabled(enabled: Boolean) {
         ffmpegEnabled = enabled
+        AppLog.flick(AppLog.Level.INFO, "FlickToggles", "FFmpeg enabled -> $enabled (effective=$effectiveFfmpegMode)")
         notifyFfmpegAppliers()
     }
 
@@ -329,6 +332,7 @@ object FlickEngineToggles {
     fun applyFfmpegMode(mode: Int) {
         val clamped = mode.coerceIn(FlickEngineSettings.FFMPEG_MODE_FALLBACK, FlickEngineSettings.FFMPEG_MODE_PREFER)
         ffmpegMode = clamped
+        AppLog.flick(AppLog.Level.INFO, "FlickToggles", "FFmpeg mode -> $clamped (effective=$effectiveFfmpegMode)")
         notifyFfmpegAppliers()
     }
 
@@ -336,6 +340,7 @@ object FlickEngineToggles {
     fun applyFfmpegPath(path: String) {
         val normalized = path.trim()
         ffmpegPath = normalized
+        AppLog.flick(AppLog.Level.INFO, "FlickToggles", "FFmpeg custom path updated (configured=${normalized.isNotEmpty()})")
         notifyFfmpegAppliers()
     }
 
@@ -347,6 +352,7 @@ object FlickEngineToggles {
             FlickEngineSettings.DEFAULT_RESAMPLER_TARGET_RATE
         }
         resamplerTargetRate = validated
+        AppLog.flick(AppLog.Level.INFO, "FlickToggles", "Resampler target rate -> ${validated}Hz")
         notifyResamplerAppliers()
     }
 
@@ -357,6 +363,7 @@ object FlickEngineToggles {
             FlickEngineSettings.RESAMPLER_ALGO_LINEAR,
         )
         resamplerAlgorithm = clamped
+        AppLog.flick(AppLog.Level.INFO, "FlickToggles", "Resampler algorithm -> $clamped")
         notifyResamplerAppliers()
     }
 
@@ -366,6 +373,7 @@ object FlickEngineToggles {
             FlickEngineSettings.USB_VOLUME_MODE_FIXED_MAX,
         )
         usbVolumeMode = clamped
+        AppLog.usb(AppLog.Level.INFO, "FlickToggles", "USB volume mode -> $clamped")
         notifyUsbHardwareApplier()
     }
 
@@ -376,16 +384,19 @@ object FlickEngineToggles {
             FlickEngineSettings.DEFAULT_USB_BIT_DEPTH
         }
         usbBitDepth = validated
+        AppLog.usb(AppLog.Level.INFO, "FlickToggles", "USB bit depth override -> ${validated}bit")
         notifyUsbHardwareApplier()
     }
 
     fun applyUsbVerifyClock(enabled: Boolean) {
         usbVerifyClock = enabled
+        AppLog.usb(AppLog.Level.INFO, "FlickToggles", "USB verify clock -> $enabled")
         notifyUsbHardwareApplier()
     }
 
     fun applyUsbHardwareMute(enabled: Boolean) {
         usbHardwareMute = enabled
+        AppLog.usb(AppLog.Level.INFO, "FlickToggles", "USB hardware mute -> $enabled")
         notifyUsbHardwareApplier()
     }
 }

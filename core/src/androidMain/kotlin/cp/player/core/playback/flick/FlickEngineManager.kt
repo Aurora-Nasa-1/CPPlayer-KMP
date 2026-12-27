@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
+import cp.player.core.monitor.AppLog
 import cp.player.core.license.VipLicenseManager
 import cp.player.core.playback.AudioEffectCapabilities
 import cp.player.core.playback.AudioEffectConfig
@@ -135,6 +136,7 @@ object FlickEngineManager {
         // 播放器与 usbPermissionReceiver 尚未注册：先缓存设备，避免冷启动时申请权限导致广播丢失。
         pendingAttachedUsbDevice = device
         Log.d(TAG, "Deferred USB_DEVICE_ATTACHED handling until player initializes (${device.productName})")
+        AppLog.usb(AppLog.Level.INFO, TAG, "Deferred USB_DEVICE_ATTACHED until player ready ('${device.productName ?: device.deviceName}')")
     }
 }
 
@@ -204,8 +206,10 @@ internal class DynamicAndroidPlatformPlayer(
                     // 若目标 USB 声卡仍在总线上物理连接，这是自触发事件而非拔线，必须忽略！
                     if (current is FlickPlatformPlayer && current.isSelfInducedBecomingNoisy()) {
                         Log.d(TAG, "Ignoring self-induced ACTION_AUDIO_BECOMING_NOISY during USB exclusive claim/stream")
+                        AppLog.usb(AppLog.Level.DEBUG, TAG, "Ignored self-induced ACTION_AUDIO_BECOMING_NOISY (USB still on bus)")
                         return
                     }
+                    AppLog.usb(AppLog.Level.INFO, TAG, "ACTION_AUDIO_BECOMING_NOISY received; pausing for hardware disconnect")
                     usbReconnectStateMachine.onBecomingNoisy()
                     if (current is FlickPlatformPlayer) {
                         current.pauseForHardwareDisconnect()
@@ -214,12 +218,14 @@ internal class DynamicAndroidPlatformPlayer(
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     val device = AndroidAudioLifecycleManager.extractUsbDevice(intent) ?: return
                     if (AndroidAudioLifecycleManager.isUsbAudioDevice(device)) {
+                        AppLog.usb(AppLog.Level.INFO, TAG, "ACTION_USB_DEVICE_DETACHED: '${device.productName ?: device.deviceName}'")
                         handleUsbAudioDisconnected(device.deviceName)
                     }
                 }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
                     val device = AndroidAudioLifecycleManager.extractUsbDevice(intent) ?: return
                     if (AndroidAudioLifecycleManager.isUsbAudioDevice(device)) {
+                        AppLog.usb(AppLog.Level.INFO, TAG, "ACTION_USB_DEVICE_ATTACHED: '${device.productName ?: device.deviceName}'")
                         handleUsbAudioConnected()
                     }
                 }
@@ -236,8 +242,10 @@ internal class DynamicAndroidPlatformPlayer(
                         // 剥离 snd-usb-audio 时 AudioManager 会移除 ALSA USB 设备，但 USB 总线上设备仍在。
                         if (current is FlickPlatformPlayer && current.isSelfInducedUsbRemoval()) {
                             Log.d(TAG, "Ignoring self-induced onAudioDevicesRemoved during USB exclusive claim")
+                            AppLog.usb(AppLog.Level.DEBUG, TAG, "Ignored self-induced onAudioDevicesRemoved (snd-usb-audio unbound)")
                             return
                         }
+                        AppLog.usb(AppLog.Level.INFO, TAG, "AudioDeviceCallback: USB audio output removed")
                         handleUsbAudioDisconnected()
                     }
                 }
@@ -248,8 +256,10 @@ internal class DynamicAndroidPlatformPlayer(
                         // 刚释放 USB 独占后内核重新绑定 snd-usb-audio 触发的回添，不是用户插回新设备。
                         if (current is FlickPlatformPlayer && current.isRecentSelfRelease()) {
                             Log.d(TAG, "Ignoring self-induced onAudioDevicesAdded after USB exclusive release")
+                            AppLog.usb(AppLog.Level.DEBUG, TAG, "Ignored self-induced onAudioDevicesAdded (post-release rebind)")
                             return
                         }
+                        AppLog.usb(AppLog.Level.INFO, TAG, "AudioDeviceCallback: USB audio output added")
                         handleUsbAudioConnected()
                     }
                 }
@@ -331,6 +341,11 @@ internal class DynamicAndroidPlatformPlayer(
         usbAutoResumeJob?.cancel()
         val autoResumeEnabled = PlaybackSessionSettings.androidUsbAutoResume(storage)
         val shouldPause = usbReconnectStateMachine.onUsbAudioDisconnected(autoResumeEnabled)
+        AppLog.usb(
+            AppLog.Level.INFO,
+            TAG,
+            "handleUsbAudioDisconnected(dev=${deviceName ?: "unknown"}, shouldPause=$shouldPause, autoResume=$autoResumeEnabled)",
+        )
         val current = activePlayer
         if (current is FlickPlatformPlayer) {
             current.onUsbAudioDisconnected(shouldPause, deviceName)
@@ -354,9 +369,11 @@ internal class DynamicAndroidPlatformPlayer(
                 val current = activePlayer
                 if (current is FlickPlatformPlayer && current.requestUsbPermissionForPendingReconnect()) {
                     Log.i(TAG, "USB audio reconnected within 3s; awaiting USB permission before resuming on DAC")
+                    AppLog.usb(AppLog.Level.INFO, TAG, "USB reconnected within 3s; awaiting permission before auto-resume")
                     return@launch
                 }
                 Log.i(TAG, "USB audio reconnected within 3s; resuming playback on $currentEngineType")
+                AppLog.usb(AppLog.Level.INFO, TAG, "USB reconnected within 3s; auto-resuming on $currentEngineType")
                 usbReconnectStateMachine.onPlayRequested()
                 activePlayer.play()
             }
@@ -394,6 +411,7 @@ internal class DynamicAndroidPlatformPlayer(
         return if (type == AndroidPlayerEngineType.HIRES_FLICK) {
             if (FlickEngineManager.isHiResEngineSupported) {
                 Log.i(TAG, "Active: FlickPlatformPlayer (Rust Oboe / AAudio / UAC2 USB)")
+                AppLog.flick(AppLog.Level.INFO, TAG, "Creating FlickPlatformPlayer (Oboe/AAudio/UAC2 USB)")
                 runCatching {
                     FlickPlatformPlayer(
                         context = context,
@@ -405,14 +423,17 @@ internal class DynamicAndroidPlatformPlayer(
                     )
                 }.getOrElse { err ->
                     Log.w(TAG, "FlickPlatformPlayer creation failed ($err), falling back to ExoPlayer.")
+                    AppLog.flick(AppLog.Level.ERROR, TAG, "FlickPlatformPlayer creation failed; fallback to Media3", throwable = err)
                     Media3PlatformPlayer(context, storage)
                 }
             } else {
                 Log.w(TAG, "Flick Hi-Res Engine unavailable (.so missing). Falling back to ExoPlayer.")
+                AppLog.flick(AppLog.Level.WARN, TAG, "Flick native library missing; fallback to Media3")
                 Media3PlatformPlayer(context, storage)
             }
         } else {
             Log.i(TAG, "Active: Media3PlatformPlayer (ExoPlayer)")
+            AppLog.i(AppLog.Category.PLAYBACK, TAG, "Creating Media3PlatformPlayer (ExoPlayer)")
             Media3PlatformPlayer(context, storage)
         }
     }
@@ -455,6 +476,7 @@ internal class DynamicAndroidPlatformPlayer(
     private fun switchEngine(target: AndroidPlayerEngineType) {
         if (target == currentEngineType) return
         Log.i(TAG, "Switching active engine from $currentEngineType to $target")
+        AppLog.flick(AppLog.Level.INFO, TAG, "Switching engine: $currentEngineType -> $target")
         usbAutoResumeJob?.cancel()
         val oldPlayer = activePlayer
         try {
@@ -472,6 +494,7 @@ internal class DynamicAndroidPlatformPlayer(
         val desired = resolveDesiredEngine()
         if (desired != currentEngineType || force) {
             Log.i(TAG, "Switching engine from $currentEngineType to $desired")
+            AppLog.flick(AppLog.Level.INFO, TAG, "checkAndSwitchEngine(force=$force): $currentEngineType -> $desired")
             usbAutoResumeJob?.cancel()
             val oldPlayer = activePlayer
             try {
