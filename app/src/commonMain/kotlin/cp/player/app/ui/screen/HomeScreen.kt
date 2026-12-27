@@ -39,7 +39,6 @@ import cp.player.app.ui.component.CpBreakpoints
 import cp.player.app.ui.component.CpMorphShape
 import cp.player.app.ui.component.CpRefreshablePage
 import cp.player.app.ui.component.CpText
-import cp.player.app.ui.component.LocalContentLayout
 import cp.player.app.ui.component.LocalMobileTabChrome
 import cp.player.app.ui.component.LocalShellTopBarHost
 import cp.player.app.ui.component.LocalWindowAdaptiveInfo
@@ -246,6 +245,11 @@ private fun HomeScreenContent(model: HomeScreenModel) {
         onOpenAlbum = { navigator.push(AppRoute.Search(it.name)) },
         onOpenArtist = { navigator.push(AppRoute.Search(it.name)) },
         onOpenDaily = { navigator.push(AppRoute.HomeGeneratedPlaylist(dailyPlaylist, dailySongs)) },
+        onPlayDailyTrack = { track ->
+            val index = dailySongs.indexOf(track).coerceAtLeast(0)
+            playTracks(dailySongs, index)
+            navigator.push(AppRoute.HomeGeneratedPlaylist(dailyPlaylist, dailySongs))
+        },
         // 首页紧凑列表：只播、不跳转 —— 首屏点一行不该把整页换成歌单详情。
         onPlayDailyAt = { index -> playTracks(dailySongs, index) },
         // 「随机」= 从日推里随机挑一首直接播；队列仍是整组日推，随机只是起点不同。
@@ -304,8 +308,6 @@ private fun HomeScreenContent(model: HomeScreenModel) {
         onTogglePlayPause = { AppModel.playback.togglePlayPause() },
         onOpenSearch = { navigator.push(AppRoute.Search()) },
         onOpenLocalLibrary = { navigator.push(AppRoute.LocalLibrary()) },
-        onOpenLiked = { navigator.push(AppRoute.LocalLibrary(initialTab = 3)) },
-        onOpenProviders = { navigator.push(AppRoute.PluginHub()) },
         onOpenAnnualReport = { year -> navigator.pushRoot(AppRoute.AnnualReport(year)) },
         onDismissAnnualBanner = { year -> AppModel.dismissAnnualBanner(year) },
     )
@@ -319,9 +321,10 @@ private fun HomeScreenContent(model: HomeScreenModel) {
         annualHomeBannerYear?.let { AppModel.ensureListeningCoversEnriched(it) }
     }
 
-    // 先扣除导航和系统安全边距，再根据内容宽度与字号选择首页排版。
-    val useWideHome = LocalContentLayout.current?.useWideFeed
-        ?: CpBreakpoints.isAtLeastMedium(LocalWindowAdaptiveInfo.current)
+    // 宽屏（Medium ≥600dp）统一走桌面首页：平板与桌面共用同一套版式，
+    // 桌面内部按可用宽度分 compact / 常规两档（见 DesktopHomeLayout）。
+    // 手机（Compact <600dp）与桌面手机预览走 MobileHomeLayout。
+    val useWideHome = CpBreakpoints.isAtLeastMedium(LocalWindowAdaptiveInfo.current)
     val useMobileTabScaffold = !useWideHome &&
         LocalMobileTabChrome.current != null &&
         LocalShellTopBarHost.current == null &&
@@ -329,14 +332,11 @@ private fun HomeScreenContent(model: HomeScreenModel) {
 
     val homeBody: @Composable () -> Unit = {
         if (loading) {
-            // 首屏占位沿用主操作和快捷入口的网格与间距。
+            // 首页骨架屏：结构与真实布局对齐（轮播、日推、歌单、榜单），避免全屏加载卡突兀闪现
             if (useWideHome) {
-                DesktopHomeSkeleton(
-                    hasNowPlaying = currentTrackId != null,
-                    local = activeProvider == null,
-                )
+                DesktopHomeSkeleton()
             } else {
-                MobileHomeSkeleton(local = activeProvider == null)
+                MobileHomeSkeleton()
             }
         } else {
             // 页面级刷新入口：桌面 = 空白处右键「刷新」；Android = 下拉刷新。
@@ -350,7 +350,6 @@ private fun HomeScreenContent(model: HomeScreenModel) {
                 if (useWideHome) {
                     DesktopHomeLayout(
                         state = state,
-                        local = activeProvider == null,
                         recentTracks = recentTracks,
                         currentTrackId = currentTrackId,
                         isPlaying = isPlaying,
@@ -361,7 +360,6 @@ private fun HomeScreenContent(model: HomeScreenModel) {
                 } else {
                     MobileHomeLayout(
                         state = state,
-                        local = activeProvider == null,
                         recentTracks = recentTracks,
                         annualBannerReport = annualBannerReport,
                         actions = actions,
@@ -511,6 +509,7 @@ internal class HomeActions(
     val onOpenAlbum: (AlbumSummary) -> Unit,
     val onOpenArtist: (ArtistSummary) -> Unit,
     val onOpenDaily: () -> Unit,
+    val onPlayDailyTrack: (TrackSummary) -> Unit,
     /** 按索引播放日推（不跳转歌单页）：首页紧凑列表点行即播。 */
     val onPlayDailyAt: (Int) -> Unit = {},
     /** 首屏右下角「随机」：从日推里随机挑一首直接播放。 */
@@ -532,8 +531,6 @@ internal class HomeActions(
     val onOpenSearch: () -> Unit = {},
     /** 打开本地音乐曲库。 */
     val onOpenLocalLibrary: () -> Unit = {},
-    val onOpenLiked: () -> Unit = {},
-    val onOpenProviders: () -> Unit = {},
     /** 打开年度听歌总结。 */
     val onOpenAnnualReport: (Int) -> Unit = {},
     /** 忽略当年首页年度总结横幅。 */

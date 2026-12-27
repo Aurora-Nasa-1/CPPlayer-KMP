@@ -22,7 +22,9 @@ class HomeGeneratedPlaylistScreen(
     /**
      * 进入后自动播放的曲目下标；**null（默认）表示只浏览、不播放**。
      *
-     * 仅在显式选择曲目时传入。打开每日推荐默认浏览，保留原来的播放队列。
+     * 只有「点击某一首曲目」的入口才传具体下标（`HomeScreen.onPlayDailyTrack`）；
+     * 「打开歌单」的入口一律不传 —— 点开每日推荐就自动出声是打扰，用户此时多半
+     * 只是想看看今天推荐了什么。原先默认值是 `0`，于是「打开日推」等价于「播放第 1 首」。
      */
     private val startIndex: Int? = null,
     private val kind: AppRoute.HomeGeneratedKind = AppRoute.HomeGeneratedKind.Static,
