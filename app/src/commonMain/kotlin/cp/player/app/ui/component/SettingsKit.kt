@@ -6,7 +6,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,7 +32,6 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -63,7 +61,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
@@ -75,16 +72,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpText
-import cp.player.app.ui.theme.LocalAppFontFamilies
-import cp.player.app.ui.theme.LocalSmoothCornersEnabled
-import cp.player.app.ui.theme.buildAppStyledText
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import kotlinx.coroutines.delay
@@ -190,7 +183,7 @@ private fun RowTitle(text: String, color: Color, fontWeight: FontWeight = FontWe
         text = text,
         color = color,
         fontWeight = fontWeight,
-        style = MaterialTheme.typography.titleMedium,
+        fontSize = 16.sp,
         maxLines = Int.MAX_VALUE,
     )
 }
@@ -213,7 +206,14 @@ private fun RowSubtitle(text: String, color: Color, maxLines: Int = Int.MAX_VALU
     )
 }
 
-/** 窄列优先确保标题与开关可读，说明与额外动作可转到下一行。 */
+/**
+ * 行的内容布局：左侧图标 + 中间「标题 / 副标题」文字列 + 可选的行内控件 + 行尾控件。
+ *
+ * @param leadingTrailingContent 夹在**文字列与行尾控件之间**的额外控件（排序按钮这类）。
+ *   刻意渲染成「文字列 `weight(1f)` → 额外控件 → 行尾开关」的横向排布，
+ *   而不是把额外控件塞进文字列内部或堆到副标题下方。
+ *   额外控件必须**不给 weight**：给了它会把宽度从文字列那里抢走。
+ */
 @Composable
 private fun SettingsRowContent(
     leadingContent: (@Composable () -> Unit)?,
@@ -222,50 +222,26 @@ private fun SettingsRowContent(
     titleColor: Color,
     subtitleColor: Color,
     extra: (@Composable () -> Unit)? = null,
-    isSwitch: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(
         horizontal = CpSpacing.formRowHorizontal,
         vertical = CpSpacing.formRowVertical,
     ),
     trailingContent: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(contentPadding)) {
-        val room = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val stack = room < if (extra != null) 348.dp else 226.dp
-        if (stack) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    leadingContent?.invoke()
-                    Box(Modifier.weight(1f)) { RowTitle(title, titleColor) }
-                    if (isSwitch) trailingContent?.invoke(this)
-                }
-                subtitle?.let { RowSubtitle(it, subtitleColor) }
-                if (extra != null || !isSwitch && trailingContent != null) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        extra?.invoke()
-                        if (!isSwitch) trailingContent?.invoke(this)
-                    }
-                }
-            }
-        } else {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(CpSpacing.formRowGap),
-            ) {
-                leadingContent?.invoke()
-                Column(Modifier.weight(1f)) {
-                    RowTitle(title, titleColor)
-                    subtitle?.let { RowSubtitle(it, subtitleColor) }
-                }
-                extra?.invoke()
-                trailingContent?.invoke(this)
-            }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(contentPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CpSpacing.formRowGap),
+    ) {
+        leadingContent?.invoke()
+        Column(Modifier.weight(1f)) {
+            RowTitle(title, titleColor)
+            subtitle?.let { RowSubtitle(it, subtitleColor) }
         }
+        extra?.invoke()
+        trailingContent?.invoke(this)
     }
 }
 
@@ -474,9 +450,8 @@ fun SettingsSwitchItem(
             subtitle = subtitle,
             titleColor = MaterialTheme.colorScheme.onSurface,
             subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            // 开关始终靠右，窄屏下额外控件另起一行。
+            // 额外控件排在开关**之前**：开关是这一行的主控件，位置必须稳定。
             extra = leadingTrailingContent,
-            isSwitch = true,
             trailingContent = {
                 Switch(
                     checked = checked,
@@ -535,12 +510,11 @@ fun SettingsSegmentedItem(
         icon = icon,
         containerColor = containerColor,
     ) {
-        SettingsChoiceGroup(
-            labels = options,
-            checked = { it == selectedIndex },
-            multiple = false,
+        SegmentedControl(
+            options = options,
+            selectedIndex = selectedIndex,
             enabled = enabled,
-            onChange = { selected, _ -> onSelect(selected) },
+            onSelect = onSelect,
         )
     }
 }
@@ -555,7 +529,7 @@ data class SettingsToggleOption(
 )
 
 /**
- * 多选切换行。空间足够时等宽排列，长标签或大字号改用按行排列的复选框。
+ * 2–3 项多选切换行（标题在上、等宽 Expressive 切换按钮在下）。
  *
  * 用于可独立开关多个目标的设置项（如「播放器取色范围：迷你播放器 / 大播放器」），
  * 避免硬塞进四选一分段条导致窄屏文字被截断。
@@ -581,13 +555,24 @@ fun SettingsMultiToggleItem(
         icon = icon,
         containerColor = containerColor,
     ) {
-        SettingsChoiceGroup(
-            labels = options.map { it.label },
-            checked = { options[it].checked },
-            multiple = true,
-            enabled = enabled,
-            onChange = { index, checked -> options[index].onCheckedChange(checked) },
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEach { option ->
+                CpToggleChip(
+                    checked = option.checked,
+                    onCheckedChange = option.onCheckedChange,
+                    label = option.label,
+                    icon = if (option.checked) Icons.Filled.Check else null,
+                    enabled = enabled,
+                    containerColor = cpNestedSurface(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
     }
 }
 
@@ -641,130 +626,48 @@ internal fun SettingsOptionBlockItem(
     }
 }
 
-/** 按实际标签字宽判断连体按键是否容得下，包含最小触控区和多选状态的勾选图标。 */
-internal fun settingsChoicesFit(width: Dp, count: Int, widest: Dp, multiple: Boolean): Boolean {
-    if (count <= 0) return false
-    val gap = if (multiple) 8.dp else 2.dp
-    val itemWidth = maxOf(CpSpacing.touchTarget, widest + if (multiple) 64.dp else 20.dp)
-    return width >= itemWidth * count + gap * (count - 1)
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SettingsChoiceGroup(
-    labels: List<String>,
-    checked: (Int) -> Boolean,
-    multiple: Boolean,
+private fun SegmentedControl(
+    options: List<String>,
+    selectedIndex: Int,
     enabled: Boolean,
-    onChange: (Int, Boolean) -> Unit,
+    onSelect: (Int) -> Unit,
 ) {
-    if (labels.isEmpty()) return
-    val measurer = rememberTextMeasurer()
-    val families = LocalAppFontFamilies.current
-    val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-    val widest = remember(labels, style, families, measurer) {
-        labels.maxOf { label ->
-            measurer.measure(
-                text = buildAppStyledText(label, families),
-                style = style,
-                maxLines = 1,
-                softWrap = false,
-            ).size.width
-        }
-    }
-    val group = if (multiple) Modifier else Modifier.selectableGroup()
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        val widestDp = with(LocalDensity.current) { widest.toDp() }
-        if (settingsChoicesFit(maxWidth, labels.size, widestDp, multiple)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().then(group),
-                horizontalArrangement = Arrangement.spacedBy(
-                    if (multiple) 8.dp else ButtonGroupDefaults.ConnectedSpaceBetween,
-                ),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
+        options.forEachIndexed { optionIndex, label ->
+            val active = optionIndex == selectedIndex
+            ToggleButton(
+                checked = active,
+                onCheckedChange = { onSelect(optionIndex) },
+                enabled = enabled,
+                shapes = when (optionIndex) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+                colors = FilledTonalToggleButtonDefaults.colors(),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics {
+                        role = Role.RadioButton
+                        selected = active
+                    },
             ) {
-                labels.forEachIndexed { index, label ->
-                    val active = checked(index)
-                    if (multiple) {
-                        CpToggleChip(
-                            checked = active,
-                            onCheckedChange = { onChange(index, it) },
-                            label = label,
-                            icon = if (active) Icons.Filled.Check else null,
-                            enabled = enabled,
-                            containerColor = cpNestedSurface(),
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        ToggleButton(
-                            checked = active,
-                            onCheckedChange = { onChange(index, true) },
-                            enabled = enabled,
-                            shapes = when (index) {
-                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                labels.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                            },
-                            colors = FilledTonalToggleButtonDefaults.colors(),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
-                            modifier = Modifier.weight(1f).semantics {
-                                role = Role.RadioButton
-                                selected = active
-                            },
-                        ) {
-                            CpText(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
-                }
-            }
-        } else {
-            Column(
-                Modifier.fillMaxWidth().then(group),
-                verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
-            ) {
-                labels.forEachIndexed { index, label ->
-                    val active = checked(index)
-                    val colors = MaterialTheme.colorScheme
-                    val choice = if (multiple) {
-                        Modifier.toggleable(active, enabled = enabled, role = Role.Checkbox) { onChange(index, it) }
-                    } else {
-                        Modifier.selectable(active, enabled = enabled, role = Role.RadioButton) { onChange(index, true) }
-                    }
-                    val shape = legacySegmentShape(index, labels.size, smooth = LocalSmoothCornersEnabled.current)
-                    Surface(
-                        shape = shape,
-                        color = if (active) colors.secondaryContainer else cpNestedSurface(),
-                        modifier = Modifier.fillMaxWidth().clip(shape).then(choice),
-                    ) {
-                        Row(
-                            modifier = Modifier.heightIn(min = CpSpacing.touchTarget)
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (multiple) {
-                                Checkbox(checked = active, enabled = enabled, onCheckedChange = null)
-                            } else {
-                                RadioButton(selected = active, enabled = enabled, onClick = null)
-                            }
-                            CpText(
-                                text = label,
-                                style = if (active) CpText.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
-                                color = when {
-                                    !enabled -> colors.onSurface.copy(alpha = 0.38f)
-                                    active -> colors.onSecondaryContainer
-                                    else -> colors.onSurface
-                                },
-                                maxLines = Int.MAX_VALUE,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
+                CpText(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -1059,49 +962,33 @@ fun SettingsTextInputItem(
         ) {
             RowTitle(title, MaterialTheme.colorScheme.onSurface)
             subtitle?.let { RowSubtitle(it, MaterialTheme.colorScheme.onSurfaceVariant) }
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                val stack = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) < 340.dp
-                val field: @Composable (Modifier) -> Unit = { bounds ->
-                    OutlinedTextField(
-                        value = draft,
-                        onValueChange = { draft = it },
-                        enabled = enabled,
-                        singleLine = true,
-                        isError = error != null,
-                        placeholder = placeholder?.let { hint -> { CpText(hint) } },
-                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                        supportingText = error?.let { msg -> { CpText(msg, maxLines = Int.MAX_VALUE) } },
-                        visualTransformation = if (obscureText) PasswordVisualTransformation() else VisualTransformation.None,
-                        modifier = bounds,
-                    )
-                }
-                val apply: @Composable () -> Unit = {
-                    if (dirty) {
-                        FilledTonalButton(
-                            onClick = { onCommit(draft) },
-                            enabled = enabled && error == null,
-                        ) {
-                            CpText(strings.common.apply)
-                        }
-                    }
-                }
-                if (stack) {
-                    Column(
-                        Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    enabled = enabled,
+                    singleLine = true,
+                    isError = error != null,
+                    placeholder = placeholder?.let { hint -> { CpText(hint) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                    supportingText = error?.let { msg -> { CpText(msg, maxLines = Int.MAX_VALUE) } },
+                    visualTransformation = if (obscureText) {
+                        PasswordVisualTransformation()
+                    } else {
+                        VisualTransformation.None
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                if (dirty) {
+                    FilledTonalButton(
+                        onClick = { onCommit(draft) },
+                        enabled = enabled && error == null,
                     ) {
-                        field(Modifier.fillMaxWidth())
-                        apply()
-                    }
-                } else {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        field(Modifier.weight(1f))
-                        apply()
+                        CpText(strings.common.apply)
                     }
                 }
             }

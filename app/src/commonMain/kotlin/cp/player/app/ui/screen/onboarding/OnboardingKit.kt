@@ -3,6 +3,7 @@
 package cp.player.app.ui.screen.onboarding
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -52,13 +53,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -83,8 +79,14 @@ import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 
-/** 轮廓变化放慢，让固定的唱片纹路与音符仍然容易辨认。 */
-private const val OnboardingHeroMorphSegmentMillis = 1600
+/** 欢迎页 Hero 区域高度：与旧版主视觉占位一致，标题 / chips 之间的节奏不变。 */
+private val OnboardingHeroAreaHeight = 216.dp
+
+/** 中央形变徽章的外接尺寸；多边形会按自身轮廓缩放填满这块方形区域。 */
+private val OnboardingHeroBadgeSize = 168.dp
+
+/** 每一段形状变换的时长（毫秒）；7 个多边形走完一整圈约 4 秒。 */
+private const val OnboardingHeroMorphSegmentMillis = 560
 
 /** 步骤小标签（「欢迎使用」「第 2 步」这类）。药丸形状，主色容器底。 */
 @Composable
@@ -244,19 +246,28 @@ internal fun OnboardingIconCollage(
 }
 
 /**
- * 音轨两侧是静态波形，中央唱片在封面的四种近圆轮廓间过渡。
- * 在绘制阶段读取时间轴，每帧只刷新唱片，不触发整个欢迎页重新测量。
+ * 欢迎页主视觉 Hero：一颗持续在 M3E 官方有机多边形（[CpCoverPolygons]）之间平滑形变的
+ * 亮色徽章，中央是音乐音符 —— 用「形状表现力」本身做高光时刻，而不是堆叠多层装饰图形。
+ *
+ * 形变复用封面同一套 [Morph] + [CpMorphShape] 绘制：无限时间轴在 `0..多边形数` 之间线性
+ * 推进，整数段决定「从哪个多边形变到下一个」，段内再套 [FastOutSlowInEasing] 缓动，
+ * 每段都从静止起、到静止收；序列首尾相接（最后一个变回第一个），循环点两侧是同一个多边形，
+ * 因此无限循环没有跳变。
+ *
+ * 不用图片资源：桌面、移动、深色、纯黑下都不需要第二套素材；填充用 `primary`、音符用
+ * `onPrimary`，配色与对比度永远跟着主题走。
  */
 @Composable
 internal fun OnboardingArtwork(modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    val polygons = remember {
-        // Cookie9Sided、Sunny、SoftBurst、Cookie4Sided 都能容纳中央的圆形唱片标签。
-        CpCoverPolygons.let { listOf(it[1], it[4], it[0], it[5]) }
-    }
+    val polygons = remember { CpCoverPolygons }
+    // 闭合循环：最后一个多边形的下一个是第一个，保证时间轴走到末尾再回到 0 时轮廓一致。
     val morphs = remember(polygons) {
-        List(polygons.size) { index -> Morph(polygons[index], polygons[(index + 1) % polygons.size]) }
+        List(polygons.size) { index ->
+            Morph(polygons[index], polygons[(index + 1) % polygons.size])
+        }
     }
+
     val transition = rememberInfiniteTransition(label = "onboarding-hero")
     val timeline by transition.animateFloat(
         initialValue = 0f,
@@ -269,63 +280,35 @@ internal fun OnboardingArtwork(modifier: Modifier = Modifier) {
         ),
         label = "onboarding-hero-timeline",
     )
-    val bars = remember { floatArrayOf(0.16f, 0.42f, 0.26f, 0.62f, 0.38f, 0.8f) }
-    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val disc = minOf(maxHeight, maxWidth * 0.66f)
-        Box(
-            Modifier
-                .width(minOf(maxWidth, disc * 1.9f))
-                .height(disc)
-                .drawBehind {
-                    val step = size.width / (bars.size * 2 + 6)
-                    bars.forEachIndexed { i, amplitude ->
-                        val x = step * (i + 0.5f)
-                        val half = amplitude * center.y
-                        val color = when (i % 3) {
-                            0 -> scheme.tertiaryContainer
-                            1 -> scheme.primaryContainer
-                            else -> scheme.secondaryContainer
-                        }
-                        fun drawBar(at: Float) {
-                            drawLine(
-                                color = color,
-                                start = Offset(at, center.y - half),
-                                end = Offset(at, center.y + half),
-                                strokeWidth = step * 0.7f,
-                                cap = StrokeCap.Round,
-                            )
-                        }
-                        drawBar(x)
-                        drawBar(size.width - x)
-                    }
-                },
-        )
+
+    val count = polygons.size
+    // timeline 恰好走到末尾时 toInt() == count，coerce 回最后一段，fraction 因而为 1。
+    val segment = timeline.toInt().coerceIn(0, count - 1)
+    val fraction = (timeline - segment.toFloat()).coerceIn(0f, 1f)
+    val heroShape = CpMorphShape(
+        start = polygons[segment],
+        morph = morphs[segment],
+        progress = FastOutSlowInEasing.transform(fraction),
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(OnboardingHeroAreaHeight),
+        contentAlignment = Alignment.Center,
+    ) {
         Box(
             modifier = Modifier
-                .size(disc)
-                .drawBehind {
-                    val position = timeline
-                    val index = position.toInt().coerceIn(polygons.indices)
-                    val progress = CpMotion.StandardEasing.transform((position - index).coerceIn(0f, 1f))
-                    val shape = CpMorphShape(polygons[index], morphs[index], progress)
-                    drawOutline(shape.createOutline(size, layoutDirection, this), scheme.primary)
-                    val radius = size.minDimension
-                    repeat(2) { groove ->
-                        drawCircle(
-                            color = scheme.onPrimary.copy(alpha = 0.22f),
-                            radius = radius * (0.29f + groove * 0.05f),
-                            style = Stroke(width = radius * 0.009f),
-                        )
-                    }
-                    drawCircle(scheme.primaryContainer, radius = radius * 0.23f)
-                },
+                .size(OnboardingHeroBadgeSize)
+                .clip(heroShape)
+                .background(scheme.primary),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.MusicNote,
                 contentDescription = null,
-                tint = scheme.onPrimaryContainer,
-                modifier = Modifier.size(disc * 0.29f),
+                tint = scheme.onPrimary,
+                modifier = Modifier.size(OnboardingHeroBadgeSize * 0.44f),
             )
         }
     }
@@ -346,37 +329,6 @@ internal fun OnboardingCard(
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), content = content)
-    }
-}
-
-/** 三项能力共享一张表面，由图标和文字层次区分。 */
-@Composable
-internal fun OnboardingFeatureRow(icon: ImageVector, title: String, body: String, spacious: Boolean) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = if (spacious) 12.dp else 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(CpSpacing.formRowGap),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(if (spacious) 28.dp else 24.dp),
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            CpText(
-                text = title,
-                style = if (spacious) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = Int.MAX_VALUE,
-            )
-            CpText(
-                text = body,
-                style = if (spacious) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = Int.MAX_VALUE,
-            )
-        }
     }
 }
 

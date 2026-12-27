@@ -51,7 +51,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -71,7 +70,6 @@ import cp.player.app.ui.theme.cpCardSurface
 /** 在普通表单和按需加载的搜索结果里使用同一分组标题，读屏可按标题跳转。 */
 @Composable
 internal fun SettingsSectionLabel(title: String) {
-    val short = LocalContentLayout.current?.short == true
     CpText(
         text = title,
         style = CpText.titleSmallEmphasized,
@@ -81,8 +79,8 @@ internal fun SettingsSectionLabel(title: String) {
             .padding(
                 start = CpSpacing.formRowHorizontal,
                 end = CpSpacing.formRowHorizontal,
-                top = if (short) 6.dp else CpSpacing.formSectionGap,
-                bottom = if (short) 4.dp else CpSpacing.formVertical,
+                top = CpSpacing.formSectionGap,
+                bottom = CpSpacing.formVertical,
             )
             .semantics { heading() },
     )
@@ -646,7 +644,7 @@ fun SettingsBadge(
     ) {
         CpText(
             text = text,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             maxLines = Int.MAX_VALUE,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -682,65 +680,54 @@ fun SettingsHeroCard(
         color = containerColor,
         modifier = modifier.fillMaxWidth(),
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(16.dp)) {
-            val small = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) < 300.dp
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(if (small) 12.dp else 16.dp),
-                ) {
-                    CpShapeBadge(
-                        icon = icon,
-                        polygon = MaterialShapes.Cookie9Sided,
-                        size = if (small) 44.dp else 52.dp,
-                        containerColor = colors.primary,
-                        contentColor = colors.onPrimary,
-                    )
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            CpText(
-                                text = title,
-                                style = if (small) CpText.titleMediumEmphasized else CpText.titleLargeEmphasized,
-                                color = colors.onSurface,
-                                maxLines = Int.MAX_VALUE,
-                            )
-                            if (!badgeText.isNullOrBlank()) {
-                                SettingsBadge(
-                                    text = badgeText,
-                                    containerColor = badgeContainerColor,
-                                    contentColor = badgeContentColor,
-                                )
-                            }
-                        }
-                        if (summary.isNotBlank() && !small) {
-                            CpText(
-                                text = summary,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.onSurfaceVariant,
-                                maxLines = Int.MAX_VALUE,
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                CpShapeBadge(
+                    icon = icon,
+                    polygon = MaterialShapes.Cookie9Sided,
+                    size = 44.dp,
+                    containerColor = colors.primary,
+                    contentColor = colors.onPrimary,
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CpText(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.onSurface,
+                            maxLines = Int.MAX_VALUE,
+                        )
+                        if (!badgeText.isNullOrBlank()) {
+                            SettingsBadge(
+                                text = badgeText,
+                                containerColor = badgeContainerColor,
+                                contentColor = badgeContentColor,
                             )
                         }
                     }
-                    if (!small) action?.invoke()
-                }
-                if (small) {
                     if (summary.isNotBlank()) {
                         CpText(
                             text = summary,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                             maxLines = Int.MAX_VALUE,
                         )
                     }
-                    action?.invoke()
                 }
-                content?.invoke(this)
+                action?.invoke()
             }
+            content?.invoke(this)
         }
     }
 }
@@ -763,7 +750,7 @@ fun SettingsSearchBar(
         onQueryChange = onQueryChange,
         onSubmit = onSubmit,
         placeholder = placeholder,
-        textStyle = MaterialTheme.typography.bodyLarge,
+        textStyle = MaterialTheme.typography.bodyMedium,
         focusRequester = focusRequester,
         height = height,
         modifier = modifier.fillMaxWidth(),

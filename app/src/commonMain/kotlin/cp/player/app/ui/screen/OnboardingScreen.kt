@@ -77,7 +77,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
 import cp.player.app.i18n.AppLanguage
@@ -102,7 +101,6 @@ import cp.player.app.ui.screen.onboarding.OnboardingArtwork
 import cp.player.app.ui.screen.onboarding.OnboardingBottomBar
 import cp.player.app.ui.screen.onboarding.OnboardingCard
 import cp.player.app.ui.screen.onboarding.OnboardingChips
-import cp.player.app.ui.screen.onboarding.OnboardingFeatureRow
 import cp.player.app.ui.screen.onboarding.OnboardingFrame
 import cp.player.app.ui.screen.onboarding.OnboardingHeader
 import cp.player.app.ui.screen.onboarding.OnboardingIconCollage
@@ -111,7 +109,6 @@ import cp.player.app.ui.screen.onboarding.OnboardingOptionCard
 import cp.player.app.ui.screen.onboarding.OnboardingStepLayout
 import cp.player.app.ui.screen.onboarding.OnboardingSummaryRow
 import cp.player.app.ui.screen.onboarding.OnboardingTabs
-import cp.player.app.ui.screen.onboarding.onboardingUsesColumns
 import cp.player.app.ui.theme.ThemeMode
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
@@ -627,64 +624,34 @@ internal fun OnboardingContent(
 
 @Composable
 private fun OnboardingWelcomePage() {
+    val s = cpStrings().onboarding
     var showConsent by remember { mutableStateOf(false) }
-    val showDetails = { showConsent = true }
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val height = maxHeight
-        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-        if (onboardingUsesColumns(maxWidth, height)) {
-            val short = height < 380.dp
-            OnboardingStepLayout(
-                intro = {
-                    if (!short) {
-                        WelcomeTitle()
-                        Spacer(Modifier.height(24.dp))
-                    }
-                    val artworkHeight = if (short) height - 16.dp else height * 0.48f
-                    OnboardingArtwork(Modifier.height(artworkHeight.coerceIn(96.dp, 324.dp)))
-                },
-            ) {
-                if (short) {
-                    WelcomeTitle(showEyebrow = height / scale >= 184.dp)
-                } else {
-                    WelcomeFeatures(spacious = height > 480.dp)
-                }
-                Spacer(Modifier.height(8.dp))
-                OnboardingConsentNote(showDetails)
-            }
-        } else {
-            // 先给数据说明留出真实行高。屏幕再矮，滚动范围也只包括上方图文。
-            val full = height >= 620.dp && scale <= 1.15f
-            val compact = height / scale < 410.dp
-            val artworkHeight = when {
-                full -> height * 0.29f
-                compact -> height * 0.34f
-                else -> height * 0.42f
-            }
-            Column(
-                modifier = Modifier.widthIn(max = 560.dp).fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState())
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 20.dp),
-                ) {
-                    WelcomeTitle(showEyebrow = !compact)
-                    OnboardingArtwork(Modifier.height(artworkHeight.coerceIn(84.dp, 324.dp)))
-                    if (full) {
-                        WelcomeFeatures(spacious = height >= 800.dp)
-                    } else if (height / scale >= 280.dp) {
-                        val s = cpStrings().onboarding
-                        OnboardingChips(listOf(s.welcomeChipLocal, s.welcomeChipProvider, s.welcomeChipDesktop))
-                    }
-                }
-                OnboardingConsentNote(showDetails)
-            }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 620.dp)
+                .fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            OnboardingHeader(
+                eyebrow = s.welcomeEyebrow,
+                title = s.welcomeTitleLead,
+                accentTitle = s.welcomeTitleAccent,
+            )
+            Spacer(Modifier.height(12.dp))
+            OnboardingArtwork()
+            Spacer(Modifier.height(12.dp))
+            OnboardingChips(
+                labels = listOf(s.welcomeChipLocal, s.welcomeChipProvider, s.welcomeChipDesktop),
+            )
+            Spacer(Modifier.height(16.dp))
+            OnboardingConsentNote(onDetails = { showConsent = true })
         }
     }
     if (showConsent) {
@@ -692,52 +659,31 @@ private fun OnboardingWelcomePage() {
     }
 }
 
-@Composable
-private fun WelcomeTitle(showEyebrow: Boolean = true) {
-    val s = cpStrings().onboarding
-    OnboardingHeader(
-        eyebrow = s.welcomeEyebrow.takeIf { showEyebrow },
-        title = s.welcomeTitleLead,
-        accentTitle = s.welcomeTitleAccent,
-    )
-}
-
-@Composable
-private fun WelcomeFeatures(spacious: Boolean) {
-    val s = cpStrings().onboarding
-    OnboardingCard {
-        OnboardingFeatureRow(Icons.Filled.LibraryMusic, s.welcomeFeatureLocalTitle, s.welcomeFeatureLocalBody, spacious)
-        OnboardingFeatureRow(Icons.Rounded.Extension, s.welcomeFeatureProviderTitle, s.welcomeFeatureProviderBody, spacious)
-        OnboardingFeatureRow(Icons.Filled.SwapHoriz, s.welcomeFeatureSyncTitle, s.welcomeFeatureSyncBody, spacious)
-    }
-}
-
-/** 整句都可点击。放不下时优先把说明链接整体移到下一行。 */
+/** 欢迎页底部的小字合规提示：一句话说明「继续使用 = 同意」，详情可点开。 */
 @Composable
 private fun OnboardingConsentNote(onDetails: () -> Unit) {
     val s = cpStrings().onboarding
-    TextButton(
-        onClick = onDetails,
-        shapes = ButtonDefaults.shapes(),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-            itemVerticalAlignment = Alignment.CenterVertically,
+        CpText(
+            text = s.consentHint,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+            textAlign = TextAlign.Center,
+            maxLines = Int.MAX_VALUE,
+        )
+        TextButton(
+            onClick = onDetails,
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+            modifier = Modifier.height(28.dp),
         ) {
             CpText(
-                text = s.consentHint.trimEnd(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = Int.MAX_VALUE,
-            )
-            CpText(
                 text = s.consentDetails,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold,
-                textDecoration = TextDecoration.Underline,
                 textAlign = TextAlign.Center,
                 maxLines = Int.MAX_VALUE,
             )
