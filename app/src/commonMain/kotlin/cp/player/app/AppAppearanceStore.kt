@@ -52,6 +52,7 @@ internal class AppAppearanceStore(
         const val KEY_PLAYER_COVER_SCOPE = "player_cover_scope"
         const val KEY_PURE_BLACK = "pure_black"
         const val KEY_SMOOTH_CORNERS = "smooth_corners"
+        const val KEY_DESKTOP_CONTEXT_MENU_LARGE = "desktop_context_menu_large"
         const val KEY_FLUID_BACKGROUND = "fluid_background"
         const val KEY_FLUID_BACKGROUND_STYLE = "fluid_background_style"
         const val KEY_FLUID_BACKGROUND_FPS = "fluid_background_fps"
@@ -129,7 +130,8 @@ internal class AppAppearanceStore(
     )
 
     val pureBlackPref = boolPref(settingsProvider, KEY_PURE_BLACK, default = false)
-    val smoothCornersPref = boolPref(settingsProvider, KEY_SMOOTH_CORNERS, default = true)
+    val smoothCornersPref = boolPref(settingsProvider, KEY_SMOOTH_CORNERS, default = false)
+    val desktopContextMenuLargePref = boolPref(settingsProvider, KEY_DESKTOP_CONTEXT_MENU_LARGE, default = false)
 
     private val _coverSeed = MutableStateFlow<Color?>(null)
     val coverSeedFlow: StateFlow<Color?> = _coverSeed.asStateFlow()

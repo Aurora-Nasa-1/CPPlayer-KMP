@@ -38,6 +38,7 @@ import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.PlaylistOptionsSheet
 import cp.player.app.ui.component.SongDetailInfoDialog
+import cp.player.app.ui.component.SongMetadataEditorDialog
 import cp.player.app.ui.component.SongOptionsSheet
 import cp.player.app.ui.component.rememberConfirmState
 import cp.player.app.ui.component.songShareText
@@ -138,6 +139,7 @@ internal fun LocalLibraryTab(
     var deleteTargetSong by remember { mutableStateOf<LocalMediaItem?>(null) }
     var removeTargetSong by remember { mutableStateOf<LocalMediaItem?>(null) }
     var showInfoTrack by remember { mutableStateOf<TrackSummary?>(null) }
+    var editTargetTrack by remember { mutableStateOf<TrackSummary?>(null) }
     var optionsTargetSong by remember { mutableStateOf<LocalMediaItem?>(null) }
     var optionsTargetPlaylist by remember { mutableStateOf<LocalPlaylist?>(null) }
 
@@ -573,6 +575,13 @@ internal fun LocalLibraryTab(
         )
     }
 
+    editTargetTrack?.let { track ->
+        SongMetadataEditorDialog(
+            track = AppModel.trackMetadata.applyTo(track),
+            onDismiss = { editTargetTrack = null },
+        )
+    }
+
     optionsTargetPlaylist?.let { pl ->
         val itemsByPath = remember(state.localAudioItems) { state.localAudioItems.associateBy { it.path } }
         val tracks = remember(pl.trackPaths, itemsByPath) {
@@ -698,6 +707,9 @@ internal fun LocalLibraryTab(
             onDownload = {},
             onShowInfo = {
                 showInfoTrack = trackSummary
+            },
+            onEditMetadata = {
+                editTargetTrack = trackSummary
             },
             onShare = {
                 if (!song.originalMediaId.isNullOrBlank()) {

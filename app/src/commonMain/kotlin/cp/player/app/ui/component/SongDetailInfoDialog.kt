@@ -22,10 +22,12 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Sell
@@ -86,8 +88,11 @@ fun SongDetailInfoDialog(
     val activeProvider by AppModel.activeProviderFlow.collectAsState()
     val localPath = remember(track.id) { resolveAnalyzableLocalPath(track.id) }
     val isLocal = remember(track.id) { localTrackPath(track.id) != null }
+    val overrides by AppModel.trackMetadata.overridesFlow.collectAsState()
+    val effectiveTrack = remember(track, overrides) { AppModel.trackMetadata.applyTo(track) }
     var showSpectrum by remember(track.id) { mutableStateOf(false) }
     var showRealtimeSpectrum by remember(track.id) { mutableStateOf(false) }
+    var showEditor by remember(track.id) { mutableStateOf(false) }
     val localItem = remember(track.id) {
         localPath?.let { path ->
             runCatching {
@@ -155,7 +160,7 @@ fun SongDetailInfoDialog(
                     contentAlignment = Alignment.Center,
                 ) {
                     CpArtworkImage(
-                        request = rememberCoverImageRequest(track.coverUrl, targetPx = 192, placeholderBucketPx = 128),
+                        request = rememberCoverImageRequest(effectiveTrack.coverUrl, targetPx = 192, placeholderBucketPx = 128),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         placeholderCorner = 26.dp,
@@ -164,14 +169,18 @@ fun SongDetailInfoDialog(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     CpText(
-                        text = current?.name?.takeIf { it.isNotBlank() } ?: track.name,
+                        text = AppModel.trackMetadata.overrideOf(track.id)?.title
+                            ?: current?.name?.takeIf { it.isNotBlank() }
+                            ?: effectiveTrack.name,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurface,
                         maxLines = 2,
                     )
                     CpText(
-                        text = current?.artist?.takeIf { it.isNotBlank() } ?: track.artist,
+                        text = AppModel.trackMetadata.overrideOf(track.id)?.artist
+                            ?: current?.artist?.takeIf { it.isNotBlank() }
+                            ?: effectiveTrack.artist,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
@@ -430,6 +439,37 @@ fun SongDetailInfoDialog(
                             ),
                         )
                     }
+                    add(
+                        DetailRow(
+                            label = if (isZh) "编辑歌曲信息" else "Edit Song Info",
+                            value = if (isZh) "修改标签、搜索网络一键替换、歌词与高级工具" else "Edit tags, search & replace, lyrics & tools",
+                            icon = Icons.Rounded.Edit,
+                            onClick = { showEditor = true },
+                        ),
+                    )
+                    if (cp.player.app.platform.isAndroidPlatform() && !localPath.isNullOrBlank()) {
+                        add(
+                            DetailRow(
+                                label = if (isZh) "使用 Lyrico 外部编辑" else "Edit in Lyrico",
+                                value = if (cp.player.app.platform.isLyricoInstalled()) {
+                                    if (isZh) "直接修改音频文件标签、内嵌歌词与封面" else "Edit embedded tags, lyrics & cover in Lyrico"
+                                } else {
+                                    if (isZh) "未安装 Lyrico，点击查看下载与接入说明" else "Lyrico not installed; tap to get it"
+                                },
+                                icon = Icons.Rounded.OpenInNew,
+                                onClick = {
+                                    when (cp.player.app.platform.launchLyricoExternalEdit(localPath)) {
+                                        cp.player.app.platform.LyricoLaunchResult.LAUNCHED ->
+                                            UiEvents.notify(if (isZh) "已打开 Lyrico，保存返回后自动刷新" else "Opened in Lyrico")
+                                        cp.player.app.platform.LyricoLaunchResult.NOT_INSTALLED ->
+                                            cp.player.app.platform.openUrl(cp.player.app.platform.LYRICO_RELEASE_URL)
+                                        else ->
+                                            UiEvents.notify(if (isZh) "调起 Lyrico 失败" else "Failed to launch Lyrico")
+                                    }
+                                },
+                            ),
+                        )
+                    }
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
@@ -512,6 +552,13 @@ fun SongDetailInfoDialog(
         RealtimeSpectrumDialog(
             track = track,
             onDismiss = { showRealtimeSpectrum = false },
+        )
+    }
+
+    if (showEditor) {
+        SongMetadataEditorDialog(
+            track = effectiveTrack,
+            onDismiss = { showEditor = false },
         )
     }
 }

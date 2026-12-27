@@ -983,6 +983,71 @@ class PlaybackControllerImpl(
         return "$trimmed ($tag)"
     }
 
+    override fun updateTrackMetadata(
+        mediaId: String,
+        updated: cp.player.core.music.TrackSummary,
+        overrideLyrics: String?,
+    ) {
+        val canonicalTarget = cp.player.core.music.CPMediaId.toCanonicalMediaId(mediaId)
+        val rawTarget = cp.player.core.music.CPMediaId.toRawResourceId(mediaId)
+        var anyMatched = false
+        for (entry in queueManager.entries) {
+            val entryCanonical = cp.player.core.music.CPMediaId.toCanonicalMediaId(entry.mediaId)
+            val entryRaw = cp.player.core.music.CPMediaId.toRawResourceId(entry.mediaId)
+            val matched = entry.mediaId == mediaId ||
+                entryCanonical == canonicalTarget ||
+                (rawTarget.isNotBlank() && !cp.player.core.music.CPMediaId.isLocal(entry.mediaId) && entryRaw == rawTarget)
+            if (matched) {
+                entry.summary = updated.copy(id = entry.summary?.id ?: entry.mediaId)
+                anyMatched = true
+            }
+        }
+        val currentEntry = queueManager.currentEntry
+        val currentStateTrack = _state.value.currentTrack
+        val matchesCurrent = currentEntry != null && (
+            currentEntry.mediaId == mediaId ||
+                cp.player.core.music.CPMediaId.toCanonicalMediaId(currentEntry.mediaId) == canonicalTarget ||
+                (currentStateTrack?.id == mediaId)
+            )
+        if (matchesCurrent) {
+            val applied = updated.copy(id = currentStateTrack?.id ?: currentEntry!!.mediaId)
+            val pos = _state.value.positionMs
+            val parsedLyrics = overrideLyrics?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { LyricsParser.parseText(raw) }.getOrNull()?.takeIf { it.isNotEmpty() }
+            }
+            updateState { st ->
+                if (parsedLyrics != null) {
+                    val nextLyrics = LyricsState.Success(parsedLyrics)
+                    st.copy(
+                        currentTrack = applied,
+                        lyrics = nextLyrics,
+                        lyricsInfo = cp.player.core.model.LyricsInfo(
+                            source = "Custom",
+                            format = if (rawLooksLikeTtml(overrideLyrics)) "TTML" else "LRC",
+                            hasWordLevel = parsedLyrics.any { it.words.isNotEmpty() },
+                            hasTranslation = parsedLyrics.any { !it.translation.isNullOrBlank() },
+                            hasPhonetic = parsedLyrics.any { !it.romanization.isNullOrBlank() },
+                        ),
+                        activeLyricIndex = computeLyricIndex(nextLyrics, pos),
+                    )
+                } else {
+                    st.copy(currentTrack = applied)
+                }
+            }
+            if (parsedLyrics == null) {
+                scope.launch { refreshLyrics() }
+            }
+        }
+        if (anyMatched) {
+            pushQueueState()
+        }
+    }
+
+    private fun rawLooksLikeTtml(raw: String?): Boolean {
+        val trimmed = raw?.trimStart() ?: return false
+        return trimmed.startsWith("<tt", ignoreCase = true) || trimmed.startsWith("<?xml", ignoreCase = true)
+    }
+
     // ============ 音量 / 音效 / 释放 ============
 
     @Volatile private var lyricLatencyOffsetMs: Int = 0

@@ -164,6 +164,18 @@ interface PlaybackController {
         targetLanguageOverride: String? = null,
     ): Result<Int> = Result.failure(UnsupportedOperationException("当前播放器不支持 AI 歌词翻译"))
 
+    /**
+     * 原地更新指定曲目的展示元数据（与可选自定义歌词），不中断当前播放。
+     *
+     * 用于歌曲信息编辑、一键替换或外部编辑器（如 Lyrico）保存返回后的即时刷新。
+     * 默认空实现，确保测试假实现无需改动。
+     */
+    fun updateTrackMetadata(
+        mediaId: String,
+        updated: cp.player.core.music.TrackSummary,
+        overrideLyrics: String? = null,
+    ) {}
+
     // ============ 音效 ============
 
     /**

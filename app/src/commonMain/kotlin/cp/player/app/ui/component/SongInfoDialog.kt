@@ -25,9 +25,11 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
@@ -271,8 +273,11 @@ fun SongInfoDialog(
     val canSwitchQuality = qualityLevel.isNotBlank() && onSelectQuality != null
     var selectedTab by remember { mutableStateOf(1) } // 0 = 音质, 1 = 信息
     val analyzablePath = remember(track.id) { resolveAnalyzableLocalPath(track.id) }
+    val overrides by AppModel.trackMetadata.overridesFlow.collectAsState()
+    val effectiveTrack = remember(track, overrides) { AppModel.trackMetadata.applyTo(track) }
     var showSpectrum by remember(track.id) { mutableStateOf(false) }
     var showRealtimeSpectrum by remember(track.id) { mutableStateOf(false) }
+    var showEditor by remember(track.id) { mutableStateOf(false) }
 
     val sheetBody: @Composable () -> Unit = {
         val colors = MaterialTheme.colorScheme
@@ -322,7 +327,7 @@ fun SongInfoDialog(
                     contentAlignment = Alignment.Center,
                 ) {
                     CpArtworkImage(
-                        request = rememberCoverImageRequest(track.coverUrl, targetPx = 192, placeholderBucketPx = 128),
+                        request = rememberCoverImageRequest(effectiveTrack.coverUrl, targetPx = 192, placeholderBucketPx = 128),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         placeholderCorner = 26.dp,
@@ -331,15 +336,15 @@ fun SongInfoDialog(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     CpText(
-                        text = track.name,
+                        text = effectiveTrack.name,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurface,
                         maxLines = 2,
                     )
-                    if (track.artist.isNotBlank()) {
+                    if (effectiveTrack.artist.isNotBlank()) {
                         CpText(
-                            text = track.artist,
+                            text = effectiveTrack.artist,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                             maxLines = 1,
@@ -428,7 +433,7 @@ fun SongInfoDialog(
                         SheetInfoRowList(
                             buildSongInfoRows(
                                 isZh = isZh,
-                                track = track,
+                                track = effectiveTrack,
                                 sourceLine = sourceLine,
                                 audioSummary = audioSummary,
                                 lyricsSummary = lyricsSummary,
@@ -441,13 +446,46 @@ fun SongInfoDialog(
                                     icon = Icons.Rounded.GraphicEq,
                                     onClick = { showRealtimeSpectrum = true },
                                 ),
-                            ) + if (!analyzablePath.isNullOrBlank()) {
+                            ) + (if (!analyzablePath.isNullOrBlank()) {
                                 listOf(
                                     SheetInfoRow(
                                         label = if (isZh) "频谱与音质分析" else "Spectrum & Quality",
                                         value = if (isZh) "检测高频截断、真假无损与位深网格" else "Inspect cutoff, lossless validity & bit depth",
                                         icon = Icons.Rounded.GraphicEq,
                                         onClick = { showSpectrum = true },
+                                    ),
+                                )
+                            } else emptyList()) + listOf(
+                                SheetInfoRow(
+                                    label = if (isZh) "编辑歌曲信息" else "Edit Song Info",
+                                    value = if (isZh) "修改标签、搜索网络一键替换、歌词与高级工具" else "Edit tags, search & replace, lyrics & tools",
+                                    icon = Icons.Rounded.Edit,
+                                    onClick = { showEditor = true },
+                                ),
+                            ) + if (cp.player.app.platform.isAndroidPlatform() && !analyzablePath.isNullOrBlank()) {
+                                listOf(
+                                    SheetInfoRow(
+                                        label = if (isZh) "使用 Lyrico 外部编辑" else "Edit in Lyrico",
+                                        value = if (cp.player.app.platform.isLyricoInstalled()) {
+                                            if (isZh) "直接修改音频文件标签、内嵌歌词与封面" else "Edit embedded tags, lyrics & cover in Lyrico"
+                                        } else {
+                                            if (isZh) "未安装 Lyrico，点击查看下载与接入说明" else "Lyrico not installed; tap to get it"
+                                        },
+                                        icon = Icons.Rounded.OpenInNew,
+                                        onClick = {
+                                            when (cp.player.app.platform.launchLyricoExternalEdit(analyzablePath)) {
+                                                cp.player.app.platform.LyricoLaunchResult.LAUNCHED ->
+                                                    cp.player.app.ui.util.UiEvents.notify(
+                                                        if (isZh) "已打开 Lyrico，保存返回后自动刷新" else "Opened in Lyrico",
+                                                    )
+                                                cp.player.app.platform.LyricoLaunchResult.NOT_INSTALLED ->
+                                                    cp.player.app.platform.openUrl(cp.player.app.platform.LYRICO_RELEASE_URL)
+                                                else ->
+                                                    cp.player.app.ui.util.UiEvents.notify(
+                                                        if (isZh) "调起 Lyrico 失败" else "Failed to launch Lyrico",
+                                                    )
+                                            }
+                                        },
                                     ),
                                 )
                             } else emptyList(),
@@ -501,6 +539,13 @@ fun SongInfoDialog(
         RealtimeSpectrumDialog(
             track = track,
             onDismiss = { showRealtimeSpectrum = false },
+        )
+    }
+
+    if (showEditor) {
+        SongMetadataEditorDialog(
+            track = effectiveTrack,
+            onDismiss = { showEditor = false },
         )
     }
 }

@@ -107,6 +107,65 @@ internal val SheetRowIconGap = 16.dp
 internal val SheetRowTrailingIconSize = 21.dp
 
 /**
+ * 「更多」弹层 / 抽屉的尺寸档位。
+ *
+ * - 移动端（[LocalWindowChromeActive] 为假）：始终使用放大触控规格（`58dp` 行高 / `80dp` 快捷块）。
+ * - 桌面端（[LocalWindowChromeActive] 为真）：默认使用普通紧凑规格；
+ *   在外观设置开启「桌面端更多菜单放大」（[LocalDesktopContextMenuLarge]）后切换为放大规格。
+ */
+internal data class MoreSheetMetrics(
+    val quickActionHeight: Dp,
+    val quickActionRadius: Dp,
+    val quickActionPressedRadius: Dp,
+    val quickActionGap: Dp,
+    val quickActionIconScale: Float,
+    val rowMinHeight: Dp,
+    val rowHorizontalPadding: Dp,
+    val rowVerticalPadding: Dp,
+    val rowIconSize: Dp,
+    val rowIconGap: Dp,
+    val rowTrailingIconSize: Dp,
+    val large: Boolean,
+)
+
+private val LargeMoreSheetMetrics = MoreSheetMetrics(
+    quickActionHeight = SheetQuickActionHeight,
+    quickActionRadius = SheetQuickActionRadius,
+    quickActionPressedRadius = 18.dp,
+    quickActionGap = SheetQuickActionGap,
+    quickActionIconScale = 1f,
+    rowMinHeight = SheetRowMinHeight,
+    rowHorizontalPadding = SheetRowHorizontalPadding,
+    rowVerticalPadding = SheetRowVerticalPadding,
+    rowIconSize = SheetRowIconSize,
+    rowIconGap = SheetRowIconGap,
+    rowTrailingIconSize = SheetRowTrailingIconSize,
+    large = true,
+)
+
+private val CompactMoreSheetMetrics = MoreSheetMetrics(
+    quickActionHeight = 58.dp,
+    quickActionRadius = 20.dp,
+    quickActionPressedRadius = 14.dp,
+    quickActionGap = 6.dp,
+    quickActionIconScale = 0.78f,
+    rowMinHeight = 46.dp,
+    rowHorizontalPadding = 14.dp,
+    rowVerticalPadding = 10.dp,
+    rowIconSize = 20.dp,
+    rowIconGap = 12.dp,
+    rowTrailingIconSize = 18.dp,
+    large = false,
+)
+
+@Composable
+internal fun rememberMoreSheetMetrics(): MoreSheetMetrics {
+    val isDesktop = LocalWindowChromeActive.current
+    val desktopLarge = LocalDesktopContextMenuLarge.current
+    return if (isDesktop && !desktopLarge) CompactMoreSheetMetrics else LargeMoreSheetMetrics
+}
+
+/**
  * 歌曲「更多」弹层 —— 手机端**唯一**一份。
  *
  * ## 版式（M3 Expressive，双页 + 底部胶囊切换坞）
@@ -155,6 +214,7 @@ fun SongOptionsSheet(
     onAddToPlaylist: () -> Unit,
     onDownload: () -> Unit,
     onShowInfo: () -> Unit = {},
+    onEditMetadata: (() -> Unit)? = null,
     onShare: () -> Unit = {},
     onPlayMv: (() -> Unit)? = null,
     coverUrl: String? = null,
@@ -187,6 +247,7 @@ fun SongOptionsSheet(
             onAddToPlaylist = onAddToPlaylist,
             onDownload = onDownload,
             onShowInfo = onShowInfo,
+            onEditMetadata = onEditMetadata,
             onShare = onShare,
             onPlayMv = onPlayMv,
             coverUrl = coverUrl,
@@ -232,6 +293,7 @@ fun SongOptionsSheet(
             onAddToPlaylist = actions.onAddToPlaylist,
             onDownload = actions.onDownload,
             onShowInfo = actions.onShowInfo,
+            onEditMetadata = actions.onEditMetadata,
             onShare = actions.onShare,
             onPlayMv = actions.onPlayMv,
             coverUrl = track.coverUrl,
@@ -262,6 +324,7 @@ internal fun SongOptionsSheetContent(
     onAddToPlaylist: (() -> Unit)?,
     onDownload: (() -> Unit)?,
     onShowInfo: (() -> Unit)? = {},
+    onEditMetadata: (() -> Unit)? = null,
     onShare: (() -> Unit)? = {},
     onPlayMv: (() -> Unit)? = null,
     coverUrl: String? = null,
@@ -338,6 +401,9 @@ internal fun SongOptionsSheetContent(
                             onShowInfo = onShowInfo,
                             onOpenFullInfo = {
                                 onShowInfo?.let { feedback.run(s.player.songInfo, it, true) }
+                            },
+                            onEditMetadata = onEditMetadata?.let { edit ->
+                                { feedback.run(s.contextMenu.editSongInfo, edit, true) }
                             },
                         )
                     } else {
@@ -476,6 +542,22 @@ internal fun SongOptionsSheetContent(
                                         )
                                     )
                                 }
+                                if (onEditMetadata != null) {
+                                    add(
+                                        SheetAction(
+                                            label = s.contextMenu.editSongInfo,
+                                            icon = Icons.Filled.Edit,
+                                            showChevron = true,
+                                            onClick = {
+                                                feedback.run(
+                                                    s.contextMenu.editSongInfo,
+                                                    { onEditMetadata() },
+                                                    true,
+                                                )
+                                            },
+                                        )
+                                    )
+                                }
                             }
                             if (actionRows.isNotEmpty()) {
                                 SheetActionGroup(actionRows)
@@ -568,21 +650,32 @@ private fun SongSheetInfoPage(
     artistName: String,
     onShowInfo: (() -> Unit)?,
     onOpenFullInfo: () -> Unit,
+    onEditMetadata: (() -> Unit)? = null,
 ) {
     val s = cpStrings()
     val isZh = s.player.songInfo == "歌曲信息"
     val sourceLine = trackInfo?.let { rememberSongSourceLine(it.id) }
-    val tail = if (onShowInfo != null) {
-        listOf(
-            SheetInfoRow(
-                label = s.player.songInfo,
-                value = if (isZh) "音质与歌词详情" else "Quality & lyrics",
-                icon = Icons.Filled.Info,
-                onClick = onOpenFullInfo,
-            ),
-        )
-    } else {
-        emptyList()
+    val tail = buildList {
+        if (onShowInfo != null) {
+            add(
+                SheetInfoRow(
+                    label = s.player.songInfo,
+                    value = if (isZh) "音质与歌词详情" else "Quality & lyrics",
+                    icon = Icons.Filled.Info,
+                    onClick = onOpenFullInfo,
+                ),
+            )
+        }
+        if (onEditMetadata != null) {
+            add(
+                SheetInfoRow(
+                    label = s.contextMenu.editSongInfo,
+                    value = if (isZh) "编辑标签、搜索替换与 Lyrico" else "Edit tags, search & Lyrico",
+                    icon = Icons.Filled.Edit,
+                    onClick = onEditMetadata,
+                ),
+            )
+        }
     }
     SheetInfoRowList(
         buildSongInfoRows(
@@ -1097,13 +1190,15 @@ internal fun SheetQuickActionRow(
     modifier: Modifier = Modifier,
 ) {
     if (primaryAction == null && secondaryActions.isEmpty()) return
+    val metrics = rememberMoreSheetMetrics()
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(SheetQuickActionGap),
+        horizontalArrangement = Arrangement.spacedBy(metrics.quickActionGap),
     ) {
         if (primaryAction != null) {
             SheetQuickActionTile(
                 action = primaryAction,
+                metrics = metrics,
                 modifier = Modifier.weight(if (secondaryActions.isNotEmpty()) 2f else 1f),
                 labelKey = "sheetQuickCornerPrimary",
             )
@@ -1111,11 +1206,12 @@ internal fun SheetQuickActionRow(
         if (secondaryActions.isNotEmpty()) {
             Row(
                 modifier = Modifier.weight(if (primaryAction != null) 3f else 1f),
-                horizontalArrangement = Arrangement.spacedBy(SheetQuickActionGap),
+                horizontalArrangement = Arrangement.spacedBy(metrics.quickActionGap),
             ) {
                 secondaryActions.forEachIndexed { idx, action ->
                     SheetQuickActionTile(
                         action = action,
+                        metrics = metrics,
                         modifier = Modifier.weight(1f),
                         labelKey = "sheetQuickCorner$idx",
                     )
@@ -1128,6 +1224,7 @@ internal fun SheetQuickActionRow(
 @Composable
 private fun SheetQuickActionTile(
     action: SheetQuickAction,
+    metrics: MoreSheetMetrics,
     modifier: Modifier = Modifier,
     labelKey: String = "songSheetQuickCorner",
 ) {
@@ -1135,7 +1232,7 @@ private fun SheetQuickActionTile(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val corner by animateDpAsState(
-        targetValue = if (pressed) 18.dp else SheetQuickActionRadius,
+        targetValue = if (pressed) metrics.quickActionPressedRadius else metrics.quickActionRadius,
         animationSpec = CpMotion.spatialFast(),
         label = labelKey,
     )
@@ -1157,7 +1254,7 @@ private fun SheetQuickActionTile(
             action.onClick()
         },
         modifier = modifier
-            .height(SheetQuickActionHeight)
+            .height(metrics.quickActionHeight)
             .cpPressScale(interaction, pressedScale = 0.96f),
         shape = cp.player.app.ui.theme.rememberCpCornerShape(corner),
         color = bg,
@@ -1171,7 +1268,7 @@ private fun SheetQuickActionTile(
             Icon(
                 imageVector = action.icon,
                 contentDescription = action.contentDescription,
-                modifier = Modifier.size(action.iconSize),
+                modifier = Modifier.size(action.iconSize * metrics.quickActionIconScale),
             )
         }
     }
@@ -1258,6 +1355,7 @@ private fun SheetActionGroup(actions: List<SheetAction>) {
 
 @Composable
 private fun SheetActionRow(action: SheetAction, index: Int, total: Int) {
+    val metrics = rememberMoreSheetMetrics()
     val contentColor = when {
         !action.enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
         action.danger -> MaterialTheme.colorScheme.error
@@ -1288,25 +1386,25 @@ private fun SheetActionRow(action: SheetAction, index: Int, total: Int) {
         interactionSource = interaction,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = SheetRowMinHeight)
+            .heightIn(min = metrics.rowMinHeight)
             .cpPressScale(interaction, pressedScale = 0.985f),
         shape = morphShape,
         color = cpSheetInnerSurface(),
     ) {
         Row(
-            Modifier.fillMaxSize().padding(horizontal = SheetRowHorizontalPadding, vertical = SheetRowVerticalPadding),
+            Modifier.fillMaxSize().padding(horizontal = metrics.rowHorizontalPadding, vertical = metrics.rowVerticalPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 action.icon,
                 contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(SheetRowIconSize),
+                modifier = Modifier.size(metrics.rowIconSize),
             )
-            Spacer(Modifier.width(SheetRowIconGap))
+            Spacer(Modifier.width(metrics.rowIconGap))
             CpText(
                 action.label,
-                style = MaterialTheme.typography.titleMedium,
+                style = if (metrics.large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
                 fontWeight = if (action.selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = contentColor,
                 maxLines = 1,
@@ -1317,14 +1415,14 @@ private fun SheetActionRow(action: SheetAction, index: Int, total: Int) {
                     Icons.Filled.Check,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(SheetRowTrailingIconSize),
+                    modifier = Modifier.size(metrics.rowTrailingIconSize),
                 )
             } else if (action.showChevron) {
                 Icon(
                     Icons.Rounded.ChevronRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(SheetRowTrailingIconSize),
+                    modifier = Modifier.size(metrics.rowTrailingIconSize),
                 )
             }
         }

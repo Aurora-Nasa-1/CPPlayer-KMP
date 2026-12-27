@@ -248,6 +248,7 @@ fun QueueContent(
     var addToPlaylistTarget by remember { mutableStateOf<QueueItem?>(null) }
     var addToLocalPlaylistTarget by remember { mutableStateOf<QueueItem?>(null) }
     var detailTarget by remember { mutableStateOf<QueueItem?>(null) }
+    var editTarget by remember { mutableStateOf<TrackSummary?>(null) }
     var optionsTarget by remember { mutableStateOf<Pair<Int, QueueItem>?>(null) }
     // 「清空队列」二次确认，防止误触。
     val confirm = rememberConfirmState()
@@ -868,6 +869,7 @@ fun QueueContent(
             },
             onDownload = { cp.player.app.AppModel.downloadTrack(track) },
             onShowInfo = { detailTarget = item },
+            onEditMetadata = { editTarget = track },
             onShare = {
                 val rid = runCatching { CPMediaId.parse(item.mediaId).resourceId }.getOrDefault(item.mediaId)
                 shareText("「${item.title}」 https://music.163.com/#/song?id=$rid")
@@ -896,6 +898,13 @@ fun QueueContent(
         SongDetailInfoDialog(
             track = item.toTrackSummary(),
             onDismiss = { detailTarget = null },
+        )
+    }
+
+    editTarget?.let { track ->
+        SongMetadataEditorDialog(
+            track = cp.player.app.AppModel.trackMetadata.applyTo(track),
+            onDismiss = { editTarget = null },
         )
     }
 
@@ -938,6 +947,7 @@ private fun QueueOverlayActionButton(
 ) {
     val colors = MaterialTheme.colorScheme
     val isDark = LocalIsDarkTheme.current
+    val metrics = rememberMoreSheetMetrics()
     val containerColor = when {
         !enabled -> colors.surfaceContainerHigh.copy(alpha = 0.65f)
         danger -> colors.errorContainer
@@ -958,23 +968,23 @@ private fun QueueOverlayActionButton(
         shadowElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp),
+            .height(metrics.rowMinHeight),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = metrics.rowHorizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(metrics.rowIconGap),
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(metrics.rowIconSize),
             )
             CpText(
                 text = label,
-                style = MaterialTheme.typography.titleMedium,
+                style = if (metrics.large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = contentColor,
                 maxLines = 1,

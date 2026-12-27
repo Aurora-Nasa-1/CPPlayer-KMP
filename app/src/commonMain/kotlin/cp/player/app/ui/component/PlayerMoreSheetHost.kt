@@ -50,6 +50,7 @@ class PlayerMoreSheetState {
     var showAddToPlaylist by mutableStateOf(false)
     var showSleepTimer by mutableStateOf(false)
     var showSongInfo by mutableStateOf(false)
+    var showMetadataEditor by mutableStateOf(false)
     var showDevicePicker by mutableStateOf(false)
     var showSimilarSongs by mutableStateOf(false)
     var showLyricOffset by mutableStateOf(false)
@@ -138,6 +139,7 @@ fun PlayerMoreSheets(
                 shareText("${track.name} - ${track.artist}\nhttps://music.163.com/song?id=${runCatching { CPMediaId.parse(track.id).resourceId }.getOrDefault(track.id)}")
             },
             onShowInfo = { sheets.showSongInfo = true },
+            onEditMetadata = { sheets.showMetadataEditor = true },
             onOpenSimilar = { sheets.showSimilarSongs = true },
             onOpenLyricOffset = { sheets.showLyricOffset = true },
             // 一起听是**整页**体验（要盖住窗口含侧栏），所以走 pushRoot。
@@ -275,6 +277,13 @@ fun PlayerMoreSheets(
             formatInfo = state.formatInfo,
             sourceQualityLabel = state.sourceQualityLabel,
             onDismiss = { sheets.showLyricPoster = false },
+        )
+    }
+
+    if (sheets.showMetadataEditor) {
+        SongMetadataEditorDialog(
+            track = AppModel.trackMetadata.applyTo(track),
+            onDismiss = { sheets.showMetadataEditor = false },
         )
     }
 }

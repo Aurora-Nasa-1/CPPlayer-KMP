@@ -274,8 +274,14 @@ class MusicBackend private constructor(
      */
     private val amllClientLazy = lazy { AmllTtmlClient() }
 
+    /** 复用全局 AMLL 客户端（供编辑弹窗网络拉词与歌词引擎共享连接池）。 */
+    val amllClient: AmllTtmlClient get() = amllClientLazy.value
+
     /** LrcLib 兼容歌词（与 AMLL 同域）：TTML 未命中时提供行级同步词。同样需要显式关闭。 */
     private val lrclibClientLazy = lazy { LrclibLyricsClient() }
+
+    /** 复用全局 LrcLib 客户端（供编辑弹窗网络拉词与歌词引擎共享连接池）。 */
+    val lrclibClient: LrclibLyricsClient get() = lrclibClientLazy.value
 
     private val aiKaraokeAlignmentLazy = lazy {
         AiKaraokeAlignmentService(

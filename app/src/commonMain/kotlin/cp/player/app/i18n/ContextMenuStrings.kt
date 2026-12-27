@@ -17,6 +17,7 @@ interface ContextMenuStrings {
     val playMv: String
     val addToLocalPlaylist: String
     val openInFileManager: String
+    val editSongInfo: String
     val removeFromLibrary: String
     val deleteLocalFile: String
     val favorite: String
@@ -65,6 +66,7 @@ object ContextMenuStringsZh : ContextMenuStrings {
     override val playMv = "播放 MV"
     override val addToLocalPlaylist = "添加到本地歌单"
     override val openInFileManager = "在文件管理器中打开"
+    override val editSongInfo = "编辑歌曲信息"
     override val removeFromLibrary = "从曲库移除"
     override val deleteLocalFile = "彻底删除本地文件"
     override val favorite = "收藏"
@@ -111,6 +113,7 @@ object ContextMenuStringsEn : ContextMenuStrings {
     override val playMv = "Play MV"
     override val addToLocalPlaylist = "Add to a local playlist"
     override val openInFileManager = "Show in file manager"
+    override val editSongInfo = "Edit song info"
     override val removeFromLibrary = "Remove from library"
     override val deleteLocalFile = "Delete the local file permanently"
     override val favorite = "Favorite"

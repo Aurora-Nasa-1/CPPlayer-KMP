@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
+import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.ui.a2ui.rememberA2uiEntryEnabled
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpSheetInnerSurface
@@ -78,6 +80,7 @@ fun PlayerMoreBottomSheet(
     onSleepTimer: () -> Unit,
     onShare: () -> Unit,
     onShowInfo: () -> Unit,
+    onEditMetadata: (() -> Unit)? = null,
     onOpenSimilar: () -> Unit,
     onOpenLyricOffset: () -> Unit,
     onDislike: () -> Unit,
@@ -111,6 +114,7 @@ fun PlayerMoreBottomSheet(
                 onSleepTimer = onSleepTimer,
                 onShare = onShare,
                 onShowInfo = onShowInfo,
+                onEditMetadata = onEditMetadata,
                 onOpenSimilar = onOpenSimilar,
                 onOpenLyricOffset = onOpenLyricOffset,
                 onDislike = onDislike,
@@ -149,6 +153,7 @@ fun PlayerMoreBottomSheet(
                 onSleepTimer = onSleepTimer,
                 onShare = onShare,
                 onShowInfo = onShowInfo,
+                onEditMetadata = onEditMetadata,
                 onOpenSimilar = onOpenSimilar,
                 onOpenLyricOffset = onOpenLyricOffset,
                 onDislike = onDislike,
@@ -191,6 +196,7 @@ fun PlayerMoreContent(
     onSleepTimer: () -> Unit,
     onShare: () -> Unit,
     onShowInfo: () -> Unit,
+    onEditMetadata: (() -> Unit)? = null,
     onOpenSimilar: () -> Unit,
     onOpenLyricOffset: () -> Unit,
     onDislike: () -> Unit,
@@ -213,6 +219,7 @@ fun PlayerMoreContent(
     modifier: Modifier = Modifier,
 ) {
     val s = cpStrings()
+    val metrics = rememberMoreSheetMetrics()
     val isZh = s.player.songInfo == "歌曲信息"
     val colors = MaterialTheme.colorScheme
     val feedback = rememberSheetFeedback(onDismiss)
@@ -335,10 +342,10 @@ fun PlayerMoreContent(
                                 onClick = {
                                     if (!selected) onSelectQuality(candidate.targetQuality)
                                 },
-                                modifier = Modifier.heightIn(min = SheetRowMinHeight),
+                                modifier = Modifier.heightIn(min = metrics.rowMinHeight),
                                 contentPadding = PaddingValues(
-                                    horizontal = SheetRowHorizontalPadding,
-                                    vertical = SheetRowVerticalPadding,
+                                    horizontal = metrics.rowHorizontalPadding,
+                                    vertical = metrics.rowVerticalPadding,
                                 ),
                                 emphasized = selected,
                                 containerColor = if (selected) colors.primaryContainer else cpSheetInnerSurface(),
@@ -347,13 +354,13 @@ fun PlayerMoreContent(
                                         imageVector = Icons.Rounded.GraphicEq,
                                         contentDescription = null,
                                         tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                                        modifier = Modifier.size(SheetRowIconSize),
+                                        modifier = Modifier.size(metrics.rowIconSize),
                                     )
                                 },
                                 headlineContent = {
                                     CpText(
                                         text = optionLabel,
-                                        style = MaterialTheme.typography.titleMedium,
+                                        style = if (metrics.large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (selected) colors.onPrimaryContainer else colors.onSurface,
                                         maxLines = 1,
@@ -588,6 +595,17 @@ fun PlayerMoreContent(
                                     onClick = { feedback.run(s.player.songInfo, { onShowInfo() }, true) },
                                 ),
                             )
+                            if (onEditMetadata != null) {
+                                add(
+                                    MoreListEntry(
+                                        label = s.contextMenu.editSongInfo,
+                                        badge = if (isAndroidPlatform()) "Lyrico" else (if (isZh) "替换" else "Edit"),
+                                        icon = Icons.Rounded.Edit,
+                                        showChevron = true,
+                                        onClick = { feedback.run(s.contextMenu.editSongInfo, { onEditMetadata() }, true) },
+                                    ),
+                                )
+                            }
                             add(
                                 MoreListEntry(
                                     label = s.player.playerSettings,
@@ -664,6 +682,7 @@ private fun PlayerMoreSheetRow(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val metrics = rememberMoreSheetMetrics()
     val container = if (highlighted) colors.secondaryContainer else cpSheetInnerSurface()
     val ink = when {
         danger -> colors.error
@@ -679,10 +698,10 @@ private fun PlayerMoreSheetRow(
         index = index,
         total = total,
         onClick = onClick,
-        modifier = Modifier.heightIn(min = SheetRowMinHeight),
+        modifier = Modifier.heightIn(min = metrics.rowMinHeight),
         contentPadding = PaddingValues(
-            horizontal = SheetRowHorizontalPadding,
-            vertical = SheetRowVerticalPadding,
+            horizontal = metrics.rowHorizontalPadding,
+            vertical = metrics.rowVerticalPadding,
         ),
         containerColor = container,
         leadingContent = {
@@ -690,13 +709,13 @@ private fun PlayerMoreSheetRow(
                 imageVector = icon,
                 contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(SheetRowIconSize),
+                modifier = Modifier.size(metrics.rowIconSize),
             )
         },
         headlineContent = {
             CpText(
                 text = label,
-                style = MaterialTheme.typography.titleMedium,
+                style = if (metrics.large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Medium,
                 color = ink,
                 maxLines = 1,
@@ -732,7 +751,7 @@ private fun PlayerMoreSheetRow(
                             imageVector = Icons.Rounded.ChevronRight,
                             contentDescription = null,
                             tint = iconTint,
-                            modifier = Modifier.size(SheetRowTrailingIconSize),
+                            modifier = Modifier.size(metrics.rowTrailingIconSize),
                         )
                     }
                 }

@@ -347,6 +347,7 @@ object AppModel {
             currentVersionName = AppVersion.versionName,
         )
         _initialized.value = true
+        trackMetadata.attachLyricoListener()
         NowPlayingWidgetCoordinator.start()
     }
 
@@ -492,6 +493,10 @@ object AppModel {
     val smoothCornersFlow: StateFlow<Boolean> get() = appearance.smoothCornersPref.flow
     fun smoothCorners(): Boolean = appearance.smoothCornersPref.read()
     fun setSmoothCorners(enabled: Boolean) = appearance.smoothCornersPref.set(enabled)
+
+    val desktopContextMenuLargeFlow: StateFlow<Boolean> get() = appearance.desktopContextMenuLargePref.flow
+    fun desktopContextMenuLarge(): Boolean = appearance.desktopContextMenuLargePref.read()
+    fun setDesktopContextMenuLarge(enabled: Boolean) = appearance.desktopContextMenuLargePref.set(enabled)
 
     val fluidBackgroundFlow: StateFlow<Boolean> get() = appearance.fluidBackgroundPref.flow
     fun fluidBackground(): Boolean = appearance.fluidBackgroundPref.read()
@@ -927,6 +932,14 @@ object AppModel {
 
     val downloads get() = backend.downloadManager
     val localMedia get() = backend.localMedia
+    val trackMetadata: TrackMetadataStore by lazy {
+        TrackMetadataStore(
+            settingsProvider = ::settings,
+            backendProvider = ::backend,
+            repositoryProvider = ::musicRepository,
+            scope = modelScope,
+        )
+    }
     val isLocalOnlyFlow: StateFlow<Boolean> get() = downloadController.isLocalOnlyFlow
     fun localPathOfMediaId(mediaId: String?): String? = downloadController.localPathOfMediaId(mediaId)
     val currentFavoriteFlow: StateFlow<Boolean> get() = downloadController.currentFavoriteFlow

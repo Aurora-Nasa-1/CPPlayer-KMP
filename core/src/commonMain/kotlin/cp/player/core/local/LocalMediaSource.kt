@@ -41,6 +41,21 @@ interface LocalMediaSource {
     /** 从索引与列表中移除单个条目（不删除磁盘文件）。 */
     fun removeItem(item: LocalMediaItem)
 
+    /**
+     * 更新单个本地条目元数据（用于歌曲信息编辑 / 一键替换 / 外部编辑回刷）。
+     *
+     * 默认空实现，确保测试假实现无需改动。
+     */
+    fun updateItem(oldPath: String, updated: LocalMediaItem) {}
+
+    /**
+     * 从磁盘或 MediaStore 重新读取单个本地条目的元数据并更新索引
+     * （例如外部标签编辑器 Lyrico 保存返回后刷新标签、封面与时长）。
+     *
+     * 默认返回 null（不支持或条目不存在）。
+     */
+    suspend fun refreshItem(path: String): LocalMediaItem? = null
+
     /** 当前全部本地条目（响应式快照流）。 */
     fun items(): StateFlow<List<LocalMediaItem>>
 

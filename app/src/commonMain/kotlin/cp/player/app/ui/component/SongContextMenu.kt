@@ -88,6 +88,8 @@ data class SongMenuActions(
     val onOpenInFileManager: (() -> Unit)? = null,
     val onShare: (() -> Unit)? = null,
     val onShowInfo: (() -> Unit)? = null,
+    /** 编辑歌曲信息 / 搜索网络一键替换 / 外部编辑器 Lyrico。 */
+    val onEditMetadata: (() -> Unit)? = null,
     /** 从队列移除（仅队列场景）。 */
     val onRemoveFromQueue: (() -> Unit)? = null,
     /** 从歌单移除（歌单场景）。 */
@@ -155,6 +157,7 @@ fun rememberTrackMenuActions(
     onPlay: () -> Unit,
     onAddToPlaylist: (() -> Unit)? = null,
     onShowInfo: (() -> Unit)? = null,
+    onEditMetadata: (() -> Unit)? = null,
     providerId: String? = null,
     onToggleFavorite: (() -> Unit)? = null,
     favoriteLabel: String? = null,
@@ -219,6 +222,7 @@ fun rememberTrackMenuActions(
         onAddToPlaylist = onAddToPlaylist,
         onShare = onShare ?: { shareText(songShareText(track)) },
         onShowInfo = onShowInfo,
+        onEditMetadata = onEditMetadata,
         onRemoveFromPlaylist = onRemoveFromPlaylist,
         onRemoveFromLibrary = onRemoveFromLibrary,
         onDelete = onDelete,
@@ -295,7 +299,9 @@ fun songContextMenuItems(actions: SongMenuActions): List<CpContextMenuItem> {
             add(CpContextMenuItem(s.contextMenu.addToLocalPlaylist, Icons.AutoMirrored.Filled.PlaylistAdd, it))
         }
         // —— 分享 / 定位 / 信息组 ——
-        if (size > 0 && (actions.onShare != null || actions.onOpenInFileManager != null || actions.onShowInfo != null)) {
+        if (size > 0 && (actions.onShare != null || actions.onOpenInFileManager != null ||
+                actions.onShowInfo != null || actions.onEditMetadata != null)
+        ) {
             add(CpContextMenuSeparator)
         }
         actions.onShare?.let {
@@ -306,6 +312,9 @@ fun songContextMenuItems(actions: SongMenuActions): List<CpContextMenuItem> {
         }
         actions.onShowInfo?.let {
             add(CpContextMenuItem(s.player.songInfo, Icons.Filled.Info, it))
+        }
+        actions.onEditMetadata?.let {
+            add(CpContextMenuItem(s.contextMenu.editSongInfo, Icons.Filled.Edit, it))
         }
         // —— 尾组：不喜欢 / 移除 / 删除（与"立刻能听到"相反的收尾动作） ——
         if (size > 0 && (actions.onDislike != null || actions.onRemoveFromPlaylist != null ||

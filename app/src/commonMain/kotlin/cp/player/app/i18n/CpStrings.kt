@@ -549,6 +549,8 @@ interface AppearanceStrings {
     val songSwipeActionsNote: String
     val playlistDoubleClickToPlay: String
     val playlistDoubleClickToPlayNote: String
+    val desktopContextMenuLarge: String
+    val desktopContextMenuLargeNote: String
 
     val fontRoundness: String
     val fontRoundnessNote: String
@@ -893,6 +895,8 @@ interface PlaybackStrings {
     fun fadeDurationSeconds(seconds: String): String
     val smartMixToggle: String get() = "Smart Mix (Auto)"
     val smartMixNote: String get() = "Dynamically adjust crossfade timing, curve, and cue points based on mood, BPM, and intro/outro energy"
+    val crossfadeEnhancedToggle: String get() = "Enhanced blend DSP"
+    val crossfadeEnhancedNote: String get() = "Combine equal-power curve stitching, multiband bass-swap, filter sweep, reverb tail, and dynamic ducking"
     val fadeDurationSmartNote: String get() = "Preferred baseline length; Smart Mix adjusts automatically per track pair"
     val mixCurveTitle: String get() = "Transition curve"
     val mixCurveNote: String get() = "Shape of volume blending between tracks"
@@ -1254,6 +1258,10 @@ interface AudioEffectStrings {
     val loudnessContourEnabled: String
     val loudnessContourNote: String
     val loudnessContourPercent: String
+    val loudnessContourDynamic: String get() = "Dynamic volume tracking"
+    val loudnessContourDynamicNote: String get() = "Automatically boosts low/high shelves as volume drops and relaxes toward flat at full volume"
+    val loudnessContourFadeAware: String get() = "Follow fades & crossfades"
+    val loudnessContourFadeAwareNote: String get() = "Apply equal-loudness compensation smoothly during fade-in, fade-out, and crossfades"
     val dynamicEqEnabled: String
     val dynamicEqNote: String
     val dynamicEqIntensity: String
@@ -2624,7 +2632,34 @@ interface HealthStrings {
     val tabProbe: String
     val tabMethods: String
     val tabLogs: String
+    val tabRuntimeLogs: String
     val tabStatus: String
+
+    val runtimeLogsTitle: String
+    fun runtimeLogsCount(shown: Int, total: Int): String
+    val runtimeLogsSearchPlaceholder: String
+    val runtimeLogsEmpty: String
+    val runtimeLogsNoMatch: String
+    val runtimeLogsPause: String
+    val runtimeLogsResume: String
+    val runtimeLogsPausedHint: String
+    val runtimeLogsCopy: String
+    val runtimeLogsCopied: String
+    val runtimeLogsClearTitle: String
+    fun runtimeLogsClearMessage(count: Int): String
+    val runtimeLogsNewestFirst: String
+    val runtimeLogsOldestFirst: String
+    val runtimeLogsLevelAll: String
+    val runtimeLogsCatAll: String
+    val runtimeLogsCatFlick: String
+    val runtimeLogsCatUsb: String
+    val runtimeLogsCatAudio: String
+    val runtimeLogsCatPlayback: String
+    val runtimeLogsCatProvider: String
+    val runtimeLogsCatNetwork: String
+    val runtimeLogsCatApp: String
+    val runtimeLogsDetailLabel: String
+    val openRuntimeLogsAction: String
 
     val diagnosticTitle: String
     val diagnosticSubtitle: String

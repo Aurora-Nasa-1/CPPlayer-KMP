@@ -194,6 +194,52 @@ class DesktopLocalMediaSource(dataDir: String? = null) : LocalMediaSource {
         runCatching { playlists.removeAll(listOf(item.path)) }
     }
 
+    override fun updateItem(oldPath: String, updated: LocalMediaItem) {
+        runBlocking {
+            indexMutex.withLock {
+                val current = index.items
+                val idx = current.indexOfFirst { it.path == oldPath }
+                val next = if (idx >= 0) {
+                    current.toMutableList().apply { set(idx, updated) }
+                } else {
+                    current + updated
+                }
+                index.updateItems(next)
+                _items.value = next
+                index.save()
+            }
+        }
+    }
+
+    override suspend fun refreshItem(path: String): LocalMediaItem? = withContext(ioDispatcher) {
+        val file = File(path)
+        if (!file.isFile) return@withContext null
+        val fresh = file.toItem()
+        indexMutex.withLock {
+            val current = index.items
+            val idx = current.indexOfFirst { it.path == path }
+            val existing = if (idx >= 0) current[idx] else null
+            val merged = if (existing != null) {
+                fresh.copy(
+                    source = existing.source,
+                    originalMediaId = existing.originalMediaId,
+                    coverUri = fresh.coverUri ?: existing.coverUri,
+                )
+            } else {
+                fresh
+            }
+            val next = if (idx >= 0) {
+                current.toMutableList().apply { set(idx, merged) }
+            } else {
+                current + merged
+            }
+            index.updateItems(next)
+            _items.value = next
+            index.save()
+            merged
+        }
+    }
+
     override fun addExternalItems(items: List<LocalMediaItem>) {
         if (items.isEmpty()) return
         // 非挂起接口：runBlocking 进入同一临界区（临界区内无挂起点，不会死锁）

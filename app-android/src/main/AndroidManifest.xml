@@ -92,6 +92,9 @@
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.xiaomi.xmsf" />
+        <!-- Lyrico 外部标签/歌词/封面编辑器（Release / Debug） -->
+        <package android:name="com.lonx.lyrico" />
+        <package android:name="com.lonx.lyrico.debug" />
     </queries>
 
     <application

@@ -1,5 +1,6 @@
 package cp.player.app
 
+import android.app.Activity
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
@@ -19,6 +20,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.media3.session.MediaSessionService
@@ -26,6 +28,7 @@ import cp.player.app.platform.canPostMessageNotifications
 import cp.player.app.platform.dispatchAndroidShortcutKeyEvent
 import cp.player.app.platform.handleMessageNotificationIntent
 import cp.player.app.platform.notifyHardwareKeyboardChanged
+import cp.player.app.platform.notifyLyricoEditResult
 import cp.player.app.platform.notifyMediaReadPermissionGranted
 import cp.player.app.platform.notifyPermissionStateChanged
 import cp.player.app.platform.openAppPermissionSettings
@@ -33,6 +36,7 @@ import cp.player.app.platform.openNotificationSettings
 import cp.player.app.platform.provideAppContext
 import cp.player.app.platform.sendPlatformToast
 import cp.player.app.platform.setAudioRecordPermissionRequester
+import cp.player.app.platform.setLyricoActivityLauncher
 import cp.player.app.platform.setMediaPermissionRequester
 import cp.player.app.platform.setMediaScanPermissionWithResultRequester
 import cp.player.app.platform.setNotificationPermissionRequester
@@ -48,6 +52,24 @@ class MainActivity : ComponentActivity() {
     private var pendingStorageWriteCallback: ((Boolean) -> Unit)? = null
     private var pendingNotificationCallback: ((Boolean) -> Unit)? = null
     private var pendingNotificationOpenSettingsIfBlocked: Boolean = false
+    private var pendingLyricoTargetPath: String? = null
+    private var pendingLyricoOriginalUri: String? = null
+
+    private val lyricoEditLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val targetPath = pendingLyricoTargetPath
+        val originalUri = pendingLyricoOriginalUri
+        pendingLyricoTargetPath = null
+        pendingLyricoOriginalUri = null
+        val success = result.resultCode == Activity.RESULT_OK
+        val returnedUri = result.data?.data?.toString() ?: originalUri
+        notifyLyricoEditResult(
+            success = success,
+            targetPath = targetPath,
+            returnedUri = returnedUri,
+        )
+    }
     private var rootComposeView: ComposeView? = null
 
     private val permissionPrefs by lazy {
@@ -101,6 +123,19 @@ class MainActivity : ComponentActivity() {
         // Android 7–9 相册写入权限入口
         setStorageWritePermissionRequester { onResult ->
             runOnUiThread { requestStorageWritePermissionInternal(onResult) }
+        }
+        // Lyrico 外部编辑 Intent 启动器（接收 RESULT_OK 回调以刷新标签、歌词、封面）
+        setLyricoActivityLauncher { intent, targetPath, originalUri ->
+            try {
+                pendingLyricoTargetPath = targetPath
+                pendingLyricoOriginalUri = originalUri
+                lyricoEditLauncher.launch(intent)
+                true
+            } catch (_: Exception) {
+                pendingLyricoTargetPath = null
+                pendingLyricoOriginalUri = null
+                false
+            }
         }
         val app = application as CPPlayerApplication
         app.ensureAppVersionInitialized()
@@ -312,11 +347,14 @@ class MainActivity : ComponentActivity() {
             setNotificationPermissionWithResultRequester(null)
             setAudioRecordPermissionRequester(null)
             setStorageWritePermissionRequester(null)
+            setLyricoActivityLauncher(null)
         }
         pendingAudioRecordCallback = null
         pendingMediaReadCallback = null
         pendingStorageWriteCallback = null
         pendingNotificationCallback = null
+        pendingLyricoTargetPath = null
+        pendingLyricoOriginalUri = null
         // 解绑媒体会话服务。服务本身由 startService 的 START_STICKY 语义与
         // 「正在播放」的前台资格保活，会话不随 Activity 销毁而消失。
         runCatching { unbindService(mediaSessionConnection) }

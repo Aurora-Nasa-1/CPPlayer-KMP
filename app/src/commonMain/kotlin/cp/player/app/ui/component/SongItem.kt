@@ -187,7 +187,13 @@ fun SongItem(
     val isCurrent = activeState.first
     val isActivelyPlaying = activeState.second
 
-    val effectiveContextMenu = contextMenuOverride ?: actions?.let { songContextMenuItems(it) }
+    var editMetadataTarget by remember(track.id) { mutableStateOf<TrackSummary?>(null) }
+    val resolvedActions = remember(actions, track) {
+        actions?.let {
+            if (it.onEditMetadata != null) it else it.copy(onEditMetadata = { editMetadataTarget = track })
+        }
+    }
+    val effectiveContextMenu = contextMenuOverride ?: resolvedActions?.let { songContextMenuItems(it) }
     val hasContextMenu = !effectiveContextMenu.isNullOrEmpty()
     val showMoreButton = !selectionMode && (onOptionsClick != null || hasContextMenu)
     val useMobileSongOptionsSheet = !LocalWindowChromeActive.current &&
@@ -559,11 +565,17 @@ fun SongItem(
                             )
                         }
                     }
-                    if (songSheetExpanded && actions != null) {
+                    if (songSheetExpanded && resolvedActions != null) {
                         SongOptionsSheet(
                             track = track,
-                            actions = actions,
+                            actions = resolvedActions,
                             onDismiss = { songSheetExpanded = false },
+                        )
+                    }
+                    editMetadataTarget?.let { target ->
+                        SongMetadataEditorDialog(
+                            track = AppModel.trackMetadata.applyTo(target),
+                            onDismiss = { editMetadataTarget = null },
                         )
                     }
                 }

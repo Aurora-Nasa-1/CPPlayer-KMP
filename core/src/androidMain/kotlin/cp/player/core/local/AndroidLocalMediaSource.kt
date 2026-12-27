@@ -157,6 +157,176 @@ class AndroidLocalMediaSource(private val context: Context) : LocalMediaSource {
         runCatching { playlists.removeAll(listOf(item.path)) }
     }
 
+    override fun updateItem(oldPath: String, updated: LocalMediaItem) {
+        runBlocking {
+            indexMutex.withLock {
+                val current = index.items
+                val idx = current.indexOfFirst { it.path == oldPath }
+                val next = if (idx >= 0) {
+                    current.toMutableList().apply { set(idx, updated) }
+                } else {
+                    current + updated
+                }
+                index.updateItems(next)
+                _items.value = next
+                index.save()
+            }
+        }
+    }
+
+    override suspend fun refreshItem(path: String): LocalMediaItem? = withContext(Dispatchers.IO) {
+        val existing = indexMutex.withLock {
+            index.items.firstOrNull { it.path == path }
+        }
+        val tag = if (!path.startsWith("content://") && File(path).isFile) {
+            runCatching { cp.player.core.media.AudioMetadataReader.read(path) }.getOrNull()
+        } else {
+            null
+        }
+        val mediaStoreItem = if (path.startsWith("content://")) {
+            querySingleContentUri(Uri.parse(path), existing)
+        } else {
+            querySingleFilePath(path)
+        }
+        val base = mediaStoreItem ?: existing ?: return@withContext null
+        val file = if (!path.startsWith("content://")) File(path) else null
+        val merged = base.copy(
+            title = tag?.title?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: base.title,
+            artist = tag?.artist?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: base.artist,
+            album = tag?.album?.takeIf { it.isNotBlank() } ?: base.album,
+            durationMs = tag?.durationMs?.takeIf { it > 0L } ?: base.durationMs,
+            sizeBytes = file?.takeIf { it.isFile }?.length() ?: base.sizeBytes,
+            lastModified = file?.takeIf { it.isFile }?.lastModified() ?: base.lastModified,
+            source = existing?.source ?: base.source,
+            originalMediaId = existing?.originalMediaId ?: base.originalMediaId,
+            coverUri = base.coverUri ?: existing?.coverUri,
+            metadata = tag?.let { t ->
+                cp.player.core.media.LocalTrackMetadata(
+                    albumArtist = t.albumArtist ?: base.metadata?.albumArtist,
+                    genre = t.genre ?: base.metadata?.genre,
+                    year = t.year ?: base.metadata?.year,
+                    trackNumber = t.trackNumber ?: base.metadata?.trackNumber,
+                    discNumber = t.discNumber ?: base.metadata?.discNumber,
+                    bitrateKbps = t.bitrateKbps ?: base.metadata?.bitrateKbps,
+                    sampleRateHz = t.sampleRateHz ?: base.metadata?.sampleRateHz,
+                    bitDepth = t.bitDepth ?: base.metadata?.bitDepth,
+                    channels = t.channels ?: base.metadata?.channels,
+                    hasEmbeddedCover = t.hasEmbeddedCover || base.metadata?.hasEmbeddedCover == true,
+                    codec = t.codec ?: base.metadata?.codec,
+                    lyrics = t.lyrics ?: base.metadata?.lyrics,
+                )
+            } ?: base.metadata,
+        )
+        indexMutex.withLock {
+            val current = index.items
+            val idx = current.indexOfFirst { it.path == path }
+            val next = if (idx >= 0) {
+                current.toMutableList().apply { set(idx, merged) }
+            } else {
+                current + merged
+            }
+            index.updateItems(next)
+            _items.value = next
+            index.save()
+        }
+        merged
+    }
+
+    private fun querySingleFilePath(path: String): LocalMediaItem? {
+        val projection = buildList {
+            add(MediaStore.MediaColumns._ID)
+            add(MediaStore.MediaColumns.TITLE)
+            add(MediaStore.MediaColumns.ARTIST)
+            add(MediaStore.MediaColumns.ALBUM)
+            add(MediaStore.MediaColumns.DURATION)
+            add(MediaStore.MediaColumns.SIZE)
+            add(MediaStore.MediaColumns.DATE_MODIFIED)
+            add(MediaStore.MediaColumns.DATA)
+            add(MediaStore.Audio.AlbumColumns.ALBUM_ID)
+            add("year")
+            add("track")
+            add("album_artist")
+            add("genre")
+        }.toTypedArray()
+        return runCatching {
+            context.contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                "${MediaStore.MediaColumns.DATA}=?",
+                arrayOf(path),
+                null,
+            )?.use { c ->
+                if (!c.moveToFirst()) return@use null
+                val albumId = c.getColumnIndex(MediaStore.Audio.AlbumColumns.ALBUM_ID).takeIf { it >= 0 }?.let { c.getLong(it) } ?: -1L
+                val year = c.getColumnIndex("year").takeIf { it >= 0 }?.let { c.getString(it) }?.take(4)?.toIntOrNull()
+                val rawTrack = c.getColumnIndex("track").takeIf { it >= 0 }?.let { c.getInt(it) } ?: 0
+                val trackNumber = when {
+                    rawTrack <= 0 -> null
+                    rawTrack > 1000 -> rawTrack % 1000
+                    else -> rawTrack
+                }
+                val albumArtist = c.getColumnIndex("album_artist").takeIf { it >= 0 }?.let { c.getString(it) }
+                    ?.takeIf { it.isNotBlank() && it != "<unknown>" }
+                val genre = c.getColumnIndex("genre").takeIf { it >= 0 }?.let { c.getString(it) }
+                    ?.takeIf { it.isNotBlank() }
+                LocalMediaItem(
+                    path = path,
+                    title = c.getColumnIndex(MediaStore.MediaColumns.TITLE).takeIf { it >= 0 }?.let { c.getString(it) }
+                        ?.takeIf { it.isNotBlank() } ?: File(path).nameWithoutExtension,
+                    artist = c.getColumnIndex(MediaStore.MediaColumns.ARTIST).takeIf { it >= 0 }?.let { c.getString(it) }
+                        ?.takeIf { it.isNotBlank() && it != "<unknown>" },
+                    album = c.getColumnIndex(MediaStore.MediaColumns.ALBUM).takeIf { it >= 0 }?.let { c.getString(it) }
+                        ?.takeIf { it.isNotBlank() },
+                    durationMs = c.getColumnIndex(MediaStore.MediaColumns.DURATION).takeIf { it >= 0 }?.let { c.getLong(it) } ?: 0L,
+                    sizeBytes = c.getColumnIndex(MediaStore.MediaColumns.SIZE).takeIf { it >= 0 }?.let { c.getLong(it) } ?: 0L,
+                    mediaType = MediaType.AUDIO,
+                    coverUri = if (albumId > 0) albumArtUri(albumId) else null,
+                    source = LocalMediaOrigin.IMPORTED,
+                    lastModified = (c.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED).takeIf { it >= 0 }?.let { c.getLong(it) } ?: 0L) * 1000L,
+                    metadata = LocalTrackMetadata(
+                        albumArtist = albumArtist,
+                        genre = genre,
+                        year = year,
+                        trackNumber = trackNumber,
+                    ),
+                )
+            }
+        }.getOrNull()
+    }
+
+    private fun querySingleContentUri(uri: Uri, existing: LocalMediaItem?): LocalMediaItem? {
+        val projection = arrayOf(
+            MediaStore.MediaColumns.TITLE,
+            MediaStore.MediaColumns.ARTIST,
+            MediaStore.MediaColumns.ALBUM,
+            MediaStore.MediaColumns.DURATION,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.DATE_MODIFIED,
+        )
+        return runCatching {
+            context.contentResolver.query(uri, projection, null, null, null)?.use { c ->
+                if (!c.moveToFirst()) return@use null
+                val title = c.getColumnIndex(MediaStore.MediaColumns.TITLE).takeIf { it >= 0 }?.let { c.getString(it) }
+                    ?.takeIf { it.isNotBlank() }
+                val artist = c.getColumnIndex(MediaStore.MediaColumns.ARTIST).takeIf { it >= 0 }?.let { c.getString(it) }
+                    ?.takeIf { it.isNotBlank() && it != "<unknown>" }
+                val album = c.getColumnIndex(MediaStore.MediaColumns.ALBUM).takeIf { it >= 0 }?.let { c.getString(it) }
+                    ?.takeIf { it.isNotBlank() }
+                val duration = c.getColumnIndex(MediaStore.MediaColumns.DURATION).takeIf { it >= 0 }?.let { c.getLong(it) }
+                val size = c.getColumnIndex(MediaStore.MediaColumns.SIZE).takeIf { it >= 0 }?.let { c.getLong(it) }
+                val modified = c.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED).takeIf { it >= 0 }?.let { c.getLong(it) }
+                (existing ?: LocalMediaItem(path = uri.toString(), title = title ?: "Audio")).copy(
+                    title = title ?: existing?.title ?: "Audio",
+                    artist = artist ?: existing?.artist,
+                    album = album ?: existing?.album,
+                    durationMs = duration?.takeIf { it > 0L } ?: existing?.durationMs ?: 0L,
+                    sizeBytes = size?.takeIf { it > 0L } ?: existing?.sizeBytes ?: 0L,
+                    lastModified = modified?.takeIf { it > 0L }?.times(1000L) ?: existing?.lastModified ?: 0L,
+                )
+            }
+        }.getOrNull()
+    }
+
     override fun addExternalItems(items: List<LocalMediaItem>) {
         if (items.isEmpty()) return
         // 非挂起接口：runBlocking 进入同一临界区（临界区内无挂起点，不会死锁）
