@@ -828,11 +828,9 @@ internal fun parseChangelog(changelog: String?): ParsedChangelog {
         } else {
             val content = cleanChangelogLine(rawTrimmed)
             if (content.isNotBlank()) {
-                if (currentTitle != null) {
-                    currentItems.add(ChangelogLine(text = content, isSubItem = false))
-                } else {
-                    uncategorized.add(ChangelogLine(text = content, isSubItem = false))
-                }
+                // 紧跟列表项的缩进说明属于该条更新，合并多个版本时也要保留父子关系。
+                val continuation = currentItems.isNotEmpty() && (rawLine.startsWith("  ") || rawLine.startsWith("\t"))
+                currentItems.add(ChangelogLine(text = content, isSubItem = continuation))
             }
         }
     }
