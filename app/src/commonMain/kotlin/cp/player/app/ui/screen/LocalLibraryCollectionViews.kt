@@ -102,12 +102,11 @@ internal fun LocalSectionHeader(
     count: Int,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    val short = LocalContentLayout.current?.short == true
     Row(
         Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
             .padding(
                 horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
-                vertical = if (short) 2.dp else 6.dp,
+                vertical = 6.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -119,7 +118,7 @@ internal fun LocalSectionHeader(
         ) {
             CpText(
                 title,
-                style = if (short) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,

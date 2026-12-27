@@ -6,17 +6,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -52,20 +46,16 @@ import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.presentation.navigation.ReturnMode
 import cp.player.app.ui.component.CpAdaptiveListDetailScaffold
 import cp.player.app.ui.component.CpAppBarStyle
-import cp.player.app.ui.component.CpBackButton
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSearchFieldHeight
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LocalContentLayout
-import cp.player.app.ui.component.LocalEmbeddedInPane
 import cp.player.app.ui.component.LocalMiniPlayerTailSpace
 import cp.player.app.ui.component.LocalSettingsScrollKey
 import cp.player.app.ui.component.LocalSettingsSearchRequest
 import cp.player.app.ui.component.LocalSettingsSuppressScrollRestore
-import cp.player.app.ui.component.LocalShellTopBarHost
-import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.MonetIcon
 import cp.player.app.ui.component.ScrollColumn
 import cp.player.app.ui.component.SettingsClickItem
@@ -75,7 +65,6 @@ import cp.player.app.ui.component.SettingsSection
 import cp.player.app.ui.component.SettingsSectionLabel
 import cp.player.app.ui.component.contentLayout
 import cp.player.app.ui.component.desktopScrollbarGutter
-import cp.player.app.ui.component.isCompactHeight
 import cp.player.app.ui.component.rememberCpListDetailPaneScaffoldNavigator
 import cp.player.app.ui.component.rememberSmartScrollState
 import cp.player.app.ui.component.settingsContentWidth
@@ -238,11 +227,6 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
         }
     }
 
-    // 用整窗高度决定是否合并顶栏，避免顶栏自身的高度变化反复触发分界。
-    // 从平板导航轨打开的设置是嵌入页。窗口缩小时仍需向外层声明搜索顶栏。
-    val shortSearchHeader = (!embedded || LocalShellTopBarHost.current != null) &&
-        !LocalEmbeddedInPane.current && !LocalWindowChromeActive.current && isCompactHeight() &&
-        adaptiveNavigator.scaffoldDirective.maxHorizontalPartitions == 1
     val openRoute: (SettingsEntry, String?) -> Unit = { entry, target ->
         navigator.push(AppRoute.SettingsEntry(entry.id, target))
     }
@@ -256,7 +240,7 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
             },
             placeholder = if (layout.largeText) strings.common.search else strings.settings.searchPlaceholder,
             focusRequester = searchFocusRequester,
-            height = if (layout.short) 48.dp else CpSearchFieldHeight,
+            height = CpSearchFieldHeight,
             onSubmit = {
                 when (val result = searchResults.firstOrNull()) {
                     is SettingsSearchResult.SubItemMatch -> open(result.entry, result.subItem.id)
@@ -303,7 +287,7 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
                                 entries = entries,
                                 searchQuery = searchQuery,
                                 searchScroll = searchScroll,
-                                searchBar = if (shortSearchHeader) null else { modifier -> searchField(modifier, open) },
+                                searchBar = { modifier -> searchField(modifier, open) },
                                 results = searchResults,
                                 selectedId = selectedId.takeIf { detailVisible },
                                 selectedTargetId = selectedTargetId.takeIf { detailVisible },
@@ -345,7 +329,7 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
                                 ) {
                                     CpText(
                                         text = entry.titleOf(strings),
-                                        style = if (layout.short || layout.largeText) {
+                                        style = if (layout.largeText) {
                                             Type.titleLargeEmphasized
                                         } else {
                                             Type.headlineSmallEmphasized
@@ -353,7 +337,7 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 2,
                                         modifier = Modifier.settingsContentWidth()
-                                            .padding(vertical = if (layout.short) 4.dp else 12.dp)
+                                            .padding(vertical = 12.dp)
                                             .semantics { heading() },
                                     )
                                 }
@@ -370,27 +354,13 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
         }
     }
 
-    if (embedded && !shortSearchHeader) {
+    if (embedded) {
         scaffoldContent(Modifier.fillMaxSize())
     } else {
         CpRouteScaffold(
             title = strings.settings.screenTitle,
             onBack = { navigator.pop() },
-            searchTopBar = if (shortSearchHeader) {
-                {
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                            .padding(start = 4.dp, end = CpSpacing.formHorizontal, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        CpBackButton(onClick = { navigator.pop() })
-                        searchField(Modifier.weight(1f), openRoute)
-                    }
-                }
-            } else null,
-            appBarStyle = if (layout.allowDetailPane || layout.short || layout.largeText) {
+            appBarStyle = if (layout.allowDetailPane || layout.largeText) {
                 CpAppBarStyle.Small
             } else {
                 CpAppBarStyle.MediumFlexible
@@ -427,8 +397,8 @@ private fun SettingsIndexPane(
             Modifier.padding(
                 start = CpSpacing.formHorizontal,
                 end = CpSpacing.formHorizontal + desktopScrollbarGutter,
-                top = if (layout?.short == true) 2.dp else CpSpacing.formVertical,
-                bottom = if (layout?.short == true) 2.dp else 6.dp,
+                top = CpSpacing.formVertical,
+                bottom = 6.dp,
             ),
         )
         if (searchQuery.isBlank()) {

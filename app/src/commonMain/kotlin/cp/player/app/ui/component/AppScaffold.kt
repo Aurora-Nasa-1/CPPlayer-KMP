@@ -640,11 +640,7 @@ fun AppScaffold(
     val shellHost = LocalShellTopBarHost.current
     val windowChromeActive = LocalWindowChromeActive.current
     val shellTopBarState = LocalShellTopBarScrollState.current?.takeIf { !windowChromeActive }
-    val resolvedStyle = if (isCompactHeight() && subtitle == null && appBarStyle != CpAppBarStyle.TwoRows) {
-        CpAppBarStyle.Small
-    } else {
-        appBarStyle
-    }
+    val resolvedStyle = appBarStyle
     val actualScrollBehavior = when {
         scrollBehavior != null -> scrollBehavior
         resolvedStyle == CpAppBarStyle.Small && shellTopBarState != null ->

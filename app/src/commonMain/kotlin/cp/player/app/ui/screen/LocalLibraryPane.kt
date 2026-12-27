@@ -406,7 +406,7 @@ internal fun LocalLibraryTab(
                     modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
                         .padding(
                             horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
-                            vertical = if (LocalContentLayout.current?.short == true) 0.dp else 4.dp,
+                            vertical = 4.dp,
                         ),
                     compactNarrow = true,
                 )
@@ -781,7 +781,7 @@ internal fun LocalLibraryFrame(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val scale = LocalDensity.current.fontScale
         val room = contentLayout(maxWidth, maxHeight, scale)
-        val inline = hasActions && room.short && maxWidth >= 680.dp * scale.coerceAtLeast(1f)
+        val inline = false
         // 搜索栏和分类行共 112dp，无法并排时为图标操作行再留 48dp。
         val headerHeight = if (hasActions && !inline) 160.dp else 112.dp
         val controlsLimit = (maxHeight - 160.dp).coerceAtLeast(headerHeight).coerceAtMost(maxHeight * 0.62f)

@@ -98,7 +98,6 @@ internal fun LocalLibraryToolbar(
     onImport: () -> Unit,
 ) {
     val s = strings.downloads
-    val short = LocalContentLayout.current?.short == true
     val losslessCount = remember(state.localAudioItems) {
         state.localAudioItems.count { it.isLossless }
     }
@@ -107,7 +106,7 @@ internal fun LocalLibraryToolbar(
         Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (state.localItems.isNotEmpty() && !short) {
+        if (state.localItems.isNotEmpty()) {
             Row(
                 Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
                     .padding(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = 2.dp),
@@ -210,7 +209,7 @@ internal fun LocalLibraryToolbar(
         if (state.localItems.isNotEmpty()) {
             Row(
                 Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
-                    .padding(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = if (short) 2.dp else 6.dp),
+                    .padding(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -256,9 +255,6 @@ internal fun LocalLibraryQuickActions(
         val room = maxWidth / scale
         val playRoom = maxWidth - 56.dp * utilityActions.size
         val compactFits = compactNarrow && playRoom >= 216.dp * scale
-        val iconStrip = compactNarrow && !compactFits && playRoom >= 128.dp &&
-            LocalContentLayout.current?.short == true
-        val stackTools = room < 264.dp
         if (room >= 720.dp) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -273,7 +269,7 @@ internal fun LocalLibraryQuickActions(
                     LocalUtilityAction(action)
                 }
             }
-        } else if (compactFits || iconStrip) {
+        } else if (compactFits) {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -284,7 +280,6 @@ internal fun LocalLibraryQuickActions(
                     Modifier.weight(1f),
                     height = 48.dp,
                     compact = true,
-                    iconOnly = iconStrip,
                 )
                 utilityActions.forEach { action ->
                     LocalCompactUtilityAction(action)
@@ -293,11 +288,7 @@ internal fun LocalLibraryQuickActions(
         } else {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 LocalPlaybackSplit(primaryActions, Modifier.fillMaxWidth())
-                if (stackTools) {
-                    utilityActions.forEach { action ->
-                        LocalUtilityAction(action, modifier = Modifier.fillMaxWidth(), fillWidth = true)
-                    }
-                } else if (utilityActions.isNotEmpty()) {
+                if (utilityActions.isNotEmpty()) {
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -720,7 +711,6 @@ internal fun LocalLibrarySubTabs(
     )
     val list = rememberLazyListState()
     val width = list.layoutInfo.viewportSize.width
-    val short = LocalContentLayout.current?.short == true
     LaunchedEffect(selected, width, LocalDensity.current.fontScale) {
         if (selected !in items.indices || width == 0) return@LaunchedEffect
         val view = list.layoutInfo
@@ -734,7 +724,7 @@ internal fun LocalLibrarySubTabs(
     LazyRow(
         modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth(),
         state = list,
-        contentPadding = PaddingValues(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = if (short) 2.dp else 6.dp),
+        contentPadding = PaddingValues(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -64,7 +64,6 @@ import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSearchField
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
-import cp.player.app.ui.component.CpToggleChip
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LocalContentLayout
 import cp.player.app.ui.component.LocalMobileTabChrome
@@ -328,7 +327,7 @@ class SearchScreen(
                         onType = model::selectSearchType,
                         modifier = Modifier.fillMaxWidth().padding(
                             horizontal = room.sidePadding,
-                            vertical = if (room.short) 2.dp else 8.dp,
+                            vertical = 8.dp,
                         ),
                     )
                     Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
@@ -433,7 +432,7 @@ private fun SearchTopInput(
             Modifier
                 .widthIn(max = CpSpacing.formMaxWidth)
                 .fillMaxWidth()
-                .padding(start = side, end = side, top = if (short) 2.dp else 6.dp),
+                .padding(start = side, end = side, top = 6.dp),
         ) {
             CpNativeSearchBar(
                 query = state.query,
@@ -544,7 +543,7 @@ private fun SearchTopInput(
             Modifier
                 .widthIn(max = CpSpacing.formMaxWidth)
                 .fillMaxWidth()
-                .padding(start = side, end = side, top = if (short) 4.dp else 12.dp),
+                .padding(start = side, end = side, top = 12.dp),
         ) {
             CpSearchField(
                 query = state.query,
@@ -654,15 +653,14 @@ internal fun SearchFilters(
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val room = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
         val fullRow = room >= if (aiMode) 520.dp else 660.dp
-        val choicesRoom = room - if (short && !fullRow) 56.dp else 0.dp
-        val iconsOnly = choicesRoom < if (s === CpStrings.en) 316.dp else 244.dp
+        val iconsOnly = room < if (s === CpStrings.en) 316.dp else 244.dp
         when {
             !aiMode && !showType -> mode()
-            fullRow || short -> Row(
-                horizontalArrangement = Arrangement.spacedBy(if (fullRow) 24.dp else 8.dp),
+            fullRow -> Row(
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (fullRow) mode() else CpToggleChip(checked = aiMode, onCheckedChange = onAiMode, label = "AI")
+                mode()
                 options(Modifier.weight(1f, fill = false), iconsOnly)
             }
             else -> Column(

@@ -25,14 +25,13 @@ internal data class ContentLayout(
             ContentWidth.Large, ContentWidth.ExtraLarge -> 32.dp
         }
     val sectionGap: Dp
-        get() = when {
-            short -> 16.dp
-            width == ContentWidth.Compact -> 20.dp
-            width == ContentWidth.Medium -> 24.dp
+        get() = when (width) {
+            ContentWidth.Compact -> 20.dp
+            ContentWidth.Medium -> 24.dp
             else -> CpSpacing.section
         }
     val topPadding: Dp
-        get() = if (short) 8.dp else if (width == ContentWidth.Compact) 12.dp else CpSpacing.pageTop
+        get() = if (width == ContentWidth.Compact) 12.dp else CpSpacing.pageTop
     val useWideFeed: Boolean get() = width >= ContentWidth.Medium && !(largeText && width == ContentWidth.Medium)
     val allowDetailPane: Boolean get() = width >= ContentWidth.Expanded && !(largeText && width == ContentWidth.Expanded)
 }

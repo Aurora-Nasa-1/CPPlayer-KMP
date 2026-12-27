@@ -45,7 +45,6 @@ import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.component.CpAutoSizeText
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpText
-import cp.player.app.ui.component.LocalContentLayout
 import cp.player.app.ui.component.ScrollColumn
 import cp.player.app.ui.component.TrackListMetrics
 import cp.player.app.ui.component.TrackPrimaryAction
@@ -58,7 +57,6 @@ import cp.player.core.music.PlaylistSummary
 /** 短窗口和放大字体下为播放按钮留出空间。封面仍受左栏实际宽度限制。 */
 @Composable
 internal fun trackListRailCoverSize(): Dp = when {
-    LocalContentLayout.current?.short == true -> 156.dp
     LocalDensity.current.fontScale >= 1.4f -> 184.dp
     else -> 240.dp
 }
@@ -142,12 +140,11 @@ internal fun PlaylistHeaderInfo(
         )
     }
     BoxWithConstraints(modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        val compact = maxWidth < 320.dp || LocalDensity.current.fontScale >= 1.3f
-        val coverSize = if (compact) 80.dp else 108.dp
+        val coverSize = 108.dp
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Surface(
                 modifier = Modifier.size(coverSize),
@@ -189,7 +186,7 @@ internal fun PlaylistHeaderInfo(
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        maxLines = if (compact) 3 else 2,
+                        maxLines = 2,
                         minFontSize = 14.sp,
                         modifier = Modifier.weight(1f, fill = false),
                     )
