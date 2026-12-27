@@ -75,6 +75,7 @@ class PlaybackSettingsScreen(
         val fadePersisted by AppModel.fadeFlow.collectAsState()
         var fadeDraft by remember(fadePersisted) { mutableStateOf(fadePersisted) }
         val smartMixPlan by AppModel.playback.smartMixPlan.collectAsState()
+        val audioEffectPersisted by AppModel.audioEffectFlow.collectAsState()
         var showAutoPlayTargetDialog by remember { mutableStateOf(false) }
         var showPlaylistPicker by remember { mutableStateOf(false) }
 
@@ -89,6 +90,7 @@ class PlaybackSettingsScreen(
         // ⚠️ 桌面端「发烧」不是一个二选一的引擎，而是一个独占开关（默认关）。
         // 见 `PlaybackSessionSettings.KEY_WASAPI_EXCLUSIVE` 与 [AudioEngineSettingsScreen] 的平台对照表。
         val wasapiExclusive by AppModel.wasapiExclusiveFlow.collectAsState()
+        val effectCaps = remember(audioEngine, wasapiExclusive) { AppModel.audioEffectCapabilities() }
         val androidUsbExclusive by AppModel.androidUsbExclusiveFlow.collectAsState()
         val androidUsbAutoResume by AppModel.androidUsbAutoResumeFlow.collectAsState()
         val audioFocusConfig by AppModel.androidAudioFocusFlow.collectAsState()
@@ -590,6 +592,18 @@ class PlaybackSettingsScreen(
                             )
                         }
                         item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.playback.crossfadeEnhancedToggle,
+                                subtitle = s.playback.crossfadeEnhancedNote,
+                                checked = fadeDraft.crossfadeEnhanced,
+                                onCheckedChange = { enabled ->
+                                    commitFade(fadeDraft.copy(crossfadeEnhanced = enabled))
+                                },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                        item { index, total ->
                             val selectedCurveIdx = curveOptions
                                 .indexOfFirst { it.first == fadeDraft.curve }
                                 .coerceAtLeast(0)
@@ -627,6 +641,26 @@ class PlaybackSettingsScreen(
                                 enabled = fadeDraft.enabled,
                                 onValueChange = { fadeDraft = fadeDraft.copy(durationMs = it.toInt()) },
                                 onValueChangeFinished = { commitFade(fadeDraft) },
+                                index = index,
+                                total = total,
+                            )
+                        }
+                    }
+                    if (effectCaps.supportsLoudnessContour) {
+                        item { index, total ->
+                            SettingsSwitchItem(
+                                title = s.audioEffect.loudnessContourEnabled,
+                                subtitle = s.audioEffect.loudnessContourFadeAwareNote,
+                                checked = audioEffectPersisted.enabled && audioEffectPersisted.enhancement.loudnessContourEnabled,
+                                onCheckedChange = { enabled ->
+                                    val nextEnh = audioEffectPersisted.enhancement.copy(
+                                        loudnessContourEnabled = enabled,
+                                        loudnessContourDynamic = true,
+                                        loudnessContourFadeAware = true,
+                                    )
+                                    val updated = audioEffectPersisted.copy(enhancement = nextEnh)
+                                    AppModel.setAudioEffect(updated.copy(enabled = updated.anyFeatureEnabled))
+                                },
                                 index = index,
                                 total = total,
                             )

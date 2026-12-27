@@ -1,5 +1,6 @@
 package cp.player.core.playback
 
+import cp.player.core.monitor.AppLog
 import cp.player.core.util.NativeLibraryLocator
 import cp.player.core.util.VirtualThreadDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
@@ -149,10 +150,12 @@ object DesktopHiResEngine {
             System.loadLibrary(LIB_NAME)
             _isAvailable = true
             logger.info("Loaded native audio library '$LIB_NAME' from system path.")
+            AppLog.flick(AppLog.Level.INFO, "DesktopHiResEngine", "Loaded native library '$LIB_NAME' from system path")
             return
         } catch (_: UnsatisfiedLinkError) {
         } catch (e: Throwable) {
             logger.log(Level.WARNING, "Failed to load '$LIB_NAME' from system path", e)
+            AppLog.flick(AppLog.Level.WARN, "DesktopHiResEngine", "Failed to load '$LIB_NAME' from system path", throwable = e)
         }
 
         // 2. 尝试从应用运行根目录（exe/jar 所在位置）、本地配置目录或工作区常见输出目录查找
@@ -183,9 +186,11 @@ object DesktopHiResEngine {
                     System.load(candidate.absolutePath)
                     _isAvailable = true
                     logger.info("Loaded native audio library from: ${candidate.absolutePath}")
+                    AppLog.flick(AppLog.Level.INFO, "DesktopHiResEngine", "Loaded native library: ${AppLog.sanitizeSource(candidate.absolutePath)}")
                     return
                 } catch (e: Throwable) {
                     logger.log(Level.WARNING, "Failed loading candidate: ${candidate.absolutePath}", e)
+                    AppLog.flick(AppLog.Level.WARN, "DesktopHiResEngine", "Failed loading candidate: ${AppLog.sanitizeSource(candidate.absolutePath)}", throwable = e)
                 }
             }
         }
@@ -199,6 +204,7 @@ object DesktopHiResEngine {
                 "app/native, <install>/lib/app, <install>/lib" +
                 (if (isMacHost) ", or <App>.app/Contents/{app,Resources,Frameworks}." else "."),
         )
+        AppLog.flick(AppLog.Level.ERROR, "DesktopHiResEngine", "Native library not found: $libFileName")
     }
 
     @Synchronized
@@ -216,20 +222,27 @@ object DesktopHiResEngine {
                 // 必须把用户上次选的模式重放一次，否则会静默回到引擎默认（Auto）。
                 // ⚠️ 必须排在两个 startXxxPolling() **之后**：DesktopProgressPollTest 用
                 // 源码正则钉住「init 成功路径内两个轮询相邻启动」这条契约，插在中间会红。
-                runCatching { nativeSetDsdOutputMode(FlickEngineToggles.dsdMode) }
-                runCatching {
-                    nativeSetFfmpegConfig(FlickEngineToggles.effectiveFfmpegMode, FlickEngineToggles.ffmpegPath)
-                }
-                runCatching {
-                    nativeSetResamplerConfig(
-                        FlickEngineToggles.resamplerTargetRate,
-                        FlickEngineToggles.resamplerAlgorithm,
-                    )
-                }
+                val dsdMode = FlickEngineToggles.dsdMode
+                val ffmpegMode = FlickEngineToggles.effectiveFfmpegMode
+                val ffmpegPath = FlickEngineToggles.ffmpegPath
+                val targetRate = FlickEngineToggles.resamplerTargetRate
+                val algo = FlickEngineToggles.resamplerAlgorithm
+                runCatching { nativeSetDsdOutputMode(dsdMode) }
+                runCatching { nativeSetFfmpegConfig(ffmpegMode, ffmpegPath) }
+                runCatching { nativeSetResamplerConfig(targetRate, algo) }
+                AppLog.flick(
+                    AppLog.Level.INFO,
+                    "DesktopHiResEngine",
+                    "initEngine succeeded (apiLevel=$apiLevel, exclusive=$_isExclusiveMode)",
+                    "dsdMode=$dsdMode, ffmpegMode=$ffmpegMode, resamplerRate=$targetRate, resamplerAlgo=$algo",
+                )
+            } else {
+                AppLog.flick(AppLog.Level.ERROR, "DesktopHiResEngine", "initEngine returned false")
             }
             success
         } catch (e: Throwable) {
             logger.log(Level.SEVERE, "Failed to initialize Desktop Hi-Res Engine", e)
+            AppLog.flick(AppLog.Level.ERROR, "DesktopHiResEngine", "initEngine threw exception", throwable = e)
             false
         }
     }
@@ -529,6 +542,7 @@ object DesktopHiResEngine {
             // macOS / Linux 没有 WASAPI 独占。返回「关」是成功语义，返回「开」必须是失败，
             // 否则设置页会显示一个永远不会生效的独占徽标。
             _isExclusiveMode = false
+            AppLog.flick(AppLog.Level.INFO, "DesktopHiResEngine", "setExclusiveMode($enabled) skipped on non-Windows host")
             return !enabled
         }
         val token = if (enabled) cp.player.core.license.VipLicenseManager.signedToken().orEmpty() else ""
@@ -537,6 +551,12 @@ object DesktopHiResEngine {
         val applied = runCatching { nativeSetExclusiveMode(exclusive) }.getOrDefault(false)
         if (!exclusive || !applied) setProcessEnv("CP_WASAPI_EXCLUSIVE", "0")
         _isExclusiveMode = exclusive && applied
+        AppLog.flick(
+            if (enabled && !_isExclusiveMode) AppLog.Level.WARN else AppLog.Level.INFO,
+            "DesktopHiResEngine",
+            "setExclusiveMode(requested=$enabled) -> active=$_isExclusiveMode",
+            "authorized=$authorized, nativeApplied=$applied",
+        )
         return !enabled || _isExclusiveMode
     }
 
@@ -653,6 +673,12 @@ object DesktopHiResEngine {
                 jsonStr.contains("\"StateChanged\"") -> {
                     val state = extractJsonString(jsonStr, "state") ?: "Idle"
                     val path = extractJsonString(jsonStr, "path")
+                    AppLog.flick(
+                        AppLog.Level.INFO,
+                        "DesktopHiResEngine",
+                        "Event StateChanged: $state",
+                        path?.let { "path=${AppLog.sanitizeSource(it)}" },
+                    )
                     _engineState.value = state
                     _audioEvents.tryEmit(DesktopAudioEvent.StateChanged(state, path))
                 }
@@ -666,6 +692,7 @@ object DesktopHiResEngine {
                 }
                 jsonStr.contains("\"TrackEnded\"") -> {
                     val path = extractJsonString(jsonStr, "path") ?: ""
+                    AppLog.flick(AppLog.Level.INFO, "DesktopHiResEngine", "Event TrackEnded: ${AppLog.sanitizeSource(path)}")
                     _audioEvents.tryEmit(DesktopAudioEvent.TrackEnded(path))
                 }
                 jsonStr.contains("\"CrossfadeStarted\"") -> {
@@ -675,14 +702,22 @@ object DesktopHiResEngine {
                     val toPath = extractJsonString(jsonStr, "to_path")
                         ?: extractJsonString(jsonStr, "toPath")
                         ?: ""
+                    AppLog.flick(
+                        AppLog.Level.INFO,
+                        "DesktopHiResEngine",
+                        "Event CrossfadeStarted",
+                        "from=${AppLog.sanitizeSource(fromPath)} -> to=${AppLog.sanitizeSource(toPath)}",
+                    )
                     _audioEvents.tryEmit(DesktopAudioEvent.CrossfadeStarted(fromPath, toPath))
                 }
                 jsonStr.contains("\"NextTrackReady\"") -> {
                     val path = extractJsonString(jsonStr, "path") ?: ""
+                    AppLog.flick(AppLog.Level.DEBUG, "DesktopHiResEngine", "Event NextTrackReady: ${AppLog.sanitizeSource(path)}")
                     _audioEvents.tryEmit(DesktopAudioEvent.NextTrackReady(path))
                 }
                 jsonStr.contains("\"Error\"") -> {
                     val msg = extractJsonString(jsonStr, "message") ?: "Unknown error"
+                    AppLog.flick(AppLog.Level.ERROR, "DesktopHiResEngine", "Event Error: $msg")
                     _audioEvents.tryEmit(DesktopAudioEvent.Error(msg))
                 }
                 jsonStr.contains("\"FormatChanged\"") -> {
@@ -691,6 +726,12 @@ object DesktopHiResEngine {
                     val channels = extractJsonInt(jsonStr, "channels") ?: 2
                     val codec = extractJsonString(jsonStr, "codec_name") ?: "PCM"
                     val bitrate = extractJsonInt(jsonStr, "bitrate") ?: 0
+                    AppLog.flick(
+                        AppLog.Level.INFO,
+                        "DesktopHiResEngine",
+                        "Event FormatChanged: $codec ${rate}Hz/${depth}bit/${channels}ch",
+                        "bitrate=$bitrate",
+                    )
                     _audioEvents.tryEmit(DesktopAudioEvent.FormatChanged(rate, bitrate, depth, channels, codec))
                 }
             }
@@ -812,9 +853,11 @@ object DesktopHiResEngine {
             progressJob = null
             _engineState.value = "Idle"
             println("[DesktopHiResEngine] Native audio engine shutdown and hardware exclusive device released: $ok")
+            AppLog.flick(AppLog.Level.INFO, "DesktopHiResEngine", "shutdownEngine completed (ok=$ok)")
             ok
         } catch (t: Throwable) {
             logger.log(Level.WARNING, "Failed to shutdown native engine", t)
+            AppLog.flick(AppLog.Level.ERROR, "DesktopHiResEngine", "shutdownEngine failed", throwable = t)
             false
         }
     }
@@ -874,6 +917,16 @@ object DesktopHiResEngine {
      * 是否支持 Eary's Spatial Expander STFT 上混器（apiLevel ≥ 6）。
      */
     val supportsUpmixer: Boolean get() = apiLevel >= 6
+
+    /**
+     * 是否支持音量动态等响度补偿与淡入淡出包络跟随（apiLevel ≥ 7）。
+     */
+    val supportsDynamicLoudness: Boolean get() = apiLevel >= 7
+
+    /**
+     * 是否支持增强型交叉淡入淡出 DSP（等功率稳压 / 分频段 / 滤镜扫频 / 混响拖尾 / 动态让位，apiLevel ≥ 7）。
+     */
+    val supportsSmartCrossfadeDsp: Boolean get() = apiLevel >= 7
 
     // ======================== 扩展能力（FlickEngine 有实现、旧 DLL 未导出） ========================
 
@@ -971,6 +1024,53 @@ object DesktopHiResEngine {
             nativeSetCrossfadeCurve(curve.coerceIn(0, 3))
         } catch (t: Throwable) {
             logger.log(Level.WARNING, "nativeSetCrossfadeCurve failed", t)
+            false
+        }
+    }
+
+    /** 配置增强型交叉淡入淡出 DSP 参数（需 apiLevel ≥ 7）。 */
+    fun setCrossfadeEnhancement(
+        smartMode: Boolean,
+        equalPowerBlend: Float,
+        multibandAmount: Float,
+        filterSweepAmount: Float,
+        reverbTailAmount: Float,
+        dynamicDuckingAmount: Float,
+    ): Boolean {
+        if (!isInitialized || !supportsSmartCrossfadeDsp) return false
+        return try {
+            nativeSetCrossfadeEnhancement(
+                smartMode = smartMode,
+                equalPowerBlend = equalPowerBlend.coerceIn(0f, 1f),
+                multibandAmount = multibandAmount.coerceIn(0f, 1f),
+                filterSweepAmount = filterSweepAmount.coerceIn(0f, 1f),
+                reverbTailAmount = reverbTailAmount.coerceIn(0f, 1f),
+                dynamicDuckingAmount = dynamicDuckingAmount.coerceIn(0f, 1f),
+            )
+        } catch (t: Throwable) {
+            logger.log(Level.WARNING, "nativeSetCrossfadeEnhancement failed", t)
+            false
+        }
+    }
+
+    /** 配置音量动态等响度补偿（需 apiLevel ≥ 7）。 */
+    fun setDynamicLoudness(enabled: Boolean, amount: Float, fadeAware: Boolean): Boolean {
+        if (!isInitialized || !supportsDynamicLoudness) return false
+        return try {
+            nativeSetDynamicLoudness(enabled, amount.coerceIn(0f, 1f), fadeAware)
+        } catch (t: Throwable) {
+            logger.log(Level.WARNING, "nativeSetDynamicLoudness failed", t)
+            false
+        }
+    }
+
+    /** 更新淡入/淡出包络增益（0..1），与用户目标音量分离（需 apiLevel ≥ 7）。 */
+    fun setFadeGain(gain: Float): Boolean {
+        if (!isInitialized || !supportsDynamicLoudness) return false
+        return try {
+            nativeSetFadeGain(gain.coerceIn(0f, 1f))
+        } catch (t: Throwable) {
+            logger.log(Level.WARNING, "nativeSetFadeGain failed", t)
             false
         }
     }
@@ -1117,6 +1217,16 @@ object DesktopHiResEngine {
     private external fun nativeSetCrossfade(enabled: Boolean, durationSecs: Float): Boolean
     private external fun nativeIsCrossfadePipelineActive(): Boolean
     private external fun nativeSetCrossfadeCurve(curve: Int): Boolean
+    private external fun nativeSetCrossfadeEnhancement(
+        smartMode: Boolean,
+        equalPowerBlend: Float,
+        multibandAmount: Float,
+        filterSweepAmount: Float,
+        reverbTailAmount: Float,
+        dynamicDuckingAmount: Float,
+    ): Boolean
+    private external fun nativeSetDynamicLoudness(enabled: Boolean, amount: Float, fadeAware: Boolean): Boolean
+    private external fun nativeSetFadeGain(gain: Float): Boolean
     private external fun nativeSetPlaybackSpeed(speed: Float): Boolean
     private external fun nativeGetPlaybackSpeed(): Float
     private external fun nativeSetCompressor(

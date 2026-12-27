@@ -1,5 +1,6 @@
 package cp.player.core.playback
 
+import cp.player.core.monitor.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -107,6 +108,7 @@ class DesktopHiResPlatformPlayer(
             supportsReverb = true,
             supportsCompressor = DesktopHiResEngine.supportsExtendedFeatures,
             supportsLimiter = DesktopHiResEngine.supportsExtendedFeatures,
+            supportsLoudnessContour = DesktopHiResEngine.supportsDynamicLoudness,
             supportsCrossfeed = DesktopHiResEngine.supportsSpatialAndConvolver,
             supportsSurround360 = DesktopHiResEngine.supportsSpatialAndConvolver,
             supportsPanoramic360 = DesktopHiResEngine.supportsSpatialAndConvolver,
@@ -208,7 +210,18 @@ class DesktopHiResPlatformPlayer(
 
     @Volatile private var lastCrossfadeConfig: Pair<Boolean, Long>? = null
     @Volatile private var lastCrossfadeCurve: Int? = null
+    @Volatile private var lastCrossfadeEnhancement: CrossfadeEnhancementPayload? = null
+    @Volatile private var lastFadeGain: Float = 1f
     @Volatile private var lastPlaybackSpeed: Float? = null
+
+    private data class CrossfadeEnhancementPayload(
+        val smartMode: Boolean,
+        val equalPowerBlend: Float,
+        val multibandAmount: Float,
+        val filterSweepAmount: Float,
+        val reverbTailAmount: Float,
+        val dynamicDuckingAmount: Float,
+    )
     @Volatile private var lastAudioEffectConfig: AudioEffectConfig? = null
     @Volatile private var lastLoadRequest: LoadRequest? = null
 
@@ -233,6 +246,45 @@ class DesktopHiResPlatformPlayer(
         }
     }
 
+    override fun setNativeCrossfadeEnhancement(
+        smartMode: Boolean,
+        equalPowerBlend: Float,
+        multibandAmount: Float,
+        filterSweepAmount: Float,
+        reverbTailAmount: Float,
+        dynamicDuckingAmount: Float,
+    ) {
+        val payload = CrossfadeEnhancementPayload(
+            smartMode = smartMode,
+            equalPowerBlend = equalPowerBlend.coerceIn(0f, 1f),
+            multibandAmount = multibandAmount.coerceIn(0f, 1f),
+            filterSweepAmount = filterSweepAmount.coerceIn(0f, 1f),
+            reverbTailAmount = reverbTailAmount.coerceIn(0f, 1f),
+            dynamicDuckingAmount = dynamicDuckingAmount.coerceIn(0f, 1f),
+        )
+        lastCrossfadeEnhancement = payload
+        if (!DesktopHiResEngine.supportsSmartCrossfadeDsp) return
+        scope.launch(DesktopHiResEngine.engineDispatcher) {
+            DesktopHiResEngine.setCrossfadeEnhancement(
+                smartMode = payload.smartMode,
+                equalPowerBlend = payload.equalPowerBlend,
+                multibandAmount = payload.multibandAmount,
+                filterSweepAmount = payload.filterSweepAmount,
+                reverbTailAmount = payload.reverbTailAmount,
+                dynamicDuckingAmount = payload.dynamicDuckingAmount,
+            )
+        }
+    }
+
+    override fun setFadeGain(gain: Float) {
+        val safe = if (gain.isFinite()) gain.coerceIn(0f, 1f) else 1f
+        lastFadeGain = safe
+        if (!DesktopHiResEngine.supportsDynamicLoudness) return
+        scope.launch(DesktopHiResEngine.engineDispatcher) {
+            DesktopHiResEngine.setFadeGain(safe)
+        }
+    }
+
     @Volatile private var currentVolume = 1.0f
     private var lastReportedEnginePositionMs = 0L
 
@@ -251,6 +303,7 @@ class DesktopHiResPlatformPlayer(
     private var lastConvolverSignature: String? = null
     private var lastSpatialSignature: String? = null
     private var lastUpmixerSignature: String? = null
+    private var lastLoudnessSignature: String? = null
     private var effectJob: Job? = null
 
     /** 上一次下发时刻（`System.nanoTime()` 的毫秒折算），只用于去抖间隔。 */
@@ -438,6 +491,7 @@ class DesktopHiResPlatformPlayer(
     private fun handleError(message: String) {
         if (message.contains("seek", ignoreCase = true)) {
             logger.warning("Desktop Hi-Res seek error (non-fatal): $message")
+            AppLog.flick(AppLog.Level.WARN, "DesktopHiResPlayer", "Seek error (non-fatal): $message")
             // 起始位置（恢复上次进度）失败是误报，不打扰用户 —— 见 [SeekOrigin]。
             if (seekTracker.pendingOrigin != SeekOrigin.START_POSITION) {
                 _seekFailures.tryEmit(SeekFailure(seekTracker.targetMs ?: lastReportedEnginePositionMs, lastReportedEnginePositionMs))
@@ -445,6 +499,7 @@ class DesktopHiResPlatformPlayer(
             return
         }
         logger.severe("Desktop Hi-Res engine error: $message")
+        AppLog.flick(AppLog.Level.ERROR, "DesktopHiResPlayer", "Playback error: $message", "exclusive=$isExclusive")
         _state.value = PlatformPlaybackState.Error(message)
     }
 
@@ -495,6 +550,12 @@ class DesktopHiResPlatformPlayer(
                 if (isStale(expectedEpoch)) return
                 if (streamOk) {
                     logger.info("Streaming directly (Range-seekable): ${resolved.url}")
+                    AppLog.flick(
+                        AppLog.Level.INFO,
+                        "DesktopHiResPlayer",
+                        "Direct stream opened (exclusive=$isExclusive): ${AppLog.sanitizeSource(resolved.url)}",
+                        "startPosMs=$startPositionMs",
+                    )
                     withContext(DesktopHiResEngine.engineDispatcher) {
                         if (!isStale(expectedEpoch)) replayEngineStateLocked()
                     }
@@ -504,6 +565,11 @@ class DesktopHiResPlatformPlayer(
                 } else {
                     // 直连失败：在 engineDispatcher 外落盘回退，避免阻塞暂停/停止/切歌。
                     logger.warning("Direct streaming unavailable, falling back to local buffering: ${resolved.url}")
+                    AppLog.flick(
+                        AppLog.Level.WARN,
+                        "DesktopHiResPlayer",
+                        "Direct stream failed; falling back to local cache: ${AppLog.sanitizeSource(resolved.url)}",
+                    )
                     val cached = localizer.cachedPath(resolved.cacheKey)
                     val local = cached ?: localizer.localize(
                         resolved.url, resolved.cacheKey, resolved.headers, resolved.meta,
@@ -544,6 +610,20 @@ class DesktopHiResPlatformPlayer(
         if (curve != null && DesktopHiResEngine.supportsExtendedFeatures) {
             DesktopHiResEngine.setCrossfadeCurve(curve)
         }
+        val enh = lastCrossfadeEnhancement
+        if (enh != null && DesktopHiResEngine.supportsSmartCrossfadeDsp) {
+            DesktopHiResEngine.setCrossfadeEnhancement(
+                smartMode = enh.smartMode,
+                equalPowerBlend = enh.equalPowerBlend,
+                multibandAmount = enh.multibandAmount,
+                filterSweepAmount = enh.filterSweepAmount,
+                reverbTailAmount = enh.reverbTailAmount,
+                dynamicDuckingAmount = enh.dynamicDuckingAmount,
+            )
+        }
+        if (DesktopHiResEngine.supportsDynamicLoudness) {
+            DesktopHiResEngine.setFadeGain(lastFadeGain)
+        }
         val cfg = lastAudioEffectConfig
         if (cfg != null) {
             lastPeqSignature = null
@@ -553,6 +633,7 @@ class DesktopHiResPlatformPlayer(
             lastConvolverSignature = null
             lastSpatialSignature = null
             lastUpmixerSignature = null
+            lastLoudnessSignature = null
             dispatchAudioEffectLocked(cfg)
         }
     }
@@ -564,6 +645,12 @@ class DesktopHiResPlatformPlayer(
             if (isStale(expectedEpoch)) return@withContext
             val ok = DesktopHiResEngine.play(path)
             if (isStale(expectedEpoch)) return@withContext
+            AppLog.flick(
+                if (ok) AppLog.Level.INFO else AppLog.Level.ERROR,
+                "DesktopHiResPlayer",
+                "Local playback open($ok, exclusive=$isExclusive): ${AppLog.sanitizeSource(path)}",
+                "startPosMs=$startPositionMs",
+            )
             if (!ok) {
                 _state.value = PlatformPlaybackState.Error("Failed to open audio track in Desktop Hi-Res engine: $path")
             } else {
@@ -793,13 +880,23 @@ class DesktopHiResPlatformPlayer(
         } else {
             "unsupported"
         }
+        val loudnessSupported = DesktopHiResEngine.supportsDynamicLoudness
+        val loudnessEnabled = config.enabled && config.enhancement.loudnessContourEnabled
+        val loudnessAmount = (config.enhancement.loudnessContourPercent / 100f).coerceIn(0f, 1f)
+        val loudnessFadeAware = config.enhancement.loudnessContourFadeAware
+        val loudnessSignature = if (loudnessSupported) {
+            "$loudnessEnabled:${(loudnessAmount * 1000).toInt()}:$loudnessFadeAware"
+        } else {
+            "unsupported"
+        }
         if (peqSignature == lastPeqSignature &&
             fxSignature == lastFxSignature &&
             dynamicsSignature == lastDynamicsSignature &&
             preampSignature == lastPreampSignature &&
             convolverSignature == lastConvolverSignature &&
             spatialSignature == lastSpatialSignature &&
-            upmixerSignature == lastUpmixerSignature
+            upmixerSignature == lastUpmixerSignature &&
+            loudnessSignature == lastLoudnessSignature
         ) return
 
         effectJob?.cancel()
@@ -1018,6 +1115,31 @@ class DesktopHiResPlatformPlayer(
             if (applied) lastUpmixerSignature = upmixerSignature
         } else if (!upmixerSupported) {
             lastUpmixerSignature = upmixerSignature
+        }
+
+        val loudnessSupported = DesktopHiResEngine.supportsDynamicLoudness
+        val loudnessEnabled = config.enabled && config.enhancement.loudnessContourEnabled
+        val loudnessAmount = (config.enhancement.loudnessContourPercent / 100f).coerceIn(0f, 1f)
+        val loudnessFadeAware = config.enhancement.loudnessContourFadeAware
+        val loudnessSignature = if (loudnessSupported) {
+            "$loudnessEnabled:${(loudnessAmount * 1000).toInt()}:$loudnessFadeAware"
+        } else {
+            "unsupported"
+        }
+        if (loudnessSupported && loudnessSignature != lastLoudnessSignature) {
+            val shouldDispatch = loudnessEnabled || lastLoudnessSignature != null
+            val applied = if (shouldDispatch) {
+                DesktopHiResEngine.setDynamicLoudness(
+                    enabled = loudnessEnabled,
+                    amount = loudnessAmount,
+                    fadeAware = loudnessFadeAware,
+                )
+            } else {
+                true
+            }
+            if (applied) lastLoudnessSignature = loudnessSignature
+        } else if (!loudnessSupported) {
+            lastLoudnessSignature = loudnessSignature
         }
 
         lastEffectDispatchAtMs = System.nanoTime() / 1_000_000L

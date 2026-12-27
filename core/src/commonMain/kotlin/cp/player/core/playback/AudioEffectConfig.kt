@@ -562,6 +562,10 @@ enum class StemEmphasisMode(val id: String, val code: Int) {
 data class EnhancementConfig(
     val loudnessContourEnabled: Boolean = false,
     val loudnessContourPercent: Float = DEFAULT_LOUDNESS_CONTOUR_PERCENT,
+    /** 是否根据播放音量实时动态调整等响度补偿深度（高音量趋于平直，低音量增强低/高频）。 */
+    val loudnessContourDynamic: Boolean = true,
+    /** 淡入淡出期间是否同样跟随等响度补偿曲线（保持渐变过程温润饱满）。 */
+    val loudnessContourFadeAware: Boolean = true,
     val dynamicEqEnabled: Boolean = false,
     val dynamicEqIntensity: Float = DEFAULT_DYNAMIC_EQ_INTENSITY,
     val deEsserAmount: Float = DEFAULT_DE_ESSER_AMOUNT,

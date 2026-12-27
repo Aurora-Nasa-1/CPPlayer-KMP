@@ -970,11 +970,17 @@ internal class Media3PlatformPlayer(
     override fun setVolume(volume: Float) {
         val v = volume.coerceIn(0f, 1f)
         lastRequestedVolume = v
+        SharedMedia3Player.audioEffectProcessor.setListeningVolume(v)
         postToMainThread {
             if (!isReleased) {
                 player.volume = (v * focusController.currentDuckGain).coerceIn(0f, 1f)
             }
         }
+    }
+
+    override fun setFadeGain(gain: Float) {
+        val safe = if (gain.isFinite()) gain.coerceIn(0f, 1f) else 1f
+        SharedMedia3Player.audioEffectProcessor.setListeningVolume(lastRequestedVolume, safe)
     }
 
     override fun reloadAudioFocusPolicy() {

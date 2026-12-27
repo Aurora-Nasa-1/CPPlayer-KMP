@@ -818,6 +818,30 @@ private fun EnhancementSection(
                         total = total,
                     )
                 }
+                item { index, total ->
+                    SettingsSwitchItem(
+                        title = s.audioEffect.loudnessContourDynamic,
+                        subtitle = s.audioEffect.loudnessContourDynamicNote,
+                        checked = enh.loudnessContourDynamic,
+                        onCheckedChange = { checked ->
+                            onCommit(draft.copy(enhancement = enh.copy(loudnessContourDynamic = checked)))
+                        },
+                        index = index,
+                        total = total,
+                    )
+                }
+                item { index, total ->
+                    SettingsSwitchItem(
+                        title = s.audioEffect.loudnessContourFadeAware,
+                        subtitle = s.audioEffect.loudnessContourFadeAwareNote,
+                        checked = enh.loudnessContourFadeAware,
+                        onCheckedChange = { checked ->
+                            onCommit(draft.copy(enhancement = enh.copy(loudnessContourFadeAware = checked)))
+                        },
+                        index = index,
+                        total = total,
+                    )
+                }
             }
         }
 

@@ -173,6 +173,23 @@ interface PlatformMediaPlayer {
     fun setNativeCrossfadeCurve(curveCode: Int) {}
 
     /**
+     * 配置引擎侧增强型交叉淡化 DSP（等功率稳压 + 分频段让位 + 滤镜扫频 + 混响拖尾 + 动态频段让位）。
+     */
+    fun setNativeCrossfadeEnhancement(
+        smartMode: Boolean,
+        equalPowerBlend: Float,
+        multibandAmount: Float,
+        filterSweepAmount: Float,
+        reverbTailAmount: Float,
+        dynamicDuckingAmount: Float,
+    ) {}
+
+    /**
+     * 通知平台当前淡入/淡出包络比例（0..1，与用户音量分离），供动态等响度补偿在淡入淡出期间同步跟随。
+     */
+    fun setFadeGain(gain: Float) {}
+
+    /**
      * 引擎能否**直接**播放并定位 http(s) 流。
      *
      * `true` 时，宿主不应再为了「让拖动生效」而把正在播的流切成本地副本 ——

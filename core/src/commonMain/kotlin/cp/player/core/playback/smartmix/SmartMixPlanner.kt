@@ -158,6 +158,13 @@ object SmartMixPlanner {
         // 10. 曲线选择：用户手动指定了具体曲线则尊重用户，AUTO 时由算法选择
         val resolvedCurve = if (userConfig.curve != MixCurve.AUTO) userConfig.curve else autoCurve
 
+        // 11. 混合 DSP 增强画像（等功率 + 分频段 + 滤镜扫频 + 混响拖尾 + 动态频段让位）
+        val blendProfile = if (userConfig.crossfadeEnhanced) {
+            buildBlendProfile(strategy, moodAffinity, energyDiff)
+        } else {
+            CrossfadeBlendProfile.OFF
+        }
+
         val reason = buildReason(
             strategy = strategy,
             curve = resolvedCurve,
@@ -168,6 +175,7 @@ object SmartMixPlanner {
             beatAligned = beatAligned,
             barsAligned = barsAligned,
             fadeInStartOffsetMs = fadeInStartOffsetMs,
+            enhanced = userConfig.crossfadeEnhanced,
         )
 
         return SmartMixPlan(
@@ -188,6 +196,56 @@ object SmartMixPlanner {
             currentProfile = current,
             nextProfile = next,
             reason = reason,
+            blendProfile = blendProfile,
+        )
+    }
+
+    private fun buildBlendProfile(
+        strategy: MixStrategy,
+        moodAffinity: Float,
+        energyDiff: Float,
+    ): CrossfadeBlendProfile = when (strategy) {
+        MixStrategy.BEAT_MATCHED_BLEND -> CrossfadeBlendProfile(
+            equalPowerBlend = 1.0f,
+            multibandAmount = 0.90f,
+            filterSweepAmount = 0.48f,
+            reverbTailAmount = 0.36f,
+            dynamicDuckingAmount = 0.72f,
+        )
+        MixStrategy.HARMONIC_GLIDE -> CrossfadeBlendProfile(
+            equalPowerBlend = 0.92f,
+            multibandAmount = 0.62f,
+            filterSweepAmount = 0.56f,
+            reverbTailAmount = 0.78f,
+            dynamicDuckingAmount = 0.54f,
+        )
+        MixStrategy.ENERGY_HANDOFF -> CrossfadeBlendProfile(
+            equalPowerBlend = 0.96f,
+            multibandAmount = if (energyDiff > 0f) 0.84f else 0.72f,
+            filterSweepAmount = if (energyDiff > 0f) 0.86f else 0.68f,
+            reverbTailAmount = if (energyDiff > 0f) 0.48f else 0.70f,
+            dynamicDuckingAmount = 0.76f,
+        )
+        MixStrategy.TEMPO_SHIFT_CUT -> CrossfadeBlendProfile(
+            equalPowerBlend = 0.90f,
+            multibandAmount = 0.75f,
+            filterSweepAmount = 0.72f,
+            reverbTailAmount = 0.58f,
+            dynamicDuckingAmount = 0.82f,
+        )
+        MixStrategy.OUTRO_TAIL_TRIM -> CrossfadeBlendProfile(
+            equalPowerBlend = 0.90f,
+            multibandAmount = 0.58f,
+            filterSweepAmount = 0.42f,
+            reverbTailAmount = 0.66f,
+            dynamicDuckingAmount = 0.52f,
+        )
+        MixStrategy.FALLBACK_STANDARD -> CrossfadeBlendProfile(
+            equalPowerBlend = 0.88f,
+            multibandAmount = 0.68f,
+            filterSweepAmount = (0.45f + moodAffinity * 0.15f).coerceIn(0f, 1f),
+            reverbTailAmount = 0.44f,
+            dynamicDuckingAmount = 0.58f,
         )
     }
 
@@ -299,6 +357,7 @@ object SmartMixPlanner {
         beatAligned: Boolean,
         barsAligned: Int,
         fadeInStartOffsetMs: Long,
+        enhanced: Boolean,
     ): String {
         val sec = ((durationMs / 100f).roundToInt() / 10f).toString()
         val strategyLabel = when (strategy) {
@@ -336,6 +395,18 @@ object SmartMixPlanner {
                 append(" · 跳过前奏 ")
                 append(skipSec)
                 append("s")
+            }
+            if (enhanced) {
+                val tag = when (strategy) {
+                    MixStrategy.BEAT_MATCHED_BLEND -> "分频换低音/动态让位"
+                    MixStrategy.HARMONIC_GLIDE -> "柔扫频/混响拖尾"
+                    MixStrategy.ENERGY_HANDOFF -> "扫频过渡/动态让位"
+                    MixStrategy.TEMPO_SHIFT_CUT -> "紧凑扫频/混响衔接"
+                    MixStrategy.OUTRO_TAIL_TRIM -> "混响拖尾/柔化交接"
+                    MixStrategy.FALLBACK_STANDARD -> "等功率/分频让位"
+                }
+                append(" · ")
+                append(tag)
             }
         }
     }

@@ -45,6 +45,11 @@ internal class CpDspChain(
         latestConfig = config
     }
 
+    /** 更新实时听感音量与淡入淡出包络，驱动动态等响度补偿。 */
+    fun setListeningVolume(volumeLinear: Float, fadeGain: Float = 1f) {
+        loudnessContour.setListeningVolume(volumeLinear, fadeGain)
+    }
+
     /** 当前配置下是否整条链等价于直通（无任何启用中的效果，且渐隐效果已归零）。 */
     fun isBypassed(): Boolean {
         val cfg = latestConfig
@@ -141,7 +146,12 @@ internal class CpDspChain(
         shelf.setParams(cfg.tone.bassGainDb, cfg.tone.trebleGainDb)
 
         val enh = cfg.enhancement
-        loudnessContour.setParams(enh.loudnessContourEnabled, enh.loudnessContourPercent)
+        loudnessContour.setParams(
+            enh.loudnessContourEnabled,
+            enh.loudnessContourPercent,
+            enh.loudnessContourDynamic,
+            enh.loudnessContourFadeAware,
+        )
         dynamicEq.setParams(
             enh.dynamicEqEnabled,
             enh.dynamicEqIntensity,

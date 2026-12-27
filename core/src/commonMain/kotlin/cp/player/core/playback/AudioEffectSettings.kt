@@ -126,6 +126,8 @@ object AudioEffectSettings {
     // ---- 音色与动态增强 ----
     const val KEY_LOUDNESS_CONTOUR_ENABLED = "audio_effect_loudness_contour_enabled"
     const val KEY_LOUDNESS_CONTOUR_PERCENT = "audio_effect_loudness_contour_percent"
+    const val KEY_LOUDNESS_CONTOUR_DYNAMIC = "audio_effect_loudness_contour_dynamic"
+    const val KEY_LOUDNESS_CONTOUR_FADE_AWARE = "audio_effect_loudness_contour_fade_aware"
     const val KEY_DYNAMIC_EQ_ENABLED = "audio_effect_dynamic_eq_enabled"
     const val KEY_DYNAMIC_EQ_INTENSITY = "audio_effect_dynamic_eq_intensity"
     const val KEY_DE_ESSER_AMOUNT = "audio_effect_de_esser_amount"
@@ -337,6 +339,8 @@ object AudioEffectSettings {
                 KEY_LOUDNESS_CONTOUR_PERCENT,
                 EnhancementConfig.DEFAULT_LOUDNESS_CONTOUR_PERCENT,
             ).coerceIn(EnhancementConfig.PERCENT_MIN, EnhancementConfig.PERCENT_MAX),
+            loudnessContourDynamic = storage.boolean(KEY_LOUDNESS_CONTOUR_DYNAMIC, true),
+            loudnessContourFadeAware = storage.boolean(KEY_LOUDNESS_CONTOUR_FADE_AWARE, true),
             dynamicEqEnabled = storage.boolean(KEY_DYNAMIC_EQ_ENABLED, false),
             dynamicEqIntensity = storage.float(
                 KEY_DYNAMIC_EQ_INTENSITY,
@@ -462,6 +466,8 @@ object AudioEffectSettings {
 
         storage.putString(KEY_LOUDNESS_CONTOUR_ENABLED, config.enhancement.loudnessContourEnabled.toString())
         storage.putString(KEY_LOUDNESS_CONTOUR_PERCENT, config.enhancement.loudnessContourPercent.toString())
+        storage.putString(KEY_LOUDNESS_CONTOUR_DYNAMIC, config.enhancement.loudnessContourDynamic.toString())
+        storage.putString(KEY_LOUDNESS_CONTOUR_FADE_AWARE, config.enhancement.loudnessContourFadeAware.toString())
         storage.putString(KEY_DYNAMIC_EQ_ENABLED, config.enhancement.dynamicEqEnabled.toString())
         storage.putString(KEY_DYNAMIC_EQ_INTENSITY, config.enhancement.dynamicEqIntensity.toString())
         storage.putString(KEY_DE_ESSER_AMOUNT, config.enhancement.deEsserAmount.toString())

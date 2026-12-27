@@ -10,6 +10,7 @@ import cp.player.core.playback.MoogLadderMode
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sqrt
@@ -17,40 +18,79 @@ import kotlin.math.tan
 import kotlin.math.tanh
 
 /**
- * 等响度轮廓补偿（一阶高/低频提升 + 余量补偿，避免削顶）。
+ * 动态等响度轮廓补偿（一阶高/低频提升 + 余量补偿，避免削顶）。
+ *
+ * - `dynamic == true` 时参考 ISO 226 曲线，根据当前有效听感音量（含可选淡入淡出包络）
+ *   实时缩放补偿深度：满音量趋于平直，低音量自然抬升低频与空气感高频；
+ * - 接近静音（< -48 dB）时平滑回落，避免淡出尾声放大底噪。
  */
 internal class LoudnessContour(sampleRate: Int, private val channels: Int) {
     private val rate = sampleRate.coerceAtLeast(8_000)
-    private val lowAlpha = onePoleCoefficient(120f)
-    private val highAlpha = onePoleCoefficient(6_000f)
-    private val smoothing = (1.0 - exp(-1.0 / (0.020 * rate))).toFloat()
+    private val lowAlpha = onePoleCoefficient(105f)
+    private val highAlpha = onePoleCoefficient(6_500f)
+    private val smoothing = (1.0 - exp(-1.0 / (0.025 * rate))).toFloat()
     private val lowState = FloatArray(2)
     private val highLowState = FloatArray(2)
     private var enabled = false
-    private var targetLoudness = 0f
-    private var smoothedLoudness = 0f
+    private var dynamic = true
+    private var fadeAware = true
+    private var amount = 0f
+    private var listeningVolume = 0.5f
+    private var fadeGain = 1f
+    private var smoothedDepth = 0f
 
-    fun setParams(enabled: Boolean, loudnessPercent: Float) {
+    fun setParams(
+        enabled: Boolean,
+        loudnessPercent: Float,
+        dynamic: Boolean = true,
+        fadeAware: Boolean = true,
+    ) {
         val enabling = !this.enabled && enabled
         this.enabled = enabled
-        targetLoudness = (loudnessPercent / 100f).coerceIn(0f, 1f)
+        this.amount = (loudnessPercent / 100f).coerceIn(0f, 1f)
+        this.dynamic = dynamic
+        this.fadeAware = fadeAware
         if (enabling || !enabled) reset()
+    }
+
+    fun setListeningVolume(volumeLinear: Float, fadeGain: Float = 1f) {
+        this.listeningVolume = if (volumeLinear.isFinite()) volumeLinear.coerceIn(0f, 1f) else 1f
+        this.fadeGain = if (fadeGain.isFinite()) fadeGain.coerceIn(0f, 1f) else 1f
     }
 
     fun reset() {
         lowState.fill(0f)
         highLowState.fill(0f)
-        smoothedLoudness = if (enabled) targetLoudness else 0f
+        smoothedDepth = if (enabled) computeTargetDepth() else 0f
+    }
+
+    private fun computeTargetDepth(): Float {
+        if (!enabled || amount <= 1e-4f) return 0f
+        if (!dynamic) return amount
+        val eff = listeningVolume * if (fadeAware) fadeGain else 1f
+        if (!eff.isFinite() || eff <= 1e-5f) return 0f
+        val levelDb = 20f * log10(eff.coerceIn(1e-5f, 1f))
+        val attenDb = (-levelDb).coerceAtLeast(0f)
+        val norm = (attenDb / 36f).coerceIn(0f, 1f)
+        val contour = norm.toDouble().pow(0.85).toFloat()
+        val silenceTaper = if (levelDb < -48f) {
+            ((levelDb + 72f) / 24f).coerceIn(0f, 1f)
+        } else {
+            1f
+        }
+        return (contour * silenceTaper * amount).coerceIn(0f, 1f)
     }
 
     fun process(samples: FloatArray, frames: Int) {
         if (!enabled || channels <= 0) return
+        val targetDepth = computeTargetDepth()
+        if (targetDepth < 1e-4f && smoothedDepth < 1e-4f) return
         val activeChannels = minOf(channels, 2)
         for (frame in 0 until frames) {
-            smoothedLoudness += (targetLoudness - smoothedLoudness) * smoothing
-            val lowGain = 10f.pow(11f * smoothedLoudness / 20f)
-            val highGain = 10f.pow(4.5f * smoothedLoudness / 20f)
-            val headroom = 10f.pow(-2.2f * smoothedLoudness / 20f)
+            smoothedDepth += (targetDepth - smoothedDepth) * smoothing
+            val lowGain = 10f.pow(12f * smoothedDepth / 20f)
+            val highGain = 10f.pow(5.5f * smoothedDepth / 20f)
+            val headroom = 10f.pow(-2.4f * smoothedDepth / 20f)
             for (ch in 0 until activeChannels) {
                 val index = frame * channels + ch
                 val input = samples[index].finiteOr(0f)

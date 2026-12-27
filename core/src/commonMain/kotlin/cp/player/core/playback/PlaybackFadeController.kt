@@ -1,5 +1,6 @@
 package cp.player.core.playback
 
+import cp.player.core.playback.smartmix.CrossfadeBlendProfile
 import cp.player.core.playback.smartmix.SmartMixPlan
 import cp.player.core.util.SettingsStorage
 import kotlinx.coroutines.CoroutineScope
@@ -75,9 +76,37 @@ internal class PlaybackFadeController(
         platform.setVolume((baseVolume * outputGainMultiplier).coerceIn(0f, 1f))
     }
 
+    private fun applyFadeEnvelopeVolume(baseVolume: Float) {
+        val clamped = baseVolume.coerceIn(0f, 1f)
+        val fadeRatio = if (userVolume > 1e-4f) (clamped / userVolume).coerceIn(0f, 1f) else 1f
+        platform.setFadeGain(fadeRatio)
+        applyScaledVolume(clamped)
+    }
+
+    private fun effectiveBlendProfile(config: FadeConfig, plan: SmartMixPlan?): CrossfadeBlendProfile {
+        if (!config.crossfadeEnhanced) return CrossfadeBlendProfile.OFF
+        return if (config.smartMixEnabled && plan != null) {
+            plan.blendProfile
+        } else {
+            CrossfadeBlendProfile.STANDARD
+        }
+    }
+
+    private fun dispatchNativeCrossfadeEnhancement(config: FadeConfig, plan: SmartMixPlan?) {
+        val profile = effectiveBlendProfile(config, plan)
+        platform.setNativeCrossfadeEnhancement(
+            smartMode = config.smartMixEnabled && config.crossfadeEnhanced,
+            equalPowerBlend = profile.equalPowerBlend,
+            multibandAmount = profile.multibandAmount,
+            filterSweepAmount = profile.filterSweepAmount,
+            reverbTailAmount = profile.reverbTailAmount,
+            dynamicDuckingAmount = profile.dynamicDuckingAmount,
+        )
+    }
+
     private val fadeRunner: FadeRunner = FadeRunner(
         scope = scope,
-        apply = { v -> applyScaledVolume(v.coerceIn(0f, 1f)) },
+        apply = { v -> applyFadeEnvelopeVolume(v) },
     )
 
     init {
@@ -86,6 +115,7 @@ internal class PlaybackFadeController(
             if (fadeConfig.curve != MixCurve.AUTO) {
                 platform.setNativeCrossfadeCurve(fadeConfig.curve.nativeCode)
             }
+            dispatchNativeCrossfadeEnhancement(fadeConfig, activeSmartMixPlan)
         }
         scope.launch {
             platform.nativeCrossfadeStartedEvents.collect { onNativeCrossfadeStarted() }
@@ -132,6 +162,7 @@ internal class PlaybackFadeController(
         val v = volume.coerceIn(0f, 1f)
         userVolume = v
         fadeRunner.cancel()
+        platform.setFadeGain(1f)
         applyScaledVolume(v)
         return v
     }
@@ -143,9 +174,11 @@ internal class PlaybackFadeController(
         if (cfg.smartMixEnabled && plan != null) {
             platform.setNativeCrossfade(true, plan.nativeDurationMs.toLong())
             platform.setNativeCrossfadeCurve(plan.curve.nativeCode)
+            dispatchNativeCrossfadeEnhancement(cfg, plan)
         } else if (!cfg.smartMixEnabled) {
             platform.setNativeCrossfade(true, cfg.durationMsClamped.toLong())
             platform.setNativeCrossfadeCurve(effectiveNativeCurveCode(cfg, null))
+            dispatchNativeCrossfadeEnhancement(cfg, null)
         }
     }
 
@@ -157,16 +190,19 @@ internal class PlaybackFadeController(
         platform.setNativeCrossfade(config.enabled, effectiveNativeDurationMs(config, plan))
         if (config.enabled) {
             platform.setNativeCrossfadeCurve(effectiveNativeCurveCode(config, plan))
+            dispatchNativeCrossfadeEnhancement(config, plan)
         }
         if (!config.enabled) {
             fadeRunner.cancel()
             nativeCrossfadeActive = false
             pendingFadeInPlan = null
+            platform.setFadeGain(1f)
             platform.setVolume(userVolume)
             return
         }
         if (useNativeCrossfade) {
             fadeRunner.cancel()
+            platform.setFadeGain(1f)
             platform.setVolume(userVolume)
         }
     }
@@ -185,6 +221,7 @@ internal class PlaybackFadeController(
         nativeCrossfadeActive = true
         fadeRunner.cancel()
         fadeOutStartedFor = null
+        platform.setFadeGain(1f)
         platform.setVolume(userVolume)
     }
 
@@ -193,6 +230,7 @@ internal class PlaybackFadeController(
         fadeOutStartedFor = null
         nativeCrossfadeActive = false
         pendingFadeInPlan = null
+        platform.setFadeGain(1f)
         platform.setVolume(userVolume)
     }
 
@@ -243,6 +281,7 @@ internal class PlaybackFadeController(
             to = userVolume,
             durationMs = effectiveDuration,
             curve = curve,
+            onFinished = { platform.setFadeGain(1f) },
         )
     }
 
@@ -307,5 +346,6 @@ internal class PlaybackFadeController(
         fadeRunner.cancel()
         fadeOutStartedFor = null
         pendingFadeInPlan = null
+        platform.setFadeGain(1f)
     }
 }

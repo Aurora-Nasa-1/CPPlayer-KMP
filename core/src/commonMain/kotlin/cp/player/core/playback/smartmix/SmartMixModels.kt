@@ -111,6 +111,37 @@ data class TrackAudioProfile(
  * @param barsAligned 对齐的拍数（如 2 / 4 / 8 拍）
  * @param reason 简短可读的策略摘要
  */
+/**
+ * 交叉淡入淡出的混合 DSP 增强参数（等功率稳压 + 分频段让位 + 滤镜扫频 + 混响拖尾 + 动态频段让位）。
+ */
+data class CrossfadeBlendProfile(
+    val equalPowerBlend: Float,
+    val multibandAmount: Float,
+    val filterSweepAmount: Float,
+    val reverbTailAmount: Float,
+    val dynamicDuckingAmount: Float,
+) {
+    companion object {
+        /** 关闭全部增强，退回纯曲线交叉。 */
+        val OFF = CrossfadeBlendProfile(
+            equalPowerBlend = 0f,
+            multibandAmount = 0f,
+            filterSweepAmount = 0f,
+            reverbTailAmount = 0f,
+            dynamicDuckingAmount = 0f,
+        )
+
+        /** 普通交叉淡入淡出：克制自然地缝合等功率、分频段低频交接、轻扫频、微混响拖尾与温和让位。 */
+        val STANDARD = CrossfadeBlendProfile(
+            equalPowerBlend = 0.72f,
+            multibandAmount = 0.52f,
+            filterSweepAmount = 0.34f,
+            reverbTailAmount = 0.28f,
+            dynamicDuckingAmount = 0.36f,
+        )
+    }
+}
+
 data class SmartMixPlan(
     val currentMediaId: String,
     val nextMediaId: String,
@@ -129,4 +160,5 @@ data class SmartMixPlan(
     val currentProfile: TrackAudioProfile,
     val nextProfile: TrackAudioProfile,
     val reason: String,
+    val blendProfile: CrossfadeBlendProfile = CrossfadeBlendProfile.STANDARD,
 )

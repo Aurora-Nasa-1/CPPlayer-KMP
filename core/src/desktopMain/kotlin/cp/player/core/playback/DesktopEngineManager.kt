@@ -1,6 +1,7 @@
 package cp.player.core.playback
 
 import cp.player.core.license.VipLicenseManager
+import cp.player.core.monitor.AppLog
 import cp.player.core.music.DrmPlaybackInfo
 import cp.player.core.playback.drm.WebViewDrmBrowser
 import cp.player.core.playback.drm.WebViewDrmPlatformPlayer
@@ -174,6 +175,18 @@ internal class DynamicDesktopPlatformPlayer(
     private var lastCrossfade: Pair<Boolean, Long>? = null
     /** 用户设定的引擎侧交叉淡化曲线（0..3）。 */
     private var lastCrossfadeCurve: Int? = null
+    /** 用户设定的引擎侧交叉淡化增强参数。 */
+    private var lastCrossfadeEnhancement: FadeEnhancementState? = null
+    private var lastFadeGain: Float = 1f
+
+    private data class FadeEnhancementState(
+        val smartMode: Boolean,
+        val equalPowerBlend: Float,
+        val multibandAmount: Float,
+        val filterSweepAmount: Float,
+        val reverbTailAmount: Float,
+        val dynamicDuckingAmount: Float,
+    )
 
     init {
         bindUnderlyingPlayer(activePlayer)
@@ -223,6 +236,7 @@ internal class DynamicDesktopPlatformPlayer(
     private fun createUnderlyingPlayer(type: DesktopPlayerEngineType): PlatformPlayer {
         if (!DesktopEngineManager.isHiResEngineSupported) {
             println("[CPPlayer Engine Manager] Rust FlickEngine 原生动态库未就绪 (rust_lib_flick_player)")
+            AppLog.flick(AppLog.Level.ERROR, "DesktopEngineManager", "Rust FlickEngine native library unavailable")
             return NoopDesktopPlatformPlayer("FlickEngine 原生动态库未就绪")
         }
 
@@ -233,10 +247,12 @@ internal class DynamicDesktopPlatformPlayer(
 [CPPlayer Engine Manager] Hardware Direct Output: Bypassing Windows Audio Mixer
 ================================================================================
             """.trimIndent())
+            AppLog.flick(AppLog.Level.INFO, "DesktopEngineManager", "Creating FlickEngine in WASAPI Exclusive mode (Bit-Perfect)")
             runCatching {
                 DesktopHiResPlatformPlayer(isExclusive = true)
             }.getOrElse { err ->
                 println("[CPPlayer Engine Manager] FlickEngine Exclusive 创建失败 ($err)，自动回退至 FlickEngine Standard 模式。")
+                AppLog.flick(AppLog.Level.WARN, "DesktopEngineManager", "WASAPI Exclusive creation failed; fallback to Standard", throwable = err)
                 DesktopHiResPlatformPlayer(isExclusive = false)
             }
         } else {
@@ -251,9 +267,11 @@ internal class DynamicDesktopPlatformPlayer(
 [CPPlayer Engine Manager] System Mixer Friendly Output
 ================================================================================
             """.trimIndent())
+            AppLog.flick(AppLog.Level.INFO, "DesktopEngineManager", "Creating FlickEngine in Standard mode ($outputBackend)")
             runCatching {
                 DesktopHiResPlatformPlayer(isExclusive = false)
             }.getOrElse { err ->
+                AppLog.flick(AppLog.Level.ERROR, "DesktopEngineManager", "FlickEngine Standard creation failed", throwable = err)
                 NoopDesktopPlatformPlayer("FlickEngine 初始化失败: ${err.message}")
             }
         }
@@ -269,6 +287,7 @@ internal class DynamicDesktopPlatformPlayer(
                     _state.value = st
                     if (st is PlatformPlaybackState.Error && currentEngineType == DesktopPlayerEngineType.FLICK_EXCLUSIVE) {
                         println("[CPPlayer Engine Manager] FlickEngine 独占模式遇到错误: ${st.message}，自动降级至标准模式！")
+                        AppLog.flick(AppLog.Level.WARN, "DesktopEngineManager", "Exclusive mode error; downgrading to Standard", st.message)
                         switchEngine(DesktopPlayerEngineType.FLICK_STANDARD)
                     }
                 }
@@ -288,11 +307,23 @@ internal class DynamicDesktopPlatformPlayer(
         lastPlaybackPitch?.let { player.setPlaybackPitch(it) }
         lastCrossfade?.let { (enabled, durationMs) -> player.setNativeCrossfade(enabled, durationMs) }
         lastCrossfadeCurve?.let { curve -> player.setNativeCrossfadeCurve(curve) }
+        lastCrossfadeEnhancement?.let { e ->
+            player.setNativeCrossfadeEnhancement(
+                smartMode = e.smartMode,
+                equalPowerBlend = e.equalPowerBlend,
+                multibandAmount = e.multibandAmount,
+                filterSweepAmount = e.filterSweepAmount,
+                reverbTailAmount = e.reverbTailAmount,
+                dynamicDuckingAmount = e.dynamicDuckingAmount,
+            )
+        }
+        player.setFadeGain(lastFadeGain)
     }
 
     private fun switchEngine(target: DesktopPlayerEngineType) {
         if (target == currentEngineType) return
         println("[CPPlayer Engine Manager] Switching active engine from $currentEngineType to $target")
+        AppLog.flick(AppLog.Level.INFO, "DesktopEngineManager", "Switching engine: $currentEngineType -> $target")
         val oldPlayer = activePlayer
         try {
             oldPlayer.stop()
@@ -310,6 +341,7 @@ internal class DynamicDesktopPlatformPlayer(
         val desired = resolveDesiredEngine()
         if (desired != currentEngineType || force) {
             logger.info("[ENGINE] Switching engine from $currentEngineType to $desired")
+            AppLog.flick(AppLog.Level.INFO, "DesktopEngineManager", "checkAndSwitchEngine(force=$force): $currentEngineType -> $desired")
             val oldPlayer = activePlayer
             try {
                 oldPlayer.stop()
@@ -369,6 +401,12 @@ internal class DynamicDesktopPlatformPlayer(
         leaveDrmMode()
         checkAndSwitchEngine()
         println("[CPPlayer Engine] Track load() -> Engine: $currentEngineType, URL: $url")
+        AppLog.flick(
+            AppLog.Level.INFO,
+            "DesktopEngineManager",
+            "load -> $currentEngineType: ${AppLog.sanitizeSource(url)}",
+            "startPosMs=$startPositionMs",
+        )
         activePlayer.load(url, startPositionMs, headers, metadata)
     }
 
@@ -451,6 +489,39 @@ internal class DynamicDesktopPlatformPlayer(
         val clamped = curveCode.coerceIn(0, 3)
         lastCrossfadeCurve = clamped
         activePlayer.setNativeCrossfadeCurve(clamped)
+    }
+
+    override fun setNativeCrossfadeEnhancement(
+        smartMode: Boolean,
+        equalPowerBlend: Float,
+        multibandAmount: Float,
+        filterSweepAmount: Float,
+        reverbTailAmount: Float,
+        dynamicDuckingAmount: Float,
+    ) {
+        val next = FadeEnhancementState(
+            smartMode = smartMode,
+            equalPowerBlend = equalPowerBlend,
+            multibandAmount = multibandAmount,
+            filterSweepAmount = filterSweepAmount,
+            reverbTailAmount = reverbTailAmount,
+            dynamicDuckingAmount = dynamicDuckingAmount,
+        )
+        lastCrossfadeEnhancement = next
+        activePlayer.setNativeCrossfadeEnhancement(
+            smartMode = next.smartMode,
+            equalPowerBlend = next.equalPowerBlend,
+            multibandAmount = next.multibandAmount,
+            filterSweepAmount = next.filterSweepAmount,
+            reverbTailAmount = next.reverbTailAmount,
+            dynamicDuckingAmount = next.dynamicDuckingAmount,
+        )
+    }
+
+    override fun setFadeGain(gain: Float) {
+        val safe = if (gain.isFinite()) gain.coerceIn(0f, 1f) else 1f
+        lastFadeGain = safe
+        activePlayer.setFadeGain(safe)
     }
 
     override fun reloadEngine() {

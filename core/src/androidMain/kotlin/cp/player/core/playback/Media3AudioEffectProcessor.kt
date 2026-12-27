@@ -18,6 +18,8 @@ import java.util.concurrent.atomic.AtomicReference
 internal class Media3AudioEffectProcessor : AudioProcessor {
 
     private val configRef = AtomicReference(AudioEffectConfig.OFF)
+    @Volatile private var listeningVolume = 1f
+    @Volatile private var fadeGain = 1f
 
     private var pendingFormat = AudioProcessor.AudioFormat.NOT_SET
     private var inputAudioFormat = AudioProcessor.AudioFormat.NOT_SET
@@ -32,6 +34,14 @@ internal class Media3AudioEffectProcessor : AudioProcessor {
     fun setConfig(config: AudioEffectConfig) {
         configRef.set(config)
         chain?.setConfig(config)
+    }
+
+    fun setListeningVolume(volumeLinear: Float, fadeGain: Float = this.fadeGain) {
+        val safeVol = if (volumeLinear.isFinite()) volumeLinear.coerceIn(0f, 1f) else 1f
+        val safeFade = if (fadeGain.isFinite()) fadeGain.coerceIn(0f, 1f) else 1f
+        listeningVolume = safeVol
+        this.fadeGain = safeFade
+        chain?.setListeningVolume(safeVol, safeFade)
     }
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -155,6 +165,7 @@ internal class Media3AudioEffectProcessor : AudioProcessor {
         outputAudioFormat = fmt
         chain = CpDspChain(fmt.sampleRate, fmt.channelCount).apply {
             setConfig(configRef.get())
+            setListeningVolume(listeningVolume, fadeGain)
         }
     }
 
