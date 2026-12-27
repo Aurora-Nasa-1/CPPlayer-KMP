@@ -388,9 +388,8 @@ internal fun DesktopSidebarPanel(
     )
     // 弹簧回弹不能小于原生导航轨。展开端切换宽度时，已经可见的标签保持清晰。
     val sidebarWidth = rawSidebarWidth.coerceAtLeast(SidebarMetrics.collapsedWidth)
-    val collapseProgress = (
-        (sidebarWidth - SidebarMetrics.collapsedWidth) / (SidebarMetrics.expandedWidth - SidebarMetrics.collapsedWidth)
-    ).coerceIn(0f, 1f)
+    val widthSpan = (expandedWidth - SidebarMetrics.collapsedWidth).coerceAtLeast(1.dp)
+    val collapseProgress = ((sidebarWidth - SidebarMetrics.collapsedWidth) / widthSpan).coerceIn(0f, 1f)
     // 根层 MiniPlayer 横跨整窗且绘制在页面之上，靠这个宽度把自己限制在内容区，
     // 不再压住 rail 的歌单与设置项。展开 / 折叠动画期间逐帧发布，避免两者错位。
     val densityForSidebarWidth = LocalDensity.current
@@ -453,6 +452,7 @@ internal fun DesktopSidebarPanel(
             CompositionLocalProvider(
                 LocalKeyboardScrollPriority provides KeyboardScrollPriority.SIDEBAR,
                 LocalSidebarProgress provides collapseProgress,
+                LocalSidebarExpandedWidth provides expandedWidth,
             ) {
                 Column(Modifier.fillMaxSize().clipToBounds().padding(vertical = 8.dp)) {
                     SidebarHeader(progress = collapseProgress, onToggleCollapse = onToggleCollapse)

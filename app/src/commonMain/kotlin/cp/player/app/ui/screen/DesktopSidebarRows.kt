@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -37,7 +38,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -48,6 +52,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import coil3.compose.AsyncImage
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.component.CpCoverPlaceholder
@@ -113,14 +118,15 @@ private fun SidebarAction(
     content: @Composable RowScope.(Color) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val compact = LocalSidebarProgress.current < 0.5f
+    val progress = LocalSidebarProgress.current
+    val compact = progress < 0.5f
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val corner by animateDpAsState(
         targetValue = when {
             pressed -> SidebarMetrics.cornerPressed
-            selected || compact -> SidebarMetrics.cornerSelected
-            else -> restingCorner
+            selected -> SidebarMetrics.cornerSelected
+            else -> lerp(SidebarMetrics.cornerSelected, restingCorner, progress)
         },
         animationSpec = CpMotion.spatialFast(),
         label = "sidebarActionCorner",
@@ -184,8 +190,12 @@ internal fun SidebarNavItemRow(
     isActivelyPlaying: Boolean = false,
 ) {
     val progress = LocalSidebarProgress.current
-    val compact = progress < 0.5f
+    val compactAlpha = sidebarCompactAlpha(progress)
     val colors = MaterialTheme.colorScheme
+    val trailingWidth = (
+        LocalSidebarExpandedWidth.current - SidebarMetrics.edge * 2 -
+            SidebarMetrics.itemHorizontal * 2 - SidebarMetrics.iconSize
+        ).coerceAtLeast(1.dp)
     SidebarAction(
         hint = if (badge > 0) "$label · $badge" else label,
         selected = selected,
@@ -195,14 +205,31 @@ internal fun SidebarNavItemRow(
     ) { color ->
         BadgedBox(
             badge = {
-                if (compact && badge > 0) {
-                    Badge(containerColor = colors.primary)
-                } else if (compact && isPlayingSource) {
-                    CpPlayingEqualizer(
-                        isPlaying = isActivelyPlaying,
-                        barColor = colors.onPrimary,
-                        scrimColor = colors.primary,
+                if (compactAlpha > 0.001f && badge > 0) {
+                    Badge(
+                        containerColor = colors.primary,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = compactAlpha
+                            val scale = 0.7f + 0.3f * compactAlpha
+                            scaleX = scale
+                            scaleY = scale
+                        },
                     )
+                } else if (compactAlpha > 0.001f && isPlayingSource) {
+                    Box(
+                        Modifier.graphicsLayer {
+                            alpha = compactAlpha
+                            val scale = 0.7f + 0.3f * compactAlpha
+                            scaleX = scale
+                            scaleY = scale
+                        },
+                    ) {
+                        CpPlayingEqualizer(
+                            isPlaying = isActivelyPlaying,
+                            barColor = colors.onPrimary,
+                            scrimColor = colors.primary,
+                        )
+                    }
                 }
             },
         ) {
@@ -213,28 +240,30 @@ internal fun SidebarNavItemRow(
                 modifier = Modifier.size(SidebarMetrics.iconSize),
             )
         }
-        if (!compact) {
-            Spacer(Modifier.width(SidebarMetrics.iconLabelGap))
-            CpText(
-                label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = color,
-                maxLines = if (LocalDensity.current.fontScale >= 1.4f) 2 else 1,
-                modifier = Modifier.weight(1f).alpha(progress),
-            )
-            if (isPlayingSource) {
-                Spacer(Modifier.width(8.dp))
-                SidebarEqualizer(color, isActivelyPlaying)
-            }
-            if (badge > 0) {
-                Spacer(Modifier.width(8.dp))
-                Badge(containerColor = colors.primary, contentColor = colors.onPrimary) {
-                    CpText(
-                        if (badge > 99) "99+" else badge.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                    )
+        SidebarTrailingReveal(progress = progress, minExpandedWidth = trailingWidth) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.width(SidebarMetrics.iconLabelGap))
+                CpText(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = color,
+                    maxLines = if (LocalDensity.current.fontScale >= 1.4f) 2 else 1,
+                    modifier = Modifier.weight(1f),
+                )
+                if (isPlayingSource) {
+                    Spacer(Modifier.width(8.dp))
+                    SidebarEqualizer(color, isActivelyPlaying)
+                }
+                if (badge > 0) {
+                    Spacer(Modifier.width(8.dp))
+                    Badge(containerColor = colors.primary, contentColor = colors.onPrimary) {
+                        CpText(
+                            if (badge > 99) "99+" else badge.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -259,11 +288,15 @@ internal fun SidebarPlaylistRow(
     isActivelyPlaying: Boolean = false,
 ) {
     val progress = LocalSidebarProgress.current
-    val compact = progress < 0.5f
+    val compactAlpha = sidebarCompactAlpha(progress)
     val colors = MaterialTheme.colorScheme
     val trackCount = cpStrings().navigation.playlistTrackCount(playlist.trackCount)
     val coverSize = SidebarMetrics.railPlaylistCover +
         (SidebarMetrics.playlistCover - SidebarMetrics.railPlaylistCover) * progress
+    val trailingWidth = (
+        LocalSidebarExpandedWidth.current - SidebarMetrics.edge * 2 -
+            (SidebarMetrics.railIndicatorWidth - SidebarMetrics.playlistCover) - SidebarMetrics.playlistCover
+        ).coerceAtLeast(1.dp)
     SidebarAction(
         hint = "${playlist.name} · $trackCount",
         selected = selected,
@@ -287,42 +320,51 @@ internal fun SidebarPlaylistRow(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            if (compact && isPlayingSource) {
+            if (compactAlpha > 0.001f && isPlayingSource) {
                 CpPlayingEqualizer(
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .graphicsLayer {
+                            alpha = compactAlpha
+                            val scale = 0.75f + 0.25f * compactAlpha
+                            scaleX = scale
+                            scaleY = scale
+                        },
                     isPlaying = isActivelyPlaying,
                     barColor = colors.onPrimary,
                     scrimColor = colors.primary,
                 )
             }
         }
-        if (!compact) {
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f).alpha(progress)) {
-                CpText(
-                    playlist.name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (selected || isPlayingSource) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected || isPlayingSource) color else colors.onSurface,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.height(2.dp))
-                CpText(
-                    trackCount,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (selected) color else colors.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-            if (isPlayingSource) {
-                Spacer(Modifier.width(8.dp))
-                SidebarEqualizer(color, isActivelyPlaying)
+        SidebarTrailingReveal(progress = progress, minExpandedWidth = trailingWidth) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    CpText(
+                        playlist.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (selected || isPlayingSource) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected || isPlayingSource) color else colors.onSurface,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    CpText(
+                        trackCount,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) color else colors.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                if (isPlayingSource) {
+                    Spacer(Modifier.width(8.dp))
+                    SidebarEqualizer(color, isActivelyPlaying)
+                }
             }
         }
     }
 }
 
-/** 收起显示入口，展开后指标按字体大小和可用宽度自然换行。 */
+/** 单容器连续形变：收起为透明图标项，展开平滑过渡为带统计指标的卡片且无高度跳变。 */
 @Composable
 internal fun SidebarListeningOverviewCard(
     todayDuration: String,
@@ -333,62 +375,94 @@ internal fun SidebarListeningOverviewCard(
 ) {
     val s = cpStrings()
     val progress = LocalSidebarProgress.current
-    if (progress < 0.5f) {
-        SidebarNavItemRow(
-            icon = Icons.Outlined.Insights,
-            selectedIcon = Icons.Filled.Insights,
-            label = s.navigation.insights,
-            selected = selected,
-            onClick = onClick,
-        )
-        return
-    }
-
     val colors = MaterialTheme.colorScheme
+    val expandedCardColor = if (LocalLiquidGlassEnabled.current) cpNestedSurface() else colors.surfaceContainerHigh
+    val expandedInnerWidth = (
+        LocalSidebarExpandedWidth.current - SidebarMetrics.edge * 2 - SidebarMetrics.itemHorizontal * 2
+        ).coerceAtLeast(120.dp)
+    val headerTrailingWidth = (expandedInnerWidth - 20.dp).coerceAtLeast(1.dp)
+    val iconSize = lerp(SidebarMetrics.iconSize, 20.dp, progress)
+
     SidebarAction(
         hint = s.navigation.insights,
         selected = selected,
         onClick = onClick,
         restingCorner = SidebarMetrics.cornerCard,
-        restingColor = if (LocalLiquidGlassEnabled.current) cpNestedSurface() else colors.surfaceContainerHigh,
+        restingColor = lerp(Color.Transparent, expandedCardColor, progress),
     ) { color ->
+        val iconTint = if (selected) color else lerp(color, colors.primary, progress)
         Column(
-            modifier = Modifier.fillMaxWidth().alpha(progress).padding(vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp * progress),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Filled.Insights,
-                    contentDescription = null,
-                    tint = if (selected) color else colors.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                CpText(
-                    text = s.navigation.insights,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (selected) color else colors.onSurface,
-                    maxLines = 2,
-                    modifier = Modifier.weight(1f),
-                )
-                if (LocalDensity.current.fontScale < 1.4f) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = color,
-                        modifier = Modifier.size(18.dp),
-                    )
+                Box(Modifier.size(iconSize), contentAlignment = Alignment.Center) {
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Filled.Insights,
+                            contentDescription = null,
+                            tint = iconTint,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        if (progress < 0.999f) {
+                            Icon(
+                                imageVector = Icons.Outlined.Insights,
+                                contentDescription = null,
+                                tint = iconTint,
+                                modifier = Modifier.fillMaxSize().alpha(1f - progress),
+                            )
+                        }
+                        if (progress > 0.001f) {
+                            Icon(
+                                imageVector = Icons.Filled.Insights,
+                                contentDescription = null,
+                                tint = iconTint,
+                                modifier = Modifier.fillMaxSize().alpha(progress),
+                            )
+                        }
+                    }
+                }
+                SidebarTrailingReveal(progress = progress, minExpandedWidth = headerTrailingWidth) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.width(8.dp))
+                        CpText(
+                            text = s.navigation.insights,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (selected) color else colors.onSurface,
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (LocalDensity.current.fontScale < 1.4f) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = color,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                 }
             }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                SidebarMetric(s.insights.metricToday, todayDuration, color)
-                SidebarMetric(s.insights.metricTotal, totalDuration, color)
-                if (streakDays > 0) {
-                    SidebarMetric(s.insights.metricStreak, s.insights.daysLabel(streakDays), color)
+            if (progress > 0.001f) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .sidebarVerticalReveal(progress = progress, minWidth = expandedInnerWidth),
+                ) {
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        SidebarMetric(s.insights.metricToday, todayDuration, color)
+                        SidebarMetric(s.insights.metricTotal, totalDuration, color)
+                        if (streakDays > 0) {
+                            SidebarMetric(s.insights.metricStreak, s.insights.daysLabel(streakDays), color)
+                        }
+                    }
                 }
             }
         }

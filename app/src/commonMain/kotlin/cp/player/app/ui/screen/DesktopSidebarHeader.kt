@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,7 +45,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -54,6 +58,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
+import kotlin.math.roundToInt
 import androidx.window.core.layout.WindowSizeClass
 import coil3.compose.AsyncImage
 import cp.player.app.i18n.cpStrings
@@ -72,6 +78,98 @@ import cp.player.core.license.VipLicenseManager
 
 /** 由实测侧栏宽度派生，0 为收起，1 为展开。 */
 internal val LocalSidebarProgress = compositionLocalOf { 1f }
+
+/** 展开态目标宽度，用于在过渡动画期间保持文字/指标的最终排版宽度避免折行与省略号抖动。 */
+internal val LocalSidebarExpandedWidth = compositionLocalOf { SidebarMetrics.expandedWidth }
+
+/** 将 [progress] 的 [start]..[end] 区间线性映射到 0f..1f，用于错峰淡入淡出。 */
+internal fun sidebarPhase(progress: Float, start: Float, end: Float): Float =
+    ((progress - start) / (end - start)).coerceIn(0f, 1f)
+
+/** 紧凑态元素（图标按钮、角标圆点、封面叠加均衡器）在展开前半程淡出。 */
+internal fun sidebarCompactAlpha(progress: Float): Float = 1f - sidebarPhase(progress, 0f, 0.4f)
+
+/** 展开态元素（标题、副文案、指标、统计卡片详情）在宽度充足时错峰淡入。 */
+internal fun sidebarExpandedAlpha(progress: Float): Float = sidebarPhase(progress, 0.22f, 0.85f)
+
+/**
+ * 将行尾展开态内容按至少 [minExpandedWidth] 测量，并随 [progress] 只向父 `Row`
+ * 报告剩余宽度（配合裁剪与淡入微移），避免侧栏窄时文字挤压换行或闪现省略号。
+ */
+@Composable
+internal fun RowScope.SidebarTrailingReveal(
+    progress: Float,
+    minExpandedWidth: Dp,
+    content: @Composable () -> Unit,
+) {
+    val alpha = sidebarExpandedAlpha(progress)
+    if (alpha <= 0.001f) return
+    val heightProgress = sidebarPhase(progress, 0f, 0.7f)
+    Box(
+        modifier = Modifier
+            .weight(1f)
+            .clipToBounds()
+            .graphicsLayer {
+                this.alpha = alpha
+                translationX = (1f - alpha) * -6.dp.toPx()
+            }
+            .layout { measurable, constraints ->
+                val targetMinWidth = minExpandedWidth.roundToPx().coerceAtLeast(1)
+                val availableW = if (constraints.hasBoundedWidth) constraints.maxWidth else targetMinWidth
+                val measureW = maxOf(availableW, targetMinWidth)
+                val placeable = measurable.measure(
+                    constraints.copy(minWidth = measureW, maxWidth = measureW),
+                )
+                val rawHeight = (placeable.height * heightProgress).roundToInt()
+                val layoutH = if (constraints.hasBoundedHeight) {
+                    rawHeight.coerceAtMost(constraints.maxHeight)
+                } else {
+                    rawHeight
+                }
+                layout(availableW, layoutH) {
+                    placeable.placeRelative(0, (layoutH - placeable.height) / 2)
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        content()
+    }
+}
+
+/**
+ * 纵向展开揭示：按至少 [minWidth] 测量内容，占用高度随 [progress] 从 0 平滑长到完整高度，
+ * 避免「听歌统计」指标区或「我的歌单」分组标题在阈值处瞬跳顶开下方列表。
+ */
+@Composable
+internal fun Modifier.sidebarVerticalReveal(
+    progress: Float,
+    minWidth: Dp,
+): Modifier {
+    val alpha = sidebarExpandedAlpha(progress)
+    val heightProgress = progress.coerceIn(0f, 1f)
+    return this
+        .clipToBounds()
+        .graphicsLayer {
+            this.alpha = alpha
+            translationY = (1f - alpha) * -6.dp.toPx()
+        }
+        .layout { measurable, constraints ->
+            val targetMinWidth = minWidth.roundToPx().coerceAtLeast(1)
+            val measureW = if (constraints.hasBoundedWidth) {
+                maxOf(constraints.maxWidth, targetMinWidth)
+            } else {
+                targetMinWidth
+            }
+            val placeable = measurable.measure(
+                constraints.copy(minWidth = measureW, maxWidth = measureW, minHeight = 0),
+            )
+            val layoutW = if (constraints.hasBoundedWidth) constraints.maxWidth else placeable.width
+            val layoutH = (placeable.height * heightProgress).roundToInt()
+            layout(layoutW, layoutH) {
+                placeable.placeRelative(0, 0)
+            }
+        }
+}
 
 internal object SidebarMetrics {
     // WideNavigationRailItem 内部固定 20dp 缩进，56dp 指示器在 96dp 轨道上居中。
@@ -123,7 +221,7 @@ internal fun SidebarLabelHint(label: String, compact: Boolean, content: @Composa
     }
 }
 
-/** 收起后仍提供查看全部歌单的入口，不留零高度的可聚焦按钮。 */
+/** 收起后仍提供查看全部歌单的入口，展开时与分组标题平滑衔接且无高度跳变。 */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SidebarPlaylistsHeader(
@@ -133,43 +231,98 @@ internal fun SidebarPlaylistsHeader(
     onOpenAll: () -> Unit,
 ) {
     val progress = LocalSidebarProgress.current
-    val compact = progress < 0.5f
+    val expandedWidth = LocalSidebarExpandedWidth.current
     val actionLabel = cpStrings().navigation.allPlaylists(totalCount)
-    if (compact) {
-        if (showAllAction) {
-            Box(Modifier.fillMaxWidth().padding(start = SidebarMetrics.edge + 4.dp)) {
-                SidebarLabelHint(actionLabel, compact = true) {
+    val expandedAlpha = sidebarExpandedAlpha(progress)
+
+    if (!showAllAction) {
+        if (progress <= 0.001f) return
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .sidebarVerticalReveal(progress = progress, minWidth = expandedWidth)
+                .padding(start = SidebarMetrics.edge + SidebarMetrics.itemHorizontal, end = SidebarMetrics.edge)
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CpText(
+                label,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+            )
+        }
+        return
+    }
+
+    val compactAlpha = sidebarCompactAlpha(progress)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clipToBounds(),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (compactAlpha > 0.001f) {
+            Box(
+                Modifier
+                    .padding(start = SidebarMetrics.edge + 4.dp)
+                    .graphicsLayer {
+                        alpha = compactAlpha
+                        val scale = 0.85f + 0.15f * compactAlpha
+                        scaleX = scale
+                        scaleY = scale
+                    },
+            ) {
+                SidebarLabelHint(actionLabel, compact = progress < 0.5f) {
                     IconButton(onClick = onOpenAll, shapes = IconButtonDefaults.shapes()) {
                         Icon(Icons.AutoMirrored.Filled.QueueMusic, actionLabel)
                     }
                 }
             }
         }
-        return
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = SidebarMetrics.edge + SidebarMetrics.itemHorizontal, end = SidebarMetrics.edge)
-            .heightIn(min = 48.dp)
-            .alpha(progress),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CpText(
-            label,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-        )
-        if (showAllAction) {
-            TextButton(
-                onClick = onOpenAll,
-                modifier = Modifier.semantics { contentDescription = actionLabel },
+        if (expandedAlpha > 0.001f) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = expandedAlpha
+                        translationX = (1f - expandedAlpha) * -8.dp.toPx()
+                    }
+                    .layout { measurable, constraints ->
+                        val targetMinWidth = expandedWidth.roundToPx().coerceAtLeast(1)
+                        val measureW = if (constraints.hasBoundedWidth) {
+                            maxOf(constraints.maxWidth, targetMinWidth)
+                        } else {
+                            targetMinWidth
+                        }
+                        val placeable = measurable.measure(
+                            constraints.copy(minWidth = measureW, maxWidth = measureW),
+                        )
+                        val layoutW = if (constraints.hasBoundedWidth) constraints.maxWidth else placeable.width
+                        layout(layoutW, placeable.height) {
+                            placeable.placeRelative(0, 0)
+                        }
+                    }
+                    .padding(start = SidebarMetrics.edge + SidebarMetrics.itemHorizontal, end = SidebarMetrics.edge)
+                    .heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                CpText(totalCount.toString(), style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, modifier = Modifier.size(18.dp))
+                CpText(
+                    label,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                )
+                TextButton(
+                    onClick = onOpenAll,
+                    modifier = Modifier.semantics { contentDescription = actionLabel },
+                ) {
+                    CpText(totalCount.toString(), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, modifier = Modifier.size(16.dp))
+                }
             }
         }
     }
@@ -182,6 +335,8 @@ internal fun SidebarHeader(progress: Float, onToggleCollapse: () -> Unit) {
     val s = cpStrings()
     val collapsed = progress < 0.5f
     val label = if (collapsed) s.navigation.expandSidebar else s.navigation.collapseSidebar
+    val expandedTrailingWidth = (LocalSidebarExpandedWidth.current - SidebarMetrics.edge * 2 - 56.dp)
+        .coerceAtLeast(1.dp)
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = SidebarMetrics.edge + 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -206,13 +361,13 @@ internal fun SidebarHeader(progress: Float, onToggleCollapse: () -> Unit) {
                 }
             }
         }
-        if (!collapsed) {
+        SidebarTrailingReveal(progress = progress, minExpandedWidth = expandedTrailingWidth) {
             CpText(
                 s.navigation.musicSpace,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                modifier = Modifier.weight(1f).padding(start = 8.dp).alpha(progress),
+                modifier = Modifier.fillMaxWidth().padding(start = 8.dp),
             )
         }
     }
@@ -264,8 +419,7 @@ internal fun SidebarAccountCard(
         val rawCorner by animateDpAsState(
             targetValue = when {
                 cardPressed -> SidebarMetrics.cornerPressed
-                compact -> SidebarMetrics.cornerSelected
-                else -> SidebarMetrics.cornerCard
+                else -> lerp(SidebarMetrics.cornerSelected, SidebarMetrics.cornerCard, progress)
             },
             animationSpec = CpMotion.spatialFast(),
             label = "sidebarAccountCardCorner",
@@ -308,44 +462,48 @@ internal fun SidebarAccountCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SidebarAvatar(avatarUrl = avatarUrl, sizeDp = 40)
-                if (compact) return@Row
-                Spacer(Modifier.width(SidebarMetrics.iconLabelGap * progress))
-                Column(Modifier.weight(1f).alpha(progress)) {
-                    CpText(
-                        displayName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    if (vipActivated) {
-                        SidebarVipBadge()
-                    } else {
-                        CpText(
-                            "CPPlayer",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                val trailingWidth = (LocalSidebarExpandedWidth.current - SidebarMetrics.edge * 2 - 56.dp)
+                    .coerceAtLeast(1.dp)
+                SidebarTrailingReveal(progress = progress, minExpandedWidth = trailingWidth) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.width(SidebarMetrics.iconLabelGap))
+                        Column(Modifier.weight(1f)) {
+                            CpText(
+                                displayName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            if (vipActivated) {
+                                SidebarVipBadge()
+                            } else {
+                                CpText(
+                                    "CPPlayer",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = if (cardHovered) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                            },
+                            modifier = Modifier
+                                .size(20.dp)
+                                .offset { IntOffset(arrowOffsetX, 0) },
                         )
                     }
                 }
-                Spacer(Modifier.width(4.dp * progress))
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = if (cardHovered) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                    },
-                    modifier = Modifier
-                        .size(20.dp)
-                        .alpha(progress)
-                        .offset { IntOffset(arrowOffsetX, 0) },
-                )
             }
         }
 

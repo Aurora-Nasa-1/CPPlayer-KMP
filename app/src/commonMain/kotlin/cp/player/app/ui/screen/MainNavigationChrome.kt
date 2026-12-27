@@ -97,7 +97,6 @@ import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.ShellTopBarClaim
 import cp.player.app.ui.component.TopBarAction
 import cp.player.app.ui.component.cpLiquidGlass
-import cp.player.app.ui.component.isCompactHeight
 import cp.player.app.ui.component.rememberLiquidGlassBorder
 import cp.player.app.ui.feedback.CpHaptic
 import cp.player.app.ui.feedback.LocalCpHaptics
@@ -375,7 +374,7 @@ internal fun AppTopBar(
         return
     }
 
-    val appBarStyle = claim?.appBarStyle ?: if (isDesktopExpanded || isCompactHeight()) {
+    val appBarStyle = claim?.appBarStyle ?: if (isDesktopExpanded) {
         CpAppBarStyle.Small
     } else {
         CpAppBarStyle.MediumFlexible
@@ -666,8 +665,7 @@ internal fun AppNavigationRail(
         }
     }
     val handleRailTabClick = rememberTabClickHandler(onSelect)
-    val short = isCompactHeight()
-    val showLabels = railExpanded || (!short && LocalDensity.current.fontScale < 1.6f)
+    val showLabels = railExpanded || LocalDensity.current.fontScale < 1.6f
     val account: @Composable () -> Unit = {
         if (onOpenAccount != null && !LocalWindowChromeActive.current) {
             CpTopBarActionButton(
@@ -691,16 +689,15 @@ internal fun AppNavigationRail(
             containerColor = railContainerColor,
         ),
         arrangement = railArrangement(),
-        contentPadding = railContentPadding(railExpanded, short),
+        contentPadding = railContentPadding(railExpanded),
     ) {
-        // 所有操作都在同一个可滚动视口里。矮横屏或大字号下不裁掉最后几项。
+        // 所有操作都在同一个可滚动视口里。大字号下不裁掉最后几项。
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(if (short) 0.dp else 4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            // 矮窗口先展示主要目的地，资料入口随其他次级操作一起滚动。
-            if (!short) account()
+            account()
             // 宽轨自己的展开 / 收起开关：与设置同列，任何档位都在。
             CpTopBarActionButton(
                 TopBarAction(
@@ -728,7 +725,7 @@ internal fun AppNavigationRail(
                     text = { CpText(s.navigation.tabSearch, maxLines = 1) },
                 )
             }
-            if (!short) Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(8.dp))
             tabs.forEach { tab ->
                 val selected = selectedTabKey == tab.key
                 val label = tab.labelOf(s.navigation)
@@ -746,9 +743,8 @@ internal fun AppNavigationRail(
                 )
             }
             if (shortcuts.isNotEmpty() || showSettingsAction) {
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = if (short) 4.dp else 8.dp))
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
-            if (short) account()
             shortcuts.forEach { shortcut ->
                 RailShortcutItem(
                     shortcut = shortcut,

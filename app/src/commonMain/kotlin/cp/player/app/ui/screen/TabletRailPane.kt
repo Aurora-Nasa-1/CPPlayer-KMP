@@ -141,8 +141,7 @@ internal fun RailShortcutItem(
 }
 
 /** 手机横屏主动收紧顶部空间，系统栏交给 WideNavigationRail 的 WindowInsets。 */
-internal fun railContentPadding(railExpanded: Boolean, short: Boolean = false): PaddingValues = when {
-    short -> PaddingValues(horizontal = if (railExpanded) 12.dp else 0.dp, vertical = 4.dp)
+internal fun railContentPadding(railExpanded: Boolean, @Suppress("UNUSED_PARAMETER") short: Boolean = false): PaddingValues = when {
     railExpanded -> PaddingValues(horizontal = 12.dp, vertical = 12.dp)
     else -> WideNavigationRailDefaults.ContentPadding
 }

@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
-import androidx.window.core.layout.WindowSizeClass
 import cp.player.app.AppModel
 import cp.player.app.auth.QrLoginStore
 import cp.player.app.i18n.NavigationStrings
@@ -49,7 +48,6 @@ import cp.player.app.ui.component.LocalShellTopBarScrollState
 import cp.player.app.ui.component.LocalWindowAdaptiveInfo
 import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.ShellTopBarHost
-import cp.player.app.ui.component.isCompactHeight
 import cp.player.app.ui.component.isTabletLayout
 import cp.player.app.ui.navigation.AppNavKey
 import cp.player.app.ui.navigation.LocalPlayerOverlayController
@@ -213,12 +211,9 @@ class MainScreen : RoutePage {
                 railShortcuts.toMutableList().apply { add(insertAt, messageShortcut) }
             }
         }
-        // 宽桌面直接展示歌单与文字标签。用户手动收展后，其选择优先于窗口默认值。
+        // 桌面侧栏默认折叠为紧凑导航轨，用户可手动展开。
         val window = LocalWindowAdaptiveInfo.current
-        val large = window?.windowSizeClass
-            ?.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_LARGE_LOWER_BOUND) == true
-        var sidebarOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
-        val sidebarCollapsed = sidebarOverride ?: !large
+        var sidebarCollapsed by rememberSaveable { mutableStateOf(true) }
         // 手机侧边导航抽屉（窄屏由顶栏菜单按钮打开）。
         var mobileSideSheetOpen by remember { mutableStateOf(false) }
         // 消息面板右栏是否已经打开了某个会话（= 屏幕底部多了一条固定输入栏）。
@@ -488,11 +483,7 @@ class MainScreen : RoutePage {
                     // 都不按路由重建 behavior，也不把 heightOffset/contentOffset 清零。用户在当前
                     // 界面把顶栏滚到收缩或展开后，切换界面会保持同一状态；页面登记的 behavior 也
                     // 复用这个 TopAppBarState（见 AppScaffold 与 PlaylistDetailScreen）。
-                    val scrollBehavior = if (isCompactHeight()) {
-                        TopAppBarDefaults.pinnedScrollBehavior(state = shellTopBarState)
-                    } else {
-                        TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = shellTopBarState)
-                    }
+                    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = shellTopBarState)
                     val isVerticalNav = useRail
                     // 移动端两种布局（窄屏 / 平板宽轨）共用**一条**顶栏：路由页不自绘，而是把
                     // 标题 / 返回 / 动作登记到这里（见 `ShellTopBarClaim`）。桌面展开态由
@@ -522,7 +513,7 @@ class MainScreen : RoutePage {
                             isVerticalNav = isVerticalNav,
                             showMessages = showMessages,
                             sidebarCollapsed = sidebarCollapsed,
-                            onToggleSidebarCollapse = { sidebarOverride = !sidebarCollapsed },
+                            onToggleSidebarCollapse = { sidebarCollapsed = !sidebarCollapsed },
                             onSelectTab = selectTab,
                             onSelectTabByKey = selectTabByKey,
                             onSelectDestination = selectDestination,
