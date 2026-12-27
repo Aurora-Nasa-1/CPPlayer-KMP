@@ -255,43 +255,25 @@ class SettingsRegistryTest {
     }
 
     @Test
-    fun `deep search matches subItems correctly`() {
-        val s = CpStringsZh
+    fun `deep search matches visible subItems and opens the most specific result`() {
         withReleaseChannel("debug") {
             val entries = settingsEntries()
-
-            // 搜索 "纯黑"：能精准匹配到外观下的具体子项 appearance_pure_black
-            val pureBlackSubItems = entries.flatMap { entry ->
-                entry.visibleSubItems().filter { subItem ->
-                    subItem.keywords.any { it.contains("纯黑") } || subItem.titleOf(s).contains("纯黑")
-                }
-            }
-            assertTrue(
-                pureBlackSubItems.any { it.id == "appearance_pure_black" },
-                "深度搜索未搜到「纯黑模式」具体设置项",
+            fun search(query: String) = searchSettings(
+                entries, query, CpStringsZh, isTablet = false, hasHardwareKeyboard = true, isMobilePreview = false,
             )
 
-            // 搜索 "缓存"：能搜出容量上限、明细、清空等具体项
-            val cacheSubItems = entries.flatMap { entry ->
-                entry.visibleSubItems().filter { subItem ->
-                    subItem.keywords.any { it.contains("缓存") } || subItem.titleOf(s).contains("缓存")
-                }
-            }
-            assertTrue(
-                cacheSubItems.size >= 4,
-                "搜索「缓存」应当命中多个具体子项，实际命中：${cacheSubItems.map { it.id }}",
-            )
+            assertTrue(search("纯黑").targets.any { it.subItem.id == "appearance_pure_black" })
+            assertTrue(search("缓存").targets.size >= 4)
+            assertTrue(search("一起听").targets.any { it.subItem.id == "playback_listen_together_add_next" })
+            assertFalse(search("手机播放器").targets.any { it.subItem.id == "appearance_modern_mobile_player" })
+            assertTrue(search("纯黑 缓存").targets.isEmpty())
 
-            // 搜索 "一起听"：能精准匹配到一起听点歌添加到下一首播放具体项
-            val ltSubItems = entries.flatMap { entry ->
-                entry.visibleSubItems().filter { subItem ->
-                    subItem.keywords.any { it.contains("一起听") } || subItem.titleOf(s).contains("一起听")
-                }
-            }
-            assertTrue(
-                ltSubItems.any { it.id == "playback_listen_together_add_next" },
-                "深度搜索未搜到「一起听点歌添加到下一首播放」具体设置项",
-            )
+            val opened = mutableListOf<Pair<String, String?>>()
+            val login = search("  登录   LoGIN  ")
+            assertTrue(login.groups.any { it.id == "account" })
+            login.openFirst { entry, id -> opened += entry.id to id }
+            search("  ").openFirst { entry, id -> opened += entry.id to id }
+            assertEquals(listOf<Pair<String, String?>>("account" to "account_login_manage"), opened)
         }
     }
 

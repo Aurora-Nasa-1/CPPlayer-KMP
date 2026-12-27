@@ -32,16 +32,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -61,8 +56,6 @@ import cp.player.app.ui.util.resolveMergedPlayMode
 import cp.player.core.music.ArtistSummary
 import cp.player.core.playback.PlaybackUiState
 import cp.player.core.playback.RepeatMode
-import cp.player.core.util.currentTimeMillis
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -192,44 +185,12 @@ internal fun MobileExpressiveNowPlayingLayout(
     val scope = rememberCoroutineScope()
     val threePaneMode = config.threePaneEnabled
     val isLyricsViewActive = if (threePaneMode) threePanePage == 0 else lyricsExpanded
-    var lastInteractionTime by remember { mutableLongStateOf(currentTimeMillis()) }
-
-    LaunchedEffect(
-        isLyricsViewActive,
-        isImmersive,
-        lastInteractionTime,
-        config.lyricsImmersiveEnabled,
-        config.lyricsImmersiveTimeoutSeconds,
-    ) {
-        if (!isLyricsViewActive || !config.lyricsImmersiveEnabled || isImmersive) {
-            return@LaunchedEffect
-        }
-        val timeoutMs = config.lyricsImmersiveTimeoutSeconds.coerceIn(2, 15) * 1000L
-        while (true) {
-            val elapsed = currentTimeMillis() - lastInteractionTime
-            val remaining = timeoutMs - elapsed
-            if (remaining <= 0L) {
-                onImmersiveChange(true)
-                break
-            }
-            delay(remaining.coerceAtLeast(100L))
-        }
-    }
-
-    val immersiveInteractionModifier = if (isLyricsViewActive && config.lyricsImmersiveEnabled) {
-        Modifier.pointerInput(isImmersive) {
-            awaitPointerEventScope {
-                while (true) {
-                    val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                    lastInteractionTime = currentTimeMillis()
-                    if (isImmersive) {
-                        onImmersiveChange(false)
-                        event.changes.forEach { it.consume() }
-                    }
-                }
-            }
-        }
-    } else Modifier
+    val immersiveInteractionModifier = rememberPlayerImmersiveIdleModifier(
+        lyricsExpanded = isLyricsViewActive,
+        isImmersive = isImmersive,
+        config = config,
+        onImmersiveChange = onImmersiveChange,
+    )
 
     val resolvedCyclePlayMode: (() -> Unit)? = when {
         onCyclePlayMode != null -> onCyclePlayMode

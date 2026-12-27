@@ -15,10 +15,6 @@ import androidx.compose.material.icons.filled.DynamicFeed
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -54,12 +50,12 @@ import cp.player.app.i18n.AppLanguage
 import cp.player.app.i18n.ProvideCpStrings
 import cp.player.app.i18n.cpStrings
 import cp.player.app.readPng
+import cp.player.app.ui.component.CpTitleBarHeight
 import cp.player.app.ui.component.DesktopTitleBarContent
 import cp.player.app.ui.component.LocalIsExpanded
 import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.LocalWindowImmersive
 import cp.player.app.ui.component.ProvideIsExpanded
-import cp.player.app.ui.component.TitleBarHeight
 import cp.player.app.ui.component.TopBarAction
 import cp.player.app.ui.component.desktopTitleBarLayout
 import cp.player.app.ui.component.formatDurationCompact
@@ -93,7 +89,7 @@ internal fun DesktopChromePreview(
                 if (!sidebar) {
                     AppNavigationRail(
                         tabs = tabs,
-                        selectedTabKey = MAIN_TAB_HOME,
+                        selectedTabKey = HOME_TAB.key,
                         onSelect = {},
                         onOpenAccount = {},
                         expanded = !collapsed,
@@ -110,10 +106,10 @@ internal fun DesktopChromePreview(
                         account = { SidebarAccountCard("Mira", avatarUrl = null, onOpenAccount = {}) },
                     ) {
                         item { SidebarSectionDivider() }
-                        item { SidebarNavItemRow(Icons.Outlined.FavoriteBorder, s.navigation.likedMusic, false, {}) }
-                        item { SidebarNavItemRow(Icons.Outlined.FolderOpen, s.navigation.localMusic, false, {}) }
-                        item { SidebarNavItemRow(Icons.Outlined.History, s.navigation.recentPlays, false, {}) }
-                        item { SidebarNavItemRow(Icons.Outlined.Download, s.navigation.downloads, false, {}, badge = 12) }
+                        item { SidebarNavItemRow(LIKED_SHORTCUT, false, {}) }
+                        item { SidebarNavItemRow(LOCAL_SHORTCUT, false, {}) }
+                        item { SidebarNavItemRow(RECENT_SHORTCUT, false, {}) }
+                        item { SidebarNavItemRow(DOWNLOADS_SHORTCUT, false, {}, badge = 12) }
                         item {
                             SidebarListeningOverviewCard(
                                 formatDurationCompact(42L * 60_000, s),
@@ -489,7 +485,7 @@ class DesktopChromeVisualTest {
                 assertContrast(48, 76)
             }
             assertTrue(abs(measuredWidth / density - (width - rail)) <= 1f, "$name width=$measuredWidth")
-            assertTrue(abs(measuredHeight / density - (height - TitleBarHeight.value)) <= 1f, "$name height=$measuredHeight")
+            assertTrue(abs(measuredHeight / density - (height - CpTitleBarHeight.value)) <= 1f, "$name height=$measuredHeight")
         } finally {
             scene.close()
         }

@@ -84,12 +84,10 @@ import cp.player.app.version.AppVersion
 import dev.nucleusframework.window.tao.TaoWindow
 import dev.nucleusframework.window.windowDragArea
 
-/** 与 [CpTitleBarHeight] 同高。进入沉浸态时只有内容的顶部留白收缩。 */
-internal val TitleBarHeight: Dp = CpTitleBarHeight
-
 private val WindowSlotWidth = 44.dp
 private val AppActionWidth = 48.dp
 private val ChromeSeparatorWidth = 17.dp
+private val MacLeadingWidth = MacosTrafficLightsWidth + ChromeSeparatorWidth
 private val HistoryButtonWidth = 36.dp
 private val HistoryStartPadding = 4.dp
 private val HistoryWidth = HistoryStartPadding + HistoryButtonWidth * 2
@@ -99,11 +97,9 @@ private val SearchGutter = 6.dp
 internal data class DesktopTitleBarLayout(
     val leadingWidth: Dp,
     val actionSlots: Int,
-    val windowControlsWidth: Dp,
+    val trailingWidth: Dp,
     val trailingDragWidth: Dp,
-) {
-    val trailingWidth: Dp get() = windowControlsWidth + AppActionWidth * actionSlots + trailingDragWidth
-}
+)
 
 internal fun desktopTitleBarLayout(
     width: Dp,
@@ -111,20 +107,20 @@ internal fun desktopTitleBarLayout(
     actionCount: Int,
     fontScale: Float,
 ): DesktopTitleBarLayout {
-    val systemStart = if (isMacOs) MacosTrafficLightsWidth + ChromeSeparatorWidth else 0.dp
+    val systemStart = if (isMacOs) MacLeadingWidth else 0.dp
     val systemEnd = WindowSlotWidth * (if (isMacOs) 1 else 4) + ChromeSeparatorWidth
     // 在首层也预留历史按钮，避免进入详情页时键盘焦点和全局操作突然被折进菜单。
     val scale = fontScale.coerceIn(1f, 1.5f)
     val minLeading = systemStart + HistoryWidth + 88.dp * scale
     val minSearch = 168.dp + 32.dp * (scale - 1f) + SearchGutter * 2
     val available = width - minLeading - minSearch - systemEnd
-    val slots = if (actionCount > 0) (available / AppActionWidth).toInt().coerceIn(1, actionCount) else 0
+    val slots = (available / AppActionWidth).toInt().coerceAtLeast(1).coerceAtMost(actionCount)
     val trailing = systemEnd + AppActionWidth * slots
     val preferredSearch = 320.dp + SearchGutter * 2
     val leading = (width - trailing - preferredSearch).coerceIn(minLeading, maxOf(minLeading, trailing))
     // macOS 的红绿灯在左侧。右侧按钮少时用可拖动的空白补齐两端。
     val endDrag = (width - leading - trailing - preferredSearch).coerceIn(0.dp, (leading - trailing).coerceAtLeast(0.dp))
-    return DesktopTitleBarLayout(leading, slots, systemEnd, endDrag)
+    return DesktopTitleBarLayout(leading, slots, trailing + endDrag, endDrag)
 }
 
 /**
@@ -242,26 +238,22 @@ internal fun DesktopTitleBarContent(
     // 沉浸模式会卸载搜索框，已处理的 Ctrl+K 不能在再次展开后抢回焦点。
     var handledSearchFocus by remember { mutableLongStateOf(0L) }
     val customInterfaceBg = LocalCustomInterfaceBackgroundActive.current
-    val liquidGlass = LocalLiquidGlassEnabled.current
+    val showGlass = LocalLiquidGlassEnabled.current && !immersive && chromeAlpha > 0.05f
     val bgAlpha = if (customInterfaceBg) chromeAlpha * 0.72f else chromeAlpha
-    val sidebarInset = with(LocalDensity.current) {
-        DesktopShell.sidebarOccupiedWidthPx.toDp()
-    }
+    val sidebarInset = with(LocalDensity.current) { DesktopShell.sidebarOccupiedWidthPx.toDp() }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(TitleBarHeight)
-            // 沉浸态把底色淡到全透明：窗口顶边露出的是播放页的流体渐变，而不是一块死板的面板色。
-            // ⚠️ 这里只淡**颜色**，高度始终是 TitleBarHeight —— 顶栏一旦跟着变矮，
-            // 右侧窗口钮就会跟着窗口顶边移动，而它们必须是全程钉死的。
+            // 沉浸态仅淡出底色，窗口控制钮始终贴顶。
+            .height(CpTitleBarHeight)
             .cpLiquidGlass(
                 preset = LiquidGlassPreset.Chrome,
                 includeScene = true,
-                enabled = liquidGlass && !immersive && chromeAlpha > 0.05f,
+                enabled = showGlass,
             )
             .background(
-                if (liquidGlass && !immersive && chromeAlpha > 0.05f) {
+                if (showGlass) {
                     Color.Transparent
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = bgAlpha)
@@ -285,15 +277,14 @@ internal fun DesktopTitleBarContent(
                     if (showChrome) {
                         val fade = Modifier.chromeFade(chromeAlpha, interactive = !immersive)
                         if (isMacOs) ChromeSeparator(fade)
-                        val trafficWidth = if (isMacOs) MacosTrafficLightsWidth + ChromeSeparatorWidth else 0.dp
+                        val trafficWidth = if (isMacOs) MacLeadingWidth else 0.dp
                         Row(
                             modifier = Modifier.width(layout.leadingWidth - trafficWidth).fillMaxHeight().then(fade),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val navSpec = CpMotion.spatialFast<Dp>()
                             val historyWidth by animateDpAsState(
                                 targetValue = if (canGoBack || canGoForward) HistoryWidth else 0.dp,
-                                animationSpec = navSpec,
+                                animationSpec = CpMotion.spatialFast(),
                                 label = "desktopHistoryWidth",
                             )
                             if (historyWidth > 0.dp) {

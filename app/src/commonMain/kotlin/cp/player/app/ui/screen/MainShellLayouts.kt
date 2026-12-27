@@ -1,9 +1,9 @@
 package cp.player.app.ui.screen
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -43,7 +42,6 @@ import cp.player.app.ui.component.LocalContentLayout
 import cp.player.app.ui.component.LocalMobileTabChrome
 import cp.player.app.ui.component.LocalShellTopBarHost
 import cp.player.app.ui.component.LocalShellTopBarScrollState
-import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.MobileTabChrome
 import cp.player.app.ui.component.ShellTopBarClaim
 import cp.player.app.ui.component.ShellTopBarHost
@@ -77,7 +75,6 @@ internal fun DesktopMainShell(
     showMessages: Boolean,
     sidebarCollapsed: Boolean,
     onToggleSidebarCollapse: () -> Unit,
-    onSelectTab: (MainDestination) -> Unit,
     onSelectTabByKey: (String) -> Unit,
     onSelectDestination: (MainDestination, Boolean) -> Unit,
     onOpenAccount: () -> Unit,
@@ -109,67 +106,38 @@ internal fun DesktopMainShell(
             },
             onSelect = onSelectTabByKey,
             onOpenSettings = onOpenSettings,
-            onOpenPlaylist = { onSelectDestination(MainDestination.Playlist(it), false) },
-            onOpenDownloads = { onSelectDestination(MainDestination.Downloads, false) },
-            onOpenLocalLibrary = { onSelectDestination(MainDestination.LocalLibrary(0), false) },
-            onOpenLocalFavorites = { onSelectDestination(MainDestination.LocalLibrary(3), false) },
-            onOpenRecentPlays = { onSelectDestination(MainDestination.RecentPlays, false) },
+            onSelectDestination = { onSelectDestination(it, false) },
             onOpenMessages = onOpenMessages,
-            onOpenAllPlaylists = { onSelectTab(MainDestination.Library) },
-            onOpenInsights = { onSelectDestination(MainDestination.Insights, false) },
+            onOpenAllPlaylists = { onSelectTabByKey(LIBRARY_TAB.key) },
             // 侧栏那份歌单列表换了内容（换账号 / 切音源 / 删除）之后，
             // 已经消失的歌单目的地连同它的栈一起收掉。
             onSidebarPlaylistsChanged = { ids -> mainNav.pruneMissingPlaylists(ids) },
         )
-        CompositionLocalProvider(
-            LocalShellTopBarHost provides shellTopBarHost,
-        ) {
-            Scaffold(
-                modifier = Modifier
-                    .weight(1f)
-                    .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
-                    .then(
-                        if (shellTopBarDrawn && shellClaim?.searchTopBar == null) {
-                            Modifier.nestedScroll(barScroll.nestedScrollConnection)
-                        } else {
-                            Modifier
-                        },
-                    ),
-                topBar = {
-                    if (shellTopBarDrawn) AppTopBar(
-                        // 与发布给桌面标题栏的是同一个值（见上面的 pageTitle），桌面端
-                        // 整条顶栏会提前 return，这里只在没有窗口 chrome 时才用得上。
-                        title = pageTitle,
-                        claim = shellClaim,
-                        scrollBehavior = null,
-                        showBack = mainNav.canGoBack,
-                        onBack = { mainNav.pop() },
-                        onOpenSettings = onOpenSettings,
-                        // 宽屏平板的「消息」与侧栏同一落点：**切目的地**（保留侧栏）。
-                        onOpenMessages = onOpenMessages,
-                        // 宽屏平板的账号入口与桌面标题栏语义一致：走内容区路由，侧栏保留。
-                        onOpenAccount = onOpenAccount,
-                        showSettingsAction = false,
-                        showMessagesAction = false,
-                        showSearchAction = !searchTabAvailable,
-                        onOpenSearch = onOpenSearch,
-                        showDynamicAction = dynamicAvailable && !dynamicTabAvailable,
-                        onOpenDynamic = onOpenDynamic,
-                    )
-                },
-                containerColor = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ) { padding ->
-                MainNavHost(
-                    mainNav = mainNav,
-                    entryProvider = contentEntryProvider,
-                    activeTabTapNonce = activeTabTapNonce,
-                    backEnabled = isMainScreenTop && !isPlayerOverlayExpanded,
-                    isVerticalNav = isVerticalNav,
-                    isDesktopRoute = true,
-                    modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+        SidePaneScaffold(
+            host = shellTopBarHost,
+            showTopBar = shellTopBarDrawn,
+            scroll = barScroll.takeIf { shellClaim?.searchTopBar == null },
+            topBar = {
+                AppTopBar(
+                    title = pageTitle,
+                    claim = shellClaim,
+                    showBack = mainNav.canGoBack,
+                    onBack = { mainNav.pop() },
+                    onOpenAccount = onOpenAccount,
+                    onOpenSearch = onOpenSearch.takeUnless { searchTabAvailable },
+                    onOpenDynamic = onOpenDynamic.takeIf { dynamicAvailable && !dynamicTabAvailable },
                 )
-            }
+            },
+        ) { contentModifier ->
+            MainNavHost(
+                mainNav = mainNav,
+                entryProvider = contentEntryProvider,
+                activeTabTapNonce = activeTabTapNonce,
+                backEnabled = isMainScreenTop && !isPlayerOverlayExpanded,
+                isVerticalNav = isVerticalNav,
+                isDesktopRoute = true,
+                modifier = contentModifier,
+            )
         }
     }
 }
@@ -186,20 +154,16 @@ internal fun RailMainShell(
     activeTabTapNonce: Int,
     isMainScreenTop: Boolean,
     isPlayerOverlayExpanded: Boolean,
-    isVerticalNav: Boolean,
     tabletRailShortcuts: List<RailShortcut>,
     onSelectTabByKey: (String) -> Unit,
     onSelectDestination: (MainDestination, Boolean) -> Unit,
     onOpenSearch: () -> Unit,
-    onOpenDynamic: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAccount: () -> Unit,
-    onOpenMessages: () -> Unit,
     pageTitle: String,
     shellTopBarHost: ShellTopBarHost,
     shellClaim: ShellTopBarClaim?,
     shellTopBarDrawn: Boolean,
-    scrollBehavior: TopAppBarScrollBehavior,
     barScroll: TopAppBarScrollBehavior,
 ) {
     // 「设置」在这一档宽度下的落点就是左侧 rail（见 AppNavigationRail）。
@@ -225,7 +189,6 @@ internal fun RailMainShell(
             tabs = tabs,
             selectedTabKey = selectedTabKey,
             onSelect = onSelectTabByKey,
-            showTopActions = !LocalWindowChromeActive.current,
             onOpenSearch = onOpenSearch,
             onOpenSettings = onOpenSettings,
             onOpenAccount = onOpenAccount,
@@ -234,67 +197,58 @@ internal fun RailMainShell(
             onWidthChanged = { DesktopShell.tabletRailWidthPx = it },
             onToggleExpanded = { AppModel.setNavRailExpanded(!navRailExpanded) },
             shortcuts = tabletRailShortcuts,
-            selectedShortcut = tabletRailShortcuts.firstOrNull { mainNav.currentDestination.matches(it) },
+            selectedShortcut = tabletRailShortcuts.firstOrNull { mainNav.currentDestination.id == it.destination.id },
             onSelectShortcut = { shortcut ->
                 onSelectDestination(shortcut.destination, true)
             },
         )
-        CompositionLocalProvider(
-            LocalShellTopBarHost provides shellTopBarHost,
-        ) {
-            Scaffold(
-                modifier = Modifier
-                    .weight(1f)
-                    // 起始侧的刘海、圆角已由导航轨的安全区吸收，正文仅再避让另外三边。
-                    .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
-                    .then(
-                        if (shellTopBarDrawn && !hideTabletShellTopBar && shellClaim?.searchTopBar == null) {
-                            Modifier.nestedScroll(barScroll.nestedScrollConnection)
-                        } else {
-                            Modifier
-                        },
-                    ),
-                topBar = {
-                    if (!hideTabletShellTopBar) {
-                        AppTopBar(
-                            title = pageTitle,
-                            claim = shellClaim,
-                            scrollBehavior = scrollBehavior,
-                            // 设置入口只在左侧 rail 里（本分支），顶栏不再画 ——
-                            // 不判就是两颗齿轮。
-                            showSettingsAction = false,
-                            // 账号入口同样只在 rail 里（本分支），避免根页/二级页各一颗。
-                            showAccountAction = false,
-                            onOpenAccount = onOpenAccount,
-                            onOpenMessages = onOpenMessages,
-                            // 平板宽轨的搜索 / 消息已收敛到 rail，右上角不再放（见平板分支说明）。
-                            showMessagesAction = false,
-                            showSearchAction = false,
-                            onOpenSearch = onOpenSearch,
-                            showDynamicAction = false,
-                            onOpenDynamic = onOpenDynamic,
-                            showBack = mainNav.canGoBack,
-                            onBack = { mainNav.pop() },
-                        )
-                    }
-                },
-                // 平板首级页没有顶栏时，仍须避开状态栏和横屏挖孔。
-                contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
-                containerColor = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ) { padding ->
-                Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-                    MainNavHost(
-                        mainNav = mainNav,
-                        entryProvider = contentEntryProvider,
-                        activeTabTapNonce = activeTabTapNonce,
-                        backEnabled = isMainScreenTop && !isPlayerOverlayExpanded,
-                        isVerticalNav = isVerticalNav,
-                        isDesktopRoute = !isTablet,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
+        SidePaneScaffold(
+            host = shellTopBarHost,
+            showTopBar = shellTopBarDrawn && !hideTabletShellTopBar,
+            scroll = barScroll.takeIf { shellClaim?.searchTopBar == null },
+            topBar = {
+                AppTopBar(
+                    title = pageTitle,
+                    claim = shellClaim,
+                    scrollBehavior = barScroll,
+                    showBack = mainNav.canGoBack,
+                    onBack = { mainNav.pop() },
+                )
+            },
+        ) { contentModifier ->
+            MainNavHost(
+                mainNav = mainNav,
+                entryProvider = contentEntryProvider,
+                activeTabTapNonce = activeTabTapNonce,
+                backEnabled = isMainScreenTop && !isPlayerOverlayExpanded,
+                isVerticalNav = true,
+                isDesktopRoute = !isTablet,
+                modifier = contentModifier,
+            )
+        }
+    }
+}
+
+/** 导航轨与桌面侧栏已吸收起始侧安全区。仅在顶栏实际显示时接入它的滚动行为。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RowScope.SidePaneScaffold(
+    host: ShellTopBarHost,
+    showTopBar: Boolean,
+    scroll: TopAppBarScrollBehavior?,
+    topBar: @Composable () -> Unit,
+    content: @Composable (Modifier) -> Unit,
+) {
+    CompositionLocalProvider(LocalShellTopBarHost provides host) {
+        Scaffold(
+            modifier = Modifier.weight(1f)
+                .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
+                .then(if (showTopBar && scroll != null) Modifier.nestedScroll(scroll.nestedScrollConnection) else Modifier),
+            topBar = { if (showTopBar) topBar() },
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) { padding ->
+            content(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding))
         }
     }
 }
@@ -317,7 +271,6 @@ internal fun MobileMainShell(
     railShortcuts: List<RailShortcut>,
     mobileSideSheetOpen: Boolean,
     onMobileSideSheetOpenChange: (Boolean) -> Unit,
-    onSelectTab: (MainDestination) -> Unit,
     onSelectTabByKey: (String) -> Unit,
     onSelectDestination: (MainDestination, Boolean) -> Unit,
     onOpenSearch: () -> Unit,
@@ -364,19 +317,24 @@ internal fun MobileMainShell(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 // 推入的路由页是整页体验：底栏退出 = 槽位收缩 + 淡出
-                // （同一个 exitFraction 驱动，见 `AppNavigationBar`）——
+                // （同一个 exitFraction 驱动，见 `DestinationBar`）——
                 // 槽位必须跟着收，否则二级页屏底会一直留着一条底栏的空白。
                 val navBarExitFraction by animateFloatAsState(
                     targetValue = if (bottomBarExitRequested) 1f else 0f,
                     animationSpec = CpMotion.spatial(),
                     label = "navBarExitFraction",
                 )
-                AppNavigationBar(
+                val compact by AppModel.bottomBarCompactFlow.collectAsState()
+                val cornerRadiusDp by AppModel.bottomBarCornerRadiusFlow.collectAsState()
+                DestinationBar(
                     tabs,
                     selectedTabKey,
                     onSelectTabByKey,
-                    hideFraction = bottomBarHide.fraction.coerceIn(0f, 1f),
-                    exitFraction = navBarExitFraction.coerceIn(0f, 1f),
+                    isFullWidth = isFullWidthBottomBar,
+                    compact = compact,
+                    cornerRadiusDp = cornerRadiusDp,
+                    hideFraction = bottomBarHide.fraction,
+                    exitFraction = navBarExitFraction,
                     onHeightChanged = { height ->
                         bottomBarHide.barHeightPx = height.toFloat()
                         DesktopShell.bottomBarBodyHeightPx = height
@@ -440,7 +398,7 @@ internal fun MobileMainShell(
                 onOpenAccount = onOpenAccount,
                 onSelectShortcut = { shortcut -> onSelectDestination(shortcut.destination, false) },
                 onOpenPlaylist = { playlist -> onSelectDestination(MainDestination.Playlist(playlist), false) },
-                onOpenAllPlaylists = { onSelectTab(MainDestination.Library) },
+                onOpenAllPlaylists = { onSelectTabByKey(LIBRARY_TAB.key) },
                 onSidebarPlaylistsChanged = { ids -> mainNav.pruneMissingPlaylists(ids) },
             )
         }
@@ -463,7 +421,7 @@ private fun MainNavHost(
 ) {
     BoxWithConstraints(modifier) {
         // 只向页面传递离散档位，侧栏动画或连续拖动窗口时无需逐像素刷新整棵导航树。
-        val layout = contentLayout(maxWidth, maxHeight, LocalDensity.current.fontScale)
+        val layout = contentLayout(maxWidth, LocalDensity.current.fontScale)
         CompositionLocalProvider(
             LocalActiveTabTapNonce provides activeTabTapNonce,
             LocalContentLayout provides layout,

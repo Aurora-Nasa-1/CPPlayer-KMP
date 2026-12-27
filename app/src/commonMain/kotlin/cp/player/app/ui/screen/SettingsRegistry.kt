@@ -142,20 +142,49 @@ fun SettingsEntry.visibleSubItems(
         (!item.requiresKeyboard || !isAndroidPlatform() || hasHardwareKeyboard)
 }
 
-/**
- * 设置搜索匹配项。
- */
-sealed interface SettingsSearchResult {
-    /** 命中具体的二级设置项。 */
-    data class SubItemMatch(
-        val entry: SettingsEntry,
-        val subItem: SettingsSubItem,
-    ) : SettingsSearchResult
+internal data class SettingTarget(val entry: SettingsEntry, val subItem: SettingsSubItem)
 
-    /** 命中一级分类入口。 */
-    data class EntryMatch(
-        val entry: SettingsEntry,
-    ) : SettingsSearchResult
+internal data class SettingsMatches(
+    val targets: List<SettingTarget>,
+    val groups: List<SettingsEntry>,
+) {
+    fun openFirst(open: (SettingsEntry, String?) -> Unit) {
+        val target = targets.firstOrNull()
+        val entry = target?.entry ?: groups.firstOrNull() ?: return
+        open(entry, target?.subItem?.id)
+    }
+}
+
+private val searchWhitespace = Regex("\\s+")
+
+/** 每个词都必须命中，不同词可以分别命中标题、说明、分组或关键词。 */
+internal fun searchSettings(
+    entries: List<SettingsEntry>,
+    query: String,
+    strings: CpStrings,
+    isTablet: Boolean,
+    hasHardwareKeyboard: Boolean,
+    isMobilePreview: Boolean,
+): SettingsMatches {
+    if (query.isBlank()) return SettingsMatches(emptyList(), emptyList())
+    val tokens = query.trim().lowercase().split(searchWhitespace)
+    fun matches(keywords: List<String>, vararg labels: String?): Boolean {
+        val fields = (keywords + labels.filterNotNull()).map { it.lowercase() }
+        return tokens.all { token -> fields.any { token in it } }
+    }
+
+    val targets = mutableListOf<SettingTarget>()
+    val groups = mutableListOf<SettingsEntry>()
+    for (entry in entries) {
+        if (matches(entry.keywords, entry.titleOf(strings), entry.subtitleOf(strings))) groups += entry
+        for (item in entry.visibleSubItems(isTablet, hasHardwareKeyboard, isMobilePreview)) {
+            val title = item.titleOf(strings)
+            if (matches(item.keywords, title, item.subtitleOf?.invoke(strings), item.sectionOf?.invoke(strings))) {
+                targets += SettingTarget(entry, item)
+            }
+        }
+    }
+    return SettingsMatches(targets, groups)
 }
 
 /**

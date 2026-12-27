@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -95,15 +96,14 @@ import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.music.PlaylistSummary
 import cp.player.core.music.TrackSummary
 
-// ============ 宽屏布局 ============
+/** 两种宽度共用曲目、多选和滚动行为，只有标题及播放操作的位置不同。 */
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun WideLayout(
+internal fun PlaylistDetailLayout(
     model: PlaylistDetailContract,
     state: PlaylistDetailUiState,
     summary: PlaylistSummary,
-    playlist: PlaylistSummary,
     displayTracks: List<TrackSummary>,
     filteredTracks: List<TrackSummary>,
     trackCount: Int,
@@ -111,11 +111,7 @@ internal fun WideLayout(
     currentTrackId: String?,
     isOwner: Boolean,
     isCloudDrive: Boolean,
-    canDeleteTracks: Boolean,
-    isFavorite: Boolean,
-    onToggleFavorite: (() -> Unit)?,
-    onShare: (() -> Unit)?,
-    onDelete: (() -> Unit)?,
+    onFavorite: (() -> Unit)?,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     isSearchActive: Boolean,
@@ -130,9 +126,6 @@ internal fun WideLayout(
     onRemoveSelected: (List<String>) -> Unit,
     playlistMenu: List<CpContextMenuItem>?,
     buildSongActions: @Composable (TrackSummary, Int) -> SongMenuActions,
-    isDailyRecommend: Boolean = false,
-    onSaveDailyToPlaylist: (() -> Unit)? = null,
-    compactContent: @Composable () -> Unit,
 ) {
     val s = cpStrings()
     val windowChromeActive = LocalWindowChromeActive.current
@@ -164,6 +157,87 @@ internal fun WideLayout(
         ),
     )
 
+    val canDeleteTracks = isOwner || isCloudDrive
+    val trackPane: @Composable (Boolean) -> Unit = { wide ->
+        val allSelected = displayTracks.isNotEmpty() && displayTracks.all { it.id in state.selectedIds }
+        val miniTail = LocalMiniPlayerTailSpace.current.coerceAtLeast(0.dp)
+        // 窄屏的 AppScaffold 已处理系统栏。双栏需要自行避让。
+        val navInset = if (wide) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
+        val floatingBottomOffset = navInset + if (miniTail > 0.dp) miniTail + 8.dp else 16.dp
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                if (wide && state.selectionMode) {
+                    CpSelectionTopAppBar(
+                        selectedCount = state.selectedIds.size,
+                        onExitSelection = { model.exitSelection() },
+                        windowInsets = WindowInsets(0, 0, 0, 0),
+                    )
+                } else if (wide) {
+                    CpTopAppBar(
+                        title = { CpText("曲目", maxLines = 1) },
+                        subtitle = {
+                            CpText(
+                                s.library.trackCountLabel(trackCount, durationStr),
+                                maxLines = 1,
+                            )
+                        },
+                        style = CpAppBarStyle.Small,
+                        windowInsets = WindowInsets(0, 0, 0, 0),
+                    )
+                }
+
+                TrackList(
+                    model = model,
+                    state = state,
+                    allTracks = displayTracks,
+                    displayTracks = filteredTracks,
+                    currentTrackId = currentTrackId,
+                    wide = wide,
+                    summary = summary,
+                    onFavorite = onFavorite,
+                    searchQuery = searchQuery,
+                    onSearchQueryChange = onSearchQueryChange,
+                    isSearchActive = isSearchActive,
+                    onToggleSearch = onToggleSearch,
+                    onSongOptions = onSongOptions,
+                    onAddTracks = onAddTracks,
+                    onDownloadAll = onDownloadAll,
+                    onMore = onOpenPlaylistSheet,
+                    buildSongActions = buildSongActions,
+                    canDeleteTracks = canDeleteTracks,
+                    onAddSelectedToPlaylist = onAddSelectedToPlaylist,
+                    onRemoveSelected = onRemoveSelected,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+            }
+
+            TrackSelectionFloatingBar(
+                visible = state.selectionMode,
+                allSelected = allSelected,
+                canSelectAll = displayTracks.isNotEmpty(),
+                hasSelection = state.selectedIds.isNotEmpty(),
+                canDeleteTracks = canDeleteTracks,
+                deleteLabel = if (isCloudDrive) s.account.cloudDelete else s.library.removeFromPlaylist,
+                onToggleSelectAll = { model.toggleSelectAll() },
+                onQueueSelected = {
+                    model.queueSelected(s)
+                    model.exitSelection()
+                },
+                onDownloadSelected = {
+                    val selectedTracks = displayTracks.filter { it.id in state.selectedIds }
+                    if (selectedTracks.isNotEmpty()) {
+                        AppModel.downloadTracks(selectedTracks)
+                        model.exitSelection()
+                    }
+                },
+                onAddSelectedToPlaylist = onAddSelectedToPlaylist,
+                onRemoveSelected = { onRemoveSelected(state.selectedIds.toList()) },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = floatingBottomOffset),
+            )
+        }
+    }
     val adaptiveNavigator = rememberCpListDetailPaneScaffoldNavigator<Unit>(
         horizontalPartitionSpacerSize = 0.dp,
     )
@@ -171,7 +245,26 @@ internal fun WideLayout(
         navigator = adaptiveNavigator,
         listPane = { isDetailVisible ->
             if (!isDetailVisible) {
-                compactContent()
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    PlaylistNarrowScaffold(
+                        model = model,
+                        state = state,
+                        summary = summary,
+                        displayTracks = displayTracks,
+                        resultCount = filteredTracks.size,
+                        trackCount = trackCount,
+                        durationStr = durationStr,
+                        isOwner = isOwner,
+                        isCloudDrive = isCloudDrive,
+                        searchQuery = searchQuery,
+                        onSearchQueryChange = onSearchQueryChange,
+                        isSearchActive = isSearchActive,
+                        onToggleSearch = onToggleSearch,
+                        onBack = onBack,
+                        onOpenPlaylistSheet = onOpenPlaylistSheet,
+                        maxWidth = maxWidth,
+                    ) { trackPane(false) }
+                }
             } else {
                 val coverSize = trackListRailCoverSize()
                 val backItem = rememberBackContextMenuItem()
@@ -309,10 +402,8 @@ internal fun WideLayout(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 M3EPlaylistExpressiveActionCluster(
-                                    isOwner = isOwner,
                                     onAdd = onAddTracks,
-                                    isFavorite = isFavorite,
-                                    onToggleFavorite = onToggleFavorite,
+                                    onFavorite = onFavorite,
                                     searchActive = isSearchActive,
                                     onToggleSearch = onToggleSearch,
                                     currentSort = state.sortType,
@@ -327,7 +418,6 @@ internal fun WideLayout(
                                         if (windowChromeActive && !playlistMenu.isNullOrEmpty()) moreMenuExpanded = true
                                         else onOpenPlaylistSheet()
                                     },
-                                    isDailyRecommend = isDailyRecommend,
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                                 )
                             }
@@ -342,94 +432,7 @@ internal fun WideLayout(
                 }
             }
         },
-        detailPane = { _ ->
-            val allSelected = displayTracks.isNotEmpty() && displayTracks.all { it.id in state.selectedIds }
-            val miniTail = LocalMiniPlayerTailSpace.current.coerceAtLeast(0.dp)
-            val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().coerceAtLeast(0.dp)
-            val floatingBottomOffset = (navInset + if (miniTail > 0.dp) miniTail + 8.dp else 16.dp).coerceAtLeast(0.dp)
-            Box(Modifier.fillMaxSize()) {
-                Column(Modifier.fillMaxSize()) {
-                    if (state.selectionMode) {
-                        CpSelectionTopAppBar(
-                            selectedCount = state.selectedIds.size,
-                            onExitSelection = { model.exitSelection() },
-                            windowInsets = WindowInsets(0, 0, 0, 0),
-                        )
-                    } else {
-                        CpTopAppBar(
-                            title = { CpText("曲目", maxLines = 1) },
-                            subtitle = {
-                                CpText(
-                                    s.library.trackCountLabel(trackCount, durationStr),
-                                    maxLines = 1,
-                                )
-                            },
-                            style = CpAppBarStyle.Small,
-                            windowInsets = WindowInsets(0, 0, 0, 0),
-                        )
-                    }
-
-                    TrackList(
-                        model = model,
-                        state = state,
-                        allTracks = displayTracks,
-                        displayTracks = filteredTracks,
-                        currentTrackId = currentTrackId,
-                        withHero = false,
-                        layoutKey = "wide",
-                        showInlineSearchBar = isSearchActive,
-                        summary = summary,
-                        isOwner = isOwner,
-                        isFavorite = isFavorite,
-                        onToggleFavorite = onToggleFavorite,
-                        onShare = onShare,
-                        onDelete = onDelete,
-                        searchQuery = searchQuery,
-                        onSearchQueryChange = onSearchQueryChange,
-                        isSearchActive = isSearchActive,
-                        onToggleSearch = onToggleSearch,
-                        onSongOptions = onSongOptions,
-                        onSortClick = onOpenPlaylistSheet,
-                        onAddTracks = onAddTracks,
-                        onDownloadAll = onDownloadAll,
-                        onEnterSelection = onToggleSelectionMode,
-                        onMore = onOpenPlaylistSheet,
-                        buildSongActions = buildSongActions,
-                        canDeleteTracks = canDeleteTracks,
-                        onAddSelectedToPlaylist = onAddSelectedToPlaylist,
-                        onRemoveSelected = onRemoveSelected,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        topContentPadding = 0.dp,
-                    )
-                }
-
-                TrackSelectionFloatingBar(
-                    visible = state.selectionMode,
-                    allSelected = allSelected,
-                    canSelectAll = displayTracks.isNotEmpty(),
-                    hasSelection = state.selectedIds.isNotEmpty(),
-                    canDeleteTracks = canDeleteTracks,
-                    deleteLabel = if (isCloudDrive) s.account.cloudDelete else s.library.removeFromPlaylist,
-                    onToggleSelectAll = { model.toggleSelectAll() },
-                    onQueueSelected = {
-                        model.queueSelected(s)
-                        model.exitSelection()
-                    },
-                    onDownloadSelected = {
-                        val selectedTracks = displayTracks.filter { it.id in state.selectedIds }
-                        if (selectedTracks.isNotEmpty()) {
-                            AppModel.downloadTracks(selectedTracks)
-                            model.exitSelection()
-                        }
-                    },
-                    onAddSelectedToPlaylist = onAddSelectedToPlaylist,
-                    onRemoveSelected = { onRemoveSelected(state.selectedIds.toList()) },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = floatingBottomOffset),
-                )
-            }
-        },
+        detailPane = { trackPane(true) },
     )
 }
 
@@ -463,10 +466,8 @@ internal data class ExpressiveClusterAction(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun M3EPlaylistExpressiveActionCluster(
-    isOwner: Boolean,
     onAdd: (() -> Unit)?,
-    isFavorite: Boolean,
-    onToggleFavorite: (() -> Unit)?,
+    onFavorite: (() -> Unit)?,
     searchActive: Boolean,
     onToggleSearch: () -> Unit,
     currentSort: PlaylistSortType,
@@ -475,7 +476,6 @@ private fun M3EPlaylistExpressiveActionCluster(
     selectionMode: Boolean,
     onToggleSelection: () -> Unit,
     onOpenOptions: () -> Unit,
-    isDailyRecommend: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -487,7 +487,7 @@ private fun M3EPlaylistExpressiveActionCluster(
     }
 
     val actions = buildList {
-        if (!isDailyRecommend && onAdd != null) {
+        if (onAdd != null) {
             add(
                 ExpressiveClusterAction(
                     id = "add",
@@ -500,7 +500,7 @@ private fun M3EPlaylistExpressiveActionCluster(
                 ),
             )
         }
-        if (!isDailyRecommend && !isOwner && onToggleFavorite != null && !isFavorite) {
+        if (onFavorite != null) {
             add(
                 ExpressiveClusterAction(
                     id = "favorite",
@@ -509,7 +509,7 @@ private fun M3EPlaylistExpressiveActionCluster(
                     shape = ExpressiveActionShape.Circle,
                     containerColor = colors.tertiaryContainer,
                     contentColor = colors.onTertiaryContainer,
-                    onClick = onToggleFavorite,
+                    onClick = onFavorite,
                 ),
             )
         }

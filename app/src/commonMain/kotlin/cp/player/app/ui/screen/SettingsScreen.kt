@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +43,7 @@ import androidx.lifecycle.ViewModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.presentation.navigation.ReturnMode
+import cp.player.app.ui.component.ContentLayout
 import cp.player.app.ui.component.CpAdaptiveListDetailScaffold
 import cp.player.app.ui.component.CpAppBarStyle
 import cp.player.app.ui.component.CpRouteScaffold
@@ -77,6 +77,7 @@ import cp.player.app.ui.theme.CpText as Type
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.KeyboardScrollPriority
 import cp.player.app.ui.util.LocalKeyboardScrollPriority
+import cp.player.app.ui.util.RegisterPageSearchFocus
 
 /** 导航轨和底栏使用不同的页面宿主。每个设置路由单独保留上次的输入与选择。 */
 private class SettingsRouteState : ViewModel() {
@@ -94,9 +95,9 @@ class SettingsScreen(private val embedded: Boolean = false) : RoutePage {
         val routeState = pageModel { SettingsRouteState() }
         // 独立路由和侧边栏内嵌页都按自己的实际约束分栏，折叠屏的铰链仍交给 Adaptive。
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val room = contentLayout(maxWidth, maxHeight, LocalDensity.current.fontScale)
+            val room = contentLayout(maxWidth, LocalDensity.current.fontScale)
             CompositionLocalProvider(LocalContentLayout provides room) {
-                SettingsScreenContent(routeState, embedded = embedded)
+                SettingsScreenContent(routeState, embedded, room)
             }
         }
     }
@@ -104,7 +105,7 @@ class SettingsScreen(private val embedded: Boolean = false) : RoutePage {
 
 @Composable
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
-private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Boolean) {
+private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Boolean, layout: ContentLayout) {
     val navigator = LocalAppNavigator.current
     val strings = cpStrings()
     val isTablet = cp.player.app.ui.component.isTabletLayout()
@@ -113,7 +114,6 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
     val entries = remember(hasHardwareKeyboard, a2uiEntryEnabled) {
         settingsEntries(hasHardwareKeyboard = hasHardwareKeyboard)
     }
-    val layout = checkNotNull(LocalContentLayout.current)
     var searchQuery by rememberSaveable { mutableStateOf(routeState.query) }
     var targetRequestKey by remember { mutableStateOf(0L) }
     var selectedId by rememberSaveable { mutableStateOf(routeState.category ?: entries.firstOrNull()?.id) }
@@ -139,117 +139,12 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
         horizontalPartitionSpacerSize = 8.dp,
     )
 
-    // 进设置页时不要把焦点交给顶部搜索框。
-    //
-    // Compose 在多个时机会把初始焦点交给「第一个可聚焦节点」，而搜索框正好排在它们前列：
-    //   - 安卓端进页时系统把初始焦点交给页内第一个可聚焦节点，软键盘跟着弹出来；
-    //   - 桌面端窗口获得 / 重新获得焦点时，也会把焦点交给第一个可聚焦节点；
-    // 而且「挂载后 clearFocus()」只清一次，赶不上这些焦点事件、也挡不住窗口再聚焦时重新分配焦点。
-    //
-    // 改为在页面里挂一个不绘制、不可点击、无焦点指示的「页面锚点」焦点目标，
-    // 让它排在搜索框之前，并在挂载后主动把焦点交给它。搜索框要用，用户自己点一下（或用 Tab 进入）即可。
+    // 首次布局后聚焦页面锚点。Enter 会将焦点传给搜索框并弹出软键盘。
     val pageFocus = remember { FocusRequester() }
-    val searchFocusRequester = remember { FocusRequester() }
-    val surfaceActive = cp.player.app.ui.util.LocalKeyboardSurfaceActive.current
-    var isLaidOut by remember { mutableStateOf(false) }
-    val searchFocusEntry = remember(searchFocusRequester) {
-        cp.player.app.ui.util.PageSearchFocusRegistry.Entry(
-            surfaceActive = surfaceActive,
-            isVisibleAndLaidOut = isLaidOut,
-            onFocusSearch = { runCatching { searchFocusRequester.requestFocus() }.isSuccess },
-        )
-    }
-    SideEffect {
-        searchFocusEntry.surfaceActive = surfaceActive
-        searchFocusEntry.isVisibleAndLaidOut = isLaidOut
-    }
-    DisposableEffect(searchFocusEntry) {
-        cp.player.app.ui.util.PageSearchFocusRegistry.register(searchFocusEntry)
-        onDispose { cp.player.app.ui.util.PageSearchFocusRegistry.unregister(searchFocusEntry) }
-    }
-    // ⚠️ 必须传显式方向：`requestFocus()` 无参等价于 `FocusDirection.Enter`，
-    // 对**容器**焦点目标而言会把焦点再移进它的第一个可聚焦子节点 —— 也就是顶部搜索框！
-    // `FocusDirection.Next` 才是只聚焦锚点本身。等首次布局完成后再抢占焦点，
-    // 防止未挂接时静默失败导致焦点留在桌面侧栏。
-    var initialPageFocusApplied by remember { mutableStateOf(false) }
-    LaunchedEffect(isLaidOut) {
-        if (isLaidOut && !initialPageFocusApplied) {
-            initialPageFocusApplied = true
-            runCatching { pageFocus.requestFocus(FocusDirection.Next) }
-        }
-    }
-
+    var initialFocusPending by remember { mutableStateOf(true) }
     val isMobileMode = cp.player.app.ui.util.DesktopShell.isMobileMode
     val searchResults = remember(searchQuery, entries, strings, isTablet, hasHardwareKeyboard, isMobileMode) {
-        val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) emptyList()
-        else {
-            val queryTokens = q.split("\\s+".toRegex()).filter { it.isNotBlank() }
-            val results = mutableListOf<SettingsSearchResult>()
-
-            // 1. 优先搜索所有具体设置子项 (SubItemMatch)
-            entries.forEach { entry ->
-                entry.visibleSubItems(isTablet, hasHardwareKeyboard, isMobileMode).forEach { subItem ->
-                    val title = subItem.titleOf(strings).lowercase()
-                    val subtitle = subItem.subtitleOf?.invoke(strings)?.lowercase().orEmpty()
-                    val section = subItem.sectionOf?.invoke(strings)?.lowercase().orEmpty()
-                    val allKeywords = subItem.keywords.map { it.lowercase() }
-
-                    val matches = queryTokens.all { token ->
-                        title.contains(token) ||
-                            subtitle.contains(token) ||
-                            section.contains(token) ||
-                            allKeywords.any { it.contains(token) }
-                    }
-                    if (matches) {
-                        results.add(SettingsSearchResult.SubItemMatch(entry, subItem))
-                    }
-                }
-            }
-
-            // 2. 搜索一级分类入口 (EntryMatch)
-            entries.forEach { entry ->
-                val title = entry.titleOf(strings).lowercase()
-                val subtitle = entry.subtitleOf(strings).lowercase()
-                val allKeywords = entry.keywords.map { it.lowercase() }
-
-                val matches = queryTokens.all { token ->
-                    title.contains(token) ||
-                        subtitle.contains(token) ||
-                        allKeywords.any { it.contains(token) }
-                }
-                if (matches) {
-                    results.add(SettingsSearchResult.EntryMatch(entry))
-                }
-            }
-
-            results
-        }
-    }
-
-    val openRoute: (SettingsEntry, String?) -> Unit = { entry, target ->
-        navigator.push(AppRoute.SettingsEntry(entry.id, target))
-    }
-    val searchScroll = rememberLazyListState()
-    val searchField: @Composable (Modifier, (SettingsEntry, String?) -> Unit) -> Unit = { modifier, open ->
-        SettingsSearchBar(
-            query = searchQuery,
-            onQueryChange = { value ->
-                if (value != searchQuery && value.isNotBlank()) searchScroll.requestScrollToItem(0)
-                searchQuery = value
-            },
-            placeholder = if (layout.largeText) strings.common.search else strings.settings.searchPlaceholder,
-            focusRequester = searchFocusRequester,
-            height = CpSearchFieldHeight,
-            onSubmit = {
-                when (val result = searchResults.firstOrNull()) {
-                    is SettingsSearchResult.SubItemMatch -> open(result.entry, result.subItem.id)
-                    is SettingsSearchResult.EntryMatch -> open(result.entry, null)
-                    null -> Unit
-                }
-            },
-            modifier = modifier,
-        )
+        searchSettings(entries, searchQuery, strings, isTablet, hasHardwareKeyboard, isMobileMode)
     }
 
     val scaffoldContent: @Composable (Modifier) -> Unit = { scaffoldModifier ->
@@ -259,7 +154,10 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
                 navigator = adaptiveNavigator,
                 modifier = Modifier.widthIn(max = paneWidth)
                     .onGloballyPositioned { coords ->
-                        isLaidOut = coords.isAttached && coords.size.width > 0 && coords.size.height > 0
+                        if (initialFocusPending && coords.size.width > 0 && coords.size.height > 0) {
+                            initialFocusPending = false
+                            pageFocus.requestFocus(FocusDirection.Next)
+                        }
                     }
                     .focusRequester(pageFocus)
                     .focusable(),
@@ -269,9 +167,9 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
                             selectedId = entry.id
                             selectedTargetId = target
                             targetRequestKey++
-                            runCatching { pageFocus.requestFocus(FocusDirection.Next) }
+                            pageFocus.requestFocus(FocusDirection.Next)
                         } else {
-                            openRoute(entry, target)
+                            navigator.push(AppRoute.SettingsEntry(entry.id, target))
                         }
                     }
                     CompositionLocalProvider(
@@ -286,8 +184,8 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
                             SettingsIndexPane(
                                 entries = entries,
                                 searchQuery = searchQuery,
-                                searchScroll = searchScroll,
-                                searchBar = { modifier -> searchField(modifier, open) },
+                                onQueryChange = { searchQuery = it },
+                                largeText = layout.largeText,
                                 results = searchResults,
                                 selectedId = selectedId.takeIf { detailVisible },
                                 selectedTargetId = selectedTargetId.takeIf { detailVisible },
@@ -299,6 +197,7 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
                 detailPane = {
                     val entry = entries.firstOrNull { it.id == selectedId } ?: entries.firstOrNull()
                     if (entry != null) {
+                        val detailKey = "settings-detail:${entry.id}"
                         val detailReturnMode = remember(entry.id) {
                             if (entry.id in visitedDetailIds) ReturnMode.POP else ReturnMode.REENTER
                         }
@@ -314,7 +213,7 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
                         CompositionLocalProvider(
                             LocalMiniPlayerTailSpace provides if (isTablet) 0.dp else LocalMiniPlayerTailSpace.current,
                             LocalKeyboardScrollPriority provides KeyboardScrollPriority.DETAIL,
-                            LocalSettingsScrollKey provides "settings-detail:${entry.id}",
+                            LocalSettingsScrollKey provides detailKey,
                             LocalSettingsSuppressScrollRestore provides (selectedTargetId != null),
                             LocalSettingsSearchRequest provides targetRequestKey,
                             LocalPageReturnMode provides detailReturnMode,
@@ -342,7 +241,7 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
                                     )
                                 }
                                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                                    detailSaveHolder.SaveableStateProvider("settings-detail:${entry.id}") {
+                                    detailSaveHolder.SaveableStateProvider(detailKey) {
                                         screen.Content()
                                     }
                                 }
@@ -376,54 +275,65 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
 private fun SettingsIndexPane(
     entries: List<SettingsEntry>,
     searchQuery: String,
-    searchScroll: LazyListState,
-    searchBar: (@Composable (Modifier) -> Unit)?,
-    results: List<SettingsSearchResult>,
+    onQueryChange: (String) -> Unit,
+    largeText: Boolean,
+    results: SettingsMatches,
     selectedId: String?,
     selectedTargetId: String?,
     onOpen: (SettingsEntry, String?) -> Unit,
 ) {
     val strings = cpStrings()
-    val layout = LocalContentLayout.current
+    val searchScroll = rememberLazyListState()
+    val searchFocus = remember { FocusRequester() }
+    var searchVisible by remember { mutableStateOf(false) }
+    RegisterPageSearchFocus(enabled = searchVisible) { searchFocus.requestFocus() }
     val listScroll = rememberSmartScrollState(routeKey = "settings:root", subKey = "categories")
     // 仅进入下一级时才显示箭头。双栏中切换选中行不会改变标题可用宽度。
-    val showChevron = selectedId == null && layout?.largeText != true
+    val showChevron = selectedId == null && !largeText
     val bottom = if (selectedId == null) CpSpacing.formBottomInset else CpSpacing.formVertical
     Column(
         Modifier.widthIn(max = CpSpacing.formMaxWidth).fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        searchBar?.invoke(
-            Modifier.padding(
+        SettingsSearchBar(
+            query = searchQuery,
+            onQueryChange = { value ->
+                if (value != searchQuery && value.isNotBlank()) searchScroll.requestScrollToItem(0)
+                onQueryChange(value)
+            },
+            placeholder = if (largeText) strings.common.search else strings.settings.searchPlaceholder,
+            focusRequester = searchFocus,
+            height = CpSearchFieldHeight,
+            onSubmit = { results.openFirst(onOpen) },
+            modifier = Modifier.onGloballyPositioned {
+                searchVisible = it.size.width > 0 && it.size.height > 0
+            }.padding(
                 start = CpSpacing.formHorizontal,
                 end = CpSpacing.formHorizontal + desktopScrollbarGutter,
                 top = CpSpacing.formVertical,
                 bottom = 6.dp,
             ),
         )
+        val listModifier = Modifier.fillMaxWidth().weight(1f).imePadding()
+        val padding = PaddingValues(start = CpSpacing.formHorizontal, end = CpSpacing.formHorizontal, bottom = bottom)
         if (searchQuery.isBlank()) {
             ScrollColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f).imePadding(),
+                modifier = listModifier,
                 state = listScroll.scrollState,
-                contentPadding = PaddingValues(
-                    start = CpSpacing.formHorizontal, end = CpSpacing.formHorizontal, bottom = bottom,
-                ),
+                contentPadding = padding,
                 verticalArrangement = Arrangement.spacedBy(CpSpacing.formSectionGap),
             ) {
                 SettingsGroupedList(entries, selectedId, showChevron) { entry -> onOpen(entry, null) }
             }
         } else {
-            val targets = remember(results) { results.filterIsInstance<SettingsSearchResult.SubItemMatch>() }
-            val groups = remember(results) { results.filterIsInstance<SettingsSearchResult.EntryMatch>() }
+            val (targets, groups) = results
             LazyScrollColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f).imePadding(),
+                modifier = listModifier,
                 state = searchScroll,
-                contentPadding = PaddingValues(
-                    start = CpSpacing.formHorizontal, end = CpSpacing.formHorizontal, bottom = bottom,
-                ),
+                contentPadding = padding,
                 verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
             ) {
-                if (results.isEmpty()) {
+                if (targets.isEmpty() && groups.isEmpty()) {
                     item(key = "empty") { SettingsNote(strings.settings.searchNoMatch(searchQuery)) }
                 }
                 if (targets.isNotEmpty()) {
@@ -442,14 +352,14 @@ private fun SettingsIndexPane(
                 }
                 if (groups.isNotEmpty()) {
                     item(key = "group-title") { SettingsSectionLabel(strings.settings.searchCategoriesTitle(groups.size)) }
-                    itemsIndexed(groups, key = { _, match -> "group:${match.entry.id}" }) { index, match ->
+                    itemsIndexed(groups, key = { _, entry -> "group:${entry.id}" }) { index, entry ->
                         SettingsRow(
-                            entry = match.entry,
+                            entry = entry,
                             index = index,
                             total = groups.size,
-                            isSelected = match.entry.id == selectedId && selectedTargetId == null,
+                            isSelected = entry.id == selectedId && selectedTargetId == null,
                             showChevron = showChevron,
-                            onClick = { onOpen(match.entry, null) },
+                            onClick = { onOpen(entry, null) },
                         )
                     }
                 }

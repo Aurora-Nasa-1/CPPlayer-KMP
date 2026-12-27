@@ -11,7 +11,6 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlin.math.abs
@@ -229,19 +228,16 @@ object ReturnIntentPredictor {
                 !pb.queueSourceKey.isNullOrBlank() &&
                 pb.queueSourceKey == ctx.currentQueueSourceKey
             val playingId = ctx.currentPlayingTrackId
-            val trackChanged = sameSource && !playingId.isNullOrBlank() && playingId != pb?.trackId
-            if (trackChanged && playingId != null) {
+            if (sameSource && !playingId.isNullOrBlank() && playingId != pb.trackId) {
                 val playingIdx = if (ctx.currentItemKeys.isNotEmpty()) {
                     ctx.currentItemKeys.indexOf(playingId)
                 } else {
                     ctx.currentPlayingTrackIndex
                 }
                 if (playingIdx >= 0) {
-                    val wasNearPlaying = pb != null &&
-                        pb.trackIndex >= 0 &&
+                    val wasNearPlaying = pb.trackIndex >= 0 &&
                         abs(snapshot.index - pb.trackIndex) <= NEARBY_PLAYBACK_WINDOW
-                    val clickedOldPlaying = pb != null &&
-                        snapshot.focusedItemKey != null &&
+                    val clickedOldPlaying = snapshot.focusedItemKey != null &&
                         snapshot.focusedItemKey == pb.trackId
                     if (snapshot.exitReason == ExitReason.OPENED_PLAYER || wasNearPlaying || clickedOldPlaying) {
                         return ReturnStrategy.FollowPlayback(

@@ -5,8 +5,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,24 +24,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
@@ -57,15 +48,11 @@ import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.model.CommentScreenModel
 import cp.player.app.ui.model.MobilePlayerStyle
 import cp.player.app.ui.navigation.LocalAppNavigator
-import cp.player.app.ui.util.next
-import cp.player.app.ui.util.LocalKeyboardSurfaceActive
-import cp.player.app.ui.util.QueueToggleRegistry
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.core.music.ArtistSummary
 import cp.player.core.playback.PlaybackUiState
 import cp.player.core.provider.ProviderCapability
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 
 internal fun modernPlayerFallbackColors(
@@ -78,6 +65,14 @@ internal fun modernPlayerFallbackColors(
     listOf(top, mid, bottom)
 } else {
     listOf(colorScheme.surfaceContainerHigh, colorScheme.surfaceContainerLow, colorScheme.surface)
+}
+
+@Composable
+internal fun rememberPlayerFallbackBrush(expressive: Boolean): Brush {
+    val colors = MaterialTheme.colorScheme
+    return remember(expressive, colors.primaryContainer, colors.surfaceContainerHigh, colors.surfaceContainerLow, colors.surface) {
+        Brush.verticalGradient(modernPlayerFallbackColors(colors, expressive))
+    }
 }
 
 /** Mobile player host. Playback, sheets and navigation stay outside the layout. */
@@ -104,7 +99,6 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
     val navigator = LocalAppNavigator.current
     val config by AppModel.mobilePlayerCustomConfigFlow.collectAsState()
     val haptics = LocalCpHaptics.current
-    val scope = rememberCoroutineScope()
     val supportsComments = rememberActiveProviderSupports(ProviderCapability.COMMENTS)
     val isExpressive = config.style == MobilePlayerStyle.Expressive
     val threePaneActive = isExpressive && config.threePaneEnabled
@@ -112,21 +106,11 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
     var lyricsExpanded by panes.lyrics
     var threePanePage by rememberSaveable { mutableIntStateOf(1) }
     var playerSheet by panes.sheet
+    RegisterQueueToggle(priority = 2) {
+        playerSheet = if (playerSheet == PlayerSheet.Queue) null else PlayerSheet.Queue
+    }
     val showQueue = playerSheet == PlayerSheet.Queue
     val showComments = playerSheet == PlayerSheet.Comments && supportsComments
-    val keyboardSurfaceActive = LocalKeyboardSurfaceActive.current
-    val queueEntry = remember {
-        QueueToggleRegistry.Entry(
-            surfaceActive = keyboardSurfaceActive,
-            priority = 2,
-            onToggle = { playerSheet = if (playerSheet == PlayerSheet.Queue) null else PlayerSheet.Queue },
-        )
-    }
-    SideEffect { queueEntry.surfaceActive = keyboardSurfaceActive }
-    DisposableEffect(queueEntry) {
-        QueueToggleRegistry.register(queueEntry)
-        onDispose { QueueToggleRegistry.unregister(queueEntry) }
-    }
     val more = rememberPlayerMoreSheetState()
     var isImmersiveActive by remember { mutableStateOf(false) }
 
@@ -147,37 +131,9 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
         lyricsExpanded = false
     }
 
-    val dismissHandler = LocalPlayerDismissHandler.current
+    val dismissal = rememberPlayerDismissModifiers(onBack)
     val allowSharedBounds = LocalPlayerAllowSharedBounds.current
     val playerGestureTransformActive = !allowSharedBounds
-    val currentBack by rememberUpdatedState(onBack)
-    val dragOffset = remember { Animatable(0f) }
-    val dragThreshold = with(LocalDensity.current) { 100.dp.toPx() }
-    val resetMotion = CpMotion.spatial<Float>()
-    val dismissGesture = if (dismissHandler != null) {
-        Modifier.playerDismissDragGesture(dismissHandler)
-    } else {
-        Modifier.pointerInput(dragThreshold) {
-            detectVerticalDragGestures(
-                onVerticalDrag = { change, amount ->
-                    if (amount > 0 || dragOffset.value > 0) {
-                        change.consume()
-                        scope.launch {
-                            dragOffset.snapTo((dragOffset.value + amount).coerceIn(0f, dragThreshold * 2))
-                        }
-                    }
-                },
-                onDragEnd = {
-                    if (dragOffset.value >= dragThreshold) {
-                        haptics.perform(CpHaptic.Confirm)
-                        currentBack()
-                    }
-                    scope.launch { dragOffset.animateTo(0f, resetMotion) }
-                },
-                onDragCancel = { scope.launch { dragOffset.animateTo(0f, resetMotion) } },
-            )
-        }
-    }
     val onArtist: ((ArtistSummary) -> Unit)? = remember(navigator) {
         { artist -> navigator.push(AppRoute.UserProfile(artist.id, artist.name, artist.resourceId)) }
     }
@@ -225,17 +181,7 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
         )
     } else Modifier
 
-    val colorScheme = MaterialTheme.colorScheme
-    val fallbackColors = remember(
-        isExpressive,
-        colorScheme.primaryContainer,
-        colorScheme.surfaceContainerHigh,
-        colorScheme.surfaceContainerLow,
-        colorScheme.surface,
-    ) {
-        modernPlayerFallbackColors(colorScheme, expressive = isExpressive)
-    }
-    val backgroundBrush = remember(fallbackColors) { Brush.verticalGradient(fallbackColors) }
+    val backgroundBrush = rememberPlayerFallbackBrush(isExpressive)
     val fluidBackground by AppModel.fluidBackgroundFlow.collectAsState()
 
     val toggleLyrics: () -> Unit = {
@@ -277,25 +223,14 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
     } else null
     val queueSlot: (@Composable (Modifier) -> Unit)? = if (!supportsComments) {
         { queueModifier ->
-            val aiConfig by cp.player.core.ai.AiConfigManager.instance.configFlow.collectAsState()
-            val queueContinuing by AppModel.queueContinueLoadingFlow.collectAsState()
-            val queueContinueEnabled = aiConfig.isFeatureEnabled(cp.player.core.ai.AiFeatureId.QUEUE_CONTINUE)
-            QueueContent(
-                queue = state.queue,
-                currentIndex = state.currentIndex,
+            PlayerQueue(
+                state = state,
                 onPlayAt = onPlayAt,
                 onRemove = onRemoveQueue,
                 onMove = onMoveQueue,
                 onClear = onClearQueue,
-                onClose = null,
-                shuffleEnabled = state.shuffleEnabled,
-                repeatMode = state.repeatMode,
                 onShuffle = onShuffle,
                 onRepeat = onRepeat,
-                onContinueListening = if (queueContinueEnabled) ({ AppModel.continueListeningWithAi() }) else null,
-                isContinuingListening = queueContinuing,
-                autoContinueEnabled = aiConfig.queueContinueAuto,
-                onToggleAutoContinue = if (queueContinueEnabled) ({ AppModel.toggleQueueContinueAuto() }) else null,
                 modifier = queueModifier,
             )
         }
@@ -303,11 +238,7 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
 
     Box(
         Modifier.fillMaxSize()
-            .then(
-                if (dismissHandler == null && dragOffset.value > 0f) {
-                    Modifier.graphicsLayer { translationY = dragOffset.value }
-                } else Modifier
-            )
+            .then(dismissal.transform)
             .then(containerSharedModifier)
             .cpFluidBackground(
                 enabled = fluidBackground,
@@ -365,7 +296,7 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
                 onCyclePlayMode = onCyclePlayMode,
                 modifier = Modifier.fillMaxSize(),
                 contentModifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
-                dismissGesture = dismissGesture,
+                dismissGesture = dismissal.gesture,
                 artworkModifier = artworkSharedModifier,
                 titleModifier = titleModifier,
                 artistModifier = artistModifier,
@@ -402,7 +333,7 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
                 onRepeat = onRepeat,
                 modifier = Modifier.fillMaxSize(),
                 contentModifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
-                dismissGesture = dismissGesture,
+                dismissGesture = dismissal.gesture,
                 artworkModifier = artworkSharedModifier,
                 titleModifier = titleModifier,
                 artistModifier = artistModifier,
@@ -416,33 +347,18 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
         }
     }
 
-    if (showComments) {
-        state.currentTrack?.let { track ->
-            ModernCommentBottomSheet(track.id) { playerSheet = null }
-        }
-    }
-    if (showQueue) {
-        val aiConfig by cp.player.core.ai.AiConfigManager.instance.configFlow.collectAsState()
-        val queueContinuing by AppModel.queueContinueLoadingFlow.collectAsState()
-        val queueContinueEnabled = aiConfig.isFeatureEnabled(cp.player.core.ai.AiFeatureId.QUEUE_CONTINUE)
-        QueueBottomSheet(
-            queue = state.queue,
-            currentIndex = state.currentIndex,
-            onPlayAt = onPlayAt,
-            onRemove = onRemoveQueue,
-            onMove = onMoveQueue,
-            onClear = onClearQueue,
-            onClose = { playerSheet = null },
-            shuffleEnabled = state.shuffleEnabled,
-            repeatMode = state.repeatMode,
-            onShuffle = onShuffle,
-            onRepeat = onRepeat,
-            onContinueListening = if (queueContinueEnabled) ({ AppModel.continueListeningWithAi() }) else null,
-            isContinuingListening = queueContinuing,
-            autoContinueEnabled = aiConfig.queueContinueAuto,
-            onToggleAutoContinue = if (queueContinueEnabled) ({ AppModel.toggleQueueContinueAuto() }) else null,
-        )
-    }
+    PlayerSecondarySheet(
+        sheet = playerSheet,
+        state = state,
+        supportsComments = supportsComments,
+        onPlayAt = onPlayAt,
+        onMove = onMoveQueue,
+        onRemoveQueue = onRemoveQueue,
+        onClearQueue = onClearQueue,
+        onShuffle = onShuffle,
+        onRepeat = onRepeat,
+        onClose = { playerSheet = null },
+    )
     PlayerMoreSheets(
         state = state,
         sheets = more,

@@ -41,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -367,6 +368,34 @@ private fun MiniVolumeControl(
     }
 }
 
+/** 底栏弹层与全屏播放器共用音量条，保留各自的图标和滚轮交互。 */
+@Composable
+internal fun PlayerVolumeSlider(
+    volume: Float,
+    onVolumeChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Slider(
+        value = volume,
+        onValueChange = onVolumeChange,
+        valueRange = 0f..1f,
+        modifier = modifier,
+        colors = SliderDefaults.colors(
+            thumbColor = MaterialTheme.colorScheme.primary,
+            activeTrackColor = MaterialTheme.colorScheme.primary,
+            inactiveTrackColor = cpNestedSurface(),
+        ),
+    )
+}
+
+/** 拉向静音时不再用最后几个极低值覆盖之前的可听音量。 */
+@Composable
+internal fun rememberUnmuteVolume(volume: Float): Float {
+    var previous by remember { mutableFloatStateOf(if (volume > 0.05f) volume else 1f) }
+    if (volume > 0.05f) SideEffect { previous = volume }
+    return previous
+}
+
 /**
  * 音量弹层的**本体**。
  *
@@ -380,9 +409,7 @@ internal fun MiniVolumePopupCard(
     modifier: Modifier = Modifier,
 ) {
     val s = cpStrings()
-    // 记住「静音前是多少」：点静音键要能回到原音量，而不是回到 100%。
-    var lastNonZero by remember { mutableStateOf(if (volume > 0.05f) volume else 1f) }
-    SideEffect { if (volume > 0.05f) lastNonZero = volume }
+    val lastNonZero = rememberUnmuteVolume(volume)
     val muted = volume <= 0.001f
     Surface(
         modifier = modifier,
@@ -403,17 +430,7 @@ internal fun MiniVolumePopupCard(
                 onClick = { onVolumeChange(if (muted) lastNonZero else 0f) },
                 active = muted,
             )
-            Slider(
-                value = volume,
-                onValueChange = onVolumeChange,
-                valueRange = 0f..1f,
-                modifier = Modifier.width(148.dp),
-                colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = cpNestedSurface(),
-                ),
-            )
+            PlayerVolumeSlider(volume, onVolumeChange, Modifier.width(148.dp))
             CpText(
                 // 数字用 ASCII 百分号：跟着数值走，不需要翻译。
                 text = "${(volume * 100).roundToInt()}%",

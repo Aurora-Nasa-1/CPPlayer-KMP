@@ -32,9 +32,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,9 +64,7 @@ import cp.player.app.ui.feedback.CpHaptic
 import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.util.DesktopShell
-import cp.player.app.ui.util.LocalKeyboardSurfaceActive
 import cp.player.app.ui.util.LyricOffsetManager
-import cp.player.app.ui.util.QueueToggleRegistry
 import cp.player.app.ui.util.SeekAvailability
 import cp.player.app.ui.util.next
 import cp.player.core.playback.LyricsState
@@ -485,19 +481,7 @@ fun SharedTransitionScope.MiniPlayer(
 
     // 队列弹层 / 「更多」弹层的开关。
     var showQueueSheet by remember { mutableStateOf(false) }
-    val keyboardSurfaceActive = LocalKeyboardSurfaceActive.current
-    val queueEntry = remember {
-        QueueToggleRegistry.Entry(
-            surfaceActive = keyboardSurfaceActive,
-            priority = 1,
-            onToggle = { showQueueSheet = !showQueueSheet },
-        )
-    }
-    SideEffect { queueEntry.surfaceActive = keyboardSurfaceActive }
-    DisposableEffect(queueEntry) {
-        QueueToggleRegistry.register(queueEntry)
-        onDispose { QueueToggleRegistry.unregister(queueEntry) }
-    }
+    RegisterQueueToggle(priority = 1) { showQueueSheet = !showQueueSheet }
     val moreSheets = rememberPlayerMoreSheetState()
     val isDark = LocalIsDarkTheme.current
     val pureBlack = LocalPureBlack.current
@@ -1022,21 +1006,13 @@ fun SharedTransitionScope.MiniPlayer(
         // 离屏渲染 / preview 环境没有后端，急切求值会让整个组件不可组合。
         val controller = AppModel.playback
         val scope = rememberCoroutineScope()
-        val aiConfig by cp.player.core.ai.AiConfigManager.instance.configFlow.collectAsState()
-        val queueContinuing by AppModel.queueContinueLoadingFlow.collectAsState()
-        val queueContinueEnabled = aiConfig.isFeatureEnabled(cp.player.core.ai.AiFeatureId.QUEUE_CONTINUE)
-        QueueBottomSheet(
-            queue = state.queue,
-            currentIndex = state.currentIndex,
+        PlayerQueue(
+            state = state,
             onPlayAt = { index -> scope.launch { controller.playAt(index) } },
             onRemove = { index -> scope.launch { controller.removeQueueItem(index) } },
             onMove = { from, to -> scope.launch { controller.moveQueueItem(from, to) } },
             onClear = { scope.launch { controller.clearQueue() } },
-            onClose = { showQueueSheet = false },
-            onContinueListening = if (queueContinueEnabled) ({ AppModel.continueListeningWithAi() }) else null,
-            isContinuingListening = queueContinuing,
-            autoContinueEnabled = aiConfig.queueContinueAuto,
-            onToggleAutoContinue = if (queueContinueEnabled) ({ AppModel.toggleQueueContinueAuto() }) else null,
+            onDismiss = { showQueueSheet = false },
         )
     }
     if (desktop) {

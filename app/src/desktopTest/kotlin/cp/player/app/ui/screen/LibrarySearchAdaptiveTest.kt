@@ -64,7 +64,7 @@ class LibrarySearchAdaptiveTest {
         theme: ThemeMode = ThemeMode.LIGHT,
         content: @Composable (ContentLayout) -> Unit,
     ) {
-        val room = contentLayout(width.dp, height.dp, font)
+        val room = contentLayout(width.dp, font)
         val scene = ImageComposeScene(
             width = width * density,
             height = height * density,
@@ -149,7 +149,7 @@ class LibrarySearchAdaptiveTest {
                 CpSearchField("Live", {}, {}, modifier = Modifier.fillMaxWidth())
                 SearchFilters(
                     aiMode = false, deep = false, searchType = SearchType.PLAYLIST,
-                    showType = true, short = room.short, onAiMode = {}, onDeepMode = {}, onType = {},
+                    showType = true, onAiMode = {}, onDeepMode = {}, onType = {},
                     modifier = Modifier.fillMaxWidth().onSizeChanged { filters = it.height },
                 )
                 CpSearchSuggestionPanel(
@@ -184,7 +184,7 @@ class LibrarySearchAdaptiveTest {
                     )
                     SearchFilters(
                         aiMode = false, deep = false, searchType = SearchType.SONG,
-                        showType = false, short = room.short, onAiMode = {}, onDeepMode = {}, onType = {},
+                        showType = false, onAiMode = {}, onDeepMode = {}, onType = {},
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     )
                     LazyColumn(

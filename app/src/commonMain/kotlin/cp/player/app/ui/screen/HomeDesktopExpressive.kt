@@ -60,7 +60,6 @@ import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.component.CpCoverPlaceholder
@@ -76,7 +75,6 @@ import cp.player.app.ui.component.SectionHeader
 import cp.player.app.ui.component.cpBounceClickable
 import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.isTabletLayout
-import cp.player.app.ui.component.rememberActiveProviderSupports
 import cp.player.app.ui.component.rememberPressLatch
 import cp.player.app.ui.component.uniqueLazyKeys
 import cp.player.app.ui.theme.CpExpTitle
@@ -92,7 +90,6 @@ import cp.player.core.music.ArtistSummary
 import cp.player.core.music.PlaylistSummary
 import cp.player.core.music.RankingSummary
 import cp.player.core.music.TrackSummary
-import cp.player.core.provider.ProviderCapability
 
 /**
  * 桌面首页的 M3E 表现力版式。
@@ -207,12 +204,11 @@ internal fun DesktopDailyHero(
     compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    if (songs.isEmpty()) return
+    val lead = songs.firstOrNull() ?: return
     val scheme = MaterialTheme.colorScheme
     val container = scheme.primaryContainer
     val onContainer = scheme.onPrimaryContainer
     val glow = scheme.tertiary
-    val lead = songs.firstOrNull()
     val totalMs = songs.sumOf { it.durationMs }
     val heroHeight = if (compact) 336.dp else 400.dp
     // 封面按舞台宽度比例取宽而不是写死：桌面正方形满高贴边（宽=高），
@@ -258,16 +254,16 @@ internal fun DesktopDailyHero(
                 )
                 Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
                 CpText(
-                    text = lead?.name.orEmpty(),
-                    style = heroDisplayStyle(lead?.name.orEmpty(), compact),
+                    text = lead.name,
+                    style = heroDisplayStyle(lead.name, compact),
                     color = onContainer,
                     maxLines = 2,
                     minLines = 1,
                 )
-                if (!lead?.artist.isNullOrBlank()) {
+                if (lead.artist.isNotBlank()) {
                     Spacer(Modifier.height(10.dp))
                     CpText(
-                        text = lead?.artist.orEmpty(),
+                        text = lead.artist,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Medium,
                         color = onContainer.copy(alpha = 0.76f),
@@ -315,7 +311,7 @@ internal fun DesktopDailyHero(
                 }
                 Spacer(Modifier.weight(1f))
                 CpSplitButton(
-                    onLeadingClick = { lead?.let(actions.onPlayDailyTrack) },
+                    onLeadingClick = { actions.onPlayDailyTrack(lead) },
                     leadingContent = {
                         Icon(Icons.Filled.PlayArrow, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
@@ -335,7 +331,7 @@ internal fun DesktopDailyHero(
 
             // ── 右翼：满高方形封面，贴容器右边缘（不留白）──
             HeroCoverPanel(
-                songs = songs,
+                lead = lead,
                 snapshot = nowPlaying.value,
                 onTogglePlayPause = actions.onTogglePlayPause,
                 onOpenPlayer = actions.onOpenPlayer,
@@ -401,14 +397,13 @@ private fun heroDisplayStyle(text: String, compact: Boolean): androidx.compose.u
  */
 @Composable
 private fun HeroCoverPanel(
-    songs: List<TrackSummary>,
+    lead: TrackSummary,
     snapshot: NowPlayingSnapshot,
     onTogglePlayPause: () -> Unit,
     onOpenPlayer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val s = cpStrings()
-    val lead = songs.firstOrNull()
     val track = snapshot.track
     val progress = if (snapshot.durationMs > 0) {
         snapshot.positionMs.toFloat() / snapshot.durationMs
@@ -416,7 +411,7 @@ private fun HeroCoverPanel(
         0f
     }
     Box(modifier) {
-        LandingArtwork(track?.coverUrl ?: lead?.coverUrl, Modifier.fillMaxSize())
+        LandingArtwork(track?.coverUrl ?: lead.coverUrl, Modifier.fillMaxSize())
         if (track != null) {
             // 压暗只在**有字要压**的时候加：没有在播时留一层黑底渐变，
             // 会让封面看起来「下半截脏了」—— 那层渐变没有承载任何信息。

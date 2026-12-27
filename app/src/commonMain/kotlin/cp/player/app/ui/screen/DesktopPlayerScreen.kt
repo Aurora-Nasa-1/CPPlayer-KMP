@@ -36,8 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +73,7 @@ import cp.player.app.ui.component.PlayerSecondarySheet
 import cp.player.app.ui.component.PlayerSheet
 import cp.player.app.ui.component.PlayerTrackInfoBlock
 import cp.player.app.ui.component.RealtimeSpectrumDialog
+import cp.player.app.ui.component.RegisterQueueToggle
 import cp.player.app.ui.component.TrackArtistText
 import cp.player.app.ui.component.cpFluidBackground
 import cp.player.app.ui.component.cpPressScale
@@ -86,8 +85,6 @@ import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.parsePlayerTitle
-import cp.player.app.ui.util.LocalKeyboardSurfaceActive
-import cp.player.app.ui.util.QueueToggleRegistry
 import cp.player.app.ui.util.SeekAvailability
 import cp.player.core.ai.AiConfigManager
 import cp.player.core.ai.AiFeatureId
@@ -336,20 +333,8 @@ internal fun DesktopPlayerLayout(
     }
     val moreSheets = rememberPlayerMoreSheetState()
     var playerSheet by remember { mutableStateOf<PlayerSheet?>(null) }
-    val keyboardSurfaceActive = LocalKeyboardSurfaceActive.current
-    val queueEntry = remember {
-        QueueToggleRegistry.Entry(
-            surfaceActive = keyboardSurfaceActive,
-            priority = 2,
-            onToggle = {
-                playerSheet = if (playerSheet == PlayerSheet.Queue) null else PlayerSheet.Queue
-            },
-        )
-    }
-    SideEffect { queueEntry.surfaceActive = keyboardSurfaceActive }
-    DisposableEffect(queueEntry) {
-        QueueToggleRegistry.register(queueEntry)
-        onDispose { QueueToggleRegistry.unregister(queueEntry) }
+    RegisterQueueToggle(priority = 2) {
+        playerSheet = if (playerSheet == PlayerSheet.Queue) null else PlayerSheet.Queue
     }
     var isZenMode by remember { mutableStateOf(false) }
     var fabMenuExpanded by remember { mutableStateOf(false) }

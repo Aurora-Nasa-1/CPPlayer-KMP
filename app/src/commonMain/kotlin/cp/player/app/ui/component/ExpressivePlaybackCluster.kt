@@ -274,15 +274,13 @@ fun CpExpressiveConnectedIconCluster(
                 interactionSource = interaction,
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    val iconEnterFade = CpMotion.effectsFast<Float>()
-                    val iconExitFade = CpMotion.effectsFast<Float>()
-                    val iconEnterScale = CpMotion.spatialFast<Float>()
-                    val iconExitScale = CpMotion.spatialFast<Float>()
+                    val iconFade = CpMotion.effectsFast<Float>()
+                    val iconScale = CpMotion.spatialFast<Float>()
                     AnimatedContent(
                         targetState = action.icon,
                         transitionSpec = {
-                            (fadeIn(iconEnterFade) + scaleIn(iconEnterScale, initialScale = 0.82f)) togetherWith
-                                (fadeOut(iconExitFade) + scaleOut(iconExitScale, targetScale = 0.82f))
+                            (fadeIn(iconFade) + scaleIn(iconScale, initialScale = 0.82f)) togetherWith
+                                (fadeOut(iconFade) + scaleOut(iconScale, targetScale = 0.82f))
                         },
                         label = "cpConnectedIconMorph$index",
                     ) { currentIcon ->
@@ -500,11 +498,3 @@ private fun ExpressiveSkipPill(
         }
     }
 }
-
-/** 底部悬浮胶囊坞里的一项切换或动作。 */
-data class CpDockPillAction(
-    val icon: ImageVector,
-    val contentDescription: String,
-    val onClick: () -> Unit,
-    val selected: Boolean = false,
-)

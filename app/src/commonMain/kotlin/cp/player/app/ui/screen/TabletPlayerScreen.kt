@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,7 +15,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,7 +35,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
@@ -56,24 +53,18 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -93,8 +84,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
-import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.platform.BackHandler
+import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.component.CpArtworkImage
 import cp.player.app.ui.component.CpConnectedIconAction
@@ -107,39 +98,37 @@ import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpTrackMorphArtwork
 import cp.player.app.ui.component.LyricContent
 import cp.player.app.ui.component.PlayerArtworkStage
-import cp.player.app.ui.component.PlayerSecondarySheet
-import cp.player.app.ui.component.PlayerSheet
 import cp.player.app.ui.component.PlayerMoreSheetState
 import cp.player.app.ui.component.PlayerMoreSheets
+import cp.player.app.ui.component.PlayerSecondarySheet
+import cp.player.app.ui.component.PlayerSheet
 import cp.player.app.ui.component.PlayerTimeline
 import cp.player.app.ui.component.PlayerTrackInfoBlock
-import cp.player.app.ui.component.playerDismissDragGesture
-import cp.player.app.ui.component.rememberPlayerModeBarSegments
-import cp.player.app.ui.component.rememberResolvedCoverShapeIndex
+import cp.player.app.ui.component.RegisterQueueToggle
 import cp.player.app.ui.component.TrackArtistText
 import cp.player.app.ui.component.cpFluidBackground
 import cp.player.app.ui.component.cpPressScale
-import cp.player.app.ui.component.modernPlayerFallbackColors
 import cp.player.app.ui.component.rememberActiveProviderSupports
+import cp.player.app.ui.component.rememberPlayerDismissModifiers
+import cp.player.app.ui.component.rememberPlayerFallbackBrush
+import cp.player.app.ui.component.rememberPlayerModeBarSegments
 import cp.player.app.ui.component.rememberPlayerMoreSheetState
+import cp.player.app.ui.component.rememberResolvedCoverShapeIndex
 import cp.player.app.ui.feedback.CpHaptic
 import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.model.MobilePlayerCustomConfig
 import cp.player.app.ui.model.MobilePlayerStyle
 import cp.player.app.ui.navigation.LocalAppNavigator
-import cp.player.app.ui.util.LocalHardwareKeyboardConnected
-import cp.player.app.ui.util.LocalKeyboardSurfaceActive
-import cp.player.app.ui.util.QueueToggleRegistry
-import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.parsePlayerTitle
+import cp.player.app.ui.util.LocalHardwareKeyboardConnected
+import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.music.ArtistSummary
 import cp.player.core.playback.PlaybackUiState
 import cp.player.core.provider.ProviderCapability
 import cp.player.core.util.currentTimeMillis
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.launch
 
 /**
  * 平板端全屏播放页宿主。
@@ -238,30 +227,17 @@ internal fun TabletPlayerLayout(
     val s = cpStrings()
     val haptics = LocalCpHaptics.current
     val navigator = LocalAppNavigator.current
-    val scope = rememberCoroutineScope()
     val config by AppModel.mobilePlayerCustomConfigFlow.collectAsState()
     val fluidEnabled by AppModel.fluidBackgroundFlow.collectAsState()
     val supportsComments = rememberActiveProviderSupports(ProviderCapability.COMMENTS)
 
     var showTranslation by remember(config.showTranslation) { mutableStateOf(config.showTranslation) }
     var lyricsExpanded by rememberSaveable { mutableStateOf(false) }
-    val hasHardwareKeyboard = LocalHardwareKeyboardConnected.current
-    val keyboardSurfaceActive = LocalKeyboardSurfaceActive.current
     var playerSheet by rememberSaveable { mutableStateOf<PlayerSheet?>(null) }
-    val queueEntry = remember {
-        QueueToggleRegistry.Entry(
-            surfaceActive = keyboardSurfaceActive,
-            priority = 2,
-            onToggle = {
-                playerSheet = if (playerSheet == PlayerSheet.Queue) null else PlayerSheet.Queue
-            },
-        )
+    RegisterQueueToggle(priority = 2) {
+        playerSheet = if (playerSheet == PlayerSheet.Queue) null else PlayerSheet.Queue
     }
-    SideEffect { queueEntry.surfaceActive = keyboardSurfaceActive }
-    DisposableEffect(queueEntry) {
-        QueueToggleRegistry.register(queueEntry)
-        onDispose { QueueToggleRegistry.unregister(queueEntry) }
-    }
+    val hasHardwareKeyboard = LocalHardwareKeyboardConnected.current
     var isImmersiveActive by remember { mutableStateOf(false) }
     var lastInteractionMs by remember { mutableLongStateOf(currentTimeMillis()) }
 
@@ -281,18 +257,7 @@ internal fun TabletPlayerLayout(
 
     val isImmersive = isAndroidPlatform() && !hasHardwareKeyboard && isImmersiveActive && !anySheetOpen
 
-    val isExpressive = config.style == MobilePlayerStyle.Expressive
-    val fallbackColors = remember(
-        isExpressive,
-        colors.primaryContainer,
-        colors.surfaceContainerHigh,
-        colors.surfaceContainerLow,
-        colors.surface,
-    ) {
-        modernPlayerFallbackColors(colors, expressive = isExpressive)
-    }
-    val fallbackBrush = remember(fallbackColors) { Brush.verticalGradient(fallbackColors) }
-
+    val fallbackBrush = rememberPlayerFallbackBrush(config.style == MobilePlayerStyle.Expressive)
     val onArtistClick: ((ArtistSummary) -> Unit)? = remember(navigator) {
         { artist -> navigator.push(AppRoute.UserProfile(artist.id, artist.name, artist.resourceId)) }
     }
@@ -305,36 +270,7 @@ internal fun TabletPlayerLayout(
         AppModel.updateMobilePlayerCustomConfig { it.copy(showTranslation = next) }
     }
 
-    val dismissHandler = cp.player.app.ui.component.LocalPlayerDismissHandler.current
-    val currentBack by rememberUpdatedState(onBack)
-    val dragOffset = remember { Animatable(0f) }
-    val dragThreshold = with(LocalDensity.current) { 100.dp.toPx() }
-    val resetMotion = CpMotion.spatial<Float>()
-    val dismissGesture = if (dismissHandler != null) {
-        Modifier.playerDismissDragGesture(dismissHandler)
-    } else {
-        Modifier.pointerInput(dragThreshold) {
-            detectVerticalDragGestures(
-                onVerticalDrag = { change, amount ->
-                    if (amount > 0f || dragOffset.value > 0f) {
-                        change.consume()
-                        scope.launch {
-                            dragOffset.snapTo((dragOffset.value + amount).coerceIn(0f, dragThreshold * 2f))
-                        }
-                    }
-                },
-                onDragEnd = {
-                    if (dragOffset.value >= dragThreshold) {
-                        haptics.perform(CpHaptic.Confirm)
-                        currentBack()
-                    }
-                    scope.launch { dragOffset.animateTo(0f, resetMotion) }
-                },
-                onDragCancel = { scope.launch { dragOffset.animateTo(0f, resetMotion) } },
-            )
-        }
-    }
-
+    val dismissal = rememberPlayerDismissModifiers(onBack)
     val immersiveTapRestore = if (isImmersive) {
         Modifier.pointerInput(Unit) {
             awaitPointerEventScope {
@@ -355,11 +291,7 @@ internal fun TabletPlayerLayout(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .then(
-                if (dismissHandler == null && dragOffset.value > 0f) {
-                    Modifier.graphicsLayer { translationY = dragOffset.value }
-                } else Modifier
-            )
+            .then(dismissal.transform)
             .then(containerModifier)
             .cpFluidBackground(
                 enabled = fluidEnabled,
@@ -439,7 +371,7 @@ internal fun TabletPlayerLayout(
                         isImmersiveActive = !isImmersiveActive
                     },
                     onBack = onBack,
-                    dismissGesture = dismissGesture,
+                    dismissGesture = dismissal.gesture,
                     onTogglePlay = onTogglePlay,
                     onSeek = onSeek,
                     onSkipNext = onSkipNext,
@@ -489,7 +421,7 @@ internal fun TabletPlayerLayout(
                         isImmersiveActive = !isImmersiveActive
                     },
                     onBack = onBack,
-                    dismissGesture = dismissGesture,
+                    dismissGesture = dismissal.gesture,
                     onTogglePlay = onTogglePlay,
                     onSeek = onSeek,
                     onSkipNext = onSkipNext,
@@ -829,7 +761,7 @@ private fun TabletLandscapeContent(
                             Spacer(Modifier.height(6.dp))
                             DesktopVolumeControl(
                                 volume = volume,
-                                onVolumeChange = onVolumeChange!!,
+                                onVolumeChange = onVolumeChange,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }

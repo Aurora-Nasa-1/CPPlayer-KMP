@@ -3,7 +3,6 @@ package cp.player.app.ui.screen
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,9 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -47,9 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -134,7 +129,7 @@ import kotlinx.coroutines.launch
  * 桌面展开态与歌单详情（`PlaylistDetailLayouts`）对齐为双栏：
  * 左栏居中大封面 + 标题与元信息药丸 + 双胶囊播放组 + M3E 表现性操作簇；
  * 右栏小顶栏 + 曲目列表。
- * 移动端与歌单详情（`PlaylistDetailScreen.NarrowLayout`）对齐：
+ * 移动端与歌单详情（[PlaylistNarrowScaffold]）对齐：
  * `TwoRows` 可折叠顶栏（封面 / 标题 / 收藏状态 / 发行信息 + 伸缩搜索栏）+ 紧凑操作区 + 曲目列表。
  */
 class AlbumDetailScreen(
@@ -384,7 +379,7 @@ private fun AlbumDetailContent(
     val detailListState = detailSmartScroll.listState
     LaunchedEffect(isSearchActive) {
         if (isSearchActive) {
-            runCatching { detailListState.animateScrollToItem(0) }
+            detailListState.animateScrollToItem(0)
         }
     }
 
@@ -861,23 +856,12 @@ private fun AlbumNarrowLayout(
     }
     val topBarState = rememberTopAppBarState()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = topBarState)
-    val searchProgress by animateFloatAsState(
-        targetValue = if (isSearchActive) 1f else 0f,
-        animationSpec = CpMotion.effects(),
-        label = "albumTopBarSearch",
-    )
     val statusLabel = if (isFavorite) s.album.favoriteAlbumActive else s.album.fallbackTitle
     val statusContainer = if (isFavorite) MaterialTheme.colorScheme.primaryContainer else cpNestedSurface()
     val statusContent = if (isFavorite) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val hasNavigationIcon = selectionMode || !windowChromeActive
-        val retainedSelectWidth = 48.dp
-        val searchExpandedWidth = minOf(
-            maxWidth - (if (hasNavigationIcon) 56.dp else 16.dp) - retainedSelectWidth - 20.dp,
-            400.dp,
-        ).coerceAtLeast(160.dp)
-
+        val topBarWidth = maxWidth
         AppScaffold(
             title = {
                 if (selectionMode) {
@@ -967,69 +951,20 @@ private fun AlbumNarrowLayout(
                             ),
                         )
                     } else {
-                        PlaylistTopBarSearchBar(
+                        TrackListTopBarActions(
+                            maxWidth = topBarWidth,
+                            hasNavigationIcon = !windowChromeActive,
                             query = searchQuery,
                             onQueryChange = onSearchQueryChange,
                             isActive = isSearchActive,
                             onToggleActive = onToggleSearch,
                             resultCount = filteredTracks.size,
-                            expandedWidth = searchExpandedWidth,
-                            progress = searchProgress,
-                            searchContentDescription = s.common.search,
+                            selectionLabel = s.library.multiSelect,
+                            onToggleSelection = onToggleSelection,
+                            onMore = onMore,
                             hint = s.album.searchAlbum,
                             countLabel = s.album::trackCount,
-                            clearContentDescription = s.library.trackSearchClear,
-                            closeContentDescription = s.library.trackSearchClose,
                         )
-                        val moreSlotWidth = 48.dp * (1f - searchProgress)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .width(retainedSelectWidth + moreSlotWidth)
-                                .clipToBounds(),
-                        ) {
-                            CpTopBarActionButton(
-                                action = TopBarAction(
-                                    icon = {
-                                        Icon(
-                                            imageVector = CpAppBarIcons.SelectAll,
-                                            contentDescription = s.library.multiSelect,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    },
-                                    onClick = onToggleSelection,
-                                ),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(moreSlotWidth)
-                                    .clipToBounds()
-                                    .graphicsLayer {
-                                        alpha = (1f - searchProgress * 1.5f).coerceIn(0f, 1f)
-                                        scaleX = 1f - searchProgress * 0.08f
-                                        scaleY = 1f - searchProgress * 0.08f
-                                    },
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.requiredWidth(48.dp),
-                                ) {
-                                    CpTopBarActionButton(
-                                        action = TopBarAction(
-                                            icon = {
-                                                Icon(
-                                                    imageVector = CpAppBarIcons.MoreVert,
-                                                    contentDescription = s.library.moreOptions,
-                                                    modifier = Modifier.size(20.dp),
-                                                )
-                                            },
-                                            onClick = onMore,
-                                        ),
-                                        enabled = searchProgress < 0.5f,
-                                    )
-                                }
-                            }
-                        }
                     }
                 } else if (detail != null && !selectionMode) {
                     CpTopBarActionButton(

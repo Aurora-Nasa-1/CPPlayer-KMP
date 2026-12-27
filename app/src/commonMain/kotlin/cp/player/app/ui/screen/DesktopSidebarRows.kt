@@ -38,11 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -74,24 +71,21 @@ import cp.player.core.music.PlaylistSummary
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SidebarPrimaryItem(
-    icon: ImageVector,
-    selectedIcon: ImageVector,
-    label: String,
+    tab: TabItem,
     selected: Boolean,
     expanded: Boolean,
     railWidth: Dp,
     onClick: () -> Unit,
 ) {
-    val labelWidth = railWidth - SidebarMetrics.edge * 2 - SidebarMetrics.itemHorizontal * 2 -
-        SidebarMetrics.iconSize - SidebarMetrics.iconLabelGap
+    val labelWidth = railWidth - SidebarMetrics.collapsedWidth - SidebarMetrics.iconLabelGap
     WideNavigationRailItem(
         selected = selected,
         onClick = onClick,
         railExpanded = expanded,
-        icon = { Icon(if (selected) selectedIcon else icon, null) },
+        icon = { Icon(if (selected) tab.selectedIcon else tab.unselectedIcon, null) },
         label = {
             CpText(
-                text = label,
+                text = tab.labelOf(cpStrings().navigation),
                 maxLines = 1,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 modifier = if (expanded && labelWidth >= 72.dp) Modifier.width(labelWidth) else Modifier,
@@ -180,22 +174,17 @@ private fun SidebarAction(
 
 @Composable
 internal fun SidebarNavItemRow(
-    icon: ImageVector,
-    label: String,
+    entry: RailShortcut,
     selected: Boolean,
     onClick: () -> Unit,
     badge: Int = 0,
-    selectedIcon: ImageVector = icon,
     isPlayingSource: Boolean = false,
     isActivelyPlaying: Boolean = false,
 ) {
     val progress = LocalSidebarProgress.current
     val compactAlpha = sidebarCompactAlpha(progress)
     val colors = MaterialTheme.colorScheme
-    val trailingWidth = (
-        LocalSidebarExpandedWidth.current - SidebarMetrics.edge * 2 -
-            SidebarMetrics.itemHorizontal * 2 - SidebarMetrics.iconSize
-        ).coerceAtLeast(1.dp)
+    val label = entry.labelOf(cpStrings().navigation)
     SidebarAction(
         hint = if (badge > 0) "$label · $badge" else label,
         selected = selected,
@@ -205,26 +194,13 @@ internal fun SidebarNavItemRow(
     ) { color ->
         BadgedBox(
             badge = {
-                if (compactAlpha > 0.001f && badge > 0) {
-                    Badge(
-                        containerColor = colors.primary,
-                        modifier = Modifier.graphicsLayer {
-                            alpha = compactAlpha
-                            val scale = 0.7f + 0.3f * compactAlpha
-                            scaleX = scale
-                            scaleY = scale
-                        },
-                    )
-                } else if (compactAlpha > 0.001f && isPlayingSource) {
-                    Box(
-                        Modifier.graphicsLayer {
-                            alpha = compactAlpha
-                            val scale = 0.7f + 0.3f * compactAlpha
-                            scaleX = scale
-                            scaleY = scale
-                        },
-                    ) {
+                if (compactAlpha > 0.001f && (badge > 0 || isPlayingSource)) {
+                    val reveal = Modifier.sidebarCompactReveal(compactAlpha, minScale = 0.7f)
+                    if (badge > 0) {
+                        Badge(containerColor = colors.primary, modifier = reveal)
+                    } else {
                         CpPlayingEqualizer(
+                            modifier = reveal,
                             isPlaying = isActivelyPlaying,
                             barColor = colors.onPrimary,
                             scrimColor = colors.primary,
@@ -234,13 +210,13 @@ internal fun SidebarNavItemRow(
             },
         ) {
             Icon(
-                if (selected) selectedIcon else icon,
+                if (selected) entry.selectedIcon else entry.unselectedIcon,
                 contentDescription = null,
                 tint = color,
                 modifier = Modifier.size(SidebarMetrics.iconSize),
             )
         }
-        SidebarTrailingReveal(progress = progress, minExpandedWidth = trailingWidth) {
+        SidebarTrailingReveal(progress) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.width(SidebarMetrics.iconLabelGap))
                 CpText(
@@ -291,12 +267,7 @@ internal fun SidebarPlaylistRow(
     val compactAlpha = sidebarCompactAlpha(progress)
     val colors = MaterialTheme.colorScheme
     val trackCount = cpStrings().navigation.playlistTrackCount(playlist.trackCount)
-    val coverSize = SidebarMetrics.railPlaylistCover +
-        (SidebarMetrics.playlistCover - SidebarMetrics.railPlaylistCover) * progress
-    val trailingWidth = (
-        LocalSidebarExpandedWidth.current - SidebarMetrics.edge * 2 -
-            (SidebarMetrics.railIndicatorWidth - SidebarMetrics.playlistCover) - SidebarMetrics.playlistCover
-        ).coerceAtLeast(1.dp)
+    val coverSize = lerp(SidebarMetrics.railPlaylistCover, SidebarMetrics.playlistCover, progress)
     SidebarAction(
         hint = "${playlist.name} · $trackCount",
         selected = selected,
@@ -322,21 +293,14 @@ internal fun SidebarPlaylistRow(
             }
             if (compactAlpha > 0.001f && isPlayingSource) {
                 CpPlayingEqualizer(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .graphicsLayer {
-                            alpha = compactAlpha
-                            val scale = 0.75f + 0.25f * compactAlpha
-                            scaleX = scale
-                            scaleY = scale
-                        },
+                    modifier = Modifier.align(Alignment.Center).sidebarCompactReveal(compactAlpha, minScale = 0.75f),
                     isPlaying = isActivelyPlaying,
                     barColor = colors.onPrimary,
                     scrimColor = colors.primary,
                 )
             }
         }
-        SidebarTrailingReveal(progress = progress, minExpandedWidth = trailingWidth) {
+        SidebarTrailingReveal(progress) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -377,10 +341,8 @@ internal fun SidebarListeningOverviewCard(
     val progress = LocalSidebarProgress.current
     val colors = MaterialTheme.colorScheme
     val expandedCardColor = if (LocalLiquidGlassEnabled.current) cpNestedSurface() else colors.surfaceContainerHigh
-    val expandedInnerWidth = (
-        LocalSidebarExpandedWidth.current - SidebarMetrics.edge * 2 - SidebarMetrics.itemHorizontal * 2
-        ).coerceAtLeast(120.dp)
-    val headerTrailingWidth = (expandedInnerWidth - 20.dp).coerceAtLeast(1.dp)
+    val expandedInnerWidth = LocalSidebarExpandedWidth.current - SidebarMetrics.edge * 2 - SidebarMetrics.itemHorizontal * 2
+    val headerTrailingWidth = expandedInnerWidth - 20.dp
     val iconSize = lerp(SidebarMetrics.iconSize, 20.dp, progress)
 
     SidebarAction(
@@ -398,30 +360,22 @@ internal fun SidebarListeningOverviewCard(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(iconSize), contentAlignment = Alignment.Center) {
-                    if (selected) {
+                    val filledAlpha = if (selected) 1f else progress
+                    if (filledAlpha < 0.999f) {
+                        Icon(
+                            imageVector = Icons.Outlined.Insights,
+                            contentDescription = null,
+                            tint = iconTint,
+                            modifier = Modifier.fillMaxSize().alpha(1f - filledAlpha),
+                        )
+                    }
+                    if (filledAlpha > 0.001f) {
                         Icon(
                             imageVector = Icons.Filled.Insights,
                             contentDescription = null,
                             tint = iconTint,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().alpha(filledAlpha),
                         )
-                    } else {
-                        if (progress < 0.999f) {
-                            Icon(
-                                imageVector = Icons.Outlined.Insights,
-                                contentDescription = null,
-                                tint = iconTint,
-                                modifier = Modifier.fillMaxSize().alpha(1f - progress),
-                            )
-                        }
-                        if (progress > 0.001f) {
-                            Icon(
-                                imageVector = Icons.Filled.Insights,
-                                contentDescription = null,
-                                tint = iconTint,
-                                modifier = Modifier.fillMaxSize().alpha(progress),
-                            )
-                        }
                     }
                 }
                 SidebarTrailingReveal(progress = progress, minExpandedWidth = headerTrailingWidth) {

@@ -10,11 +10,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import cp.player.app.i18n.AppLanguage
+import cp.player.app.i18n.CpStrings
+import cp.player.app.i18n.ProvideCpStrings
 import cp.player.app.readPng
 import cp.player.app.ui.model.MobilePlayerCustomConfig
 import cp.player.app.ui.model.MobilePlayerStyle
@@ -138,15 +143,46 @@ class QueueFloatingToolbarLayoutTest {
         }
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test
-    fun `接下来界面满足无关闭按钮分层大圆角无阴影M3E按钮组与渐暗浮层接线`() {
-        val sheet = readSource("src/commonMain/kotlin/cp/player/app/ui/component/QueueBottomSheet.kt")
-        val host = readSource("src/commonMain/kotlin/cp/player/app/ui/component/ModernPlayerView.kt")
-        assertTrue("shuffleEnabled = state.shuffleEnabled" in host, "三段式播放器应把随机状态传给队列弹层")
-        assertTrue("onRepeat = onRepeat" in host, "三段式播放器应把循环回调传给队列弹层")
+    fun `mobile player queue preserves mode state and actions without a second close button`() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val events = mutableListOf<String>()
+        val state = PlaybackUiState(
+            queue = listOf(QueueItem("local:1", "Track", "Artist", "Album", null, 120_000L)),
+            currentIndex = 0,
+            shuffleEnabled = true,
+            repeatMode = RepeatMode.ONE,
+        )
+        setContent {
+            CpTheme(themeMode = ThemeMode.LIGHT) {
+                ProvideCpStrings(AppLanguage.ZH_HANS) {
+                    PlayerSecondarySheet(
+                        sheet = PlayerSheet.Queue,
+                        state = state,
+                        supportsComments = false,
+                        onPlayAt = {},
+                        onMove = { _, _ -> },
+                        onRemoveQueue = {},
+                        onClearQueue = {},
+                        onShuffle = { events += "shuffle" },
+                        onRepeat = { events += "repeat" },
+                        onClose = { events += "close" },
+                    )
+                }
+            }
+        }
+        mainClock.advanceTimeBy(640L)
+        val strings = CpStrings.zh
+        onNodeWithContentDescription(strings.common.close).assertDoesNotExist()
+        onNodeWithContentDescription(strings.player.shuffle).assertIsOn().performClick()
+        onNodeWithContentDescription(strings.player.repeat).assertIsOn().performClick()
+        assertEquals(listOf("shuffle", "repeat"), events)
+    }
 
-        // 手机端取消 X 关闭按钮（仅桌面侧边抽屉传 onClose）
-        assertTrue("onClose = null," in sheet, "移动端 QueueBottomSheet 应取消右上角 X 关闭按钮")
+    @Test
+    fun `接下来界面满足分层大圆角无阴影M3E按钮组与渐暗浮层接线`() {
+        val sheet = readSource("src/commonMain/kotlin/cp/player/app/ui/component/QueueBottomSheet.kt")
         // 双色圆角分层 + 列表默认大圆角
         assertTrue("queueHeaderLayerColor()" in sheet, "顶部抬头区应使用独立层级底色")
         assertTrue("queueListLayerColor()" in sheet, "歌曲列表区应使用另一层级底色")

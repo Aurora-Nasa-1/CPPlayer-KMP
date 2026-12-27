@@ -62,9 +62,9 @@ import cp.player.app.ui.component.CpTrackMorphArtwork
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LyricContent
 import cp.player.app.ui.component.PlayerMoreSheets
+import cp.player.app.ui.component.PlayerQueue
 import cp.player.app.ui.component.PlayerSheet
 import cp.player.app.ui.component.PlayerTimeline
-import cp.player.app.ui.component.QueueContent
 import cp.player.app.ui.component.TrackArtistText
 import cp.player.app.ui.component.cpFluidBackground
 import cp.player.app.ui.component.rememberActiveProviderSupports
@@ -386,28 +386,16 @@ internal fun LandscapePlayerScreen(
                                     lineFontSize = if (tight) 20.sp else 24.sp,
                                     onChangeSource = { navigator.push(AppRoute.LyricsPluginSettings) },
                                 )
-                                LandscapePanel.Queue -> {
-                                    val aiConfig by cp.player.core.ai.AiConfigManager.instance.configFlow.collectAsState()
-                                    val queueContinuing by cp.player.app.AppModel.queueContinueLoadingFlow.collectAsState()
-                                    val queueContinueEnabled = aiConfig.isFeatureEnabled(cp.player.core.ai.AiFeatureId.QUEUE_CONTINUE)
-                                    QueueContent(
-                                        queue = state.queue,
-                                        currentIndex = state.currentIndex,
-                                        onPlayAt = onPlayAt,
-                                        onRemove = onRemoveQueue,
-                                        onMove = onMove,
-                                        onClear = onClearQueue,
-                                        shuffleEnabled = state.shuffleEnabled,
-                                        repeatMode = state.repeatMode,
-                                        onShuffle = onShuffle,
-                                        onRepeat = onRepeat,
-                                        onContinueListening = if (queueContinueEnabled) ({ cp.player.app.AppModel.continueListeningWithAi() }) else null,
-                                        isContinuingListening = queueContinuing,
-                                        autoContinueEnabled = aiConfig.queueContinueAuto,
-                                        onToggleAutoContinue = if (queueContinueEnabled) ({ cp.player.app.AppModel.toggleQueueContinueAuto() }) else null,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
+                                LandscapePanel.Queue -> PlayerQueue(
+                                    state = state,
+                                    onPlayAt = onPlayAt,
+                                    onRemove = onRemoveQueue,
+                                    onMove = onMove,
+                                    onClear = onClearQueue,
+                                    onShuffle = onShuffle,
+                                    onRepeat = onRepeat,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
                                 LandscapePanel.Comments -> DesktopCommentContent(track.id)
                             }
                         }
