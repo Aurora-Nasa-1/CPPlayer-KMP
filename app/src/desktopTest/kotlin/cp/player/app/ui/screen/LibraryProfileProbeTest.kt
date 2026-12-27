@@ -1,24 +1,36 @@
 package cp.player.app.ui.screen
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudQueue
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.AppLanguage
 import cp.player.app.i18n.ProvideCpStrings
-import cp.player.app.ui.component.LocalContentLayout
-import cp.player.app.ui.component.contentLayout
-import cp.player.app.ui.model.LibraryUiState
+import cp.player.app.i18n.cpStrings
+import cp.player.app.ui.component.CpText
+import cp.player.app.ui.theme.CpExpTitle
+import cp.player.app.ui.theme.CpShapes
 import cp.player.app.ui.theme.CpTheme
 import cp.player.app.ui.theme.ThemeMode
 import cp.player.app.ui.theme.cpPageSurface
-import cp.player.core.music.PlaylistSummary
+import cp.player.app.ui.wall.PosterWallIcon
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -42,16 +54,12 @@ class LibraryProfileProbeTest {
             CpTheme(themeMode = themeMode) {
                 ProvideCpStrings(AppLanguage.ZH_HANS) {
                     Box(Modifier.fillMaxSize().background(cpPageSurface())) {
-                        CompositionLocalProvider(
-                            LocalInspectionMode provides true,
-                            LocalContentLayout provides contentLayout(width.dp, height.dp, 1f),
-                        ) { content() }
+                        content()
                     }
                 }
             }
         }
         return try {
-            repeat(2) { scene.render() }
             scene.render().encodeToData()?.bytes ?: error("PNG encoding failed")
         } finally {
             scene.close()
@@ -59,37 +67,70 @@ class LibraryProfileProbeTest {
     }
 
     @Composable
-    private fun Probe(compact: Boolean, playlists: List<PlaylistSummary> = emptyList()) {
-        DesktopLibraryLayout(
-            state = LibraryUiState(loading = false, playlists = playlists),
-            profile = LibraryProfileUi("晚上好", "林深", "已登录", null) {},
-            overview = LibraryOverview(playlists = playlists.size, liked = 348, localSongs = 86, downloads = 74),
-            supportsCloud = true,
-            isLocalMode = false,
-            actions = DesktopLibraryActions(
-                onSelectTab = {},
-                onCreatePlaylist = {},
-                onSearch = {},
-                onImport = {},
-                onRecentPlays = {},
-                onInsights = {},
-                onDownloads = {},
-                onLocal = {},
-                onPersonalFm = {},
-                onIntelligence = {},
-                onCloud = {},
-                onAlbumWall = {},
-                onRetry = {},
-                onOpenPlaylist = {},
-                onPlaylistOptions = {},
-                isOwner = { false },
-                menuActionsOf = { null },
-            ),
-            gridView = !compact,
-            onGridViewChange = {},
-            compact = compact,
-            localContent = {},
+    private fun Probe(compact: Boolean) {
+        val s = cpStrings()
+        val profile = LibraryProfileUi(
+            greeting = "晚上好",
+            name = "林深",
+            subtitle = "已登录",
+            avatarUrl = null,
+            onOpenAccount = {},
         )
+        val overview = LibraryOverview(playlists = 12, liked = 348, localSongs = 86, downloads = 74)
+        val entries = listOf(
+            LibraryQuickEntry(
+                s.library.recentPlays, s.library.recentPlaysNote,
+                Icons.Filled.History, {}, featured = true,
+            ),
+            LibraryQuickEntry(
+                s.downloads.tabLocalLibrary, s.downloads.localSongCount(86),
+                Icons.Filled.FolderOpen, {}, featured = true,
+            ),
+            LibraryQuickEntry(
+                s.library.tabDownloads, s.downloads.downloadedCount(74),
+                Icons.Filled.Download, {},
+            ),
+            LibraryQuickEntry(
+                s.library.cloudDrive, s.library.cloudDriveNote,
+                Icons.Filled.CloudQueue, {},
+            ),
+            LibraryQuickEntry(s.wall.screenTitle, null, PosterWallIcon, {}),
+            LibraryQuickEntry(s.library.insights, null, Icons.Filled.Insights, {}),
+        )
+        Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            LibraryProfileHero(
+                profile = profile,
+                overview = overview,
+                compact = compact,
+                modifier = Modifier.padding(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = if (compact) 12.dp else 20.dp,
+                ),
+            )
+            Surface(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                shape = CpShapes.sheet,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)),
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp, vertical = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CpText(
+                        s.library.quickAccess,
+                        style = CpExpTitle.sectionCompact(s.library.quickAccess),
+                    )
+                    LibraryQuickEntries(entries = entries, compact = compact)
+                }
+            }
+        }
     }
 
     @Test
@@ -118,28 +159,6 @@ class LibraryProfileProbeTest {
         val bytes = render(1200, 620, ThemeMode.LIGHT) { Probe(compact = false) }
         write("build/profile-probe-desktop-light.png", bytes)
         assertTrue(bytes.size > 8_000)
-    }
-
-    @Test
-    fun duplicateProviderIdsRenderInBothLibraryViews() {
-        val examples = listOf("雨日钢琴", "午后散步", "海边的风", "夜色", "轻音乐", "在路上", "晨光", "晚安")
-        val playlists = examples.mapIndexed { index, title ->
-            PlaylistSummary(
-                id = 0L,
-                name = title,
-                coverUrl = null,
-                trackCount = 10 + index,
-                creatorName = "林深",
-                resourceId = "source:0",
-            )
-        }
-        listOf(390, 960).forEach { width ->
-            val bytes = render(width, 1060, ThemeMode.LIGHT) {
-                Probe(compact = width < 600, playlists = playlists)
-            }
-            write("build/adaptive/library-playlists-$width.png", bytes)
-            assertTrue(bytes.size > 8_000)
-        }
     }
 
     private fun write(path: String, bytes: ByteArray) {

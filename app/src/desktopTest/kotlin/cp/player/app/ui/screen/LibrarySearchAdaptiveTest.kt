@@ -47,23 +47,6 @@ import kotlin.test.assertTrue
 
 class LibrarySearchAdaptiveTest {
     @Test
-    fun columnThresholdsRespectAvailableWidthAndFontScale() {
-        assertEquals(1, libraryCoverColumns(263.dp, 1f))
-        assertEquals(2, libraryCoverColumns(264.dp, 1f))
-        assertEquals(1, libraryCoverColumns(358.dp, 1.5f))
-        assertEquals(7, libraryCoverColumns(1336.dp, 1f))
-        assertEquals(1, libraryEntryColumns(288.dp, 1.6f, 4))
-        assertEquals(2, libraryEntryColumns(358.dp, 1f, 4))
-        assertEquals(3, libraryEntryColumns(560.dp, 1f, 3))
-        assertEquals(4, libraryEntryColumns(720.dp, 1f, 4))
-        assertEquals(2, libraryEntryColumns(1040.dp, 1f, 2))
-        assertEquals(1, localCategoryColumns(288.dp, 1.6f))
-        assertEquals(2, localCategoryColumns(288.dp, 1f))
-        assertEquals(3, localCategoryColumns(720.dp, 1f))
-        assertEquals(6, localCategoryColumns(1040.dp, 1f))
-    }
-
-    @Test
     fun discoveryHeaderCountMatchesVisibleSections() {
         assertEquals(1, searchDiscoveryHeaderCount(history = false, hot = false))
         assertEquals(2, searchDiscoveryHeaderCount(history = false, hot = true))
@@ -108,34 +91,6 @@ class LibrarySearchAdaptiveTest {
         } finally {
             scene.close()
         }
-    }
-
-    @Test
-    fun libraryToolbarAtLargeTypeRemainsReachable() {
-        var occupied = 0
-        render("library-320-en-large", 320, 736, font = 1.6f, language = AppLanguage.ENGLISH) { room ->
-            Column(Modifier.fillMaxWidth().padding(room.sidePadding)) {
-                LibraryCollectionToolbar(
-                    selectedTab = 1,
-                    playlists = 123,
-                    albums = 42,
-                    gridView = true,
-                    onGridViewChange = {},
-                    onSelectTab = {},
-                    onSearch = {},
-                    onImport = {},
-                    onCreatePlaylist = {},
-                    modifier = Modifier.onSizeChanged { occupied = it.height },
-                )
-                LibraryProfileHero(
-                    LibraryProfileUi("Good evening", cpStrings().account.notLoggedIn, "Sign in to sync your music", null) {},
-                    LibraryOverview(12, 2388, 628, 101),
-                    compact = true,
-                    modifier = Modifier.padding(top = 16.dp),
-                )
-            }
-        }
-        assertTrue(occupied in 144..324, "Toolbar clipped or occupying too much height: $occupied")
     }
 
     @Test

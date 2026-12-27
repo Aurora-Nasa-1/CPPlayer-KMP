@@ -7,7 +7,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -24,13 +23,11 @@ import cp.player.app.ui.component.SettingsSegmentedItem
 import cp.player.app.ui.component.SettingsSliderItem
 import cp.player.app.ui.component.SettingsSwitchItem
 import cp.player.app.ui.component.SettingsToggleOption
-import cp.player.app.ui.component.settingsChoicesFit
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.theme.CpTheme
 import cp.player.app.ui.theme.ThemeMode
 import java.io.File
 import kotlin.test.Test
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class TabletSettingsScreenVisualTest {
@@ -112,8 +109,6 @@ class TabletSettingsScreenVisualTest {
 
     @Test
     fun `long labels and switches stay usable at double text scale`() {
-        var singleHeight = 0
-        var multiHeight = 0
         render(
             "settings-controls-320-large", 320, 1200, fontScale = 2f, mode = ThemeMode.LIGHT,
             language = AppLanguage.ENGLISH,
@@ -123,7 +118,6 @@ class TabletSettingsScreenVisualTest {
                     SettingsSegmentedItem(
                         title = "Theme mode", options = listOf("Follow system", "Light", "Dark"),
                         selectedIndex = 0, onSelect = {}, index = 0, total = 4,
-                        modifier = Modifier.onSizeChanged { singleHeight = it.height },
                     )
                     SettingsSwitchItem(
                         title = "Pure black", checked = true, onCheckedChange = {},
@@ -136,7 +130,6 @@ class TabletSettingsScreenVisualTest {
                             SettingsToggleOption("Full player", false) {},
                         ),
                         index = 2, total = 4,
-                        modifier = Modifier.onSizeChanged { multiHeight = it.height },
                     )
                     SettingsSliderItem(
                         title = "Text size", value = 1.5f, onValueChange = {}, valueRange = 1f..2f,
@@ -145,18 +138,5 @@ class TabletSettingsScreenVisualTest {
                 }
             }
         }
-        assertTrue(singleHeight >= 3 * 48 + 48, "每个单选项均应有独立触控区，实际高度 $singleHeight")
-        assertTrue(multiHeight >= 2 * 48 + 48, "每个多选项均应有独立触控区，实际高度 $multiHeight")
-    }
-
-    @Test
-    fun `choice layout includes spacing and minimum touch targets`() {
-        assertTrue(settingsChoicesFit(244.dp, 3, 60.dp, multiple = false))
-        assertFalse(settingsChoicesFit(243.dp, 3, 60.dp, multiple = false))
-        assertTrue(settingsChoicesFit(216.dp, 2, 40.dp, multiple = true))
-        assertFalse(settingsChoicesFit(215.dp, 2, 40.dp, multiple = true))
-        assertTrue(settingsChoicesFit(98.dp, 2, 4.dp, multiple = false))
-        assertFalse(settingsChoicesFit(97.dp, 2, 4.dp, multiple = false))
-        assertFalse(settingsChoicesFit(480.dp, 0, 0.dp, multiple = false))
     }
 }

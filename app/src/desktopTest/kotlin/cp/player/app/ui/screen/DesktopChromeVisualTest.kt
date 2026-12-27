@@ -162,7 +162,7 @@ private fun PreviewTitleBar(
         Icons.Filled.DynamicFeed to s.navigation.tabDynamic,
         Icons.Filled.PhoneAndroid to s.appearance.mobilePreview,
     ).map { (icon, label) ->
-        TopBarAction(icon = { Icon(icon, label, Modifier.size(20.dp)) }, label = label, onClick = { onControl(label) })
+        TopBarAction(icon = { Icon(icon, label, Modifier.size(18.dp)) }, label = label, onClick = { onControl(label) })
     }
     DesktopTitleBarContent(
         title = s.navigation.tabHome,
@@ -322,6 +322,65 @@ class DesktopChromeVisualTest {
         onNodeWithText("听歌统计").assertIsSelected()
         onNodeWithContentDescription("收起侧栏").performClick()
         stats.assertIsSelected()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun sidebarStatisticsAndPlaylistsAnimateMonotonicallyAcrossProgress() = runComposeUiTest {
+        val progressState = mutableStateOf(0f)
+        setContent {
+            CpTheme(themeMode = ThemeMode.DARK) {
+                ProvideCpStrings(AppLanguage.ZH_HANS) {
+                    val p = progressState.value
+                    val width = (96f + (264f - 96f) * p).dp
+                    CompositionLocalProvider(
+                        LocalSidebarProgress provides p,
+                        LocalSidebarExpandedWidth provides 264.dp,
+                        LocalDensity provides Density(1f, 1f),
+                    ) {
+                        Column(Modifier.width(width)) {
+                            Box(Modifier.testTag("stats")) {
+                                SidebarListeningOverviewCard("38 分", "211 小时", 7, selected = false) {}
+                            }
+                            Box(Modifier.testTag("header-no-action")) {
+                                SidebarPlaylistsHeader("我的歌单", 4, showAllAction = false) {}
+                            }
+                            Box(Modifier.testTag("header-with-action")) {
+                                SidebarPlaylistsHeader("我的歌单", 12, showAllAction = true) {}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val samples = listOf(0f, 0.1f, 0.25f, 0.4f, 0.5f, 0.65f, 0.85f, 1f)
+        val statsHeights = mutableListOf<Float>()
+        val headerNoActionHeights = mutableListOf<Float>()
+        val headerWithActionHeights = mutableListOf<Float>()
+        for (p in samples) {
+            runOnIdle { progressState.value = p }
+            waitForIdle()
+            statsHeights += onNodeWithTag("stats").fetchSemanticsNode().boundsInRoot.height
+            headerNoActionHeights += onNodeWithTag("header-no-action").fetchSemanticsNode().boundsInRoot.height
+            headerWithActionHeights += onNodeWithTag("header-with-action").fetchSemanticsNode().boundsInRoot.height
+        }
+        for (i in 1 until samples.size) {
+            assertTrue(
+                statsHeights[i] >= statsHeights[i - 1] - 0.5f,
+                "stats height dropped between ${samples[i - 1]} and ${samples[i]}: $statsHeights",
+            )
+            assertTrue(
+                headerNoActionHeights[i] >= headerNoActionHeights[i - 1] - 0.5f,
+                "header-no-action height dropped between ${samples[i - 1]} and ${samples[i]}: $headerNoActionHeights",
+            )
+            assertTrue(
+                abs(headerWithActionHeights[i] - headerWithActionHeights[0]) <= 1f,
+                "header-with-action height jumped: $headerWithActionHeights",
+            )
+        }
+        assertTrue(statsHeights.last() > statsHeights.first() + 20f, "stats should expand: $statsHeights")
+        assertTrue(headerNoActionHeights.first() <= 1f, "header-no-action should start collapsed: $headerNoActionHeights")
+        assertTrue(headerNoActionHeights.last() >= 47f, "header-no-action should reach 48dp: $headerNoActionHeights")
     }
 
     @OptIn(ExperimentalTestApi::class)
