@@ -150,7 +150,7 @@ internal class DynamicAndroidPlatformPlayer(
 
     companion object {
         private const val TAG = "DynamicAndroidPlatformPlayer"
-        private const val USB_RECONNECT_SETTLE_MS = 380L
+        private const val USB_RECONNECT_SETTLE_MS = 480L
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -199,8 +199,14 @@ internal class DynamicAndroidPlatformPlayer(
         override fun onReceive(ctx: Context?, intent: Intent?) {
             when (intent?.action) {
                 AudioManager.ACTION_AUDIO_BECOMING_NOISY -> {
-                    usbReconnectStateMachine.onBecomingNoisy()
                     val current = activePlayer
+                    // 独占接管 USB DAC 时剥离内核 snd-usb-audio 会触发系统广播 BECOMING_NOISY；
+                    // 若目标 USB 声卡仍在总线上物理连接，这是自触发事件而非拔线，必须忽略！
+                    if (current is FlickPlatformPlayer && current.isSelfInducedBecomingNoisy()) {
+                        Log.d(TAG, "Ignoring self-induced ACTION_AUDIO_BECOMING_NOISY during USB exclusive claim/stream")
+                        return
+                    }
+                    usbReconnectStateMachine.onBecomingNoisy()
                     if (current is FlickPlatformPlayer) {
                         current.pauseForHardwareDisconnect()
                     }
@@ -226,12 +232,24 @@ internal class DynamicAndroidPlatformPlayer(
             object : AudioDeviceCallback() {
                 override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
                     if (removedDevices?.any(::isUsbAudioDeviceInfo) == true) {
+                        val current = activePlayer
+                        // 剥离 snd-usb-audio 时 AudioManager 会移除 ALSA USB 设备，但 USB 总线上设备仍在。
+                        if (current is FlickPlatformPlayer && current.isSelfInducedUsbRemoval()) {
+                            Log.d(TAG, "Ignoring self-induced onAudioDevicesRemoved during USB exclusive claim")
+                            return
+                        }
                         handleUsbAudioDisconnected()
                     }
                 }
 
                 override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
                     if (addedDevices?.any(::isUsbAudioDeviceInfo) == true) {
+                        val current = activePlayer
+                        // 刚释放 USB 独占后内核重新绑定 snd-usb-audio 触发的回添，不是用户插回新设备。
+                        if (current is FlickPlatformPlayer && current.isRecentSelfRelease()) {
+                            Log.d(TAG, "Ignoring self-induced onAudioDevicesAdded after USB exclusive release")
+                            return
+                        }
                         handleUsbAudioConnected()
                     }
                 }
@@ -333,6 +351,11 @@ internal class DynamicAndroidPlatformPlayer(
             if (currentState != PlatformPlaybackState.Playing &&
                 currentState != PlatformPlaybackState.Buffering
             ) {
+                val current = activePlayer
+                if (current is FlickPlatformPlayer && current.requestUsbPermissionForPendingReconnect()) {
+                    Log.i(TAG, "USB audio reconnected within 3s; awaiting USB permission before resuming on DAC")
+                    return@launch
+                }
                 Log.i(TAG, "USB audio reconnected within 3s; resuming playback on $currentEngineType")
                 usbReconnectStateMachine.onPlayRequested()
                 activePlayer.play()
@@ -376,6 +399,9 @@ internal class DynamicAndroidPlatformPlayer(
                         context = context,
                         storage = storage,
                         onExternalFocusLoss = { usbReconnectStateMachine.onUserPauseOrStop(stopped = false) },
+                        onUsbHardwareDisconnectDetected = { deviceName ->
+                            mainHandler.post { handleUsbAudioDisconnected(deviceName) }
+                        },
                     )
                 }.getOrElse { err ->
                     Log.w(TAG, "FlickPlatformPlayer creation failed ($err), falling back to ExoPlayer.")

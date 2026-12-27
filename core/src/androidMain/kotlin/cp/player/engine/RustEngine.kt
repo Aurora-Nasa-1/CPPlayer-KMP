@@ -19,6 +19,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Rust 底层事件通知。
@@ -71,6 +72,16 @@ object RustEngine {
 
     @Volatile
     private var isInitialized = false
+
+    private val sessionSeq = AtomicLong(0L)
+    val currentSessionId: Long get() = sessionSeq.get()
+
+    @Volatile
+    private var usbHardwareOptionsListener: (() -> Unit)? = null
+
+    internal fun setUsbHardwareOptionsChangedListener(listener: (() -> Unit)?) {
+        usbHardwareOptionsListener = listener
+    }
 
     /**
      * 异步预热 JNI 原生引擎。
@@ -134,22 +145,20 @@ object RustEngine {
             scope.launch(engineDispatcher) { setResamplerConfig(targetRate, algorithm) }
         }
         cp.player.core.playback.FlickEngineToggles.registerUsbHardwareApplier { volumeMode, bitDepth, verifyClock, hwMute ->
-            scope.launch(engineDispatcher) {
-                setDirectUsbHardwareMute(hwMute)
-                when (volumeMode) {
-                    cp.player.core.playback.FlickEngineSettings.USB_VOLUME_MODE_FIXED_MAX -> {
+            val listener = usbHardwareOptionsListener
+            if (listener != null) {
+                listener.invoke()
+            } else {
+                scope.launch(engineDispatcher) {
+                    if (!isRustDirectUsbSessionActive()) return@launch
+                    setDirectUsbHardwareMute(hwMute)
+                    if (volumeMode == cp.player.core.playback.FlickEngineSettings.USB_VOLUME_MODE_FIXED_MAX) {
                         setDirectUsbHardwareVolume(1.0)
                     }
-                    cp.player.core.playback.FlickEngineSettings.USB_VOLUME_MODE_AUTO_HARDWARE -> {
-                        if (verifyClock) verifyDirectUsbHardwareVolume()
+                    if (verifyClock) {
+                        val verified = verifyDirectUsbHardwareVolume()
+                        Log.i(TAG, "USB hardware verified=$verified (volumeMode=$volumeMode bitDepth=$bitDepth hwMute=$hwMute)")
                     }
-                    else -> Unit
-                }
-                if (verifyClock && isRustDirectUsbSessionActive()) {
-                    val verified = verifyDirectUsbHardwareVolume()
-                    Log.i(TAG, "USB hardware verified=$verified (volumeMode=$volumeMode bitDepth=$bitDepth hwMute=$hwMute)")
-                } else {
-                    Log.i(TAG, "USB hardware options applied: volumeMode=$volumeMode bitDepth=$bitDepth verifyClock=$verifyClock hwMute=$hwMute")
                 }
             }
         }
@@ -169,6 +178,7 @@ object RustEngine {
             val success = nativeInit()
             Log.i(TAG, "nativeInit: $success")
             if (success) {
+                sessionSeq.incrementAndGet()
                 isInitialized = true
                 runCatching { nativeSetDsdOutputMode(cp.player.core.playback.FlickEngineToggles.dsdMode) }
                 runCatching {
@@ -499,6 +509,7 @@ object RustEngine {
      */
     @Synchronized
     fun shutdownEngine() {
+        sessionSeq.incrementAndGet()
         pollJob?.cancel()
         pollJob = null
         progressJob?.cancel()
@@ -670,10 +681,12 @@ object RustEngine {
 
     private fun startPolling() {
         if (pollJob?.isActive == true) return
+        val expectedSession = sessionSeq.get()
         pollJob = scope.launch {
-            while (isActive) {
+            while (isActive && isInitialized && sessionSeq.get() == expectedSession) {
                 try {
                     val eventStr = nativePollEvent()
+                    if (!isInitialized || sessionSeq.get() != expectedSession) break
                     if (!eventStr.isNullOrEmpty() && eventStr != "null") {
                         handleEventJson(eventStr)
                     } else {
@@ -695,10 +708,12 @@ object RustEngine {
      */
     private fun startProgressPolling() {
         if (progressJob?.isActive == true) return
+        val expectedSession = sessionSeq.get()
         progressJob = scope.launch {
-            while (isActive) {
+            while (isActive && isInitialized && sessionSeq.get() == expectedSession) {
                 try {
                     val progress = getProgress()
+                    if (!isInitialized || sessionSeq.get() != expectedSession) break
                     if (progress != null) {
                         _engineProgress.value = progress
                         _audioEvents.tryEmit(progress)

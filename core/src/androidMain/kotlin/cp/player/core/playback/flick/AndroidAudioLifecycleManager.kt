@@ -5,8 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbManager
 import android.media.AudioManager
@@ -17,6 +17,9 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import cp.player.core.playback.AndroidAudioFocusController
+import cp.player.core.playback.AndroidAudioOutputMonitor
+import cp.player.core.playback.ClaimedUsbDeviceSnapshot
+import cp.player.core.playback.UsbEventGuard
 import cp.player.core.util.SettingsStorage
 import cp.player.core.util.defaultSettingsStorage
 import cp.player.engine.RustEngine
@@ -28,8 +31,8 @@ import cp.player.engine.RustEngine
  * 确保标准 Media3 与 FlickEngine 在任意输出模式下表现一致）：
  * 1. **音频焦点（Audio Focus）**：来电、语音、其它媒体抢占焦点时暂停并释放 USB 独占，焦点恢复后按需续播；
  * 2. **按需 USB DAC 独占接管与彻底释放**：仅在用户开启 USB 独占且处于实际播放期间打开并注册
- *    `UsbDeviceConnection`，在暂停/停止/切回 AAudio/退出/拔线瞬间立刻释放内核与 libusb 接口，
- *    避免「退出软件后其它应用无声」或「播不了也占着声卡」。
+ *    `UsbDeviceConnection`，在暂停/停止/切回 AAudio/退出/拔线瞬间先停底层会话再关闭 fd，
+ *    避免「退出软件后其它应用无声」、「自触发 ALSA 卸载引发死循环」或「关闭正在使用的 fd 崩溃」。
  */
 class AndroidAudioLifecycleManager(
     private val context: Context,
@@ -39,18 +42,47 @@ class AndroidAudioLifecycleManager(
     private val onResumeRequested: () -> Unit,
     private val onDuckGainChanged: (Float) -> Unit = {},
     private val onUsbPermissionGranted: () -> Unit = {},
+    private val onUsbPermissionDenied: () -> Unit = {},
 ) {
 
     companion object {
         private const val TAG = "AndroidAudioLifecycle"
         internal const val ACTION_USB_PERMISSION = "cp.player.core.USB_PERMISSION"
         private const val USB_PERMISSION_TIMEOUT_MS = 20_000L
+        private const val USB_OPEN_RETRY_DELAY_MS = 120L
+        private const val USB_SESSION_STOP_TIMEOUT_MS = 2_000
+        private const val USB_SUBCLASS_AUDIO_STREAMING = 2
 
-        fun isUsbAudioDevice(device: UsbDevice): Boolean =
-            device.deviceClass == UsbConstants.USB_CLASS_AUDIO ||
-                (0 until device.interfaceCount).any {
-                    device.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_AUDIO
+        /**
+         * 判断 USB 设备是否为**可播放音频输出设备**（USB DAC / 小尾巴 / USB 耳机）。
+         *
+         * 过滤纯录音设备（如 USB 麦克风 / 摄像头内置麦）：当设备声明了 AudioStreaming 接口及端点时，
+         * 至少包含一个 `USB_DIR_OUT` 端点才视为输出声卡；若部分固件未暴露流端点则回退到音频类判定。
+         */
+        fun isUsbAudioDevice(device: UsbDevice): Boolean {
+            var hasAudioClass = device.deviceClass == UsbConstants.USB_CLASS_AUDIO
+            var hasAnyAudioStreamingEndpoint = false
+            var hasAudioOutEndpoint = false
+
+            for (i in 0 until device.interfaceCount) {
+                val intf = device.getInterface(i)
+                if (intf.interfaceClass != UsbConstants.USB_CLASS_AUDIO) continue
+                hasAudioClass = true
+                val isStreaming = intf.interfaceSubclass == USB_SUBCLASS_AUDIO_STREAMING
+                for (e in 0 until intf.endpointCount) {
+                    val ep = intf.getEndpoint(e)
+                    if (isStreaming) {
+                        hasAnyAudioStreamingEndpoint = true
+                    }
+                    if (ep.direction == UsbConstants.USB_DIR_OUT) {
+                        hasAudioOutEndpoint = true
+                    }
                 }
+            }
+            if (!hasAudioClass) return false
+            if (hasAudioOutEndpoint) return true
+            return !hasAnyAudioStreamingEndpoint
+        }
 
         internal fun extractUsbDevice(intent: Intent?): UsbDevice? {
             if (intent == null) return null
@@ -77,6 +109,7 @@ class AndroidAudioLifecycleManager(
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
     private val bitPerfectMixer = AndroidBitPerfectMixer(audioManager)
+    private val eventGuard = UsbEventGuard()
 
     private val focusController = AndroidAudioFocusController(
         context = context,
@@ -103,30 +136,45 @@ class AndroidAudioLifecycleManager(
     private val usbPermissionReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             if (intent?.action != ACTION_USB_PERMISSION) return
-            val device = extractUsbDevice(intent)
+            val extraDevice = extractUsbDevice(intent)
             val shouldNotifyGranted: Boolean
+            val shouldNotifyDenied: Boolean
+            var resolvedProductName: String? = null
             synchronized(this@AndroidAudioLifecycleManager) {
                 if (!isReceiverRegistered) return
+                val um = usbManager
+                // 部分 OEM ROM 在 mutable PendingIntent 回传时可能丢失 EXTRA_DEVICE，按 pendingUsbDevice 或已连接音频设备兜底匹配。
+                val device = extraDevice ?: pendingUsbDevice?.let { name ->
+                    um?.deviceList?.get(name)
+                } ?: um?.deviceList?.values?.firstOrNull { isUsbAudioDevice(it) && um.hasPermission(it) }
+
                 if (device == null) {
+                    val hadPending = pendingUsbDevice != null
                     pendingUsbDevice = null
                     pendingUsbRequestAtMs = 0L
-                    return
+                    shouldNotifyGranted = false
+                    shouldNotifyDenied = hadPending
+                } else {
+                    resolvedProductName = device.productName
+                    if (pendingUsbDevice == device.deviceName) {
+                        pendingUsbDevice = null
+                        pendingUsbRequestAtMs = 0L
+                    }
+                    val extraGranted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+                    val realPerm = um?.hasPermission(device) == true
+                    val granted = realPerm && (extraGranted || extraDevice == null)
+                    if (granted) {
+                        permissionRequestedDevices.remove(device.deviceName)
+                    }
+                    shouldNotifyGranted = granted && isUsbAudioDevice(device)
+                    shouldNotifyDenied = !shouldNotifyGranted
                 }
-                if (pendingUsbDevice == device.deviceName) {
-                    pendingUsbDevice = null
-                    pendingUsbRequestAtMs = 0L
-                }
-                val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) &&
-                    (usbManager?.hasPermission(device) == true)
-                if (granted) {
-                    permissionRequestedDevices.remove(device.deviceName)
-                }
-                shouldNotifyGranted = granted && isUsbAudioDevice(device)
             }
             if (shouldNotifyGranted) {
                 onUsbPermissionGranted()
-            } else {
-                Log.w(TAG, "USB audio permission denied by user for ${device?.productName}; falling back to AAudio.")
+            } else if (shouldNotifyDenied) {
+                Log.w(TAG, "USB audio permission denied by user for $resolvedProductName; falling back to AAudio.")
+                onUsbPermissionDenied()
             }
         }
     }
@@ -163,7 +211,8 @@ class AndroidAudioLifecycleManager(
     fun stopListening() {
         focusController.release()
         bitPerfectMixer.clear()
-        releaseUsbDevice()
+        releaseUsbDevice(shutdownEngine = false)
+        eventGuard.reset()
         if (isReceiverRegistered) {
             try {
                 context.unregisterReceiver(usbPermissionReceiver)
@@ -179,14 +228,34 @@ class AndroidAudioLifecycleManager(
 
     fun hasUsbExclusiveActive(): Boolean = usbConnection != null
 
+    fun currentRegisteredDeviceName(): String? = registeredDeviceName
+
+    /** 检查指定（或当前已注册的）USB 设备是否仍在 USB 总线上物理连接。 */
+    fun isUsbDevicePhysicallyPresent(deviceName: String? = registeredDeviceName): Boolean {
+        val target = deviceName ?: return false
+        val um = usbManager ?: return false
+        return runCatching { um.deviceList.containsKey(target) }.getOrDefault(false)
+    }
+
+    /** 判断 `AudioDeviceCallback.onAudioDevicesRemoved(USB)` 是否由本应用剥离 `snd-usb-audio` 引起。 */
+    fun isSelfInducedUsbRemoval(): Boolean =
+        eventGuard.shouldIgnoreAudioDeviceRemoved(::isUsbDevicePhysicallyPresent)
+
+    /** 判断 `ACTION_AUDIO_BECOMING_NOISY` 是否由本应用接管 USB 声卡剥离 ALSA 引起。 */
+    fun isSelfInducedBecomingNoisy(usbDirectActive: Boolean): Boolean =
+        eventGuard.shouldIgnoreBecomingNoisy(usbDirectActive, ::isUsbDevicePhysicallyPresent)
+
+    /** 判断 `AudioDeviceCallback.onAudioDevicesAdded(USB)` 是否只是刚释放独占后内核重新绑定 `snd-usb-audio`。 */
+    fun isRecentSelfRelease(): Boolean = eventGuard.isRecentSelfRelease()
+
     fun hasConnectedUsbAudioDevice(): Boolean {
         val um = usbManager ?: return false
-        return um.deviceList.values.any(::isUsbAudioDevice)
+        return runCatching { um.deviceList.values.any(::isUsbAudioDevice) }.getOrDefault(false)
     }
 
     fun hasPermissionForConnectedUsbAudioDevice(): Boolean {
         val um = usbManager ?: return false
-        return um.deviceList.values.any { isUsbAudioDevice(it) && um.hasPermission(it) }
+        return runCatching { um.deviceList.values.any { isUsbAudioDevice(it) && um.hasPermission(it) } }.getOrDefault(false)
     }
 
     @Synchronized
@@ -252,11 +321,11 @@ class AndroidAudioLifecycleManager(
     /**
      * USB 音频设备拔出/释放时的清理。
      *
-     * ⚠️ 内部可能同步等待 native 会话停止（最长 1.5s），**不要在主线程调用**；
+     * ⚠️ 内部可能同步等待 native 会话停止（最长 2s），**不要在主线程调用**；
      * 宿主应在 `RustEngine.engineDispatcher` 上调度。
      */
     @Synchronized
-    fun onUsbAudioDetached(deviceName: String?) {
+    fun onUsbAudioDetached(deviceName: String?, shutdownEngine: Boolean = false) {
         if (deviceName != null) {
             permissionRequestedDevices.remove(deviceName)
             if (pendingUsbDevice == deviceName) {
@@ -270,7 +339,7 @@ class AndroidAudioLifecycleManager(
         }
         if (deviceName == null || deviceName == registeredDeviceName) {
             bitPerfectMixer.clear()
-            releaseUsbDevice()
+            releaseUsbDevice(shutdownEngine = shutdownEngine)
         } else if (!hasConnectedUsbAudioDevice()) {
             bitPerfectMixer.clear()
         }
@@ -292,7 +361,7 @@ class AndroidAudioLifecycleManager(
 
     @Synchronized
     fun acquireUsbDeviceForPlayback(
-        sampleRate: Int = 48_000,
+        sampleRate: Int = 44_100,
         bitDepth: Int = 24,
         channels: Int = 2,
         isDop: Boolean = false,
@@ -305,7 +374,7 @@ class AndroidAudioLifecycleManager(
         if (!isReceiverRegistered) return false
         val devices = um.deviceList.values.filter(::isUsbAudioDevice).sortedBy { it.deviceName }
         if (devices.isEmpty()) {
-            releaseUsbDevice()
+            releaseUsbDevice(shutdownEngine = false)
             return false
         }
 
@@ -333,8 +402,8 @@ class AndroidAudioLifecycleManager(
                 }
                 Log.w(TAG, "Existing USB connection lost Rust registration ($currentName); re-registering")
             }
-            // 已记录设备掉线、切换首选 DAC 或底层注册态丢失，清理旧句柄后再重新注册。
-            releaseUsbDevice()
+            // 已记录设备掉线、切换首选 DAC 或底层注册态丢失，先停掉旧会话再清理句柄后重新注册。
+            releaseUsbDevice(shutdownEngine = false)
         }
 
         val grantedDevice = orderedDevices.firstOrNull { um.hasPermission(it) }
@@ -374,39 +443,71 @@ class AndroidAudioLifecycleManager(
         }
     }
 
-    /** 彻底释放 USB DAC：先请求停止与清理、等会话真正退出，再关闭 UsbDeviceConnection 让内核收回声卡。 */
+    /**
+     * 彻底释放 USB DAC：严格保证「先停 Rust 播放与 UAC2 会话（必要时 shutdownEngine）→ 再关闭 fd」。
+     *
+     * 严禁在 Rust 等时传输线程仍在访问 `fd` 时调用 `usbConnection.close()`，否则会触发 `EBADF`/原生崩溃。
+     */
     @Synchronized
-    fun releaseUsbDevice() {
+    fun releaseUsbDevice(shutdownEngine: Boolean = false) {
         val hadConnection = usbConnection != null
+        val prevDeviceName = registeredDeviceName
         try {
             RustEngine.setDirectUsbLockEnabled(false)
-            RustEngine.clearDirectUsbPlayback()
             RustEngine.setDirectUsbEnabled(false)
             if (hadConnection || RustEngine.isRustDirectUsbSessionActive()) {
-                val stopped = RustEngine.waitDirectUsbSessionStopped(1500)
+                // 先停止播放循环，使 UAC2 传输线程立刻退出，不必干等超时。
+                RustEngine.stop()
+            }
+            RustEngine.clearDirectUsbPlayback()
+            var stopped = true
+            if (hadConnection || RustEngine.isRustDirectUsbSessionActive()) {
+                stopped = RustEngine.waitDirectUsbSessionStopped(USB_SESSION_STOP_TIMEOUT_MS)
                 if (!stopped) {
-                    Log.w(TAG, "Timed out waiting for Rust direct USB session to stop before closing fd")
+                    Log.w(TAG, "Timed out waiting for Rust direct USB session to stop; shutting down engine before closing fd")
                 }
+            }
+            if (shutdownEngine || !stopped) {
+                RustEngine.shutdownEngine()
             }
         } catch (e: Throwable) {
             Log.e(TAG, "Error during USB release", e)
+            if (shutdownEngine) {
+                runCatching { RustEngine.shutdownEngine() }
+            }
         } finally {
             runCatching { usbConnection?.close() }
             usbConnection = null
             registeredDeviceName = null
+            eventGuard.onReleased(prevDeviceName)
+            AndroidAudioOutputMonitor.current()?.setActiveExclusiveUsbDevice(null)
         }
     }
 
     /**
-     * 底层 Rust 已回退到 AAudio 时，仅释放 Java 侧 UsbDeviceConnection 与直通注册态，
+     * 底层 Rust 已确认回退到 AAudio 时，仅释放 Java 侧 UsbDeviceConnection 与直通注册态，
      * **不**停止或重启正在运行的 AAudio 引擎，避免「假独占真静音」。
      */
     @Synchronized
     fun releaseUsbRegistrationIfFallback() {
         if (RustEngine.isRustDirectUsbSessionActive()) return
         if (usbConnection == null && registeredDeviceName == null) return
-        Log.w(TAG, "Rust fell back from direct USB to AAudio; releasing UsbDeviceConnection ($registeredDeviceName)")
-        releaseUsbDevice()
+        val prevDeviceName = registeredDeviceName
+        Log.w(TAG, "Rust fell back from direct USB to AAudio; releasing UsbDeviceConnection ($prevDeviceName)")
+        try {
+            RustEngine.setDirectUsbLockEnabled(false)
+            RustEngine.clearDirectUsbPlayback()
+            RustEngine.setDirectUsbEnabled(false)
+            RustEngine.waitDirectUsbSessionStopped(600)
+        } catch (e: Throwable) {
+            Log.w(TAG, "Error clearing fallback USB registration", e)
+        } finally {
+            runCatching { usbConnection?.close() }
+            usbConnection = null
+            registeredDeviceName = null
+            eventGuard.onReleased(prevDeviceName)
+            AndroidAudioOutputMonitor.current()?.setActiveExclusiveUsbDevice(null)
+        }
     }
 
     private fun requestUsbPermission(device: UsbDevice, forcePrompt: Boolean = false) {
@@ -424,7 +525,7 @@ class AndroidAudioLifecycleManager(
         }
     }
 
-    /** 尝试将已授权的 USB DAC 注册到底层 Rust 驱动 */
+    /** 尝试将已授权的 USB DAC 注册到底层 Rust 驱动。 */
     @Synchronized
     private fun tryRegisterUsbDevice(
         device: UsbDevice,
@@ -438,56 +539,95 @@ class AndroidAudioLifecycleManager(
         if (!isReceiverRegistered || !isUsbAudioDevice(device) || !um.hasPermission(device)) return false
         if (usbConnection != null) return registeredDeviceName == device.deviceName
 
-        val conn = um.openDevice(device) ?: run {
+        var conn = um.openDevice(device)
+        if (conn == null) {
+            // 热插拔或刚释放内核驱动瞬间，USB 总线可能短暂返回 null；轻等一次再重试。
+            runCatching { Thread.sleep(USB_OPEN_RETRY_DELAY_MS) }
+            if (isUsbDevicePhysicallyPresent(device.deviceName) && um.hasPermission(device)) {
+                conn = um.openDevice(device)
+            }
+        }
+        if (conn == null) {
             Log.w(TAG, "Failed to open USB device connection: ${device.deviceName}")
             return false
         }
 
+        // ⚠️ 必须在首次 claimInterface(..., true) 之前标记接管开始：
+        // 剥离 snd-usb-audio 瞬间系统会同步/异步发出 onAudioDevicesRemoved 与 BECOMING_NOISY，
+        // 提前置位守卫可彻底阻止将其误判为物理拔线而引发停播-重连死循环。
+        eventGuard.onClaimStarted(device.deviceName)
+        var ok = false
         try {
             RustEngine.setDirectUsbLockEnabled(false)
             RustEngine.setDirectUsbEnabled(true)
-            // 先踢掉内核音频驱动再释放 Java claim；libusb 才能独占音频接口。
+            // 按唯一 interface.id 去重剥离内核音频驱动（多 altSetting 共享同一 interface.id，避免重复 claim/release 刺激挑剔固件）。
+            val detachedInterfaceIds = HashSet<Int>()
             for (index in 0 until device.interfaceCount) {
                 val usbInterface = device.getInterface(index)
                 if (usbInterface.interfaceClass == UsbConstants.USB_CLASS_AUDIO &&
+                    detachedInterfaceIds.add(usbInterface.id) &&
                     conn.claimInterface(usbInterface, true)
                 ) {
                     conn.releaseInterface(usbInterface)
                 }
             }
             val fd = conn.fileDescriptor
+            val serial = runCatching { device.serialNumber }.getOrNull()
             // ⚠️ 必须先 registerDirectUsbDevice 再 setDirectUsbPlaybackFormat：
-            // Rust 侧 DIRECT_USB_STATE 为 None 时 set_android_usb_playback_format 会直接报错丢弃，
-            // 曾导致每次首次插入设备都因无格式回退到 AAudio。
-            val ok = fd >= 0 && RustEngine.registerDirectUsbDevice(
+            // Rust 侧 DIRECT_USB_STATE 为 None 时 set_android_usb_playback_format 会直接报错丢弃。
+            val registered = fd >= 0 && RustEngine.registerDirectUsbDevice(
                 fd = fd,
                 vendorId = device.vendorId,
                 productId = device.productId,
                 productName = device.productName,
                 manufacturer = device.manufacturerName,
-                serial = device.serialNumber,
+                serial = serial,
                 deviceName = device.deviceName,
             )
-            if (ok) {
-                RustEngine.setDirectUsbPlaybackFormat(sampleRate, bitDepth, channels, isDop, isNativeDsd)
-                usbConnection = conn
-                registeredDeviceName = device.deviceName
+            if (registered) {
+                val fmtOk = RustEngine.setDirectUsbPlaybackFormat(
+                    sampleRate,
+                    bitDepth,
+                    channels,
+                    isDop,
+                    isNativeDsd,
+                )
+                if (fmtOk) {
+                    usbConnection = conn
+                    registeredDeviceName = device.deviceName
+                    ok = true
+                    AndroidAudioOutputMonitor.current()?.setActiveExclusiveUsbDevice(
+                        ClaimedUsbDeviceSnapshot(
+                            deviceName = device.deviceName,
+                            productName = device.productName?.trim().orEmpty().ifBlank { "USB Audio DAC" },
+                            vendorId = device.vendorId,
+                            productId = device.productId,
+                            serial = serial,
+                        ),
+                    )
+                } else {
+                    Log.w(TAG, "setDirectUsbPlaybackFormat failed after registration (rate=$sampleRate, bits=$bitDepth, ch=$channels)")
+                    RustEngine.clearDirectUsbPlayback()
+                    RustEngine.setDirectUsbEnabled(false)
+                    conn.close()
+                }
             } else {
                 RustEngine.clearDirectUsbPlayback()
                 RustEngine.setDirectUsbEnabled(false)
                 conn.close()
             }
-            Log.i(TAG, "RustEngine.registerDirectUsbDevice result: $ok (fd=$fd, name=${device.productName})")
+            Log.i(TAG, "RustEngine.registerDirectUsbDevice result: $ok (fd=$fd, rate=$sampleRate, bits=$bitDepth, name=${device.productName})")
             return ok
         } catch (error: Throwable) {
             runCatching {
                 RustEngine.clearDirectUsbPlayback()
                 RustEngine.setDirectUsbEnabled(false)
             }
-            conn.close()
+            runCatching { conn.close() }
             Log.e(TAG, "Failed to register USB DAC", error)
             return false
+        } finally {
+            eventGuard.onClaimFinished(device.deviceName, ok)
         }
     }
-
 }
