@@ -1,57 +1,58 @@
 package cp.player.app.ui.screen
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MenuOpen
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.WideNavigationRail
 import androidx.compose.material3.WideNavigationRailDefaults
 import androidx.compose.material3.WideNavigationRailItem
-import androidx.compose.material3.WideNavigationRailItemDefaults
 import androidx.compose.material3.WideNavigationRailValue
 import androidx.compose.material3.rememberWideNavigationRailState
 import androidx.compose.runtime.Composable
@@ -73,10 +74,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
@@ -97,7 +97,7 @@ import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.ShellTopBarClaim
 import cp.player.app.ui.component.TopBarAction
 import cp.player.app.ui.component.cpLiquidGlass
-import cp.player.app.ui.component.cpPressScale
+import cp.player.app.ui.component.isCompactHeight
 import cp.player.app.ui.component.rememberLiquidGlassBorder
 import cp.player.app.ui.feedback.CpHaptic
 import cp.player.app.ui.feedback.LocalCpHaptics
@@ -112,9 +112,9 @@ import cp.player.app.ui.theme.cpElevatedSurface
 import cp.player.app.ui.util.DesktopShell
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.util.currentTimeMillis
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /** 搜索图标双击判定窗（ms）：窗内第二次点击视为双击（PixelPlayerOSS 同值 350）。 */
 private const val SEARCH_DOUBLE_TAP_WINDOW_MS = 350L
@@ -251,7 +251,7 @@ internal fun AppTopBar(
                     Icon(
                         CpAppBarIcons.Menu,
                         contentDescription = s.navigation.musicSpace,
-                        modifier = Modifier.size(CpIconSize.list),
+                        modifier = Modifier.size(CpIconSize.action),
                     )
                 }
             }
@@ -286,7 +286,7 @@ internal fun AppTopBar(
                             Icon(
                                 CpAppBarIcons.Search,
                                 contentDescription = s.navigation.tabSearch,
-                                modifier = Modifier.size(CpIconSize.list),
+                                modifier = Modifier.size(CpIconSize.action),
                             )
                         },
                         onClick = onOpenSearch,
@@ -301,7 +301,7 @@ internal fun AppTopBar(
                             Icon(
                                 CpAppBarIcons.Settings,
                                 contentDescription = s.navigation.settings,
-                                modifier = Modifier.size(CpIconSize.list),
+                                modifier = Modifier.size(CpIconSize.action),
                             )
                         },
                         onClick = onOpenSettings,
@@ -316,7 +316,7 @@ internal fun AppTopBar(
                             Icon(
                                 CpAppBarIcons.Message,
                                 contentDescription = s.navigation.messages,
-                                modifier = Modifier.size(CpIconSize.list),
+                                modifier = Modifier.size(CpIconSize.action),
                             )
                         },
                         onClick = onOpenMessages,
@@ -331,7 +331,7 @@ internal fun AppTopBar(
                             Icon(
                                 CpAppBarIcons.DynamicFeed,
                                 contentDescription = s.navigation.tabDynamic,
-                                modifier = Modifier.size(CpIconSize.list),
+                                modifier = Modifier.size(CpIconSize.action),
                             )
                         },
                         onClick = onOpenDynamic,
@@ -375,7 +375,7 @@ internal fun AppTopBar(
         return
     }
 
-    val appBarStyle = claim?.appBarStyle ?: if (isDesktopExpanded) {
+    val appBarStyle = claim?.appBarStyle ?: if (isDesktopExpanded || isCompactHeight()) {
         CpAppBarStyle.Small
     } else {
         CpAppBarStyle.MediumFlexible
@@ -414,7 +414,7 @@ private fun AccountEntryContent(avatarUrl: String?, contentDescription: String) 
         Icon(
             CpAppBarIcons.Person,
             contentDescription = contentDescription,
-            modifier = Modifier.size(CpIconSize.list),
+            modifier = Modifier.size(CpIconSize.action),
         )
     }
 }
@@ -438,10 +438,25 @@ internal fun AppNavigationBar(
     exitFraction: Float = 0f,
     onHeightChanged: (Int) -> Unit = {},
 ) {
-    val s = cpStrings()
     val style by AppModel.bottomBarStyleFlow.collectAsState()
     val compact by AppModel.bottomBarCompactFlow.collectAsState()
     val cornerRadiusDp by AppModel.bottomBarCornerRadiusFlow.collectAsState()
+    DestinationBar(tabs, selectedTabKey, onSelect, style, compact, cornerRadiusDp, hideFraction, exitFraction, onHeightChanged)
+}
+
+@Composable
+internal fun DestinationBar(
+    tabs: List<TabItem>,
+    selectedTabKey: String?,
+    onSelect: (String) -> Unit,
+    style: BottomBarStyle,
+    compact: Boolean,
+    cornerRadiusDp: Int,
+    hideFraction: Float = 0f,
+    exitFraction: Float = 0f,
+    onHeightChanged: (Int) -> Unit = {},
+) {
+    val s = cpStrings()
     val isFullWidth = style == BottomBarStyle.FULL_WIDTH
     val animatedBottomBarPadding by animateDpAsState(
         targetValue = if (isFullWidth) 0.dp else FLOATING_BOTTOM_BAR_GAP_DP.dp,
@@ -457,15 +472,13 @@ internal fun AppNavigationBar(
     val contentHeight = if (compact) BOTTOM_BAR_COMPACT_HEIGHT_DP.dp else BOTTOM_BAR_HEIGHT_DP.dp
     val systemInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val sanitizedInset = systemInset.coerceIn(0.dp, MAX_BOTTOM_BAR_SYSTEM_INSET_DP.dp)
-    val visualBottomGap = if (isFullWidth) 0.dp else sanitizedInset + animatedBottomBarPadding
+    val visualBottomGap = if (isFullWidth) 0.dp else sanitizedInset + animatedBottomBarPadding.coerceAtLeast(0.dp)
     val horizontalPadding = if (isFullWidth) {
         0.dp
     } else {
         maxOf(sanitizedInset, 16.dp)
     }
     val handleTabClick = rememberTabClickHandler(onSelect)
-    val bodyDensity = LocalDensity.current
-    val bodyHeightPx = with(bodyDensity) { contentHeight.toPx() }
     val collapse = maxOf(
         hideFraction.coerceIn(0f, 1f),
         exitFraction.coerceIn(0f, 1f),
@@ -495,11 +508,12 @@ internal fun AppNavigationBar(
             color = outlineColor.copy(alpha = if (isDark) 0.24f else 0.30f),
         )
     }
+    // 表现力弹簧回到直角时会短暂越过 0，几何参数必须始终有效。
+    val corner = animatedCorner.coerceIn(0.dp, contentHeight / 2)
     val barShape = if (isFullWidth) {
-        cp.player.app.ui.theme.rememberCpCornerShape(topStart = animatedCorner, topEnd = animatedCorner)
+        cp.player.app.ui.theme.rememberCpCornerShape(topStart = corner, topEnd = corner)
     } else {
-        val clampedCornerDp = animatedCorner.coerceAtMost((contentHeight.value / 2f).dp)
-        cp.player.app.ui.theme.rememberCpCornerShape(clampedCornerDp)
+        cp.player.app.ui.theme.rememberCpCornerShape(corner)
     }
     // 悬浮胶囊顶部额外留出阴影呼吸余量：在常规/收缩裁切时都不会切掉顶边或顶部阴影。
     val topShadowRoom = if (isFullWidth) 0.dp else 12.dp
@@ -514,9 +528,10 @@ internal fun AppNavigationBar(
             }
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
-                val visibleHeight = (placeable.height * (1f - collapse))
-                    .roundToInt()
-                    .coerceAtLeast(0)
+                // 自动收起时保留手势区，进入二级路由后由对应页面接管系统栏。
+                val retained = if (isFullWidth) sanitizedInset.roundToPx().coerceAtMost(placeable.height) else 0
+                val visibleHeight = ((placeable.height - retained) * (1f - collapse) +
+                    retained * (1f - exitFraction.coerceIn(0f, 1f))).roundToInt()
                 layout(placeable.width, visibleHeight) {
                     placeable.placeRelative(0, 0)
                 }
@@ -539,8 +554,6 @@ internal fun AppNavigationBar(
                 } else {
                     Modifier.widthIn(max = 420.dp).fillMaxWidth()
                 })
-                    .height(contentHeight)
-                    .onSizeChanged { onHeightChanged(bodyHeightPx.roundToInt()) }
                     .cpLiquidGlass(
                         preset = if (isFullWidth) {
                             LiquidGlassPreset.Chrome
@@ -557,98 +570,35 @@ internal fun AppNavigationBar(
                 shadowElevation = if (isFullWidth) 0.dp else if (isDark) 6.dp else 4.dp,
                 border = navBarBorder,
             ) {
-                Row(
+                // 系统手势区在栏体外，实测高度仅包括目的地。放大字体时允许原生栏增高。
+                // Surface 将最小宽度传给子布局。放松最小宽度才能让 ShortNavigationBar 等分各项。
+                ShortNavigationBar(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = if (isFullWidth) 12.dp else 10.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
+                        .wrapContentWidth()
+                        .padding(bottom = if (isFullWidth) sanitizedInset else 0.dp)
+                        .then(if (compact) Modifier.height(contentHeight) else Modifier.heightIn(min = contentHeight))
+                        .onSizeChanged { onHeightChanged(it.height) }
+                        .semantics { if (collapse >= 0.95f) hideFromAccessibility() },
+                    windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                    containerColor = Color.Transparent,
                 ) {
-                    tabs.forEachIndexed { index, tab ->
+                    tabs.forEach { tab ->
                         val selected = selectedTabKey == tab.key
                         val label = tab.labelOf(s.navigation)
-                        val indicatorProgress by animateFloatAsState(
-                            targetValue = if (selected) 1f else 0f,
-                            animationSpec = CpMotion.spatialFast(),
-                            label = "navIndicatorScaleX$index",
-                        )
-                        val indicatorAlpha by animateFloatAsState(
-                            targetValue = if (selected) 1f else 0f,
-                            animationSpec = CpMotion.effectsFast(),
-                            label = "navIndicatorAlpha$index",
-                        )
-                        val iconTint by androidx.compose.animation.animateColorAsState(
-                            targetValue = if (selected) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            animationSpec = CpMotion.effectsFast(),
-                            label = "navIconTint$index",
-                        )
-                        val labelColor by androidx.compose.animation.animateColorAsState(
-                            targetValue = if (selected) {
-                                MaterialTheme.colorScheme.secondary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            animationSpec = CpMotion.effectsFast(),
-                            label = "navLabelColor$index",
-                        )
-                        val itemInteractionSource = remember { MutableInteractionSource() }
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .cpPressScale(itemInteractionSource, pressedScale = 0.96f)
-                                .clip(cp.player.app.ui.theme.rememberCpCornerShape(20.dp))
-                                .clickable(
-                                    enabled = collapse < 0.95f,
-                                    onClick = { handleTabClick(tab, selected) },
-                                    role = Role.Tab,
-                                    indication = null,
-                                    interactionSource = itemInteractionSource,
-                                ),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            // M3E ShortNavigationBar 规范：64×32dp 全圆胶囊仅沿 X 轴舒展，体现同一平面切换。
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.size(width = 64.dp, height = 32.dp),
-                            ) {
-                                if (indicatorAlpha > 0.01f) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .graphicsLayer {
-                                                scaleX = (0.35f + 0.65f * indicatorProgress).coerceAtLeast(0.01f)
-                                                alpha = indicatorAlpha
-                                            }
-                                            .background(
-                                                MaterialTheme.colorScheme.secondaryContainer,
-                                                CircleShape,
-                                            ),
-                                    )
-                                }
+                        ShortNavigationBarItem(
+                            selected = selected,
+                            enabled = collapse < 0.95f,
+                            onClick = { handleTabClick(tab, selected) },
+                            icon = {
                                 Icon(
                                     imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = label,
-                                    modifier = Modifier.size(24.dp),
-                                    tint = iconTint,
+                                    contentDescription = if (compact) label else null,
                                 )
-                            }
-                            if (!compact) {
-                                Spacer(Modifier.height(4.dp))
-                                CpText(
-                                    label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = labelColor,
-                                )
-                            }
-                        }
+                            },
+                            label = if (compact) null else {
+                                { CpText(label, maxLines = 1) }
+                            },
+                        )
                     }
                 }
             }
@@ -680,6 +630,7 @@ internal fun AppNavigationRail(
      * 此时标题栏那颗由 [cp.player.app.ui.util.DesktopShell.settingsInRail] 让位。
      */
     showSettingsAction: Boolean = true,
+    settingsSelected: Boolean = false,
     /** 展开态：用户主动切换，持久化在 `AppModel.navRailExpandedFlow`。 */
     expanded: Boolean = false,
     onToggleExpanded: () -> Unit = {},
@@ -687,6 +638,7 @@ internal fun AppNavigationRail(
     shortcuts: List<RailShortcut> = emptyList(),
     selectedShortcut: RailShortcut? = null,
     onSelectShortcut: (RailShortcut) -> Unit = {},
+    onWidthChanged: (Int) -> Unit = {},
 ) {
     val s = cpStrings()
     val profile by AppModel.userProfileFlow.collectAsState()
@@ -714,9 +666,23 @@ internal fun AppNavigationRail(
         }
     }
     val handleRailTabClick = rememberTabClickHandler(onSelect)
+    val short = isCompactHeight()
+    val showLabels = railExpanded || (!short && LocalDensity.current.fontScale < 1.6f)
+    val account: @Composable () -> Unit = {
+        if (onOpenAccount != null && !LocalWindowChromeActive.current) {
+            CpTopBarActionButton(
+                TopBarAction(
+                    icon = { AccountEntryContent(profile?.avatarUrl, s.navigation.account) },
+                    onClick = onOpenAccount,
+                ),
+            )
+        }
+    }
     WideNavigationRail(
         modifier = Modifier
             .fillMaxHeight()
+            .widthIn(max = SidebarMetrics.expandedWidth)
+            .onSizeChanged { onWidthChanged(it.width) }
             .cpLiquidGlass(
                 preset = LiquidGlassPreset.Chrome,
             ),
@@ -725,26 +691,16 @@ internal fun AppNavigationRail(
             containerColor = railContainerColor,
         ),
         arrangement = railArrangement(),
-        contentPadding = railContentPadding(railExpanded),
+        contentPadding = railContentPadding(railExpanded, short),
     ) {
-        // ⚠️ 必须 fillMaxWidth：WideNavigationRail 的内容列按最宽子项量宽（收起时
-        // 只有 50dp 左右），不撑满时 CenterHorizontally 只在自身宽度内居中 —
-        // 搜索/设置那列就贴在栏左边，看着是「没居中」。撑满后才真居中于整栏。
+        // 所有操作都在同一个可滚动视口里。矮横屏或大字号下不裁掉最后几项。
         Column(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (short) 0.dp else 4.dp),
         ) {
-            if (onOpenAccount != null && !LocalWindowChromeActive.current) {
-                // 账号入口与搜索 FAB 同列置顶：平板根页没有顶栏时这是唯一的账号落点，
-                // 形态复用顶栏那颗头像钮（AccountEntryContent），不另造一套。
-                CpTopBarActionButton(
-                    TopBarAction(
-                        icon = { AccountEntryContent(profile?.avatarUrl, s.navigation.account) },
-                        onClick = onOpenAccount,
-                    ),
-                )
-            }
+            // 矮窗口先展示主要目的地，资料入口随其他次级操作一起滚动。
+            if (!short) account()
             // 宽轨自己的展开 / 收起开关：与设置同列，任何档位都在。
             CpTopBarActionButton(
                 TopBarAction(
@@ -756,92 +712,23 @@ internal fun AppNavigationRail(
                             } else {
                                 s.navigation.expandSidebar
                             },
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(CpIconSize.action),
                         )
                     },
                     onClick = onToggleExpanded,
                 ),
             )
-            if (showTopActions) {
-                // M3E 宽轨 56dp 自适应搜索 FAB（收起 56×56 方圆 FAB，展开平滑舒展为带文案的 Extended FAB）
-                val fabInteraction = remember { MutableInteractionSource() }
-                val fabPressed by fabInteraction.collectIsPressedAsState()
-                val fabCorner by animateDpAsState(
-                    targetValue = if (fabPressed) 12.dp else 16.dp,
-                    animationSpec = CpMotion.spatialFast(),
-                    label = "railSearchFabCorner",
-                )
-                val fabShape = cp.player.app.ui.theme.rememberCpCornerShape(fabCorner.coerceAtLeast(0.dp))
-                Surface(
+            if (showTopActions && tabs.none { it.key == MAIN_TAB_SEARCH }) {
+                ExtendedFloatingActionButton(
                     onClick = onOpenSearch,
-                    interactionSource = fabInteraction,
-                    modifier = Modifier
-                        .height(56.dp)
-                        .then(
-                            if (railExpanded) {
-                                Modifier.fillMaxWidth().padding(horizontal = 12.dp)
-                            } else {
-                                Modifier.widthIn(min = 56.dp)
-                            },
-                        )
-                        .cpPressScale(fabInteraction, pressedScale = 0.96f),
-                    shape = fabShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    shadowElevation = 2.dp,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            Icons.Filled.Search,
-                            contentDescription = if (railExpanded) null else s.navigation.tabSearch,
-                            modifier = Modifier.size(24.dp),
-                        )
-                        AnimatedVisibility(
-                            visible = railExpanded,
-                            enter = fadeIn(CpMotion.effectsFast()) + expandHorizontally(CpMotion.spatialFast()),
-                            exit = fadeOut(CpMotion.effectsFast()) + shrinkHorizontally(CpMotion.spatialFast()),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Spacer(Modifier.size(12.dp))
-                                CpText(
-                                    text = s.navigation.tabSearch,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            if (showSettingsAction) {
-                CpTopBarActionButton(
-                    TopBarAction(
-                        icon = {
-                            Icon(
-                                Icons.Filled.Settings,
-                                contentDescription = s.navigation.settings,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        },
-                        onClick = onOpenSettings,
-                    ),
+                    expanded = railExpanded,
+                    icon = {
+                        Icon(Icons.Filled.Search, if (railExpanded) null else s.navigation.tabSearch)
+                    },
+                    text = { CpText(s.navigation.tabSearch, maxLines = 1) },
                 )
             }
-        }
-        Spacer(Modifier.height(12.dp))
-        // ⚠️ 不能 fillMaxHeight + 纵向居中：内容列超过可用高度时，居中排布会把上半截
-        // 挤进顶部账号/搜索/设置那列的领地，第一个主 Tab（首页）就压在设置钮上。
-        // 改为自然高度、顶部对齐，内容组在顶部列下方顺序排布，不回侵。
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+            if (!short) Spacer(Modifier.height(8.dp))
             tabs.forEach { tab ->
                 val selected = selectedTabKey == tab.key
                 val label = tab.labelOf(s.navigation)
@@ -851,48 +738,39 @@ internal fun AppNavigationRail(
                     icon = {
                         Icon(
                             if (selected) tab.selectedIcon else tab.unselectedIcon,
-                            contentDescription = label,
-                            modifier = Modifier.size(24.dp),
+                            contentDescription = if (showLabels) null else label,
                         )
                     },
-                    label = if (railExpanded) {
-                        {
-                            CpText(
-                                label,
-                                fontSize = 12.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-                    } else {
-                        null
-                    },
+                    label = if (showLabels) { { CpText(label, maxLines = 1) } } else null,
                     railExpanded = railExpanded,
-                    colors = WideNavigationRailItemDefaults.colors(
-                        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        selectedTextColorTopIconPosition = MaterialTheme.colorScheme.primary,
-                        selectedTextColorStartIconPosition = MaterialTheme.colorScheme.primary,
-                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        selectedIndicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-                    ),
                 )
             }
-            if (shortcuts.isNotEmpty()) {
-                RailGroupSpacer(railExpanded)
-                shortcuts.forEach { shortcut ->
-                    RailShortcutItem(
-                        shortcut = shortcut,
-                        selected = shortcut == selectedShortcut,
-                        railExpanded = railExpanded,
-                        onClick = { onSelectShortcut(shortcut) },
-                        labels = s.navigation,
-                    )
-                }
+            if (shortcuts.isNotEmpty() || showSettingsAction) {
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = if (short) 4.dp else 8.dp))
+            }
+            if (short) account()
+            shortcuts.forEach { shortcut ->
+                RailShortcutItem(
+                    shortcut = shortcut,
+                    selected = shortcut == selectedShortcut,
+                    railExpanded = railExpanded,
+                    onClick = { onSelectShortcut(shortcut) },
+                    labels = s.navigation,
+                )
+            }
+            if (showSettingsAction) {
+                WideNavigationRailItem(
+                    selected = settingsSelected,
+                    onClick = onOpenSettings,
+                    icon = {
+                        Icon(
+                            if (settingsSelected) Icons.Filled.Settings else Icons.Outlined.Settings,
+                            contentDescription = if (showLabels) null else s.navigation.settings,
+                        )
+                    },
+                    label = if (showLabels) { { CpText(s.navigation.settings, maxLines = 1) } } else null,
+                    railExpanded = railExpanded,
+                )
             }
         }
     }

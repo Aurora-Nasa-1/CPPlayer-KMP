@@ -1,14 +1,11 @@
 package cp.player.app.ui.component
 
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -38,23 +35,18 @@ import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.CpStrings
 import cp.player.app.i18n.cpStrings
-import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpCardSurface
-import cp.player.app.ui.theme.rememberCpCornerShape
 
 /**
  * 歌曲列表页的统一度量。
@@ -655,28 +647,21 @@ private fun LoadMoreError(message: String, onRetry: (() -> Unit)?) {
 /**
  * 内容区次级动作行（添加 / 下载全部 / 排序）。
  *
- * ## 视觉刻意保持改造前的样子
- *
- * 这三个入口在改造前是 `M3ESecondaryActionsRail` 里的**胶囊 chip**
- * （`CircleShape` + `surfaceContainerHigh` + 36dp 高 + 12dp 水平内边距 + 16dp 图标
- * + `labelMedium` 文字）。用户明确要求「三个按钮的样子还原」⇒ 这里复刻同一个
- * `ActionChip`，只是把**数据来源**换成枚举、把**排布**交给壳：
- *
- * - 圆角 / 高度 / 内边距 / 字号与改造前逐像素一致；
- * - 不再横向滚动、不再做「折行时把更多按钮压成纯图标」的自适应 —— 只有三项，
- *   等宽一行即可（那套 `AdaptiveSecondaryActionsFlow` 有 150 行，专为 8 项设计）。
+ * 复用详情页的 36dp 操作胶囊与 48dp 触摸范围。窄窗、大字或长译文下依次换行。
  *
  * ⚠️ [TrackSecondaryAction.Add] 指的是歌单页**原有的那个「添加」入口**：
  * 点开「添加歌曲来源」选择（从别的歌单导入 / 从播放队列添加），不是「新建歌单」，
  * 也不是把当前行加进歌单 —— 这两件事分别在「更多」和行内菜单里。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TrackSecondaryActionRow(spec: TrackSecondarySpec) {
     val s = cpStrings()
-    Row(
-        Modifier.fillMaxWidth(),
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         spec.actions.forEach { action ->
             val (label, icon) = when (action) {
@@ -686,80 +671,11 @@ fun TrackSecondaryActionRow(spec: TrackSecondarySpec) {
             }
             // ⚠️ **不要** `weight(1f)`：改造前这三个 chip 是内容宽度、靠左排列。
             // 拉伸成等宽之后，宽屏上会变成三条 300dp 的横条，与「胶囊」的样子完全不像。
-            TrackActionChip(
+            SecondaryActionChip(
                 label = label,
                 icon = icon,
                 enabled = spec.enabled,
                 onClick = { spec.onAction(action) },
-            )
-        }
-    }
-}
-
-/**
- * 36dp 圆角动作 chip —— 与改造前 `ActionChip` 同一份尺寸与配色，按压时附带 M3E 弹簧圆角收紧反馈。
- *
- * [enabled] 为 false 时置灰且不响应点击（空歌单时「下载全部 / 排序」没有意义）。
- */
-@Composable
-private fun TrackActionChip(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    val contentColor = if (enabled) {
-        MaterialTheme.colorScheme.onSurface
-    } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-    }
-    val interactionSource = remember { MutableInteractionSource() }
-    val rawPressed by interactionSource.collectIsPressedAsState()
-    val latchedPressed = rememberPressLatch(rawPressed && enabled, holdMillis = 110L)
-    val corner by animateDpAsState(
-        targetValue = if (latchedPressed) 10.dp else 18.dp,
-        animationSpec = CpMotion.spatialFast(),
-        label = "trackActionChipCorner",
-    )
-    val shape = rememberCpCornerShape(corner)
-    Surface(
-        shape = shape,
-        color = cpCardSurface(),
-        modifier = modifier
-            .height(TrackListMetrics.secondaryRowHeight)
-            .then(
-                if (enabled) {
-                    Modifier
-                        .cpPressScale(interactionSource)
-                        .clip(shape)
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = ripple(),
-                            onClick = onClick,
-                        )
-                } else {
-                    Modifier.clip(shape)
-                },
-            ),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            CpText(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                color = contentColor,
-                maxLines = 1,
             )
         }
     }
@@ -778,7 +694,7 @@ fun TrackPrimaryActionRow(
     onAction: (TrackPrimaryAction) -> Unit,
 ) {
     val s = cpStrings()
-    val first = actions.first()
+    val first = actions.firstOrNull() ?: return
     val second = actions.getOrNull(1)
 
     if (second == null) {
@@ -788,9 +704,9 @@ fun TrackPrimaryActionRow(
             shapes = ButtonDefaults.shapesFor(TrackListMetrics.primaryRowHeight),
             modifier = Modifier.fillMaxWidth().height(TrackListMetrics.primaryRowHeight),
         ) {
-            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+            Icon(primaryActionIcon(first), contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            CpText(primaryActionLabel(first, s), style = MaterialTheme.typography.titleMedium)
+            CpText(primaryActionLabel(first, s), style = MaterialTheme.typography.titleMedium, maxLines = 1)
         }
         return
     }
@@ -799,7 +715,7 @@ fun TrackPrimaryActionRow(
         onLeadingClick = { onAction(first) },
         leadingContent = {
             Icon(
-                imageVector = Icons.Filled.PlayArrow,
+                imageVector = primaryActionIcon(first),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(24.dp),
@@ -807,6 +723,7 @@ fun TrackPrimaryActionRow(
             Spacer(Modifier.width(10.dp))
             CpText(
                 text = primaryActionLabel(first, s),
+                maxLines = 1,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
@@ -814,7 +731,7 @@ fun TrackPrimaryActionRow(
         onTrailingClick = { onAction(second) },
         trailingContent = {
             Icon(
-                imageVector = Icons.Filled.Shuffle,
+                imageVector = primaryActionIcon(second),
                 contentDescription = primaryActionLabel(second, s),
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(22.dp),
@@ -824,6 +741,11 @@ fun TrackPrimaryActionRow(
         trailingWidth = 66.dp,
         modifier = Modifier.fillMaxWidth().height(TrackListMetrics.primaryRowHeight),
     )
+}
+
+private fun primaryActionIcon(action: TrackPrimaryAction) = when (action) {
+    TrackPrimaryAction.PlayAll -> Icons.Filled.PlayArrow
+    TrackPrimaryAction.Shuffle -> Icons.Filled.Shuffle
 }
 
 @Composable

@@ -280,7 +280,7 @@ class OnboardingLoginPreviewTest {
                     isImporting = false,
                     importMessage = null,
                     loadedProviders = emptyList(),
-                    initialPage = 3,
+                    initialPage = 4,
                     providerSummary = "NetEase Cloud Music",
                     accountSummary = "Guest mode",
                 )

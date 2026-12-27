@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -62,10 +61,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -78,8 +77,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.ui.model.MobilePlayerCustomConfig
@@ -95,15 +94,7 @@ import cp.player.core.playback.RepeatMode
 import kotlinx.coroutines.flow.Flow
 import kotlin.math.abs
 
-/**
- * One mobile player with two focus states. Only the content above the transport
- * changes, so opening lyrics never moves playback or queue controls.
- *
- * The now-playing face follows Apple Music's hierarchy: centered collapse handle,
- * artwork, album eyebrow, title/artist with favorite + more, then timeline and
- * transport. The inline lyric line stays out of this face; full lyrics are one
- * tap away from the bottom bar.
- */
+/** 极简播放器。封面和歌词共享底栏，先测量标题与控件，再把剩余高度交给封面。 */
 @Composable
 internal fun MobileNowPlayingLayout(
     state: PlaybackUiState,
@@ -155,6 +146,7 @@ internal fun MobileNowPlayingLayout(
         val compact = maxHeight < 700.dp || LocalDensity.current.fontScale > 1.25f
         // 窄屏收一点边距，避免 360dp 机型上封面被挤得太小；大屏仍用统一留白。
         val horizontalPadding = when {
+            maxWidth < 340.dp -> 12.dp
             maxWidth < 380.dp -> 20.dp
             maxWidth < 440.dp -> 24.dp
             else -> CpSpacing.playerHorizontal
@@ -170,7 +162,7 @@ internal fun MobileNowPlayingLayout(
                 exit = CpMotion.immersiveBarExit(fromTop = true),
             ) {
                 Box(
-                    Modifier.fillMaxWidth().height(if (compact) 44.dp else 48.dp)
+                    Modifier.fillMaxWidth().height(CpSpacing.touchTarget)
                         .then(dismissGesture),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -208,11 +200,7 @@ internal fun MobileNowPlayingLayout(
             }
             AnimatedContent(
                 targetState = lyricsExpanded,
-                modifier = if (lyricsExpanded) {
-                    Modifier.weight(1f).fillMaxWidth()
-                } else {
-                    Modifier.fillMaxWidth()
-                },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 transitionSpec = { CpMotion.lyricsFocus(expanding = targetState) },
                 label = "mobile-player-focus",
             ) { expanded ->
@@ -267,49 +255,53 @@ internal fun MobileNowPlayingLayout(
                     }
                 } else {
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        // 封面/标题只占内容高度，长屏多出来的高度交给下方控制区，
-                        // 不再全部堆在封面之上。
-                        val titleHeight = if (compact) 84.dp else 100.dp
-                        val artworkGap = if (compact) 8.dp else 12.dp
-                        val topGap = if (compact) 8.dp else 12.dp
-                        val bottomGap = if (compact) 4.dp else 8.dp
-                        val artSize = minOf(
-                            maxWidth,
-                            (maxHeight - titleHeight - artworkGap - topGap - bottomGap)
-                                .coerceAtLeast(0.dp),
-                        )
+                        val artworkGap = if (compact) 8.dp else 16.dp
+                        val bottomGap = if (compact) 0.dp else 8.dp
                         val (artworkSwipeX, artworkSwipeModifier) = rememberPlayerArtworkSwipe(
                             trackId = track.id,
                             onSkipNext = onSkipNext,
                             onSkipPrevious = onSkipPrevious,
                         )
                         val maxSwipeOffsetPx = with(LocalDensity.current) { 104.dp.toPx() }
-                        Column(Modifier.fillMaxWidth()) {
-                            Spacer(Modifier.height(topGap))
-                            PlayerArtwork(
-                                track, state.isPlaying,
-                                Modifier.size(artSize)
-                                    .graphicsLayer {
-                                        val dx = artworkSwipeX.value
-                                        translationX = dx
-                                        rotationZ = (dx / maxSwipeOffsetPx) * 2.5f
-                                        alpha = 1f - (abs(dx) / maxSwipeOffsetPx) * 0.22f
-                                    }
-                                    .then(if (lyricsExpanded) Modifier else artworkModifier)
-                                    .then(dismissGesture)
-                                    .then(artworkSwipeModifier)
-                                    .testTag("player-artwork"),
-                            )
+                        val showAlbum = maxHeight / LocalDensity.current.fontScale.coerceAtLeast(1f) >= 160.dp
+                        Column(Modifier.fillMaxSize()) {
+                            BoxWithConstraints(
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                // 长屏把额外留白按 4:6 分配在封面上下，短屏仍可铺满正方形。
+                                contentAlignment = BiasAlignment(horizontalBias = 0f, verticalBias = -0.2f),
+                            ) {
+                                // 经典视图中封面与标题栏对齐。先测文字和控件，再取剩余区域可容纳的最大正方形。
+                                val artSize = minOf(maxWidth, maxHeight)
+                                PlayerArtwork(
+                                    track, state.isPlaying,
+                                    Modifier.size(artSize)
+                                        .graphicsLayer {
+                                            val dx = artworkSwipeX.value
+                                            translationX = dx
+                                            rotationZ = (dx / maxSwipeOffsetPx) * 2.5f
+                                            alpha = 1f - (abs(dx) / maxSwipeOffsetPx) * 0.22f
+                                        }
+                                        .then(if (lyricsExpanded) Modifier else artworkModifier)
+                                        .then(dismissGesture)
+                                        .then(artworkSwipeModifier)
+                                        .testTag("player-artwork"),
+                                    targetSize = artSize,
+                                    corner = config.coverCornerDp.coerceIn(8, 40).dp,
+                                    elevation = config.coverElevationDp.coerceIn(0, 32).dp,
+                                )
+                            }
                             Spacer(Modifier.height(artworkGap))
                             Column(
-                                Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                Modifier.fillMaxWidth().padding(bottom = if (compact) 0.dp else 8.dp),
                             ) {
-                                AlbumEyebrow(
-                                    album = track.album,
-                                    fallback = s.player.nowPlaying,
-                                    modifier = Modifier.testTag("player-album"),
-                                )
-                                Spacer(Modifier.height(if (compact) 4.dp else 6.dp))
+                                if (showAlbum) {
+                                    AlbumEyebrow(
+                                        album = track.album,
+                                        fallback = s.player.nowPlaying,
+                                        modifier = Modifier.testTag("player-album"),
+                                    )
+                                    Spacer(Modifier.height(if (compact) 4.dp else 6.dp))
+                                }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     TrackHeading(
                                         track = track,
@@ -342,29 +334,25 @@ internal fun MobileNowPlayingLayout(
             }
             AnimatedVisibility(
                 visible = !isImmersive,
-                modifier = if (lyricsExpanded) Modifier else Modifier.weight(1f),
                 enter = CpMotion.immersiveBarEnter(fromTop = false),
                 exit = CpMotion.immersiveBarExit(fromTop = false),
             ) {
-                // 底部播控随歌词展开/收起交叉过渡：主界面走带与歌词态走带高度不同，
-                // 直接 if 切换会跳一帧；AnimatedContent 用 transportSwitch 掩盖高度变化。
-                AnimatedContent(
-                    targetState = lyricsExpanded,
-                    modifier = Modifier.fillMaxWidth()
-                        .then(if (lyricsExpanded) Modifier.weight(1f, fill = false) else Modifier.weight(1f))
-                        .testTag("player-transport"),
-                    transitionSpec = { CpMotion.transportSwitch(toLyrics = targetState) },
-                    label = "mobile-player-transport",
-                ) { expanded ->
-                Column(
-                    Modifier.fillMaxWidth()
-                        .then(if (expanded) Modifier else Modifier.fillMaxSize()),
-                ) {
-                    if (!expanded) Spacer(Modifier.weight(0.25f))
+                // 两种焦点共用同一份时间轴和按键，切换时只改变间距，避免双重进度条和焦点丢失。
+                val controlsGap by animateDpAsState(
+                    targetValue = if (lyricsExpanded || compact) 0.dp else 12.dp,
+                    animationSpec = CpMotion.spatial(),
+                    label = "playerControlGap",
+                )
+                val bottomInset by animateDpAsState(
+                    targetValue = if (lyricsExpanded || compact) 8.dp else 20.dp,
+                    animationSpec = CpMotion.spatial(),
+                    label = "playerControlInset",
+                )
+                Column(Modifier.fillMaxWidth().testTag("player-transport")) {
                     PlayerTimeline(state, positionFlow, initialPositionMs, onSeek)
-                    if (!expanded) Spacer(Modifier.weight(0.15f))
+                    Spacer(Modifier.height(controlsGap.coerceAtLeast(0.dp)))
                     Row(
-                        Modifier.fillMaxWidth().height(if (compact) 72.dp else 84.dp),
+                        Modifier.fillMaxWidth().height(if (compact) 64.dp else 84.dp),
                         horizontalArrangement = if (onShuffle != null || onRepeat != null) {
                             Arrangement.SpaceBetween
                         } else {
@@ -390,7 +378,7 @@ internal fun MobileNowPlayingLayout(
                                 if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 s.player.playOrPause(state.isPlaying),
                                 onTogglePlay, iconSize = 48.dp,
-                                modifier = Modifier.size(72.dp).testTag("player-play-pause"),
+                                modifier = Modifier.size(if (compact) 64.dp else 72.dp).testTag("player-play-pause"),
                             )
                             if (state.isBuffering) {
                                 CpLoadingIndicator(Modifier.align(Alignment.BottomCenter).size(12.dp))
@@ -415,24 +403,23 @@ internal fun MobileNowPlayingLayout(
                         }
                     }
                     state.error?.takeIf(String::isNotBlank)?.let { error ->
-                        // 播放失败的原因要能读完（可能带 URL / 协议名 / 后端报错）。
-                        // 这里不用跑马灯：错误信息滚过去就没了，换行停住更合适。
                         CpText(
                             error, modifier = Modifier.fillMaxWidth(),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.error, textAlign = TextAlign.Center,
-                            maxLines = 3,
+                            maxLines = if (compact) 1 else 3,
+                            reveal = if (compact) CpTextReveal.Marquee else CpTextReveal.None,
                         )
                     }
-                    if (!expanded) Spacer(Modifier.weight(0.15f))
+                    Spacer(Modifier.height(controlsGap.coerceAtLeast(0.dp)))
                     Row(
-                        Modifier.fillMaxWidth().height(if (compact) 56.dp else 64.dp),
+                        Modifier.fillMaxWidth().height(if (compact) CpSpacing.touchTarget else 64.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         PlayerIconButton(
                             Icons.Rounded.Lyrics,
-                            if (expanded) s.player.lyricsCollapse else s.player.lyricsExpand,
+                            if (lyricsExpanded) s.player.lyricsCollapse else s.player.lyricsExpand,
                             onToggleLyrics, selected = lyricsExpanded,
                             modifier = Modifier.testTag("player-lyrics-toggle"),
                         )
@@ -453,12 +440,7 @@ internal fun MobileNowPlayingLayout(
                             modifier = Modifier.testTag("player-queue"),
                         )
                     }
-                    if (expanded) {
-                        Spacer(Modifier.height(8.dp))
-                    } else {
-                        Spacer(Modifier.weight(0.45f))
-                    }
-                }
+                    Spacer(Modifier.height(bottomInset.coerceAtLeast(0.dp)))
                 }
             }
         }
@@ -534,6 +516,9 @@ private fun PlayerArtwork(
     track: TrackSummary,
     isPlaying: Boolean,
     modifier: Modifier,
+    targetSize: Dp = 52.dp,
+    corner: Dp = 12.dp,
+    elevation: Dp = 4.dp,
 ) {
     val scale by animateFloatAsState(
         if (isPlaying) 1f else 0.94f,
@@ -544,15 +529,15 @@ private fun PlayerArtwork(
             scaleX = scale
             scaleY = scale
         },
-        shape = MaterialTheme.shapes.medium,
+        shape = cp.player.app.ui.theme.rememberCpCornerShape(corner),
         color = cpNestedSurface(),
-        shadowElevation = 4.dp,
+        shadowElevation = elevation,
     ) {
         // The parent Surface owns the shape; do not introduce a second corner scale.
         CpArtworkImage(
             request = rememberCoverImageRequest(
                 track.coverUrl,
-                targetPx = 512,
+                targetSizeDp = targetSize,
                 placeholderBucketPx = 128,
             ),
             contentDescription = track.album ?: track.name,
@@ -571,7 +556,7 @@ internal fun PlayerTimeline(
     onSeek: (Long) -> Unit,
     expressiveStyle: Boolean = false,
     useWavy: Boolean = false,
-    showLabels: Boolean = true,
+    showTimeLabels: Boolean = true,
 ) {
     val positionMs = positionFlow?.let { flow ->
         flow.collectAsState(initial = initialPositionMs).value
@@ -590,7 +575,7 @@ internal fun PlayerTimeline(
                     onSeek = onSeek,
                     trackKey = state.currentTrack?.id,
                     onScrubPreview = remember(scrub) { { ms: Long? -> scrub.value = ms } },
-                    modifier = Modifier.fillMaxWidth().testTag("player-seek"),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = CpSpacing.touchTarget).testTag("player-seek"),
                 )
             }
             expressiveStyle -> {
@@ -601,7 +586,7 @@ internal fun PlayerTimeline(
                     enabled = seekable,
                     trackKey = state.currentTrack?.id,
                     onScrubPreview = remember(scrub) { { ms: Long? -> scrub.value = ms } },
-                    modifier = Modifier.fillMaxWidth().testTag("player-seek"),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = CpSpacing.touchTarget).testTag("player-seek"),
                 )
             }
             else -> {
@@ -614,7 +599,7 @@ internal fun PlayerTimeline(
                 )
             }
         }
-        if (showLabels) {
+        if (showTimeLabels) {
             TimelineLabels(
                 state = state,
                 positionMs = positionMs,
@@ -678,21 +663,27 @@ private fun TimelineLabels(
                 )
             }
         } else {
-            val formatQuality = state.formatInfo?.qualityLabel?.takeIf { it.isNotBlank() }
-            val sourceQuality = state.sourceQualityLabel?.takeIf { it.isNotBlank() }
-            val label = when {
-                sourceQuality != null && formatQuality != null -> "$sourceQuality · $formatQuality"
-                sourceQuality != null -> sourceQuality
-                else -> formatQuality
-            }
+            val label = remember(state.sourceQualityLabel, state.formatInfo) { state.playerQualityLabel() }
             if (label != null) {
-                CpText(
-                    label, style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                    textAlign = TextAlign.Center,
-                    reveal = CpTextReveal.Marquee,
-                )
+                BoxWithConstraints(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                    // 音质行不滚动，避免产生只有分隔符与后半段数字的中间帧。
+                    val available = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
+                    val format = state.formatInfo
+                    val sampleRate = format?.sampleRate
+                    val visibleLabel = when {
+                        available >= 116.dp || format == null -> label
+                        available >= 76.dp && format.bitDepth != null && sampleRate != null ->
+                            "${format.bitDepth}bit · ${sampleRate / 1000}kHz"
+                        sampleRate != null -> "${sampleRate / 1000}kHz"
+                        else -> label
+                    }
+                    CpAutoSizeText(
+                        visibleLabel, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                        minFontSize = 10.sp, modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center, reveal = CpTextReveal.Hover,
+                    )
+                }
             }
         }
         CpText(

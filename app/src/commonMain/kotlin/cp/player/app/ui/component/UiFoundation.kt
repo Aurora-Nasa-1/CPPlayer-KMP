@@ -20,13 +20,12 @@ import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.WindowAdaptiveInfo
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -74,18 +73,12 @@ val LocalEmbeddedInPane = staticCompositionLocalOf { false }
 /**
  * 按 Material 3 Adaptive 提供的窗口尺寸类发布 [LocalIsExpanded]。
  *
- * 必须挂在**根 Navigator 之上**（见 `App.kt`）：`MainScreen` 内部也 provide 了这个 local，
- * 但 push 出去的路由页与 `MainScreen` 在 Navigator 里是**兄弟节点**，拿不到它 ——
- * 于是设置 / 账号 / 引导 / 首页生成歌单这些路由页在宽窗口上读到的都是默认 `false`，
- * 也就是一律走手机布局。两处 provide 的值同源（都是窗口宽度），内层覆盖无害。
- *
- * 局部容器仍可基于实际可用宽度调整内部密度；窗口级布局统一以 Adaptive 尺寸类为准。
+ * 根导航、全屏播放器和弹层共用同一份窗口信息；页面内部按扣除侧栏后的 [LocalContentLayout] 排版。
  */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun ProvideIsExpanded(content: @Composable () -> Unit) {
-    @Suppress("DEPRECATION")
-    val adaptiveInfo = currentWindowAdaptiveInfo()
+    val adaptiveInfo = currentWindowAdaptiveInfoV2()
     CompositionLocalProvider(
         LocalIsExpanded provides CpBreakpoints.isExpanded(adaptiveInfo),
         LocalWindowAdaptiveInfo provides adaptiveInfo,
@@ -266,13 +259,8 @@ fun isTabletLayout(): Boolean {
         CpBreakpoints.isAtLeastMedium(info)
 }
 
-@OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-fun isWindowAdaptiveExpanded(): Boolean {
-    @Suppress("DEPRECATION")
-    val adaptiveInfo = currentWindowAdaptiveInfo()
-    return CpBreakpoints.isExpanded(adaptiveInfo)
-}
+fun isWindowAdaptiveExpanded(): Boolean = LocalIsExpanded.current
 
 @Composable
 fun PageHeader(

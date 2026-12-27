@@ -1,6 +1,6 @@
 package cp.player.app.ui.component
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,58 +17,46 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
+import cp.player.app.i18n.cpStrings
 import cp.player.app.presentation.search.loadSearchSuggestions
-import cp.player.app.ui.util.DesktopShell
-import kotlinx.coroutines.ensureActive
+import cp.player.app.ui.theme.cpCardSurface
+import cp.player.app.ui.theme.cpNestedSurface
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.ensureActive
 
-/** 搜索框高度。标题栏 44dp，上下各留 6dp。 */
-private val SearchFieldHeight = 32.dp
-
-/** 搜索框（含下拉）的最大宽度。再宽就失去「输入框」的观感了。 */
-private val SearchFieldMaxWidth = 420.dp
+private val SearchFieldMaxWidth = 520.dp
 
 /**
- * 桌面标题栏里的全局搜索入口：输入框 + 建议下拉。
- *
- * ## 为什么保持 `32dp` 紧凑自绘而不强迁原生 56dp `SearchBar`
- *
- * 标题栏总高仅有 `44dp`（[TitleBarHeight]），两侧紧邻 [WindowDragRegion]，且原生
- * `ExpandedDockedSearchBar` 在桌面端会打开独立 `Popup` 窗口（拖动主窗口时定位与阴影容易
- * 错位）。因此这里保留紧凑尺寸与内联浮层，仅补齐 M3E 的焦点描边、清除动效、防抢焦水波纹与
- * 键盘上下键选词体验。
+ * 桌面 44dp 拖动栏内的紧凑搜索。建议与输入框共享锚点，拖动窗口时不需要同步独立的 Popup。
+ * 搜索框两侧多出的空间交给原生拖拽区域。
  */
 @Composable
 internal fun TitleBarSearch(
     onSearch: (String) -> Unit,
     dragArea: @Composable (Modifier) -> Unit,
-    // JBR 模式专用：挂在搜索框锚点容器上，把它登记成「客户区」（原生 hit-test 不抢）。
-    // 无边框模式传空即可 —— 拖拽由 [dragArea] 的原生 hit-test 承担，互不相干。
-    fieldModifier: Modifier = Modifier,
+    focusRequest: Long,
+    onFocusHandled: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var query by remember { mutableStateOf("") }
     var focused by remember { mutableStateOf(false) }
-    val suggestions = rememberSearchSuggestions(query)
+    val suggestions = rememberSearchSuggestions(if (focused) query.trim() else "")
     val expanded = focused && query.isNotBlank() && suggestions.isNotEmpty()
     var highlightedIndex by remember(suggestions) { mutableIntStateOf(-1) }
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
-    val focusNonce = DesktopShell.focusGlobalSearchNonce
-    LaunchedEffect(focusNonce) {
-        if (focusNonce > 0L) {
-            runCatching { focusRequester.requestFocus() }
-        }
-    }
+    val s = cpStrings()
+    val fontScale = LocalDensity.current.fontScale
+    val glass = LocalLiquidGlassEnabled.current
 
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         dragArea(Modifier.weight(1f).fillMaxHeight())
 
-        // 锚点容器：宽 = min(可用宽度, 420dp)，下拉的宽度与横向位置都对齐到这里。
-        // ⚠️ 高度刻意**不写死**（写死 44dp 会把子节点的测量高度一起钉住，见 [CpAnimatedSuggestionDropdown]）。
-        Box(Modifier.widthIn(max = SearchFieldMaxWidth).fillMaxWidth().fillMaxHeight().then(fieldModifier)) {
+        BoxWithConstraints(Modifier.widthIn(max = SearchFieldMaxWidth).fillMaxWidth().fillMaxHeight()) {
+            val hint = if (maxWidth < 264.dp * fontScale) s.navigation.tabSearch else s.library.searchFieldHint
             CpSearchField(
                 query = query,
                 onQueryChange = { query = it },
@@ -89,10 +77,11 @@ internal fun TitleBarSearch(
                     if (!it) highlightedIndex = -1
                 },
                 focusRequester = focusRequester,
-                // 32dp 高的紧凑档：字形与图标都比页面里那一版小一档（由 [CpSearchField] 自行切换）。
-                // 默认走 cpCardSurface()，在 surfaceContainerLow 标题栏上保持清透立体感。
+                placeholder = hint,
                 textStyle = MaterialTheme.typography.bodyMedium,
-                height = SearchFieldHeight,
+                containerColor = if (glass) cpNestedSurface() else MaterialTheme.colorScheme.surfaceContainerHighest,
+                focusedContainerColor = if (glass) cpCardSurface() else MaterialTheme.colorScheme.surfaceContainerHigh,
+                height = if (fontScale > 1.3f) 40.dp else 36.dp,
                 onNavigateSuggestion = { delta ->
                     if (!expanded) return@CpSearchField false
                     highlightedIndex = when {
@@ -118,6 +107,12 @@ internal fun TitleBarSearch(
                 },
                 modifier = Modifier.fillMaxWidth().align(Alignment.Center),
             )
+            // 与输入框放在同一层子组合内，避免首次展开后的焦点请求早于节点挂载。
+            LaunchedEffect(focusRequest) {
+                if (focusRequest > 0L && focusRequester.requestFocus()) {
+                    onFocusHandled(focusRequest)
+                }
+            }
             CpAnimatedSuggestionDropdown(
                 visible = expanded,
                 suggestions = suggestions,
@@ -147,14 +142,11 @@ internal fun TitleBarSearch(
  */
 @Composable
 private fun rememberSearchSuggestions(query: String): List<String> {
-    var suggestions by remember { mutableStateOf(emptyList<String>()) }
+    // 旧结果不能留在新查询的防抖窗口内，否则快速按回车会误选上一个关键词。
+    var suggestions by remember(query) { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(query) {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) {
-            suggestions = emptyList()
-            return@LaunchedEffect
-        }
-        val loaded = loadSearchSuggestions(trimmed).orEmpty()
+        if (query.isEmpty()) return@LaunchedEffect
+        val loaded = loadSearchSuggestions(query).orEmpty()
         coroutineContext.ensureActive()
         suggestions = loaded
     }

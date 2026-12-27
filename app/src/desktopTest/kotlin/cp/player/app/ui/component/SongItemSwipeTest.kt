@@ -79,8 +79,10 @@ class SongItemSwipeTest {
                             track = sampleTrack,
                             onClick = { clicks++ },
                             onLongClick = { longClicks++ },
-                            onPlayNext = { playNextCount++ },
-                            onAddToQueue = { addToQueueCount++ },
+                            actions = SongMenuActions(
+                                onPlayNext = { playNextCount++ },
+                                onAddToQueue = { addToQueueCount++ },
+                            ),
                             swipeEnabled = swipeEnabled,
                             selectionMode = selectionMode,
                         )
@@ -233,8 +235,10 @@ class SongItemSwipeTest {
                         track = sampleTrack,
                         onClick = { clicks++ },
                         onLongClick = { longClicks++ },
-                        onPlayNext = { playNextCount++ },
-                        onAddToQueue = { addToQueueCount++ },
+                        actions = SongMenuActions(
+                            onPlayNext = { playNextCount++ },
+                            onAddToQueue = { addToQueueCount++ },
+                        ),
                         modifier = Modifier.width(400.dp).testTag("song_item"),
                     )
                 }

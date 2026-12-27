@@ -5,13 +5,12 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
@@ -34,6 +32,8 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -53,6 +53,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -78,44 +80,17 @@ import kotlin.math.roundToInt
 // 桌面底栏：左 / 中 / 右 三区
 // =====================================================================
 
-/**
- * 桌面底部迷你播放器的**版式本体**（无 `SharedTransitionScope`、无 AppModel 依赖，
- * 封面与曲目信息以 slot 传入）—— 便于 `ImageComposeScene` 离屏核对各窗口宽度下的排布。
- *
- * ## 三区怎么分
- *
- * 中区（走带）**必须**在视觉中心：它是这一屏的主控件，窗口一拉宽就看见按钮往右漂，
- * 会以为布局错位。所以宽度足够时左区和右区**等权**（[MiniZoneThreshold] 以上），
- * 右区内容靠 `CenterEnd` 贴边 —— 这样中区正好落在整条底栏的中线上。
- *
- * 左区里真正显示歌名的那块**有上限**（[MINI_INFO_MAX_WIDTH]）：1280 / 1920 下如果让它
- * 一路吃掉剩余宽度，歌名与「喜欢」之间会空出一大片，而歌名又永远滚不起来 ——
- * 那正是「左边控制最大显示范围」要解决的问题。超出的部分交给 [CpText] 的跑马灯 /
- * 悬停浮出（见 `CpTextReveal`），而不是把整行拉长。
- *
- * 宽度分档只做一件事：窄到 560dp 以下就收掉音质文字（只留一个图标甚至整块收起）。
- * 音量**不占常驻宽度** —— 点击才浮出滑杆弹层，见 [MiniVolumeControl]。
- */
 private val MINI_INFO_MAX_WIDTH = 460.dp
+private val MiniBarButtonSize = 40.dp
 
-/**
- * 底栏小按钮的边长。
- *
- * 音量弹层的锚点偏移要按「按钮高」算（见 [MiniVolumeControl]），所以抽成常量 ——
- * 两处各写一个 `32.dp` 的话，哪天按钮改大，弹层就会压到按钮上。
- */
-private val MiniBarButtonSize = 32.dp
+/** 用去除侧栏、外边距之后的内部宽度判断。窄窗分两行，宽窗把播放键对准中央。 */
+internal enum class MiniBarLayout { Stacked, Inline, Centered }
 
-/**
- * 左右等权（中区严格居中）的宽度下限。
- *
- * 取 760dp 而不是「窗口最小宽度 900dp」：这里量的是**底栏内部**的可用宽度
- * （窗口宽 - 两侧留白 - 底栏内边距），900dp 的窗口到这一层只剩 ~860dp。
- * 760 之下左右各只剩 < 294dp，右区那一排（队列 + 音量 + 音质 + 更多，约 168dp；
- * 音量收进弹层后省下了一条 84dp 的滑轨）
- * 就会把左区挤到只剩两个字，此时宁可让中区偏一点，也要保住歌名的可读宽度。
- */
-private val MiniZoneThreshold = 760.dp
+internal fun desktopMiniBarLayout(width: Dp, fontScale: Float): MiniBarLayout = when {
+    width < if (fontScale >= 1.4f) 672.dp else 616.dp -> MiniBarLayout.Stacked
+    width < if (fontScale >= 1.4f) 864.dp else 760.dp -> MiniBarLayout.Inline
+    else -> MiniBarLayout.Centered
+}
 
 @Composable
 internal fun MiniPlayerDesktopBar(
@@ -146,21 +121,12 @@ internal fun MiniPlayerDesktopBar(
             bottom = if (isDocked) 2.dp else 4.dp,
         ),
     ) {
-        // 桌面窗口最窄 900dp；这一档只在「侧栏把宽度吃掉」时才会命中。
-        // 音量不再占常驻横向空间（点击才浮出弹层），所以只剩音质这一档。
-        val showQualityChip = maxWidth >= 560.dp
-        val centeredTransport = maxWidth >= MiniZoneThreshold
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // ── 左区：封面 + 曲目信息（80% 稳态限宽）+ 右对齐固定位置的收藏按钮 ──
-            //
-            // 收藏（喜欢）按钮通过 Spacer(weight(1f)) 右对齐锚定在左区最右侧，
-            // 永久固定不动（不随单句歌词或歌名长短发生哪怕 1 像素位移）；
-            // 文本区域最大宽度由 [rememberStableTrackInfoWidth] 计算出的稳态宽度控制：
-            // - 未显示歌词：完整显示作者与歌名，不截断；
-            // - 有歌词：按标题与全部歌词的 80% 分位数定宽，极端长歌词平滑滚动。
+        val scale = LocalDensity.current.fontScale
+        val layout = desktopMiniBarLayout(maxWidth, scale)
+        val stacked = layout == MiniBarLayout.Stacked
+        val labelSpace = if (stacked) 420.dp else 720.dp
+        val showQualityLabel = maxWidth >= labelSpace && scale < 1.4f
+        val lead: @Composable RowScope.() -> Unit = {
             BoxWithConstraints(Modifier.weight(1f)) {
                 val maxTextWidth = (maxWidth - 48.dp - 12.dp - 16.dp - MiniBarButtonSize)
                     .coerceAtLeast(0.dp)
@@ -196,133 +162,117 @@ internal fun MiniPlayerDesktopBar(
                     )
                 }
             }
-
-            Spacer(Modifier.width(10.dp))
-
-            // ── 中区：M3E 播控胶囊（随机 / 上一首 / 播放 / 下一首 / 循环）──
-            Surface(
-                shape = CircleShape,
-                color = if (isDocked) {
-                    Color.Transparent
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.42f)
-                },
+        }
+        val transport: @Composable () -> Unit = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(
-                        horizontal = if (isDocked) 0.dp else 6.dp,
-                        vertical = if (isDocked) 0.dp else 3.dp,
-                    ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    MiniBarIconButton(
-                        icon = Icons.Rounded.Shuffle,
-                        contentDescription = s.player.shuffle,
-                        onClick = onShuffle,
-                        active = state.shuffleEnabled,
-                    )
-                    MiniBarIconButton(
-                        icon = Icons.Rounded.SkipPrevious,
-                        contentDescription = s.player.previousTrack,
-                        onClick = onSkipPrev,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                    CpPlayPauseButton(
-                        isPlaying = state.isPlaying,
-                        onClick = onTogglePlay,
-                        size = 40.dp,
-                        isLoading = state.isBuffering,
-                    )
-                    MiniBarIconButton(
-                        icon = Icons.Rounded.SkipNext,
-                        contentDescription = s.player.nextTrack,
-                        onClick = onSkipNext,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                    MiniBarIconButton(
-                        icon = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                        contentDescription = s.player.repeat,
-                        onClick = onRepeat,
-                        active = state.repeatMode != RepeatMode.OFF,
-                    )
-                }
-            }
-
-            Spacer(Modifier.width(10.dp))
-
-            // ── 右区：队列 / 音量 / 音质 / 更多 ──
-            val rightCluster = @Composable {
-                MiniRightCluster(
-                    state = state,
-                    qualityLevel = qualityLevel,
-                    showQualityChip = showQualityChip,
-                    onQueue = onQueue,
-                    onMore = onMore,
-                    onVolumeChange = onVolumeChange,
-                    onVolumeWheel = { deltaY ->
-                        onVolumeChange(miniPlayerWheelVolume(state.volume, deltaY))
-                    },
-                    onQualityChange = onQualityChange,
+                MiniBarIconButton(
+                    icon = Icons.Rounded.Shuffle,
+                    contentDescription = s.player.shuffle,
+                    onClick = onShuffle,
+                    active = state.shuffleEnabled,
+                )
+                MiniBarIconButton(
+                    icon = Icons.Rounded.SkipPrevious,
+                    contentDescription = s.player.previousTrack,
+                    onClick = onSkipPrev,
+                    iconSize = 24.dp,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+                CpPlayPauseButton(
+                    isPlaying = state.isPlaying,
+                    onClick = onTogglePlay,
+                    size = 48.dp,
+                    isLoading = state.isBuffering,
+                )
+                MiniBarIconButton(
+                    icon = Icons.Rounded.SkipNext,
+                    contentDescription = s.player.nextTrack,
+                    onClick = onSkipNext,
+                    iconSize = 24.dp,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+                MiniBarIconButton(
+                    icon = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                    contentDescription = s.player.repeat,
+                    onClick = onRepeat,
+                    active = state.repeatMode != RepeatMode.OFF,
                 )
             }
-            if (centeredTransport) {
-                // 与左区等权、内容贴右：中区因此落在整条底栏的中线上。
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    rightCluster()
+        }
+        val quality: @Composable () -> Unit = {
+            QualityMenuChip(
+                level = qualityLevel,
+                onSelect = onQualityChange,
+                compact = !showQualityLabel,
+                modifier = Modifier.widthIn(max = 112.dp),
+            )
+        }
+        val volume: @Composable () -> Unit = {
+            MiniVolumeControl(
+                volume = state.volume,
+                onVolumeChange = onVolumeChange,
+                onVolumeWheel = { deltaY ->
+                    onVolumeChange(miniPlayerWheelVolume(state.volume, deltaY))
+                },
+            )
+        }
+        val tools: @Composable () -> Unit = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                MiniBarIconButton(
+                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                    contentDescription = s.player.queue,
+                    onClick = onQueue,
+                )
+                if (!stacked) {
+                    volume()
+                    quality()
                 }
-            } else {
-                rightCluster()
+                MiniBarIconButton(
+                    icon = Icons.Rounded.MoreVert,
+                    contentDescription = s.player.more,
+                    onClick = onMore,
+                )
+            }
+        }
+        if (stacked) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    lead()
+                    tools()
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    quality()
+                    transport()
+                    volume()
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                lead()
+                Spacer(Modifier.width(10.dp))
+                transport()
+                Spacer(Modifier.width(10.dp))
+                if (layout == MiniBarLayout.Centered) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { tools() }
+                } else {
+                    tools()
+                }
             }
         }
     }
 }
 
-/** 右区那一排：队列、音量（点击浮出滑杆）、音质、更多。 */
-@Composable
-private fun MiniRightCluster(
-    state: PlaybackUiState,
-    qualityLevel: String,
-    showQualityChip: Boolean,
-    onQueue: () -> Unit,
-    onMore: () -> Unit,
-    onVolumeChange: (Float) -> Unit,
-    onVolumeWheel: (Float) -> Unit,
-    onQualityChange: (String) -> Unit,
-) {
-    val s = cpStrings()
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        MiniBarIconButton(
-            icon = Icons.AutoMirrored.Rounded.QueueMusic,
-            contentDescription = s.player.queue,
-            onClick = onQueue,
-        )
-        MiniVolumeControl(
-            volume = state.volume,
-            onVolumeChange = onVolumeChange,
-            onVolumeWheel = onVolumeWheel,
-        )
-        if (showQualityChip) {
-            QualityMenuChip(level = qualityLevel, onSelect = onQualityChange)
-        }
-        MiniBarIconButton(
-            icon = Icons.Rounded.MoreVert,
-            contentDescription = s.player.more,
-            onClick = onMore,
-        )
-    }
-}
-
-/**
- * 底栏的小图标按钮：**静止时没有任何底色**，hover / press 反馈统一用 M3 自带 ripple。
- *
- * 以前这里自己给 hover 加一层薄底色，而 `Surface(onClick)` 还会叠一层 ripple 状态层，
- * 同一控件出现两种悬停样式；自定义底色动画又用弹簧，先深后浅地闪一下。现在只保留
- * 激活态（随机 / 循环 / 已收藏）的主色图标，不给按钮常驻底色。
- */
+/** 原生图标按钮负责按压变形、聚焦与波纹。选中的播放模式和收藏保留色块。 */
 @Composable
 internal fun MiniBarIconButton(
     icon: ImageVector,
@@ -330,22 +280,10 @@ internal fun MiniBarIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = MiniBarButtonSize,
-    iconSize: Dp = 18.dp,
+    iconSize: Dp = 20.dp,
     active: Boolean = false,
     tint: Color? = null,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val corner by androidx.compose.animation.core.animateDpAsState(
-        targetValue = when {
-            pressed -> 10.dp
-            active -> 12.dp
-            else -> size / 2
-        },
-        animationSpec = CpMotion.spatialFast(),
-        label = "miniBarBtnCorner",
-    )
-    val buttonShape = cp.player.app.ui.theme.rememberCpCornerShape(corner.coerceAtLeast(0.dp))
     val containerColor by animateColorAsState(
         targetValue = if (active) {
             MaterialTheme.colorScheme.secondaryContainer
@@ -364,23 +302,13 @@ internal fun MiniBarIconButton(
         animationSpec = CpMotion.effectsFast(),
         label = "miniBarBtnTint",
     )
-    Surface(
+    IconButton(
         onClick = onClick,
-        modifier = modifier
-            .size(size)
-            .cpPressScale(interactionSource, pressedScale = 0.90f),
-        shape = buttonShape,
-        color = containerColor,
-        interactionSource = interactionSource,
+        modifier = modifier.size(size).semantics { if (active) selected = true },
+        shapes = IconButtonDefaults.shapes(),
+        colors = IconButtonDefaults.iconButtonColors(containerColor = containerColor, contentColor = iconTint),
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                modifier = Modifier.size(iconSize),
-                tint = iconTint,
-            )
-        }
+        Icon(icon, contentDescription, Modifier.size(iconSize))
     }
 }
 
@@ -650,7 +578,8 @@ internal fun rememberStableTrackInfoWidth(
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
 
-    return remember(track.id, lyrics, maxLimit, titleStyle, lyricStyle) {
+    // 拖动窗口时只裁剪可用宽度，不随每个像素的变化重新测整首歌词。
+    val naturalWidth = remember(track.name, track.artist, lyrics, textMeasurer, density, titleStyle, lyricStyle) {
         with(density) {
             val titleWidth = textMeasurer.measure(track.name, titleStyle).size.width.toDp()
 
@@ -660,13 +589,10 @@ internal fun rememberStableTrackInfoWidth(
                 text.ifBlank { null }
             }.orEmpty()
 
-            val effectiveMax = maxLimit.coerceAtLeast(0.dp)
-            val effectiveMin = minLimit.coerceAtMost(effectiveMax)
-
             if (validLines.isEmpty()) {
                 // 状态一：未显示歌词，完整显示作者/标题
                 val artistWidth = textMeasurer.measure(track.artist, lyricStyle).size.width.toDp()
-                maxOf(titleWidth, artistWidth).coerceIn(effectiveMin, effectiveMax)
+                maxOf(titleWidth, artistWidth)
             } else {
                 // 状态二：有歌词，计算全部歌词大约平均的 80% 长度（第 80 百分位数）
                 val sortedLyricWidths = validLines
@@ -676,8 +602,10 @@ internal fun rememberStableTrackInfoWidth(
                 val p80Index = ((sortedLyricWidths.size - 1) * 0.8f).roundToInt()
                 val lyricP80Width = sortedLyricWidths.getOrElse(p80Index) { 0.dp }
 
-                maxOf(titleWidth, lyricP80Width).coerceIn(effectiveMin, effectiveMax)
+                maxOf(titleWidth, lyricP80Width)
             }
         }
     }
+    val limit = maxLimit.coerceAtLeast(0.dp)
+    return naturalWidth.coerceIn(minLimit.coerceIn(0.dp, limit), limit)
 }

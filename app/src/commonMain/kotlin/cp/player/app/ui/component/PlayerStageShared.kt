@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Favorite
@@ -260,10 +259,11 @@ internal fun PlayerTrackInfoBlock(
     titleStyle: TextStyle,
     artistStyle: TextStyle,
     onArtistClick: ((ArtistSummary) -> Unit)?,
-    onLike: () -> Unit,
+    onLike: (() -> Unit)?,
     onOpenMv: ((Long) -> Unit)?,
     onOpenAudioEngine: (() -> Unit)?,
     showMetaChips: Boolean = true,
+    showQualityBadge: Boolean = true,
     touchFriendly: Boolean = false,
     outlinedQualityBadge: Boolean = false,
     titleModifier: Modifier = Modifier,
@@ -324,15 +324,17 @@ internal fun PlayerTrackInfoBlock(
                         )
                     }
                 }
-                PlayerInlineActionButton(
-                    icon = if (state.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    label = if (state.isFavorite) s.player.unfavoriteTrack else s.player.favoriteTrack,
-                    active = state.isFavorite,
-                    size = actionSize,
-                    iconSize = CpSpacing.playerFavoriteIcon,
-                    showTooltip = !touchFriendly,
-                    onClick = onLike,
-                )
+                if (onLike != null) {
+                    PlayerInlineActionButton(
+                        icon = if (state.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        label = if (state.isFavorite) s.player.unfavoriteTrack else s.player.favoriteTrack,
+                        active = state.isFavorite,
+                        size = actionSize,
+                        iconSize = CpSpacing.playerFavoriteIcon,
+                        showTooltip = !touchFriendly,
+                        onClick = onLike,
+                    )
+                }
             }
         }
         if (showMetaChips) {
@@ -340,6 +342,7 @@ internal fun PlayerTrackInfoBlock(
                 state = state,
                 onOpenAudioEngine = onOpenAudioEngine,
                 outlinedQualityBadge = outlinedQualityBadge,
+                showQualityBadge = showQualityBadge,
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             )
         }
@@ -384,22 +387,27 @@ internal fun PlayerInlineActionButton(
     }
 }
 
+/** 本地音频可能没有编解码器名称，展示前剔除空片段和多余分隔符。 */
+internal fun PlaybackUiState.playerQualityLabel(): String? =
+    listOfNotNull(sourceQualityLabel, formatInfo?.qualityLabel)
+        .flatMap { it.split('·') }
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .joinToString(" · ")
+        .ifEmpty { null }
+
 @Composable
 internal fun PlayerMetaBadgeRow(
     state: PlaybackUiState,
     onOpenAudioEngine: (() -> Unit)?,
     modifier: Modifier = Modifier,
     outlinedQualityBadge: Boolean = false,
+    showQualityBadge: Boolean = true,
 ) {
     val s = cpStrings()
     val colors = MaterialTheme.colorScheme
-    val formatQuality = state.formatInfo?.qualityLabel?.takeIf { it.isNotBlank() }
-    val sourceQuality = state.sourceQualityLabel?.takeIf { it.isNotBlank() }
-    val qualityLabel = when {
-        sourceQuality != null && formatQuality != null -> "$sourceQuality · $formatQuality"
-        sourceQuality != null -> sourceQuality
-        else -> formatQuality
-    }
+    val qualityLabel = if (showQualityBadge) state.playerQualityLabel() else null
     val isAndroid = cp.player.app.platform.isAndroidPlatform()
     val vipActive = cp.player.core.license.VipLicenseManager.licenseState.collectAsState().value.isActivated
     val engineKey = AppModel.audioEngineFlow.collectAsState().value

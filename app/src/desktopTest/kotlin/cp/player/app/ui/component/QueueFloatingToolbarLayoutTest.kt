@@ -2,19 +2,32 @@ package cp.player.app.ui.component
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import cp.player.app.readPng
+import cp.player.app.ui.model.MobilePlayerCustomConfig
+import cp.player.app.ui.model.MobilePlayerStyle
 import cp.player.app.ui.theme.CpTheme
 import cp.player.app.ui.theme.ThemeMode
+import cp.player.core.music.TrackSummary
+import cp.player.core.playback.PlaybackUiState
 import cp.player.core.playback.QueueItem
 import cp.player.core.playback.RepeatMode
 import java.io.File
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
@@ -100,19 +113,25 @@ class QueueFloatingToolbarLayoutTest {
                 val bg = capsuleArgb
                 val bgXs = (0 until image.width).filter { image.getRGB(it, y) == bg }
                 assertTrue(bgXs.isNotEmpty(), "工具条中心行必须出现胶囊容器底色 ($suffix)")
-                val capsuleLeft = bgXs.min()
-                val capsuleRight = bgXs.max()
-                assertTrue(
-                    abs((capsuleLeft + capsuleRight) - image.width) <= 4,
-                    "胶囊必须水平居中，实测左右边界 $capsuleLeft / $capsuleRight ($suffix)",
-                )
-
                 // M3E 连通组（随机/循环选中态）与右侧更多按钮都必须可见。
                 val selectedXs = (0 until image.width).filter { image.getRGB(it, y) == selectedArgb }
                 val moreXs = (0 until image.width).filter { image.getRGB(it, y) == moreBgArgb }
                 assertTrue(selectedXs.size >= 40, "两个连通选中按钮应出现在工具条左侧 ($suffix)")
                 assertTrue(moreXs.size >= 20, "更多按钮应出现在工具条右侧 ($suffix)")
                 assertTrue(moreXs.min() > selectedXs.max(), "更多按钮必须位于 M3E 按钮组右侧 ($suffix)")
+
+                // 浅色下列表行和工具条使用同一个 surfaceContainerLowest。
+                // 从两端按钮向外测相邻的连续底色，遇到胶囊描边即停，不跨到下方列表。
+                fun capsuleEdge(xs: IntProgression): Int = xs
+                    .dropWhile { image.getRGB(it, y) != bg }
+                    .takeWhile { image.getRGB(it, y) == bg }
+                    .lastOrNull() ?: error("找不到工具条边缘 ($suffix)")
+                val capsuleLeft = capsuleEdge(selectedXs.min() - 1 downTo 0)
+                val capsuleRight = capsuleEdge(moreXs.max() + 1 until image.width)
+                assertTrue(
+                    abs((capsuleLeft + capsuleRight) - image.width) <= 4,
+                    "胶囊必须水平居中，实测左右边界 $capsuleLeft / $capsuleRight ($suffix)",
+                )
             } finally {
                 scene.close()
             }
@@ -123,11 +142,8 @@ class QueueFloatingToolbarLayoutTest {
     fun `接下来界面满足无关闭按钮分层大圆角无阴影M3E按钮组与渐暗浮层接线`() {
         val sheet = readSource("src/commonMain/kotlin/cp/player/app/ui/component/QueueBottomSheet.kt")
         val host = readSource("src/commonMain/kotlin/cp/player/app/ui/component/ModernPlayerView.kt")
-        val layout = readSource("src/commonMain/kotlin/cp/player/app/ui/component/MobileNowPlayingLayout.kt")
         assertTrue("shuffleEnabled = state.shuffleEnabled" in host, "三段式播放器应把随机状态传给队列弹层")
         assertTrue("onRepeat = onRepeat" in host, "三段式播放器应把循环回调传给队列弹层")
-        assertFalse("Icons.Rounded.Shuffle" in layout, "主界面传输行不应再出现随机按钮")
-        assertFalse("Icons.Rounded.Repeat" in layout, "主界面传输行不应再出现循环按钮")
 
         // 手机端取消 X 关闭按钮（仅桌面侧边抽屉传 onClose）
         assertTrue("onClose = null," in sheet, "移动端 QueueBottomSheet 应取消右上角 X 关闭按钮")
@@ -142,5 +158,62 @@ class QueueFloatingToolbarLayoutTest {
         assertTrue("Brush.verticalGradient(" in sheet, "更多浮层应使用从上而下的渐暗背景")
         assertTrue("QueueOverlayActionButton(" in sheet, "更多浮层应包含悬浮矩形操作按钮")
         assertTrue("QueueFloatingToolbar {" in sheet, "队列工具条必须使用自定义居中胶囊容器")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `classic player exposes independent shuffle repeat play and queue targets`() = runComposeUiTest {
+        val clicks = mutableListOf<String>()
+        val state = PlaybackUiState(
+            currentTrack = TrackSummary(
+                id = "local://audio/classic",
+                name = "测试曲目",
+                artist = "歌手",
+                album = "专辑",
+                coverUrl = null,
+                durationMs = 180_000L,
+            ),
+            durationMs = 180_000L,
+        )
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
+                CpTheme(themeMode = ThemeMode.DARK) {
+                    MobileNowPlayingLayout(
+                        state = state,
+                        config = MobilePlayerCustomConfig(style = MobilePlayerStyle.Minimal),
+                        lyricsExpanded = false,
+                        supportsComments = true,
+                        onBack = {},
+                        onToggleLyrics = {},
+                        onToggleTranslation = {},
+                        onTogglePlay = { clicks += "play" },
+                        onSeek = {},
+                        onSkipNext = {},
+                        onSkipPrevious = {},
+                        onLike = {},
+                        onArtistClick = null,
+                        onQueue = { clicks += "queue" },
+                        onComments = {},
+                        onMore = {},
+                        onCast = {},
+                        onShuffle = { clicks += "shuffle" },
+                        onRepeat = { clicks += "repeat" },
+                        modifier = Modifier.size(320.dp, 480.dp),
+                        lyricsContent = {},
+                    )
+                }
+            }
+        }
+        val controls = listOf("shuffle", "play-pause", "repeat", "queue").map {
+            onNodeWithTag("player-$it")
+        }
+        val bounds = controls.map { it.fetchSemanticsNode().touchBoundsInRoot }
+        bounds.forEachIndexed { index, rect ->
+            assertTrue(rect.width >= 48 && rect.height >= 48, "触控区过小 $rect")
+            assertTrue(rect.left >= 0 && rect.right <= 320 && rect.top >= 0 && rect.bottom <= 480, "触控区越界 $rect")
+            assertFalse(bounds.take(index).any { it.overlaps(rect) }, "触控区重叠 $rect")
+        }
+        controls.forEach { it.performClick() }
+        assertEquals(listOf("shuffle", "play", "repeat", "queue"), clicks)
     }
 }

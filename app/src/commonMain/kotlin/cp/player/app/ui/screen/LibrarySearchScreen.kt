@@ -76,7 +76,6 @@ import cp.player.core.music.PlaylistSummary
 import cp.player.core.music.TrackSummary
 import cp.player.core.music.isRemote
 import cp.player.app.ui.component.CpToggleChip
-import cp.player.core.music.StyleTag
 import kotlinx.coroutines.launch
 
 /**
@@ -629,7 +628,6 @@ private fun LibrarySearchContent(
                                     isCurrentlyPlaying = currentPlayingTrackId == mediaId,
                                     likedIds = likedIds,
                                     favoritePaths = downloadsState.favoritePaths,
-                                    model = downloads,
                                     strings = s,
                                     onPlay = { downloads.playAll(localTracks, index) },
                                     onToggleCloudFav = toggleCloudFav,

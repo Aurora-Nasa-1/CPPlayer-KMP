@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +53,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.cpStrings
@@ -212,7 +218,7 @@ data class CpConnectedIconAction(
     val icon: ImageVector,
     val contentDescription: String,
     val onClick: () -> Unit,
-    val selected: Boolean = false,
+    val selected: Boolean? = null,
 )
 
 /**
@@ -222,8 +228,8 @@ data class CpConnectedIconAction(
 fun CpExpressiveConnectedIconCluster(
     actions: List<CpConnectedIconAction>,
     modifier: Modifier = Modifier,
-    buttonSize: Dp = 44.dp,
-    containerColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f),
+    buttonSize: Dp = 48.dp,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     selectedContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     selectedContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -234,24 +240,24 @@ fun CpExpressiveConnectedIconCluster(
     val innerPressed = 14.dp
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         actions.forEachIndexed { index, action ->
             val interaction = remember { MutableInteractionSource() }
             val pressed by interaction.collectIsPressedAsState()
             val innerCorner by animateDpAsState(
-                targetValue = if (pressed || action.selected) innerPressed else innerRest,
+                targetValue = if (pressed || action.selected == true) innerPressed else innerRest,
                 animationSpec = CpMotion.spatialFast(),
                 label = "cpConnectedIconCorner$index",
             )
             val bg by animateColorAsState(
-                targetValue = if (action.selected) selectedContainerColor else containerColor,
+                targetValue = if (action.selected == true) selectedContainerColor else containerColor,
                 animationSpec = CpMotion.effectsFast(),
                 label = "cpConnectedIconBg$index",
             )
             val ink by animateColorAsState(
-                targetValue = if (action.selected) selectedContentColor else contentColor,
+                targetValue = if (action.selected == true) selectedContentColor else contentColor,
                 animationSpec = CpMotion.effectsFast(),
                 label = "cpConnectedIconInk$index",
             )
@@ -266,7 +272,12 @@ fun CpExpressiveConnectedIconCluster(
             Surface(
                 onClick = action.onClick,
                 modifier = Modifier
-                    .size(width = buttonSize + 2.dp, height = buttonSize)
+                    .size(buttonSize)
+                    .semantics {
+                        role = Role.Button
+                        action.selected?.let { selected = it }
+                        contentDescription = action.contentDescription
+                    }
                     .cpPressScale(interaction, pressedScale = 0.92f),
                 shape = shape,
                 color = bg,
@@ -286,7 +297,7 @@ fun CpExpressiveConnectedIconCluster(
                         },
                         label = "cpConnectedIconMorph$index",
                     ) { currentIcon ->
-                        Icon(currentIcon, contentDescription = action.contentDescription, modifier = Modifier.size(20.dp))
+                        Icon(currentIcon, contentDescription = null, modifier = Modifier.size(minOf(buttonSize / 2, 24.dp)))
                     }
                 }
             }
@@ -295,7 +306,7 @@ fun CpExpressiveConnectedIconCluster(
 }
 
 /**
- * M3E 雕塑感三键主走带：左右切歌键（`primary`）+ 加宽中央对比态播放/暂停键（`tertiaryFixedDim`）。
+ * 播放和暂停使用 primary，前后切歌按钮使用 secondaryContainer。
  */
 @Composable
 fun CpExpressiveTransportCluster(
@@ -315,10 +326,10 @@ fun CpExpressiveTransportCluster(
     val playIconSize = (resolvedHeight * 0.48f).coerceIn(26.dp, 38.dp)
     val skipIconSize = (resolvedHeight * 0.39f).coerceIn(24.dp, 30.dp)
 
-    val sideBg = colors.primary
-    val sideInk = colors.onPrimary
-    val centerBg = colors.tertiaryFixedDim
-    val centerInk = colors.onTertiaryFixed
+    val sideBg = colors.secondaryContainer
+    val sideInk = colors.onSecondaryContainer
+    val centerBg = colors.primary
+    val centerInk = colors.onPrimary
 
     val prevInteraction = remember { MutableInteractionSource() }
     val playInteraction = remember { MutableInteractionSource() }
@@ -392,7 +403,7 @@ fun CpExpressiveTransportCluster(
 
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ExpressiveSkipPill(
@@ -404,6 +415,7 @@ fun CpExpressiveTransportCluster(
             },
             height = resolvedHeight,
             corner = prevCorner,
+            leading = true,
             iconSize = skipIconSize,
             interactionSource = prevInteraction,
             containerColor = sideBg,
@@ -419,6 +431,10 @@ fun CpExpressiveTransportCluster(
             modifier = Modifier
                 .weight(playWeight)
                 .height(resolvedHeight)
+                .semantics {
+                    role = Role.Button
+                    contentDescription = s.playOrPause(isPlaying)
+                }
                 .cpPressScale(playInteraction, pressedScale = 0.96f),
             shape = cp.player.app.ui.theme.rememberCpCornerShape(playCorner.coerceAtLeast(0.dp)),
             color = centerBg,
@@ -441,7 +457,7 @@ fun CpExpressiveTransportCluster(
                     ) { playing ->
                         Icon(
                             imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = s.playOrPause(playing),
+                            contentDescription = null,
                             modifier = Modifier
                                 .size(playIconSize)
                                 .graphicsLayer {
@@ -463,6 +479,7 @@ fun CpExpressiveTransportCluster(
             },
             height = resolvedHeight,
             corner = nextCorner,
+            leading = false,
             iconSize = skipIconSize,
             interactionSource = nextInteraction,
             containerColor = sideBg,
@@ -479,18 +496,24 @@ private fun ExpressiveSkipPill(
     onClick: () -> Unit,
     height: Dp,
     corner: Dp,
+    leading: Boolean,
     iconSize: Dp,
     interactionSource: MutableInteractionSource,
     containerColor: Color,
     contentColor: Color,
     modifier: Modifier = Modifier,
 ) {
+    val outer = corner.coerceAtLeast(0.dp)
+    val inner = (height * 0.14f).coerceIn(6.dp, 12.dp)
+    val start = if (leading) outer else inner
+    val end = if (leading) inner else outer
     Surface(
         onClick = onClick,
         modifier = modifier
             .height(height)
+            .semantics { role = Role.Button }
             .cpPressScale(interactionSource, pressedScale = 0.96f),
-        shape = cp.player.app.ui.theme.rememberCpCornerShape(corner.coerceAtLeast(0.dp)),
+        shape = cp.player.app.ui.theme.rememberCpCornerShape(start, end, end, start),
         color = containerColor,
         contentColor = contentColor,
         interactionSource = interactionSource,

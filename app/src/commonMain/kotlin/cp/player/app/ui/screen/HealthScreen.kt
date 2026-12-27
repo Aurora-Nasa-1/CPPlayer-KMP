@@ -173,19 +173,13 @@ class HealthScreen : RoutePage {
             SettingsLazyPage(
                 pageModifier = pageModifier,
                 header = {
-                    // M3E 连通切换导航栏（支持窄屏横向滚动）
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                    ) {
-                        CpConnectedChoice(
-                            selectedIndex = currentTab.ordinal,
-                            labels = HealthTab.entries.map { it.label(s) },
-                            icons = HealthTab.entries.map { it.icon },
-                            onSelect = { idx -> currentTab = HealthTab.entries[idx] },
-                        )
-                    }
+                    CpConnectedChoice(
+                        selectedIndex = currentTab.ordinal,
+                        labels = HealthTab.entries.map { it.label(s) },
+                        icons = HealthTab.entries.map { it.icon },
+                        onSelect = { idx -> currentTab = HealthTab.entries[idx] },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 },
             ) {
                 when (currentTab) {

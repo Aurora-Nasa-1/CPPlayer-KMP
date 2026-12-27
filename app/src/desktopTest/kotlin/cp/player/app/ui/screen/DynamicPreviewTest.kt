@@ -7,13 +7,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Density
 import cp.player.app.model.DynamicOrigin
 import cp.player.app.model.DynamicPost
+import cp.player.app.presentation.dynamic.DynamicFilter
 import cp.player.app.ui.component.LocalEmbeddedInPane
 import cp.player.app.ui.component.LocalWindowChromeActive
-import cp.player.app.presentation.dynamic.DynamicFilter
 import cp.player.app.ui.model.DynamicUiState
+import cp.player.app.ui.onDesktopUiThread
 import cp.player.app.ui.theme.CpTheme
 import cp.player.app.ui.theme.ThemeMode
 import java.io.File
@@ -106,11 +108,13 @@ class DynamicPreviewTest {
         themeMode: ThemeMode,
         state: DynamicUiState,
         supportsFeed: Boolean = true,
-    ): ByteArray {
+    ): ByteArray = onDesktopUiThread {
         val scene = ImageComposeScene(width = width, height = height, density = Density(1f)) {
             CpTheme(themeMode = themeMode) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                     CompositionLocalProvider(
+                        // 正式页面会在滚动与退出时记录播放上下文，离屏预览不连接播放器。
+                        LocalInspectionMode provides true,
                         LocalEmbeddedInPane provides false,
                         LocalWindowChromeActive provides false,
                     ) {
@@ -136,9 +140,9 @@ class DynamicPreviewTest {
                 }
             }
         }
-        return try {
-            repeat(4) { scene.render(it * 16_000_000L) }
-            scene.render().encodeToData()?.bytes ?: error("PNG encoding failed")
+        try {
+            repeat(4) { scene.render(it * 16_000_000L).close() }
+            scene.render(64_000_000L).use { it.encodeToData()?.bytes ?: error("PNG encoding failed") }
         } finally {
             scene.close()
         }

@@ -5,7 +5,6 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -21,7 +20,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
-import androidx.compose.ui.Alignment
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
@@ -243,38 +241,8 @@ object CpMotion {
         }
     }
 
-    /**
-     * 单例 Expressive 动效方案：贴近官方 [MotionScheme.expressive] 的空间弹簧节拍，
-     * 赋予位置 / 缩放 / 圆角变形自然的轻回弹，同时 effects 保持无回弹临界阻尼。
-     *
-     * 单例本身保证跨重组引用稳定，不会触发 `animate*AsState` 误重启。
-     */
-    private val appMotionScheme: MotionScheme = object : MotionScheme {
-        private val defaultSpatial = spring<Any>(dampingRatio = 0.72f, stiffness = 380f)
-        private val fastSpatial = spring<Any>(dampingRatio = 0.62f, stiffness = 800f)
-        private val slowSpatial = spring<Any>(dampingRatio = 0.76f, stiffness = 200f)
-        private val defaultEffects = spring<Any>(dampingRatio = 1.0f, stiffness = 1400f)
-        private val fastEffects = spring<Any>(dampingRatio = 1.0f, stiffness = 3200f)
-        private val slowEffects = spring<Any>(dampingRatio = 1.0f, stiffness = 750f)
-
-        @Suppress("UNCHECKED_CAST")
-        override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = defaultSpatial as SpringSpec<T>
-
-        @Suppress("UNCHECKED_CAST")
-        override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = fastSpatial as SpringSpec<T>
-
-        @Suppress("UNCHECKED_CAST")
-        override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> = slowSpatial as SpringSpec<T>
-
-        @Suppress("UNCHECKED_CAST")
-        override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> = defaultEffects as SpringSpec<T>
-
-        @Suppress("UNCHECKED_CAST")
-        override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = fastEffects as SpringSpec<T>
-
-        @Suppress("UNCHECKED_CAST")
-        override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = slowEffects as SpringSpec<T>
-    }
+    // 共用 Material 组件的六组弹簧，形变与颜色仍分别通过 spatial / effects 取值。
+    private val appMotionScheme = MotionScheme.expressive()
 
     /** 提供给 [CpTheme] 注入的稳定动效方案实例。 */
     fun motionScheme(): MotionScheme = appMotionScheme

@@ -23,25 +23,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import cp.player.app.ui.navigation.PageStack
-import cp.player.app.ui.navigation.RouteDisplay
-import cp.player.app.ui.navigation.rememberPageStack
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
+import cp.player.app.ui.onDesktopUiThread
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 private var placedScreens = mutableSetOf<String>()
 
 private class TrackedScreen(val name: String) : RoutePage {
     @Composable
     override fun Content() {
-        placedScreens.add(name)
-        Text("Tracked: $name")
+        Text(
+            text = "Tracked: $name",
+            modifier = Modifier.onPlaced { coordinates ->
+                if (coordinates.size.width > 0 && coordinates.size.height > 0) placedScreens.add(name)
+            },
+        )
     }
 }
 
@@ -170,11 +173,10 @@ private class DummyScreen(val name: String) : RoutePage {
 
 class SettingsTabBlankRegressionTest {
     @Test
-    fun testSettingsMultiLevelReturnAndTabSwitchNotBlank() {
+    fun testSettingsMultiLevelReturnAndTabSwitchNotBlank() = onDesktopUiThread {
         testRootNavigator = null
         selectTabHook = null
         placedScreens.clear()
-        var frameTimeNanos = 0L
 
         val scene = ImageComposeScene(width = 800, height = 600, density = Density(1f)) {
             val nav = rememberPageStack(TestMainScreen(), "test-routes")
@@ -185,53 +187,48 @@ class SettingsTabBlankRegressionTest {
         }
 
         try {
-            fun pump(ms: Long) {
-                var rendered = 0L
-                while (rendered < ms) {
-                    frameTimeNanos += 16_000_000
-                    scene.render(frameTimeNanos)
-                    rendered += 16
-                }
-            }
-
-            pump(200)
+            val frames = NavigationFrames(scene)
+            frames.pump(200)
             assertTrue(placedScreens.contains("Home"), "Home should be placed initially")
 
             // 模拟进入设置并点击多个深层层级
             testRootNavigator!!.push(DummyScreen("Settings Sub Screen"))
-            pump(200)
+            frames.pump(200)
 
             testRootNavigator!!.push(DummyScreen("Settings Sub-Sub Screen"))
-            pump(200)
+            frames.pump(200)
 
             testRootNavigator!!.push(DummyScreen("Settings Level 3"))
-            pump(200)
+            frames.pump(200)
 
             // 逐级返回
             testRootNavigator!!.pop()
-            pump(200)
+            frames.pump(200)
 
             testRootNavigator!!.pop()
-            pump(200)
+            frames.pump(200)
 
             testRootNavigator!!.pop()
-            pump(200)
+            frames.pump(200)
 
             // 返回后切换到搜索 Tab (index 1)
             placedScreens.clear()
             selectTabHook!!.invoke(1)
-            pump(500)
+            frames.pump(500)
 
             assertTrue(placedScreens.contains("Search"), "Search should be placed after return from deep settings")
 
             // 切换到我的 Tab (index 2)
             placedScreens.clear()
             selectTabHook!!.invoke(2)
-            pump(500)
+            frames.pump(500)
 
             assertTrue(placedScreens.contains("Library"), "Library should be placed after return from deep settings")
         } finally {
             scene.close()
+            testRootNavigator = null
+            selectTabHook = null
+            placedScreens.clear()
         }
     }
 }

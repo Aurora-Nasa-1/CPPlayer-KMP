@@ -1,21 +1,24 @@
 package cp.player.app.ui.screen
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +42,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -63,6 +68,7 @@ import cp.player.app.ui.component.CpSplitButton
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpToggleChip
 import cp.player.app.ui.component.CpWavyProgressIndeterminate
+import cp.player.app.ui.component.LocalContentLayout
 import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.model.DownloadsScreenModel
 import cp.player.app.ui.model.DownloadsUiState
@@ -92,6 +98,7 @@ internal fun LocalLibraryToolbar(
     onImport: () -> Unit,
 ) {
     val s = strings.downloads
+    val short = LocalContentLayout.current?.short == true
     val losslessCount = remember(state.localAudioItems) {
         state.localAudioItems.count { it.isLossless }
     }
@@ -100,10 +107,10 @@ internal fun LocalLibraryToolbar(
         Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (state.localItems.isNotEmpty()) {
+        if (state.localItems.isNotEmpty() && !short) {
             Row(
                 Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
-                    .padding(horizontal = CpSpacing.pageHorizontal, vertical = 2.dp),
+                    .padding(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CpText(
@@ -117,10 +124,10 @@ internal fun LocalLibraryToolbar(
                     maxLines = 2,
                 )
             }
-        } else {
+        } else if (state.localItems.isEmpty()) {
             Row(
                 Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
-                    .padding(horizontal = CpSpacing.pageHorizontal, vertical = 8.dp),
+                    .padding(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 FilledTonalButton(
@@ -137,12 +144,12 @@ internal fun LocalLibraryToolbar(
                         Spacer(Modifier.width(8.dp))
                         CpText(
                             state.scanProgress?.let { s.scanningFound(it.scanned) } ?: s.scanning,
-                            maxLines = 1,
+                            maxLines = 2,
                         )
                     } else {
                         Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        CpText(s.scanDevice, maxLines = 1)
+                        CpText(s.scanDevice, maxLines = 2)
                     }
                 }
                 FilledTonalButton(
@@ -157,11 +164,11 @@ internal fun LocalLibraryToolbar(
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
                         Spacer(Modifier.width(8.dp))
-                        CpText(s.importing, maxLines = 1)
+                        CpText(s.importing, maxLines = 2)
                     } else {
                         Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        CpText(s.importFolder, maxLines = 1)
+                        CpText(s.importFolder, maxLines = 2)
                     }
                 }
             }
@@ -173,7 +180,7 @@ internal fun LocalLibraryToolbar(
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
-                    .padding(horizontal = CpSpacing.pageHorizontal, vertical = 4.dp),
+                    .padding(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = 4.dp),
             ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
@@ -203,7 +210,7 @@ internal fun LocalLibraryToolbar(
         if (state.localItems.isNotEmpty()) {
             Row(
                 Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
-                    .padding(horizontal = CpSpacing.pageHorizontal, vertical = 6.dp),
+                    .padding(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = if (short) 2.dp else 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -234,22 +241,7 @@ internal data class LocalLibraryQuickAction(
     val emphasis: LocalQuickActionEmphasis = LocalQuickActionEmphasis.PRIMARY,
 )
 
-/**
- * 本地曲库的四个快捷动作。
- *
- * 这四个动作**不是同一层级**：播放 / 随机是内容操作，扫描 / 导入是库维护操作。
- * 此前四格等宽、同色、连体，等于在分类磁贴下面又铺了第四块分段面板 —— 层级和
- * 磁贴打架，宽栏里每格还被拉成一大片空白。
- *
- * 现在收成一个主角 + 两颗工具胶囊：
- * - 播放 / 随机合并成 [CpSplitButton]，按压时两半按 M3E 连通形状撑开 / 收窄；
- * - 扫描 / 导入退成 44dp 的 [Surface] 胶囊，宽栏靠右。
- *
- * 四个入口仍然同时可见，但画面只有一个焦点；不再像四颗同权按钮并排排队。
- *
- * @param compactNarrow 窄屏时把工具动作收成 48dp 图标键，与播放对同处一行。
- *   独立本地库页要优先给歌曲列表让出高度，传 `true`；媒体库首页空间更宽裕，用默认两行。
- */
+/** 优先给主播放键足够的文字宽度，窄屏维护操作可收为图标，字号过大时改为第二行。 */
 @Composable
 internal fun LocalLibraryQuickActions(
     actions: List<LocalLibraryQuickAction>,
@@ -260,15 +252,20 @@ internal fun LocalLibraryQuickActions(
     val primaryActions = actions.filter { it.emphasis == LocalQuickActionEmphasis.PRIMARY }
     val utilityActions = actions.filter { it.emphasis == LocalQuickActionEmphasis.UTILITY }
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        // 680–720 一带放不下「340dp 播放对 + 两颗工具胶囊」，会溢出；
-        // 这个宽度以下退回两行，比把主按钮压窄更像有意的构图。
-        if (maxWidth >= 720.dp) {
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val room = maxWidth / scale
+        val playRoom = maxWidth - 56.dp * utilityActions.size
+        val compactFits = compactNarrow && playRoom >= 216.dp * scale
+        val iconStrip = compactNarrow && !compactFits && playRoom >= 128.dp &&
+            LocalContentLayout.current?.short == true
+        val stackTools = room < 264.dp
+        if (room >= 720.dp) {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                LocalPlaybackSplit(primaryActions, Modifier.width(340.dp))
+                LocalPlaybackSplit(primaryActions, Modifier.width(340.dp * scale))
                 if (primaryActions.isNotEmpty() && utilityActions.isNotEmpty()) {
                     Spacer(Modifier.weight(1f))
                 }
@@ -276,7 +273,7 @@ internal fun LocalLibraryQuickActions(
                     LocalUtilityAction(action)
                 }
             }
-        } else if (compactNarrow && maxWidth < 560.dp) {
+        } else if (compactFits || iconStrip) {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -287,6 +284,7 @@ internal fun LocalLibraryQuickActions(
                     Modifier.weight(1f),
                     height = 48.dp,
                     compact = true,
+                    iconOnly = iconStrip,
                 )
                 utilityActions.forEach { action ->
                     LocalCompactUtilityAction(action)
@@ -295,7 +293,11 @@ internal fun LocalLibraryQuickActions(
         } else {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 LocalPlaybackSplit(primaryActions, Modifier.fillMaxWidth())
-                if (utilityActions.isNotEmpty()) {
+                if (stackTools) {
+                    utilityActions.forEach { action ->
+                        LocalUtilityAction(action, modifier = Modifier.fillMaxWidth(), fillWidth = true)
+                    }
+                } else if (utilityActions.isNotEmpty()) {
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -327,47 +329,37 @@ private fun LocalPlaybackSplit(
     modifier: Modifier,
     height: Dp = 56.dp,
     compact: Boolean = false,
+    iconOnly: Boolean = false,
 ) {
     val play = actions.getOrNull(0) ?: return
     val shuffle = actions.getOrNull(1)
+    val leading: @Composable RowScope.() -> Unit = {
+        if (iconOnly && !play.loading) {
+            Icon(play.icon, contentDescription = play.label)
+        } else {
+            PlaybackGlyph(play, iconSize = if (compact) 20.dp else 22.dp)
+            Spacer(Modifier.width(if (compact) 8.dp else 10.dp))
+            CpText(
+                play.label,
+                style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+        }
+    }
     if (shuffle == null) {
         FilledTonalButton(
             onClick = play.onClick,
             enabled = play.enabled,
             shape = MaterialTheme.shapes.large,
             modifier = modifier.height(height).cpPressScale(),
-        ) {
-            PlaybackGlyph(play, iconSize = if (compact) 20.dp else 22.dp)
-            Spacer(Modifier.width(if (compact) 8.dp else 10.dp))
-            CpText(
-                play.label,
-                style = if (compact) {
-                    MaterialTheme.typography.titleSmall
-                } else {
-                    MaterialTheme.typography.titleMedium
-                },
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-            )
-        }
+            content = leading,
+        )
         return
     }
     CpSplitButton(
         onLeadingClick = play.onClick,
-        leadingContent = {
-            PlaybackGlyph(play, iconSize = if (compact) 20.dp else 24.dp)
-            Spacer(Modifier.width(if (compact) 8.dp else 10.dp))
-            CpText(
-                play.label,
-                style = if (compact) {
-                    MaterialTheme.typography.titleSmall
-                } else {
-                    MaterialTheme.typography.titleMedium
-                },
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-            )
-        },
+        leadingContent = leading,
         onTrailingClick = shuffle.onClick,
         trailingContent = {
             if (shuffle.loading) {
@@ -405,12 +397,7 @@ private fun PlaybackGlyph(action: LocalLibraryQuickAction, iconSize: Dp) {
     }
 }
 
-/**
- * 工具动作是一颗安静的胶囊，而不是第二颗按钮。
- *
- * 不描边、不抢色：底色退回分类磁贴同级的 `surfaceContainerHigh`，高度压到 44dp。
- * 放在 split button 右侧（宽栏）或下一行（窄栏），仍然一眼可点，但不会和主角争夺视线。
- */
+/** 独立维护操作使用 48dp 触控区，字号放大后可以换行。 */
 @Composable
 private fun LocalUtilityAction(
     action: LocalLibraryQuickAction,
@@ -436,13 +423,12 @@ private fun LocalUtilityAction(
                 tint = contentColor,
             )
         }
-        Spacer(Modifier.width(8.dp))
         CpText(
             action.label,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Medium,
             color = contentColor,
-            maxLines = 1,
+            maxLines = 2,
         )
     }
     val rowModifier = if (fillWidth) {
@@ -455,10 +441,10 @@ private fun LocalUtilityAction(
         enabled = action.enabled,
         shape = CircleShape,
         color = cpCardSurface(),
-        modifier = modifier.height(44.dp).cpPressScale(),
+        modifier = modifier.heightIn(min = CpSpacing.touchTarget).cpPressScale(),
     ) {
         Row(
-            rowModifier,
+            rowModifier.padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             content = content,
@@ -732,19 +718,28 @@ internal fun LocalLibrarySubTabs(
         Triple(s.tabLocalPlaylists, playlistCount, Icons.AutoMirrored.Filled.QueueMusic),
         Triple(s.tabFolders, folderCount, Icons.Filled.FolderOpen),
     )
-    Row(
-        modifier = Modifier
-            .widthIn(max = CpSpacing.pageMaxWidth)
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = CpSpacing.pageHorizontal, vertical = 6.dp),
+    val list = rememberLazyListState()
+    val width = list.layoutInfo.viewportSize.width
+    val short = LocalContentLayout.current?.short == true
+    LaunchedEffect(selected, width, LocalDensity.current.fontScale) {
+        if (selected !in items.indices || width == 0) return@LaunchedEffect
+        val view = list.layoutInfo
+        val current = view.visibleItemsInfo.firstOrNull { it.index == selected }
+        if (current == null || current.offset < view.viewportStartOffset ||
+            current.offset + current.size > view.viewportEndOffset
+        ) {
+            list.scrollToItem(selected)
+        }
+    }
+    LazyRow(
+        modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth(),
+        state = list,
+        contentPadding = PaddingValues(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = if (short) 2.dp else 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        items.forEachIndexed { index, (label, count, icon) ->
-            // 计数走 `badge` 槽位而不是拼进标签：拼进去之后计数与标题同字号、同颜色，
-            // 「本地喜欢 12」读起来像名字的一部分；徽标退一档，扫读时才分得清。
-            // 计数为 0 的页签不显徽标 —— 「本地歌单 0」比「本地歌单」更像出错。
+        items(items.size) { index ->
+            val (label, count, icon) = items[index]
             CpToggleChip(
                 checked = selected == index,
                 onCheckedChange = { if (it) onSelect(index) },

@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,17 +32,18 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.cpStrings
@@ -62,9 +63,7 @@ internal data class SecondaryActionItem(
 )
 
 /**
- * 响应式动作胶囊流式布局：
- * 若折成两行且第二行仅多出 1 个或 2 个选项时，尝试将“更多”按钮的文字去掉（变为紧凑圆形胶囊），
- * 并自动塞入第一行末尾（仅在第一行剩余宽度足够时塞入，避免越界）。
+ * 保留操作顺序。若末行仅剩「更多」，先尝试改为图标，再尝试与前一项并排。
  */
 @Composable
 internal fun AdaptiveSecondaryActionsFlow(
@@ -77,7 +76,7 @@ internal fun AdaptiveSecondaryActionsFlow(
     SubcomposeLayout(modifier = modifier.fillMaxWidth()) { constraints ->
         val maxW = constraints.maxWidth
         val spacing = 8.dp.roundToPx()
-        val rowGap = 8.dp.roundToPx()
+        val rowGap = 2.dp.roundToPx()
         val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
 
         val normalPlaceables = subcompose("normal_items") {
@@ -125,8 +124,7 @@ internal fun AdaptiveSecondaryActionsFlow(
         }
         if (curRow.isNotEmpty()) rows.add(curRow)
 
-        val secondRowExtraCount = if (rows.size == 2) rows[1].size else 0
-        val finalRows: List<List<Placeable>> = if (rows.size == 2 && (secondRowExtraCount == 1 || secondRowExtraCount == 2)) {
+        if (rows.size > 1 && rows.last().size == 1) {
             val compactMorePlaceable = subcompose("compact_more") {
                 SecondaryActionChip(
                     label = "",
@@ -139,55 +137,21 @@ internal fun AdaptiveSecondaryActionsFlow(
                 )
             }.first().measure(childConstraints)
 
-            val row1Items = mutableListOf<Placeable>()
-            val row2Items = mutableListOf<Placeable>()
-
-            val origRow1Count = rows[0].size
-            for (i in 0 until origRow1Count) {
-                row1Items.add(normalPlaceables[i])
+            val before = rows[rows.lastIndex - 1]
+            val withCompactMore = before.sumOf { it.width } + before.size * spacing + compactMorePlaceable.width
+            if (withCompactMore <= maxW) {
+                before.add(compactMorePlaceable)
+                rows.removeAt(rows.lastIndex)
+            } else if (before.size >= 3 && before.last().width + spacing + standardMorePlaceable.width <= maxW) {
+                rows.last().add(0, before.removeAt(before.lastIndex))
             }
-            val row1BaseWidth = row1Items.sumOf { it.width } + (row1Items.size - 1).coerceAtLeast(0) * spacing
-
-            if (secondRowExtraCount == 1) {
-                val widthWithCompactMore = row1BaseWidth +
-                    (if (row1Items.isNotEmpty()) spacing else 0) + compactMorePlaceable.width
-                if (widthWithCompactMore <= maxW) {
-                    row1Items.add(compactMorePlaceable)
-                } else {
-                    row2Items.add(standardMorePlaceable)
-                }
-            } else {
-                val secondRowNormalItem = normalPlaceables.last()
-                val widthWithBoth = row1BaseWidth +
-                    (if (row1Items.isNotEmpty()) spacing else 0) +
-                    secondRowNormalItem.width + spacing + compactMorePlaceable.width
-                val widthWithMoreOnly = row1BaseWidth +
-                    (if (row1Items.isNotEmpty()) spacing else 0) + compactMorePlaceable.width
-                when {
-                    widthWithBoth <= maxW -> {
-                        row1Items.add(secondRowNormalItem)
-                        row1Items.add(compactMorePlaceable)
-                    }
-                    widthWithMoreOnly <= maxW -> {
-                        row1Items.add(compactMorePlaceable)
-                        row2Items.add(secondRowNormalItem)
-                    }
-                    else -> {
-                        row2Items.add(secondRowNormalItem)
-                        row2Items.add(standardMorePlaceable)
-                    }
-                }
-            }
-            listOf(row1Items, row2Items).filter { it.isNotEmpty() }
-        } else {
-            rows
         }
 
-        val totalHeight = finalRows.indices.sumOf { r -> finalRows[r].maxOf { it.height } } +
-            (finalRows.size - 1).coerceAtLeast(0) * rowGap
+        val totalHeight = rows.indices.sumOf { r -> rows[r].maxOf { it.height } } +
+            (rows.size - 1).coerceAtLeast(0) * rowGap
         layout(maxW, totalHeight) {
             var y = 0
-            for (row in finalRows) {
+            for (row in rows) {
                 val rowW = row.sumOf { it.width } + (row.size - 1).coerceAtLeast(0) * spacing
                 var x = when (horizontalAlignment) {
                     Alignment.CenterHorizontally -> ((maxW - rowW) / 2).coerceAtLeast(0)
@@ -226,34 +190,28 @@ internal fun SecondaryActionChip(
         label = "secondaryChipCorner",
     )
     val shape = rememberCpCornerShape(corner)
+    // 36dp 视觉高度，交给可点击 Surface 留足 48dp 触控范围。大字允许撑高。
     Surface(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = interactionSource,
         shape = shape,
         color = containerColor,
+        contentColor = effectiveContentColor,
         modifier = modifier
-            .height(36.dp)
-            .then(
-                if (enabled) {
-                    Modifier
-                        .cpPressScale(interactionSource)
-                        .clip(shape)
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = ripple(),
-                            onClick = onClick,
-                        )
-                } else {
-                    Modifier.clip(shape)
-                },
-            ),
+            .semantics { role = Role.Button }
+            .then(if (enabled) Modifier.cpPressScale(interactionSource) else Modifier),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = if (label.isEmpty()) 9.dp else 12.dp, vertical = 6.dp),
+            modifier = Modifier
+                .heightIn(min = TrackListMetrics.secondaryRowHeight)
+                .padding(horizontal = if (label.isEmpty()) 9.dp else 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = label.ifEmpty { fallbackContentDescription },
+                contentDescription = if (label.isEmpty()) fallbackContentDescription else null,
                 tint = effectiveContentColor,
                 modifier = Modifier.size(if (label.isEmpty()) 18.dp else 16.dp),
             )

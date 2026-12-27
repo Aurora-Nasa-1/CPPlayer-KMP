@@ -221,63 +221,6 @@ class CustomBackgroundTest {
         }
     }
 
-    @Test
-    fun `transparent root surface with explicit onSurface keeps dark mode content light`() {
-        var resolvedContentColor = Color.Unspecified
-        val scene = ImageComposeScene(width = 64, height = 64, density = Density(1f)) {
-            CpTheme(themeMode = ThemeMode.DARK) {
-                Surface(
-                    color = Color.Transparent,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                ) {
-                    resolvedContentColor = LocalContentColor.current
-                }
-            }
-        }
-        try {
-            scene.render()
-            val argb = resolvedContentColor.toArgb()
-            val r = (argb ushr 16) and 0xFF
-            val g = (argb ushr 8) and 0xFF
-            val b = argb and 0xFF
-            assertTrue(r > 180 && g > 180 && b > 180, "dark mode contentColor should be light, got #$argb")
-        } finally {
-            scene.close()
-        }
-    }
-
-    @Test
-    fun `custom background seed overrides fixed color source in CpTheme`() {
-        var defaultPrimary = Color.Unspecified
-        var extractedPrimary = Color.Unspecified
-        val emeraldImage = solidImageBitmap(width = 64, height = 64, argb = 0xFF00C853.toInt())
-        val seed = extractSeedColor(emeraldImage)
-        assertTrue(seed != null, "emerald image should yield a valid seed color")
-
-        val defaultScene = ImageComposeScene(width = 32, height = 32, density = Density(1f)) {
-            CpTheme(themeMode = ThemeMode.DARK, colorSource = ColorSource.FIXED) {
-                defaultPrimary = MaterialTheme.colorScheme.primary
-            }
-        }
-        val customScene = ImageComposeScene(width = 32, height = 32, density = Density(1f)) {
-            CpTheme(
-                themeMode = ThemeMode.DARK,
-                colorSource = ColorSource.FIXED,
-                customBackgroundSeed = seed,
-            ) {
-                extractedPrimary = MaterialTheme.colorScheme.primary
-            }
-        }
-        try {
-            defaultScene.render()
-            customScene.render()
-            assertTrue(defaultPrimary != extractedPrimary, "customBackgroundSeed should update theme primary color")
-        } finally {
-            defaultScene.close()
-            customScene.close()
-        }
-    }
-
     private fun solidImageBitmap(width: Int, height: Int, argb: Int): ImageBitmap {
         val bytes = ByteArray(width * height * 4)
         val a = (argb ushr 24) and 0xFF

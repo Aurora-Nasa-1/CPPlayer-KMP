@@ -1,18 +1,16 @@
 package cp.player.app.ui.screen
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,12 +26,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FileUpload
@@ -42,46 +42,47 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Radio
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import cp.player.app.i18n.CpStrings
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.anim.coverFlightSource
+import cp.player.app.ui.component.AlbumCoverCard
+import cp.player.app.ui.component.AlbumItem
+import cp.player.app.ui.component.AlbumMenuActions
 import cp.player.app.ui.component.ContentState
+import cp.player.app.ui.component.CpAnchoredMenu
+import cp.player.app.ui.component.CpConnectedChoice
+import cp.player.app.ui.component.CpContextMenu
+import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpHoverReveal
 import cp.player.app.ui.component.CpHoverRevealPlacement
@@ -89,30 +90,23 @@ import cp.player.app.ui.component.CpSongRowSkeleton
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpSplitButton
 import cp.player.app.ui.component.CpText
-import cp.player.app.ui.component.CpConnectedChoice
-import cp.player.app.ui.component.CpContextMenu
-import cp.player.app.ui.component.CpContextMenuItem
-import cp.player.app.ui.component.CpAnchoredMenu
-import cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive
-import cp.player.app.ui.component.LocalLiquidGlassEnabled
-import cp.player.app.ui.component.cpPressScale
-import cp.player.app.ui.component.ProvideCpTextFullDisplay
 import cp.player.app.ui.component.LazyScrollColumn
+import cp.player.app.ui.component.LocalContentLayout
 import cp.player.app.ui.component.LocalWindowChromeActive
-import cp.player.app.ui.component.AlbumCoverCard
-import cp.player.app.ui.component.AlbumItem
-import cp.player.app.ui.component.AlbumMenuActions
 import cp.player.app.ui.component.PlaylistItem
 import cp.player.app.ui.component.PlaylistMenuActions
+import cp.player.app.ui.component.ProvideCpTextFullDisplay
 import cp.player.app.ui.component.SmartScrollActionPill
-import cp.player.app.ui.component.playlistContextMenuItems
+import cp.player.app.ui.component.contentLayout
+import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.desktopScrollbarGutter
+import cp.player.app.ui.component.playlistContextMenuItems
 import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.component.smartScrollHighlight
+import cp.player.app.ui.component.uniqueLazyKeys
 import cp.player.app.ui.model.LibraryUiState
-import cp.player.app.ui.theme.CpExpTitle
 import cp.player.app.ui.theme.CpMotion
-import cp.player.app.ui.theme.LocalIsDarkTheme
+import cp.player.app.ui.theme.CpText as Type
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.rememberCoverImageRequest
@@ -146,21 +140,17 @@ internal class DesktopLibraryActions(
     val albumMenuActionsOf: (AlbumSummary) -> AlbumMenuActions? = { null },
 )
 
-/**
- * 「我的」页的版式骨架（桌面与窄屏共用同一份，靠 [compact] 换档）。
- *
- * 自上而下四段，每段一种**版式族**，不再是一串同构的「标题 + 等分格子」：
- * 1. **身份卡** —— [LibraryProfileHero]，头像 / 昵称 / 歌单·收藏·下载三格账目；
- * 2. **快捷入口** —— [LibraryQuickEntries]，两张彩色提级大卡 + 若干中性小行；
- * 3. **曲库工具栏** —— 分组标题 + 歌单/本地连接式切换 + 视图开关；
- * 4. **曲库内容** —— 歌单栅格 / 列表，或本地媒体库插槽 [localContent]。
- *
- * 桌面把「新建 / 导入 / 搜索」放进第 2 段的标题行尾部（动作贴着它作用的集合），
- * 窄屏仍放在第 3 段分段控件右侧 —— 窄屏那行本来就是满的，多一行按钮等于把
- * 首屏内容再往下推一屏。
- *
- * 本地/离线概览是插槽，这个布局不持有后端状态。
- */
+/** 传入的宽度已扣除导航、页面边距与滚动条。 */
+internal fun libraryCoverColumns(width: Dp, fontScale: Float): Int {
+    val scale = fontScale.coerceAtLeast(1f)
+    return CpSpacing.gridColumns(
+        contentWidth = width,
+        target = 180.dp * scale,
+        min = if (width >= 264.dp * scale) 2 else 1,
+    )
+}
+
+/** 桌面和移动端共享页面、动作与滚动恢复，按实际可用空间排版。 */
 @Composable
 internal fun DesktopLibraryLayout(
     state: LibraryUiState,
@@ -175,58 +165,34 @@ internal fun DesktopLibraryLayout(
     localContent: @Composable () -> Unit,
 ) {
     val s = cpStrings()
-    val playlistList = !gridView && state.selectedTab == 0
-    val albumList = !gridView && state.selectedTab == 1
-    val rowGap = when {
-        playlistList -> CpSpacing.playlistRowGap
-        albumList -> CpSpacing.listRowGap
-        else -> CpSpacing.section
-    }
-    val sectionTail = if (playlistList || albumList) CpSpacing.section - rowGap else 0.dp
-    val customInterfaceBg = LocalCustomInterfaceBackgroundActive.current
-    val liquidGlass = LocalLiquidGlassEnabled.current
-    val isDark = LocalIsDarkTheme.current
-    // 下半区抽屉式背景：与 MobileSideSheet / DesktopSidebar 同取 `surfaceContainerLow`，
-    // 上方无卡片的身份区直接铺在页面底色上，下方所有内容落在这块大圆角抽屉台面里。
-    val drawerSheetColor = when {
-        liquidGlass -> MaterialTheme.colorScheme.surfaceContainerLow.copy(
-            alpha = if (isDark) 0.56f else 0.64f,
-        )
-        customInterfaceBg -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.86f)
-        else -> MaterialTheme.colorScheme.surfaceContainerLow
-    }
-    val drawerSheetStrokeColor = MaterialTheme.colorScheme.outlineVariant.copy(
-        alpha = if (isDark) 0.30f else 0.22f,
-    )
-    val density = LocalDensity.current
-    val sheetCornerPx = with(density) { 32.dp.toPx() }
-    val sheetStrokePx = with(density) { 1.dp.toPx() }
-    val sheetFillPath = remember { Path() }
-    val sheetStrokePath = remember { Path() }
-
+    val scale = LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val contentMaxWidth = minOf(maxWidth, CpSpacing.pageMaxWidth)
-        val columns = CpSpacing.gridColumns(
-            contentMaxWidth - CpSpacing.pageHorizontal * 2 - desktopScrollbarGutter,
-            min = if (compact) 2 else 3,
-        )
+        val layout = LocalContentLayout.current ?: contentLayout(maxWidth, maxHeight, scale)
+        val contentMaxWidth = minOf(maxWidth - desktopScrollbarGutter, CpSpacing.pageMaxWidth)
+        val columns = libraryCoverColumns(contentMaxWidth - layout.sidePadding * 2, scale)
+        val gridGap = if (compact || layout.short) 12.dp else 16.dp
+        val rowGap = when {
+            !gridView && state.selectedTab == 0 -> CpSpacing.playlistRowGap
+            !gridView && state.selectedTab == 1 -> CpSpacing.listRowGap
+            else -> gridGap
+        }
+        val sectionTail = (layout.sectionGap - rowGap).coerceAtLeast(0.dp)
         val subKey = "tab=${state.selectedTab}:grid=$gridView"
-        val itemKeys = remember(state.playlists, state.favoriteAlbums, state.selectedTab, gridView, columns) {
+        // 第三方音源可能反复返回相同的占位 ID。滚动记忆和实际条目使用同一份去重键。
+        val entryKeys = remember(state.playlists, state.favoriteAlbums, state.selectedTab) {
             when (state.selectedTab) {
-                0 -> if (gridView) state.playlists.chunked(columns).map { it.first().resourceId }
-                else state.playlists.map { it.resourceId }
-                1 -> if (gridView) {
-                    state.favoriteAlbums.chunked(columns).map { it.first().let { a -> a.resourceId.ifBlank { a.id.toString() } } }
-                } else {
-                    state.favoriteAlbums.map { a -> a.resourceId.ifBlank { a.id.toString() } }
-                }
+                0 -> uniqueLazyKeys(state.playlists) { it.resourceId.ifBlank { it.id.toString() } }
+                1 -> uniqueLazyKeys(state.favoriteAlbums) { it.resourceId.ifBlank { it.id.toString() } }
                 else -> emptyList()
             }
         }
-        // 页头固定三段（身份刊头 / 快捷入口 / 曲库工具栏），两端一致。
+        val itemKeys = remember(entryKeys, gridView, columns) {
+            if (gridView) entryKeys.filterIndexed { index, _ -> index % columns == 0 } else entryKeys
+        }
+        // 固定三段页头。仅列表上方独立的刷新错误项需要占用索引。
         val headerCount = 3 +
-            (if (state.selectedTab == 0 && state.error != null) 1 else 0) +
-            (if (state.selectedTab == 1 && state.albumsError != null) 1 else 0)
+            (if (state.selectedTab == 0 && state.error != null && state.playlists.isNotEmpty()) 1 else 0) +
+            (if (state.selectedTab == 1 && state.albumsError != null && state.favoriteAlbums.isNotEmpty()) 1 else 0)
         val smartScroll = rememberSmartLazyListState(
             routeKey = "tab:library",
             subKey = subKey,
@@ -244,83 +210,22 @@ internal fun DesktopLibraryLayout(
         val itemBounds = Modifier
             .widthIn(max = CpSpacing.pageMaxWidth)
             .fillMaxWidth()
-            .padding(horizontal = CpSpacing.pageHorizontal)
+            .padding(horizontal = layout.sidePadding)
 
         LazyScrollColumn(
             state = listState,
             horizontalAlignment = Alignment.CenterHorizontally,
-            // 顶部 contentPadding 置 0、交由首项内部 padding 控制，使 visibleItemsInfo.offset
-            // 与 drawBehind 的视口 Y 坐标完全对齐（beforeContentPadding = 0）。
             contentPadding = PaddingValues(bottom = CpSpacing.pageTop),
             verticalArrangement = Arrangement.spacedBy(rowGap),
-            modifier = Modifier
-                .fillMaxSize()
-                .clipToBounds()
-                .drawBehind {
-                    val layoutInfo = listState.layoutInfo
-                    val visible = layoutInfo.visibleItemsInfo
-                    val quickItem = visible.firstOrNull { it.key == "quick" }
-                    val firstIndex = visible.firstOrNull()?.index ?: 0
-                    val sheetTopPx = when {
-                        quickItem != null -> quickItem.offset.toFloat()
-                        visible.isNotEmpty() && firstIndex >= 1 -> -sheetCornerPx * 2f
-                        else -> visible.firstOrNull { it.key == "profile" }
-                            ?.let { (it.offset + it.size).toFloat() }
-                    } ?: return@drawBehind
-                    if (sheetTopPx >= size.height) return@drawBehind
-
-                    if (sheetTopPx <= -sheetCornerPx) {
-                        drawRect(color = drawerSheetColor)
-                        return@drawBehind
-                    }
-
-                    val r = sheetCornerPx.coerceAtMost(size.width / 2f)
-                    val bottomExtend = (size.height + r).coerceAtLeast(sheetTopPx + r * 2f)
-                    sheetFillPath.reset()
-                    sheetFillPath.addRoundRect(
-                        RoundRect(
-                            left = 0f,
-                            top = sheetTopPx,
-                            right = size.width,
-                            bottom = bottomExtend,
-                            topLeftCornerRadius = CornerRadius(r, r),
-                            topRightCornerRadius = CornerRadius(r, r),
-                            bottomLeftCornerRadius = CornerRadius.Zero,
-                            bottomRightCornerRadius = CornerRadius.Zero,
-                        ),
-                    )
-                    drawPath(sheetFillPath, color = drawerSheetColor)
-
-                    sheetStrokePath.reset()
-                    sheetStrokePath.moveTo(0f, sheetTopPx + r)
-                    sheetStrokePath.arcTo(
-                        rect = Rect(0f, sheetTopPx, r * 2f, sheetTopPx + r * 2f),
-                        startAngleDegrees = 180f,
-                        sweepAngleDegrees = 90f,
-                        forceMoveTo = false,
-                    )
-                    sheetStrokePath.lineTo(size.width - r, sheetTopPx)
-                    sheetStrokePath.arcTo(
-                        rect = Rect(size.width - r * 2f, sheetTopPx, size.width, sheetTopPx + r * 2f),
-                        startAngleDegrees = 270f,
-                        sweepAngleDegrees = 90f,
-                        forceMoveTo = false,
-                    )
-                    drawPath(
-                        path = sheetStrokePath,
-                        color = drawerSheetStrokeColor,
-                        style = Stroke(width = sheetStrokePx),
-                    )
-                },
+            modifier = Modifier.fillMaxSize(),
         ) {
-            // ① 身份刊头：取消大卡片，直接铺在页面底色上（头像形变 + 刊头字阶 + 三色点账目）。
             item(key = "profile") {
                 LibraryProfileHero(
                     profile = profile,
                     overview = overview,
                     compact = compact,
                     modifier = itemBounds.padding(
-                        top = if (compact) 8.dp else CpSpacing.pageTop,
+                        top = layout.topPadding,
                         bottom = sectionTail,
                     ),
                 )
@@ -406,109 +311,25 @@ internal fun DesktopLibraryLayout(
                         ),
                     )
                 }
-                Column(
-                    itemBounds.padding(
-                        top = if (compact) 22.dp else 26.dp,
-                        bottom = sectionTail,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        CpText(
-                            s.library.quickAccess,
-                            style = CpExpTitle.sectionCompact(s.library.quickAccess),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(Modifier.weight(1f))
-                        if (!compact) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                CpSplitButton(
-                                    onLeadingClick = actions.onCreatePlaylist,
-                                    leadingContent = {
-                                        Icon(Icons.Filled.Add, null, Modifier.size(20.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        CpText(s.library.newPlaylist)
-                                    },
-                                    onTrailingClick = actions.onImport,
-                                    trailingContent = {
-                                        Icon(Icons.Filled.FileUpload, s.library.importPlaylist)
-                                    },
-                                    modifier = Modifier.width(236.dp).height(CpSpacing.touchTarget),
-                                )
-                                DesktopLibraryActionButton(
-                                    s.library.searchLibrary,
-                                    Icons.Filled.Search,
-                                    actions.onSearch,
-                                )
-                            }
-                        }
-                    }
-                    LibraryQuickEntries(entries = quickEntries, compact = compact)
-                }
+                LibraryQuickEntries(
+                    entries = quickEntries,
+                    compact = compact,
+                    modifier = itemBounds.padding(bottom = sectionTail),
+                )
             }
             item(key = "collection-toolbar") {
-                Column(
-                    modifier = itemBounds.padding(bottom = sectionTail),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            CpText(
-                                s.library.libraryTitle,
-                                style = CpExpTitle.section(s.library.libraryTitle),
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            // 副标题从「有没有离线」扩展成「有多少」：这是这一段的
-                            // 唯一量词，用户扫一眼就知道下面这一屏值得滚多久。
-                            CpText(
-                                when (state.selectedTab) {
-                                    1 -> s.library.libraryAlbumsCount(state.favoriteAlbums.size)
-                                    2 -> s.library.libraryOffline
-                                    else -> s.library.libraryPlaylistsCount(state.playlists.size)
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (!compact && state.selectedTab != 2) {
-                            DesktopLibraryViewToggle(gridView, onGridViewChange)
-                        }
-                        if (compact) {
-                            // 窄屏：动作钮移到标题行右侧，为下方「歌单 / 专辑 / 本地」三段切换留出整行宽度。
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                DesktopLibraryActionButton(s.library.searchLibrary, Icons.Filled.Search, actions.onSearch)
-                                DesktopLibraryActionButton(s.library.importPlaylist, Icons.Filled.FileUpload, actions.onImport)
-                                DesktopLibraryActionButton(s.library.newPlaylist, Icons.Filled.Add, actions.onCreatePlaylist)
-                            }
-                        }
-                    }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CpConnectedChoice(
-                            selectedIndex = state.selectedTab.coerceIn(0, 2),
-                            labels = listOf(s.library.tabPlaylists, s.library.tabAlbums, s.downloads.tabLocalLibrary),
-                            onSelect = actions.onSelectTab,
-                        )
-                        Spacer(Modifier.weight(1f))
-                    }
-                }
+                LibraryCollectionToolbar(
+                    selectedTab = state.selectedTab,
+                    playlists = state.playlists.size,
+                    albums = state.favoriteAlbums.size,
+                    gridView = gridView,
+                    onGridViewChange = onGridViewChange,
+                    onSelectTab = actions.onSelectTab,
+                    onSearch = actions.onSearch,
+                    onImport = actions.onImport,
+                    onCreatePlaylist = actions.onCreatePlaylist,
+                    modifier = itemBounds.padding(bottom = (gridGap - rowGap).coerceAtLeast(0.dp)),
+                )
             }
             when {
                 state.selectedTab == 2 -> item(key = "local") {
@@ -566,16 +387,13 @@ internal fun DesktopLibraryLayout(
                             }
                         }
                         if (gridView) {
-                            items(
-                                state.favoriteAlbums.chunked(columns),
-                                key = { row ->
-                                    val first = row.first()
-                                    "album-grid-${first.resourceId.ifBlank { first.id }}"
-                                },
-                            ) { row ->
-                                Row(itemBounds, horizontalArrangement = Arrangement.spacedBy(CpSpacing.pageHorizontal)) {
-                                    row.forEach { album ->
-                                        val key = album.resourceId.ifBlank { album.id.toString() }
+                            items(itemKeys.size, key = { "album-grid-${itemKeys[it]}" }) { row ->
+                                val start = row * columns
+                                val size = minOf(columns, state.favoriteAlbums.size - start)
+                                Row(itemBounds, horizontalArrangement = Arrangement.spacedBy(gridGap)) {
+                                    repeat(size) { column ->
+                                        val album = state.favoriteAlbums[start + column]
+                                        val key = entryKeys[start + column]
                                         AlbumCoverCard(
                                             album = album,
                                             fillWidth = true,
@@ -590,15 +408,15 @@ internal fun DesktopLibraryLayout(
                                                 .smartScrollHighlight(smartScroll.highlightedItemKey == key),
                                         )
                                     }
-                                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                                    repeat(columns - size) { Spacer(Modifier.weight(1f)) }
                                 }
                             }
                         } else {
                             itemsIndexed(
                                 state.favoriteAlbums,
-                                key = { _, album -> "album-list-${album.resourceId.ifBlank { album.id }}" },
+                                key = { index, _ -> "album-list-${entryKeys[index]}" },
                             ) { index, album ->
-                                val key = album.resourceId.ifBlank { album.id.toString() }
+                                val key = entryKeys[index]
                                 AlbumItem(
                                     album = album,
                                     index = index,
@@ -660,33 +478,38 @@ internal fun DesktopLibraryLayout(
                         }
                     }
                     if (gridView) {
-                        items(state.playlists.chunked(columns), key = { "grid-${it.first().resourceId}" }) { row ->
-                            Row(itemBounds, horizontalArrangement = Arrangement.spacedBy(CpSpacing.pageHorizontal)) {
-                                row.forEach { playlist ->
+                        items(itemKeys.size, key = { "grid-${itemKeys[it]}" }) { row ->
+                            val start = row * columns
+                            val size = minOf(columns, state.playlists.size - start)
+                            Row(itemBounds, horizontalArrangement = Arrangement.spacedBy(gridGap)) {
+                                repeat(size) { column ->
+                                    val playlist = state.playlists[start + column]
+                                    val key = entryKeys[start + column]
                                     DesktopLibraryPlaylist(
                                         playlist = playlist,
                                         onOpen = {
-                                            smartScroll.markNavigateForward(playlist.resourceId)
+                                            smartScroll.markNavigateForward(key)
                                             actions.onOpenPlaylist(playlist)
                                         },
                                         onOptions = { actions.onPlaylistOptions(playlist) },
                                         menuActions = actions.menuActionsOf(playlist),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .smartScrollHighlight(smartScroll.highlightedItemKey == playlist.resourceId),
+                                            .smartScrollHighlight(smartScroll.highlightedItemKey == key),
                                     )
                                 }
-                                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                                repeat(columns - size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                     } else {
-                        items(state.playlists, key = { "list-${it.resourceId}" }) { playlist ->
+                        itemsIndexed(state.playlists, key = { index, _ -> "list-${entryKeys[index]}" }) { index, playlist ->
+                            val key = entryKeys[index]
                             PlaylistItem(
                                 playlist = playlist,
                                 isOwner = actions.isOwner(playlist),
-                                modifier = itemBounds.smartScrollHighlight(smartScroll.highlightedItemKey == playlist.resourceId),
+                                modifier = itemBounds.smartScrollHighlight(smartScroll.highlightedItemKey == key),
                                 onClick = {
-                                    smartScroll.markNavigateForward(playlist.resourceId)
+                                    smartScroll.markNavigateForward(key)
                                     actions.onOpenPlaylist(playlist)
                                 },
                                 onOptionsClick = { actions.onPlaylistOptions(playlist) },
@@ -731,11 +554,6 @@ internal fun DesktopLibraryPlaylist(
         animationSpec = CpMotion.spatialFast(),
         label = "playlistCoverScale",
     )
-    val coverBorder by animateColorAsState(
-        targetValue = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (hovered) 0.55f else 0.20f),
-        animationSpec = CpMotion.effects(),
-        label = "playlistCoverBorder",
-    )
     CpContextMenu(
         items = resolvedItems,
         modifier = modifier.hoverable(interaction),
@@ -744,7 +562,6 @@ internal fun DesktopLibraryPlaylist(
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f)
                 .clip(MaterialTheme.shapes.large)
-                .border(1.dp, coverBorder, MaterialTheme.shapes.large)
                 .clickable {
                     CoverFlight.openPlaylist(playlist.resourceId, playlist.coverUrl)
                     onOpen()
@@ -794,7 +611,7 @@ internal fun DesktopLibraryPlaylist(
                             playAction()
                         },
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(CpSpacing.touchTarget)
                             .cpPressScale(),
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primary,
@@ -844,6 +661,118 @@ internal fun DesktopLibraryPlaylist(
     }
 }
 
+/** 搜索、新建和导入始终在收藏区内。字号很大时让标题与动作各占一行。 */
+@Composable
+internal fun LibraryCollectionToolbar(
+    selectedTab: Int,
+    playlists: Int,
+    albums: Int,
+    gridView: Boolean,
+    onGridViewChange: (Boolean) -> Unit,
+    onSelectTab: (Int) -> Unit,
+    onSearch: () -> Unit,
+    onImport: () -> Unit,
+    onCreatePlaylist: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val s = cpStrings()
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val room = maxWidth / scale
+        val splitActions = room >= 540.dp && scale < 1.4f
+        val iconsOnly = room < if (s === CpStrings.en) 368.dp else 286.dp
+        val stackActions = maxWidth < 164.dp + 116.dp * scale
+        val title: @Composable (Modifier) -> Unit = { bounds ->
+            Column(bounds) {
+                CpText(
+                    s.library.libraryTitle,
+                    style = if (room < 360.dp) Type.titleLargeEmphasized else Type.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                )
+                CpText(
+                    when (selectedTab) {
+                        1 -> s.library.libraryAlbumsCount(albums)
+                        2 -> s.library.libraryOffline
+                        else -> s.library.libraryPlaylistsCount(playlists)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                )
+            }
+        }
+        val actions: @Composable () -> Unit = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(if (splitActions) 12.dp else 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DesktopLibraryActionButton(s.library.searchLibrary, Icons.Filled.Search, onSearch)
+                if (splitActions) {
+                    CpSplitButton(
+                        onLeadingClick = onCreatePlaylist,
+                        leadingContent = {
+                            Icon(Icons.Filled.Add, null, Modifier.size(20.dp))
+                            Spacer(Modifier.width(6.dp))
+                            CpText(s.library.newPlaylist)
+                        },
+                        onTrailingClick = onImport,
+                        trailingContent = { Icon(Icons.Filled.FileUpload, s.library.importPlaylist) },
+                        modifier = Modifier.width(244.dp * scale).height(CpSpacing.touchTarget),
+                    )
+                } else {
+                    DesktopLibraryActionButton(s.library.importPlaylist, Icons.Filled.FileUpload, onImport)
+                    DesktopLibraryActionButton(s.library.newPlaylist, Icons.Filled.Add, onCreatePlaylist, primary = true)
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (stackActions) {
+                title(Modifier.fillMaxWidth())
+                actions()
+            } else {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    title(Modifier.weight(1f))
+                    actions()
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CpConnectedChoice(
+                    selectedIndex = selectedTab.coerceIn(0, 2),
+                    labels = listOf(s.library.tabPlaylists, s.library.tabAlbums, s.downloads.tabLocalLibrary),
+                    onSelect = onSelectTab,
+                    modifier = Modifier.weight(1f),
+                    iconOnly = iconsOnly,
+                    icons = if (iconsOnly) {
+                        listOf(Icons.AutoMirrored.Filled.QueueMusic, Icons.Filled.Album, Icons.Filled.FolderOpen)
+                    } else {
+                        emptyList()
+                    },
+                )
+                if (selectedTab != 2) {
+                    if (room >= 508.dp) {
+                        DesktopLibraryViewToggle(gridView, onGridViewChange)
+                    } else {
+                        DesktopLibraryActionButton(
+                            label = if (gridView) s.library.listView else s.library.gridView,
+                            icon = if (gridView) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
+                            onClick = { onGridViewChange(!gridView) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun DesktopLibraryViewToggle(gridView: Boolean, onChange: (Boolean) -> Unit) {
     val s = cpStrings()
@@ -861,18 +790,16 @@ private fun DesktopLibraryActionButton(
     label: String,
     icon: ImageVector,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    primary: Boolean = false,
 ) {
+    val colors = MaterialTheme.colorScheme
     DesktopLibraryTooltip(label) {
         FilledIconButton(
             onClick = onClick,
-            modifier = modifier
-                .size(40.dp)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f), CircleShape)
-                .cpPressScale(),
+            modifier = Modifier.size(CpSpacing.touchTarget).cpPressScale(),
             colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = cpCardSurface(),
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                containerColor = if (primary) colors.primary else cpCardSurface(),
+                contentColor = if (primary) colors.onPrimary else colors.onSurface,
             ),
         ) {
             Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp))

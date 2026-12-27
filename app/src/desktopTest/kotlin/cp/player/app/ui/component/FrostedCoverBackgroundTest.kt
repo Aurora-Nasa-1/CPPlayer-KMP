@@ -1,48 +1,65 @@
 package cp.player.app.ui.component
 
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asComposeImageBitmap
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.platform.registerSkikoComposeImplementation
+import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import org.jetbrains.skia.Bitmap
-import org.jetbrains.skia.ColorAlphaType
-import org.jetbrains.skia.ImageInfo
 
 /**
  * Frosted Cover 背景回归测试：封面作为色彩来源，不直接展示模糊原图。
  */
 class FrostedCoverBackgroundTest {
 
+    // 独立运行的 JVM 测试没有 Compose 窗口，需在构造 Path 或 ImageBitmap 之前注册图形实现。
+    @OptIn(InternalComposeUiApi::class)
+    @BeforeTest
+    fun registerGraphics() {
+        registerSkikoComposeImplementation()
+    }
+
+    private val red = 0xFF9B2226.toInt()
+    private val purple = 0xFF6A2D70.toInt()
+    private val blue = 0xFF2A6F97.toInt()
+
     @Test
     fun `left-right split cover maps to matching left-right ambient field`() {
-        val bitmap = gridImage(
-            listOf(
-                listOf(0xFF9B2226.toInt(), 0xFF9B2226.toInt(), 0xFF9B2226.toInt()),
-                listOf(0xFF6A2D70.toInt(), 0xFF6A2D70.toInt(), 0xFF6A2D70.toInt()),
-                listOf(0xFF2A6F97.toInt(), 0xFF2A6F97.toInt(), 0xFF2A6F97.toInt()),
-            ),
-        )
+        val bitmap = gridImage(List(3) { listOf(red, purple, blue) })
+        val output = assertNotNull(buildFrostedCoverFrame(bitmap, dark = true)).bitmap
+        val field = output.pixels()
+        assertTrue(output.width > 1)
+        for (y in listOf(0, output.height / 2, output.height - 1)) {
+            val start = y * output.width
+            assertOrderedHues(field[start], field[start + output.width - 1])
+        }
+    }
 
-        val frame = buildFrostedCoverFrame(bitmap, dark = true)
-        assertNotNull(frame)
+    @Test
+    fun `top-bottom split cover retains the vertical hue distribution`() {
+        val bitmap = gridImage(listOf(red, purple, blue).map { color -> List(3) { color } })
+        val output = assertNotNull(buildFrostedCoverFrame(bitmap, dark = true)).bitmap
+        val field = output.pixels()
+        assertTrue(output.height > 1)
+        for (x in listOf(0, output.width / 2, output.width - 1)) {
+            assertOrderedHues(field[x], field[(output.height - 1) * output.width + x])
+        }
+    }
 
-        val topLeft = readBitmap(frame.bitmap, 0, 0)
-        val bottomRight = readBitmap(frame.bitmap, 1, 1)
-        val leftHue = hueOf(topLeft)
-        val rightHue = hueOf(bottomRight)
-        val sourceLeftHue = hueOf(0xFF9B2226.toInt())
-        val sourceRightHue = hueOf(0xFF2A6F97.toInt())
-
-        assertTrue(
-            hueDistance(leftHue, sourceLeftHue) < hueDistance(rightHue, sourceLeftHue),
-            "左上背景色相应更接近封面左侧",
-        )
-        assertTrue(
-            hueDistance(rightHue, sourceRightHue) < hueDistance(leftHue, sourceRightHue),
-            "右下背景色相应更接近封面右侧",
-        )
+    private fun assertOrderedHues(start: Int, end: Int) {
+        val first = hueOf(start)
+        val last = hueOf(end)
+        val warm = hueOf(red)
+        val cool = hueOf(blue)
+        assertTrue(hueDistance(first, warm) < hueDistance(last, warm), "暖色应靠近起点，实际 $first° → $last°")
+        assertTrue(hueDistance(last, cool) < hueDistance(first, cool), "冷色应靠近终点，实际 $first° → $last°")
+        assertTrue(hueDistance(first, warm) < hueDistance(first, cool), "起点偏离暖色，实际 $first°")
+        assertTrue(hueDistance(last, cool) < hueDistance(last, warm), "终点偏离冷色，实际 $last°")
     }
 
     @Test
@@ -57,10 +74,7 @@ class FrostedCoverBackgroundTest {
 
         val frame = buildFrostedCoverFrame(bitmap, dark = true)
         assertNotNull(frame)
-        val field = IntArray(4) { i ->
-            readBitmap(frame.bitmap, i % 2, i / 2)
-        }
-        for (argb in field) {
+        for (argb in frame.bitmap.pixels()) {
             val tone = toneOf(argb)
             val chroma = chromaOf(argb)
             assertTrue(tone in 12.0..52.0, "深色背景 tone 应压暗，实际 $tone")
@@ -80,32 +94,31 @@ class FrostedCoverBackgroundTest {
 
         val frame = buildFrostedCoverFrame(bitmap, dark = true)
         assertNotNull(frame)
-        for (y in 0 until frame.bitmap.height) {
-            for (x in 0 until frame.bitmap.width) {
-                val argb = readBitmap(frame.bitmap, x, y)
-                assertTrue(chromaOf(argb) < 6.0, "灰阶封面不应被注入彩色背景，实际 chroma=${chromaOf(argb)}")
-            }
+        for (argb in frame.bitmap.pixels()) {
+            val chroma = chromaOf(argb)
+            assertTrue(chroma < 6.0, "灰阶封面不应被注入彩色背景，实际 chroma=$chroma")
         }
     }
 
     private fun gridImage(rows: List<List<Int>>): ImageBitmap {
-        val size = 96
-        val argb = IntArray(size * size) { i ->
-            val x = i % size
-            val y = i / size
-            rows[y * 3 / size][x * 3 / size]
+        // 由 Compose 绘制测试图，避免 Skia N32 的本地通道顺序与传入的 RGBA 字节不一致。
+        val cell = 32f
+        val bitmap = ImageBitmap(96, 96)
+        val canvas = Canvas(bitmap)
+        val paint = Paint()
+        rows.forEachIndexed { y, row ->
+            row.forEachIndexed { x, argb ->
+                paint.color = Color(argb)
+                canvas.drawRect(x * cell, y * cell, (x + 1) * cell, (y + 1) * cell, paint)
+            }
         }
-        val bitmap = Bitmap()
-        bitmap.allocPixels(ImageInfo.makeN32(size, size, ColorAlphaType.OPAQUE))
-        bitmap.installPixels(argb.asByteArray())
-        return bitmap.asComposeImageBitmap()
+        val pixels = bitmap.pixels()
+        assertEquals(rows.first().first(), pixels.first())
+        assertEquals(rows.last().last(), pixels.last())
+        return bitmap
     }
 
-    private fun readBitmap(bitmap: ImageBitmap, x: Int, y: Int): Int {
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.readPixels(pixels)
-        return pixels[y * bitmap.width + x]
-    }
+    private fun ImageBitmap.pixels(): IntArray = IntArray(width * height).also { readPixels(it) }
 
     private fun hueOf(argb: Int): Double = hueFromRgb(
         argb ushr 16 and 255,
@@ -131,23 +144,10 @@ class FrostedCoverBackgroundTest {
     }
 
     private fun toneOf(argb: Int): Double {
-        val color = androidx.compose.ui.graphics.Color(argb)
-        return com.materialkolor.hct.Hct.fromInt(color.toArgb()).tone
+        return com.materialkolor.hct.Hct.fromInt(argb).tone
     }
 
     private fun chromaOf(argb: Int): Double {
-        val color = androidx.compose.ui.graphics.Color(argb)
-        return com.materialkolor.hct.Hct.fromInt(color.toArgb()).chroma
+        return com.materialkolor.hct.Hct.fromInt(argb).chroma
     }
-}
-
-private fun IntArray.asByteArray(): ByteArray = ByteArray(size * 4) { byteIndex ->
-    val color = this[byteIndex / 4]
-    val shift = when (byteIndex % 4) {
-        0 -> 16
-        1 -> 8
-        2 -> 0
-        else -> 24
-    }
-    (color ushr shift and 255).toByte()
 }

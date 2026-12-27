@@ -104,14 +104,14 @@ class SettingsRegistryTest {
             val byGroup = settingsEntries().groupBy { it.group }
             assertEquals(
                 listOf(
-                    "appearance", "playback", "storage", "shortcuts",
+                    "appearance", "playback", "storage", "backup_restore", "shortcuts",
                 ),
                 byGroup[SettingsGroup.ESSENTIAL]?.map { it.id },
                 "「常用」组的内容或顺序变了",
             )
             assertEquals(
                 // 中心化 AI 设置入口始终可用（内部按功能开关与 FeatureFlag 控制具体 AI 能力）。
-                listOf("account", "plugins", "ai_settings", "scrobble"),
+                listOf("ai_settings", "account", "plugins", "scrobble", "insights_settings"),
                 byGroup[SettingsGroup.ACCOUNT_PROVIDER]?.map { it.id },
                 "「账号与同步」组的内容或顺序变了",
             )
@@ -121,16 +121,20 @@ class SettingsRegistryTest {
                 // `external_access` 是唯一的对外服务入口（2026-10-10 合并自
                 // `stream_output` + `integration`，两者共用同一份 LocalServerConfig）。
                 listOf("external_access") +
-                    if (cp.player.app.platform.isAndroidPlatform()) listOf("lyric_push") else emptyList<String>() +
+                    (if (cp.player.app.platform.isAndroidPlatform()) listOf("lyric_push") else emptyList()) +
                     listOf("standby", "msg_notify"),
                 byGroup[SettingsGroup.CONNECTIVITY]?.map { it.id },
                 "「连接与集成」组的内容或顺序变了",
             )
-            // 一级页每组最多四个入口（按原始定义计）：标准行平铺时单组过长会挤压可读性。
+            // 备份、听歌记录分属常用与账号两组。其他分组仍各保留四项上限。
             byGroup.forEach { (group, groupEntries) ->
+                val limit = when (group) {
+                    SettingsGroup.ESSENTIAL, SettingsGroup.ACCOUNT_PROVIDER -> 5
+                    else -> 4
+                }
                 assertTrue(
-                    groupEntries.size <= 4,
-                    "分组 $group 有 ${groupEntries.size} 个可见入口，超过一级页上限 4",
+                    groupEntries.size <= limit,
+                    "分组 $group 有 ${groupEntries.size} 个可见入口，超过一级页上限 $limit",
                 )
             }
             assertEquals(

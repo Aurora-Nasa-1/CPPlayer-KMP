@@ -2,6 +2,7 @@ package cp.player.app.i18n
 
 import kotlin.test.Test
 import kotlin.test.assertContains
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -112,6 +113,15 @@ class CpStringsTest {
                 // `labelOf` 这类「查表函数」的 else 分支**故意**原样返回入参
                 // （未知档位显示成标识符本身，好过空白），输出等于哨兵是正确行为。
                 if (sample.value == sample.sentinels.singleOrNull()) return@forEach
+                // 来源枚举的未知值也有本地化文案，检查每个键能否获得独立、非空的显示名。
+                if (path == ".getInsights.annualSourceName") {
+                    val sources = listOf("personal_fm", "daily", "playlist", "album", "search", "listen_together", "local", "<P0>")
+                    val names = sources.map(strings.insights::annualSourceName)
+                    assertTrue(names.all { it.isNotBlank() && it !in sources })
+                    assertEquals(sources.size, names.distinct().size)
+                    checked++
+                    return@forEach
+                }
                 sample.sentinels.forEach { sentinel ->
                     assertTrue(
                         sentinel.usedIn(sample.value),

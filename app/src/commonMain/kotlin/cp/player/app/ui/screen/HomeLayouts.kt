@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
@@ -39,12 +41,15 @@ import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LazyScrollRow
+import cp.player.app.ui.component.LocalContentLayout
+import cp.player.app.ui.component.LocalMobileTabChrome
 import cp.player.app.ui.component.PlaylistCoverCard
 import cp.player.app.ui.component.ProvideCpTextFullDisplay
 import cp.player.app.ui.component.ScrollColumn
 import cp.player.app.ui.component.SectionHeader
 import cp.player.app.ui.component.SongItem
 import cp.player.app.ui.component.StateSurface
+import cp.player.app.ui.component.contentLayout
 import cp.player.app.ui.component.desktopScrollbarGutter
 import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.component.rememberSmartScrollState
@@ -70,6 +75,7 @@ private const val DESKTOP_RECENT_COUNT = 12
 @Composable
 internal fun DesktopHomeLayout(
     state: HomeUiState,
+    local: Boolean,
     recentTracks: List<TrackSummary>,
     currentTrackId: String?,
     isPlaying: Boolean,
@@ -94,15 +100,10 @@ internal fun DesktopHomeLayout(
         resolveScrollForSection = { secId -> sectionOffsets[secId] },
     )
     BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        val widthValue = maxWidth.value
-        val horizontalPadding = CpSpacing.pageHorizontal
-        // 栅格按**实际内容宽度**换算 —— 窗口宽度里含两侧留白与滚动条槽，
-        // 宽屏下直接拿它去除会多算出 1–2 列，卡片被压窄。
-        val contentWidth = widthValue.coerceAtMost(CpSpacing.pageMaxWidth.value) -
-            horizontalPadding.value * 2f - desktopScrollbarGutter.value
-        // 宽屏首页两档（平板 ≥600dp 与桌面共用）：<840dp 走 compact
-        //（舞台更矮、封面收窄、「接下来」只留一首、新歌两列），≥840dp 走常规档。
-        val compact = contentWidth < 840f
+        val layout = contentLayout(maxWidth, maxHeight, LocalDensity.current.fontScale)
+        val horizontalPadding = layout.sidePadding
+        val contentWidth = (minOf(maxWidth, CpSpacing.pageMaxWidth) - horizontalPadding * 2 - desktopScrollbarGutter).value
+        val compact = contentWidth < 840f || layout.largeText
         val recentItems = recentTracks.take(DESKTOP_RECENT_COUNT)
 
         ScrollColumn(
@@ -111,7 +112,7 @@ internal fun DesktopHomeLayout(
             contentPadding = PaddingValues(
                 start = horizontalPadding,
                 end = horizontalPadding,
-                top = CpSpacing.pageTop,
+                top = layout.topPadding,
                 bottom = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() + CpSpacing.formBottomInset,
             ),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -120,11 +121,11 @@ internal fun DesktopHomeLayout(
                 // ⚠️ 顺序不能反：`fillMaxWidth()` 会把 min/max 都钉死成可用宽度，
                 // 之后 `widthIn(max = …)` 拿到的入参约束已是固定值，clamp 后等于没写。
                 modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(CpSpacing.section),
+                verticalArrangement = Arrangement.spacedBy(layout.sectionGap),
             ) {
                 DesktopHomeMasthead(
                     subtitle = home.subtitle,
-                    posterWallLabel = home.posterWall,
+                    posterWallLabel = if (local) "" else home.posterWall,
                     onOpenAlbumWall = actions.onOpenAlbumWall,
                     onOpenSearch = actions.onOpenSearch,
                 )
@@ -138,13 +139,8 @@ internal fun DesktopHomeLayout(
                     )
                 }
 
-                if (state.dailySongs.isNotEmpty()) {
-                    DesktopDailyHero(
-                        songs = state.dailySongs,
-                        nowPlaying = nowPlayingState,
-                        actions = actions,
-                        compact = compact,
-                    )
+                if (state.dailySongs.isNotEmpty() || local) {
+                    HomeFocus(state.dailySongs, actions, nowPlayingState, local)
                 } else if (state.banners.isNotEmpty()) {
                     BannerCarousel(
                         banners = state.banners,
@@ -154,7 +150,7 @@ internal fun DesktopHomeLayout(
                     )
                 }
 
-                DesktopQuickEntries(actions, dailyAvailable = state.dailySongs.isNotEmpty())
+                HomeQuickEntries(actions, dailyAvailable = state.dailySongs.isNotEmpty(), local = local)
 
                 DesktopRecentRail(
                     tracks = recentItems,
@@ -246,19 +242,14 @@ internal fun DesktopHomeLayout(
                 }
 
                 val homeError = state.error
-                if (homeError != null && AppModel.activeProvider() != null) {
+                if (homeError != null && !local) {
                     HomeErrorStateCard(
                         errorMessage = homeError,
                         onRetry = actions.onRefresh,
                     )
                 }
 
-                if (state.isEmptyHome) {
-                    HomeEmptyStateCard(
-                        localModeNote = home.localModeNoteDesktop,
-                        onOpenLocalLibrary = actions.onOpenIntelligence,
-                    )
-                }
+                if (state.isEmptyHome && !local) HomeEmptyStateCard()
             }
         }
     }
@@ -270,13 +261,20 @@ internal fun DesktopHomeLayout(
 @Composable
 internal fun MobileHomeLayout(
     state: HomeUiState,
+    local: Boolean,
     recentTracks: List<TrackSummary>,
     actions: HomeActions,
     annualBannerReport: AnnualReportData? = null,
 ) {
     val s = cpStrings()
     val home = s.home
+    val layout = LocalContentLayout.current ?: LocalWindowInfo.current.containerDpSize.let {
+        contentLayout(it.width, it.height, LocalDensity.current.fontScale)
+    }
+    val needsHeader = LocalMobileTabChrome.current == null
+    val hasFocus = state.dailySongs.isNotEmpty() || local
     val mobileSectionKeys = remember(
+        needsHeader, hasFocus, local, state.error, state.isEmptyHome,
         state.dailySongs.isNotEmpty(),
         annualBannerReport != null,
         recentTracks.isNotEmpty(),
@@ -288,9 +286,10 @@ internal fun MobileHomeLayout(
         state.newSongs.isNotEmpty() || state.newSongsLoading,
     ) {
         buildList {
-            add("hero")
-            if (state.dailySongs.isNotEmpty()) add("daily")
+            if (needsHeader) add("header")
+            if (hasFocus) add("hero")
             add("quick_explore")
+            if (state.dailySongs.isNotEmpty()) add("daily")
             if (annualBannerReport != null) add("annual_recap")
             if (state.visiblePlaylists.isNotEmpty() || state.playlistSourceLoading) {
                 add("discovery")
@@ -314,6 +313,8 @@ internal fun MobileHomeLayout(
                 add("new_songs")
                 add("new_songs_list")
             }
+            if (state.error != null && !local) add("error")
+            if (state.isEmptyHome && !local) add("empty")
         }
     }
     val smartScroll = rememberSmartLazyListState(
@@ -325,30 +326,35 @@ internal fun MobileHomeLayout(
         sectionIdOfIndex = { idx -> mobileSectionKeys.getOrNull(idx)?.removeSuffix("_row")?.removeSuffix("_list") },
     )
     LazyScrollColumn(
-        // 首页不再走 `cpScrollViewport` 的 28dp 顶部圆角：首屏是一张整屏编辑式封面，
-        // 圆角裁剪会在页头下沿切出一道「内容被装进卡片」的边界，与「标题直接写在页面上」相反。
         modifier = Modifier.fillMaxSize(),
+        autoHideScrollbar = true,
         state = smartScroll.listState,
         contentPadding = PaddingValues(
-            top = CpSpacing.pageTop,
-            bottom = 32.dp,
-            start = CpSpacing.pageHorizontal,
-            end = CpSpacing.pageHorizontal,
+            top = layout.topPadding,
+            bottom = CpSpacing.formBottomInset,
+            start = layout.sidePadding,
+            end = layout.sidePadding,
         ),
-        verticalArrangement = Arrangement.spacedBy(CpSpacing.section),
+        verticalArrangement = Arrangement.spacedBy(layout.sectionGap),
     ) {
-        // ── 首屏：整屏编辑式「为你推荐」（无卡片、无全局圆角）──
-        // 高度交给 LazyItemScope 的 `fillParentMaxHeight`：一屏排满，滚动后自然露出下面的紧凑列表。
-        item {
-            MobileEditorialHero(
-                songs = state.dailySongs,
-                actions = actions,
-                modifier = Modifier.fillMaxWidth().fillParentMaxHeight(0.92f),
-                dailyLoaded = state.dailyLoaded,
-            )
+        if (needsHeader) {
+            item(key = "header") {
+                DesktopHomeMasthead(
+                    subtitle = home.subtitle,
+                    posterWallLabel = if (local) "" else home.posterWall,
+                    onOpenAlbumWall = actions.onOpenAlbumWall,
+                    onOpenSearch = actions.onOpenSearch,
+                )
+            }
+        }
+        if (hasFocus) {
+            item(key = "hero") { HomeFocus(state.dailySongs, actions, local = local) }
+        }
+        item(key = "quick_explore") {
+            HomeQuickEntries(actions, dailyAvailable = state.dailySongs.isNotEmpty(), local = local)
         }
         if (state.dailySongs.isNotEmpty()) {
-            item {
+            item(key = "daily") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeader(
                         title = home.dailyTitle,
@@ -364,14 +370,8 @@ internal fun MobileHomeLayout(
                 }
             }
         }
-        item {
-            MobileQuickEntries(
-                actions = actions,
-                dailyAvailable = state.dailySongs.isNotEmpty(),
-            )
-        }
         annualBannerReport?.let { report ->
-            item {
+            item(key = "annual_recap") {
                 HomeAnnualRecapBanner(
                     report = report,
                     onOpen = { actions.onOpenAnnualReport(report.year) },
@@ -381,7 +381,7 @@ internal fun MobileHomeLayout(
             }
         }
         if (state.visiblePlaylists.isNotEmpty() || state.playlistSourceLoading) {
-            item {
+            item(key = "discovery") {
                 // 分段放在标题**下方**而不是标题右侧：窄屏上两者同行必然横向溢出。
                 Column {
                     SectionHeader(
@@ -395,7 +395,7 @@ internal fun MobileHomeLayout(
                     )
                 }
             }
-            item {
+            item(key = "discovery_row") {
                 if (state.playlistSourceLoading && state.visiblePlaylists.isEmpty()) {
                     HomeLoadingBox()
                 } else if (state.visiblePlaylists.isNotEmpty()) {
@@ -431,7 +431,7 @@ internal fun MobileHomeLayout(
             }
         }
         if (recentTracks.isNotEmpty()) {
-            item {
+            item(key = "recent") {
                 val activeProvider by AppModel.activeProviderFlow.collectAsState()
                 val provider = activeProvider?.id ?: AppModel.activeProviderId()
                 val visibleRecent = recentTracks.take(3)
@@ -464,14 +464,14 @@ internal fun MobileHomeLayout(
             }
         }
         if (state.banners.isNotEmpty()) {
-            item {
+            item(key = "banner") {
                 BannerCarousel(state.banners, actions.onBannerClick, Modifier.fillMaxWidth())
             }
         }
 
         if (state.rankings.isNotEmpty()) {
-            item { SectionHeader(title = home.rankingTitle, compact = true) }
-            item {
+            item(key = "ranking") { SectionHeader(title = home.rankingTitle, compact = true) }
+            item(key = "ranking_row") {
                 val rankingKeys = uniqueLazyKeys(state.rankings) { it.resourceId }
                 LazyScrollRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(state.rankings.size, key = { rankingKeys[it] }) { index ->
@@ -487,8 +487,8 @@ internal fun MobileHomeLayout(
         }
 
         if (state.newAlbums.isNotEmpty()) {
-            item { SectionHeader(title = home.newAlbumsTitle, compact = true) }
-            item {
+            item(key = "new_albums") { SectionHeader(title = home.newAlbumsTitle, compact = true) }
+            item(key = "new_albums_row") {
                 val albumList = state.newAlbums.take(12)
                 val albumKeys = uniqueLazyKeys(albumList) { it.resourceId }
                 LazyScrollRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -508,8 +508,8 @@ internal fun MobileHomeLayout(
         }
 
         if (state.hotArtists.isNotEmpty()) {
-            item { SectionHeader(title = home.hotArtistsTitle, compact = true) }
-            item {
+            item(key = "hot_artists") { SectionHeader(title = home.hotArtistsTitle, compact = true) }
+            item(key = "hot_artists_row") {
                 val artistList = state.hotArtists.take(12)
                 val artistKeys = uniqueLazyKeys(artistList) { it.resourceId }
                 LazyScrollRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -526,7 +526,7 @@ internal fun MobileHomeLayout(
         }
 
         if (state.newSongs.isNotEmpty() || state.newSongsLoading) {
-            item {
+            item(key = "new_songs") {
                 Column {
                     SectionHeader(title = home.newSongsTitle, compact = true)
                     Spacer(Modifier.height(10.dp))
@@ -536,7 +536,7 @@ internal fun MobileHomeLayout(
                     )
                 }
             }
-            item {
+            item(key = "new_songs_list") {
                 if (state.newSongsLoading && state.newSongs.isEmpty()) {
                     HomeLoadingBox()
                 } else {
@@ -561,21 +561,16 @@ internal fun MobileHomeLayout(
         }
 
         val homeError = state.error
-        if (homeError != null && AppModel.activeProvider() != null) {
-            item {
+        if (homeError != null && !local) {
+            item(key = "error") {
                 HomeErrorStateCard(
                     errorMessage = homeError,
                     onRetry = actions.onRefresh,
                 )
             }
         }
-        if (state.isEmptyHome) {
-            item {
-                HomeEmptyStateCard(
-                    localModeNote = home.localModeNoteMobile,
-                    onOpenLocalLibrary = actions.onOpenIntelligence,
-                )
-            }
+        if (state.isEmptyHome && !local) {
+            item(key = "empty") { HomeEmptyStateCard() }
         }
     }
 }
@@ -606,26 +601,11 @@ private fun HomeErrorStateCard(
 }
 
 @Composable
-private fun HomeEmptyStateCard(
-    localModeNote: String,
-    onOpenLocalLibrary: () -> Unit,
-) {
+private fun HomeEmptyStateCard() {
     val home = cpStrings().home
     StateSurface {
         ProvideCpTextFullDisplay(true) {
-            if (AppModel.activeProvider() == null) {
-                ContentState(
-                    title = home.localModeTitle,
-                    message = localModeNote,
-                    actionLabel = home.openLocalLibrary,
-                    onAction = onOpenLocalLibrary,
-                )
-            } else {
-                ContentState(
-                    title = home.noPersonalizedTitle,
-                    message = home.noPersonalizedNote,
-                )
-            }
+            ContentState(title = home.noPersonalizedTitle, message = home.noPersonalizedNote)
         }
     }
 }

@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -38,6 +41,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -118,7 +123,7 @@ internal fun AlbumHeader(
         )
     }
 
-    val coverSize = if (wide) 208.dp else 176.dp
+    val coverSize = if (wide) trackListRailCoverSize() else 176.dp
     val yearLabel = detail.publishTimeMs?.let { ms ->
         epochMillisToYear(ms)?.let { year -> s.album.releasedYear(year) }
     }
@@ -159,10 +164,10 @@ internal fun AlbumHeader(
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                modifier = Modifier.size(coverSize),
+                modifier = Modifier.widthIn(max = coverSize).fillMaxWidth().aspectRatio(1f),
                 shape = MaterialTheme.shapes.extraLarge,
                 color = cpNestedSurface(),
-                shadowElevation = 8.dp,
+                shadowElevation = 3.dp,
                 border = BorderStroke(1.dp, highlightBorder),
             ) {
                 AlbumCoverThumb(
@@ -188,6 +193,7 @@ internal fun AlbumHeader(
             minFontSize = 15.sp,
             modifier = Modifier
                 .fillMaxWidth()
+                .semantics { heading() }
                 .padding(horizontal = 8.dp),
         )
 
@@ -199,16 +205,9 @@ internal fun AlbumHeader(
             onOpenArtist = onOpenArtist,
         )
 
-        // 4. 专辑简介（宽栏本身可滚动直接展开，窄版默认收起至 4 行）
-        AlbumDescriptionBlock(
-            text = detail.description,
-            maxLines = if (wide) Int.MAX_VALUE else 4,
-            centered = wide,
-        )
-
         Spacer(Modifier.height(if (wide) 20.dp else 16.dp))
 
-        // 5. 与歌单详情统一的非对称双胶囊主操作组
+        // 4. 与歌单详情统一的非对称双胶囊主操作组
         M3EPlayShufflePillGroup(
             onPlayAll = onPlayAll,
             onShuffle = onShuffle,
@@ -221,7 +220,7 @@ internal fun AlbumHeader(
 
         Spacer(Modifier.height(if (wide) 14.dp else 10.dp))
 
-        // 6. 次级操作区：宽屏复用 M3E 表现性操作簇，窄版保持紧凑胶囊流
+        // 5. 次级操作区：宽屏复用 M3E 表现性操作簇，窄版保持紧凑胶囊流
         if (wide) {
             val colors = MaterialTheme.colorScheme
             val clusterActions = buildList {
@@ -301,8 +300,9 @@ internal fun AlbumHeader(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     clusterActions.forEach { action ->
                         ExpressiveClusterButton(action = action)
@@ -427,6 +427,13 @@ internal fun AlbumHeader(
                 }
             }
         }
+
+        // 简介长度不应影响播放操作的位置。
+        AlbumDescriptionBlock(
+            text = detail.description,
+            maxLines = 4,
+            centered = wide,
+        )
     }
 }
 
@@ -550,7 +557,7 @@ internal fun AlbumHeroSkeleton(
     wide: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val coverSize = if (wide) 208.dp else 176.dp
+    val coverSize = if (wide) trackListRailCoverSize() else 176.dp
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -558,7 +565,7 @@ internal fun AlbumHeroSkeleton(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         CpShimmerBox(
-            modifier = Modifier.size(coverSize),
+            modifier = Modifier.widthIn(max = coverSize).fillMaxWidth().aspectRatio(1f),
             shape = MaterialTheme.shapes.extraLarge,
         )
         Spacer(Modifier.height(16.dp))
@@ -590,7 +597,7 @@ internal fun AlbumHeroSkeleton(
         ) {
             CpShimmerBox(modifier = Modifier.width(108.dp).height(46.dp), shape = MaterialTheme.shapes.medium)
             repeat(3) {
-                CpShimmerBox(modifier = Modifier.size(46.dp), shape = CircleShape)
+                CpShimmerBox(modifier = Modifier.size(48.dp), shape = CircleShape)
             }
         }
     }
@@ -650,7 +657,7 @@ private fun AlbumMetaPill(
         shape = CircleShape,
         color = cpCardSurface(),
         modifier = if (onClick != null) {
-            Modifier.cpBounceClickable(shape = CircleShape, onClick = onClick)
+            Modifier.minimumInteractiveComponentSize().cpBounceClickable(shape = CircleShape, onClick = onClick)
         } else {
             Modifier
         },

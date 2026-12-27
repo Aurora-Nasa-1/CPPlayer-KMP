@@ -7,14 +7,24 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import cp.player.app.i18n.AppLanguage
+import cp.player.app.i18n.CpStrings
+import cp.player.app.i18n.ProvideCpStrings
 import cp.player.app.ui.theme.CpTheme
 import cp.player.app.ui.theme.ThemeMode
 import cp.player.core.music.TrackSummary
 import java.io.File
 import cp.player.app.readPng
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -57,7 +67,7 @@ class SongItemMobileMoreButtonTest {
                             track = sampleTrack,
                             onClick = {},
                             onOptionsClick = onOptionsClick,
-                            contextMenu = if (hasMenu) sampleMenu else null,
+                            contextMenuOverride = if (hasMenu) sampleMenu else null,
                         )
                     }
                 }
@@ -125,5 +135,38 @@ class SongItemMobileMoreButtonTest {
         assertTrue(text.contains("LocalSongRow("), "LibrarySearchScreen 应统一使用 LocalSongRow 展示本地曲目")
         assertFalse(text.contains("private fun LocalTrackRow"), "LibrarySearchScreen 不应保留手写的 LocalTrackRow")
         assertFalse(text.contains("LegacyListItem("), "LibrarySearchScreen 不应直接调用 LegacyListItem")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `more stays tappable next to a large two-line title on a small phone`() = runComposeUiTest {
+        val track = sampleTrack.copy(name = "适合夜间散步的长标题曲目")
+        var opens = 0
+        var plays = 0
+        setContent {
+            CompositionLocalProvider(
+                LocalWindowChromeActive provides false,
+                LocalDensity provides Density(1f, fontScale = 1.6f),
+            ) {
+                CpTheme(themeMode = ThemeMode.LIGHT) {
+                    ProvideCpStrings(AppLanguage.ZH_HANS) {
+                        SongItem(
+                            track = track,
+                            onClick = { plays++ },
+                            onOptionsClick = { opens++ },
+                            modifier = Modifier.width(280.dp),
+                        )
+                    }
+                }
+            }
+        }
+        val more = onNodeWithContentDescription(CpStrings.zh.contextMenu.moreActions)
+        val bounds = more.fetchSemanticsNode().touchBoundsInRoot
+        val title = onNodeWithText(track.name, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(bounds.width >= 48 && bounds.height >= 48 && bounds.right <= 280, "$bounds")
+        assertTrue(title.right <= bounds.left && title.width > 80, "Title $title, menu $bounds")
+        more.performClick()
+        assertEquals(1, opens)
+        assertEquals(0, plays)
     }
 }

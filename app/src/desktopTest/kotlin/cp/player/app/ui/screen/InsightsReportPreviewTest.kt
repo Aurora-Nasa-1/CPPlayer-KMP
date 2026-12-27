@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.LocalWindowChromeActive
+import cp.player.app.ui.component.SongMenuActions
 import cp.player.app.ui.theme.CpTheme
 import cp.player.app.ui.theme.ThemeMode
 import cp.player.core.music.TrackSummary
@@ -117,7 +118,7 @@ class InsightsReportPreviewTest {
                             }
                         },
                         playableOf = { !it.id.startsWith("qq://") },
-                        contextMenu = { emptyList() },
+                        songActions = { SongMenuActions() },
                     )
                 }
             }
@@ -165,7 +166,7 @@ class InsightsReportPreviewTest {
                             if (track.id.startsWith("qq://")) "QQ 音乐" else "网易云音乐"
                         },
                         playableOf = { !it.id.startsWith("qq://") },
-                        contextMenu = { emptyList() },
+                        songActions = { SongMenuActions() },
                     )
                 }
             }

@@ -44,6 +44,7 @@ fun QualityMenuChip(
     level: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val s = cpStrings()
     val gen by AppModel.sourceGeneration.collectAsState()
@@ -75,9 +76,18 @@ fun QualityMenuChip(
         items = menuItems,
         modifier = modifier,
     ) {
+        if (compact) {
+            MiniBarIconButton(
+                icon = Icons.Filled.GraphicEq,
+                contentDescription = s.player.quality + " · " + displayLabel,
+                onClick = { expanded = true },
+                active = expanded,
+            )
+            return@CpAnchoredMenu
+        }
         Surface(
             onClick = { expanded = true },
-            modifier = Modifier.height(30.dp),
+            modifier = Modifier.height(40.dp),
             shape = CircleShape,
             color = container,
         ) {

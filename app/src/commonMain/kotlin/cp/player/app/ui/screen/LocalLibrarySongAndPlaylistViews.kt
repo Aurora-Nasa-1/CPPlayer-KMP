@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -28,8 +27,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -46,11 +43,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
 import cp.player.app.i18n.CpStrings
-import cp.player.app.i18n.cpStrings
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.CpAlertDialog
@@ -58,10 +55,10 @@ import cp.player.app.ui.component.CpAnchoredMenu
 import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.LocalContentLayout
 import cp.player.app.ui.component.SongItem
 import cp.player.app.ui.component.SongMenuActions
 import cp.player.app.ui.component.cpBounceClickable
-import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.model.DownloadsScreenModel
 import cp.player.app.ui.model.DownloadsUiState
@@ -102,22 +99,6 @@ internal fun ColumnScope.SongList(
     Column(Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth().weight(1f)) {
         if (title != null || showSort) {
             LocalSectionHeader(title = title ?: s.tabSongs, count = songs.size) {
-                if (songs.isNotEmpty()) {
-                    FilledTonalIconButton(
-                        onClick = { model.shuffleAll(songs) },
-                        modifier = Modifier.size(40.dp).cpPressScale(),
-                        shape = MaterialTheme.shapes.large,
-                    ) {
-                        Icon(Icons.Filled.Shuffle, contentDescription = s.shuffleAll, modifier = Modifier.size(18.dp))
-                    }
-                    FilledTonalIconButton(
-                        onClick = { model.playAll(songs) },
-                        modifier = Modifier.size(40.dp).cpPressScale(),
-                        shape = MaterialTheme.shapes.large,
-                    ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = s.playAll, modifier = Modifier.size(18.dp))
-                    }
-                }
                 if (showSort) {
                     SortMenu(
                         current = state.songSort,
@@ -178,8 +159,8 @@ internal fun LocalSongLazyList(
         Modifier.fillMaxSize(),
         state = listState,
         contentPadding = PaddingValues(
-            start = CpSpacing.pageHorizontal,
-            end = CpSpacing.pageHorizontal,
+            start = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
+            end = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
             bottom = 96.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
@@ -192,7 +173,6 @@ internal fun LocalSongLazyList(
                 isCurrentlyPlaying = currentPlayingId == mediaId,
                 likedIds = likedIds,
                 favoritePaths = favoritePaths,
-                model = model,
                 strings = strings,
                 onPlay = { model.playAll(tracks, index) },
                 onRemoveFromLocalPlaylist = onRemoveFromLocalPlaylist?.let { fn -> { fn(song) } },
@@ -224,7 +204,6 @@ internal fun LocalSongRow(
     isCurrentlyPlaying: Boolean,
     likedIds: Set<String>,
     favoritePaths: Set<String>,
-    model: DownloadsScreenModel,
     strings: CpStrings,
     onPlay: () -> Unit,
     onRemoveFromLocalPlaylist: (() -> Unit)? = null,
@@ -351,7 +330,6 @@ internal fun LocalSongRow(
 internal fun ColumnScope.LocalPlaylistGrid(
     playlists: List<LocalPlaylist>,
     items: List<LocalMediaItem>,
-    model: DownloadsScreenModel,
     strings: CpStrings,
     onCreatePlaylist: () -> Unit,
     onClick: (LocalPlaylist) -> Unit,
@@ -359,21 +337,29 @@ internal fun ColumnScope.LocalPlaylistGrid(
 ) {
     Column(Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth().weight(1f)) {
         LocalSectionHeader(title = strings.downloads.tabLocalPlaylists, count = playlists.size) {
-            FilledTonalButton(onClick = onCreatePlaylist, shape = MaterialTheme.shapes.large) {
-                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                CpText(strings.downloads.newLocalPlaylist)
+            val layout = LocalContentLayout.current
+            if (layout?.largeText == true || layout?.useWideFeed == false) {
+                FilledTonalIconButton(onClick = onCreatePlaylist) {
+                    Icon(Icons.Filled.Add, contentDescription = strings.downloads.newLocalPlaylist)
+                }
+            } else {
+                FilledTonalButton(onClick = onCreatePlaylist, shape = MaterialTheme.shapes.large) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    CpText(strings.downloads.newLocalPlaylist)
+                }
             }
         }
         val itemsByPath = remember(items) { items.associateBy { it.path } }
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val columns = CpSpacing.gridColumns(maxWidth - CpSpacing.pageHorizontal * 2)
+            val side = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal
+            val columns = libraryCoverColumns(maxWidth - side * 2, LocalDensity.current.fontScale)
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    start = CpSpacing.pageHorizontal,
-                    end = CpSpacing.pageHorizontal,
+                    start = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
+                    end = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
                     bottom = 96.dp,
                     top = 8.dp,
                 ),
@@ -442,6 +428,7 @@ private fun LocalPlaylistCell(
                 CpText(
                     playlist.name,
                     style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                 )
@@ -455,7 +442,7 @@ private fun LocalPlaylistCell(
                     maxLines = 1,
                 )
             }
-            IconButton(onClick = onOptionsClick, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onOptionsClick, modifier = Modifier.size(CpSpacing.touchTarget)) {
                 Icon(
                     Icons.Filled.MoreVert,
                     contentDescription = strings.downloads.playlistOptions,

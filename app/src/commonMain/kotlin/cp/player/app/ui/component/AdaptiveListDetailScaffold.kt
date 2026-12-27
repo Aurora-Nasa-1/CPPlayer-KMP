@@ -34,15 +34,22 @@ fun <T> rememberCpListDetailPaneScaffoldNavigator(
 ): ThreePaneScaffoldNavigator<T> {
     val baseDirective = calculatePaneScaffoldDirective(currentWindowAdaptiveInfoV2())
     val targetSpacerSize = horizontalPartitionSpacerSize ?: baseDirective.horizontalPartitionSpacerSize
-    val directive = remember(baseDirective, shouldAutoFocusCurrentDestination, targetSpacerSize) {
+    // 整窗够宽时，展开的导航轨仍可能挤掉详情栏的实际空间。保留折叠屏的物理分区。
+    val partitions = if (LocalContentLayout.current?.allowDetailPane == false && baseDirective.excludedBounds.isEmpty()) {
+        1
+    } else {
+        baseDirective.maxHorizontalPartitions
+    }
+    val directive = remember(baseDirective, shouldAutoFocusCurrentDestination, targetSpacerSize, partitions) {
         if (
+            baseDirective.maxHorizontalPartitions == partitions &&
             baseDirective.shouldAutoFocusCurrentDestination == shouldAutoFocusCurrentDestination &&
             baseDirective.horizontalPartitionSpacerSize == targetSpacerSize
         ) {
             baseDirective
         } else {
             PaneScaffoldDirective(
-                maxHorizontalPartitions = baseDirective.maxHorizontalPartitions,
+                maxHorizontalPartitions = partitions,
                 horizontalPartitionSpacerSize = targetSpacerSize,
                 maxVerticalPartitions = baseDirective.maxVerticalPartitions,
                 verticalPartitionSpacerSize = baseDirective.verticalPartitionSpacerSize,

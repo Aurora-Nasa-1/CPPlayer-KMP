@@ -114,7 +114,6 @@ import cp.player.app.ui.theme.loadCoverBitmap
 import cp.player.app.ui.util.UiEvents
 import cp.player.core.BackendResult
 import cp.player.core.ai.AiConfigManager
-import cp.player.core.insights.AnnualNarrativeLens
 import cp.player.core.insights.AnnualReportData
 import cp.player.core.insights.AnnualReportEngine
 import cp.player.core.music.CPMediaId
@@ -929,7 +928,7 @@ private fun AnnualTopChrome(
                         selectedIndex = yearChoices.indexOf(year).coerceAtLeast(0),
                         labels = yearChoices.map { it.toString() },
                         onSelect = { idx -> yearChoices.getOrNull(idx)?.let(onSelectYear) },
-                        modifier = Modifier.width((yearChoices.size * 62).dp),
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                 }
                 FilledTonalIconButton(

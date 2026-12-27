@@ -24,8 +24,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -50,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -66,6 +69,7 @@ import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpSplitButton
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpTopAppBar
+import cp.player.app.ui.component.LocalContentLayout
 import cp.player.app.ui.component.StateSurface
 import cp.player.app.ui.component.cpBounceClickable
 import cp.player.app.ui.component.rememberSmartLazyGridState
@@ -98,9 +102,13 @@ internal fun LocalSectionHeader(
     count: Int,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    val short = LocalContentLayout.current?.short == true
     Row(
         Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
-            .padding(horizontal = CpSpacing.pageHorizontal, vertical = 6.dp),
+            .padding(
+                horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
+                vertical = if (short) 2.dp else 6.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -111,9 +119,10 @@ internal fun LocalSectionHeader(
         ) {
             CpText(
                 title,
-                style = MaterialTheme.typography.titleLarge,
+                style = if (short) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
                 modifier = Modifier.weight(1f, fill = false),
             )
             Surface(
@@ -183,7 +192,7 @@ private fun GridSortMenu(
 /**
  * 专辑栅格。
  *
- * 列数按**本容器可用宽度**走 [CpSpacing.gridColumns]（与首页 / 曲库 / 本地歌单栅格同一套换算），
+ * 列数按本容器可用宽度和字体缩放走 [libraryCoverColumns]，
  * 不再是 `GridCells.Adaptive(minSize = 132.dp)`：那只保证「每格不低于 132dp」，
  * 于是宽窗口上会铺出一堆贴着下限的窄封面 —— 正文早已被 `pageMaxWidth`（1400dp）钳住，
  * 列数本身不会涨，问题只是每格被压到最窄。换算后每列落在 180–210dp 的舒适区。
@@ -214,14 +223,15 @@ internal fun ColumnScope.AlbumGrid(
     BoxWithConstraints(
         Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize().weight(1f),
     ) {
-        val columns = CpSpacing.gridColumns(maxWidth - CpSpacing.pageHorizontal * 2)
+        val side = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal
+        val columns = libraryCoverColumns(maxWidth - side * 2, LocalDensity.current.fontScale)
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = gridState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = CpSpacing.pageHorizontal,
-                end = CpSpacing.pageHorizontal,
+                start = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
+                end = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
                 bottom = 96.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -298,13 +308,14 @@ internal fun ColumnScope.ArtistGrid(
     BoxWithConstraints(
         Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize().weight(1f),
     ) {
-        val columns = CpSpacing.gridColumns(maxWidth - CpSpacing.pageHorizontal * 2)
+        val side = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal
+        val columns = libraryCoverColumns(maxWidth - side * 2, LocalDensity.current.fontScale)
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = CpSpacing.pageHorizontal,
-                end = CpSpacing.pageHorizontal,
+                start = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
+                end = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
                 bottom = 96.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -383,8 +394,8 @@ internal fun ColumnScope.FolderTreeView(
             Modifier.fillMaxSize(),
             state = folderSmartScroll.listState,
             contentPadding = PaddingValues(
-                start = CpSpacing.pageHorizontal,
-                end = CpSpacing.pageHorizontal,
+                start = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
+                end = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
                 bottom = 96.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
@@ -768,7 +779,8 @@ internal fun DetailHeader(
 internal fun LibraryEmptyState(content: @Composable () -> Unit) {
     StateSurface(
         Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
-            .padding(horizontal = CpSpacing.pageHorizontal, vertical = 8.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = 8.dp),
     ) {
         content()
     }
@@ -811,7 +823,7 @@ internal fun LocalPlayAllRow(
         enabled = enabled,
         trailingWidth = 68.dp,
         modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
-            .padding(horizontal = CpSpacing.pageHorizontal, vertical = 8.dp)
+            .padding(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = 8.dp)
             .height(56.dp),
     )
 }

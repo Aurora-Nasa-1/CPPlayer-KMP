@@ -1,28 +1,29 @@
 package cp.player.app.ui.screen
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,12 +31,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
 import cp.player.app.i18n.CpStrings
+import cp.player.app.i18n.cpStrings
+import cp.player.app.i18n.searchLabels
 import cp.player.app.platform.shareText
 import cp.player.app.presentation.navigation.AppNavigator
 import cp.player.app.presentation.navigation.AppRoute
@@ -60,7 +60,7 @@ import cp.player.app.ui.component.CpSongRowSkeleton
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LazyScrollColumn
-import cp.player.app.ui.component.uniqueLazyKeys
+import cp.player.app.ui.component.LocalContentLayout
 import cp.player.app.ui.component.PlaylistItem
 import cp.player.app.ui.component.PlaylistMenuActions
 import cp.player.app.ui.component.PlaylistOptionsSheet
@@ -73,18 +73,21 @@ import cp.player.app.ui.component.SongOptionsSheet
 import cp.player.app.ui.component.StateSurface
 import cp.player.app.ui.component.albumShareText
 import cp.player.app.ui.component.artistShareText
-import cp.player.app.ui.component.cpBounceClickable
 import cp.player.app.ui.component.formatAiHitSemanticBadge
 import cp.player.app.ui.component.formatAiHitSupportingText
 import cp.player.app.ui.component.formatAiIntentSummary
+import cp.player.app.ui.component.legacySegmentShape
 import cp.player.app.ui.component.playlistShareText
 import cp.player.app.ui.component.smartScrollHighlight
 import cp.player.app.ui.component.songShareText
 import cp.player.app.ui.component.toTrackSummary
+import cp.player.app.ui.component.uniqueLazyKeys
 import cp.player.app.ui.model.HomeScreenModel
 import cp.player.app.ui.model.SearchScreenModel
 import cp.player.app.ui.model.SearchUiState
 import cp.player.app.ui.theme.CpShapes
+import cp.player.app.ui.theme.CpText as Type
+import cp.player.app.ui.theme.LocalSmoothCornersEnabled
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.util.UiEvents
 import cp.player.core.BackendResult
@@ -101,22 +104,6 @@ import kotlinx.coroutines.withContext
 
 /** 最近搜索默认展示的条数；超出的部分折叠进 `+N` 卡片。 */
 private const val HistoryPreviewCount = 9
-
-private val HistoryCardHeight = 44.dp
-
-/**
- * 最近搜索卡片的宽度按文字长度分级。
- *
- * 固定等宽会让「周杰伦」占一整行、「晴天」旁边空一大块；按长度分四档后，
- * 短词是胶囊、长词是宽卡，扫视时更接近 M3 Expressive 的「内容决定形状」。
- * 最大宽度仍受限，避免长关键词把一行挤成一张通栏卡。
- */
-private fun historyCardWidth(keyword: String): Dp = when (keyword.length) {
-    in 0..3 -> 92.dp
-    in 4..6 -> 148.dp
-    in 7..10 -> 190.dp
-    else -> 228.dp
-}
 
 /** 搜索页页面级底部弹层与二次确认的目标状态容器。 */
 internal class SearchSheetState {
@@ -371,15 +358,18 @@ internal class SearchActions(
 
     fun requestClearHistory(count: Int, onConfirm: () -> Unit) {
         confirm.request(
-            title = "清空搜索历史",
-            message = "确定清空全部 $count 条搜索记录吗？",
-            confirmLabel = "清空",
+            title = strings.searchLabels.clearHistory,
+            message = strings.searchLabels.confirmClear(count),
+            confirmLabel = strings.playlistImport.clear,
             onConfirm = onConfirm,
         )
     }
 }
 
-/** 最近搜索、按风格浏览、热门搜索的共用列表项，供全屏搜索浮层与主发现页复用。 */
+/** 历史、风格、热搜标题各占一个列表项，保证恢复时能正确定位。 */
+internal fun searchDiscoveryHeaderCount(history: Boolean, hot: Boolean): Int =
+    (if (history) 1 else 0) + 1 + (if (hot) 1 else 0)
+
 internal fun LazyListScope.searchDiscoveryItems(
     history: List<String>,
     hotSearches: List<HotSearch>,
@@ -388,85 +378,133 @@ internal fun LazyListScope.searchDiscoveryItems(
     onSelectKeyword: (String) -> Unit,
     onHistoryExpandedChange: (Boolean) -> Unit,
     onRequestClearHistory: () -> Unit,
-    showEmptyHotHeader: Boolean,
-    showDiscoveryHint: Boolean,
-    hotRowHorizontalPadding: Dp = 0.dp,
-    hotRowVerticalPadding: Dp = 8.dp,
-    hotRowClipped: Boolean = false,
-    hotDescriptionColor: Color = Color.Unspecified,
 ) {
     if (history.isNotEmpty()) {
-        item {
-            SectionHeader(
-                title = "最近搜索",
-                action = { TextButton(onClick = onRequestClearHistory) { CpText("清空") } },
-            )
-        }
-        item {
-            SearchHistoryFlow(
-                history = history,
-                expanded = historyExpanded,
-                onSearch = onSelectKeyword,
-                onExpand = { onHistoryExpandedChange(true) },
-                onCollapse = { onHistoryExpandedChange(false) },
-            )
-        }
-        item { Spacer(Modifier.height(CpSpacing.section)) }
-    }
-    item { SectionHeader(title = "按风格浏览") }
-    item { HomeGenreExploreCards(onSelectGenre = onSelectKeyword, compact = compactGenre) }
-    item { Spacer(Modifier.height(CpSpacing.section)) }
-    if (showEmptyHotHeader || hotSearches.isNotEmpty()) {
-        item { SectionHeader(title = "热门搜索") }
-        items(hotSearches.size) { index ->
-            val hot = hotSearches[index]
-            val baseModifier = if (hotRowClipped) Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium) else Modifier.fillMaxWidth()
-            Row(
-                baseModifier
-                    .clickable { onSelectKeyword(hot.keyword) }
-                    .padding(horizontal = hotRowHorizontalPadding, vertical = hotRowVerticalPadding),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CpText(
-                    "${index + 1}",
-                    modifier = Modifier.width(28.dp),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (index < 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        item(key = "history") {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                DiscoveryHeading(cpStrings().searchLabels.recent, onClear = onRequestClearHistory)
+                SearchHistoryFlow(
+                    history = history,
+                    expanded = historyExpanded,
+                    onSearch = onSelectKeyword,
+                    onExpand = { onHistoryExpandedChange(true) },
+                    onCollapse = { onHistoryExpandedChange(false) },
                 )
-                Column(Modifier.weight(1f)) {
-                    CpText(hot.keyword, maxLines = 1)
-                    if (hot.description.isNotBlank()) {
-                        // 热词说明是「这个词指什么」的唯一解释（常带歌手 / 专辑 / 事件），单行会把关键部分裁掉。
-                        CpText(
-                            hot.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = hotDescriptionColor,
-                            maxLines = 2,
-                        )
-                    }
-                }
-                Icon(Icons.AutoMirrored.Filled.TrendingUp, null, tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
             }
         }
     }
-    if (showDiscoveryHint) {
-        item {
-            ContentState(
-                title = "发现下一首喜欢的音乐",
-                message = "输入关键词后按搜索键",
-                modifier = Modifier.padding(top = 20.dp),
+    item(key = "genres") {
+        val gap = LocalContentLayout.current?.sectionGap ?: if (compactGenre) 20.dp else 24.dp
+        Column(
+            Modifier.fillMaxWidth().padding(top = if (history.isNotEmpty()) gap else 4.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            DiscoveryHeading(cpStrings().searchLabels.genres)
+            HomeGenreExploreCards(onSelectGenre = onSelectKeyword, compact = compactGenre)
+        }
+    }
+    if (hotSearches.isNotEmpty()) {
+        item(key = "trending-title") {
+            DiscoveryHeading(
+                title = cpStrings().searchLabels.trending,
+                modifier = Modifier.padding(top = LocalContentLayout.current?.sectionGap ?: 20.dp, bottom = 10.dp),
             )
+        }
+        itemsIndexed(hotSearches, key = { index, hot -> "hot:$index:${hot.keyword}" }) { index, hot ->
+            val colors = MaterialTheme.colorScheme
+            val first = index < 3
+            Surface(
+                onClick = { onSelectKeyword(hot.keyword) },
+                modifier = Modifier.fillMaxWidth(),
+                shape = legacySegmentShape(index, hotSearches.size, smooth = LocalSmoothCornersEnabled.current),
+                color = cpCardSurface(),
+            ) {
+                Row(
+                    modifier = Modifier.heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = if (first) MaterialTheme.shapes.medium else CpShapes.full,
+                        color = if (first) colors.primaryContainer else colors.surfaceContainer,
+                        contentColor = if (first) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    ) {
+                        Box(
+                            Modifier.widthIn(min = 36.dp).heightIn(min = 36.dp).padding(4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CpText((index + 1).toString(), style = Type.titleSmallEmphasized)
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        CpText(hot.keyword, style = Type.titleMediumEmphasized, color = colors.onSurface, maxLines = 2)
+                        if (hot.description.isNotBlank()) {
+                            CpText(
+                                hot.description,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 2,
+                            )
+                        }
+                    }
+                    Icon(Icons.AutoMirrored.Filled.TrendingUp, null, tint = colors.onSurfaceVariant)
+                }
+            }
         }
     }
 }
 
 @Composable
+private fun DiscoveryHeading(title: String, modifier: Modifier = Modifier, onClear: (() -> Unit)? = null) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        CpText(
+            title,
+            modifier = Modifier.weight(1f),
+            style = Type.titleLargeEmphasized,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+        )
+        if (onClear != null) TextButton(onClick = onClear) { CpText(cpStrings().playlistImport.clear) }
+    }
+}
+
+@Composable
+internal fun SearchQueryAction(query: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.largeIncreased,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(Icons.Filled.Search, contentDescription = null)
+            CpText(cpStrings().searchLabels.searchFor(query), style = Type.titleMediumEmphasized, maxLines = 2)
+        }
+    }
+}
+
+@Composable
+private fun SearchStatus(content: @Composable () -> Unit) {
+    StateSurface(
+        Modifier.widthIn(max = CpSpacing.formMaxWidth)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = 8.dp),
+        content = content,
+    )
+}
+
+@Composable
 private fun SearchSkeletonColumn(content: LazyListScope.() -> Unit) {
     LazyScrollColumn(
-        Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
+        Modifier.widthIn(max = SearchPageMaxWidth).fillMaxSize(),
         contentPadding = PaddingValues(
-            start = CpSpacing.pageHorizontal,
-            end = CpSpacing.pageHorizontal,
+            start = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
+            end = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
             top = CpSpacing.listRowGap,
             bottom = CpSpacing.formBottomInset,
         ),
@@ -477,8 +515,8 @@ private fun SearchSkeletonColumn(content: LazyListScope.() -> Unit) {
 
 @Composable
 private fun SearchErrorSurface(title: String, message: String?, onRetry: () -> Unit) {
-    StateSurface(Modifier.widthIn(max = CpSpacing.pageMaxWidth).padding(20.dp)) {
-        ContentState(title = title, message = message, error = true, actionLabel = "重试", onAction = onRetry)
+    SearchStatus {
+        ContentState(title = title, message = message, error = true, actionLabel = cpStrings().library.retry, onAction = onRetry)
     }
 }
 
@@ -490,25 +528,27 @@ internal fun SearchAiContent(
     actions: SearchActions,
     onClearFocus: () -> Unit,
 ) {
+    val labels = actions.strings.searchLabels
+    val ai = actions.strings.ai
     val aiResult = state.aiResult
     when {
         state.aiSearching && aiResult == null -> SearchSkeletonColumn {
             val caption = state.aiProgress?.let { p ->
-                "深度找歌 (${p.step}/${p.maxSteps}) · ${p.message}"
-            } ?: if (state.aiDeepMode) "深度找歌 Agent 规划中…" else "AI 语义搜索中…"
+                "${labels.deep} (${p.step}/${p.maxSteps}) · ${p.message}"
+            } ?: if (state.aiDeepMode) "${labels.deep}…" else ai.aiSearching
             item { CpSkeletonCaption(caption) }
             item { CpSongRowSkeleton(rows = 8) }
         }
         state.aiError != null && aiResult == null -> SearchErrorSurface(
-            title = "AI 搜索未完成",
+            title = ai.aiSearchError,
             message = state.aiError,
             onRetry = { model.retryAiSearch() },
         )
-        aiResult == null -> StateSurface(Modifier.widthIn(max = CpSpacing.pageMaxWidth).padding(20.dp)) {
+        aiResult == null -> SearchStatus {
             val trimmedAiQuery = state.query.trim()
             if (trimmedAiQuery.isNotEmpty()) {
                 ContentState(
-                    title = "AI 语义搜索",
+                    title = ai.aiSearchModeAi,
                     message = actions.strings.ai.aiSearchReadyNote(trimmedAiQuery),
                     actionLabel = actions.strings.ai.aiSearchAction,
                     onAction = {
@@ -518,18 +558,18 @@ internal fun SearchAiContent(
                 )
             } else {
                 ContentState(
-                    title = "AI 语义搜索",
-                    message = "用一句话描述想听的歌，比如「周杰伦的快歌」或「适合深夜的爵士」。输入后按回车或点击搜索，空闲时已为你的歌单、本地音乐、云盘与每日推荐建好语义索引，也会结合在线结果。",
+                    title = ai.aiSearchModeAi,
+                    message = ai.aiSearchEmptyNote,
                 )
             }
         }
         else -> {
             val queueIds = aiResult.hits.map { actions.mediaIdOf(it.track.id) }
             LazyScrollColumn(
-                Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
+                Modifier.widthIn(max = SearchPageMaxWidth).fillMaxSize(),
                 contentPadding = PaddingValues(
-                    start = CpSpacing.pageHorizontal,
-                    end = CpSpacing.pageHorizontal,
+                    start = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
+                    end = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
                     top = CpSpacing.listRowGap,
                     bottom = 32.dp,
                 ),
@@ -547,7 +587,7 @@ internal fun SearchAiContent(
                 if (aiResult.hits.isEmpty()) {
                     item {
                         StateSurface(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                            ContentState(title = "没有找到语义匹配的歌曲", message = "换个说法再试，或在上方继续追问调整条件。")
+                            ContentState(title = ai.aiSearchNoResults, message = labels.refine)
                         }
                     }
                 } else {
@@ -555,15 +595,15 @@ internal fun SearchAiContent(
                         val intentSummary = formatAiIntentSummary(aiResult.intent, actions.strings.ai)
                         Column {
                             SectionHeader(
-                                title = if (aiResult.usedAgent) "AI 深度找歌" else "AI 语义搜索",
+                                title = if (aiResult.usedAgent) labels.deep else ai.aiSearchModeAi,
                                 supportingText = buildString {
-                                    append("${aiResult.hits.size} 项")
+                                    append(labels.count(aiResult.hits.size))
                                     if (aiResult.usedAgent && !aiResult.agentProtocol.isNullOrBlank()) {
                                         append(" · ${aiResult.agentProtocol}")
                                     }
-                                    if (aiResult.usedEmbedding) append(" · 语义匹配")
-                                    if (aiResult.usedLlm && !aiResult.usedAgent) append(" · 智能意图")
-                                    if (aiResult.fromCache) append(" · 缓存")
+                                    if (aiResult.usedEmbedding) append(" · ").append(labels.semantic)
+                                    if (aiResult.usedLlm && !aiResult.usedAgent) append(" · ").append(labels.intent)
+                                    if (aiResult.fromCache) append(" · ").append(labels.cached)
                                 },
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
                             )
@@ -577,7 +617,7 @@ internal fun SearchAiContent(
                             }
                             if (aiResult.agentToolsUsed.isNotEmpty()) {
                                 CpText(
-                                    text = "已调用工具：${aiResult.agentToolsUsed.joinToString(" · ")}",
+                                    text = "${labels.tools} · ${aiResult.agentToolsUsed.joinToString(" · ")}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.outline,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -630,12 +670,13 @@ internal fun SearchKeywordContent(
     onHistoryExpandedChange: (Boolean) -> Unit,
     historySmartScroll: SmartLazyListHandle,
     resultSmartScroll: SmartLazyListHandle,
+    resultItemKeys: List<String>,
     actions: SearchActions,
 ) {
     when {
         // 骨架按当前搜索类型摆：歌曲是行骨架、专辑/歌单是封面栅格、歌手是圆头像行。
         state.loading -> SearchSkeletonColumn {
-            item { CpSkeletonCaption("正在从当前音源查找内容") }
+            item { CpSkeletonCaption(actions.strings.searchLabels.searching) }
             item {
                 CpSectionHeaderSkeleton(
                     titleWidth = 96.dp,
@@ -654,18 +695,18 @@ internal fun SearchKeywordContent(
             }
         }
         state.error != null -> SearchErrorSurface(
-            title = "没有完成搜索",
+            title = actions.strings.searchLabels.failed,
             message = state.error,
             onRetry = { model.search() },
         )
         state.result == null -> {
             // 不走 cpScrollViewport 的 28dp 顶部圆角：搜索框已在列表上方占位，圆角裁剪会切出「内容装进卡片」的边界。
             LazyScrollColumn(
-                Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
+                Modifier.widthIn(max = SearchPageMaxWidth).fillMaxSize(),
                 state = historySmartScroll.listState,
                 contentPadding = PaddingValues(
-                    start = CpSpacing.pageHorizontal,
-                    end = CpSpacing.pageHorizontal,
+                    start = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
+                    end = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
                     top = CpSpacing.listRowGap,
                     bottom = CpSpacing.formBottomInset,
                 ),
@@ -680,9 +721,11 @@ internal fun SearchKeywordContent(
                         onSelectKeyword = { model.search(it) },
                         onHistoryExpandedChange = onHistoryExpandedChange,
                         onRequestClearHistory = { actions.requestClearHistory(state.searchHistory.size, model::clearHistory) },
-                        showEmptyHotHeader = true,
-                        showDiscoveryHint = true,
                     )
+                } else {
+                    item(key = "submit") {
+                        SearchQueryAction(state.query.trim(), onClick = { model.search() })
+                    }
                 }
             }
         }
@@ -695,18 +738,23 @@ internal fun SearchKeywordContent(
                 else -> result.artists.size
             }
             if (count == 0) {
-                ContentState(
-                    title = "没有找到结果",
-                    message = "试试更短的关键词或切换搜索类型",
-                    modifier = Modifier.padding(top = 32.dp),
-                )
+                SearchStatus {
+                    ContentState(
+                        title = actions.strings.searchLabels.empty,
+                        message = actions.strings.searchLabels.retryHint,
+                    )
+                }
             } else {
                 val songQueueIds = if (state.searchType == SearchType.SONG) result.songs.map { actions.mediaIdOf(it.id) } else emptyList()
                 LazyScrollColumn(
                     // `widthIn` 必须写在 `fillMaxSize` 之前；否则结果列表会比上方搜索框宽出一圈。
-                    Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxSize(),
+                    Modifier.widthIn(max = SearchPageMaxWidth).fillMaxSize(),
                     state = resultSmartScroll.listState,
-                    contentPadding = PaddingValues(start = CpSpacing.pageHorizontal, end = CpSpacing.pageHorizontal, bottom = 32.dp),
+                    contentPadding = PaddingValues(
+                        start = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
+                        end = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
+                        bottom = 32.dp,
+                    ),
                     // 歌单卡片比歌曲裸行多一层边界，行距用 4dp；歌曲 / 专辑 / 歌手结果保持全应用统一的 2dp。
                     verticalArrangement = Arrangement.spacedBy(
                         if (state.searchType == SearchType.PLAYLIST) CpSpacing.playlistRowGap else CpSpacing.listRowGap,
@@ -714,87 +762,84 @@ internal fun SearchKeywordContent(
                 ) {
                     item {
                         SectionHeader(
-                            title = if (!isRemoteSource) "本地曲库搜索结果" else "搜索结果",
-                            supportingText = "$count 项",
+                            title = if (!isRemoteSource) actions.strings.searchLabels.localResults else actions.strings.searchLabels.results,
+                            supportingText = actions.strings.searchLabels.count(count),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
                         )
                     }
                     when (state.searchType) {
                         SearchType.SONG -> {
-                            val songKeys = uniqueLazyKeys(result.songs) { it.id }
-                            itemsIndexed(result.songs, key = { index, _ -> songKeys[index] }) { index, track ->
-                            SongItem(
-                                track = track,
-                                index = index,
-                                total = result.songs.size,
-                                // 重新搜索时结果整体换一批：没有 animateItem 的话每一行都是原地闪现。
-                                modifier = Modifier.animateItem().smartScrollHighlight(resultSmartScroll.highlightedItemKey == track.id),
-                                onClick = {
-                                    resultSmartScroll.markOpenedPlayer(track.id)
-                                    actions.playFromQueue(track, songQueueIds, index)
-                                },
-                                onOptionsClick = { actions.sheets.selectedTrack = track },
-                                // 桌面端右键菜单：动作集合与 SongOptionsSheet 对齐
-                                actions = actions.songMenuActions(track, songQueueIds, index),
-                            )
+                            itemsIndexed(result.songs, key = { index, _ -> resultItemKeys[index] }) { index, track ->
+                                val songKey = resultItemKeys[index]
+                                SongItem(
+                                    track = track,
+                                    index = index,
+                                    total = result.songs.size,
+                                    // 重新搜索时结果整体换一批：没有 animateItem 的话每一行都是原地闪现。
+                                    modifier = Modifier.animateItem().smartScrollHighlight(resultSmartScroll.highlightedItemKey == songKey),
+                                    onClick = {
+                                        resultSmartScroll.markOpenedPlayer(songKey)
+                                        actions.playFromQueue(track, songQueueIds, index)
+                                    },
+                                    onOptionsClick = { actions.sheets.selectedTrack = track },
+                                    // 桌面端右键菜单：动作集合与 SongOptionsSheet 对齐
+                                    actions = actions.songMenuActions(track, songQueueIds, index),
+                                )
                             }
                         }
                         SearchType.ALBUM -> {
-                            val albumKeys = uniqueLazyKeys(result.albums) { "album-${it.resourceId}" }
-                            itemsIndexed(result.albums, key = { index, _ -> albumKeys[index] }) { index, album ->
-                            val albumKey = albumKeys[index]
-                            AlbumItem(
-                                album = album,
-                                index = index,
-                                total = result.albums.size,
-                                modifier = Modifier.animateItem().smartScrollHighlight(resultSmartScroll.highlightedItemKey == albumKey),
-                                onClick = {
-                                    resultSmartScroll.markNavigateForward(albumKey)
-                                    actions.openAlbum(album)
-                                },
-                                onOptionsClick = { actions.sheets.albumTarget = album },
-                                actions = actions.albumMenuActions(album),
-                            )
+                            itemsIndexed(result.albums, key = { index, _ -> resultItemKeys[index] }) { index, album ->
+                                val albumKey = resultItemKeys[index]
+                                AlbumItem(
+                                    album = album,
+                                    index = index,
+                                    total = result.albums.size,
+                                    modifier = Modifier.animateItem().smartScrollHighlight(resultSmartScroll.highlightedItemKey == albumKey),
+                                    onClick = {
+                                        resultSmartScroll.markNavigateForward(albumKey)
+                                        actions.openAlbum(album)
+                                    },
+                                    onOptionsClick = { actions.sheets.albumTarget = album },
+                                    actions = actions.albumMenuActions(album),
+                                )
                             }
                         }
                         SearchType.PLAYLIST -> {
-                            val playlistKeys = uniqueLazyKeys(result.playlists) { "playlist-${it.resourceId}" }
-                            itemsIndexed(result.playlists, key = { index, _ -> playlistKeys[index] }) { index, playlist ->
-                            val playlistKey = playlistKeys[index]
-                            val isOwner = actions.isPlaylistOwner(playlist)
-                            val isFavorite = actions.isPlaylistFavorite(playlist)
-                            PlaylistItem(
-                                playlist = playlist,
-                                isOwner = isOwner,
-                                isFavorite = isFavorite,
-                                modifier = Modifier.smartScrollHighlight(resultSmartScroll.highlightedItemKey == playlistKey),
-                                onClick = {
-                                    resultSmartScroll.markNavigateForward(playlistKey)
-                                    actions.openPlaylist(playlist)
-                                },
-                                // 搜索结果可能包含自建、已收藏和未收藏的公开歌单；按账号歌单集实时判定，避免全部显示「已收藏歌单」。
-                                onOptionsClick = { actions.sheets.playlistTarget = playlist },
-                                menuActions = if (playlist.isRemote) actions.playlistMenuActions(playlist) else null,
-                            )
+                            itemsIndexed(result.playlists, key = { index, _ -> resultItemKeys[index] }) { index, playlist ->
+                                val playlistKey = resultItemKeys[index]
+                                val isOwner = actions.isPlaylistOwner(playlist)
+                                val isFavorite = actions.isPlaylistFavorite(playlist)
+                                PlaylistItem(
+                                    playlist = playlist,
+                                    isOwner = isOwner,
+                                    isFavorite = isFavorite,
+                                    modifier = Modifier.smartScrollHighlight(resultSmartScroll.highlightedItemKey == playlistKey),
+                                    onClick = {
+                                        resultSmartScroll.markNavigateForward(playlistKey)
+                                        actions.openPlaylist(playlist)
+                                    },
+                                    // 搜索结果可能包含自建、已收藏和未收藏的公开歌单；按账号歌单集实时判定，避免全部显示「已收藏歌单」。
+                                    onOptionsClick = { actions.sheets.playlistTarget = playlist },
+                                    menuActions = if (playlist.isRemote) actions.playlistMenuActions(playlist) else null,
+                                )
                             }
                         }
                         SearchType.ARTIST -> {
-                            val artistKeys = uniqueLazyKeys(result.artists) { "artist-${it.resourceId}" }
-                            itemsIndexed(result.artists, key = { index, _ -> artistKeys[index] }) { index, artist ->
-                            val artistKey = artistKeys[index]
-                            ArtistItem(
-                                artist = artist,
-                                index = index,
-                                total = result.artists.size,
-                                subtitle = actions.strings.playlistSheet.artistFallback,
-                                modifier = Modifier.animateItem().smartScrollHighlight(resultSmartScroll.highlightedItemKey == artistKey),
-                                onClick = {
-                                    resultSmartScroll.markNavigateForward(artistKey)
-                                    actions.openArtist(artist)
-                                },
-                                onOptionsClick = { actions.sheets.artistTarget = artist },
-                                actions = actions.artistMenuActions(artist),
-                            )
+                            itemsIndexed(result.artists, key = { index, _ -> resultItemKeys[index] }) { index, artist ->
+                                val artistKey = resultItemKeys[index]
+                                ArtistItem(
+                                    artist = artist,
+                                    index = index,
+                                    total = result.artists.size,
+                                    subtitle = actions.strings.playlistSheet.artistFallback,
+                                    modifier = Modifier.animateItem().smartScrollHighlight(resultSmartScroll.highlightedItemKey == artistKey),
+                                    onClick = {
+                                        resultSmartScroll.markNavigateForward(artistKey)
+                                        actions.openArtist(artist)
+                                    },
+                                    onOptionsClick = { actions.sheets.artistTarget = artist },
+                                    actions = actions.artistMenuActions(artist),
+                                )
                             }
                         }
                     }
@@ -903,7 +948,7 @@ internal fun SearchHistoryFlow(
             SearchHistoryMoreCard(label = "+${history.size - HistoryPreviewCount}", onClick = onExpand)
         }
         if (expanded && history.size > HistoryPreviewCount) {
-            SearchHistoryMoreCard(label = "收起", onClick = onCollapse)
+            SearchHistoryMoreCard(label = cpStrings().searchLabels.collapse, onClick = onCollapse)
         }
     }
 }
@@ -914,35 +959,41 @@ internal fun SearchHistoryFlow(
  */
 @Composable
 private fun SearchHistoryCard(keyword: String, onClick: () -> Unit) {
-    val shape = if (keyword.length <= 4) CpShapes.full else MaterialTheme.shapes.large
-    Row(
-        modifier = Modifier
-            .width(historyCardWidth(keyword))
-            .height(HistoryCardHeight)
-            .clip(shape)
-            .background(cpCardSurface())
-            .cpBounceClickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.widthIn(max = 300.dp),
+        shape = CpShapes.full,
+        color = cpCardSurface(),
     ) {
-        Icon(Icons.Filled.History, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(8.dp))
-        CpText(keyword, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Row(
+            modifier = Modifier.heightIn(min = CpSpacing.touchTarget).padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Filled.History,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            CpText(keyword, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
     }
 }
 
-/** `+N` / 收起卡片：用次级容器色把「这不是一条历史记录」和真实关键词区分开。 */
 @Composable
 private fun SearchHistoryMoreCard(label: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .height(HistoryCardHeight)
-            .clip(CpShapes.full)
-            .background(MaterialTheme.colorScheme.secondaryContainer)
-            .cpBounceClickable(onClick = onClick)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Surface(
+        onClick = onClick,
+        shape = CpShapes.full,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
     ) {
-        CpText(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 1)
+        Box(
+            Modifier.heightIn(min = CpSpacing.touchTarget).padding(horizontal = 16.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            CpText(label, style = Type.labelLargeEmphasized)
+        }
     }
 }

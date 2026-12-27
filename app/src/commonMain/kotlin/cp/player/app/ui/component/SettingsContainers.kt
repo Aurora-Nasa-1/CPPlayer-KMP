@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -48,6 +51,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -64,16 +68,26 @@ import cp.player.app.ui.theme.cpCardSurface
 
 // ============================================================ 分组与说明
 
-/**
- * 分组标题。
- *
- * 标题带 `heading()` 语义：设置页有 20+ 个条目，读屏用户需要能**按分组跳转**，
- * 而不是一条条划过去。
- *
- * 内边距的三个值都取令牌（`start=16 / top=12 / bottom=8`）：
- * 左边缘与行内标题、行内控件对齐（都是 16dp），上方留一个区块间距与上一组分开，
- * 下方只留页面垂直内边距 —— 标题因此**贴着**它自己的那一组，而不是悬在两组中间。
- */
+/** 在普通表单和按需加载的搜索结果里使用同一分组标题，读屏可按标题跳转。 */
+@Composable
+internal fun SettingsSectionLabel(title: String) {
+    val short = LocalContentLayout.current?.short == true
+    CpText(
+        text = title,
+        style = CpText.titleSmallEmphasized,
+        color = MaterialTheme.colorScheme.primary,
+        maxLines = Int.MAX_VALUE,
+        modifier = Modifier
+            .padding(
+                start = CpSpacing.formRowHorizontal,
+                end = CpSpacing.formRowHorizontal,
+                top = if (short) 6.dp else CpSpacing.formSectionGap,
+                bottom = if (short) 4.dp else CpSpacing.formVertical,
+            )
+            .semantics { heading() },
+    )
+}
+
 @Composable
 fun SettingsSection(
     title: String,
@@ -82,20 +96,7 @@ fun SettingsSection(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
-        // 对齐 AOSP 16 SettingsLib Expressive 分组标题：纯主色强调字阶与卡片左边线齐平，去掉非原生竖条装饰。
-        CpText(
-            text = title,
-            style = CpText.titleSmallEmphasized,
-            color = MaterialTheme.colorScheme.primary,
-            letterSpacing = 0.2.sp,
-            modifier = Modifier
-                .padding(
-                    start = CpSpacing.formRowHorizontal,
-                    top = 14.dp,
-                    bottom = CpSpacing.formVertical,
-                )
-                .semantics { heading() },
-        )
+        SettingsSectionLabel(title)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -484,6 +485,9 @@ val LocalSettingsScrollKey = compositionLocalOf<String?> { null }
  */
 val LocalSettingsSuppressScrollRestore = compositionLocalOf { false }
 
+/** 再次点击相同的搜索命中也要重新带入视口。 */
+internal val LocalSettingsSearchRequest = compositionLocalOf { 0L }
+
 /**
  * 设置页正文容器。
  *
@@ -642,9 +646,10 @@ fun SettingsBadge(
     ) {
         CpText(
             text = text,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            maxLines = Int.MAX_VALUE,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }
 }
@@ -654,7 +659,7 @@ fun SettingsBadge(
  *
  * 用于在设置页顶部醒目展示关键状态（如音频引擎/DAC独占状态、主题色彩预览、存储仪表等）。
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsHeroCard(
     title: String,
@@ -668,63 +673,74 @@ fun SettingsHeroCard(
     action: (@Composable () -> Unit)? = null,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val summary = remember(title, subtitle, badgeText) {
+        subtitle.split(" · ").filterNot { it.isBlank() || it == title || it == badgeText }.joinToString(" · ")
+    }
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
         color = containerColor,
         modifier = modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(44.dp),
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(16.dp)) {
+            val small = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) < 300.dp
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (small) 12.dp else 16.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        CpText(
-                            text = title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        if (badgeText != null) {
-                            SettingsBadge(
-                                text = badgeText,
-                                containerColor = badgeContainerColor,
-                                contentColor = badgeContentColor,
+                    CpShapeBadge(
+                        icon = icon,
+                        polygon = MaterialShapes.Cookie9Sided,
+                        size = if (small) 44.dp else 52.dp,
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary,
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CpText(
+                                text = title,
+                                style = if (small) CpText.titleMediumEmphasized else CpText.titleLargeEmphasized,
+                                color = colors.onSurface,
+                                maxLines = Int.MAX_VALUE,
+                            )
+                            if (!badgeText.isNullOrBlank()) {
+                                SettingsBadge(
+                                    text = badgeText,
+                                    containerColor = badgeContainerColor,
+                                    contentColor = badgeContentColor,
+                                )
+                            }
+                        }
+                        if (summary.isNotBlank() && !small) {
+                            CpText(
+                                text = summary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                                maxLines = Int.MAX_VALUE,
                             )
                         }
                     }
-                    CpText(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                    )
+                    if (!small) action?.invoke()
                 }
-                action?.invoke()
+                if (small) {
+                    if (summary.isNotBlank()) {
+                        CpText(
+                            text = summary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            maxLines = Int.MAX_VALUE,
+                        )
+                    }
+                    action?.invoke()
+                }
+                content?.invoke(this)
             }
-            content?.invoke(this)
         }
     }
 }
@@ -739,15 +755,17 @@ fun SettingsSearchBar(
     placeholder: String,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
+    height: Dp = 48.dp,
+    onSubmit: () -> Unit = {},
 ) {
     CpSearchField(
         query = query,
         onQueryChange = onQueryChange,
-        onSubmit = {},
+        onSubmit = onSubmit,
         placeholder = placeholder,
-        textStyle = MaterialTheme.typography.bodyMedium,
+        textStyle = MaterialTheme.typography.bodyLarge,
         focusRequester = focusRequester,
-        height = 48.dp,
+        height = height,
         modifier = modifier.fillMaxWidth(),
     )
 }

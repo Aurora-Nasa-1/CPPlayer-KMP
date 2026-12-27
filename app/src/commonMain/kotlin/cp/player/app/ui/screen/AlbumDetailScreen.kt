@@ -1,7 +1,6 @@
 package cp.player.app.ui.screen
 
 import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -24,13 +23,10 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Deselect
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -52,13 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -123,7 +114,6 @@ import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.ui.navigation.pageModel
 import cp.player.app.ui.theme.CpMotion
-import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.theme.cpPageSurface
 import cp.player.app.ui.util.CoverPrefetcher
@@ -702,11 +692,14 @@ private fun AlbumDetailContent(
                             ) {
                                 if (isSearchActive) {
                                     item(key = "album-search-bar") {
-                                        AlbumInlineSearchBar(
+                                        TrackListInlineSearchBar(
                                             query = searchQuery,
                                             onQueryChange = { searchQuery = it },
                                             resultCount = filteredTracks.size,
                                             onClose = toggleSearch,
+                                            hint = s.album.searchAlbum,
+                                            resultLabel = s.album.trackCount(filteredTracks.size),
+                                            modifier = Modifier.padding(vertical = 4.dp),
                                         )
                                     }
                                 }
@@ -870,7 +863,7 @@ private fun AlbumNarrowLayout(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = topBarState)
     val searchProgress by animateFloatAsState(
         targetValue = if (isSearchActive) 1f else 0f,
-        animationSpec = tween(320, easing = FastOutSlowInEasing),
+        animationSpec = CpMotion.effects(),
         label = "albumTopBarSearch",
     )
     val statusLabel = if (isFavorite) s.album.favoriteAlbumActive else s.album.fallbackTitle
@@ -879,7 +872,7 @@ private fun AlbumNarrowLayout(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val hasNavigationIcon = selectionMode || !windowChromeActive
-        val retainedSelectWidth = 44.dp
+        val retainedSelectWidth = 48.dp
         val searchExpandedWidth = minOf(
             maxWidth - (if (hasNavigationIcon) 56.dp else 16.dp) - retainedSelectWidth - 20.dp,
             400.dp,
@@ -916,41 +909,14 @@ private fun AlbumNarrowLayout(
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
-                        Column(
+                        TrackListTitleDetails(
+                            title = albumTitle,
+                            status = statusLabel,
+                            metadata = albumMetaSummary,
+                            statusContainer = statusContainer,
+                            statusContent = statusContent,
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            CpAutoSizeText(
-                                text = albumTitle,
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                maxLines = 2,
-                                minFontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Surface(shape = CircleShape, color = statusContainer) {
-                                    CpText(
-                                        text = statusLabel,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = statusContent,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
-                                }
-                                if (albumMetaSummary.isNotBlank()) {
-                                    CpText(
-                                        text = albumMetaSummary,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
+                        )
                     }
                 } else {
                     CpAutoSizeText(
@@ -1015,14 +981,13 @@ private fun AlbumNarrowLayout(
                             clearContentDescription = s.library.trackSearchClear,
                             closeContentDescription = s.library.trackSearchClose,
                         )
-                        val moreSlotWidth = 44.dp * (1f - searchProgress)
+                        val moreSlotWidth = 48.dp * (1f - searchProgress)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .width(retainedSelectWidth + moreSlotWidth)
                                 .clipToBounds(),
                         ) {
-                            Spacer(Modifier.width(4.dp))
                             CpTopBarActionButton(
                                 action = TopBarAction(
                                     icon = {
@@ -1047,9 +1012,8 @@ private fun AlbumNarrowLayout(
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.requiredWidth(44.dp),
+                                    modifier = Modifier.requiredWidth(48.dp),
                                 ) {
-                                    Spacer(Modifier.width(4.dp))
                                     CpTopBarActionButton(
                                         action = TopBarAction(
                                             icon = {
@@ -1164,102 +1128,6 @@ private fun AlbumNarrowLayout(
                         bottomPadding = if (selectionMode) 84.dp else 16.dp,
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AlbumInlineSearchBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    resultCount: Int,
-    onClose: () -> Unit,
-) {
-    val s = cpStrings()
-    val searchFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { searchFocusRequester.requestFocus() }
-    }
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        shape = CircleShape,
-        color = cpCardSurface(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Search,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(searchFocusRequester),
-                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    color = MaterialTheme.colorScheme.onSurface,
-                ),
-                singleLine = true,
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                decorationBox = { innerTextField ->
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (query.isEmpty()) {
-                            CpText(
-                                text = s.album.searchAlbum,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        innerTextField()
-                    }
-                },
-            )
-            if (query.isNotEmpty()) {
-                Surface(shape = CircleShape, color = cpNestedSurface()) {
-                    CpText(
-                        text = s.album.trackCount(resultCount),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-                Spacer(Modifier.width(4.dp))
-                IconButton(
-                    onClick = { onQueryChange("") },
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = s.library.trackSearchClear,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-            IconButton(
-                onClick = onClose,
-                modifier = Modifier.size(28.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = s.library.trackSearchClose,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
             }
         }
     }

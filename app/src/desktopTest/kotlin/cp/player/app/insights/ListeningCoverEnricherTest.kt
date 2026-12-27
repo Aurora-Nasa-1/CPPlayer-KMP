@@ -7,13 +7,19 @@ import cp.player.core.model.DownloadStatus
 import cp.player.core.model.DownloadTask
 import cp.player.core.music.ArtistSummary
 import cp.player.core.music.TrackSummary
+import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 
 class ListeningCoverEnricherTest {
+
+    @get:Rule
+    val folder = TemporaryFolder()
 
     private fun at(year: Int, month: Int, day: Int, hour: Int = 12): Long =
         LocalDateTime.of(year, month, day, hour, 0)
@@ -69,6 +75,9 @@ class ListeningCoverEnricherTest {
                 coverUri = "file:///D:/covers/b.jpg",
             ),
         )
+        // 伴生封面会经过平台文件系统查找，需要与音频同目录的真实条目。
+        val audio = folder.newFile("303.flac")
+        val cover = folder.newFile("303.jpg")
         val downloads = listOf(
             DownloadTask(
                 id = "dl-303",
@@ -78,7 +87,7 @@ class ListeningCoverEnricherTest {
                 artist = "Artist C",
                 coverUrl = "https://img/303-remote.jpg",
                 status = DownloadStatus.COMPLETED,
-                localPath = "D:/Downloads/303.flac",
+                localPath = audio.invariantSeparatorsPath,
                 createdAt = 1L,
                 album = "Album 303",
             ),
@@ -89,13 +98,13 @@ class ListeningCoverEnricherTest {
             recentTracks = recent,
             localItems = localItems,
             downloads = downloads,
-            localFileExists = { it == "D:/Downloads/303.flac" || it == "D:/Downloads/303.jpg" },
+            localFileExists = { it == "D:/covers/b.jpg" || File(it) == audio || File(it) == cover },
         )
 
         assertEquals("https://img/101.jpg", meta["ncm://song/101"]?.coverUrl)
         assertEquals("Album 101", meta["ncm://song/101"]?.album)
         assertEquals("file:///D:/covers/b.jpg", meta["local://audio//storage/emulated/0/Music/SongB.flac"]?.coverUrl)
-        assertEquals("file:///D:/Downloads/303.jpg", meta["ncm://song/303"]?.coverUrl)
+        assertEquals("file:///" + cover.invariantSeparatorsPath, meta["ncm://song/303"]?.coverUrl)
         assertEquals("Album 303", meta["ncm://song/303"]?.album)
     }
 

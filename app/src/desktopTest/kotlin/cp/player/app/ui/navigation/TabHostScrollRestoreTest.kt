@@ -12,33 +12,27 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Density
-import cp.player.app.ui.navigation.PageStack
-import cp.player.app.ui.navigation.RouteDisplay
-import cp.player.app.ui.navigation.rememberPageStack
+import cp.player.app.ui.onDesktopUiThread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
 /**
- * 诊断用：复刻 `MainScreen` 的 tab 宿主结构（saveable selectedIndex + **非 saveable**
- * visitedTabs + 只摆放当前 tab 的自定义 Layout），验证「push 详情页 → pop 返回 →
- * 切回另一个 tab」后，那个 tab 的滚动位置是否还能恢复。
- *
- * 结论落地后可删（若成为回归测试则保留）。
+ * 模拟只保存选中索引、重新创建访问列表的宿主。
+ * 返回后先恢复 B，再切回迟一步进入组合的 A，分别检查两份列表状态。
  */
-
 // 测试状态挂钩：文件级，测试开始时重置。
 private var stateA: LazyListState? = null
 private var stateB: LazyListState? = null
@@ -50,7 +44,10 @@ private class ListScreenA : RoutePage {
     @Composable
     override fun Content() {
         val st = rememberLazyListState()
-        SideEffect { stateA = st }
+        DisposableEffect(st) {
+            stateA = st
+            onDispose { stateA = null }
+        }
         LaunchedEffect(scrollTargetA.intValue) {
             if (scrollTargetA.intValue >= 0) st.scrollToItem(scrollTargetA.intValue)
         }
@@ -64,7 +61,10 @@ private class ListScreenB : RoutePage {
     @Composable
     override fun Content() {
         val st = rememberLazyListState()
-        SideEffect { stateB = st }
+        DisposableEffect(st) {
+            stateB = st
+            onDispose { stateB = null }
+        }
         LaunchedEffect(scrollTargetB.intValue) {
             if (scrollTargetB.intValue >= 0) st.scrollToItem(scrollTargetB.intValue)
         }
@@ -81,7 +81,7 @@ private class BlankScreen2 : RoutePage {
     }
 }
 
-/** 复刻 MainScreen + TabContent 的 tab 宿主。 */
+/** 回归场景只保存选中索引，故意让访问列表随宿主重建。 */
 private class TabHostScreen(
     private val tabs: List<RoutePage>,
     private val onSelectorReady: ((Int) -> Unit) -> Unit,
@@ -90,7 +90,6 @@ private class TabHostScreen(
     override fun Content() {
         val selectedIndexState = rememberSaveable { mutableIntStateOf(0) }
         val selectedIndex by selectedIndexState
-        // ⚠️ 与 MainScreen 一致：非 saveable 的 remember。
         val visitedTabs = remember { mutableStateListOf(selectedIndex) }
         onSelectorReady { index ->
             if (index !in visitedTabs) visitedTabs.add(index)
@@ -101,7 +100,8 @@ private class TabHostScreen(
             modifier = Modifier.fillMaxSize(),
             content = {
                 retained.forEach { index ->
-                    Box(Modifier.fillMaxSize()) { tabs[index].Content() }
+                    // 和 MainNavDisplay 的 key(destId) 一样，按目的地匹配保存状态，不能用当前列表下标。
+                    key(index) { Box(Modifier.fillMaxSize()) { tabs[index].Content() } }
                 }
             },
         ) { measurables, constraints ->
@@ -116,10 +116,12 @@ private class TabHostScreen(
 class TabHostScrollRestoreTest {
 
     @Test
-    fun `push 返回后切回另一个 tab，其滚动位置应保留`() {
-        stateA = null; stateB = null; capturedNav2 = null
-        scrollTargetA.intValue = -1; scrollTargetB.intValue = -1
-        var frameTimeNanos = 0L
+    fun `push 返回后切回另一个 tab，其滚动位置应保留`() = onDesktopUiThread {
+        stateA = null
+        stateB = null
+        capturedNav2 = null
+        scrollTargetA.intValue = -1
+        scrollTargetB.intValue = -1
         var selectTab: (Int) -> Unit = {}
 
         val scene = ImageComposeScene(width = 800, height = 600, density = Density(1f)) {
@@ -133,48 +135,46 @@ class TabHostScrollRestoreTest {
             }
         }
         try {
-            fun pump(ms: Long) {
-                var rendered = 0L
-                while (rendered < ms) {
-                    frameTimeNanos += 16_000_000
-                    scene.render(frameTimeNanos)
-                    rendered += 16
-                }
-            }
-
-            pump(2000)
+            val frames = NavigationFrames(scene)
+            frames.pump(2000)
             val stA = assertNotNull(stateA, "tab A 未组合")
             // 1. 滚 A
             scrollTargetA.intValue = 80
-            pump(1000)
+            frames.pump(1000)
             val aBefore = stA.firstVisibleItemIndex
             check(aBefore > 0) { "前置失败：A 没滚下去" }
 
             // 2. 切到 B，滚 B（此时 A、B 都在组合里）
             selectTab(1)
-            pump(500)
+            frames.pump(500)
             val stB = assertNotNull(stateB, "tab B 未组合")
             scrollTargetB.intValue = 120
-            pump(1000)
+            frames.pump(1000)
             val bBefore = stB.firstVisibleItemIndex
             check(bBefore > 0) { "前置失败：B 没滚下去" }
 
+            scrollTargetA.intValue = -1
+            scrollTargetB.intValue = -1
             // 3. push 覆盖整个 tab 宿主 → pop 返回
             capturedNav2!!.push(BlankScreen2())
-            pump(2000)
+            frames.pump(2000)
             capturedNav2!!.pop()
-            pump(2000)
+            frames.pump(2000)
 
             // 4. 返回后选中的是 B（saveable 恢复）：B 的滚动应保留
-            assertEquals(bBefore, stB.firstVisibleItemIndex, "pop 返回后 B 的滚动位置丢失")
+            val bAfter = assertNotNull(stateB, "返回后 B 未组合")
+            assertEquals(bBefore, bAfter.firstVisibleItemIndex, "pop 返回后 B 的滚动位置丢失")
 
             // 5. 切回 A（visitedTabs 已重置，A 此刻才重新组合）：A 的滚动应保留
             selectTab(0)
-            pump(500)
+            frames.pump(500)
             val aAfter = assertNotNull(stateA, "切回后 A 未组合")
             assertEquals(aBefore, aAfter.firstVisibleItemIndex, "切回 A 后滚动位置丢失（visitedTabs 重置导致 A 重新组合，快照未懒恢复）")
         } finally {
             scene.close()
+            capturedNav2 = null
+            scrollTargetA.intValue = -1
+            scrollTargetB.intValue = -1
         }
     }
 }

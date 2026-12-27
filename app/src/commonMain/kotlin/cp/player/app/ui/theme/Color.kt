@@ -186,7 +186,7 @@ private fun Color.hctOutlineCapped(cleanMaxChroma: Double, muddyMaxChroma: Doubl
  * 把**普通深色**阶梯在 HCT 空间校准成克制深邃的阶梯：
  *
  * - 相对旧版降低整体明度与彩度染色（`cleanMaxChroma` 9.5→5.2），让大面积深色底更沉稳耐看；
- * - 保留 3.0~3.5 个 Tone 的清晰级差：`page(T5.0)` → `Low(T8.0)` → `Container(T11.0)` →
+ * - 普通深色页面从标准 Tone 6 起步：`page(T6.0)` → `Low(T8.0)` → `Container(T11.0)` →
  *   `High 卡片(T14.5)` → `Highest 浮层(T18.0)` → `Bright(T21.5)`；
  * - 对黄/褐/橄榄区间做更收敛的污色抑制，深色封面下底色深邃洁净；
  * - `onSurface` 落在 Tone 92 的柔白墨色，夜间阅读不刺眼且对比度充足。
@@ -197,7 +197,7 @@ internal fun ColorScheme.withReadableDarkSurfaces(): ColorScheme {
     fun Color.darkSurface(targetTone: Double, chromaScale: Double = 1.0): Color =
         hctCapped(targetTone = targetTone, cleanMaxChroma = 5.2, muddyMaxChroma = 1.8, chromaScale = chromaScale)
 
-    val page = surface.darkSurface(targetTone = 5.0, chromaScale = 0.60)
+    val page = surface.darkSurface(targetTone = 6.0, chromaScale = 0.60)
     val highest = surfaceContainerHighest.darkSurface(targetTone = 18.0, chromaScale = 0.90)
     return copy(
         background = page,

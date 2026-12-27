@@ -1,12 +1,12 @@
 package cp.player.app.ui.component
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,18 +18,22 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -55,25 +59,34 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import cp.player.app.i18n.cpStrings
-import cp.player.app.ui.theme.cpCardSurface
-import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpText
+import cp.player.app.ui.theme.LocalAppFontFamilies
+import cp.player.app.ui.theme.LocalSmoothCornersEnabled
+import cp.player.app.ui.theme.buildAppStyledText
+import cp.player.app.ui.theme.cpCardSurface
+import cp.player.app.ui.theme.cpNestedSurface
 import kotlinx.coroutines.delay
 
 /**
@@ -177,7 +190,7 @@ private fun RowTitle(text: String, color: Color, fontWeight: FontWeight = FontWe
         text = text,
         color = color,
         fontWeight = fontWeight,
-        fontSize = 16.sp,
+        style = MaterialTheme.typography.titleMedium,
         maxLines = Int.MAX_VALUE,
     )
 }
@@ -200,16 +213,7 @@ private fun RowSubtitle(text: String, color: Color, maxLines: Int = Int.MAX_VALU
     )
 }
 
-/** 行内容布局：`[leading] [title / subtitle / extra] [trailing]`。 */
-/**
- * 行的内容布局：左侧图标 + 中间「标题 / 副标题」文字列 + 可选的行内控件 + 行尾控件。
- *
- * @param leadingTrailingContent 夹在**文字列与行尾控件之间**的额外控件（排序按钮这类）。
- *   刻意渲染成「文字列 `weight(1f)` → 额外控件 → 行尾开关」的横向排布，
- *   而不是把额外控件塞进文字列内部：塞进去它会落在副标题**下方**另起一行，
- *   一行来源就横跨三四行（真实翻过车，见 `LyricsSourceRowActions` 的 KDoc）。
- *   ⚠️ 额外控件必须**不给 weight**：给了它会把宽度从文字列那里抢走。
- */
+/** 窄列优先确保标题与开关可读，说明与额外动作可转到下一行。 */
 @Composable
 private fun SettingsRowContent(
     leadingContent: (@Composable () -> Unit)?,
@@ -218,26 +222,50 @@ private fun SettingsRowContent(
     titleColor: Color,
     subtitleColor: Color,
     extra: (@Composable () -> Unit)? = null,
+    isSwitch: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(
         horizontal = CpSpacing.formRowHorizontal,
         vertical = CpSpacing.formRowVertical,
     ),
     trailingContent: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(contentPadding),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CpSpacing.formRowGap),
-    ) {
-        leadingContent?.invoke()
-        Column(Modifier.weight(1f)) {
-            RowTitle(title, titleColor)
-            subtitle?.let { RowSubtitle(it, subtitleColor) }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(contentPadding)) {
+        val room = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val stack = room < if (extra != null) 348.dp else 226.dp
+        if (stack) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    leadingContent?.invoke()
+                    Box(Modifier.weight(1f)) { RowTitle(title, titleColor) }
+                    if (isSwitch) trailingContent?.invoke(this)
+                }
+                subtitle?.let { RowSubtitle(it, subtitleColor) }
+                if (extra != null || !isSwitch && trailingContent != null) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        extra?.invoke()
+                        if (!isSwitch) trailingContent?.invoke(this)
+                    }
+                }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CpSpacing.formRowGap),
+            ) {
+                leadingContent?.invoke()
+                Column(Modifier.weight(1f)) {
+                    RowTitle(title, titleColor)
+                    subtitle?.let { RowSubtitle(it, subtitleColor) }
+                }
+                extra?.invoke()
+                trailingContent?.invoke(this)
+            }
         }
-        extra?.invoke()
-        trailingContent?.invoke(this)
     }
 }
 
@@ -263,23 +291,25 @@ fun Modifier.settingsSearchTarget(
     val highlightColor = MaterialTheme.colorScheme.primary
     val effectsSpec = CpMotion.effects<Float>()
 
-    LaunchedEffect(requester, targetId) {
+    LaunchedEffect(requester, targetId, LocalSettingsSearchRequest.current) {
         delay(80)
         requester.bringIntoView()
-        flash.snapTo(0.42f)
-        repeat(2) {
-            flash.animateTo(0f, effectsSpec)
-            flash.animateTo(0.42f, effectsSpec)
-        }
+        flash.snapTo(1f)
+        delay(300)
         flash.animateTo(0f, effectsSpec)
     }
-
     return this
         .bringIntoViewRequester(requester)
         .drawWithContent {
             drawContent()
             if (flash.value > 0f) {
-                drawRect(highlightColor.copy(alpha = flash.value))
+                val radius = CornerRadius(12.dp.toPx())
+                drawRoundRect(highlightColor.copy(alpha = flash.value * 0.12f), cornerRadius = radius)
+                drawRoundRect(
+                    color = highlightColor.copy(alpha = flash.value),
+                    cornerRadius = radius,
+                    style = Stroke(width = 2.dp.toPx()),
+                )
             }
         }
 }
@@ -300,7 +330,7 @@ fun Modifier.settingsSearchTarget(
  *   传 `false` —— 合并会把子节点的点击动作并进父节点，读屏用户就再也点不到那个按钮了。
  *   这一条是本仓库 2026-10-01 统一版式时补上的：音源管理与账号页的行尾都有删除按钮。
  * @param subtitleMaxLines 副标题最多行数。默认不限行（子屏说明需完整显示）；
- *   设置一级首页传 1 —— 首页只是导航说明，截断可接受，统一行高比换行更重要。
+ *   设置首页分类传 2，详情说明默认完整呈现。
  */
 @Composable
 fun SettingsClickItem(
@@ -354,10 +384,9 @@ fun SettingsClickItem(
         emphasized = selected,
         // mergeDescendants：把「图标 / 标题 / 副标题 / 尾部图标」合成一个语义节点，
         // 读屏念一遍而不是四遍。行尾有独立按钮时由调用点关掉（见 mergeSemantics）。
-        modifier = if (mergeSemantics) {
-            modifier.semantics(mergeDescendants = true) {}
-        } else {
-            modifier
+        modifier = modifier.semantics(mergeDescendants = mergeSemantics) {
+            if (selected) this.selected = true
+            if (!enabled) disabled()
         },
         containerColor = resolvedContainer,
         leadingContent = leadingContent ?: icon?.let { img ->
@@ -445,9 +474,9 @@ fun SettingsSwitchItem(
             subtitle = subtitle,
             titleColor = MaterialTheme.colorScheme.onSurface,
             subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            // 额外控件排在开关**之前**：开关是这一行的主控件，位置必须稳定 ——
-            // 若随着排序按钮的有无左右浮动，同一页里各行的开关就参差不齐了。
+            // 开关始终靠右，窄屏下额外控件另起一行。
             extra = leadingTrailingContent,
+            isSwitch = true,
             trailingContent = {
                 Switch(
                     checked = checked,
@@ -506,11 +535,12 @@ fun SettingsSegmentedItem(
         icon = icon,
         containerColor = containerColor,
     ) {
-        SegmentedControl(
-            options = options,
-            selectedIndex = selectedIndex,
+        SettingsChoiceGroup(
+            labels = options,
+            checked = { it == selectedIndex },
+            multiple = false,
             enabled = enabled,
-            onSelect = onSelect,
+            onChange = { selected, _ -> onSelect(selected) },
         )
     }
 }
@@ -525,7 +555,7 @@ data class SettingsToggleOption(
 )
 
 /**
- * 2–3 项多选切换行（标题在上、等宽 Expressive 切换按钮在下）。
+ * 多选切换行。空间足够时等宽排列，长标签或大字号改用按行排列的复选框。
  *
  * 用于可独立开关多个目标的设置项（如「播放器取色范围：迷你播放器 / 大播放器」），
  * 避免硬塞进四选一分段条导致窄屏文字被截断。
@@ -551,24 +581,13 @@ fun SettingsMultiToggleItem(
         icon = icon,
         containerColor = containerColor,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            options.forEach { option ->
-                CpToggleChip(
-                    checked = option.checked,
-                    onCheckedChange = option.onCheckedChange,
-                    label = option.label,
-                    icon = if (option.checked) Icons.Filled.Check else null,
-                    enabled = enabled,
-                    containerColor = cpNestedSurface(),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
+        SettingsChoiceGroup(
+            labels = options.map { it.label },
+            checked = { options[it].checked },
+            multiple = true,
+            enabled = enabled,
+            onChange = { index, checked -> options[index].onCheckedChange(checked) },
+        )
     }
 }
 
@@ -622,45 +641,130 @@ internal fun SettingsOptionBlockItem(
     }
 }
 
+/** 按实际标签字宽判断连体按键是否容得下，包含最小触控区和多选状态的勾选图标。 */
+internal fun settingsChoicesFit(width: Dp, count: Int, widest: Dp, multiple: Boolean): Boolean {
+    if (count <= 0) return false
+    val gap = if (multiple) 8.dp else 2.dp
+    val itemWidth = maxOf(CpSpacing.touchTarget, widest + if (multiple) 64.dp else 20.dp)
+    return width >= itemWidth * count + gap * (count - 1)
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SegmentedControl(
-    options: List<String>,
-    selectedIndex: Int,
+private fun SettingsChoiceGroup(
+    labels: List<String>,
+    checked: (Int) -> Boolean,
+    multiple: Boolean,
     enabled: Boolean,
-    onSelect: (Int) -> Unit,
+    onChange: (Int, Boolean) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp)
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-    ) {
-        options.forEachIndexed { optionIndex, label ->
-            val selected = optionIndex == selectedIndex
-            ToggleButton(
-                checked = selected,
-                onCheckedChange = { onSelect(optionIndex) },
-                enabled = enabled,
-                shapes = when (optionIndex) {
-                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                },
-                colors = FilledTonalToggleButtonDefaults.colors(),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { role = Role.RadioButton },
+    if (labels.isEmpty()) return
+    val measurer = rememberTextMeasurer()
+    val families = LocalAppFontFamilies.current
+    val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+    val widest = remember(labels, style, families, measurer) {
+        labels.maxOf { label ->
+            measurer.measure(
+                text = buildAppStyledText(label, families),
+                style = style,
+                maxLines = 1,
+                softWrap = false,
+            ).size.width
+        }
+    }
+    val group = if (multiple) Modifier else Modifier.selectableGroup()
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        val widestDp = with(LocalDensity.current) { widest.toDp() }
+        if (settingsChoicesFit(maxWidth, labels.size, widestDp, multiple)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().then(group),
+                horizontalArrangement = Arrangement.spacedBy(
+                    if (multiple) 8.dp else ButtonGroupDefaults.ConnectedSpaceBetween,
+                ),
             ) {
-                CpText(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                )
+                labels.forEachIndexed { index, label ->
+                    val active = checked(index)
+                    if (multiple) {
+                        CpToggleChip(
+                            checked = active,
+                            onCheckedChange = { onChange(index, it) },
+                            label = label,
+                            icon = if (active) Icons.Filled.Check else null,
+                            enabled = enabled,
+                            containerColor = cpNestedSurface(),
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        ToggleButton(
+                            checked = active,
+                            onCheckedChange = { onChange(index, true) },
+                            enabled = enabled,
+                            shapes = when (index) {
+                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                labels.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                            },
+                            colors = FilledTonalToggleButtonDefaults.colors(),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
+                            modifier = Modifier.weight(1f).semantics {
+                                role = Role.RadioButton
+                                selected = active
+                            },
+                        ) {
+                            CpText(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().then(group),
+                verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+            ) {
+                labels.forEachIndexed { index, label ->
+                    val active = checked(index)
+                    val colors = MaterialTheme.colorScheme
+                    val choice = if (multiple) {
+                        Modifier.toggleable(active, enabled = enabled, role = Role.Checkbox) { onChange(index, it) }
+                    } else {
+                        Modifier.selectable(active, enabled = enabled, role = Role.RadioButton) { onChange(index, true) }
+                    }
+                    val shape = legacySegmentShape(index, labels.size, smooth = LocalSmoothCornersEnabled.current)
+                    Surface(
+                        shape = shape,
+                        color = if (active) colors.secondaryContainer else cpNestedSurface(),
+                        modifier = Modifier.fillMaxWidth().clip(shape).then(choice),
+                    ) {
+                        Row(
+                            modifier = Modifier.heightIn(min = CpSpacing.touchTarget)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (multiple) {
+                                Checkbox(checked = active, enabled = enabled, onCheckedChange = null)
+                            } else {
+                                RadioButton(selected = active, enabled = enabled, onClick = null)
+                            }
+                            CpText(
+                                text = label,
+                                style = if (active) CpText.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
+                                color = when {
+                                    !enabled -> colors.onSurface.copy(alpha = 0.38f)
+                                    active -> colors.onSecondaryContainer
+                                    else -> colors.onSurface
+                                },
+                                maxLines = Int.MAX_VALUE,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -826,71 +930,75 @@ fun SettingsDropdownItem(
 
     if (showSheet) {
         LegacyModalBottomSheet(onDismissRequest = { showSheet = false }) {
-            CpText(
-                text = title,
-                // 弹层标题要压过下面的选项，所以取 Emphasized 档而不是裸 titleLarge
-                // （titleLarge 规范是 Regular(400)，直接用会显得"标题没立住"）。
-                style = CpText.titleLargeEmphasized,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
-            Spacer(Modifier.height(8.dp))
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp).selectableGroup(),
-            ) {
-                options.forEachIndexed { optionIndex, option ->
-                    val isSelected = optionIndex == selectedIndex
-                    val interactionSource = remember { MutableInteractionSource() }
-                    val optionShape = MaterialTheme.shapes.large
-                    Surface(
-                        shape = optionShape,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        } else {
-                            Color.Transparent
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .cpPressScale(interactionSource, pressedScale = 0.985f)
-                            .clip(optionShape)
-                            .selectable(
-                                selected = isSelected,
-                                interactionSource = interactionSource,
-                                indication = LocalIndication.current,
-                                role = Role.RadioButton,
-                                onClick = {
-                                    onSelect(optionIndex)
-                                    showSheet = false
-                                },
-                            ),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = isSelected,
-                                onClick = null,
-                                colors = androidx.compose.material3.RadioButtonDefaults.colors(
-                                    selectedColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                CpText(
+                    text = title,
+                    // 弹层标题要压过下面的选项，所以取 Emphasized 档而不是裸 titleLarge
+                    // （titleLarge 规范是 Regular(400)，直接用会显得"标题没立住"）。
+                    style = CpText.titleLargeEmphasized,
+                    maxLines = Int.MAX_VALUE,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp).selectableGroup(),
+                ) {
+                    options.forEachIndexed { optionIndex, option ->
+                        val isSelected = optionIndex == selectedIndex
+                        val interactionSource = remember { MutableInteractionSource() }
+                        val optionShape = MaterialTheme.shapes.large
+                        Surface(
+                            shape = optionShape,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                Color.Transparent
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .cpPressScale(interactionSource, pressedScale = 0.985f)
+                                .clip(optionShape)
+                                .selectable(
+                                    selected = isSelected,
+                                    interactionSource = interactionSource,
+                                    indication = LocalIndication.current,
+                                    role = Role.RadioButton,
+                                    onClick = {
+                                        onSelect(optionIndex)
+                                        showSheet = false
+                                    },
                                 ),
-                            )
-                            Spacer(Modifier.width(16.dp))
-                            CpText(
-                                option,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = null,
+                                    colors = androidx.compose.material3.RadioButtonDefaults.colors(
+                                        selectedColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    ),
+                                )
+                                Spacer(Modifier.width(16.dp))
+                                CpText(
+                                    option,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = Int.MAX_VALUE,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                )
+                            }
                         }
                     }
                 }
+                Spacer(Modifier.height(24.dp))
             }
-            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -951,33 +1059,49 @@ fun SettingsTextInputItem(
         ) {
             RowTitle(title, MaterialTheme.colorScheme.onSurface)
             subtitle?.let { RowSubtitle(it, MaterialTheme.colorScheme.onSurfaceVariant) }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    enabled = enabled,
-                    singleLine = true,
-                    isError = error != null,
-                    placeholder = placeholder?.let { hint -> { CpText(hint) } },
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                    supportingText = error?.let { msg -> { CpText(msg) } },
-                    visualTransformation = if (obscureText) {
-                        PasswordVisualTransformation()
-                    } else {
-                        VisualTransformation.None
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                if (dirty) {
-                    FilledTonalButton(
-                        onClick = { onCommit(draft) },
-                        enabled = enabled && error == null,
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                val stack = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) < 340.dp
+                val field: @Composable (Modifier) -> Unit = { bounds ->
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        enabled = enabled,
+                        singleLine = true,
+                        isError = error != null,
+                        placeholder = placeholder?.let { hint -> { CpText(hint) } },
+                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                        supportingText = error?.let { msg -> { CpText(msg, maxLines = Int.MAX_VALUE) } },
+                        visualTransformation = if (obscureText) PasswordVisualTransformation() else VisualTransformation.None,
+                        modifier = bounds,
+                    )
+                }
+                val apply: @Composable () -> Unit = {
+                    if (dirty) {
+                        FilledTonalButton(
+                            onClick = { onCommit(draft) },
+                            enabled = enabled && error == null,
+                        ) {
+                            CpText(strings.common.apply)
+                        }
+                    }
+                }
+                if (stack) {
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        CpText(strings.common.apply)
+                        field(Modifier.fillMaxWidth())
+                        apply()
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        field(Modifier.weight(1f))
+                        apply()
                     }
                 }
             }
@@ -990,6 +1114,7 @@ fun SettingsTextInputItem(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
+                    maxLines = Int.MAX_VALUE,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }

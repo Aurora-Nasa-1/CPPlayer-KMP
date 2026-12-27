@@ -10,33 +10,21 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
-import cp.player.app.ui.navigation.PageStack
-import cp.player.app.ui.navigation.RouteDisplay
-import cp.player.app.ui.navigation.rememberPageStack
+import cp.player.app.ui.onDesktopUiThread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
 /**
- * 诊断用：Voyager push 覆盖 → pop 返回后，列表的滚动位置是否保留。
- *
- * 结构完全复刻 `App.kt` 的根导航（Navigator + ScreenTransition + AnimatedContent 过渡），
- * 用 ImageComposeScene 离屏逐帧推进，不走真机。
- *
- * ⚠️ Screen 必须是**命名类**：Voyager 默认 key 取 `qualifiedName`，
- * 局部/匿名类直接抛 `Default ScreenKey not found`。
- *
- * 结论落地后可删（若成为回归测试则保留）。
+ * 用正式的 [CpNavDisplay]、Nav3 状态装饰器和离屏逐帧转场，检查根列表退出再恢复。
+ * [RoutePage.key] 依赖 qualifiedName，因此这些页面使用命名类。
  */
-
 // 测试状态挂钩：文件级，测试开始时重置。
 private var capturedListState: LazyListState? = null
 private var capturedNav: PageStack? = null
@@ -46,7 +34,10 @@ private class ListScreen : RoutePage {
     @Composable
     override fun Content() {
         val st = rememberLazyListState()
-        SideEffect { capturedListState = st }
+        DisposableEffect(st) {
+            capturedListState = st
+            onDispose { capturedListState = null }
+        }
         LaunchedEffect(scrollTarget.intValue) {
             val target = scrollTarget.intValue
             if (target >= 0) st.scrollToItem(target)
@@ -67,11 +58,10 @@ private class BlankScreen : RoutePage {
 class ScrollStateRestoreTest {
 
     @Test
-    fun `push 覆盖再返回，列表滚动位置应保留`() {
+    fun `push 覆盖再返回，列表滚动位置应保留`() = onDesktopUiThread {
         capturedListState = null
         capturedNav = null
         scrollTarget.intValue = -1
-        var frameTimeNanos = 0L
 
         val scene = ImageComposeScene(width = 800, height = 600, density = Density(1f)) {
             val nav = rememberPageStack(ListScreen(), "test-routes")
@@ -86,31 +76,27 @@ class ScrollStateRestoreTest {
             }
         }
         try {
-            fun pump(ms: Long) {
-                var rendered = 0L
-                while (rendered < ms) {
-                    frameTimeNanos += 16_000_000
-                    scene.render(frameTimeNanos)
-                    rendered += 16
-                }
-            }
-
-            pump(2000)
+            val frames = NavigationFrames(scene)
+            frames.pump(2000)
             val st = assertNotNull(capturedListState, "首屏未组合")
             scrollTarget.intValue = 80
-            pump(1000)
+            frames.pump(1000)
             val before = st.firstVisibleItemIndex
             check(before > 0) { "前置失败：列表没滚下去（index=$before）" }
 
+            // 滚动指令只执行一次，返回后必须由 Nav3 恢复位置。
+            scrollTarget.intValue = -1
             capturedNav!!.push(BlankScreen())
-            pump(2000)
+            frames.pump(2000)
             capturedNav!!.pop()
-            pump(2000)
+            frames.pump(2000)
 
-            val after = st.firstVisibleItemIndex
+            val after = assertNotNull(capturedListState, "返回后列表未组合").firstVisibleItemIndex
             assertEquals(before, after, "pop 返回后滚动位置丢失：before=$before after=$after")
         } finally {
             scene.close()
+            capturedNav = null
+            scrollTarget.intValue = -1
         }
     }
 }

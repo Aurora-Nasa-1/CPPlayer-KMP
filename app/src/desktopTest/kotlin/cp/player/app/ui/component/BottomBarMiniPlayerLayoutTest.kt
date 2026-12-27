@@ -2,17 +2,30 @@ package cp.player.app.ui.component
 
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import cp.player.app.ui.theme.BottomBarStyle
+import cp.player.app.ui.theme.visibleBottomInset
 import cp.player.app.ui.util.DesktopShell
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 
 /**
  * 验证底栏与迷你播放器布局高度联动，防止子页面返回时底栏被迷你播放器挡住。
  */
 class BottomBarMiniPlayerLayoutTest {
+
+    @Test
+    fun gestureInsetFollowsTheMeasuredBarAtEveryCollapseFraction() {
+        for (fraction in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
+            assertEquals(24.dp, BottomBarStyle.FULL_WIDTH.visibleBottomInset(24.dp, fraction))
+            assertEquals(34.dp * (1f - fraction), BottomBarStyle.DEFAULT.visibleBottomInset(24.dp, fraction))
+        }
+        assertEquals(96.dp, BottomBarStyle.FULL_WIDTH.visibleBottomInset(200.dp, 0f))
+        assertEquals(0.dp, BottomBarStyle.DEFAULT.visibleBottomInset(24.dp, 1.01f))
+    }
+
 
     @Test
     fun `BottomBarHideState 初始可见高度必须等于兜底高度而非 0`() {

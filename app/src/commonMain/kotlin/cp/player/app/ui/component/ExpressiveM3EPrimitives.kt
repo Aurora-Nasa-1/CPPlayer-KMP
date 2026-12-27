@@ -7,7 +7,6 @@ package cp.player.app.ui.component
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -66,10 +65,10 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.carousel.CarouselItemDrawInfo
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.toPath
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -131,20 +130,15 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
+import coil3.compose.AsyncImage
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpNestedSurface
+import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.rememberCoverImageRequest
-import coil3.compose.AsyncImage
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.pow
-import kotlin.math.roundToInt
-import kotlin.math.sign
-import kotlin.math.sin
 
 /**
  * Material 3 Expressive 官方 7 种核心有机多边形序列（与 `LoadingIndicatorDefaults` 同源），
@@ -1173,32 +1167,32 @@ fun CpWaveSeekBar(
         },
         enabled = seekEnabled,
         modifier = modifier
-            .height(36.dp)
-            .then(
-                if (contentDescription.isNotBlank()) {
-                    Modifier.semantics { this.contentDescription = contentDescription }
-                } else {
-                    Modifier
-                },
-            ),
+            .height(CpSpacing.touchTarget)
+            .semantics {
+                if (contentDescription.isNotBlank()) this.contentDescription = contentDescription
+                stateDescription = formatTimeMs(if (seeking) (preview * durationMs).toLong() else effectivePos)
+            },
         // 不画拇指：波浪条本身就是拖动区（Slider 的 track 手势覆盖整条），那根 4×18dp 的
         // 竖条会正好压在波峰上、把「在呼吸」的起伏截断成一截直线。留空 lambda 仍保留
         // Slider 的拇指槽位语义（无障碍 range 信息由进度语义提供），只是不再绘制。
         thumb = {},
         track = { slider ->
-            LinearWavyProgressIndicator(
-                progress = { slider.value },
-                modifier = Modifier.fillMaxWidth().height(CpWaveBarHeight).clearAndSetSemantics { },
-                color = if (seekEnabled) color else color.copy(alpha = 0.45f),
-                trackColor = trackColor,
-                stroke = Stroke(strokeWidth, cap = StrokeCap.Round),
-                trackStroke = Stroke(strokeWidth, cap = StrokeCap.Round),
-                gapSize = 5.dp,
-                stopSize = 0.dp,
-                amplitude = { amplitude },
-                wavelength = 32.dp,
-                waveSpeed = if (isPlaying && seekEnabled && !seeking) 8.dp else 0.dp,
-            )
+            // Slider 的进度语义边界随轨道测量。给手势和读屏完整的 48dp，波形仍保持 16dp。
+            Box(Modifier.fillMaxWidth().height(CpSpacing.touchTarget), contentAlignment = Alignment.Center) {
+                LinearWavyProgressIndicator(
+                    progress = { slider.value },
+                    modifier = Modifier.fillMaxWidth().height(CpWaveBarHeight).clearAndSetSemantics { },
+                    color = if (seekEnabled) color else color.copy(alpha = 0.45f),
+                    trackColor = trackColor,
+                    stroke = Stroke(strokeWidth, cap = StrokeCap.Round),
+                    trackStroke = Stroke(strokeWidth, cap = StrokeCap.Round),
+                    gapSize = 5.dp,
+                    stopSize = 0.dp,
+                    amplitude = { amplitude },
+                    wavelength = 32.dp,
+                    waveSpeed = if (isPlaying && seekEnabled && !seeking) 8.dp else 0.dp,
+                )
+            }
         },
     )
 }

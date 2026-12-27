@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -28,8 +29,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MusicNote
@@ -79,6 +82,12 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -220,12 +229,36 @@ fun CpConnectedChoice(
     containerColor: Color = cpCardSurface(),
 ) {
     val buttonColors = cpToggleButtonColors(containerColor)
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+    val scroll = rememberScrollState()
+    val direction = LocalLayoutDirection.current
+    var activeBounds by remember(selectedIndex, direction) { mutableStateOf<IntRange?>(null) }
+    // 按实际宽度揭示当前项。各项字长不同，按索引等分滚动距离会遮挡长标签。
+    LaunchedEffect(activeBounds, scroll.viewportSize, scroll.maxValue) {
+        val bounds = activeBounds ?: return@LaunchedEffect
+        val viewport = scroll.viewportSize
+        if (viewport <= 0 || scroll.maxValue <= 0) return@LaunchedEffect
+        val remaining = viewport - (bounds.last - bounds.first)
+        val target = scroll.value.coerceIn(bounds.first - remaining.coerceAtLeast(0), bounds.first)
+        if (target != scroll.value) scroll.scrollTo(target)
+    }
+    Row(
+        modifier = modifier.selectableGroup().horizontalScroll(scroll),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         labels.forEachIndexed { index, label ->
+            val checked = index == selectedIndex
+            val icon = icons.getOrNull(index)
+            val compact = iconOnly && icon != null
             val button: @Composable () -> Unit = {
                 ToggleButton(
-                    checked = selectedIndex == index,
+                    checked = checked,
                     onCheckedChange = { onSelect(index) },
+                    modifier = Modifier.widthIn(min = 48.dp).semantics {
+                        role = Role.RadioButton
+                        selected = checked
+                    },
+                    contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 14.dp, vertical = 8.dp),
                     shapes = when (index) {
                         0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                         labels.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -233,21 +266,27 @@ fun CpConnectedChoice(
                     },
                     colors = buttonColors,
                 ) {
-                    val icon = icons.getOrNull(index)
-                    if (icon != null) Icon(icon, if (iconOnly) label else null, Modifier.size(18.dp))
-                    if (!iconOnly && label.isNotBlank()) {
+                    if (icon != null) Icon(icon, if (compact) label else null, Modifier.size(18.dp))
+                    if (!compact && label.isNotBlank()) {
                         if (icon != null) Spacer(Modifier.width(6.dp))
                         CpText(label, style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
-            if (iconOnly) {
-                CpHoverReveal(
-                    fullText = label,
-                    placement = CpHoverRevealPlacement.Above,
-                ) { button() }
-            } else {
-                button()
+            val position = if (!checked) Modifier else Modifier.onGloballyPositioned { coordinates ->
+                val width = coordinates.size.width
+                val x = coordinates.positionInParent().x.toInt()
+                val start = if (direction == LayoutDirection.Ltr) x else {
+                    (coordinates.parentLayoutCoordinates?.size?.width ?: return@onGloballyPositioned) - x - width
+                }
+                activeBounds = start..(start + width)
+            }
+            Box(position.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                if (compact) {
+                    CpHoverReveal(fullText = label, placement = CpHoverRevealPlacement.Above) { button() }
+                } else {
+                    button()
+                }
             }
         }
     }

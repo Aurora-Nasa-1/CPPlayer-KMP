@@ -31,6 +31,14 @@ class CookieLoginTest {
     }
 
     @Test
+    fun singleFieldHintDiffersFromPaddedToken() {
+        assertFalse(CookieLogin.isSingleToken("example=value"))
+        assertTrue(CookieLogin.isSingleToken("sample-token="))
+        assertEquals("samp…(13)", CookieLogin.mask("sample-token="))
+        assertTrue(CookieLogin.isSingleToken("long-token"))
+    }
+
+    @Test
     fun `strips the Cookie header prefix`() {
         assertEquals(
             "MUSIC_U=abc; __csrf=def",

@@ -77,9 +77,7 @@ class TrackListShellLayoutTest {
                     index = index,
                     total = items.size,
                     isCurrentlyPlaying = index == 2,
-                    contextMenu = songContextMenuItems(
-                        SongMenuActions(onPlay = {}, isFavorite = false, onToggleFavorite = {})
-                    ),
+                    actions = SongMenuActions(onPlay = {}, isFavorite = false, onToggleFavorite = {}),
                     onClick = {},
                     onOptionsClick = {},
                 )
@@ -160,10 +158,18 @@ class TrackListShellLayoutTest {
         }
     }
 
-    private fun render(name: String, dark: Boolean, width: Int, height: Int, content: @Composable () -> Unit) {
-        val scene = ImageComposeScene(width = width, height = height, density = Density(1f)) {
+    private fun render(
+        name: String,
+        dark: Boolean,
+        width: Int,
+        height: Int,
+        fontScale: Float = 1f,
+        language: AppLanguage = AppLanguage.ZH_HANS,
+        content: @Composable () -> Unit,
+    ) {
+        val scene = ImageComposeScene(width = width, height = height, density = Density(1f, fontScale)) {
             CpTheme(themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
-                ProvideCpStrings(AppLanguage.ZH_HANS) {
+                ProvideCpStrings(language) {
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                         content()
                     }
@@ -185,6 +191,8 @@ class TrackListShellLayoutTest {
 
         render("shell-narrow-light", dark = false, width = 400, height = 860) { ShellPage() }
         render("shell-narrow-dark", dark = true, width = 400, height = 860) { ShellPage() }
+        render("shell-compact-large", false, 320, 640, fontScale = 1.6f) { ShellPage() }
+        render("shell-compact-en", true, 320, 640, fontScale = 1.4f, language = AppLanguage.ENGLISH) { ShellPage() }
         render("shell-search", dark = false, width = 400, height = 860) { ShellPage(searchActive = true) }
         render("shell-wide-light", dark = false, width = 1200, height = 800) { WideShellPage() }
         render("shell-wide-dark", dark = true, width = 1200, height = 800) { WideShellPage() }
@@ -324,8 +332,9 @@ class TrackListShellLayoutTest {
         val axisX = CpSpacing.pageHorizontal.value.toInt() + 200
         val bands = mutableListOf<IntRange>()
         var bandStart = -1
-        for (y in barBottom until img.height) {
-            val on = differs(axisX, y)
+        // 与上面的列表边界一样，在对比清晰的深色主题下测量色带。
+        for (y in barBottom until darkImg.height) {
+            val on = darkDiffers(axisX, y)
             if (on && bandStart < 0) bandStart = y
             if (!on && bandStart >= 0) {
                 if (y - bandStart >= 3) bands += bandStart until y
@@ -335,9 +344,9 @@ class TrackListShellLayoutTest {
         println("[shell] narrow bands=" + bands.joinToString { "${it.first}-${it.last}" })
         val chipBand = bands.firstOrNull { it.last - it.first + 1 in (chipPx - 3)..(chipPx + 3) }
         assertTrue(chipBand != null, "窄屏内容区丢了 ${chipPx}dp 的 chip 行（$bands）")
-        val nextBand = bands.firstOrNull { it.first > chipBand!!.last }
+        val nextBand = bands.firstOrNull { it.first > chipBand.last }
         assertTrue(nextBand != null, "chip 行之后没有内容 —— 列表没出来")
-        val gap = nextBand!!.first - chipBand.last - 1
+        val gap = nextBand.first - chipBand.last - 1
         println("[shell] narrow chip=${chipBand.first}-${chipBand.last} next=${nextBand.first}-${nextBand.last} gap=$gap")
         assertTrue(
             gap <= 40,
