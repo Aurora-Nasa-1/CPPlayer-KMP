@@ -592,18 +592,25 @@ internal object TtmlCompat {
         }
         val usedHints = BooleanArray(hints.size)
         return parsed.map { bg ->
-            val normBg = normalizeMatchText(bg.text)
+            val normBg = bg.text.replace(WHITESPACE, " ")
             var matched: SyncedLyricLine? = null
+            var restored = bg
             for (i in hints.indices) {
                 if (usedHints[i]) continue
                 val h = hints[i]
-                if (kotlin.math.abs(h.time - bg.time) <= 100L && normalizeMatchText(h.text) == normBg) {
-                    usedHints[i] = true
-                    matched = h
-                    break
+                if (kotlin.math.abs(h.time - bg.time) > 100L) continue
+                val original = normalizeMatchText(h.text)
+                if (original != normBg.trim()) {
+                    // lyrics-core 会剥掉 x-bg 的外层括号。仅当正文吻合时才从原文恢复，
+                    // 否则同一时刻的不同声部可能串用翻译和罗马音。
+                    if (original != "($normBg)" && original != "（$normBg）") continue
+                    restored = bg.withParentheses(original.first(), original.last())
                 }
+                usedHints[i] = true
+                matched = h
+                break
             }
-            bg.copy(
+            restored.copy(
                 translation = bg.translation ?: matched?.translation,
                 romanization = bg.romanization ?: matched?.romanization,
                 alignment = matched?.alignment?.takeIf { it != LyricAlignment.UNSPECIFIED } ?: parentAlignment,
@@ -611,6 +618,15 @@ internal object TtmlCompat {
                 isBackground = true,
             )
         }
+    }
+
+    private fun SyncedLyricLine.withParentheses(open: Char, close: Char): SyncedLyricLine {
+        // 保留解析器分配给各词的空格和时间，逐词渲染、导出时也要和整行文本一致。
+        val wrappedWords = if (words.isEmpty()) words else words.toMutableList().apply {
+            this[0] = first().copy(text = open + first().text)
+            this[lastIndex] = last().copy(text = last().text + close)
+        }
+        return copy(text = open + text + close, words = wrappedWords)
     }
 
     private fun findMatchingHintIndex(

@@ -45,6 +45,35 @@ sealed class DesktopAudioEvent {
     ) : DesktopAudioEvent()
 }
 
+internal fun desktopFlickLibraryCandidates(libFileName: String): List<File> =
+    NativeLibraryLocator.candidates(
+        owner = DesktopHiResEngine::class.java,
+        names = listOf(libFileName),
+        includeMacBundle = true,
+    ) { out ->
+        val userDir = File(System.getProperty("user.dir"))
+        // 工作区里的引擎构建目录（dev 模式）
+        out += File(userDir, "native/flick-player-engine/target/release/$libFileName")
+        out += File(userDir, "../native/flick-player-engine/target/release/$libFileName")
+        // 持久化目录放最后 —— 它可能残留旧版本 DLL（曾因排在 app/native 之前
+        // 而遮蔽新 DLL，旧 DLL 缺 nativeGetProgress 等导出 ⇒ UnsatisfiedLinkError）。
+        out += File(System.getProperty("user.home"), ".cpplayer/native/$libFileName")
+    }
+
+internal data class WasapiModeResult(val applied: Boolean, val active: Boolean)
+
+/** 下发已通过授权判断的请求。缺少 JNI 导出或原生调用失败时只能退回共享模式。 */
+internal inline fun applyWasapiMode(
+    exclusive: Boolean,
+    setNativeMode: (Boolean) -> Boolean,
+    setProcessEnv: (String, String) -> Unit,
+): WasapiModeResult {
+    val applied = runCatching { setNativeMode(exclusive) }.getOrDefault(false)
+    val active = exclusive && applied
+    if (!active) setProcessEnv("CP_WASAPI_EXCLUSIVE", "0")
+    return WasapiModeResult(applied, active)
+}
+
 /**
  * 桌面端原生发烧音频引擎 JNI 桥接单例。
  *
@@ -166,20 +195,7 @@ object DesktopHiResEngine {
             else -> "lib$LIB_NAME.so"
         }
 
-        val searchCandidates = NativeLibraryLocator.candidates(
-            owner = DesktopHiResEngine::class.java,
-            names = listOf(libFileName),
-            includeMacBundle = true,
-        ) { out ->
-            val userDir = File(System.getProperty("user.dir"))
-            // 工作区里的引擎构建目录（dev 模式）
-            out += File(userDir, "native/flick-player-engine/target/release/$libFileName")
-            out += File(userDir, "../native/flick-player-engine/target/release/$libFileName")
-            // 持久化目录放最后 —— 它可能残留旧版本 DLL（曾因排在 app/native 之前
-            // 而遮蔽新 DLL，旧 DLL 缺 nativeGetProgress 等导出 ⇒ UnsatisfiedLinkError）。
-            out += File(System.getProperty("user.home"), ".cpplayer/native/$libFileName")
-        }
-
+        val searchCandidates = desktopFlickLibraryCandidates(libFileName)
         for (candidate in searchCandidates) {
             if (candidate.exists()) {
                 try {
@@ -548,14 +564,13 @@ object DesktopHiResEngine {
         val token = if (enabled) cp.player.core.license.VipLicenseManager.signedToken().orEmpty() else ""
         val authorized = runCatching { nativeSetVipLicenseV2(token) }.getOrDefault(false)
         val exclusive = enabled && authorized
-        val applied = runCatching { nativeSetExclusiveMode(exclusive) }.getOrDefault(false)
-        if (!exclusive || !applied) setProcessEnv("CP_WASAPI_EXCLUSIVE", "0")
-        _isExclusiveMode = exclusive && applied
+        val mode = applyWasapiMode(exclusive, ::nativeSetExclusiveMode, ::setProcessEnv)
+        _isExclusiveMode = mode.active
         AppLog.flick(
             if (enabled && !_isExclusiveMode) AppLog.Level.WARN else AppLog.Level.INFO,
             "DesktopHiResEngine",
             "setExclusiveMode(requested=$enabled) -> active=$_isExclusiveMode",
-            "authorized=$authorized, nativeApplied=$applied",
+            "authorized=$authorized, nativeApplied=${mode.applied}",
         )
         return !enabled || _isExclusiveMode
     }
@@ -927,6 +942,32 @@ object DesktopHiResEngine {
      * 是否支持增强型交叉淡入淡出 DSP（等功率稳压 / 分频段 / 滤镜扫频 / 混响拖尾 / 动态让位，apiLevel ≥ 7）。
      */
     val supportsSmartCrossfadeDsp: Boolean get() = apiLevel >= 7
+
+    /**
+     * 响度均衡（compressor + limiter）只有 apiLevel ≥ 2 的 DLL 才有 JNI 导出。
+     * 用 getter 而不是一次性 val：设置页可能在引擎 init 之前就读能力位。
+     */
+    internal val audioEffectCapabilities: AudioEffectCapabilities
+        get() = AudioEffectCapabilities(
+            supportsEqualizer = true,
+            supportsPreamp = supportsPreamp,
+            supportsBalance = true,
+            supportsVirtualizer = true,
+            supportsLeveling = supportsExtendedFeatures,
+            supportsFilterTypes = supportsFilterTypes,
+            supportsTone = supportsFilterTypes,
+            supportsStereoWidth = true,
+            supportsMonoOutput = true,
+            supportsReverb = true,
+            supportsCompressor = supportsExtendedFeatures,
+            supportsLimiter = supportsExtendedFeatures,
+            supportsLoudnessContour = supportsDynamicLoudness,
+            supportsCrossfeed = supportsSpatialAndConvolver,
+            supportsSurround360 = supportsSpatialAndConvolver,
+            supportsPanoramic360 = supportsSpatialAndConvolver,
+            supportsConvolver = supportsSpatialAndConvolver,
+            supportsUpmixer = supportsUpmixer,
+        )
 
     // ======================== 扩展能力（FlickEngine 有实现、旧 DLL 未导出） ========================
 

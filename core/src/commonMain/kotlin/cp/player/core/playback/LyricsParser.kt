@@ -227,7 +227,9 @@ object LyricsParser {
     internal fun parseAuxiliaryLrc(raw: String, durationMs: Long = 0L): List<SyncedLyricLine> {
         val cleaned = preprocessAuxiliaryRaw(raw)
         if (cleaned.isBlank()) return emptyList()
-        val repaired = LyricsTimeRepair.repairColonDialect(cleaned, durationMs, ::parseEnhancedLrc)
+        // 混用 [mm:ss:cc] 和 [mm:ss.cc] 时，按时分秒读会造成逆序，严格解析可能整轨失败。
+        // 用逐行解析结果判断两种读法是否落在曲目时长内，再按原有策略选择最终轨道。
+        val repaired = LyricsTimeRepair.repairColonDialect(cleaned, durationMs, ::parseTolerantAuxiliaryLrc)
 
         val strict = TtmlCompat.decodeNumericEntities(parseEnhancedLrc(repaired))
             .filter { isMeaningfulAuxiliaryText(it.text) }

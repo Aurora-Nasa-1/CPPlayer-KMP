@@ -1,14 +1,10 @@
 package cp.player.core.playback
 
-import cp.player.core.license.VipLicenseManager
 import cp.player.core.util.SettingsStorage
-import org.junit.Assume.assumeTrue
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class DesktopFlickEngineTest {
@@ -23,70 +19,51 @@ class DesktopFlickEngineTest {
         override fun clear() { map.clear() }
     }
 
-    private lateinit var storage: FakeStorage
-    private val isWindowsHost: Boolean
-        get() = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+    private val storage = FakeStorage()
 
-    @BeforeTest
-    fun setUp() {
-        storage = FakeStorage()
-        VipLicenseManager.deactivate()
-    }
-
-    @AfterTest
-    fun tearDown() {
-        VipLicenseManager.deactivate()
-    }
+    private fun requestedEngine(isVip: Boolean, isBluetooth: Boolean = false) =
+        DesktopEngineManager.requestedWindowsEngine(storage, isVip, isBluetooth)
 
     @Test
     fun `DesktopEngineManager detects flick player engine availability`() {
-        assumeTrue("FlickEngine DLL packaging check is Windows-only", isWindowsHost)
-        // DesktopHiResEngine should detect DLL in app/native or native
-        val available = DesktopEngineManager.isHiResEngineSupported
-        println("[Test] DesktopHiResEngine isAvailable: $available")
-        assertTrue(available, "rust_lib_flick_player DLL should be present and detected on desktop")
+        val candidates = desktopFlickLibraryCandidates("rust_lib_flick_player.dll")
+        assertTrue(candidates.any { it.isFile && it.parentFile.name == "native" && it.parentFile.parentFile.name == "app" })
+        if (DesktopHiResEngine.isWindowsHost) {
+            assertTrue(DesktopEngineManager.isHiResEngineSupported, "Windows 应能加载工作区的 FlickEngine DLL")
+        }
     }
 
     @Test
     fun `DesktopPlayerEngineType defaults to FLICK_STANDARD when not VIP`() {
         storage.putString(PlaybackSessionSettings.KEY_AUDIO_ENGINE, PlaybackSessionSettings.ENGINE_STANDARD)
-        val player = DesktopEngineManager.createPlayer(storage = storage, isVipUser = false)
-        assertNotNull(player)
-        // In standard mode, supportsExclusiveAudio should be false
-        assertFalse(player.supportsExclusiveAudio)
-        player.release()
+        assertEquals(DesktopPlayerEngineType.FLICK_STANDARD, requestedEngine(isVip = false))
     }
 
     @Test
     fun `exclusive is never implied by the engine key alone`() {
         // 老用户的历史键位（选过「发烧内核」）：独占开关没写过 ⇒ 必须仍是共享。
         storage.putString(PlaybackSessionSettings.KEY_AUDIO_ENGINE, PlaybackSessionSettings.ENGINE_FLICK_HIRES)
-        val player = DesktopEngineManager.createPlayer(storage = storage, isVipUser = true)
-        assertNotNull(player)
-        assertFalse(
-            player.supportsExclusiveAudio,
-            "选了 FlickEngine 不等于同意独占声卡 —— 独占必须由 KEY_WASAPI_EXCLUSIVE 显式开启",
-        )
-        player.release()
+        assertEquals(DesktopPlayerEngineType.FLICK_STANDARD, requestedEngine(isVip = true))
     }
 
     @Test
-    fun `VIP with explicit switch enables exclusive`() {
-        assumeTrue("WASAPI exclusive mode requires the Windows native FlickEngine", isWindowsHost)
+    fun `VIP with explicit switch requests exclusive`() {
         storage.putString(PlaybackSessionSettings.KEY_WASAPI_EXCLUSIVE, "true")
-        val player = DesktopEngineManager.createPlayer(storage = storage, isVipUser = true)
-        assertNotNull(player)
-        assertTrue(player.supportsExclusiveAudio)
-        player.release()
+        assertEquals(DesktopPlayerEngineType.FLICK_EXCLUSIVE, requestedEngine(isVip = true))
     }
 
     @Test
     fun `non-VIP cannot get exclusive even with the switch on`() {
         storage.putString(PlaybackSessionSettings.KEY_WASAPI_EXCLUSIVE, "true")
-        val player = DesktopEngineManager.createPlayer(storage = storage, isVipUser = false)
-        assertNotNull(player)
-        assertFalse(player.supportsExclusiveAudio, "卡密未激活时开关必须无效（独占是 VIP 特权）")
-        player.release()
+        assertEquals(DesktopPlayerEngineType.FLICK_STANDARD, requestedEngine(isVip = false))
+    }
+
+    @Test
+    fun `Bluetooth respects the option to avoid exclusive output`() {
+        storage.putString(PlaybackSessionSettings.KEY_WASAPI_EXCLUSIVE, "true")
+        assertEquals(DesktopPlayerEngineType.FLICK_STANDARD, requestedEngine(isVip = true, isBluetooth = true))
+        storage.putString(AudioOutputSettings.KEY_BT_AVOID_EXCLUSIVE, "false")
+        assertEquals(DesktopPlayerEngineType.FLICK_EXCLUSIVE, requestedEngine(isVip = true, isBluetooth = true))
     }
 
     @Test
@@ -102,15 +79,28 @@ class DesktopFlickEngineTest {
     }
 
     @Test
-    fun `DesktopHiResEngine setExclusiveMode sets process env and toggles mode`() {
-        assumeTrue("WASAPI exclusive mode is Windows-only", isWindowsHost)
-        val ok1 = DesktopHiResEngine.setExclusiveMode(true)
-        assertTrue(ok1)
-        assertEquals(true, DesktopHiResEngine.isExclusiveMode)
+    fun `only a successful native exclusive request can activate exclusive mode`() {
+        val requests = mutableListOf<Boolean>()
+        val env = mutableListOf<Pair<String, String>>()
+        fun applyMode(exclusive: Boolean, success: Boolean) = applyWasapiMode(
+            exclusive,
+            setNativeMode = {
+                requests.add(it)
+                success
+            },
+            setProcessEnv = { key, value -> env.add(key to value) },
+        )
 
-        val ok2 = DesktopHiResEngine.setExclusiveMode(false)
-        assertTrue(ok2)
-        assertEquals(false, DesktopHiResEngine.isExclusiveMode)
+        val enabled = applyMode(exclusive = true, success = true)
+        assertTrue(enabled.applied && enabled.active)
+        assertTrue(env.isEmpty())
+        val disabled = applyMode(exclusive = false, success = true)
+        assertTrue(disabled.applied && !disabled.active)
+        val failed = applyMode(exclusive = true, success = false)
+        assertFalse(failed.applied)
+        assertFalse(failed.active)
+        assertEquals(listOf(true, false, true), requests)
+        assertEquals(List(2) { "CP_WASAPI_EXCLUSIVE" to "0" }, env)
     }
 
     // ---------------------------------------------------------------- 独占缺省回归
@@ -121,21 +111,18 @@ class DesktopFlickEngineTest {
     // ① setExclusiveMode 必须无条件把开关下发到 Rust（`std::env::set_var` 是可靠通道）；
     // ② setProcessEnv 的 FFM 兜底不许用 `invokeExact`（调用点返回类型 Object ≠ handle 的 int
     //    ⇒ WrongMethodTypeException 被静默吞掉，环境变量从未写成）；
-    // ③ vendored cpal（真正选 AUDCLNT_SHAREMODE 的地方）缺省必须是 shared。
+    // ③ 冷启动必须先请求共享，缺少 JNI 导出时仍要显式写入共享模式。
 
-    private fun readSource(relative: String): String {
-        var dir: java.io.File? = java.io.File("").absoluteFile
-        val found = buildList {
-            while (dir != null) {
-                java.io.File(dir, relative).takeIf { it.isFile }?.let { add(it) }
-                val underModule = java.io.File(java.io.File(dir, "core"), relative)
-                if (underModule.isFile) add(underModule)
-                dir = dir.parentFile
-            }
-        }.firstOrNull()
-        check(found != null) { "找不到 $relative" }
-        return found.readText()
+    private fun findSource(relative: String): File? {
+        for (dir in generateSequence(File("").absoluteFile) { it.parentFile }) {
+            File(dir, relative).takeIf { it.isFile }?.let { return it }
+            File(dir, "core/$relative").takeIf { it.isFile }?.let { return it }
+        }
+        return null
     }
+
+    private fun readSource(relative: String): String =
+        checkNotNull(findSource(relative)) { "找不到 $relative" }.readText()
 
     private fun functionBody(source: String, signature: String): String =
         source.substringAfter(signature).substringBefore("\n    }")
@@ -144,10 +131,11 @@ class DesktopFlickEngineTest {
     fun `setExclusiveMode 必须无条件下发 JNI 不许被 isInitialized 挡住`() {
         val src = readSource("src/desktopMain/kotlin/cp/player/core/playback/DesktopHiResEngine.kt")
         val body = functionBody(src, "fun setExclusiveMode(enabled: Boolean): Boolean {")
-        assertTrue(
-            body.contains("nativeSetExclusiveMode(enabled)"),
-            "setExclusiveMode 必须调用 nativeSetExclusiveMode —— 它才是 Rust 侧可靠的 env 写入通道",
-        )
+        assertTrue(body.contains("VipLicenseManager.signedToken()"))
+        assertTrue(body.contains("val authorized = runCatching { nativeSetVipLicenseV2(token) }.getOrDefault(false)"))
+        assertTrue(body.contains("val exclusive = enabled && authorized"))
+        assertTrue(body.contains("applyWasapiMode(exclusive, ::nativeSetExclusiveMode, ::setProcessEnv)"))
+        assertTrue(body.contains("_isExclusiveMode = mode.active"))
         assertFalse(
             body.contains("isInitialized"),
             "nativeSetExclusiveMode 不许被 isInitialized 门控：" +
@@ -175,27 +163,46 @@ class DesktopFlickEngineTest {
     }
 
     @Test
-    fun `vendored cpal 的 CP_WASAPI_EXCLUSIVE 缺省必须是共享`() {
-        assumeTrue("vendored WASAPI source is only available in the Windows native-engine workspace", isWindowsHost)
-        val src = readSource("native/flick-player-engine/vendor/cpal/src/host/wasapi/device.rs")
-        val block = src.substringAfter("CP_WASAPI_EXCLUSIVE").substringBefore(";")
-        assertTrue(
-            block.contains("unwrap_or(false)"),
-            "cpal 是真正选 AUDCLNT_SHAREMODE 的地方：环境变量缺失时必须回落 shared，" +
-                "与 engine.rs::desired_output_signature 及 DEFAULT_WASAPI_EXCLUSIVE 一致（缺省=独占曾是事故根因）",
+    fun `cold start requests shared output before opening the device even with legacy JNI`() {
+        val player = readSource("src/desktopMain/kotlin/cp/player/core/playback/DesktopHiResPlatformPlayer.kt")
+        assertTrue(player.contains("val isExclusive: Boolean = false"))
+        val configure = player.indexOf("DesktopHiResEngine.setExclusiveMode(isExclusive)")
+        val initialize = player.indexOf("DesktopHiResEngine.initEngine()")
+        assertTrue(configure in 0 until initialize, "打开设备前必须先显式设置输出模式")
+
+        val requests = mutableListOf<Boolean>()
+        val env = mutableMapOf<String, String>()
+        val result = applyWasapiMode(
+            exclusive = requestedEngine(isVip = true) == DesktopPlayerEngineType.FLICK_EXCLUSIVE,
+            setNativeMode = {
+                requests.add(it)
+                throw UnsatisfiedLinkError("legacy JNI")
+            },
+            setProcessEnv = { key, value -> env[key] = value },
         )
+        assertEquals(listOf(false), requests)
+        assertFalse(result.applied)
+        assertFalse(result.active)
+        assertEquals(mapOf("CP_WASAPI_EXCLUSIVE" to "0"), env)
+
+        // 公开仓库只分发预编译库。含原生引擎源码的工作区额外校验 cpal 的独立缺省值。
+        findSource("native/flick-player-engine/vendor/cpal/src/host/wasapi/device.rs")?.let { source ->
+            val block = source.readText().substringAfter("CP_WASAPI_EXCLUSIVE").substringBefore(";")
+            assertTrue(block.contains("unwrap_or(false)"), "CP_WASAPI_EXCLUSIVE 缺失时 cpal 必须回落 shared")
+        }
     }
 
     @Test
     fun `DesktopHiResPlatformPlayer reports correct audio effect capabilities`() {
-        val player = DesktopHiResPlatformPlayer(isExclusive = false)
-        val caps = player.audioEffectCapabilities
+        // 能力查询只依赖 DLL 的 API 等级，不能为了单元测试打开声卡。
+        val caps = DesktopHiResEngine.audioEffectCapabilities
         assertTrue(caps.supportsEqualizer)
         assertTrue(caps.supportsBalance)
         assertTrue(caps.supportsVirtualizer)
         // leveling 跟随引擎能力位（apiLevel ≥ 2 的 DLL 才有 compressor/limiter 导出），
         // 不硬编码 true/false —— 测试环境可能拿到新旧任意一版 DLL。
         assertEquals(DesktopHiResEngine.supportsExtendedFeatures, caps.supportsLeveling)
-        player.release()
+        assertEquals(DesktopHiResEngine.supportsExtendedFeatures, caps.supportsCompressor)
+        assertEquals(DesktopHiResEngine.supportsExtendedFeatures, caps.supportsLimiter)
     }
 }

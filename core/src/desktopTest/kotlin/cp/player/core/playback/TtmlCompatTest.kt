@@ -263,10 +263,34 @@ class TtmlCompatTest {
         assertEquals("（哦耶）", firstBg.translation)
         assertEquals(LyricAlignment.END, firstBg.alignment)
         assertEquals(2, firstBg.words.size)
+        assertEquals(firstBg.text, firstBg.words.joinToString("") { it.text })
+        assertEquals(listOf(1_500L to 2_000L, 2_000L to 2_800L), firstBg.words.map { it.beginTime to it.endTime })
 
         val secondBg = lines[1].accompaniments.single()
         assertTrue(secondBg.isBackground)
         assertEquals("(bare bg)", secondBg.text)
+        assertTrue(secondBg.words.isEmpty())
+    }
+
+    @Test
+    fun `同一时刻的多条伴唱各自保留全角括号和注释`() {
+        val ttml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <body><div><p begin="1.0" end="3.0">
+                <span begin="1.0" end="2.0">A</span>
+                <span ttm:role="x-bg" begin="1.5" end="2.8">
+                  <span begin="1.5" end="2.0">（B）</span>
+                  <span ttm:role="x-roman">罗马音</span>
+                </span>
+                <span ttm:role="x-bg" begin="1.5" end="2.8">C</span>
+              </p></div></body>
+            </tt>
+        """.trimIndent()
+
+        val backing = LyricsParser.parseTtml(ttml).single().accompaniments
+        assertEquals(listOf("（B）", "C"), backing.map { it.text })
+        assertEquals("（B）", backing.first().words.single().text)
+        assertEquals(listOf("罗马音", null), backing.map { it.romanization })
     }
 
     @Test
