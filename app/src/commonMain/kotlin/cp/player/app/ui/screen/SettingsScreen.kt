@@ -1,65 +1,100 @@
 package cp.player.app.ui.screen
 
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Icon
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.focusable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import cp.player.app.ui.navigation.RoutePage
+import androidx.lifecycle.ViewModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.presentation.navigation.AppRoute
+import cp.player.app.presentation.navigation.ReturnMode
 import cp.player.app.ui.component.CpAdaptiveListDetailScaffold
+import cp.player.app.ui.component.CpAppBarStyle
+import cp.player.app.ui.component.CpBackButton
 import cp.player.app.ui.component.CpRouteScaffold
+import cp.player.app.ui.component.CpSearchFieldHeight
 import cp.player.app.ui.component.CpSpacing
+import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.LazyScrollColumn
+import cp.player.app.ui.component.LocalContentLayout
+import cp.player.app.ui.component.LocalEmbeddedInPane
 import cp.player.app.ui.component.LocalMiniPlayerTailSpace
 import cp.player.app.ui.component.LocalSettingsScrollKey
+import cp.player.app.ui.component.LocalSettingsSearchRequest
 import cp.player.app.ui.component.LocalSettingsSuppressScrollRestore
+import cp.player.app.ui.component.LocalShellTopBarHost
+import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.MonetIcon
 import cp.player.app.ui.component.ScrollColumn
-import androidx.compose.foundation.layout.Arrangement
 import cp.player.app.ui.component.SettingsClickItem
-import cp.player.app.ui.navigation.LocalAppNavigator
-import cp.player.app.ui.navigation.LocalPageReturnMode
-import cp.player.app.presentation.navigation.ReturnMode
 import cp.player.app.ui.component.SettingsNote
-import cp.player.app.ui.component.SettingsPage
 import cp.player.app.ui.component.SettingsSearchBar
 import cp.player.app.ui.component.SettingsSection
-import cp.player.app.ui.component.rememberSmartScrollState
-import cp.player.app.ui.component.settingsRowContainer
-import cp.player.app.ui.component.settingsRowHighlightContent
-import cp.player.app.ui.theme.cpNestedSurface
-import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.SettingsSectionLabel
+import cp.player.app.ui.component.contentLayout
+import cp.player.app.ui.component.desktopScrollbarGutter
+import cp.player.app.ui.component.isCompactHeight
 import cp.player.app.ui.component.rememberCpListDetailPaneScaffoldNavigator
-import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import cp.player.app.ui.component.rememberSmartScrollState
+import cp.player.app.ui.component.settingsContentWidth
+import cp.player.app.ui.component.settingsRowHighlightContent
+import cp.player.app.ui.navigation.LocalAppNavigator
+import cp.player.app.ui.navigation.LocalPageReturnMode
+import cp.player.app.ui.navigation.RoutePage
+import cp.player.app.ui.navigation.pageModel
+import cp.player.app.ui.theme.CpText as Type
+import cp.player.app.ui.theme.cpNestedSurface
+import cp.player.app.ui.util.KeyboardScrollPriority
+import cp.player.app.ui.util.LocalKeyboardScrollPriority
+
+/** 导航轨和底栏使用不同的页面宿主。每个设置路由单独保留上次的输入与选择。 */
+private class SettingsRouteState : ViewModel() {
+    var query = ""
+    var category: String? = null
+    var target: String? = null
+}
 
 /**
  * 设置根页面。
@@ -67,13 +102,20 @@ import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 class SettingsScreen(private val embedded: Boolean = false) : RoutePage {
     @Composable
     override fun Content() {
-        SettingsScreenContent(embedded = embedded)
+        val routeState = pageModel { SettingsRouteState() }
+        // 独立路由和侧边栏内嵌页都按自己的实际约束分栏，折叠屏的铰链仍交给 Adaptive。
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val room = contentLayout(maxWidth, maxHeight, LocalDensity.current.fontScale)
+            CompositionLocalProvider(LocalContentLayout provides room) {
+                SettingsScreenContent(routeState, embedded = embedded)
+            }
+        }
     }
 }
 
 @Composable
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
-private fun SettingsScreenContent(embedded: Boolean = false) {
+private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Boolean) {
     val navigator = LocalAppNavigator.current
     val strings = cpStrings()
     val isTablet = cp.player.app.ui.component.isTabletLayout()
@@ -82,18 +124,30 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
     val entries = remember(hasHardwareKeyboard, a2uiEntryEnabled) {
         settingsEntries(hasHardwareKeyboard = hasHardwareKeyboard)
     }
-    var searchQuery by remember { mutableStateOf("") }
+    val layout = checkNotNull(LocalContentLayout.current)
+    var searchQuery by rememberSaveable { mutableStateOf(routeState.query) }
     var targetRequestKey by remember { mutableStateOf(0L) }
-    var selectedId by remember { mutableStateOf(entries.firstOrNull()?.id) }
+    var selectedId by rememberSaveable { mutableStateOf(routeState.category ?: entries.firstOrNull()?.id) }
+    var selectedTargetId by rememberSaveable { mutableStateOf(routeState.target) }
     LaunchedEffect(entries) {
-        if (entries.none { it.id == selectedId }) selectedId = entries.firstOrNull()?.id
+        if (entries.none { it.id == selectedId }) {
+            selectedId = entries.firstOrNull()?.id
+            selectedTargetId = null
+        }
     }
-    var selectedTargetId by remember { mutableStateOf<String?>(null) }
+    SideEffect {
+        routeState.query = searchQuery
+        routeState.category = selectedId
+        routeState.target = selectedTargetId
+    }
+    val detailSaveHolder = rememberSaveableStateHolder()
+    val visitedDetailIds = remember { mutableSetOf<String>() }
     // 关闭 adaptive 1.4 的 shouldAutoFocusCurrentDestination：否则 ThreePaneScaffold 会在
     // 子级 LaunchedEffect 里对 listPane 调用无参 requestFocus()（FocusDirection.Enter），
     // 在本页 LaunchedEffect(Unit) 之后把焦点直接送进顶部搜索框，导致安卓进设置页就弹键盘。
     val adaptiveNavigator = rememberCpListDetailPaneScaffoldNavigator<Unit>(
         shouldAutoFocusCurrentDestination = false,
+        horizontalPartitionSpacerSize = 8.dp,
     )
 
     // 进设置页时不要把焦点交给顶部搜索框。
@@ -184,111 +238,81 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
         }
     }
 
-    val scaffoldContent: @Composable (Modifier) -> Unit = { scaffoldModifier ->
-        CpAdaptiveListDetailScaffold(
-            navigator = adaptiveNavigator,
-            // 页面锚点焦点目标挂在页根上：见 [pageFocus]。不占布局，不画任何指示。
-            modifier = scaffoldModifier
-                .onGloballyPositioned { coords ->
-                    isLaidOut = coords.isAttached && coords.size.width > 0 && coords.size.height > 0
-                }
-                .focusRequester(pageFocus)
-                .focusable(),
-            listPane = { detailVisible ->
-                val listSubKey = if (searchQuery.isNotBlank()) "search" else "categories"
-                if (detailVisible) {
-                    val rootScroll = rememberSmartScrollState(
-                        routeKey = "settings:root",
-                        subKey = listSubKey,
-                    )
-                    CompositionLocalProvider(
-                        LocalMiniPlayerTailSpace provides 0.dp,
-                        cp.player.app.ui.util.LocalKeyboardScrollPriority provides cp.player.app.ui.util.KeyboardScrollPriority.SIDEBAR,
-                    ) {
-                        ScrollColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            state = rootScroll.scrollState,
-                            contentPadding = PaddingValues(
-                                start = CpSpacing.formHorizontal,
-                                end = CpSpacing.formHorizontal,
-                                top = CpSpacing.formVertical,
-                                bottom = CpSpacing.formVertical,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(CpSpacing.formSectionGap),
-                        ) {
-                            SettingsSearchBar(
-                                query = searchQuery,
-                                onQueryChange = { searchQuery = it },
-                                placeholder = strings.settings.searchPlaceholder,
-                                focusRequester = searchFocusRequester,
-                            )
-                            if (searchQuery.isNotBlank()) {
-                                SettingsSearchResults(
-                                    results = searchResults,
-                                    selectedId = selectedId,
-                                    onSelectEntry = { entry, targetId ->
-                                        selectedId = entry.id
-                                        selectedTargetId = targetId
-                                        targetRequestKey++
-                                        // 切入右侧详情后把焦点归还页根锚点：避免左侧分类栏继续持有
-                                        // hasFocusedChild，导致 PageUp/PageDown/Home/End 只滚动侧栏。
-                                        runCatching { pageFocus.requestFocus(FocusDirection.Next) }
-                                    },
-                                    query = searchQuery,
-                                )
-                            } else {
-                                SettingsGroupedList(
-                                    entries = entries,
-                                    selectedId = selectedId,
-                                    onSelect = { entry ->
-                                        selectedId = entry.id
-                                        selectedTargetId = null
-                                        targetRequestKey++
-                                        runCatching { pageFocus.requestFocus(FocusDirection.Next) }
-                                    },
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    val list: @Composable () -> Unit = {
-                        SettingsSearchBar(
-                            query = searchQuery,
-                            onQueryChange = { searchQuery = it },
-                            placeholder = strings.settings.searchPlaceholder,
-                            focusRequester = searchFocusRequester,
-                        )
-                        if (searchQuery.isNotBlank()) {
-                            SettingsSearchResults(
-                                results = searchResults,
-                                selectedId = null,
-                                onSelectEntry = { entry, targetId ->
-                                    navigator.push(AppRoute.SettingsEntry(entry.id, targetId))
-                                },
-                                query = searchQuery,
-                            )
-                        } else {
-                            SettingsGroupedList(
-                                entries = entries,
-                                selectedId = null,
-                                onSelect = { entry -> navigator.push(AppRoute.SettingsEntry(entry.id)) },
-                            )
-                        }
-                    }
-
-                    SettingsPage(
-                        pageModifier = Modifier.fillMaxSize(),
-                        scrollRouteKey = "settings:root",
-                        scrollSubKey = listSubKey,
-                    ) { list() }
+    // 用整窗高度决定是否合并顶栏，避免顶栏自身的高度变化反复触发分界。
+    // 从平板导航轨打开的设置是嵌入页。窗口缩小时仍需向外层声明搜索顶栏。
+    val shortSearchHeader = (!embedded || LocalShellTopBarHost.current != null) &&
+        !LocalEmbeddedInPane.current && !LocalWindowChromeActive.current && isCompactHeight() &&
+        adaptiveNavigator.scaffoldDirective.maxHorizontalPartitions == 1
+    val openRoute: (SettingsEntry, String?) -> Unit = { entry, target ->
+        navigator.push(AppRoute.SettingsEntry(entry.id, target))
+    }
+    val searchScroll = rememberLazyListState()
+    val searchField: @Composable (Modifier, (SettingsEntry, String?) -> Unit) -> Unit = { modifier, open ->
+        SettingsSearchBar(
+            query = searchQuery,
+            onQueryChange = { value ->
+                if (value != searchQuery && value.isNotBlank()) searchScroll.requestScrollToItem(0)
+                searchQuery = value
+            },
+            placeholder = if (layout.largeText) strings.common.search else strings.settings.searchPlaceholder,
+            focusRequester = searchFocusRequester,
+            height = if (layout.short) 48.dp else CpSearchFieldHeight,
+            onSubmit = {
+                when (val result = searchResults.firstOrNull()) {
+                    is SettingsSearchResult.SubItemMatch -> open(result.entry, result.subItem.id)
+                    is SettingsSearchResult.EntryMatch -> open(result.entry, null)
+                    null -> Unit
                 }
             },
-            detailPane = {
-                val detailSaveHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-                val visitedDetailIds = remember { mutableSetOf<String>() }
-                CompositionLocalProvider(
-                    cp.player.app.ui.util.LocalKeyboardScrollPriority provides cp.player.app.ui.util.KeyboardScrollPriority.DETAIL,
-                ) {
+            modifier = modifier,
+        )
+    }
+
+    val scaffoldContent: @Composable (Modifier) -> Unit = { scaffoldModifier ->
+        Box(scaffoldModifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            val paneWidth = if (adaptiveNavigator.scaffoldDirective.excludedBounds.isEmpty()) 1232.dp else Dp.Infinity
+            CpAdaptiveListDetailScaffold(
+                navigator = adaptiveNavigator,
+                modifier = Modifier.widthIn(max = paneWidth)
+                    .onGloballyPositioned { coords ->
+                        isLaidOut = coords.isAttached && coords.size.width > 0 && coords.size.height > 0
+                    }
+                    .focusRequester(pageFocus)
+                    .focusable(),
+                listPane = { detailVisible ->
+                    val open: (SettingsEntry, String?) -> Unit = { entry, target ->
+                        if (detailVisible) {
+                            selectedId = entry.id
+                            selectedTargetId = target
+                            targetRequestKey++
+                            runCatching { pageFocus.requestFocus(FocusDirection.Next) }
+                        } else {
+                            openRoute(entry, target)
+                        }
+                    }
+                    CompositionLocalProvider(
+                        LocalMiniPlayerTailSpace provides if (detailVisible) 0.dp else LocalMiniPlayerTailSpace.current,
+                        LocalKeyboardScrollPriority provides if (detailVisible) {
+                            KeyboardScrollPriority.SIDEBAR
+                        } else {
+                            LocalKeyboardScrollPriority.current
+                        },
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                            SettingsIndexPane(
+                                entries = entries,
+                                searchQuery = searchQuery,
+                                searchScroll = searchScroll,
+                                searchBar = if (shortSearchHeader) null else { modifier -> searchField(modifier, open) },
+                                results = searchResults,
+                                selectedId = selectedId.takeIf { detailVisible },
+                                selectedTargetId = selectedTargetId.takeIf { detailVisible },
+                                onOpen = open,
+                            )
+                        }
+                    }
+                },
+                detailPane = {
                     val entry = entries.firstOrNull { it.id == selectedId } ?: entries.firstOrNull()
                     if (entry != null) {
                         val detailReturnMode = remember(entry.id) {
@@ -301,78 +325,164 @@ private fun SettingsScreenContent(embedded: Boolean = false) {
                         val screen = remember(entry.id, selectedTargetId, targetRequestKey) {
                             entry.screen(selectedTargetId)
                         }
+                        // 平板的悬浮播放器落在详情栏右下方，确保滚动时也不会盖住表单控件。
+                        val detailInset = if (isTablet) LocalMiniPlayerTailSpace.current else 0.dp
                         CompositionLocalProvider(
+                            LocalMiniPlayerTailSpace provides if (isTablet) 0.dp else LocalMiniPlayerTailSpace.current,
+                            LocalKeyboardScrollPriority provides KeyboardScrollPriority.DETAIL,
                             LocalSettingsScrollKey provides "settings-detail:${entry.id}",
                             LocalSettingsSuppressScrollRestore provides (selectedTargetId != null),
+                            LocalSettingsSearchRequest provides targetRequestKey,
                             LocalPageReturnMode provides detailReturnMode,
                         ) {
-                            detailSaveHolder.SaveableStateProvider("settings-detail:${entry.id}") {
-                                screen.Content()
+                            Column(
+                                Modifier.fillMaxSize().padding(bottom = detailInset),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(
+                                    Modifier.fillMaxWidth().padding(end = desktopScrollbarGutter),
+                                    contentAlignment = Alignment.TopCenter,
+                                ) {
+                                    CpText(
+                                        text = entry.titleOf(strings),
+                                        style = if (layout.short || layout.largeText) {
+                                            Type.titleLargeEmphasized
+                                        } else {
+                                            Type.headlineSmallEmphasized
+                                        },
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        modifier = Modifier.settingsContentWidth()
+                                            .padding(vertical = if (layout.short) 4.dp else 12.dp)
+                                            .semantics { heading() },
+                                    )
+                                }
+                                Box(Modifier.fillMaxWidth().weight(1f)) {
+                                    detailSaveHolder.SaveableStateProvider("settings-detail:${entry.id}") {
+                                        screen.Content()
+                                    }
+                                }
                             }
                         }
                     }
-                }
-            },
-        )
+                },
+            )
+        }
     }
 
-    if (embedded) {
+    if (embedded && !shortSearchHeader) {
         scaffoldContent(Modifier.fillMaxSize())
     } else {
         CpRouteScaffold(
             title = strings.settings.screenTitle,
             onBack = { navigator.pop() },
+            searchTopBar = if (shortSearchHeader) {
+                {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                            .padding(start = 4.dp, end = CpSpacing.formHorizontal, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CpBackButton(onClick = { navigator.pop() })
+                        searchField(Modifier.weight(1f), openRoute)
+                    }
+                }
+            } else null,
+            appBarStyle = if (layout.allowDetailPane || layout.short || layout.largeText) {
+                CpAppBarStyle.Small
+            } else {
+                CpAppBarStyle.MediumFlexible
+            },
         ) { pageModifier ->
             scaffoldContent(pageModifier)
         }
     }
 }
 
+/** 搜索框始终可达。搜索结果独立滚动，清空后仍回到原来的分类位置。 */
 @Composable
-private fun SettingsSearchResults(
+private fun SettingsIndexPane(
+    entries: List<SettingsEntry>,
+    searchQuery: String,
+    searchScroll: LazyListState,
+    searchBar: (@Composable (Modifier) -> Unit)?,
     results: List<SettingsSearchResult>,
     selectedId: String?,
-    onSelectEntry: (SettingsEntry, String?) -> Unit,
-    query: String,
+    selectedTargetId: String?,
+    onOpen: (SettingsEntry, String?) -> Unit,
 ) {
     val strings = cpStrings()
-    if (results.isEmpty()) {
-        SettingsNote(strings.settings.searchNoMatch(query))
-        return
-    }
-
-    val subItemMatches = remember(results) {
-        results.filterIsInstance<SettingsSearchResult.SubItemMatch>()
-    }
-    val entryMatches = remember(results) {
-        results.filterIsInstance<SettingsSearchResult.EntryMatch>()
-    }
-
-    if (subItemMatches.isNotEmpty()) {
-        SettingsSection(strings.settings.searchSubItemsTitle(subItemMatches.size)) {
-            subItemMatches.forEachIndexed { index, match ->
-                SettingsSubItemRow(
-                    entry = match.entry,
-                    subItem = match.subItem,
-                    index = index,
-                    total = subItemMatches.size,
-                    isSelected = match.entry.id == selectedId,
-                    onClick = { onSelectEntry(match.entry, match.subItem.id) },
-                )
+    val layout = LocalContentLayout.current
+    val listScroll = rememberSmartScrollState(routeKey = "settings:root", subKey = "categories")
+    // 仅进入下一级时才显示箭头。双栏中切换选中行不会改变标题可用宽度。
+    val showChevron = selectedId == null && layout?.largeText != true
+    val bottom = if (selectedId == null) CpSpacing.formBottomInset else CpSpacing.formVertical
+    Column(
+        Modifier.widthIn(max = CpSpacing.formMaxWidth).fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        searchBar?.invoke(
+            Modifier.padding(
+                start = CpSpacing.formHorizontal,
+                end = CpSpacing.formHorizontal + desktopScrollbarGutter,
+                top = if (layout?.short == true) 2.dp else CpSpacing.formVertical,
+                bottom = if (layout?.short == true) 2.dp else 6.dp,
+            ),
+        )
+        if (searchQuery.isBlank()) {
+            ScrollColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f).imePadding(),
+                state = listScroll.scrollState,
+                contentPadding = PaddingValues(
+                    start = CpSpacing.formHorizontal, end = CpSpacing.formHorizontal, bottom = bottom,
+                ),
+                verticalArrangement = Arrangement.spacedBy(CpSpacing.formSectionGap),
+            ) {
+                SettingsGroupedList(entries, selectedId, showChevron) { entry -> onOpen(entry, null) }
             }
-        }
-    }
-
-    if (entryMatches.isNotEmpty()) {
-        SettingsSection(strings.settings.searchCategoriesTitle(entryMatches.size)) {
-            entryMatches.forEachIndexed { index, match ->
-                SettingsRow(
-                    entry = match.entry,
-                    index = index,
-                    total = entryMatches.size,
-                    isSelected = match.entry.id == selectedId,
-                    onClick = { onSelectEntry(match.entry, null) },
-                )
+        } else {
+            val targets = remember(results) { results.filterIsInstance<SettingsSearchResult.SubItemMatch>() }
+            val groups = remember(results) { results.filterIsInstance<SettingsSearchResult.EntryMatch>() }
+            LazyScrollColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f).imePadding(),
+                state = searchScroll,
+                contentPadding = PaddingValues(
+                    start = CpSpacing.formHorizontal, end = CpSpacing.formHorizontal, bottom = bottom,
+                ),
+                verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+            ) {
+                if (results.isEmpty()) {
+                    item(key = "empty") { SettingsNote(strings.settings.searchNoMatch(searchQuery)) }
+                }
+                if (targets.isNotEmpty()) {
+                    item(key = "target-title") { SettingsSectionLabel(strings.settings.searchSubItemsTitle(targets.size)) }
+                    itemsIndexed(targets, key = { _, match -> "target:${match.entry.id}:${match.subItem.id}" }) { index, match ->
+                        SettingsSubItemRow(
+                            entry = match.entry,
+                            subItem = match.subItem,
+                            index = index,
+                            total = targets.size,
+                            isSelected = match.entry.id == selectedId && match.subItem.id == selectedTargetId,
+                            showChevron = showChevron,
+                            onClick = { onOpen(match.entry, match.subItem.id) },
+                        )
+                    }
+                }
+                if (groups.isNotEmpty()) {
+                    item(key = "group-title") { SettingsSectionLabel(strings.settings.searchCategoriesTitle(groups.size)) }
+                    itemsIndexed(groups, key = { _, match -> "group:${match.entry.id}" }) { index, match ->
+                        SettingsRow(
+                            entry = match.entry,
+                            index = index,
+                            total = groups.size,
+                            isSelected = match.entry.id == selectedId && selectedTargetId == null,
+                            showChevron = showChevron,
+                            onClick = { onOpen(match.entry, null) },
+                        )
+                    }
+                }
             }
         }
     }
@@ -384,7 +494,8 @@ private fun SettingsSubItemRow(
     subItem: SettingsSubItem,
     index: Int,
     total: Int,
-    isSelected: Boolean = false,
+    isSelected: Boolean,
+    showChevron: Boolean,
     onClick: () -> Unit,
 ) {
     val strings = cpStrings()
@@ -405,22 +516,8 @@ private fun SettingsSubItemRow(
         total = total,
         onClick = onClick,
         selected = isSelected,
-        showChevron = true,
-        leadingContent = {
-            MonetIcon(
-                icon = entry.icon,
-                containerColor = if (isSelected) {
-                    settingsRowHighlightContent().copy(alpha = 0.14f)
-                } else {
-                    entry.accent.container()
-                },
-                contentColor = if (isSelected) {
-                    settingsRowHighlightContent()
-                } else {
-                    entry.accent.content()
-                },
-            )
-        },
+        showChevron = showChevron,
+        leadingContent = { SettingsEntryIcon(entry, isSelected) },
         supportingContent = {
             Surface(
                 shape = MaterialTheme.shapes.small,
@@ -433,7 +530,8 @@ private fun SettingsSubItemRow(
             ) {
                 CpText(
                     text = breadcrumb,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 2,
                     color = if (isSelected) {
                         settingsRowHighlightContent()
                     } else {
@@ -446,20 +544,23 @@ private fun SettingsSubItemRow(
     )
 }
 
-/**
- * 按 [SettingsGroup] 分组的入口列表。
- *
- * 单栏首页与宽屏左栏共用同一种标准行（[SettingsRow]）：圆形小图标、
- * 标题、最多一行的描述、chevron。`selectedId` 只决定宽屏左栏的选中高亮，
- * 单栏传 `null` 即无选中态，两端不再有两套一级页实现。
- *
- * 保留分区标题：一级页的入口按组分段（每组至多四个），标题让用户一眼
- * 分清当前在哪一块；组内是连续分段卡片，不平铺成一长串。
- */
+/** 分类和搜索结果使用同一组图标，选中后改用与当前行同色系的底衬。 */
+@Composable
+private fun SettingsEntryIcon(entry: SettingsEntry, selected: Boolean) {
+    val ink = if (selected) settingsRowHighlightContent() else entry.accent.content()
+    MonetIcon(
+        icon = entry.icon,
+        containerColor = if (selected) ink.copy(alpha = 0.14f) else entry.accent.container(),
+        contentColor = ink,
+    )
+}
+
+/** 单栏首页与双栏索引共用分组。单栏传入空的 [selectedId]，仅双栏标记当前分类。 */
 @Composable
 internal fun SettingsGroupedList(
     entries: List<SettingsEntry>,
     selectedId: String?,
+    showChevron: Boolean = selectedId == null && LocalContentLayout.current?.largeText != true,
     onSelect: (SettingsEntry) -> Unit,
 ) {
     val strings = cpStrings()
@@ -473,6 +574,7 @@ internal fun SettingsGroupedList(
                     index = index,
                     total = groupEntries.size,
                     isSelected = entry.id == selectedId,
+                    showChevron = showChevron,
                     onClick = { onSelect(entry) },
                 )
             }
@@ -480,20 +582,14 @@ internal fun SettingsGroupedList(
     }
 }
 
-/**
- * 设置首页的分类行：`SettingsClickItem` + `MonetIcon` 的组合。
- *
- * 整组是一张分段卡片（`index`/`total` 连续），行高下限 68dp，容器色按明暗取
- * [settingsRowContainer]；宽屏左栏里当前选中的行由 `SettingsClickItem(selected = true)`
- * 换成统一的「当前项」配色 —— 不要在这里自己传 `containerColor`，
- * 那正是「左栏选中 / 当前账号 / 当前音源」三个地方三种颜色的来源。
- */
+/** 标题自然换行，分类摘要最多两行。设置详情中的操作说明保持完整。 */
 @Composable
 private fun SettingsRow(
     entry: SettingsEntry,
     index: Int,
     total: Int,
-    isSelected: Boolean = false,
+    isSelected: Boolean,
+    showChevron: Boolean,
     onClick: () -> Unit,
 ) {
     val strings = cpStrings()
@@ -504,38 +600,22 @@ private fun SettingsRow(
         total = total,
         onClick = onClick,
         selected = isSelected,
-        // 一级首页描述最多一行：统一行高，截断可接受；子屏说明不走这里。
-        subtitleMaxLines = 1,
-        showChevron = true,
-        leadingContent = {
-            // 选中态保留轻量同心色调底衬，与 AOSP 16 平板双栏设置高亮行视觉重量一致。
-            MonetIcon(
-                icon = entry.icon,
-                containerColor = if (isSelected) {
-                    settingsRowHighlightContent().copy(alpha = 0.14f)
-                } else {
-                    entry.accent.container()
-                },
-                contentColor = if (isSelected) {
-                    settingsRowHighlightContent()
-                } else {
-                    entry.accent.content()
-                },
-            )
-        },
+        subtitleMaxLines = 2,
+        showChevron = showChevron,
+        leadingContent = { SettingsEntryIcon(entry, isSelected) },
     )
 }
 
 @Composable
 private fun SettingsAccent.container(): Color = when (this) {
-    SettingsAccent.PRIMARY -> MaterialTheme.colorScheme.primaryFixed
-    SettingsAccent.SECONDARY -> MaterialTheme.colorScheme.secondaryFixed
-    SettingsAccent.TERTIARY -> MaterialTheme.colorScheme.tertiaryFixed
+    SettingsAccent.PRIMARY -> MaterialTheme.colorScheme.primaryContainer
+    SettingsAccent.SECONDARY -> MaterialTheme.colorScheme.secondaryContainer
+    SettingsAccent.TERTIARY -> MaterialTheme.colorScheme.tertiaryContainer
 }
 
 @Composable
 private fun SettingsAccent.content(): Color = when (this) {
-    SettingsAccent.PRIMARY -> MaterialTheme.colorScheme.onPrimaryFixed
-    SettingsAccent.SECONDARY -> MaterialTheme.colorScheme.onSecondaryFixed
-    SettingsAccent.TERTIARY -> MaterialTheme.colorScheme.onTertiaryFixed
+    SettingsAccent.PRIMARY -> MaterialTheme.colorScheme.onPrimaryContainer
+    SettingsAccent.SECONDARY -> MaterialTheme.colorScheme.onSecondaryContainer
+    SettingsAccent.TERTIARY -> MaterialTheme.colorScheme.onTertiaryContainer
 }

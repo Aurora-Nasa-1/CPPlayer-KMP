@@ -1,21 +1,26 @@
 package cp.player.app.ui.screen
 
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -45,7 +50,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -69,6 +73,7 @@ import cp.player.app.ui.component.LazyScrollColumn
 import cp.player.app.ui.component.LiquidGlassPreset
 import cp.player.app.ui.component.LocalCustomInterfaceBackgroundActive
 import cp.player.app.ui.component.LocalLiquidGlassEnabled
+import cp.player.app.ui.component.LocalWindowAdaptiveInfo
 import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.cpLiquidGlass
 import cp.player.app.ui.component.formatDurationCompact
@@ -112,8 +117,6 @@ private const val SIDEBAR_PLAYLIST_LIMIT = 8
 internal fun DesktopSidebar(
     tabs: List<TabItem>,
     selectedDestination: MainDestination,
-    /** 内容区当前栈深度：壳层顶栏是否可见取决于它（见 showMessagesEntry）。 */
-    contentNavSize: Int,
     /** 消息入口是否允许出现（音源支持且用户没隐藏）。 */
     showMessages: Boolean,
     collapsed: Boolean,
@@ -159,8 +162,7 @@ internal fun DesktopSidebar(
     }
 
     val chromeActive = LocalWindowChromeActive.current
-    val showMessagesEntry = showMessages && !chromeActive && contentNavSize > 1
-    val showSettingsEntry = !chromeActive && contentNavSize > 1
+    val showMessagesEntry = showMessages && !chromeActive
 
     val allPlaylists = homeState.sidebarPlaylists
     val shownPlaylists = allPlaylists.take(SIDEBAR_PLAYLIST_LIMIT)
@@ -238,14 +240,157 @@ internal fun DesktopSidebar(
         onSidebarPlaylistsChanged(visiblePlaylistIds)
     }
 
+    val sidebarScroll = rememberSmartLazyListState(routeKey = "desktop_sidebar", isContentReady = true)
+    DesktopSidebarPanel(
+        tabs = tabs,
+        selectedDestination = selectedDestination,
+        collapsed = collapsed,
+        onToggleCollapse = onToggleCollapse,
+        onSelect = onSelect,
+        listState = sidebarScroll.listState,
+        onSettings = if (chromeActive) null else onOpenSettings,
+        account = {
+            SidebarAccountCard(
+                profileName = profile?.nickname,
+                avatarUrl = profile?.avatarUrl,
+                onOpenAccount = onOpenAccount,
+                onOpenUserProfile = profile?.let { user -> { onOpenUserProfile(user) } },
+            )
+        },
+    ) {
+        item { SidebarSectionDivider() }
+
+        item {
+            val isLocalFav = selectedDestination is MainDestination.LocalLibrary &&
+                selectedDestination.initialTab == 3
+            val isOnlineFav = selectedPlaylistId != null &&
+                selectedPlaylistId == likedPlaylist?.resourceId
+            SidebarNavItemRow(
+                icon = Icons.Outlined.FavoriteBorder,
+                selectedIcon = Icons.Filled.Favorite,
+                label = s.navigation.likedMusic,
+                selected = isOnlineFav || (likedPlaylist == null && isLocalFav),
+                isPlayingSource = isLikedPlayingSource,
+                isActivelyPlaying = isActivelyPlaying,
+                onClick = {
+                    likedPlaylist?.let(onOpenPlaylist) ?: onOpenLocalFavorites()
+                },
+            )
+        }
+        item {
+            val selected = selectedDestination is MainDestination.LocalLibrary &&
+                !(likedPlaylist == null && selectedDestination.initialTab == 3)
+            SidebarNavItemRow(
+                icon = Icons.Outlined.FolderOpen,
+                selectedIcon = Icons.Filled.FolderOpen,
+                label = s.navigation.localMusic,
+                selected = selected,
+                onClick = onOpenLocalLibrary,
+            )
+        }
+        item {
+            SidebarNavItemRow(
+                icon = Icons.Outlined.History,
+                selectedIcon = Icons.Filled.History,
+                label = s.navigation.recentPlays,
+                selected = selectedDestination is MainDestination.RecentPlays,
+                onClick = onOpenRecentPlays,
+            )
+        }
+        item {
+            SidebarNavItemRow(
+                icon = Icons.Outlined.Download,
+                selectedIcon = Icons.Filled.Download,
+                label = s.navigation.downloads,
+                badge = activeDownloadCount,
+                selected = selectedDestination is MainDestination.Downloads,
+                onClick = onOpenDownloads,
+            )
+        }
+        if (showMessagesEntry) {
+            item {
+                SidebarNavItemRow(
+                    icon = Icons.AutoMirrored.Outlined.Message,
+                    selectedIcon = Icons.AutoMirrored.Filled.Message,
+                    label = s.navigation.messages,
+                    selected = selectedDestination is MainDestination.Messages,
+                    onClick = onOpenMessages,
+                )
+            }
+        }
+
+        item {
+            SidebarListeningOverviewCard(
+                todayDuration = formatDurationCompact(insightsSummary.todayMs, s),
+                totalDuration = formatDurationCompact(insightsSummary.totalMs, s),
+                streakDays = insightsSummary.currentStreak,
+                selected = selectedDestination is MainDestination.Insights,
+                onClick = onOpenInsights,
+            )
+        }
+
+        // 无在线歌单时不保留悬空的分组标题和分隔线。
+        if (shownPlaylists.isNotEmpty()) {
+            item { SidebarSectionDivider() }
+            item {
+                SidebarPlaylistsHeader(
+                    label = s.navigation.sectionMyPlaylists,
+                    totalCount = allPlaylists.size,
+                    showAllAction = allPlaylists.size > shownPlaylists.size,
+                    onOpenAll = onOpenAllPlaylists,
+                )
+            }
+            val shownPlaylistKeys = uniqueLazyKeys(shownPlaylists) { it.resourceId }
+            items(shownPlaylists.size, key = { shownPlaylistKeys[it] }) { index ->
+                val playlist = shownPlaylists[index]
+                val isPlayingSource = playingSourceId != null &&
+                    playingSourceId == playlist.resourceId
+                CpContextMenu(items = playlistMenu(playlist)) {
+                    SidebarPlaylistRow(
+                        playlist = playlist,
+                        selected = selectedPlaylistId == playlist.resourceId,
+                        isPlayingSource = isPlayingSource,
+                        isActivelyPlaying = isActivelyPlaying,
+                        onClick = { onOpenPlaylist(playlist) },
+                    )
+                }
+            }
+        }
+    }
+    CpConfirmHost(confirm)
+}
+
+/** 将后端状态和窗口布局分离，主导航、滚动与边界绘制都按实际窗口约束测量。 */
+@Composable
+internal fun DesktopSidebarPanel(
+    tabs: List<TabItem>,
+    selectedDestination: MainDestination,
+    collapsed: Boolean,
+    onToggleCollapse: () -> Unit,
+    onSelect: (String) -> Unit,
+    listState: LazyListState,
+    account: @Composable () -> Unit,
+    onSettings: (() -> Unit)? = null,
+    content: LazyListScope.() -> Unit,
+) {
+    val s = cpStrings()
     val isDark = LocalIsDarkTheme.current
     val pureBlack = LocalPureBlack.current
+    val expandedWidth = SidebarMetrics.expandedWidthFor(
+        LocalWindowAdaptiveInfo.current?.windowSizeClass,
+        LocalDensity.current.fontScale,
+    )
+    val targetWidth = if (collapsed) SidebarMetrics.collapsedWidth else expandedWidth
     val rawSidebarWidth by animateDpAsState(
-        targetValue = if (collapsed) SidebarMetrics.collapsedWidth else SidebarMetrics.expandedWidth,
+        targetValue = targetWidth,
         animationSpec = CpMotion.spatial(),
         label = "desktopSidebarWidth",
     )
-    val sidebarWidth = rawSidebarWidth.coerceAtLeast(0.dp)
+    // 弹簧回弹不能小于原生导航轨。展开端切换宽度时，已经可见的标签保持清晰。
+    val sidebarWidth = rawSidebarWidth.coerceAtLeast(SidebarMetrics.collapsedWidth)
+    val collapseProgress = (
+        (sidebarWidth - SidebarMetrics.collapsedWidth) / (SidebarMetrics.expandedWidth - SidebarMetrics.collapsedWidth)
+    ).coerceIn(0f, 1f)
     // 根层 MiniPlayer 横跨整窗且绘制在页面之上，靠这个宽度把自己限制在内容区，
     // 不再压住 rail 的歌单与设置项。展开 / 折叠动画期间逐帧发布，避免两者错位。
     val densityForSidebarWidth = LocalDensity.current
@@ -254,18 +399,10 @@ internal fun DesktopSidebar(
         // 量化到 8px 再发布：动画期间每帧写一次，会让读它的 App / 标题栏 / MiniPlayer
         // 每帧重组（MiniPlayer 尤其重，它自己还有一层 animateDpAsState 在追）。
         // 8px 粒度把写入次数降到约 1/8，而让位边界与标题栏那条 1dp 线看不出跳。
-        DesktopShell.sidebarOccupiedWidthPx = (px / 8f).toInt() * 8f
+        DesktopShell.sidebarOccupiedWidthPx = if (sidebarWidth == targetWidth) px else (px / 8f).toInt() * 8f
     }
     DisposableEffect(Unit) {
         onDispose { DesktopShell.sidebarOccupiedWidthPx = 0f }
-    }
-    // ⚠️ 不做插值：这是个**每帧变化**的量，一插值就等于让整棵侧栏（含 Lazy 里的每一行）
-    // 每帧重组一次 —— 展开 / 折叠卡顿的主因之一。两档只差 4dp，离散切换肉眼看不出来，
-    // 因为同一时间内容本身在做交叉淡化。
-    val horizontalPadding = if (collapsed) {
-        SidebarMetrics.contentHorizontalCollapsed
-    } else {
-        SidebarMetrics.contentHorizontalExpanded
     }
 
     // 外壳取 chrome 档（surfaceContainerLow，与标题栏同色），而不是卡片档：
@@ -292,31 +429,15 @@ internal fun DesktopSidebar(
     // 只有自绘标题栏在场才有「外壳内角」可言 —— 平板 / 手机版没有那条顶栏，
     // 侧栏顶上直接就是内容，硬画一段弧只会在半空里悬着一根线。
     val shellCornerActive = LocalWindowChromeActive.current
-    // MiniPlayer 已被限制在侧栏右侧的内容区（见 DesktopShell.sidebarOccupiedWidthPx），
-    // 侧栏不再需要为它让出底边，也不需要渐变遮罩掩盖穿到栏底的内容。
-    // 贴边后连外层 bottom gutter 也一并去掉：底边直通窗口下沿，与标题栏构成完整外壳。
-
-    // 折叠进度：0 = 收起，1 = 展开。**所有**逐帧连续的量都从它派生 ——
-    // 图标与文字的间距、文字透明度、封面尺寸、「我的歌单」标题的高度、条目内边距。
-    // 单一来源意味着只有一套布局在变形，不再有两套内容互相淡入淡出。
-    val collapseProgress by animateFloatAsState(
-        targetValue = if (collapsed) 0f else 1f,
-        animationSpec = CpMotion.effects(),
-        label = "desktopSidebarCollapseProgress",
-    )
-
-    // 内容宽度不再固定：宽度动画逐帧驱动约束，条目里的文字用 `weight(1f)` 自然被挤到 0 ——
-    // 这正是「逐帧连续」的来源（没有第二套内容，也就不需要固定宽度去躲重排）。
 
     Box(
         modifier = Modifier
-            .width(sidebarWidth)
-            .fillMaxHeight()
-            // 贴窗口左边缘：不留 gutter。桌面端左边缘是一条「无限宽」的命中区，
-            // 留白会把它变成点不中的死区（Fitts），也避免侧栏比窗口矮一截、
-            // 与标题栏和底栏错位成三个色块。
+            // 背景延伸到系统区，内容避让开孔与手势条。桌面系统边距为零。
             .cpLiquidGlass(preset = LiquidGlassPreset.Chrome)
             .background(sidebarContainerColor)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
+            .width(sidebarWidth)
+            .fillMaxHeight()
             // 抬一层：右上角那个「外壳内角」要画到侧栏**外面**的一小格里（见下方 Canvas），
             // 而 Row 里侧栏排在内容区前面，不抬 z 就会被 Scaffold 盖掉。
             .zIndex(1f),
@@ -327,56 +448,33 @@ internal fun DesktopSidebar(
             // `WideNavigationRail` / `NavigationDrawer` 都是贴边直角面板。
             shape = RectangleShape,
             color = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ) {
-            Column(
-                modifier = Modifier
-                    // 宽度跟随外层的宽度动画：约束逐帧变化，条目里的 `weight(1f)` 文字
-                    // 因此逐帧收窄 / 展开。没有固定的两档宽度，也就没有「切换那一帧被压扁」。
-                    .fillMaxSize()
-                    .clipToBounds()
-                    .padding(
-                        horizontal = horizontalPadding,
-                        vertical = 12.dp,
-                    ),
+            CompositionLocalProvider(
+                LocalKeyboardScrollPriority provides KeyboardScrollPriority.SIDEBAR,
+                LocalSidebarProgress provides collapseProgress,
             ) {
-                SidebarHeader(
-                    profileName = profile?.nickname,
-                    avatarUrl = profile?.avatarUrl,
-                    progress = collapseProgress,
-                    onToggleCollapse = onToggleCollapse,
-                    onOpenAccount = onOpenAccount,
-                    onOpenUserProfile = profile?.let { user -> { onOpenUserProfile(user) } },
-                )
-                Spacer(Modifier.height(8.dp + (SidebarMetrics.headerGap - 8.dp) * collapseProgress))
-
-                CompositionLocalProvider(
-                    LocalKeyboardScrollPriority provides KeyboardScrollPriority.SIDEBAR,
-                    LocalSidebarProgress provides collapseProgress,
-                ) {
+                Column(Modifier.fillMaxSize().clipToBounds().padding(vertical = 8.dp)) {
+                    SidebarHeader(progress = collapseProgress, onToggleCollapse = onToggleCollapse)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                        val sidebarScroll = rememberSmartLazyListState(
-                            routeKey = "desktop_sidebar",
-                            isContentReady = true,
-                        )
                         LazyScrollColumn(
-                            state = sidebarScroll.listState,
-                            modifier = Modifier.fillMaxSize(),
+                            state = listState,
+                            modifier = Modifier.fillMaxSize().selectableGroup(),
                             contentPadding = PaddingValues(bottom = 16.dp),
                             autoHideScrollbar = true,
-                            // 账号下方与底部的微型羽化过渡：取侧栏自身底色（而非黑影），
-                            // 仅在内容滚出视口边缘时柔和淡出，避免硬切或割裂自定义背景图，且零额外模糊开销。
-                            topScrimColor = sidebarContainerColor.copy(alpha = if (customInterfaceBg) 0.88f else 0.96f),
+                            // 玻璃背景不能用不透明的遮罩，否则滚动时会露出一条黑边。
+                            topScrimColor = sidebarContainerColor.takeUnless { liquidGlass },
                             topScrimHeight = 10.dp + 8.dp * collapseProgress,
-                            bottomScrimColor = sidebarContainerColor.copy(alpha = if (customInterfaceBg) 0.88f else 0.96f),
+                            bottomScrimColor = sidebarContainerColor.takeUnless { liquidGlass },
                             bottomScrimHeight = 10.dp + 8.dp * collapseProgress,
                         ) {
-                            // 单一列表：折叠与展开**共用同一套条目**。
-                            // 间距、文字透明度、封面尺寸、标题高度都由 LocalSidebarProgress
-                            // 逐帧驱动，不再有「两套内容交叉淡化」—— 所以看不见东西消失或出现。
-                            items(tabs.size) { index ->
+                            item { account() }
+                            items(tabs.size, key = { "tab:${tabs[it].key}" }) { index ->
                                 val tab = tabs[index]
                                 val selected = selectedDestination.id == tab.destination.id
-                                SidebarNavItemRow(
+                                SidebarPrimaryItem(
+                                    expanded = !collapsed,
+                                    railWidth = sidebarWidth,
                                     icon = tab.unselectedIcon,
                                     selectedIcon = tab.selectedIcon,
                                     label = tab.labelOf(s.navigation),
@@ -385,127 +483,22 @@ internal fun DesktopSidebar(
                                 )
                             }
 
-                            item { SidebarSectionDivider() }
-
-                            item {
-                                val isLocalFav = selectedDestination is MainDestination.LocalLibrary &&
-                                    selectedDestination.initialTab == 3
-                                val isOnlineFav = selectedPlaylistId != null &&
-                                    selectedPlaylistId == likedPlaylist?.resourceId
-                                SidebarNavItemRow(
-                                    icon = Icons.Outlined.FavoriteBorder,
-                                    selectedIcon = Icons.Filled.Favorite,
-                                    label = s.navigation.likedMusic,
-                                    selected = isOnlineFav || (likedPlaylist == null && isLocalFav),
-                                    isPlayingSource = isLikedPlayingSource,
-                                    isActivelyPlaying = isActivelyPlaying,
-                                    onClick = {
-                                        likedPlaylist?.let(onOpenPlaylist) ?: onOpenLocalFavorites()
-                                    },
-                                )
-                            }
-                            item {
-                                val selected = selectedDestination is MainDestination.LocalLibrary &&
-                                    !(likedPlaylist == null && selectedDestination.initialTab == 3)
-                                SidebarNavItemRow(
-                                    icon = Icons.Outlined.FolderOpen,
-                                    selectedIcon = Icons.Filled.FolderOpen,
-                                    label = s.navigation.localMusic,
-                                    selected = selected,
-                                    onClick = onOpenLocalLibrary,
-                                )
-                            }
-                            item {
-                                SidebarNavItemRow(
-                                    icon = Icons.Outlined.History,
-                                    selectedIcon = Icons.Filled.History,
-                                    label = s.navigation.recentPlays,
-                                    selected = selectedDestination is MainDestination.RecentPlays,
-                                    onClick = onOpenRecentPlays,
-                                )
-                            }
-                            item {
-                                SidebarNavItemRow(
-                                    icon = Icons.Outlined.Download,
-                                    selectedIcon = Icons.Filled.Download,
-                                    label = s.navigation.downloads,
-                                    badge = activeDownloadCount,
-                                    selected = selectedDestination is MainDestination.Downloads,
-                                    onClick = onOpenDownloads,
-                                )
-                            }
-                            if (showMessagesEntry) {
-                                item {
-                                    SidebarNavItemRow(
-                                        icon = Icons.AutoMirrored.Outlined.Message,
-                                        selectedIcon = Icons.AutoMirrored.Filled.Message,
-                                        label = s.navigation.messages,
-                                        selected = selectedDestination is MainDestination.Messages,
-                                        onClick = onOpenMessages,
-                                    )
-                                }
-                            }
-
-                            item {
-                                SidebarListeningOverviewCard(
-                                    todayDuration = formatDurationCompact(insightsSummary.todayMs, s),
-                                    totalDuration = formatDurationCompact(insightsSummary.totalMs, s),
-                                    streakDays = insightsSummary.currentStreak,
-                                    progress = collapseProgress,
-                                    onClick = onOpenInsights,
-                                )
-                            }
-
-                            // 资料尚未恢复（切源瞬间）时列表为空，先把分区标题留住，
-                            // 避免整块凭空消失再跳回来；列表本身无数据时不绘制任何行。
-                            if (shownPlaylists.isNotEmpty() || (profile == null && likedPlaylist == null)) {
-                                item { SidebarSectionDivider() }
-                                item {
-                                    SidebarPlaylistsHeader(
-                                        label = s.navigation.sectionMyPlaylists,
-                                        totalCount = allPlaylists.size,
-                                        showAllAction = allPlaylists.size > shownPlaylists.size,
-                                        onOpenAll = onOpenAllPlaylists,
-                                        // 折叠态这一行**高度收到 0**（不是靠 alpha 藏起来）：
-                                        // 列表因此是连续收起的，不会「凭空多出一行 / 少一行」。
-                                        modifier = Modifier
-                                            .height(48.dp * collapseProgress)
-                                            .alpha(collapseProgress)
-                                            .clipToBounds(),
-                                    )
-                                }
-                                val shownPlaylistKeys = uniqueLazyKeys(shownPlaylists) { it.resourceId }
-                                items(shownPlaylists.size, key = { shownPlaylistKeys[it] }) { index ->
-                                    val playlist = shownPlaylists[index]
-                                    val isPlayingSource = playingSourceId != null &&
-                                        playingSourceId == playlist.resourceId
-                                    CpContextMenu(items = playlistMenu(playlist)) {
-                                        SidebarPlaylistRow(
-                                            playlist = playlist,
-                                            selected = selectedPlaylistId == playlist.resourceId,
-                                            isPlayingSource = isPlayingSource,
-                                            isActivelyPlaying = isActivelyPlaying,
-                                            onClick = { onOpenPlaylist(playlist) },
-                                        )
-                                    }
-                                }
-                            }
+                            content()
                         }
                     }
-                }
-
-                if (showSettingsEntry) {
-                    Spacer(Modifier.height(8.dp))
-                    SidebarNavItemRow(
-                        icon = Icons.Outlined.Settings,
-                        selectedIcon = Icons.Filled.Settings,
-                        label = s.navigation.settings,
-                        selected = selectedDestination is MainDestination.Settings,
-                        onClick = onOpenSettings,
-                    )
+                    // 平板没有桌面标题栏。固定在轨道下方，长歌单也不会把设置推到屏外。
+                    if (onSettings != null) {
+                        SidebarSectionDivider()
+                        SidebarNavItemRow(
+                            icon = Icons.Outlined.Settings,
+                            selectedIcon = Icons.Filled.Settings,
+                            label = s.navigation.settings,
+                            selected = selectedDestination is MainDestination.Settings,
+                            onClick = onSettings,
+                        )
+                    }
                 }
             }
-            CpConfirmHost(confirm)
         }
         // 侧栏与内容区之间唯一的边界。画在 Surface 之后（同级、后绘制在上层），
         // 所以不会被内容 Column 的内边距吃掉，也不随折叠宽度动画抖动。

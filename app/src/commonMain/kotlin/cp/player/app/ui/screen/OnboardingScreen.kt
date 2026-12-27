@@ -1,25 +1,35 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package cp.player.app.ui.screen
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -34,15 +44,17 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -59,9 +71,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
 import cp.player.app.i18n.AppLanguage
@@ -72,12 +88,12 @@ import cp.player.app.repository.PluginRepository
 import cp.player.app.ui.component.CpAlertDialog
 import cp.player.app.ui.component.CpConfirmHost
 import cp.player.app.ui.component.CpLoadingIndicator
+import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
-import cp.player.app.ui.component.LocalIsExpanded
 import cp.player.app.ui.component.PluginDownloadVisualState
 import cp.player.app.ui.component.PluginIconWithDownloadProgress
-import cp.player.app.ui.component.rememberConfirmState
 import cp.player.app.ui.component.isActive
+import cp.player.app.ui.component.rememberConfirmState
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.ui.navigation.pageModel
@@ -86,15 +102,16 @@ import cp.player.app.ui.screen.onboarding.OnboardingArtwork
 import cp.player.app.ui.screen.onboarding.OnboardingBottomBar
 import cp.player.app.ui.screen.onboarding.OnboardingCard
 import cp.player.app.ui.screen.onboarding.OnboardingChips
-import cp.player.app.ui.screen.onboarding.OnboardingColumn
+import cp.player.app.ui.screen.onboarding.OnboardingFeatureRow
+import cp.player.app.ui.screen.onboarding.OnboardingFrame
 import cp.player.app.ui.screen.onboarding.OnboardingHeader
 import cp.player.app.ui.screen.onboarding.OnboardingIconCollage
 import cp.player.app.ui.screen.onboarding.OnboardingNotice
 import cp.player.app.ui.screen.onboarding.OnboardingOptionCard
-import cp.player.app.ui.screen.onboarding.OnboardingProviderOptionCard
-import cp.player.app.ui.screen.onboarding.OnboardingScrollColumn
+import cp.player.app.ui.screen.onboarding.OnboardingStepLayout
 import cp.player.app.ui.screen.onboarding.OnboardingSummaryRow
 import cp.player.app.ui.screen.onboarding.OnboardingTabs
+import cp.player.app.ui.screen.onboarding.onboardingUsesColumns
 import cp.player.app.ui.theme.ThemeMode
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
@@ -118,8 +135,8 @@ import kotlinx.coroutines.withContext
  *
  * 版式与交互约定（改之前先读）：
  *
- * - **一屏只讲一件事**：标题 + 一句说明 + 一块视觉主体，行动全部收在悬浮底栏；
- * - **底栏常驻**：主按钮位置固定，形状随步骤变形（见 `OnboardingBottomBar`）；
+ * - **按可用空间排版**：窄屏纵向滚动，横屏或宽屏把说明与选择分栏显示；
+ * - **底栏常驻**：主按钮与返回固定在系统安全区内（见 `OnboardingBottomBar`）；
  * - **不自动翻页**：登录成功的瞬间用户通常还在看手机，自动跳走会让「登录成功了没有」
  *   变成需要回头确认的问题；
  * - **跳过永远是合法路径**：任何一步都不能把用户困在引导里（`onboarding_done` 会置位）。
@@ -144,6 +161,7 @@ class OnboardingScreen(private val replay: Boolean = false) : RoutePage {
         val activeProvider by AppModel.activeProviderFlow.collectAsState()
         val profile by AppModel.userProfileFlow.collectAsState()
         val themeMode by AppModel.themeModeFlow.collectAsState()
+        val language by AppModel.appLanguageFlow.collectAsState()
         val s = cpStrings()
         val hasProvider = providers.isNotEmpty()
         // 有音源才创建登录模型：没有音源时既没有可登录的账号，也不该发二维码请求。
@@ -245,6 +263,8 @@ class OnboardingScreen(private val replay: Boolean = false) : RoutePage {
         Box(Modifier.fillMaxSize()) {
             OnboardingContent(
                 replay = replay,
+                language = language,
+                onSelectLanguage = { AppModel.setAppLanguage(it) },
                 hasProvider = hasProvider,
                 isImporting = isImporting,
                 importMessage = importMessage,
@@ -448,13 +468,15 @@ internal fun OnboardingContent(
     accountPage: @Composable (Modifier, () -> Unit, () -> Unit) -> Unit = { modifier, _, _ ->
         OnboardingAccountPlaceholder(modifier)
     },
+    language: AppLanguage = AppLanguage.SYSTEM,
+    onSelectLanguage: (AppLanguage) -> Unit = {},
+    safeInsets: WindowInsets = WindowInsets.safeDrawing,
     onFinish: () -> Unit = {},
 ) {
     val s = cpStrings()
     val effectiveProviderSummary = providerSummary ?: s.onboarding.providerUnconfigured
     val effectiveAccountSummary = accountSummary ?: s.onboarding.guestMode
     val effectiveAppearanceSummary = appearanceSummary ?: selectedThemeMode.displayName(s)
-    val expanded = LocalIsExpanded.current
     val coroutineScope = rememberCoroutineScope()
     val pages = OnboardingPages.entries
     val pagerState = rememberPagerState(initialPage = initialPage.coerceIn(0, pages.lastIndex)) { pages.size }
@@ -469,38 +491,40 @@ internal fun OnboardingContent(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = if (expanded) 32.dp else 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // 顶栏只留「跳过 / 语言」：步骤名与进度都在底栏，标题在页面正中 ——
-        // 同一屏不重复同一件事，视觉重心才落在标题上。
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 10.dp, bottom = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End,
-        ) {
-            Spacer(Modifier.weight(1f))
-            if (current == OnboardingPages.Welcome.ordinal) {
-                // 欢迎页顶栏左侧放当前音源入口，和右侧语言胶囊对称：
-                // 只有已加载音源 ≥2 个才渲染（单音源时切换无意义），点击进音源步切换。
+    OnboardingFrame(safeInsets) {
+        if (current == OnboardingPages.Welcome.ordinal) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (loadedProviders.size > 1) {
-                    OnboardingProviderPill(
-                        label = s.onboarding.welcomeProviderEntry,
-                        value = effectiveProviderSummary,
-                        onClick = { goTo(OnboardingPages.Provider.ordinal) },
+                    // 语言菜单优先测量，当前音源占剩余空间。
+                    Box(Modifier.weight(1f)) {
+                        OnboardingProviderPill(
+                            label = s.onboarding.welcomeProviderEntry,
+                            value = effectiveProviderSummary,
+                            onClick = { goTo(OnboardingPages.Provider.ordinal) },
+                        )
+                    }
+                } else {
+                    CpText(
+                        text = "CPPlayer",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.width(8.dp))
                 }
-                OnboardingLanguagePill()
-            } else if (!replay) {
-                TextButton(onClick = onFinish, contentPadding = PaddingValues(horizontal = 10.dp)) {
-                    CpText(s.onboarding.skip, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                }
+                OnboardingLanguagePill(current = language, onSelectLanguage = onSelectLanguage)
+            }
+        } else if (!replay) {
+            TextButton(
+                onClick = onFinish,
+                modifier = Modifier.align(Alignment.End),
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                CpText(s.onboarding.skip, style = MaterialTheme.typography.labelLarge)
             }
         }
 
@@ -522,10 +546,7 @@ internal fun OnboardingContent(
                     },
             ) {
                 when (pages[page]) {
-                    OnboardingPages.Welcome -> OnboardingWelcomePage(
-                        stepIndex = page,
-                        stepCount = stepCount,
-                    )
+                    OnboardingPages.Welcome -> OnboardingWelcomePage()
                     OnboardingPages.Provider -> OnboardingProviderPage(
                         stepIndex = page,
                         stepCount = stepCount,
@@ -605,27 +626,65 @@ internal fun OnboardingContent(
 // ---------------------------------------------------------------- 1 · 欢迎
 
 @Composable
-private fun OnboardingWelcomePage(
-    stepIndex: Int,
-    stepCount: Int,
-) {
-    val s = cpStrings().onboarding
+private fun OnboardingWelcomePage() {
     var showConsent by remember { mutableStateOf(false) }
-    OnboardingScrollColumn {
-        OnboardingColumn {
-            OnboardingHeader(
-                eyebrow = s.welcomeEyebrow,
-                title = s.welcomeTitleLead,
-                accentTitle = s.welcomeTitleAccent,
-            )
-            Spacer(Modifier.height(12.dp))
-            OnboardingArtwork()
-            Spacer(Modifier.height(12.dp))
-            OnboardingChips(
-                labels = listOf(s.welcomeChipLocal, s.welcomeChipProvider, s.welcomeChipDesktop),
-            )
-            Spacer(Modifier.height(16.dp))
-            OnboardingConsentNote(onDetails = { showConsent = true })
+    val showDetails = { showConsent = true }
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val height = maxHeight
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        if (onboardingUsesColumns(maxWidth, height)) {
+            val short = height < 380.dp
+            OnboardingStepLayout(
+                intro = {
+                    if (!short) {
+                        WelcomeTitle()
+                        Spacer(Modifier.height(24.dp))
+                    }
+                    val artworkHeight = if (short) height - 16.dp else height * 0.48f
+                    OnboardingArtwork(Modifier.height(artworkHeight.coerceIn(96.dp, 324.dp)))
+                },
+            ) {
+                if (short) {
+                    WelcomeTitle(showEyebrow = height / scale >= 184.dp)
+                } else {
+                    WelcomeFeatures(spacious = height > 480.dp)
+                }
+                Spacer(Modifier.height(8.dp))
+                OnboardingConsentNote(showDetails)
+            }
+        } else {
+            // 先给数据说明留出真实行高。屏幕再矮，滚动范围也只包括上方图文。
+            val full = height >= 620.dp && scale <= 1.15f
+            val compact = height / scale < 410.dp
+            val artworkHeight = when {
+                full -> height * 0.29f
+                compact -> height * 0.34f
+                else -> height * 0.42f
+            }
+            Column(
+                modifier = Modifier.widthIn(max = 560.dp).fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 20.dp),
+                ) {
+                    WelcomeTitle(showEyebrow = !compact)
+                    OnboardingArtwork(Modifier.height(artworkHeight.coerceIn(84.dp, 324.dp)))
+                    if (full) {
+                        WelcomeFeatures(spacious = height >= 800.dp)
+                    } else if (height / scale >= 280.dp) {
+                        val s = cpStrings().onboarding
+                        OnboardingChips(listOf(s.welcomeChipLocal, s.welcomeChipProvider, s.welcomeChipDesktop))
+                    }
+                }
+                OnboardingConsentNote(showDetails)
+            }
         }
     }
     if (showConsent) {
@@ -633,31 +692,52 @@ private fun OnboardingWelcomePage(
     }
 }
 
-/** 欢迎页底部的小字合规提示：一句话说明「继续使用 = 同意」，详情可点开。 */
+@Composable
+private fun WelcomeTitle(showEyebrow: Boolean = true) {
+    val s = cpStrings().onboarding
+    OnboardingHeader(
+        eyebrow = s.welcomeEyebrow.takeIf { showEyebrow },
+        title = s.welcomeTitleLead,
+        accentTitle = s.welcomeTitleAccent,
+    )
+}
+
+@Composable
+private fun WelcomeFeatures(spacious: Boolean) {
+    val s = cpStrings().onboarding
+    OnboardingCard {
+        OnboardingFeatureRow(Icons.Filled.LibraryMusic, s.welcomeFeatureLocalTitle, s.welcomeFeatureLocalBody, spacious)
+        OnboardingFeatureRow(Icons.Rounded.Extension, s.welcomeFeatureProviderTitle, s.welcomeFeatureProviderBody, spacious)
+        OnboardingFeatureRow(Icons.Filled.SwapHoriz, s.welcomeFeatureSyncTitle, s.welcomeFeatureSyncBody, spacious)
+    }
+}
+
+/** 整句都可点击。放不下时优先把说明链接整体移到下一行。 */
 @Composable
 private fun OnboardingConsentNote(onDetails: () -> Unit) {
     val s = cpStrings().onboarding
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+    TextButton(
+        onClick = onDetails,
+        shapes = ButtonDefaults.shapes(),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
     ) {
-        CpText(
-            text = s.consentHint,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-            textAlign = TextAlign.Center,
-            maxLines = Int.MAX_VALUE,
-        )
-        TextButton(
-            onClick = onDetails,
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-            modifier = Modifier.height(28.dp),
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             CpText(
+                text = s.consentHint.trimEnd(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = Int.MAX_VALUE,
+            )
+            CpText(
                 text = s.consentDetails,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+                textDecoration = TextDecoration.Underline,
                 textAlign = TextAlign.Center,
                 maxLines = Int.MAX_VALUE,
             )
@@ -674,6 +754,7 @@ private fun OnboardingConsentDialog(onDismiss: () -> Unit) {
         title = {
             CpText(
                 text = s.consentDialogTitle,
+                maxLines = Int.MAX_VALUE,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
@@ -710,6 +791,7 @@ private fun OnboardingConsentDialog(onDismiss: () -> Unit) {
 
 // ---------------------------------------------------------------- 2 · 音源
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OnboardingProviderPage(
     stepIndex: Int,
@@ -733,113 +815,120 @@ private fun OnboardingProviderPage(
     val s = cpStrings().onboarding
     var tab by remember { mutableStateOf(0) }
 
-    OnboardingScrollColumn {
-        OnboardingColumn {
+    OnboardingStepLayout(
+        intro = {
             OnboardingHeader(
                 eyebrow = s.stepProgress(stepIndex + 1, stepCount),
                 title = s.providerTitle,
                 description = s.providerBody,
             )
-            Spacer(Modifier.height(16.dp))
-            OnboardingTabs(
-                labels = listOf(s.providerTabCloud, s.providerTabLocal),
-                selectedIndex = tab,
-                onSelect = { tab = it },
-                icons = listOf(Icons.Filled.CloudQueue, Icons.Filled.FolderZip),
+        },
+    ) {
+        OnboardingTabs(
+            labels = listOf(s.providerTabCloud, s.providerTabLocal),
+            selectedIndex = tab,
+            onSelect = { tab = it },
+            icons = listOf(Icons.Filled.CloudQueue, Icons.Filled.FolderZip),
+        )
+        Spacer(Modifier.height(12.dp))
+
+        if (tab == 0) {
+            CloudProviderSection(
+                isImporting = isImporting,
+                isNetworkAllowed = isNetworkAllowed,
+                isRefreshingCatalog = isRefreshingCatalog,
+                cloudProviders = cloudProviders,
+                catalogError = catalogError,
+                onEnableNetworkAndRefresh = onEnableNetworkAndRefresh,
+                onRefreshCatalog = onRefreshCatalog,
+                onInstallCloudProvider = onInstallCloudProvider,
             )
+        } else {
+            LocalImportSection(
+                isImporting = isImporting,
+                onPickZip = onPickZip,
+            )
+        }
+
+        importMessage?.let {
+            Spacer(Modifier.height(10.dp))
+            OnboardingNotice(text = it, isError = importMessageIsError)
+        }
+
+        if (loadedProviders.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
-
-            if (tab == 0) {
-                CloudProviderSection(
-                    isImporting = isImporting,
-                    isNetworkAllowed = isNetworkAllowed,
-                    isRefreshingCatalog = isRefreshingCatalog,
-                    cloudProviders = cloudProviders,
-                    catalogError = catalogError,
-                    onEnableNetworkAndRefresh = onEnableNetworkAndRefresh,
-                    onRefreshCatalog = onRefreshCatalog,
-                    onInstallCloudProvider = onInstallCloudProvider,
+            // 已加载音源做成可切换的单选卡（复用外观页的选中态动效）：
+            // 点未激活的卡即切换，已激活的卡再点无操作；一次只高亮一张。
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                CpText(
+                    text = s.loadedProviders,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = Int.MAX_VALUE,
                 )
-            } else {
-                LocalImportSection(
-                    isImporting = isImporting,
-                    onPickZip = onPickZip,
-                )
-            }
-
-            importMessage?.let {
-                Spacer(Modifier.height(10.dp))
-                OnboardingNotice(text = it, isError = importMessageIsError)
-            }
-
-            if (loadedProviders.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                // 已加载音源做成可切换的单选卡（复用外观页的选中态动效）：
-                // 点未激活的卡即切换，已激活的卡再点无操作；一次只高亮一张。
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    CpText(
-                        text = s.loadedProviders,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                    if (loadedProviders.size > 1) {
+                if (loadedProviders.size > 1) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Icon(
                             imageVector = Icons.Filled.SwapHoriz,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp),
                         )
                         CpText(
                             text = s.providerTapToSwitch,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            maxLines = 1,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = Int.MAX_VALUE,
                         )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    loadedProviders.forEach { row ->
-                        OnboardingProviderOptionCard(
-                            icon = Icons.Rounded.Extension,
-                            title = row.name,
-                            description = row.meta,
-                            selected = row.active,
-                            enabled = !row.active && !isImporting,
-                            selectedBadge = s.activeProvider,
-                            onClick = { onActivateProvider(row.id) },
-                        )
-                    }
-                }
-            } else if (!hasProvider) {
-                Spacer(Modifier.height(12.dp))
-                OnboardingCard {
-                    CpText(
-                        text = s.localModeTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    CpText(
-                        text = s.localModeBody,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = Int.MAX_VALUE,
+            }
+            Spacer(Modifier.height(10.dp))
+            Column(
+                modifier = Modifier.selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+            ) {
+                loadedProviders.forEachIndexed { index, row ->
+                    OnboardingOptionCard(
+                        index = index,
+                        count = loadedProviders.size,
+                        icon = Icons.Rounded.Extension,
+                        title = row.name,
+                        description = row.meta,
+                        selected = row.active,
+                        enabled = !row.active && !isImporting,
+                        badge = if (row.active) s.activeProvider else null,
+                        onClick = { onActivateProvider(row.id) },
                     )
                 }
             }
+        } else if (!hasProvider) {
+            Spacer(Modifier.height(12.dp))
+            OnboardingCard {
+                CpText(
+                    text = s.localModeTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = Int.MAX_VALUE,
+                )
+                Spacer(Modifier.height(4.dp))
+                CpText(
+                    text = s.localModeBody,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = Int.MAX_VALUE,
+                )
+            }
+        }
 
-            Spacer(Modifier.height(4.dp))
-            TextButton(onClick = onOpenProviderManagement, enabled = !isImporting) {
-                CpText(s.manageProviders, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-            }
+        Spacer(Modifier.height(4.dp))
+        TextButton(onClick = onOpenProviderManagement, enabled = !isImporting) {
+            CpText(s.manageProviders, style = MaterialTheme.typography.labelLarge, maxLines = Int.MAX_VALUE)
         }
     }
 }
@@ -873,14 +962,14 @@ private fun CloudProviderSection(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = Int.MAX_VALUE,
                 modifier = Modifier.weight(1f),
             )
             if (isNetworkAllowed) {
                 IconButton(
                     onClick = onRefreshCatalog,
                     enabled = !isRefreshingCatalog && !isImporting,
-                    modifier = Modifier.size(30.dp),
+                    shapes = IconButtonDefaults.shapes(),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Refresh,
@@ -920,7 +1009,7 @@ private fun CloudProviderSection(
                         text = s.fetchingCatalog,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
+                        maxLines = Int.MAX_VALUE,
                     )
                 }
             }
@@ -961,108 +1050,118 @@ private fun CloudProviderSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CloudProviderRow(
     item: OnboardCloudProviderItem,
     isImporting: Boolean,
     onInstall: () -> Unit,
 ) {
-    val s = cpStrings().onboarding
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = MaterialTheme.shapes.large,
         color = cpNestedSurface(),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val downloadState = when {
-                !item.isDownloading -> PluginDownloadVisualState.Idle
-                item.downloadProgress != null && item.downloadProgress > 0f ->
-                    PluginDownloadVisualState.Progress(item.downloadProgress)
-                else -> PluginDownloadVisualState.Indeterminate
-            }
-            PluginIconWithDownloadProgress(
-                icon = item.icon,
-                downloadState = downloadState,
-                size = 42.dp,
-                versionHint = item.version,
-            )
-            Column(Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    CpText(
-                        text = item.name,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                    )
-                    CpText(
-                        text = "v${item.version}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
+            val stack = maxWidth / LocalDensity.current.fontScale < 284.dp || !item.isCompatible
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = if (stack) Alignment.Top else Alignment.CenterVertically,
+            ) {
+                val downloadState = when {
+                    !item.isDownloading -> PluginDownloadVisualState.Idle
+                    item.downloadProgress != null && item.downloadProgress > 0f ->
+                        PluginDownloadVisualState.Progress(item.downloadProgress)
+                    else -> PluginDownloadVisualState.Indeterminate
                 }
-                if (!item.description.isNullOrBlank()) {
-                    CpText(
-                        text = item.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                    )
+                PluginIconWithDownloadProgress(
+                    icon = item.icon,
+                    downloadState = downloadState,
+                    size = 42.dp,
+                    versionHint = item.version,
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CpText(
+                            text = item.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = Int.MAX_VALUE,
+                        )
+                        CpText(
+                            text = "v${item.version}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = Int.MAX_VALUE,
+                        )
+                    }
+                    if (!item.description.isNullOrBlank()) {
+                        CpText(
+                            text = item.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3,
+                        )
+                    }
+                    if (stack) CloudProviderAction(item, isImporting, onInstall)
                 }
+                if (!stack) CloudProviderAction(item, isImporting, onInstall)
             }
+        }
+    }
+}
 
-            when {
-                item.isDownloading -> CpText(
-                    text = if (item.downloadProgress != null) {
-                        "${(item.downloadProgress * 100).toInt()}%"
-                    } else {
-                        s.installing
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                )
-                item.isInstalled -> Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    CpText(
-                        text = s.installed,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                    )
-                }
-                !item.isCompatible -> CpText(
-                    text = item.incompatibilityReason ?: s.incompatible,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                    maxLines = 2,
-                )
-                else -> Button(
-                    onClick = onInstall,
-                    enabled = !isImporting,
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                    modifier = Modifier.height(34.dp),
-                ) {
-                    CpText(s.fetch, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                }
-            }
+@Composable
+private fun CloudProviderAction(
+    item: OnboardCloudProviderItem,
+    isImporting: Boolean,
+    onInstall: () -> Unit,
+) {
+    val s = cpStrings().onboarding
+    when {
+        item.isDownloading -> CpText(
+            text = if (item.downloadProgress != null) {
+                "${(item.downloadProgress * 100).toInt()}%"
+            } else {
+                s.installing
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = Int.MAX_VALUE,
+        )
+        item.isInstalled -> Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            CpText(
+                text = s.installed,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Medium,
+                maxLines = Int.MAX_VALUE,
+            )
+        }
+        !item.isCompatible -> CpText(
+            text = item.incompatibilityReason ?: s.incompatible,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.error,
+            maxLines = Int.MAX_VALUE,
+        )
+        else -> Button(
+            onClick = onInstall,
+            enabled = !isImporting,
+            shapes = ButtonDefaults.shapes(),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            modifier = Modifier.heightIn(min = CpSpacing.touchTarget),
+        ) {
+            CpText(s.fetch, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }
 }
@@ -1078,7 +1177,7 @@ private fun LocalImportSection(
             text = s.localImportTitle,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
-            maxLines = 1,
+            maxLines = Int.MAX_VALUE,
         )
         Spacer(Modifier.height(4.dp))
         CpText(
@@ -1108,7 +1207,7 @@ private fun LocalImportSection(
                     text = s.processingModule,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
+                    maxLines = Int.MAX_VALUE,
                 )
             }
         }
@@ -1126,44 +1225,49 @@ private fun OnboardingAppearancePage(
 ) {
     val strings = cpStrings()
     val s = strings.onboarding
-    OnboardingScrollColumn {
-        OnboardingColumn {
+    OnboardingStepLayout(
+        intro = {
             OnboardingHeader(
                 eyebrow = s.stepProgress(stepIndex + 1, stepCount),
                 title = s.appearanceTitle,
                 description = s.appearanceBody,
             )
-            Spacer(Modifier.height(18.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ThemeMode.entries.forEach { mode ->
-                    OnboardingOptionCard(
-                        icon = when (mode) {
-                            ThemeMode.SYSTEM -> Icons.Filled.Computer
-                            ThemeMode.LIGHT -> Icons.Filled.LightMode
-                            ThemeMode.DARK -> Icons.Filled.DarkMode
-                        },
-                        title = mode.displayName(strings),
-                        description = when (mode) {
-                            ThemeMode.SYSTEM -> s.appearanceModeSystemNote
-                            ThemeMode.LIGHT -> s.appearanceModeLightNote
-                            ThemeMode.DARK -> s.appearanceModeDarkNote
-                        },
-                        selected = mode == selectedThemeMode,
-                        badge = if (mode == ThemeMode.SYSTEM) s.appearanceRecommended else null,
-                        onClick = { onSelectThemeMode(mode) },
-                    )
-                }
+        },
+    ) {
+        Column(
+            modifier = Modifier.selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+        ) {
+            ThemeMode.entries.forEachIndexed { index, mode ->
+                OnboardingOptionCard(
+                    index = index,
+                    count = ThemeMode.entries.size,
+                    icon = when (mode) {
+                        ThemeMode.SYSTEM -> Icons.Filled.Computer
+                        ThemeMode.LIGHT -> Icons.Filled.LightMode
+                        ThemeMode.DARK -> Icons.Filled.DarkMode
+                    },
+                    title = mode.displayName(strings),
+                    description = when (mode) {
+                        ThemeMode.SYSTEM -> s.appearanceModeSystemNote
+                        ThemeMode.LIGHT -> s.appearanceModeLightNote
+                        ThemeMode.DARK -> s.appearanceModeDarkNote
+                    },
+                    selected = mode == selectedThemeMode,
+                    badge = if (mode == ThemeMode.SYSTEM) s.appearanceRecommended else null,
+                    onClick = { onSelectThemeMode(mode) },
+                )
             }
-            Spacer(Modifier.height(12.dp))
-            CpText(
-                text = s.appearanceFooter,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                textAlign = TextAlign.Center,
-                maxLines = Int.MAX_VALUE,
-                modifier = Modifier.padding(horizontal = 12.dp),
-            )
         }
+        Spacer(Modifier.height(12.dp))
+        CpText(
+            text = s.appearanceFooter,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = Int.MAX_VALUE,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
     }
 }
 
@@ -1178,9 +1282,9 @@ private fun OnboardingDonePage(
     appearanceSummary: String,
 ) {
     val s = cpStrings().onboarding
-    OnboardingScrollColumn {
-        OnboardingColumn {
-            Spacer(Modifier.height(4.dp))
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    OnboardingStepLayout(
+        intro = { height ->
             OnboardingIconCollage(
                 icons = listOf(
                     Icons.Filled.CheckCircle,
@@ -1189,7 +1293,7 @@ private fun OnboardingDonePage(
                     Icons.Filled.LibraryMusic,
                     Icons.Filled.AutoAwesome,
                 ),
-                height = 178.dp,
+                height = (height / scale * 0.30f).coerceIn(72.dp, 178.dp),
             )
             Spacer(Modifier.height(6.dp))
             OnboardingHeader(
@@ -1197,36 +1301,36 @@ private fun OnboardingDonePage(
                 title = s.doneTitle,
                 description = s.doneBody,
             )
-            Spacer(Modifier.height(18.dp))
-            OnboardingCard {
-                OnboardingSummaryRow(
-                    icon = Icons.Filled.Extension,
-                    label = s.doneProviderLabel,
-                    value = providerSummary,
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                OnboardingSummaryRow(
-                    icon = Icons.Filled.WorkspacePremium,
-                    label = s.doneAccountLabel,
-                    value = accountSummary,
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                OnboardingSummaryRow(
-                    icon = Icons.Filled.AutoAwesome,
-                    label = s.doneAppearanceLabel,
-                    value = appearanceSummary,
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            CpText(
-                text = s.doneHint,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                textAlign = TextAlign.Center,
-                maxLines = Int.MAX_VALUE,
-                modifier = Modifier.padding(horizontal = 12.dp),
+        },
+    ) {
+        OnboardingCard {
+            OnboardingSummaryRow(
+                icon = Icons.Filled.Extension,
+                label = s.doneProviderLabel,
+                value = providerSummary,
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            OnboardingSummaryRow(
+                icon = Icons.Filled.WorkspacePremium,
+                label = s.doneAccountLabel,
+                value = accountSummary,
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            OnboardingSummaryRow(
+                icon = Icons.Filled.AutoAwesome,
+                label = s.doneAppearanceLabel,
+                value = appearanceSummary,
             )
         }
+        Spacer(Modifier.height(12.dp))
+        CpText(
+            text = s.doneHint,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = Int.MAX_VALUE,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
     }
 }
 
@@ -1236,24 +1340,19 @@ private fun OnboardingDonePage(
 @Composable
 private fun OnboardingAccountPlaceholder(modifier: Modifier) {
     val s = cpStrings().onboarding
-    OnboardingScrollColumn(modifier) {
-        OnboardingColumn {
+    OnboardingStepLayout(
+        modifier = modifier,
+        intro = {
             OnboardingHeader(
                 eyebrow = s.stepProgress(4, 5),
                 title = s.accountPlaceholderTitle,
                 description = s.accountPlaceholderBody,
             )
-        }
-    }
+        },
+    ) { }
 }
 
-/**
- * 欢迎页的语言切换胶囊。
- *
- * 语言必须在第一步就能改：后面几步的正文如果读不懂，用户没有第二次机会。
- * 菜单只列真实存在的语言，选中即写入 `AppModel` —— 文案通过 `LocalCpStrings`
- * 立即重组合，不需要重启。
- */
+/** 首步可直接转到音源切换。 */
 @Composable
 private fun OnboardingProviderPill(
     label: String,
@@ -1267,63 +1366,73 @@ private fun OnboardingProviderPill(
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.heightIn(min = CpSpacing.touchTarget).padding(horizontal = 14.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 imageVector = Icons.Rounded.Extension,
                 contentDescription = label,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(18.dp),
             )
-            CpText(
-                text = value,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
+            Box(Modifier.weight(1f, fill = false)) {
+                CpText(
+                    text = value,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
             Icon(
                 imageVector = Icons.Filled.SwapHoriz,
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(18.dp),
             )
         }
     }
 }
 
 @Composable
-private fun OnboardingLanguagePill() {
+private fun OnboardingLanguagePill(
+    current: AppLanguage,
+    onSelectLanguage: (AppLanguage) -> Unit,
+) {
     val s = cpStrings()
-    val current by AppModel.appLanguageFlow.collectAsState()
     var expanded by remember { mutableStateOf(false) }
     val currentLabel = when (current) {
         AppLanguage.SYSTEM -> s.language.optionSystem
         AppLanguage.ZH_HANS -> s.language.optionZhHans
         AppLanguage.ENGLISH -> s.language.optionEnglish
     }
-    Box {
+    BoxWithConstraints {
+        val compact = maxWidth < 272.dp * LocalDensity.current.fontScale
         Surface(
             onClick = { expanded = true },
+            modifier = Modifier.semantics { if (compact) stateDescription = currentLabel },
             shape = CircleShape,
             color = cpCardSurface(),
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.heightIn(min = CpSpacing.touchTarget).padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
                     imageVector = Icons.Filled.Language,
                     contentDescription = s.onboarding.languageLabel,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(18.dp),
                 )
-                CpText(
-                    text = currentLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                )
+                if (compact) {
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(20.dp))
+                } else {
+                    CpText(
+                        text = currentLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
             }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -1360,7 +1469,7 @@ private fun OnboardingLanguagePill() {
                     },
                     onClick = {
                         expanded = false
-                        AppModel.setAppLanguage(language)
+                        onSelectLanguage(language)
                     },
                 )
             }

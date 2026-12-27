@@ -108,15 +108,18 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
     val supportsComments = rememberActiveProviderSupports(ProviderCapability.COMMENTS)
     val isExpressive = config.style == MobilePlayerStyle.Expressive
     val threePaneActive = isExpressive && config.threePaneEnabled
-    var lyricsExpanded by rememberSaveable { mutableStateOf(false) }
+    val panes = rememberPlayerPanels()
+    var lyricsExpanded by panes.lyrics
     var threePanePage by rememberSaveable { mutableIntStateOf(1) }
-    var showQueue by remember { mutableStateOf(false) }
+    var playerSheet by panes.sheet
+    val showQueue = playerSheet == PlayerSheet.Queue
+    val showComments = playerSheet == PlayerSheet.Comments && supportsComments
     val keyboardSurfaceActive = LocalKeyboardSurfaceActive.current
     val queueEntry = remember {
         QueueToggleRegistry.Entry(
             surfaceActive = keyboardSurfaceActive,
             priority = 2,
-            onToggle = { showQueue = !showQueue },
+            onToggle = { playerSheet = if (playerSheet == PlayerSheet.Queue) null else PlayerSheet.Queue },
         )
     }
     SideEffect { queueEntry.surfaceActive = keyboardSurfaceActive }
@@ -124,7 +127,6 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
         QueueToggleRegistry.register(queueEntry)
         onDispose { QueueToggleRegistry.unregister(queueEntry) }
     }
-    var showComments by remember { mutableStateOf(false) }
     val more = rememberPlayerMoreSheetState()
     var isImmersiveActive by remember { mutableStateOf(false) }
 
@@ -349,8 +351,8 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
                 onSkipPrevious = onSkipPrev,
                 onLike = { AppModel.toggleFavoriteOf(state.currentTrack?.id) },
                 onArtistClick = onArtist,
-                onQueue = { showQueue = true },
-                onComments = { showComments = true },
+                onQueue = { playerSheet = PlayerSheet.Queue },
+                onComments = { playerSheet = PlayerSheet.Comments },
                 onCast = { more.showDevicePicker = true },
                 onMore = { more.showMoreMenu = true },
                 onSongInfoAndQuality = { more.showSongInfo = true },
@@ -392,8 +394,8 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
                 onSkipPrevious = onSkipPrev,
                 onLike = { AppModel.toggleFavoriteOf(state.currentTrack?.id) },
                 onArtistClick = onArtist,
-                onQueue = { showQueue = true },
-                onComments = { showComments = true },
+                onQueue = { playerSheet = PlayerSheet.Queue },
+                onComments = { playerSheet = PlayerSheet.Comments },
                 onMore = { more.showMoreMenu = true },
                 onCast = { more.showDevicePicker = true },
                 onShuffle = onShuffle,
@@ -414,9 +416,9 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
         }
     }
 
-    if (showComments && supportsComments) {
+    if (showComments) {
         state.currentTrack?.let { track ->
-            ModernCommentBottomSheet(track.id) { showComments = false }
+            ModernCommentBottomSheet(track.id) { playerSheet = null }
         }
     }
     if (showQueue) {
@@ -430,7 +432,7 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
             onRemove = onRemoveQueue,
             onMove = onMoveQueue,
             onClear = onClearQueue,
-            onClose = { showQueue = false },
+            onClose = { playerSheet = null },
             shuffleEnabled = state.shuffleEnabled,
             repeatMode = state.repeatMode,
             onShuffle = onShuffle,
@@ -444,7 +446,7 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
     PlayerMoreSheets(
         state = state,
         sheets = more,
-        onOpenComments = if (supportsComments) ({ showComments = true }) else null,
+        onOpenComments = if (supportsComments) ({ playerSheet = PlayerSheet.Comments }) else null,
     )
 }
 

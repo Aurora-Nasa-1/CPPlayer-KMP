@@ -28,10 +28,9 @@ import cp.player.app.ui.component.CpText
 import cp.player.app.ui.screen.onboarding.OnboardingActionButton
 import cp.player.app.ui.screen.onboarding.OnboardingCard
 import cp.player.app.ui.screen.onboarding.OnboardingChips
-import cp.player.app.ui.screen.onboarding.OnboardingColumn
 import cp.player.app.ui.screen.onboarding.OnboardingHeader
 import cp.player.app.ui.screen.onboarding.OnboardingNotice
-import cp.player.app.ui.screen.onboarding.OnboardingScrollColumn
+import cp.player.app.ui.screen.onboarding.OnboardingStepLayout
 import cp.player.app.ui.theme.cpCardSurface
 
 /**
@@ -73,8 +72,9 @@ internal fun OnboardingLoginPage(
     loginPane: @Composable () -> Unit,
 ) {
     val s = cpStrings()
-    OnboardingScrollColumn(modifier) {
-        OnboardingColumn {
+    OnboardingStepLayout(
+        modifier = modifier,
+        intro = {
             OnboardingHeader(
                 eyebrow = s.onboarding.stepProgress(stepIndex + 1, stepCount),
                 title = providerName?.let { s.onboarding.accountAs(it) } ?: s.onboarding.accountTitle,
@@ -91,56 +91,54 @@ internal fun OnboardingLoginPage(
                     ),
                 )
             }
-
-            Spacer(Modifier.height(16.dp))
-
-            when {
-                !hasProvider -> NoProviderLoginCard(
-                    onGoToProvider = onGoToProvider,
-                    onContinue = onContinue,
-                )
-                isLogged -> LoginSuccessCard(
-                    nickname = nickname,
-                    providerName = providerName,
-                    onContinue = onContinue,
-                )
-                else -> {
-                    message?.let {
-                        OnboardingNotice(text = it)
-                        Spacer(Modifier.height(10.dp))
-                    }
-                    verifyUrl?.let { url ->
-                        SecurityVerificationCard(
-                            verifyUrl = url,
-                            onOpenWebview = onOpenVerifyUrl,
-                            onDismiss = onDismissVerify,
-                            onCopyUrl = onCopyVerifyUrl,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                    }
-                    if (qrRestored) {
-                        OnboardingNotice(text = s.account.qrRestored, isError = true)
-                        Spacer(Modifier.height(10.dp))
-                    }
-
-                    loginPane()
-
-                    Spacer(Modifier.height(12.dp))
-                    OnboardingActionButton(
-                        label = s.onboarding.loginLater,
-                        onClick = onContinue,
-                        icon = Icons.Filled.Person,
-                        tonal = true,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    CpText(
-                        text = s.onboarding.loginLaterNote,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        maxLines = Int.MAX_VALUE,
-                    )
+        },
+    ) {
+        when {
+            !hasProvider -> NoProviderLoginCard(
+                onGoToProvider = onGoToProvider,
+                onContinue = onContinue,
+            )
+            isLogged -> LoginSuccessCard(
+                nickname = nickname,
+                providerName = providerName,
+                onContinue = onContinue,
+            )
+            else -> {
+                message?.let {
+                    OnboardingNotice(text = it)
+                    Spacer(Modifier.height(10.dp))
                 }
+                verifyUrl?.let { url ->
+                    SecurityVerificationCard(
+                        verifyUrl = url,
+                        onOpenWebview = onOpenVerifyUrl,
+                        onDismiss = onDismissVerify,
+                        onCopyUrl = onCopyVerifyUrl,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+                if (qrRestored) {
+                    OnboardingNotice(text = s.account.qrRestored, isError = true)
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                loginPane()
+
+                Spacer(Modifier.height(12.dp))
+                OnboardingActionButton(
+                    label = s.onboarding.loginLater,
+                    onClick = onContinue,
+                    icon = Icons.Filled.Person,
+                    tonal = true,
+                )
+                Spacer(Modifier.height(6.dp))
+                CpText(
+                    text = s.onboarding.loginLaterNote,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = Int.MAX_VALUE,
+                )
             }
         }
     }
@@ -170,7 +168,7 @@ private fun NoProviderLoginCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
+                maxLines = Int.MAX_VALUE,
             )
             Spacer(Modifier.height(6.dp))
             CpText(
@@ -192,7 +190,7 @@ private fun NoProviderLoginCard(
                     text = s.onboarding.guestContinue,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = Int.MAX_VALUE,
                 )
             }
         }
@@ -228,14 +226,14 @@ private fun LoginSuccessCard(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
+                maxLines = Int.MAX_VALUE,
             )
             CpText(
                 text = s.onboarding.loginSuccess(providerName ?: s.account.currentProvider),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
+                maxLines = Int.MAX_VALUE,
             )
             Spacer(Modifier.height(2.dp))
             OnboardingActionButton(

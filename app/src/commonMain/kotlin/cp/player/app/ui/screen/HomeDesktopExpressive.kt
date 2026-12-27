@@ -3,7 +3,6 @@ package cp.player.app.ui.screen
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,14 +25,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -43,86 +39,43 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.anim.CoverFlight
 import cp.player.app.ui.component.CpCoverPlaceholder
-import cp.player.app.ui.component.CpPlayPauseButton
 import cp.player.app.ui.component.CpPlayingEqualizer
-import cp.player.app.ui.component.CpSplitButton
 import cp.player.app.ui.component.CpText
-import cp.player.app.ui.component.CpWavyProgress
 import cp.player.app.ui.component.LazyScrollRow
+import cp.player.app.ui.component.LocalContentLayout
 import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.PlaylistCoverCard
 import cp.player.app.ui.component.SectionHeader
 import cp.player.app.ui.component.cpBounceClickable
 import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.isTabletLayout
-import cp.player.app.ui.component.rememberActiveProviderSupports
 import cp.player.app.ui.component.rememberPressLatch
 import cp.player.app.ui.component.uniqueLazyKeys
-import cp.player.app.ui.theme.CpExpTitle
 import cp.player.app.ui.theme.CpMotion
+import cp.player.app.ui.theme.CpText as Type
 import cp.player.app.ui.theme.CpTypography
 import cp.player.app.ui.theme.cpCardSurface
-import cp.player.app.ui.theme.cpIsCjkScript
 import cp.player.app.ui.theme.rememberCpCornerShape
-import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.music.AlbumSummary
 import cp.player.core.music.ArtistSummary
 import cp.player.core.music.PlaylistSummary
 import cp.player.core.music.RankingSummary
 import cp.player.core.music.TrackSummary
-import cp.player.core.provider.ProviderCapability
 
-/**
- * 桌面首页的 M3E 表现力版式。
- *
- * ### 为什么单独成文件
- * `HomeScreen.kt` 里那套「问候 → 巨卡 + 并排卡 → 三个等宽快捷条 → 2×4 行网格 →
- * 封面栅格 → 封面栅格 → 封面栅格」的骨架是**五条同构横幅**：每段都是「标题行 + 等分格子」，
- * 层级只能靠字号区分，读起来像一张张表。这里的每个区块换一种**版式族**：
- *
- * | 区块 | 旧版式 | 新版式 |
- * |---|---|---|
- * | 每日推荐 | 左卡 + 右侧「正在播放」卡（两块并排） | 一整块**舞台**：左侧大字报 + 右侧封面/播放翼 |
- * | 快捷入口 | 三个等宽胶囊 | **非对称 bento**（1.7 : 1 : 1，主入口带副标题与波形） |
- * | 最近播放 | 2 行 × 4 列等分行 | **横向轨道**（宽卡，可滚） |
- * | 发现歌单 | 六列等分栅格 | **multi-browse 轮播**（大小交替、可横扫） |
- * | 排行榜 | 3×2 封面卡栅格 | **榜单板**（大号名次 + 行，首列加宽） |
- * | 新碟 / 歌手 | 封面栅格 / 圆形栅格 | 横向轨道（小封面 / 圆头像） |
- *
- * 只动版式与样式：所有回调、状态、数据来源都不变（`HomeActions` 一个都没删）。
- */
-
-// ============================================================ 页头
-
-/**
- * 页头：左大字问候，右动作簇。
- *
- * 与旧版差异只在**对齐与呼吸**：改成底对齐（问候的基线与右侧按钮底边齐平），
- * 按钮从 44dp 提到 48dp，问候与副标题压到 2dp —— 页头更紧、更像报刊刊头，
- * 把视觉重量让给下面那块舞台。
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun DesktopHomeMasthead(
@@ -132,23 +85,25 @@ internal fun DesktopHomeMasthead(
     onOpenSearch: () -> Unit,
 ) {
     val greeting = homeTimeGreeting()
+    val layout = LocalContentLayout.current
+    val compact = layout?.short == true || layout?.largeText == true || layout?.useWideFeed == false
     val chromeActive = LocalWindowChromeActive.current
     // 平板宽轨已有 rail 搜索 FAB + 壳层顶栏搜索，页头再放一颗就是第三个搜索入口；
     // 桌面端没有系统标题栏时的窗口 chrome 仍靠这颗（!chromeActive 分支不变）。
     val isTablet = isTabletLayout()
     Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Bottom,
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             CpText(
                 text = greeting,
-                style = CpExpTitle.hero(greeting),
+                style = if (compact) Type.headlineSmallEmphasized else Type.headlineLargeEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
             )
-            if (subtitle.isNotBlank()) {
+            if (!compact && subtitle.isNotBlank()) {
                 CpText(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
@@ -161,17 +116,18 @@ internal fun DesktopHomeMasthead(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FilledTonalButton(
-                onClick = onOpenAlbumWall,
-                shapes = ButtonDefaults.shapes(),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                ),
-            ) {
-                Icon(cp.player.app.ui.wall.PosterWallIcon, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                CpText(posterWallLabel)
+            if (posterWallLabel.isNotBlank()) {
+                if (compact) {
+                    FilledTonalIconButton(onClick = onOpenAlbumWall, shapes = IconButtonDefaults.shapes()) {
+                        Icon(cp.player.app.ui.wall.PosterWallIcon, posterWallLabel)
+                    }
+                } else {
+                    FilledTonalButton(onClick = onOpenAlbumWall, shapes = ButtonDefaults.shapes()) {
+                        Icon(cp.player.app.ui.wall.PosterWallIcon, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        CpText(posterWallLabel)
+                    }
+                }
             }
             if (!chromeActive && !isTablet) {
                 FilledTonalIconButton(
@@ -179,332 +135,11 @@ internal fun DesktopHomeMasthead(
                     shapes = IconButtonDefaults.shapes(),
                     modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(Icons.Filled.Search, contentDescription = null)
+                    Icon(Icons.Filled.Search, contentDescription = cpStrings().navigation.tabSearch)
                 }
             }
         }
     }
-}
-
-// ============================================================ 每日推荐舞台
-
-/**
- * 每日推荐**舞台**：左翼大字报（曲名 + 接下来两首 + 播放全部），右翼一张**贴边满高封面**。
- *
- * 旧版是两块并排的卡（左 1.45 : 右 1），各有各的圆角、底色与内边距，中间一道 20dp 缝 ——
- * 读起来是「两个组件」而不是「一个焦点」。
- *
- * ⚠️ 右翼的形状是这一版的关键：封面**宽度 = 舞台高度**（正方）、上下左右全部贴边，
- * 于是左右分割落在 2 : 1 上。上一版把 172dp 的封面摆在右半的留白正中，
- * 四周全是空，1200dp 宽的舞台看上去就是「比例不协调」——留白不是留白，是没排完的版面。
- */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun DesktopDailyHero(
-    songs: List<TrackSummary>,
-    nowPlaying: State<NowPlayingSnapshot>,
-    actions: HomeActions,
-    compact: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    if (songs.isEmpty()) return
-    val scheme = MaterialTheme.colorScheme
-    val container = scheme.primaryContainer
-    val onContainer = scheme.onPrimaryContainer
-    val glow = scheme.tertiary
-    val lead = songs.firstOrNull()
-    val totalMs = songs.sumOf { it.durationMs }
-    val heroHeight = if (compact) 336.dp else 400.dp
-    // 封面按舞台宽度比例取宽而不是写死：桌面正方形满高贴边（宽=高），
-    // 平板窄档封面约占舞台 40%（600dp 窗口约 240dp），避免挤压左翼大字报。
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val coverWidth = if (compact) (maxWidth * 0.40f).coerceIn(200.dp, 260.dp) else heroHeight
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(heroHeight)
-            .clip(cp.player.app.ui.theme.rememberCpCornerShape(if (compact) 32.dp else 40.dp))
-            .background(container)
-            // 右上角一团同族暖光：让整块紫面有光源方向，而不是一片平涂。
-            .drawBehind {
-                val center = Offset(size.width * 0.82f, size.height * 0.10f)
-                val radius = size.maxDimension * 0.86f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        0f to glow.copy(alpha = 0.26f),
-                        0.48f to glow.copy(alpha = 0.08f),
-                        1f to Color.Transparent,
-                        center = center,
-                        radius = radius,
-                    ),
-                    radius = radius,
-                    center = center,
-                )
-            },
-    ) {
-        Row(Modifier.fillMaxSize()) {
-            // ── 左翼：大字报 + 「接下来」两首 ──
-            Column(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .padding(start = if (compact) 26.dp else 36.dp, end = if (compact) 20.dp else 28.dp, top = 28.dp, bottom = 28.dp),
-            ) {
-                HeroEyebrow(
-                    label = cpStrings().home.dailyTitle,
-                    meta = "${songs.size} 首 · ${formatTimeMs(totalMs)}",
-                    onContainer = onContainer,
-                )
-                Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
-                CpText(
-                    text = lead?.name.orEmpty(),
-                    style = heroDisplayStyle(lead?.name.orEmpty(), compact),
-                    color = onContainer,
-                    maxLines = 2,
-                    minLines = 1,
-                )
-                if (!lead?.artist.isNullOrBlank()) {
-                    Spacer(Modifier.height(10.dp))
-                    CpText(
-                        text = lead?.artist.orEmpty(),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = onContainer.copy(alpha = 0.76f),
-                        maxLines = 1,
-                    )
-                }
-                // 「接下来」两首：左翼中段原本是一大片空白（大字报 + 底部按钮，中间什么都没有），
-                // 补两条真实可播的曲目，舞台才立得住，也顺手给日推一个「从这里开始听」的入口。
-                val upcoming = remember(songs, compact) {
-                    songs.drop(1).take(if (compact) 1 else 2)
-                }
-                if (upcoming.isNotEmpty()) {
-                    Spacer(Modifier.height(if (compact) 12.dp else 16.dp))
-                    upcoming.forEachIndexed { index, item ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { actions.onPlayDailyTrack(item) }
-                                .padding(horizontal = 4.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            CpText(
-                                text = "0${index + 2}",
-                                style = CpTypography.timecode(MaterialTheme.typography.labelMedium),
-                                color = onContainer.copy(alpha = 0.44f),
-                                maxLines = 1,
-                            )
-                            CpText(
-                                text = item.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = onContainer.copy(alpha = 0.84f),
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f),
-                            )
-                            CpText(
-                                text = formatTimeMs(item.durationMs),
-                                style = CpTypography.timecode(MaterialTheme.typography.labelSmall),
-                                color = onContainer.copy(alpha = 0.44f),
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                CpSplitButton(
-                    onLeadingClick = { lead?.let(actions.onPlayDailyTrack) },
-                    leadingContent = {
-                        Icon(Icons.Filled.PlayArrow, null, Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        CpText(cpStrings().library.playAll, fontWeight = FontWeight.SemiBold)
-                    },
-                    onTrailingClick = actions.onOpenDaily,
-                    trailingContent = {
-                        Icon(Icons.AutoMirrored.Filled.QueueMusic, null, Modifier.size(20.dp))
-                    },
-                    modifier = Modifier.width(if (compact) 232.dp else 286.dp).height(56.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = onContainer,
-                        contentColor = container,
-                    ),
-                )
-            }
-
-            // ── 右翼：满高方形封面，贴容器右边缘（不留白）──
-            HeroCoverPanel(
-                songs = songs,
-                snapshot = nowPlaying.value,
-                onTogglePlayPause = actions.onTogglePlayPause,
-                onOpenPlayer = actions.onOpenPlayer,
-                modifier = Modifier.width(coverWidth).fillMaxHeight(),
-            )
-        }
-    }
-    }
-}
-
-/** 舞台左上角的小标签 + 时长统计。 */
-@Composable
-private fun HeroEyebrow(label: String, meta: String, onContainer: Color) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Surface(shape = CircleShape, color = onContainer.copy(alpha = 0.12f)) {
-            Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(Icons.Filled.Equalizer, null, Modifier.size(14.dp), tint = onContainer)
-                CpText(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = onContainer,
-                )
-            }
-        }
-        CpText(
-            text = meta,
-            style = MaterialTheme.typography.labelMedium,
-            color = onContainer.copy(alpha = 0.68f),
-            maxLines = 1,
-        )
-    }
-}
-
-/** 舞台标题排印：比 `CpExpTitle.hero` 再大一档，CJK 只轻微拉伸。 */
-@Composable
-private fun heroDisplayStyle(text: String, compact: Boolean): androidx.compose.ui.text.TextStyle {
-    val cjk = text.cpIsCjkScript()
-    val base = if (compact) 32.sp else 42.sp
-    return MaterialTheme.typography.displaySmall.copy(
-        fontSize = if (cjk) base else base * 1.06f,
-        lineHeight = if (cjk) base * 1.12f else base * 1.16f,
-        fontWeight = FontWeight.Black,
-        letterSpacing = (-0.6).sp,
-        textGeometricTransform = TextGeometricTransform(scaleX = if (cjk) 1.04f else 1.12f),
-    )
-}
-
-/**
- * 舞台右翼：**贴边的满高封面**，在播信息压在封面底部的暗渐变上。
- *
- * 为什么不是「留白里摆一张小封面」：舞台是整页最宽的一块（1200+dp），
- * 中间塞一张 172dp 的图，四周全是空 —— 比例一眼就不对（像海报留白过大）。
- * 现在封面按舞台高度铺满右侧、宽度 = 高度（正方），右边缘直接贴容器圆角，
- * 视觉上成为「舞台的封面墙」，左翼大字报与它形成 2:1 的稳定分割。
- */
-@Composable
-private fun HeroCoverPanel(
-    songs: List<TrackSummary>,
-    snapshot: NowPlayingSnapshot,
-    onTogglePlayPause: () -> Unit,
-    onOpenPlayer: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val s = cpStrings()
-    val lead = songs.firstOrNull()
-    val track = snapshot.track
-    val progress = if (snapshot.durationMs > 0) {
-        snapshot.positionMs.toFloat() / snapshot.durationMs
-    } else {
-        0f
-    }
-    Box(modifier) {
-        LandingArtwork(track?.coverUrl ?: lead?.coverUrl, Modifier.fillMaxSize())
-        if (track != null) {
-            // 压暗只在**有字要压**的时候加：没有在播时留一层黑底渐变，
-            // 会让封面看起来「下半截脏了」—— 那层渐变没有承载任何信息。
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(
-                        0.46f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.74f),
-                    ),
-                ),
-            )
-            Column(
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenPlayer)
-                    .padding(start = 22.dp, end = 22.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                CpText(
-                    text = if (snapshot.isPlaying) s.home.nowPlaying else s.home.paused,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White.copy(alpha = 0.74f),
-                    maxLines = 1,
-                )
-                CpText(
-                    text = track.name,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
-                )
-                CpText(
-                    text = track.artist,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.78f),
-                    maxLines = 1,
-                )
-                Spacer(Modifier.height(2.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    CpWavyProgress(
-                        progress = progress,
-                        color = Color.White,
-                        trackColor = Color.White.copy(alpha = 0.26f),
-                        waveFlowing = snapshot.isPlaying,
-                        modifier = Modifier.weight(1f),
-                    )
-                    CpPlayPauseButton(
-                        isPlaying = snapshot.isPlaying,
-                        onClick = onTogglePlayPause,
-                        size = 40.dp,
-                        containerColor = Color.White,
-                        contentColor = Color.Black,
-                    )
-                }
-                CpText(
-                    text = "${formatTimeMs(snapshot.positionMs)} / " +
-                        if (snapshot.durationMs > 0) formatTimeMs(snapshot.durationMs) else "--:--",
-                    style = CpTypography.timecode(MaterialTheme.typography.labelSmall),
-                    color = Color.White.copy(alpha = 0.66f),
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-// ============================================================ 快捷入口（提级双卡）
-
-/**
- * 桌面端快捷入口：本地曲库 / 私人 FM / 心动模式 / 最近播放四条并排一行、等宽等高。
- * 本地模式下私人 FM 与心动模式整条不出现，只剩两条仍并排在同一行，不留空位。
- *
- * 实现收在 [DesktopHomeQuickEntries]（`MusicLandingParts.kt`），这里只是桌面入口点；
- * 手机端仍是上排彩卡 + 下排次级行的两排版式，不共用这一列。
- */
-@Composable
-internal fun DesktopQuickEntries(
-    actions: HomeActions,
-    dailyAvailable: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    DesktopHomeQuickEntries(actions = actions, dailyAvailable = dailyAvailable, modifier = modifier)
 }
 
 // ============================================================ 最近播放轨道
@@ -526,8 +161,12 @@ internal fun DesktopRecentRail(
     if (tracks.isEmpty()) return
     val s = cpStrings()
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        // 平板（600dp）一张 320dp 卡占大半屏；卡宽取可用宽度的 72% 并夹在 260..320dp，桌面仍是 320dp。
-        val cardWidth = (maxWidth * 0.72f).coerceIn(260.dp, 320.dp)
+        // 不足一屏时优先显示完整曲目，否则露出下一张卡片，提示横滑。
+        val available = (maxWidth - 4.dp).coerceAtLeast(0.dp)
+        val visible = minOf(tracks.size, ((available + 12.dp) / 264.dp).toInt().coerceIn(1, 5))
+        val peek = if (visible < tracks.size) 48.dp else 0.dp
+        val cardWidth = ((available - 12.dp * (visible - 1) - peek) / visible)
+            .coerceIn(212.dp, 360.dp).coerceAtMost(available)
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SectionHeader(
                 title = s.home.recentTitle,
@@ -589,14 +228,14 @@ private fun RecentRailCard(
         onClick = onClick,
         interactionSource = interactionSource,
         modifier = modifier
-            .height(68.dp)
+            .heightIn(min = 72.dp)
             .cpPressScale(interactionSource, pressedScale = 0.98f),
         shape = rememberCpCornerShape(cardCorner),
         color = if (isCurrent) scheme.secondaryContainer else cpCardSurface(),
         contentColor = if (isCurrent) scheme.onSecondaryContainer else scheme.onSurface,
     ) {
         Row(
-            Modifier.fillMaxSize().padding(horizontal = 10.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -637,7 +276,7 @@ private fun RecentRailCard(
                 colors = IconButtonDefaults.iconButtonColors(
                     contentColor = subtitleColor,
                 ),
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     Icons.Filled.MoreVert,

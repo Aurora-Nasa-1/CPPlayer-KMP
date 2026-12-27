@@ -1,7 +1,6 @@
 package cp.player.app.ui.screen
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -119,7 +118,7 @@ internal fun RailShortcutItem(
         icon = {
             Icon(
                 if (selected) shortcut.selectedIcon else shortcut.unselectedIcon,
-                contentDescription = label,
+                contentDescription = if (railExpanded) null else label,
                 modifier = Modifier.size(24.dp),
             )
         },
@@ -128,39 +127,25 @@ internal fun RailShortcutItem(
                 CpText(
                     label,
                     style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
                 )
             }
         } else {
             null
         },
         railExpanded = railExpanded,
-        colors = WideNavigationRailItemDefaults.colors(
-            selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            selectedTextColorTopIconPosition = MaterialTheme.colorScheme.onSecondaryContainer,
-            selectedTextColorStartIconPosition = MaterialTheme.colorScheme.onSecondaryContainer,
-            selectedIndicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        ),
         indicatorPadding = WideNavigationRailItemDefaults.indicatorPadding(
             railExpanded = railExpanded,
         ),
     )
 }
 
-/** 宽轨里主 tab 与快捷项之间的分隔（收起态只留一段空白）。 */
-@Composable
-internal fun RailGroupSpacer(railExpanded: Boolean) {
-    Box(Modifier.size(if (railExpanded) 8.dp else 4.dp))
+/** 手机横屏主动收紧顶部空间，系统栏交给 WideNavigationRail 的 WindowInsets。 */
+internal fun railContentPadding(railExpanded: Boolean, short: Boolean = false): PaddingValues = when {
+    short -> PaddingValues(horizontal = if (railExpanded) 12.dp else 0.dp, vertical = 4.dp)
+    railExpanded -> PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+    else -> WideNavigationRailDefaults.ContentPadding
 }
-
-/** 宽轨内容的内边距：与 M3 默认一致，展开态左右略宽。 */
-internal fun railContentPadding(railExpanded: Boolean): PaddingValues =
-    if (railExpanded) {
-        PaddingValues(horizontal = 12.dp, vertical = 12.dp)
-    } else {
-        WideNavigationRailDefaults.ContentPadding
-    }
 
 /** 宽轨内容的纵向排布：顶部对齐并留 4dp 呼吸。 */
 internal fun railArrangement(): Arrangement.Vertical =

@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -38,17 +39,18 @@ import cp.player.app.auth.QrLoginStore
 import cp.player.app.i18n.NavigationStrings
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.isAndroidPlatform
-import cp.player.app.presentation.SocialAvailability
+import cp.player.app.presentation.SocialNavigation
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.component.BottomBarHideState
+import cp.player.app.ui.component.CpBreakpoints
 import cp.player.app.ui.component.LocalActiveProvider
 import cp.player.app.ui.component.LocalIsExpanded
 import cp.player.app.ui.component.LocalShellTopBarScrollState
 import cp.player.app.ui.component.LocalWindowAdaptiveInfo
 import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.ShellTopBarHost
+import cp.player.app.ui.component.isCompactHeight
 import cp.player.app.ui.component.isTabletLayout
-import cp.player.app.ui.component.isWindowAdaptiveExpanded
 import cp.player.app.ui.navigation.AppNavKey
 import cp.player.app.ui.navigation.LocalPlayerOverlayController
 import cp.player.app.ui.navigation.MainDestination
@@ -104,6 +106,13 @@ internal val DYNAMIC_TAB =
 internal val LIBRARY_TAB =
     TabItem(TAB_LIBRARY, MainDestination.Library, { it.tabLibrary }, Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic)
 
+/** 保留共同目的地的稳定 key，折叠设备跨过 600dp 时不重置搜索栈。 */
+internal fun mainTabsForWindow(isTablet: Boolean, social: SocialNavigation): List<TabItem> = when {
+    social.dynamicAsTab -> listOf(HOME_TAB, DYNAMIC_TAB, LIBRARY_TAB)
+    isTablet && social.dynamicAvailable -> listOf(HOME_TAB, SEARCH_TAB, DYNAMIC_TAB, LIBRARY_TAB)
+    else -> listOf(HOME_TAB, SEARCH_TAB, LIBRARY_TAB)
+}
+
 /**
  * 主壳层：桌面侧栏 / 平板导航轨 / 手机底栏三套外观共用一条 Nav3 多栈（[rememberMainNavState]）。
  *
@@ -122,19 +131,9 @@ class MainScreen : RoutePage {
         val activeProvider by AppModel.activeProviderFlow.collectAsState()
         val socialNavigation = socialNavigationState(activeProvider)
         val isTablet = isTabletLayout()
-        val tabletDynamicAvailable = socialNavigation.feed == SocialAvailability.Available
-        val tabletMessagesAvailable = socialNavigation.inbox == SocialAvailability.Available
         val dynamicAvailable = socialNavigation.dynamicAvailable
-        val dynamicAsTab = socialNavigation.dynamicAsTab
         val showMessages = socialNavigation.showMessages
-        val tabs = remember(isTablet, tabletDynamicAvailable, dynamicAsTab) {
-            when {
-                isTablet && tabletDynamicAvailable -> listOf(HOME_TAB, DYNAMIC_TAB, LIBRARY_TAB)
-                isTablet -> listOf(HOME_TAB, LIBRARY_TAB)
-                dynamicAsTab -> listOf(HOME_TAB, DYNAMIC_TAB, LIBRARY_TAB)
-                else -> listOf(HOME_TAB, SEARCH_TAB, LIBRARY_TAB)
-            }
-        }
+        val tabs = remember(isTablet, socialNavigation) { mainTabsForWindow(isTablet, socialNavigation) }
         val availableTabIds = remember(tabs) { tabs.map { it.destination.id } }
         val searchTabAvailable = tabs.any { it.key == TAB_SEARCH }
         val dynamicTabAvailable = tabs.any { it.key == TAB_DYNAMIC }
@@ -189,15 +188,15 @@ class MainScreen : RoutePage {
 
         // 侧栏快捷入口：三端共用一份设置，能力不支持的条目在各自壳里再裁剪。
         val navShortcuts by AppModel.navShortcutsFlow.collectAsState()
-        val railShortcuts = remember(navShortcuts, tabletMessagesAvailable) {
-            navShortcuts.mapNotNull { key -> railShortcut(key, messagesAvailable = tabletMessagesAvailable) }
+        val railShortcuts = remember(navShortcuts, showMessages) {
+            navShortcuts.mapNotNull { key -> railShortcut(key, messagesAvailable = showMessages) }
         }
         // 平板宽轨主 Tab 根页没有壳层顶栏（见平板分支的 hideTabletShellTopBar），消息的唯一入口
         // 收敛到 rail 快捷项：用户在快捷项设置里把它关掉时按默认顺序补齐，避免平板上无处可去。
-        // 能力不可用时 tabletMessagesAvailable 为 false，railShortcut 本就返回 null，不补。
-        val tabletRailShortcuts = remember(railShortcuts, tabletMessagesAvailable) {
+        // 用户选择隐藏消息或音源不支持时，侧栏与顶栏均不补入口。
+        val tabletRailShortcuts = remember(railShortcuts, showMessages) {
             val messageShortcut = if (
-                tabletMessagesAvailable && railShortcuts.none { it.key == NavShortcuts.MESSAGES }
+                showMessages && railShortcuts.none { it.key == NavShortcuts.MESSAGES }
             ) {
                 railShortcut(NavShortcuts.MESSAGES, messagesAvailable = true)
             } else {
@@ -214,8 +213,12 @@ class MainScreen : RoutePage {
                 railShortcuts.toMutableList().apply { add(insertAt, messageShortcut) }
             }
         }
-        // 默认收缩为 rail：宽屏首屏优先给内容区，展开态由用户主动切换。
-        var sidebarCollapsed by remember { mutableStateOf(true) }
+        // 宽桌面直接展示歌单与文字标签。用户手动收展后，其选择优先于窗口默认值。
+        val window = LocalWindowAdaptiveInfo.current
+        val large = window?.windowSizeClass
+            ?.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_LARGE_LOWER_BOUND) == true
+        var sidebarOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
+        val sidebarCollapsed = sidebarOverride ?: !large
         // 手机侧边导航抽屉（窄屏由顶栏菜单按钮打开）。
         var mobileSideSheetOpen by remember { mutableStateOf(false) }
         // 消息面板右栏是否已经打开了某个会话（= 屏幕底部多了一条固定输入栏）。
@@ -366,11 +369,8 @@ class MainScreen : RoutePage {
             DesktopShell.pageCanGoForward = mainNav.canGoForward
         }
 
-        val expanded = isWindowAdaptiveExpanded()
-        val medium = !expanded &&
-            LocalWindowAdaptiveInfo.current
-                ?.windowSizeClass
-                ?.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND) == true
+        val expanded = LocalIsExpanded.current
+        val useRail = CpBreakpoints.isAtLeastMedium(window)
         val hasHardwareKeyboard = LocalHardwareKeyboardConnected.current
         val tabletExpanded = expanded &&
             ((isAndroidPlatform() && !hasHardwareKeyboard) || DesktopShell.isMobileMode)
@@ -480,7 +480,6 @@ class MainScreen : RoutePage {
         val shellTopBarState = rememberTopAppBarState()
         Box(Modifier.fillMaxSize()) {
             CompositionLocalProvider(
-                LocalIsExpanded provides expanded,
                 LocalActiveProvider provides activeProvider,
                 LocalShellTopBarScrollState provides shellTopBarState,
             ) {
@@ -489,9 +488,12 @@ class MainScreen : RoutePage {
                     // 都不按路由重建 behavior，也不把 heightOffset/contentOffset 清零。用户在当前
                     // 界面把顶栏滚到收缩或展开后，切换界面会保持同一状态；页面登记的 behavior 也
                     // 复用这个 TopAppBarState（见 AppScaffold 与 PlaylistDetailScreen）。
-                    val scrollBehavior = TopAppBarDefaults
-                        .exitUntilCollapsedScrollBehavior(state = shellTopBarState)
-                    val isVerticalNav = expanded || isTablet
+                    val scrollBehavior = if (isCompactHeight()) {
+                        TopAppBarDefaults.pinnedScrollBehavior(state = shellTopBarState)
+                    } else {
+                        TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = shellTopBarState)
+                    }
+                    val isVerticalNav = useRail
                     // 移动端两种布局（窄屏 / 平板宽轨）共用**一条**顶栏：路由页不自绘，而是把
                     // 标题 / 返回 / 动作登记到这里（见 `ShellTopBarClaim`）。桌面展开态由
                     // AppTopBar 内部让位给窗口 chrome，宿主仍可存在，但不会画第二条顶栏。
@@ -520,7 +522,7 @@ class MainScreen : RoutePage {
                             isVerticalNav = isVerticalNav,
                             showMessages = showMessages,
                             sidebarCollapsed = sidebarCollapsed,
-                            onToggleSidebarCollapse = { sidebarCollapsed = !sidebarCollapsed },
+                            onToggleSidebarCollapse = { sidebarOverride = !sidebarCollapsed },
                             onSelectTab = selectTab,
                             onSelectTabByKey = selectTabByKey,
                             onSelectDestination = selectDestination,
@@ -535,10 +537,12 @@ class MainScreen : RoutePage {
                             pageTitle = pageTitle,
                             shellTopBarHost = shellTopBarHost,
                             shellClaim = shellClaim,
-                            shellTopBarDrawn = shellTopBarDrawn,
+                            // 带键盘的平板在主标签根页已有侧栏和页头。只有替换了搜索标签时才需保留搜索动作。
+                            shellTopBarDrawn = shellTopBarDrawn &&
+                                !(isTablet && !routeOnTop && mainNav.currentDestination.isPrimaryTab && searchTabAvailable),
                             barScroll = barScroll,
                         )
-                    } else if (medium || tabletExpanded) {
+                    } else if (useRail) {
                         RailMainShell(
                             isTablet = isTablet,
                             routeOnTop = routeOnTop,
@@ -580,7 +584,6 @@ class MainScreen : RoutePage {
                             dynamicAvailable = dynamicAvailable,
                             dynamicTabAvailable = dynamicTabAvailable,
                             showMessages = showMessages,
-                            tabletMessagesAvailable = tabletMessagesAvailable,
                             railShortcuts = railShortcuts,
                             mobileSideSheetOpen = mobileSideSheetOpen,
                             onMobileSideSheetOpenChange = { mobileSideSheetOpen = it },

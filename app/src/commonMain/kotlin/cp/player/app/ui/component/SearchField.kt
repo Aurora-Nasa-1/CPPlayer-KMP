@@ -12,9 +12,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.indication
@@ -23,8 +23,8 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -37,7 +37,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -77,7 +78,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
@@ -87,6 +87,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -522,16 +523,16 @@ fun CpSearchField(
     )
     val borderColor by animateColorAsState(
         targetValue = when {
-            focused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.68f)
+            focused -> MaterialTheme.colorScheme.primary
             hovered -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
+            else -> Color.Transparent
         },
         animationSpec = CpMotion.effectsFast(),
         label = "cpSearchFieldBorderColor",
     )
     val borderWidth by animateDpAsState(
         targetValue = when {
-            focused -> if (compact) 1.dp else 1.5.dp
+            focused -> if (compact) 1.dp else 2.dp
             else -> 0.75.dp
         },
         animationSpec = CpMotion.spatialFast(),
@@ -576,7 +577,7 @@ fun CpSearchField(
                     .clip(CpShapes.full)
                     .background(background)
                     .border(borderWidth, borderColor, CpShapes.full)
-                    .padding(horizontal = if (compact) 12.dp else 16.dp),
+                    .padding(start = if (compact) 12.dp else 16.dp, end = if (compact) 12.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
@@ -602,9 +603,9 @@ fun CpSearchField(
                     enter = fadeIn(CpMotion.effectsFast()) + scaleIn(CpMotion.spatialFast(), initialScale = 0.75f),
                     exit = fadeOut(CpMotion.effectsFast()) + scaleOut(CpMotion.spatialFast(), targetScale = 0.75f),
                 ) {
-                    val clearSize = if (compact) 22.dp else 32.dp
+                    val clearSize = if (compact) 22.dp else CpSpacing.touchTarget
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.width(4.dp))
+                        if (compact) Spacer(Modifier.width(4.dp))
                         Box(
                             modifier = Modifier
                                 .size(clearSize)
@@ -619,7 +620,7 @@ fun CpSearchField(
                                 CpAppBarIcons.Close,
                                 contentDescription = s.library.trackSearchClear,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(clearSize * 0.65f),
+                                modifier = Modifier.size(if (compact) 15.dp else 22.dp),
                             )
                         }
                     }
@@ -629,9 +630,9 @@ fun CpSearchField(
                     enter = fadeIn(CpMotion.effectsFast()) + scaleIn(CpMotion.spatialFast(), initialScale = 0.75f),
                     exit = fadeOut(CpMotion.effectsFast()) + scaleOut(CpMotion.spatialFast(), targetScale = 0.75f),
                 ) {
-                    val actionSize = if (compact) 24.dp else 34.dp
+                    val actionSize = if (compact) 24.dp else CpSpacing.touchTarget
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.width(4.dp))
+                        if (compact) Spacer(Modifier.width(4.dp))
                         Box(
                             modifier = Modifier
                                 .size(actionSize)
@@ -646,13 +647,13 @@ fun CpSearchField(
                                 CpAppBarIcons.Forward,
                                 contentDescription = submitContentDescription ?: s.library.searchFieldHint,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(actionSize * 0.58f),
+                                modifier = Modifier.size(if (compact) 14.dp else 22.dp),
                             )
                         }
                     }
                 }
                 if (extraTrailingAction != null) {
-                    Spacer(Modifier.width(4.dp))
+                    if (compact) Spacer(Modifier.width(4.dp))
                     extraTrailingAction()
                 }
             }
@@ -660,13 +661,8 @@ fun CpSearchField(
     )
 }
 
-/**
- * 页面内搜索框的高度。
- *
- * 52dp 而不是 M3 文本框的 56dp：这里只有一行单行文本、两侧图标也各小一档，
- * 撑到 56dp 会显得空。
- */
-val CpSearchFieldHeight: Dp = 52.dp
+/** 页面内搜索框给 48dp 操作区上下留出 4dp。 */
+val CpSearchFieldHeight: Dp = 56.dp
 
 /**
  * 紧凑档的高度分界：≤ 这个高度就换小一档的图标尺寸。
@@ -675,12 +671,7 @@ val CpSearchFieldHeight: Dp = 52.dp
  */
 private val CpSearchFieldCompactHeight: Dp = 40.dp
 
-/**
- * 带 M3E 展开收起动效的建议浮层包装。
- *
- * 外层保留 `wrapContentHeight(unbounded = true)`，防止父容器的固定高度（如标题栏 44dp、
- * 搜索框 52dp）截断多行建议。
- */
+/** 标题栏浮层超出标题栏本身。页面内建议使用下方结果槽的实际高度。 */
 @Composable
 fun CpAnimatedSuggestionDropdown(
     visible: Boolean,
@@ -691,7 +682,7 @@ fun CpAnimatedSuggestionDropdown(
     compact: Boolean = false,
 ) {
     Box(
-        modifier = modifier.wrapContentHeight(align = Alignment.Top, unbounded = true),
+        modifier = modifier.wrapContentHeight(align = Alignment.Top, unbounded = compact),
     ) {
         AnimatedVisibility(
             visible = visible && suggestions.isNotEmpty(),
@@ -731,18 +722,32 @@ fun CpSearchSuggestionPanel(
 ) {
     Surface(
         modifier = modifier
-            .wrapContentHeight(align = Alignment.Top, unbounded = true)
+            .heightIn(max = 480.dp)
             .animateContentSize(animationSpec = CpMotion.spatialFast()),
         shape = if (compact) MaterialTheme.shapes.large else MaterialTheme.shapes.largeIncreased,
         color = cpElevatedSurface(),
         tonalElevation = 2.dp,
         shadowElevation = 6.dp,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
     ) {
-        Column(Modifier.padding(vertical = 6.dp)) {
-            suggestions.forEachIndexed { index, suggestion ->
+        val list = rememberLazyListState()
+        // 包括从第一项向上回绕到末项的情况。在可视区内移动高亮时保持列表位置。
+        LaunchedEffect(suggestions, highlightedIndex, list.layoutInfo.viewportSize.height) {
+            val target = highlightedIndex.takeIf { it in suggestions.indices } ?: 0
+            val view = list.layoutInfo
+            val row = view.visibleItemsInfo.firstOrNull { it.index == target }
+            if (suggestions.isNotEmpty() && (row == null || row.offset < view.viewportStartOffset ||
+                    row.offset + row.size > view.viewportEndOffset)
+            ) {
+                list.scrollToItem(target)
+            }
+        }
+        LazyColumn(
+            state = list,
+            contentPadding = PaddingValues(vertical = 6.dp),
+        ) {
+            items(suggestions.size) { index ->
                 SuggestionRow(
-                    suggestion = suggestion,
+                    suggestion = suggestions[index],
                     highlighted = index == highlightedIndex,
                     compact = compact,
                     onPick = onPick,
@@ -759,6 +764,7 @@ private fun SuggestionRow(
     compact: Boolean,
     onPick: (String) -> Unit,
 ) {
+    val pick by rememberUpdatedState(onPick)
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
     val rowBackground = when {
@@ -784,17 +790,17 @@ private fun SuggestionRow(
                             if (released) PressInteraction.Release(press) else PressInteraction.Cancel(press),
                         )
                     },
-                    onTap = { onPick(suggestion) },
+                    onTap = { pick(suggestion) },
                 )
             }
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 onClick(label = suggestion) {
-                    onPick(suggestion)
+                    pick(suggestion)
                     true
                 }
             }
-            .heightIn(min = if (compact) 38.dp else 44.dp)
+            .heightIn(min = if (compact) 38.dp else CpSpacing.touchTarget)
             .padding(horizontal = 12.dp, vertical = if (compact) 8.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

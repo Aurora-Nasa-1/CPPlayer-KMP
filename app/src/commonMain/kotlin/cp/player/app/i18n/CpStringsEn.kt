@@ -2135,10 +2135,8 @@ object CpStringsEn : CpStrings {
         override val loadIncompleteTitle = "Some recommendations didn't load"
         override val loadFailed = "Could not load"
         override val localModeTitle = "Local music mode"
-        override val localModeNoteDesktop =
-            "No online provider plugin is installed. Use Shuffle local or Local library above to play or scan music on this device."
-        override val localModeNoteMobile =
-            "No online provider plugin is installed. Use Shuffle local or Local library above to play or manage music on this device."
+        override val localModeNoteDesktop = "Scan or import music from this device to listen offline."
+        override val localModeNoteMobile = localModeNoteDesktop
         override val openLocalLibrary = "Open local library"
         override val noPersonalizedTitle = "No personalized picks yet"
         override val noPersonalizedNote = "Sign in to sync your daily songs and playlists"

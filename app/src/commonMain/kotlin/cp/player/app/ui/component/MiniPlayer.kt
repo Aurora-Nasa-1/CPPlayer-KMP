@@ -3,7 +3,6 @@ package cp.player.app.ui.component
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpChromeSurface
 import cp.player.app.ui.theme.cpElevatedSurface
-import cp.player.app.ui.theme.cpSheetSurface
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.LocalPureBlack
 
@@ -25,7 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -277,6 +276,7 @@ fun SharedTransitionScope.MiniPlayer(
         MaterialTheme.colorScheme.surfaceContainerLow
     },
     shellOutlineVariant: Color = MaterialTheme.colorScheme.outlineVariant,
+    sideToolbar: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val track = state.currentTrack ?: return
@@ -285,6 +285,34 @@ fun SharedTransitionScope.MiniPlayer(
     val progress = if (state.durationMs > 0) {
         (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
     } else 0f
+    if (sideToolbar) {
+        val favorite by AppModel.currentFavoriteFlow.collectAsState()
+        LandscapePlaybackToolbar(
+            title = track.name,
+            isPlaying = state.isPlaying,
+            isBuffering = state.isBuffering,
+            isFavorite = favorite,
+            progress = progress,
+            onOpen = onClick,
+            onTogglePlay = onTogglePlay,
+            onPrevious = onSkipPrev,
+            onNext = onSkipNext,
+            onFavorite = { AppModel.toggleFavoriteOf(track.id) },
+            modifier = modifier,
+        ) {
+            MiniCover(
+                track = track,
+                hideCover = hideCover,
+                coverCorner = 20.dp,
+                coverShape = CircleShape,
+                isPlaying = state.isPlaying,
+                animatedVisibilityScope = animatedVisibilityScope,
+                size = 40.dp,
+                contentScale = ContentScale.Crop,
+            )
+        }
+        return
+    }
     val desktop = LocalWindowChromeActive.current
     val isTablet = isTabletLayout()
     val presentation = resolveMiniPlayerPresentation(
@@ -884,22 +912,9 @@ fun SharedTransitionScope.MiniPlayer(
                                 Spacer(Modifier.weight(1f))
                             }
                         }
-                        val actionBtnSize = if (isTabletFloating) 34.dp else 40.dp
-                        val actionIconSize = if (isTabletFloating) 20.dp else 24.dp
-                        // 主按钮跟着形态一起长：贴底后手指落点更宽松，中间过程连续插值，不会跳尺寸。
-                        val playBtnSize by animateDpAsState(
-                            targetValue = when {
-                                isMobileFloating -> lerp(42.dp, 46.dp, floatingMorph)
-                                isMobileDocked -> 42.dp
-                                isTabletFloating -> 38.dp
-                                else -> 42.dp
-                            },
-                            animationSpec = CpMotion.spatial(),
-                            label = "miniPlayerPlayButtonSize",
-                        )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(if (isMobileDocked) 6.dp else 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             if (isTabletFloating) {
                                 MiniBarIconButton(
@@ -907,14 +922,14 @@ fun SharedTransitionScope.MiniPlayer(
                                     contentDescription = if (isFavorite) s.player.unlike else s.player.like,
                                     onClick = { AppModel.toggleFavoriteOf(track.id) },
                                     active = isFavorite,
-                                    size = actionBtnSize,
-                                    iconSize = 18.dp,
+                                    size = 48.dp,
+                                    iconSize = 22.dp,
                                 )
                             }
                             CpPlayPauseButton(
                                 isPlaying = state.isPlaying,
                                 onClick = onTogglePlay,
-                                size = playBtnSize,
+                                size = 48.dp,
                                 isLoading = state.isBuffering,
                             )
                             // 下一首**始终在**：旧胶囊态会把它整块撤掉，收到底栏那一刻按钮凭空消失，
@@ -923,8 +938,8 @@ fun SharedTransitionScope.MiniPlayer(
                                 icon = Icons.Rounded.SkipNext,
                                 contentDescription = s.player.nextTrack,
                                 onClick = onSkipNext,
-                                size = actionBtnSize,
-                                iconSize = actionIconSize,
+                                size = 48.dp,
+                                iconSize = 24.dp,
                                 tint = if (useTonalFloatingPill) tonalPillInk else MaterialTheme.colorScheme.onSurface,
                             )
                         }
@@ -941,7 +956,7 @@ fun SharedTransitionScope.MiniPlayer(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(20.dp)
-                            .padding(horizontal = if (isDesktopDocked) 16.dp else 16.dp),
+                            .padding(horizontal = 16.dp),
                     )
                     if (isDesktopDocked) {
                         Spacer(Modifier.height(2.dp))

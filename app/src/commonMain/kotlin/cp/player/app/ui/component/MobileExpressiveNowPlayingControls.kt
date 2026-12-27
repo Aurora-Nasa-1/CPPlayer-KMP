@@ -1,11 +1,8 @@
 package cp.player.app.ui.component
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -99,7 +98,6 @@ internal fun ExpressivePlayerBottomDock(
             onSeek = onSeek,
             expressiveStyle = true,
             useWavy = config.useWavySeekBar,
-            showLabels = !config.posterMode,
         )
         CpExpressiveTransportCluster(
             isPlaying = state.isPlaying,
@@ -108,7 +106,7 @@ internal fun ExpressivePlayerBottomDock(
             onTogglePlay = onTogglePlay,
             onNext = onSkipNext,
             compact = metrics.compact,
-            buttonHeight = metrics.transportHeight,
+            buttonHeight = metrics.transportHeight * config.controlsScale.coerceIn(0.85f, 1.15f),
             modifier = Modifier.testTag("player-play-pause"),
         )
         state.error?.takeIf(String::isNotBlank)?.let { error ->
@@ -116,7 +114,8 @@ internal fun ExpressivePlayerBottomDock(
                 error, modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.error, textAlign = TextAlign.Center,
-                maxLines = 3,
+                maxLines = if (metrics.compact) 1 else 3,
+                reveal = if (metrics.compact) CpTextReveal.Marquee else CpTextReveal.None,
             )
         }
         val playMode = resolveMergedPlayMode(state.repeatMode, state.shuffleEnabled)
@@ -171,15 +170,7 @@ internal fun ExpressivePlayerBottomDock(
     }
 }
 
-/**
- * M3E 三段式顶栏页面指示器：**紧凑胶囊内的三个点**。
- *
- * - 外层为 22dp 高的微弱吨位圆角胶囊，与顶栏按钮材质一致，紧致不散落；
- * - 未选中 = 5dp 圆点、`onSurfaceVariant` 36% 透明度；
- * - 选中 = 14dp 圆头短横、主题 primary，随横滑偏移连续插值过渡；
- * - 点间留白 5dp，整串视觉宽约 49dp，窄屏下绝对居中也不挤压两侧按钮；
- * - 每个点保持 32dp 纵向热区与完整无障碍语义标签。
- */
+/** 每个可选页面占用独立的触控区域，指示条跟随横滑进度变化。 */
 @Composable
 internal fun ExpressiveThreePaneDots(
     currentPage: Int,
@@ -198,52 +189,35 @@ internal fun ExpressiveThreePaneDots(
         )
     }
     val pagePosition = (currentPage + currentPageOffsetFraction).coerceIn(0f, labels.lastIndex.toFloat())
-    val inactiveColor = colors.onSurfaceVariant.copy(alpha = 0.36f)
-    val activeColor = colors.primary
-    Box(
-        modifier = modifier.testTag("three-pane-dots"),
-        contentAlignment = Alignment.Center,
+    Row(
+        modifier = modifier
+            .width(144.dp)
+            .testTag("three-pane-dots")
+            .selectableGroup(),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 视觉胶囊 22dp 高（外框比 32dp 热区上下各内缩 5dp）
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .padding(vertical = 5.dp)
-                .clip(CircleShape)
-                .background(colors.onSurface.copy(alpha = 0.09f))
-                .border(0.5.dp, colors.outlineVariant.copy(alpha = 0.14f), CircleShape),
-        )
-        Row(
-            modifier = Modifier.padding(horizontal = 5.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            labels.forEachIndexed { index, label ->
-                val activeFraction = (1f - abs(pagePosition - index)).coerceIn(0f, 1f)
-                val dotWidth = lerpDp(5.dp, 14.dp, activeFraction)
-                val dotColor = lerpColor(inactiveColor, activeColor, activeFraction)
-                Box(
-                    modifier = Modifier
-                        .height(32.dp)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            role = Role.Tab,
-                            onClickLabel = s.player.switchToTab(label),
-                            onClick = { onSelect(index) },
-                        )
-                        .padding(horizontal = 2.5.dp)
-                        .semantics { contentDescription = s.player.switchToTab(label) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .width(dotWidth)
-                            .height(5.dp)
-                            .clip(CircleShape)
-                            .background(dotColor),
+        labels.forEachIndexed { index, label ->
+            val activeFraction = (1f - abs(pagePosition - index)).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(CircleShape)
+                    .selectable(
+                        selected = currentPage == index,
+                        role = Role.Tab,
+                        onClick = { onSelect(index) },
                     )
-                }
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .width(lerpDp(8.dp, 28.dp, activeFraction))
+                        .height(8.dp)
+                        .clip(CircleShape)
+                        .background(lerpColor(colors.outline, colors.primary, activeFraction)),
+                )
             }
         }
     }
@@ -348,7 +322,7 @@ internal fun LyricsMinimalControlBar(
         label = "lyricsMinimalPlayCorner",
     )
     val collapseCorner by animateDpAsState(
-        targetValue = if (collapsePressed) 12.dp else 21.dp,
+        targetValue = if (collapsePressed) 12.dp else 24.dp,
         animationSpec = CpMotion.spatialFast(),
         label = "lyricsMinimalCollapseCorner",
     )
@@ -361,20 +335,21 @@ internal fun LyricsMinimalControlBar(
             onClick = onTogglePlay,
             modifier = Modifier
                 .size(48.dp)
+                .semantics { contentDescription = s.player.playOrPause(state.isPlaying) }
                 .cpPressScale(playInteraction, pressedScale = 0.90f)
                 .testTag("player-play-pause"),
             shape = cp.player.app.ui.theme.rememberCpCornerShape(playCorner.coerceAtLeast(0.dp)),
-            color = colors.surfaceContainerHighest.copy(alpha = 0.88f),
-            contentColor = colors.onSurface,
+            color = colors.primary,
+            contentColor = colors.onPrimary,
             interactionSource = playInteraction,
         ) {
             Box(contentAlignment = Alignment.Center) {
                 if (state.isBuffering) {
-                    CpLoadingIndicator(Modifier.size(22.dp), color = colors.onSurface)
+                    CpLoadingIndicator(Modifier.size(22.dp), color = colors.onPrimary)
                 } else {
                     Icon(
                         imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = s.player.playOrPause(state.isPlaying),
+                        contentDescription = null,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -392,7 +367,7 @@ internal fun LyricsMinimalControlBar(
         Surface(
             onClick = onCollapseLyrics,
             modifier = Modifier
-                .size(42.dp)
+                .size(48.dp)
                 .cpPressScale(collapseInteraction, pressedScale = 0.90f)
                 .testTag("player-lyrics-toggle"),
             shape = cp.player.app.ui.theme.rememberCpCornerShape(collapseCorner.coerceAtLeast(0.dp)),
@@ -404,7 +379,7 @@ internal fun LyricsMinimalControlBar(
                 Icon(
                     imageVector = Icons.Rounded.Lyrics,
                     contentDescription = s.player.lyricsCollapse,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(24.dp),
                 )
             }
         }

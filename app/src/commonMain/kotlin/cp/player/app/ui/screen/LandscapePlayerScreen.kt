@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,8 +24,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -36,22 +36,17 @@ import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,17 +54,27 @@ import androidx.compose.ui.unit.sp
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.presentation.navigation.AppRoute
+import cp.player.app.ui.component.CpConnectedIconAction
+import cp.player.app.ui.component.CpExpressiveConnectedIconCluster
+import cp.player.app.ui.component.CpExpressiveTransportCluster
 import cp.player.app.ui.component.CpSpacing
+import cp.player.app.ui.component.CpTrackMorphArtwork
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LyricContent
 import cp.player.app.ui.component.PlayerMoreSheets
+import cp.player.app.ui.component.PlayerSheet
 import cp.player.app.ui.component.PlayerTimeline
 import cp.player.app.ui.component.QueueContent
 import cp.player.app.ui.component.TrackArtistText
 import cp.player.app.ui.component.cpFluidBackground
 import cp.player.app.ui.component.rememberActiveProviderSupports
 import cp.player.app.ui.component.rememberPlayerMoreSheetState
+import cp.player.app.ui.component.rememberPlayerModeBarSegments
+import cp.player.app.ui.component.rememberPlayerPanels
+import cp.player.app.ui.component.rememberResolvedCoverShapeIndex
+import cp.player.app.ui.model.MobilePlayerStyle
 import cp.player.app.ui.navigation.LocalAppNavigator
+import cp.player.app.ui.theme.rememberCpCornerShape
 import cp.player.core.playback.PlaybackUiState
 import cp.player.core.provider.ProviderCapability
 import kotlinx.coroutines.flow.Flow
@@ -106,57 +111,141 @@ internal fun LandscapePlayerScreen(
     val fluid by AppModel.fluidBackgroundFlow.collectAsState()
     val config by AppModel.mobilePlayerCustomConfigFlow.collectAsState()
     val supportsComments = rememberActiveProviderSupports(ProviderCapability.COMMENTS)
-    var selection by rememberSaveable { mutableStateOf<LandscapePanel?>(null) }
-    val panel = selection.takeUnless { it == LandscapePanel.Comments && !supportsComments }
+    val panes = rememberPlayerPanels()
+    var sheet by panes.sheet
+    var lyricsExpanded by panes.lyrics
+    val panel = when {
+        sheet == PlayerSheet.Queue -> LandscapePanel.Queue
+        sheet == PlayerSheet.Comments && supportsComments -> LandscapePanel.Comments
+        lyricsExpanded -> LandscapePanel.Lyrics
+        else -> null
+    }
 
-    val heading: @Composable (Boolean) -> Unit = { large ->
+    fun togglePanel(target: LandscapePanel) {
+        val next = target.takeUnless { it == panel }
+        lyricsExpanded = next == LandscapePanel.Lyrics
+        sheet = when (next) {
+            LandscapePanel.Queue -> PlayerSheet.Queue
+            LandscapePanel.Comments -> PlayerSheet.Comments
+            else -> null
+        }
+    }
+
+    val expressive = config.style == MobilePlayerStyle.Expressive
+    val heading: @Composable (Boolean) -> Unit = { allowLarge ->
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                CpText(
-                    track.name,
-                    modifier = titleModifier,
-                    style = if (large) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
-                    color = colors.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                    emphasized = true,
-                    maxLines = 1,
-                    marqueeEnabled = state.isPlaying && !transitionRunning,
-                )
-                TrackArtistText(
-                    track = track,
-                    modifier = artistModifier,
-                    onArtistClick = { navigator.push(AppRoute.UserProfile(it.id, it.name, it.resourceId)) },
-                    style = if (large) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                )
+            // 播放和进度区先测量。按剩余高度选择双行或并排标题，保留歌手的跳转操作。
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val type = MaterialTheme.typography
+                val density = LocalDensity.current
+                val hasArtist = track.artist.isNotBlank()
+                val large = allowLarge && maxHeight >= with(density) {
+                    type.headlineSmall.lineHeight.toDp() + if (hasArtist) type.bodyLarge.lineHeight.toDp() else 0.dp
+                }
+                val inline = hasArtist && maxHeight < with(density) {
+                    type.titleMedium.lineHeight.toDp() + type.bodyMedium.lineHeight.toDp()
+                }
+                val title: @Composable (Modifier) -> Unit = { slot ->
+                    CpText(
+                        track.name,
+                        modifier = slot.then(titleModifier),
+                        style = if (large) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                        emphasized = true,
+                        maxLines = 1,
+                        marqueeEnabled = state.isPlaying && !transitionRunning,
+                    )
+                }
+                val artist: @Composable (Modifier) -> Unit = { slot ->
+                    TrackArtistText(
+                        track = track,
+                        modifier = slot.then(artistModifier),
+                        onArtistClick = { navigator.push(AppRoute.UserProfile(it.id, it.name, it.resourceId)) },
+                        style = if (large) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                if (inline) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        title(Modifier.weight(0.62f))
+                        artist(Modifier.weight(0.38f))
+                    }
+                } else {
+                    Column {
+                        title(Modifier)
+                        if (hasArtist) artist(Modifier)
+                    }
+                }
             }
-            IconButton(onClick = onLike) {
-                Icon(
-                    if (state.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    if (state.isFavorite) s.player.unfavoriteTrack else s.player.favoriteTrack,
-                    modifier = Modifier.size(CpSpacing.playerFavoriteIcon),
-                    tint = if (state.isFavorite) colors.primary else colors.onSurfaceVariant,
-                )
+            if (!expressive) {
+                IconButton(onClick = onLike) {
+                    Icon(
+                        if (state.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        if (state.isFavorite) s.player.unfavoriteTrack else s.player.favoriteTrack,
+                        modifier = Modifier.size(CpSpacing.playerFavoriteIcon),
+                        tint = if (state.isFavorite) colors.primary else colors.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
+    val shapeIndex = rememberResolvedCoverShapeIndex(track.id, config.coverShapeMode, config.coverFixedShapeIndex)
     val cover: @Composable (Dp) -> Unit = { size ->
-        val shape = MaterialTheme.shapes.large
-        Artwork(track.coverUrl, Modifier.size(size).then(artworkModifier).shadow(10.dp, shape).clip(shape), size)
-    }
-    val transport: @Composable (Float) -> Unit = { scale ->
-        PlayerTimeline(state, positionFlow, initialPositionMs, onSeek)
-        PlayerTransportRow(
-            state = state,
-            onTogglePlay = onTogglePlay,
-            onSkipNext = onSkipNext,
-            onSkipPrev = onSkipPrev,
-            onRepeat = onRepeat,
-            onShuffle = onShuffle,
-            scale = scale,
-            modifier = Modifier.fillMaxWidth(),
+        val coverModifier = Modifier.size(size).then(artworkModifier).then(
+            if (expressive) Modifier.clickable(onClickLabel = s.player.togglePosterMode) {
+                AppModel.updateMobilePlayerCustomConfig { it.copy(posterMode = !it.posterMode) }
+            } else Modifier,
         )
+        if (expressive && config.posterMode) {
+            CpTrackMorphArtwork(
+                trackKey = track.id,
+                isBuffering = state.isBuffering,
+                isPlaying = state.isPlaying,
+                fixedPolygonIndex = shapeIndex,
+                modifier = coverModifier,
+            ) {
+                Artwork(track.coverUrl, Modifier.fillMaxSize(), size)
+            }
+        } else {
+            val shape = rememberCpCornerShape(config.coverCornerDp.coerceIn(8, 40).dp)
+            Artwork(track.coverUrl, coverModifier.shadow(config.coverElevationDp.coerceIn(0, 32).dp, shape).clip(shape), size)
+        }
+    }
+    val transport: @Composable (Float, Dp) -> Unit = { scale, height ->
+        PlayerTimeline(
+            state, positionFlow, initialPositionMs, onSeek,
+            expressiveStyle = expressive,
+            useWavy = config.useWavySeekBar,
+            showTimeLabels = height >= 168.dp,
+        )
+        if (expressive) {
+            CpExpressiveTransportCluster(
+                isPlaying = state.isPlaying,
+                isBuffering = state.isBuffering,
+                onPrevious = onSkipPrev,
+                onTogglePlay = onTogglePlay,
+                onNext = onSkipNext,
+                buttonHeight = (64.dp * scale * config.controlsScale)
+                    .coerceAtMost(if (height < 224.dp) 56.dp else 84.dp),
+            )
+        } else {
+            PlayerTransportRow(
+                state = state,
+                onTogglePlay = onTogglePlay,
+                onSkipNext = onSkipNext,
+                onSkipPrev = onSkipPrev,
+                onRepeat = onRepeat,
+                onShuffle = onShuffle,
+                scale = scale,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 
     Box(
@@ -170,51 +259,76 @@ internal fun LandscapePlayerScreen(
         contentAlignment = Alignment.Center,
     ) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-            val tight = maxHeight < 340.dp
-            val bodyHeight = (maxHeight - 62.dp).coerceAtLeast(1.dp)
+            val tight = maxHeight / LocalDensity.current.fontScale.coerceAtLeast(1f) < 360.dp
+            val outerGap = if (maxHeight < 300.dp) 0.dp else 8.dp
+            val bodyHeight = (maxHeight - CpSpacing.touchTarget - outerGap).coerceAtLeast(1.dp)
+            val controlGap = if (bodyHeight < 228.dp) 0.dp else 4.dp
             val gutter = if (maxWidth < 600.dp) 16.dp else 28.dp
             val closedCover = minOf(bodyHeight - 8.dp, maxWidth * 0.42f, 288.dp).coerceAtLeast(1.dp)
-            val closedControls = minOf(312.dp, (maxWidth - closedCover - gutter).coerceAtLeast(1.dp))
-            val groupWidth = if (panel == null) closedCover + gutter + closedControls else minOf(maxWidth, 740.dp)
+            val closedControls = minOf(376.dp, (maxWidth - closedCover - gutter).coerceAtLeast(1.dp))
+            val groupWidth = if (panel == null) closedCover + gutter + closedControls else minOf(maxWidth, 840.dp)
 
             Column(
-                Modifier.widthIn(max = groupWidth).fillMaxWidth().height(bodyHeight + 48.dp),
+                Modifier.widthIn(max = groupWidth).fillMaxWidth().height(bodyHeight + CpSpacing.touchTarget),
             ) {
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Rounded.KeyboardArrowDown, s.player.collapsePlayer, tint = colors.onSurface)
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(shape = CircleShape, color = colors.surfaceContainerHigh.copy(alpha = 0.62f)) {
-                            Row(Modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                LandscapePanelButton(Icons.Rounded.Lyrics, s.player.showLyrics, panel == LandscapePanel.Lyrics) {
-                                    selection = LandscapePanel.Lyrics.takeUnless { it == panel }
-                                }
-                                LandscapePanelButton(Icons.AutoMirrored.Rounded.QueueMusic, s.player.showQueue, panel == LandscapePanel.Queue) {
-                                    selection = LandscapePanel.Queue.takeUnless { it == panel }
-                                }
-                                if (supportsComments) {
-                                    LandscapePanelButton(Icons.AutoMirrored.Rounded.Comment, s.player.showComments, panel == LandscapePanel.Comments) {
-                                        selection = LandscapePanel.Comments.takeUnless { it == panel }
-                                    }
-                                }
-                            }
+                    if (expressive) {
+                        val modes = rememberPlayerModeBarSegments(state, onShuffle, onRepeat, onLike)
+                        CpExpressiveConnectedIconCluster(
+                            actions = modes.map { mode ->
+                                CpConnectedIconAction(mode.icon, mode.contentDescription, mode.onClick, mode.active)
+                            },
+                        )
+                    }
+                    val panels = buildList {
+                        add(
+                            CpConnectedIconAction(
+                                icon = Icons.Rounded.Lyrics,
+                                contentDescription = s.player.showLyrics,
+                                onClick = { togglePanel(LandscapePanel.Lyrics) },
+                                selected = panel == LandscapePanel.Lyrics,
+                            ),
+                        )
+                        add(
+                            CpConnectedIconAction(
+                                icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                contentDescription = s.player.showQueue,
+                                onClick = { togglePanel(LandscapePanel.Queue) },
+                                selected = panel == LandscapePanel.Queue,
+                            ),
+                        )
+                        if (supportsComments) {
+                            add(
+                                CpConnectedIconAction(
+                                    icon = Icons.AutoMirrored.Rounded.Comment,
+                                    contentDescription = s.player.showComments,
+                                    onClick = { togglePanel(LandscapePanel.Comments) },
+                                    selected = panel == LandscapePanel.Comments,
+                                ),
+                            )
                         }
                         if (panel == LandscapePanel.Lyrics) {
-                            LandscapePanelButton(
-                                Icons.Rounded.Translate,
-                                if (config.showTranslation) s.player.closeLyricsTranslation else s.player.lyricsTranslation,
-                                config.showTranslation,
-                            ) { AppModel.updateMobilePlayerCustomConfig { it.copy(showTranslation = !it.showTranslation) } }
+                            add(
+                                CpConnectedIconAction(
+                                    icon = Icons.Rounded.Translate,
+                                    contentDescription = if (config.showTranslation) s.player.closeLyricsTranslation else s.player.lyricsTranslation,
+                                    onClick = {
+                                        AppModel.updateMobilePlayerCustomConfig { it.copy(showTranslation = !it.showTranslation) }
+                                    },
+                                    selected = config.showTranslation,
+                                ),
+                            )
                         }
-                        IconButton(onClick = { sheets.showMoreMenu = true }) {
-                            Icon(Icons.Rounded.MoreHoriz, s.player.more, tint = colors.onSurface)
-                        }
+                        add(CpConnectedIconAction(Icons.Rounded.MoreHoriz, s.player.more, { sheets.showMoreMenu = true }))
                     }
+                    CpExpressiveConnectedIconCluster(actions = panels)
                 }
                 Row(
                     Modifier.fillMaxWidth().weight(1f),
@@ -224,40 +338,41 @@ internal fun LandscapePlayerScreen(
                     if (panel == null) {
                         cover(closedCover)
                         Column(
-                            Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            Modifier.weight(1f).fillMaxHeight(),
+                            verticalArrangement = Arrangement.spacedBy(controlGap, Alignment.CenterVertically),
                         ) {
-                            heading(true)
-                            transport((closedControls / 244.dp).coerceIn(0.76f, 1f))
+                            Box(Modifier.weight(1f, fill = false)) { heading(true) }
+                            transport((closedControls / 244.dp).coerceIn(0.76f, 1f), bodyHeight)
                         }
                     } else {
-                        val controlWidth = (groupWidth * 0.40f).coerceIn(166.dp, 292.dp)
+                        val controlWidth = (groupWidth * 0.42f).coerceIn(180.dp, 320.dp)
                         Column(
-                            Modifier.widthIn(max = controlWidth).weight(0.40f, fill = false)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            Modifier.widthIn(max = controlWidth).weight(0.42f, fill = false).fillMaxHeight(),
+                            verticalArrangement = Arrangement.spacedBy(controlGap, Alignment.CenterVertically),
                         ) {
-                            val coverSize = minOf(controlWidth * 0.62f, (bodyHeight - 226.dp).coerceAtLeast(64.dp))
-                            if (tight) {
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    cover(44.dp)
-                                    Box(Modifier.weight(1f)) { heading(false) }
+                            BoxWithConstraints(Modifier.weight(1f, fill = false).fillMaxWidth()) {
+                                if (tight || maxHeight < 156.dp) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        cover(CpSpacing.touchTarget)
+                                        Box(Modifier.weight(1f)) { heading(false) }
+                                    }
+                                } else {
+                                    val coverSize = minOf(controlWidth * 0.62f, maxHeight - 84.dp)
+                                    Column {
+                                        Box(Modifier.fillMaxWidth().padding(bottom = 4.dp)) { cover(coverSize) }
+                                        heading(false)
+                                    }
                                 }
-                            } else {
-                                Box(Modifier.fillMaxWidth().padding(bottom = 4.dp), contentAlignment = Alignment.CenterStart) {
-                                    cover(coverSize)
-                                }
-                                heading(false)
                             }
-                            transport((controlWidth / 244.dp).coerceIn(0.70f, 0.94f))
+                            transport((controlWidth / 244.dp).coerceIn(0.70f, 0.94f), bodyHeight)
                         }
                         AnimatedContent(
                             targetState = panel,
-                            modifier = Modifier.weight(0.60f).fillMaxHeight().clip(MaterialTheme.shapes.large),
+                            modifier = Modifier.weight(0.58f).fillMaxHeight().clip(MaterialTheme.shapes.large),
                             transitionSpec = { fadeIn() togetherWith fadeOut() },
                             label = "landscapePlayerPanel",
                         ) { active ->
@@ -302,27 +417,4 @@ internal fun LandscapePlayerScreen(
         }
     }
     PlayerMoreSheets(state, sheets)
-}
-
-@Composable
-private fun LandscapePanelButton(
-    image: ImageVector,
-    label: String,
-    active: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier.size(44.dp).semantics { selected = active },
-    ) {
-        Surface(
-            modifier = Modifier.size(36.dp),
-            shape = CircleShape,
-            color = if (active) colors.onSurface else Color.Transparent,
-            contentColor = if (active) colors.surface else colors.onSurface,
-        ) {
-            Box(contentAlignment = Alignment.Center) { Icon(image, label, Modifier.size(20.dp)) }
-        }
-    }
 }

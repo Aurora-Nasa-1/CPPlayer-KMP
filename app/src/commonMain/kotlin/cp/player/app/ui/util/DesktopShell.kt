@@ -197,6 +197,12 @@ object DesktopShell {
     /** 主壳层底部导航栏当前可见高度（px），供根层 MiniPlayer 跟随底栏移动。负值表示未初始化/使用兜底。 */
     var miniPlayerBottomBarVisiblePx by mutableStateOf(-1f)
 
+    /** 底栏完整的实测高度（不含手势区），仅用于滚动内容末尾的留空。 */
+    var bottomBarBodyHeightPx by mutableStateOf(0)
+
+    /** 平板导航轨包含动画和横向系统安全区的实际宽度。 */
+    var tabletRailWidthPx by mutableStateOf(0)
+
     /**
      * 主壳层底部导航栏的**收起进度**（0 = 全显，1 = 收尽）。负值表示未初始化。
      *

@@ -35,6 +35,7 @@ import cp.player.app.ui.component.LocalPlayerDismissHandler
 import cp.player.app.ui.component.LocalPlayerShareContainer
 import cp.player.app.ui.component.LyricContent
 import cp.player.app.ui.component.ModernPlayerScreenContent
+import cp.player.app.ui.component.PlayerPanelHost
 import cp.player.app.ui.component.isTabletLayout
 import cp.player.app.ui.component.isWindowAdaptiveExpanded
 import cp.player.app.ui.model.CommentScreenModel
@@ -71,6 +72,12 @@ class PlayerScreen : RoutePage {
     @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
     @Composable
     override fun Content() = FullPlayerCoverThemeHost {
+        PlayerPanelHost { AdaptivePlayerContent() }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
+    @Composable
+    private fun AdaptivePlayerContent() {
         DisposableEffect(Unit) {
             onDispose { onExitingHeavyVisualScene() }
         }
@@ -178,6 +185,8 @@ class PlayerScreen : RoutePage {
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val phoneLandscape = mobile && maxWidth >= 480.dp && maxHeight < 480.dp && maxWidth > maxHeight
+            // 桌面窄横窗仍需音量、频谱与快捷菜单，按实际窗口比例判断能否保留双栏。
+            val desktopSplit = !mobile && (expanded || (maxWidth >= 640.dp && maxWidth > maxHeight))
             if (phoneLandscape && state.currentTrack != null) {
                 LandscapePlayerScreen(
                     state = effectiveState,
@@ -225,7 +234,7 @@ class PlayerScreen : RoutePage {
                     titleModifier = sharedTitleModifier,
                     artistModifier = sharedArtistModifier,
                 )
-            } else if (expanded && state.currentTrack != null) {
+            } else if (desktopSplit && state.currentTrack != null) {
                 DesktopPlayerScreen(
                     state = effectiveState,
                     onBack = onClosePlayer,

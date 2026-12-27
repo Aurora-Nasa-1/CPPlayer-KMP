@@ -2035,10 +2035,8 @@ object CpStringsZh : CpStrings {
         override val loadIncompleteTitle = "推荐内容未完全加载"
         override val loadFailed = "加载失败"
         override val localModeTitle = "本地音乐模式"
-        override val localModeNoteDesktop =
-            "当前未导入在线音源插件。点击上方「本地随机」或「本地曲库」可直接播放或扫描本地设备中的音乐。"
-        override val localModeNoteMobile =
-            "当前未导入在线音源插件。点击上方「本地随机」或「本地曲库」可直接播放或管理本地设备中的音乐。"
+        override val localModeNoteDesktop = "从设备扫描或导入音乐，离线也能听。"
+        override val localModeNoteMobile = localModeNoteDesktop
         override val openLocalLibrary = "打开本地曲库"
         override val noPersonalizedTitle = "还没有个性化推荐"
         override val noPersonalizedNote = "登录账号后即可同步每日歌曲与歌单"

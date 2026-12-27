@@ -3,6 +3,7 @@ package cp.player.app.ui.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalInspectionMode
 import cp.player.app.AppModel
 import cp.player.app.i18n.NavigationStrings
 import cp.player.app.i18n.NavigationStringsZh
@@ -24,6 +25,7 @@ internal fun SocialAvailability.statusText(
 
 @Composable
 internal fun socialFeatureAvailability(provider: BackendProvider?, feature: SocialFeature): SocialAvailability {
+    if (LocalInspectionMode.current) return SocialAvailability.NoProvider
     val backendState by AppModel.backendState.collectAsState()
     val capabilities by AppModel.socialCapabilities.collectAsState()
     val sourceGeneration by AppModel.sourceGeneration.collectAsState()

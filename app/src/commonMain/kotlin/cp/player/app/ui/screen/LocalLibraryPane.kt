@@ -1,11 +1,18 @@
 package cp.player.app.ui.screen
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PlayArrow
@@ -14,6 +21,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
 import cp.player.app.i18n.CpStrings
@@ -36,10 +45,12 @@ import cp.player.app.ui.component.CpConfirmDialog
 import cp.player.app.ui.component.CpConfirmHost
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSpacing
+import cp.player.app.ui.component.LocalContentLayout
 import cp.player.app.ui.component.PlaylistOptionsSheet
 import cp.player.app.ui.component.SongDetailInfoDialog
 import cp.player.app.ui.component.SongMetadataEditorDialog
 import cp.player.app.ui.component.SongOptionsSheet
+import cp.player.app.ui.component.contentLayout
 import cp.player.app.ui.component.rememberConfirmState
 import cp.player.app.ui.component.songShareText
 import cp.player.app.ui.model.DownloadsScreenModel
@@ -57,6 +68,8 @@ import cp.player.core.local.LocalPlaylist
 import cp.player.core.media.LocalMediaItem
 import cp.player.core.media.LocalMediaOrigin
 import cp.player.core.music.TrackSummary
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -144,8 +157,9 @@ internal fun LocalLibraryTab(
     var optionsTargetPlaylist by remember { mutableStateOf<LocalPlaylist?>(null) }
 
     val likedIds by AppModel.playback.likedIds.collectAsState()
-    val playbackState by AppModel.playback.state.collectAsState()
-    val currentPlayingTrackId = playbackState.currentTrack?.id
+    val currentPlayingTrackId by remember {
+        AppModel.playback.state.map { it.currentTrack?.id }.distinctUntilChanged()
+    }.collectAsState(initial = AppModel.playback.state.value.currentTrack?.id)
 
     /**
      * 四个二级视图（专辑 / 艺术家 / 文件夹 / 本地歌单详情）共用的**行内动作**。
@@ -329,45 +343,48 @@ internal fun LocalLibraryTab(
     if (currentSubView != null) {
         currentSubView()
     } else {
-        Column(
-            Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-        LocalLibraryToolbar(
-            state = state,
-            model = model,
-            strings = strings,
-            albumCount = albums.size,
-            onScan = { model.startScan(strings) },
-            onImport = { pickFolder() },
-        )
-
-        if (state.localAudioItems.isNotEmpty() || query.isNotBlank()) {
-            LocalLibrarySubTabs(
-                selected = state.libraryTab,
-                songCount = songs.size,
-                albumCount = albums.size,
-                artistCount = artists.size,
-                favoriteCount = pureLocalFavorites.size,
-                playlistCount = state.localPlaylists.size,
-                folderCount = folders.size,
-                strings = strings,
-                onSelect = { model.setLibraryTab(it) },
-            )
-            if (state.localAudioItems.isNotEmpty()) {
+        LocalLibraryFrame(
+            hasActions = state.localAudioItems.isNotEmpty(),
+            toolbar = {
+                LocalLibraryToolbar(
+                    state = state,
+                    model = model,
+                    strings = strings,
+                    albumCount = albums.size,
+                    onScan = { model.startScan(strings) },
+                    onImport = { pickFolder() },
+                )
+            },
+            tabs = {
+                if (state.localAudioItems.isNotEmpty() || query.isNotBlank()) {
+                    LocalLibrarySubTabs(
+                        selected = state.libraryTab,
+                        songCount = songs.size,
+                        albumCount = albums.size,
+                        artistCount = artists.size,
+                        favoriteCount = pureLocalFavorites.size,
+                        playlistCount = state.localPlaylists.size,
+                        folderCount = folders.size,
+                        strings = strings,
+                        onSelect = { model.setLibraryTab(it) },
+                    )
+                }
+            },
+            actions = {
+                val queue = if (state.libraryTab == 3) pureLocalFavorites else songs
                 LocalLibraryQuickActions(
                     actions = listOf(
                         LocalLibraryQuickAction(
                             label = s.playAll,
                             icon = Icons.Filled.PlayArrow,
-                            onClick = { model.playAll(songs) },
-                            enabled = songs.isNotEmpty(),
+                            onClick = { model.playAll(queue) },
+                            enabled = queue.isNotEmpty(),
                         ),
                         LocalLibraryQuickAction(
                             label = s.shuffleAll,
                             icon = Icons.Filled.Shuffle,
-                            onClick = { model.shuffleAll(songs) },
-                            enabled = songs.isNotEmpty(),
+                            onClick = { model.shuffleAll(queue) },
+                            enabled = queue.isNotEmpty(),
                         ),
                         LocalLibraryQuickAction(
                             label = if (state.scanning) s.scanning else s.scanDevice,
@@ -387,116 +404,117 @@ internal fun LocalLibraryTab(
                         ),
                     ),
                     modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
-                        .padding(horizontal = CpSpacing.pageHorizontal, vertical = 6.dp),
+                        .padding(
+                            horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
+                            vertical = if (LocalContentLayout.current?.short == true) 0.dp else 4.dp,
+                        ),
                     compactNarrow = true,
                 )
-            }
-        }
+            },
+        ) {
+            when {
+                // 四块空态共用同一份**度量**，只是文案不同 —— 此前四个分支各写一遍
+                // `StateSurface(Modifier.padding(CpSpacing.pageHorizontal))`，页尾那个
+                // 「此歌单暂无歌曲」也是同一种写法：五处必须一起改才不出偏差，所以收成一个槽。
+                state.localItems.isEmpty() -> LibraryEmptyState {
+                    ContentState(
+                        title = s.emptyLocalTitle,
+                        message = s.emptyLocalNote,
+                        actionLabel = s.scanDevice,
+                        onAction = { model.startScan(strings) },
+                    )
+                }
 
-        when {
-            // 四块空态共用同一份**度量**，只是文案不同 —— 此前四个分支各写一遍
-            // `StateSurface(Modifier.padding(CpSpacing.pageHorizontal))`，页尾那个
-            // 「此歌单暂无歌曲」也是同一种写法：五处必须一起改才不出偏差，所以收成一个槽。
-            state.localItems.isEmpty() -> LibraryEmptyState {
-                ContentState(
-                    title = s.emptyLocalTitle,
-                    message = s.emptyLocalNote,
-                    actionLabel = s.scanDevice,
-                    onAction = { model.startScan(strings) },
-                )
-            }
+                state.libraryTab == 3 && pureLocalFavorites.isEmpty() -> LibraryEmptyState {
+                    ContentState(
+                        title = s.emptyLocalFavoritesTitle,
+                        message = s.emptyLocalFavoritesNote,
+                    )
+                }
 
-            state.libraryTab == 3 && pureLocalFavorites.isEmpty() -> LibraryEmptyState {
-                ContentState(
-                    title = s.emptyLocalFavoritesTitle,
-                    message = s.emptyLocalFavoritesNote,
-                )
-            }
+                state.libraryTab == 4 && state.localPlaylists.isEmpty() -> LibraryEmptyState {
+                    ContentState(
+                        title = s.emptyLocalPlaylistsTitle,
+                        message = s.emptyLocalPlaylistsNote,
+                        actionLabel = s.newLocalPlaylist,
+                        onAction = { showCreatePlaylistDialog = true },
+                    )
+                }
 
-            state.libraryTab == 4 && state.localPlaylists.isEmpty() -> LibraryEmptyState {
-                ContentState(
-                    title = s.emptyLocalPlaylistsTitle,
-                    message = s.emptyLocalPlaylistsNote,
-                    actionLabel = s.newLocalPlaylist,
-                    onAction = { showCreatePlaylistDialog = true },
-                )
-            }
+                query.isNotBlank() && songs.isEmpty() && albums.isEmpty() && artists.isEmpty() -> LibraryEmptyState {
+                    ContentState(title = s.emptySearchTitle, message = "")
+                }
 
-            query.isNotBlank() && songs.isEmpty() && albums.isEmpty() && artists.isEmpty() -> LibraryEmptyState {
-                ContentState(title = s.emptySearchTitle, message = "")
+                else -> when (state.libraryTab) {
+                    1 -> AlbumGrid(
+                        albums = albums,
+                        gridSort = state.gridSort,
+                        onSort = model::setGridSort,
+                        strings = strings,
+                        onClick = { openedAlbum = it },
+                    )
+                    2 -> ArtistGrid(
+                        artists = artists,
+                        gridSort = state.gridSort,
+                        onSort = model::setGridSort,
+                        strings = strings,
+                        onClick = { openedArtist = it },
+                    )
+                    3 -> SongList(
+                        title = s.tabLocalFavorites,
+                        songs = pureLocalFavorites,
+                        model = model,
+                        strings = strings,
+                        showSort = true,
+                        state = state,
+                        currentPlayingId = currentPlayingTrackId,
+                        likedIds = likedIds,
+                        favoritePaths = state.favoritePaths,
+                        onToggleCloudFav = toggleCloudFav,
+                        onToggleLocalFav = toggleLocalFav,
+                        onAddToCloudPlaylist = { addToCloudPlaylistTrack = it },
+                        onAddToLocalPlaylist = { addToLocalPlaylistPath = it },
+                        onRemoveSong = { removeTargetSong = it },
+                        onDeleteSong = { deleteTargetSong = it },
+                        onShowInfo = { showInfoTrack = it },
+                        onSongOptions = { optionsTargetSong = it },
+                    )
+                    4 -> LocalPlaylistGrid(
+                        playlists = state.localPlaylists,
+                        items = state.localAudioItems,
+                        strings = strings,
+                        onCreatePlaylist = { showCreatePlaylistDialog = true },
+                        onClick = { openedLocalPlaylist = it },
+                        onOptionsClick = { optionsTargetPlaylist = it },
+                    )
+                    5 -> FolderTreeView(
+                        nodes = folders,
+                        items = base,
+                        model = model,
+                        strings = strings,
+                        onOpenFolder = { openedFolder = it },
+                    )
+                    else -> SongList(
+                        title = null,
+                        songs = songs,
+                        model = model,
+                        strings = strings,
+                        showSort = true,
+                        state = state,
+                        currentPlayingId = currentPlayingTrackId,
+                        likedIds = likedIds,
+                        favoritePaths = state.favoritePaths,
+                        onToggleCloudFav = toggleCloudFav,
+                        onToggleLocalFav = toggleLocalFav,
+                        onAddToCloudPlaylist = { addToCloudPlaylistTrack = it },
+                        onAddToLocalPlaylist = { addToLocalPlaylistPath = it },
+                        onRemoveSong = { removeTargetSong = it },
+                        onDeleteSong = { deleteTargetSong = it },
+                        onShowInfo = { showInfoTrack = it },
+                        onSongOptions = { optionsTargetSong = it },
+                    )
+                }
             }
-
-            else -> when (state.libraryTab) {
-                1 -> AlbumGrid(
-                    albums = albums,
-                    gridSort = state.gridSort,
-                    onSort = model::setGridSort,
-                    strings = strings,
-                    onClick = { openedAlbum = it },
-                )
-                2 -> ArtistGrid(
-                    artists = artists,
-                    gridSort = state.gridSort,
-                    onSort = model::setGridSort,
-                    strings = strings,
-                    onClick = { openedArtist = it },
-                )
-                3 -> SongList(
-                    title = s.tabLocalFavorites,
-                    songs = pureLocalFavorites,
-                    model = model,
-                    strings = strings,
-                    showSort = true,
-                    state = state,
-                    currentPlayingId = currentPlayingTrackId,
-                    likedIds = likedIds,
-                    favoritePaths = state.favoritePaths,
-                    onToggleCloudFav = toggleCloudFav,
-                    onToggleLocalFav = toggleLocalFav,
-                    onAddToCloudPlaylist = { addToCloudPlaylistTrack = it },
-                    onAddToLocalPlaylist = { addToLocalPlaylistPath = it },
-                    onRemoveSong = { removeTargetSong = it },
-                    onDeleteSong = { deleteTargetSong = it },
-                    onShowInfo = { showInfoTrack = it },
-                    onSongOptions = { optionsTargetSong = it },
-                )
-                4 -> LocalPlaylistGrid(
-                    playlists = state.localPlaylists,
-                    items = state.localAudioItems,
-                    model = model,
-                    strings = strings,
-                    onCreatePlaylist = { showCreatePlaylistDialog = true },
-                    onClick = { openedLocalPlaylist = it },
-                    onOptionsClick = { optionsTargetPlaylist = it },
-                )
-                5 -> FolderTreeView(
-                    nodes = folders,
-                    items = base,
-                    model = model,
-                    strings = strings,
-                    onOpenFolder = { openedFolder = it },
-                )
-                else -> SongList(
-                    title = null,
-                    songs = songs,
-                    model = model,
-                    strings = strings,
-                    showSort = true,
-                    state = state,
-                    currentPlayingId = currentPlayingTrackId,
-                    likedIds = likedIds,
-                    favoritePaths = state.favoritePaths,
-                    onToggleCloudFav = toggleCloudFav,
-                    onToggleLocalFav = toggleLocalFav,
-                    onAddToCloudPlaylist = { addToCloudPlaylistTrack = it },
-                    onAddToLocalPlaylist = { addToLocalPlaylistPath = it },
-                    onRemoveSong = { removeTargetSong = it },
-                    onDeleteSong = { deleteTargetSong = it },
-                    onShowInfo = { showInfoTrack = it },
-                    onSongOptions = { optionsTargetSong = it },
-                )
-            }
-        }
         }
     }
 
@@ -747,3 +765,46 @@ internal fun LocalLibraryTab(
 // 顶部工具行、筛选与子页签见 LocalLibraryControls.kt
 // 歌曲与本地歌单视图见 LocalLibrarySongAndPlaylistViews.kt
 // 专辑 / 艺术家网格、文件夹树与详情组件见 LocalLibraryCollectionViews.kt
+
+/**
+ * 搜索、筛选与播放键共享首屏空间。横屏将播放键提到搜索框旁，字体放大或输入法
+ * 压缩高度时允许头部独立滚动，给曲目列表和排序键保留可操作的视口。
+ */
+@Composable
+internal fun LocalLibraryFrame(
+    hasActions: Boolean,
+    toolbar: @Composable () -> Unit,
+    tabs: @Composable () -> Unit,
+    actions: @Composable () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val scale = LocalDensity.current.fontScale
+        val room = contentLayout(maxWidth, maxHeight, scale)
+        val inline = hasActions && room.short && maxWidth >= 680.dp * scale.coerceAtLeast(1f)
+        // 搜索栏和分类行共 112dp，无法并排时为图标操作行再留 48dp。
+        val headerHeight = if (hasActions && !inline) 160.dp else 112.dp
+        val controlsLimit = (maxHeight - 160.dp).coerceAtLeast(headerHeight).coerceAtMost(maxHeight * 0.62f)
+        CompositionLocalProvider(LocalContentLayout provides room) {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
+                        .heightIn(max = controlsLimit)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    if (inline) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { toolbar() }
+                            Box(Modifier.width(406.dp * scale.coerceAtLeast(1f))) { actions() }
+                        }
+                    } else {
+                        toolbar()
+                    }
+                    tabs()
+                    if (hasActions && !inline) actions()
+                }
+                content()
+            }
+        }
+    }
+}

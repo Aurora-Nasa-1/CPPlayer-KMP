@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
@@ -171,6 +172,17 @@ fun rememberTrackMenuActions(
     deleteLabel: String? = null,
     onDislike: (() -> Unit)? = null,
 ): SongMenuActions {
+    // 预览没有播放后端，仅接上预览调用方显式传入的动作。
+    if (LocalInspectionMode.current) {
+        return SongMenuActions(
+            onPlay = onPlay, onAddToPlaylist = onAddToPlaylist, onShowInfo = onShowInfo,
+            onEditMetadata = onEditMetadata, onToggleFavorite = onToggleFavorite,
+            favoriteLabel = favoriteLabel, onAddToQueue = onAddToQueue, onPlayNext = onPlayNext,
+            onDownload = onDownload, onShare = onShare, onRemoveFromPlaylist = onRemoveFromPlaylist,
+            onRemoveFromLibrary = onRemoveFromLibrary, onDelete = onDelete, deleteLabel = deleteLabel,
+            onDislike = onDislike,
+        )
+    }
     val s = cpStrings()
     val scope = rememberCoroutineScope()
     val navigator = LocalAppNavigator.current

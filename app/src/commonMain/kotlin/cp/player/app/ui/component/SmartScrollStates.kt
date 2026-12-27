@@ -19,6 +19,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalInspectionMode
 import cp.player.app.AppModel
 import cp.player.app.presentation.navigation.ExitReason
 import cp.player.app.presentation.navigation.NavigationAnchorStore
@@ -34,14 +35,14 @@ import cp.player.app.ui.util.LocalKeyboardSurfaceActive
 import cp.player.core.flags.FeatureFlag
 import cp.player.core.flags.FeatureFlags
 import cp.player.core.util.currentTimeMillis
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 @Composable
 fun rememberSmartLazyListState(
@@ -60,7 +61,7 @@ fun rememberSmartLazyListState(
     val featureEnabled by FeatureFlags.observe(FeatureFlag.SMART_SCROLL_RETURN).collectAsState()
     val rememberEnabled by AppModel.rememberPageScrollPositionFlow.collectAsState()
     val smartPredictionEnabled by AppModel.smartReturnPredictionFlow.collectAsState()
-    val activeEnabled = featureEnabled && rememberEnabled
+    val activeEnabled = featureEnabled && rememberEnabled && !LocalInspectionMode.current
 
     val effectiveReturnMode = rememberEffectiveReturnMode(routeKey, subKey)
     val playerReturnNonce = LocalPlayerReturnNonce.current
@@ -481,7 +482,7 @@ fun rememberSmartScrollState(
     val featureEnabled by FeatureFlags.observe(FeatureFlag.SMART_SCROLL_RETURN).collectAsState()
     val rememberEnabled by AppModel.rememberPageScrollPositionFlow.collectAsState()
     val smartPredictionEnabled by AppModel.smartReturnPredictionFlow.collectAsState()
-    val activeEnabled = featureEnabled && rememberEnabled
+    val activeEnabled = featureEnabled && rememberEnabled && !LocalInspectionMode.current
 
     val effectiveReturnMode = rememberEffectiveReturnMode(routeKey, subKey)
     val activeTabTapNonce = LocalActiveTabTapNonce.current
@@ -700,7 +701,7 @@ fun rememberSmartLazyGridState(
     val featureEnabled by FeatureFlags.observe(FeatureFlag.SMART_SCROLL_RETURN).collectAsState()
     val rememberEnabled by AppModel.rememberPageScrollPositionFlow.collectAsState()
     val smartPredictionEnabled by AppModel.smartReturnPredictionFlow.collectAsState()
-    val activeEnabled = featureEnabled && rememberEnabled
+    val activeEnabled = featureEnabled && rememberEnabled && !LocalInspectionMode.current
 
     val effectiveReturnMode = rememberEffectiveReturnMode(routeKey, subKey)
     val activeTabTapNonce = LocalActiveTabTapNonce.current

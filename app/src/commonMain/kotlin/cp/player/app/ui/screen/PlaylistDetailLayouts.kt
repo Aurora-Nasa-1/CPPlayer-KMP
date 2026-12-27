@@ -14,15 +14,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -50,6 +52,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -91,7 +97,7 @@ import cp.player.core.music.TrackSummary
 
 // ============ 宽屏布局 ============
 
-@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@OptIn(ExperimentalMaterial3AdaptiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun WideLayout(
     model: PlaylistDetailContract,
@@ -167,7 +173,7 @@ internal fun WideLayout(
             if (!isDetailVisible) {
                 compactContent()
             } else {
-                val coverSize = 208.dp
+                val coverSize = trackListRailCoverSize()
                 val backItem = rememberBackContextMenuItem()
                 val railMenu = playlistMenu?.let { items ->
                     if (backItem == null) items else listOf(backItem) + items
@@ -189,13 +195,12 @@ internal fun WideLayout(
                         if (!showBackButton) {
                             Spacer(Modifier.height(16.dp))
                         }
-                        // 1. M3E 宽屏超大封面（桌面端 240dp / 中屏 208dp，extraLarge 28dp 圆角，8dp 阴影）
                         Surface(
-                            modifier = Modifier.size(coverSize)
+                            modifier = Modifier.widthIn(max = coverSize).fillMaxWidth().aspectRatio(1f)
                                 .coverFlightTarget(CoverFlight.TARGET_PLAYLIST_HEADER, 28.dp),
                             shape = MaterialTheme.shapes.extraLarge,
                             color = cpNestedSurface(),
-                            shadowElevation = 8.dp,
+                            shadowElevation = 3.dp,
                         ) {
                             val hideCover = CoverFlight.isFlyingTo(CoverFlight.TARGET_PLAYLIST_HEADER)
                             Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hideCover) 0f else 1f }) {
@@ -222,19 +227,22 @@ internal fun WideLayout(
                         Spacer(Modifier.height(14.dp))
                         CpAutoSizeText(
                             text = summary.name,
+                            color = MaterialTheme.colorScheme.onSurface,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             maxLines = 2,
                             minFontSize = 15.sp,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                            modifier = Modifier.fillMaxWidth().semantics { heading() }.padding(horizontal = 8.dp),
                         )
                         Spacer(Modifier.height(8.dp))
 
-                        // 2. 元数据药丸行
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        // 创建者较长时，曲目统计独占下一行。
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (!summary.creatorName.isNullOrBlank()) {
                                 Surface(
@@ -276,17 +284,6 @@ internal fun WideLayout(
                         }
 
                         Spacer(Modifier.height(20.dp))
-
-                        // 2.5 歌单简介。宽栏本身可滚动 ⇒ 不截断，让用户一次读全
-                        // （窄屏为了不把曲目挤出首屏，另限 4 行，见 NarrowPlaylistHero）。
-                        CpExpandableText(
-                            text = state.description,
-                            // 左栏自身可滚动 ⇒ 不折叠，简介一次读全。
-                            collapsedMaxLines = Int.MAX_VALUE,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        if (!state.description.isNullOrBlank()) Spacer(Modifier.height(16.dp))
 
                         // 3. PixelPlayer 标志性非对称双胶囊主播放操作组（撑满左栏，桌面端更大）
                         M3EPlayShufflePillGroup(
@@ -335,6 +332,12 @@ internal fun WideLayout(
                                 )
                             }
                         }
+                        CpExpandableText(
+                            text = state.description,
+                            collapsedMaxLines = 4,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                        )
                     }
                 }
             }
@@ -476,10 +479,11 @@ private fun M3EPlaylistExpressiveActionCluster(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val s = cpStrings()
     val sortLabel = when (currentSort) {
-        PlaylistSortType.DEFAULT -> "默认"
-        PlaylistSortType.NAME -> "按名称"
-        PlaylistSortType.ARTIST -> "按歌手"
+        PlaylistSortType.DEFAULT -> s.contextMenu.sortDefaultShort
+        PlaylistSortType.NAME -> s.library.sortByName
+        PlaylistSortType.ARTIST -> s.library.sortByArtist
     }
 
     val actions = buildList {
@@ -487,7 +491,7 @@ private fun M3EPlaylistExpressiveActionCluster(
             add(
                 ExpressiveClusterAction(
                     id = "add",
-                    label = "添加",
+                    label = s.library.trackAdd,
                     icon = Icons.AutoMirrored.Filled.PlaylistAdd,
                     shape = ExpressiveActionShape.WideSquare,
                     containerColor = colors.secondaryContainer,
@@ -500,7 +504,7 @@ private fun M3EPlaylistExpressiveActionCluster(
             add(
                 ExpressiveClusterAction(
                     id = "favorite",
-                    label = "收藏",
+                    label = s.contextMenu.favorite,
                     icon = Icons.Filled.BookmarkAdd,
                     shape = ExpressiveActionShape.Circle,
                     containerColor = colors.tertiaryContainer,
@@ -512,7 +516,7 @@ private fun M3EPlaylistExpressiveActionCluster(
         add(
             ExpressiveClusterAction(
                 id = "search",
-                label = "搜索",
+                label = s.common.search,
                 icon = Icons.Filled.Search,
                 shape = if (searchActive) ExpressiveActionShape.Square else ExpressiveActionShape.Circle,
                 active = searchActive,
@@ -531,7 +535,7 @@ private fun M3EPlaylistExpressiveActionCluster(
         add(
             ExpressiveClusterAction(
                 id = "download",
-                label = "下载全部",
+                label = s.library.downloadAll,
                 icon = Icons.Filled.Download,
                 shape = ExpressiveActionShape.Circle,
                 onClick = onDownloadAll,
@@ -540,7 +544,7 @@ private fun M3EPlaylistExpressiveActionCluster(
         add(
             ExpressiveClusterAction(
                 id = "select",
-                label = "多选",
+                label = s.library.multiSelect,
                 icon = Icons.Filled.SelectAll,
                 shape = if (selectionMode) ExpressiveActionShape.Circle else ExpressiveActionShape.Square,
                 active = selectionMode,
@@ -550,7 +554,7 @@ private fun M3EPlaylistExpressiveActionCluster(
         add(
             ExpressiveClusterAction(
                 id = "more",
-                label = "更多",
+                label = s.library.more,
                 icon = Icons.Filled.MoreVert,
                 shape = ExpressiveActionShape.Circle,
                 onClick = onOpenOptions,
@@ -560,8 +564,9 @@ private fun M3EPlaylistExpressiveActionCluster(
 
     FlowRow(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         actions.forEach { action ->
             ExpressiveClusterButton(action = action)
@@ -579,7 +584,7 @@ internal fun ExpressiveClusterButton(
     val pressed by interactionSource.collectIsPressedAsState()
 
     val targetCorner = when (action.shape) {
-        ExpressiveActionShape.Circle -> if (pressed && action.enabled) 12.dp else 23.dp
+        ExpressiveActionShape.Circle -> if (pressed && action.enabled) 12.dp else 24.dp
         ExpressiveActionShape.Square, ExpressiveActionShape.WideSquare -> if (pressed && action.enabled) 8.dp else 14.dp
     }
     val cornerRadius by animateDpAsState(
@@ -621,8 +626,9 @@ internal fun ExpressiveClusterButton(
             contentColor = contentColor,
             interactionSource = interactionSource,
             modifier = modifier
-                .height(46.dp)
-                .then(if (isIconOnly) Modifier.width(46.dp) else Modifier)
+                .semantics { role = Role.Button }
+                .heightIn(min = 48.dp)
+                .then(if (isIconOnly) Modifier.width(48.dp) else Modifier)
                 .then(if (action.enabled) Modifier.cpPressScale(interactionSource, pressedScale = 0.94f) else Modifier),
         ) {
             if (isIconOnly) {
@@ -630,12 +636,12 @@ internal fun ExpressiveClusterButton(
                     Icon(
                         imageVector = action.icon,
                         contentDescription = action.label,
-                        modifier = Modifier.size(21.dp),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             } else {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {

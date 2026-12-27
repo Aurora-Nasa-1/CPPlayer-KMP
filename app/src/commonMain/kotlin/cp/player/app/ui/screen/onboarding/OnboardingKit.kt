@@ -1,7 +1,8 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package cp.player.app.ui.screen.onboarding
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -9,6 +10,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,16 +25,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -39,21 +40,32 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -62,78 +74,17 @@ import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.Morph
 import cp.player.app.ui.component.CpCoverPolygons
 import cp.player.app.ui.component.CpMorphShape
+import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.CpViewSwitcher
+import cp.player.app.ui.component.CpViewSwitcherItem
+import cp.player.app.ui.component.rememberSegmentShape
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpCardSurface
-import cp.player.app.ui.theme.cpChromeSurface
 import cp.player.app.ui.theme.cpNestedSurface
 
-/**
- * 新手引导的版式组件库（M3 Expressive）。
- *
- * 引导页与普通页面最大的差别是**一屏只讲一件事**：一个标题、一句说明、一块视觉主体、
- * 一个主行动。所以这里不复用设置页的 `SettingsSection`，而是另起一套更松、更大的版式：
- *
- * - 标题用 `displaySmall`（32sp）+ 大圆角、大间距，一屏只有一个视觉重心；
- * - 主体视觉统一走 [OnboardingIconCollage] / [OnboardingArtwork]，
- *   不用位图资源（桌面 / 移动 / 多语言共用一套，换主题时自动跟着变色）；
- * - 行动区固定在悬浮底栏 [OnboardingBottomBar]，主按钮的形状随步骤变形；欢迎页 Hero
- *   （[OnboardingArtwork]）另有持续的有机形状变换 —— 这两处是 M3E「shape variety +
- *   highlight moment」的落点。
- *
- * ⚠️ 这一层只放**纯参数**组件：不读 `AppModel`、不读导航，离屏渲染可直接调用。
- */
-
-/** 引导内容的统一最大宽度：再宽会让标题与正文之间的视线距离过长。 */
-internal val OnboardingMaxContentWidth = 620.dp
-
-/** 页面级纵向内边距（标题与底栏之间的呼吸空间）。 */
-private val PageVertical = 12.dp
-
-/** 欢迎页 Hero 区域高度：与旧版主视觉占位一致，标题 / chips 之间的节奏不变。 */
-private val OnboardingHeroAreaHeight = 216.dp
-
-/** 中央形变徽章的外接尺寸；多边形会按自身轮廓缩放填满这块方形区域。 */
-private val OnboardingHeroBadgeSize = 168.dp
-
-/** 每一段形状变换的时长（毫秒）；7 个多边形走完一整圈约 4 秒。 */
-private const val OnboardingHeroMorphSegmentMillis = 560
-
-/**
- * 引导页的滚动容器。
- *
- * 所有步骤都套这一层：内容比屏幕高时能滚（长列表、大字号、窄窗口），
- * 矮屏也不会把底栏挤掉 —— 底栏在容器**外面**，由 `OnboardingContent` 固定住。
- */
-@Composable
-internal fun OnboardingScrollColumn(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(vertical = PageVertical),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        content = content,
-    )
-}
-
-/** 内容列：居中、限制最大宽度。每个步骤的第一层子容器都用它。 */
-@Composable
-internal fun OnboardingColumn(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(
-        modifier = modifier
-            .widthIn(max = OnboardingMaxContentWidth)
-            .fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        content = content,
-    )
-}
+/** 轮廓变化放慢，让固定的唱片纹路与音符仍然容易辨认。 */
+private const val OnboardingHeroMorphSegmentMillis = 1600
 
 /** 步骤小标签（「欢迎使用」「第 2 步」这类）。药丸形状，主色容器底。 */
 @Composable
@@ -158,56 +109,63 @@ internal fun OnboardingEyebrow(
     }
 }
 
-/**
- * 步骤标题区：小标签 + 大标题（可带强调色的第二行）+ 一句说明。
- *
- * 标题刻意用 `displaySmall` 而不是 `headlineSmall`：引导页是「产品第一次开口」，
- * 字阶要比日常页面大一档，才有 M3E 的编辑感。
- *
- * @param accentTitle 第二行标题，用主色渲染；与 [title] 分开传是为了只染后半句。
- */
+/** 同一行使用完整的字阶与行高，标题在系统大字号下允许自然换行。 */
 @Composable
 internal fun OnboardingHeader(
-    eyebrow: String,
+    eyebrow: String?,
     title: String,
     description: String? = null,
     accentTitle: String? = null,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        OnboardingEyebrow(eyebrow)
-        Spacer(Modifier.height(14.dp))
-        CpText(
-            text = title,
-            style = MaterialTheme.typography.displaySmall.copy(lineHeight = 40.sp),
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            maxLines = 3,
-        )
-        if (!accentTitle.isNullOrBlank()) {
-            CpText(
-                text = accentTitle,
-                style = MaterialTheme.typography.displaySmall.copy(lineHeight = 40.sp),
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-            )
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val readableWidth = maxWidth / LocalDensity.current.fontScale
+        val type = MaterialTheme.typography
+        val titleStyle = when {
+            readableWidth < 260.dp -> type.headlineSmall
+            readableWidth < 330.dp -> type.headlineMedium
+            accentTitle != null && readableWidth >= 414.dp -> type.displayMedium
+            accentTitle != null -> type.displaySmall
+            else -> type.headlineLarge
         }
-        if (!description.isNullOrBlank()) {
-            Spacer(Modifier.height(12.dp))
-            CpText(
-                text = description,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = Int.MAX_VALUE,
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (eyebrow != null) {
+                OnboardingEyebrow(eyebrow)
+                Spacer(Modifier.height(12.dp))
+            }
+            Column(
+                modifier = Modifier.semantics(mergeDescendants = true) { heading() },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                CpText(
+                    text = title,
+                    style = titleStyle,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = Int.MAX_VALUE,
+                )
+                if (!accentTitle.isNullOrBlank()) {
+                    CpText(
+                        text = accentTitle,
+                        style = titleStyle,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                        maxLines = Int.MAX_VALUE,
+                    )
+                }
+            }
+            if (!description.isNullOrBlank()) {
+                Spacer(Modifier.height(12.dp))
+                CpText(
+                    text = description,
+                    style = if (readableWidth < 320.dp) type.bodyMedium else type.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = Int.MAX_VALUE,
+                )
+            }
         }
     }
 }
@@ -246,18 +204,18 @@ internal fun OnboardingIconCollage(
         modifier = modifier.fillMaxWidth().height(height),
         contentAlignment = Alignment.Center,
     ) {
-        val unit = minOf(maxHeight, height)
+        val unit = minOf(maxHeight, height, maxWidth * 0.52f)
         val slots = listOf(
             CollageSlot(0.72f, Alignment.Center, -10f, 0.dp, 0.dp,
-                scheme.secondaryContainer, scheme.onSecondaryContainer, RoundedCornerShape(28.dp)),
+                scheme.secondaryContainer, scheme.onSecondaryContainer, MaterialTheme.shapes.extraLarge),
             CollageSlot(0.36f, Alignment.TopStart, 14f, 26.dp, 6.dp,
                 scheme.surface, scheme.onSurface.copy(alpha = 0.72f), CircleShape),
             CollageSlot(0.34f, Alignment.BottomEnd, 6f, (-24).dp, (-6).dp,
                 scheme.primary, scheme.onPrimary, CircleShape),
             CollageSlot(0.40f, Alignment.TopEnd, -18f, (-22).dp, 12.dp,
-                scheme.tertiaryContainer, scheme.onTertiaryContainer, RoundedCornerShape(20.dp)),
+                scheme.tertiaryContainer, scheme.onTertiaryContainer, MaterialTheme.shapes.largeIncreased),
             CollageSlot(0.30f, Alignment.BottomStart, 10f, 22.dp, (-10).dp,
-                scheme.primaryContainer, scheme.onPrimaryContainer, RoundedCornerShape(14.dp)),
+                scheme.primaryContainer, scheme.onPrimaryContainer, MaterialTheme.shapes.large),
         )
         icons.take(slots.size).forEachIndexed { index, icon ->
             val slot = slots[index]
@@ -286,28 +244,19 @@ internal fun OnboardingIconCollage(
 }
 
 /**
- * 欢迎页主视觉 Hero：一颗持续在 M3E 官方有机多边形（[CpCoverPolygons]）之间平滑形变的
- * 亮色徽章，中央是音乐音符 —— 用「形状表现力」本身做高光时刻，而不是堆叠多层装饰图形。
- *
- * 形变复用封面同一套 [Morph] + [CpMorphShape] 绘制：无限时间轴在 `0..多边形数` 之间线性
- * 推进，整数段决定「从哪个多边形变到下一个」，段内再套 [FastOutSlowInEasing] 缓动，
- * 每段都从静止起、到静止收；序列首尾相接（最后一个变回第一个），循环点两侧是同一个多边形，
- * 因此无限循环没有跳变。
- *
- * 不用图片资源：桌面、移动、深色、纯黑下都不需要第二套素材；填充用 `primary`、音符用
- * `onPrimary`，配色与对比度永远跟着主题走。
+ * 音轨两侧是静态波形，中央唱片在封面的四种近圆轮廓间过渡。
+ * 在绘制阶段读取时间轴，每帧只刷新唱片，不触发整个欢迎页重新测量。
  */
 @Composable
 internal fun OnboardingArtwork(modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    val polygons = remember { CpCoverPolygons }
-    // 闭合循环：最后一个多边形的下一个是第一个，保证时间轴走到末尾再回到 0 时轮廓一致。
-    val morphs = remember(polygons) {
-        List(polygons.size) { index ->
-            Morph(polygons[index], polygons[(index + 1) % polygons.size])
-        }
+    val polygons = remember {
+        // Cookie9Sided、Sunny、SoftBurst、Cookie4Sided 都能容纳中央的圆形唱片标签。
+        CpCoverPolygons.let { listOf(it[1], it[4], it[0], it[5]) }
     }
-
+    val morphs = remember(polygons) {
+        List(polygons.size) { index -> Morph(polygons[index], polygons[(index + 1) % polygons.size]) }
+    }
     val transition = rememberInfiniteTransition(label = "onboarding-hero")
     val timeline by transition.animateFloat(
         initialValue = 0f,
@@ -320,35 +269,63 @@ internal fun OnboardingArtwork(modifier: Modifier = Modifier) {
         ),
         label = "onboarding-hero-timeline",
     )
-
-    val count = polygons.size
-    // timeline 恰好走到末尾时 toInt() == count，coerce 回最后一段，fraction 因而为 1。
-    val segment = timeline.toInt().coerceIn(0, count - 1)
-    val fraction = (timeline - segment.toFloat()).coerceIn(0f, 1f)
-    val heroShape = CpMorphShape(
-        start = polygons[segment],
-        morph = morphs[segment],
-        progress = FastOutSlowInEasing.transform(fraction),
-    )
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(OnboardingHeroAreaHeight),
-        contentAlignment = Alignment.Center,
-    ) {
+    val bars = remember { floatArrayOf(0.16f, 0.42f, 0.26f, 0.62f, 0.38f, 0.8f) }
+    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val disc = minOf(maxHeight, maxWidth * 0.66f)
+        Box(
+            Modifier
+                .width(minOf(maxWidth, disc * 1.9f))
+                .height(disc)
+                .drawBehind {
+                    val step = size.width / (bars.size * 2 + 6)
+                    bars.forEachIndexed { i, amplitude ->
+                        val x = step * (i + 0.5f)
+                        val half = amplitude * center.y
+                        val color = when (i % 3) {
+                            0 -> scheme.tertiaryContainer
+                            1 -> scheme.primaryContainer
+                            else -> scheme.secondaryContainer
+                        }
+                        fun drawBar(at: Float) {
+                            drawLine(
+                                color = color,
+                                start = Offset(at, center.y - half),
+                                end = Offset(at, center.y + half),
+                                strokeWidth = step * 0.7f,
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                        drawBar(x)
+                        drawBar(size.width - x)
+                    }
+                },
+        )
         Box(
             modifier = Modifier
-                .size(OnboardingHeroBadgeSize)
-                .clip(heroShape)
-                .background(scheme.primary),
+                .size(disc)
+                .drawBehind {
+                    val position = timeline
+                    val index = position.toInt().coerceIn(polygons.indices)
+                    val progress = CpMotion.StandardEasing.transform((position - index).coerceIn(0f, 1f))
+                    val shape = CpMorphShape(polygons[index], morphs[index], progress)
+                    drawOutline(shape.createOutline(size, layoutDirection, this), scheme.primary)
+                    val radius = size.minDimension
+                    repeat(2) { groove ->
+                        drawCircle(
+                            color = scheme.onPrimary.copy(alpha = 0.22f),
+                            radius = radius * (0.29f + groove * 0.05f),
+                            style = Stroke(width = radius * 0.009f),
+                        )
+                    }
+                    drawCircle(scheme.primaryContainer, radius = radius * 0.23f)
+                },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.MusicNote,
                 contentDescription = null,
-                tint = scheme.onPrimary,
-                modifier = Modifier.size(OnboardingHeroBadgeSize * 0.44f),
+                tint = scheme.onPrimaryContainer,
+                modifier = Modifier.size(disc * 0.29f),
             )
         }
     }
@@ -366,53 +343,39 @@ internal fun OnboardingCard(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
         color = cpCardSurface(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), content = content)
     }
 }
 
-/** 功能行：图标块 + 标题 + 一句说明。欢迎页讲能力、完成页讲结果都用它。 */
+/** 三项能力共享一张表面，由图标和文字层次区分。 */
 @Composable
-internal fun OnboardingFeatureRow(
-    icon: ImageVector,
-    title: String,
-    body: String,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = cpCardSurface(),
+internal fun OnboardingFeatureRow(icon: ImageVector, title: String, body: String, spacious: Boolean) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = if (spacious) 12.dp else 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(CpSpacing.formRowGap),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                modifier = Modifier.size(42.dp),
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
-                }
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                CpText(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
-                CpText(
-                    text = body,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = Int.MAX_VALUE,
-                )
-            }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(if (spacious) 28.dp else 24.dp),
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            CpText(
+                text = title,
+                style = if (spacious) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = Int.MAX_VALUE,
+            )
+            CpText(
+                text = body,
+                style = if (spacious) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = Int.MAX_VALUE,
+            )
         }
     }
 }
@@ -443,7 +406,8 @@ internal fun OnboardingChips(
                 CpText(
                     text = label,
                     style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
+                    maxLines = Int.MAX_VALUE,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 )
             }
@@ -451,64 +415,33 @@ internal fun OnboardingChips(
     }
 }
 
-/**
- * 连通分段切换器（云端 / 本地）。
- *
- * 用「同一块表面被切成两段」的形状表达互斥选择：首段左圆右方、末段左方右圆，
- * 中间留 2dp 缝隙 —— 比 `SegmentedButton` 更轻，也比两个独立胶囊更像一个控件。
- */
+/** 默认用 M3E 连通切换器。大字下整行容不下两个标签时，改为可换行的单选列表。 */
 @Composable
 internal fun OnboardingTabs(
     labels: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-    icons: List<ImageVector> = emptyList(),
+    icons: List<ImageVector>,
 ) {
-    if (labels.isEmpty()) return
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        labels.forEachIndexed { index, label ->
-            val selected = index == selectedIndex
-            val shape = when {
-                labels.size == 1 -> RoundedCornerShape(18.dp)
-                index == 0 -> RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp, topEnd = 6.dp, bottomEnd = 6.dp)
-                index == labels.lastIndex -> RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 18.dp, bottomEnd = 18.dp)
-                else -> RoundedCornerShape(6.dp)
-            }
-            val container by animateColorAsState(
-                targetValue = if (selected) scheme.primary else cpNestedSurface(),
-                animationSpec = CpMotion.effects(),
-                label = "onboardingTabContainer",
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val readableWidth = maxWidth / LocalDensity.current.fontScale
+        if (readableWidth >= 240.dp) {
+            CpViewSwitcher(
+                items = labels.mapIndexed { index, label -> CpViewSwitcherItem(label, icons[index]) },
+                selectedIndex = selectedIndex,
+                onSelect = onSelect,
+                compact = readableWidth < 304.dp,
             )
-            val content by animateColorAsState(
-                targetValue = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
-                animationSpec = CpMotion.effects(),
-                label = "onboardingTabContent",
-            )
-            Surface(
-                onClick = { onSelect(index) },
-                modifier = Modifier.weight(1f),
-                shape = shape,
-                color = container,
-                contentColor = content,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    icons.getOrNull(index)?.let {
-                        Icon(it, contentDescription = null, modifier = Modifier.size(17.dp))
-                    }
-                    CpText(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
+        } else {
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap)) {
+                labels.forEachIndexed { index, label ->
+                    OnboardingOptionCard(
+                        icon = icons[index],
+                        title = label,
+                        selected = index == selectedIndex,
+                        index = index,
+                        count = labels.size,
+                        onClick = { onSelect(index) },
                     )
                 }
             }
@@ -516,22 +449,18 @@ internal fun OnboardingTabs(
     }
 }
 
-/**
- * 单选卡片（外观页的三档主题）。
- *
- * 选中态整块换成主色容器 + 右侧打勾，未选中态是普通卡片 + 空心点 ——
- * 不靠边框，避免浅色主题下描边糊在卡片底色里。
- *
- * @param badge 右上角的小徽标（「推荐」），null 时不占位。
- */
+/** 外观与音源共用可读屏、可键盘操作的单选组。音源切换时由业务层禁用正在使用的项。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun OnboardingOptionCard(
     icon: ImageVector,
     title: String,
-    description: String,
     selected: Boolean,
+    index: Int,
+    count: Int,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    description: String? = null,
+    enabled: Boolean = true,
     badge: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -540,213 +469,68 @@ internal fun OnboardingOptionCard(
         animationSpec = CpMotion.effects(),
         label = "onboardingOptionContainer",
     )
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
     Surface(
+        selected = selected,
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().semantics { role = Role.RadioButton },
+        shape = rememberSegmentShape(index, count, pressed),
         color = container,
+        contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+        interactionSource = interactions,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = CpSpacing.formRowMinHeight)
+                .padding(horizontal = CpSpacing.formRowHorizontal, vertical = CpSpacing.formRowVertical),
+            horizontalArrangement = Arrangement.spacedBy(CpSpacing.formRowGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
-                modifier = Modifier.size(44.dp),
-                shape = RoundedCornerShape(15.dp),
-                color = if (selected) scheme.primary else scheme.secondaryContainer,
-                contentColor = if (selected) scheme.onPrimary else scheme.onSecondaryContainer,
-            ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
-                }
-            }
+            Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     CpText(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = Int.MAX_VALUE,
                     )
                     if (badge != null) {
                         Surface(
-                            shape = CircleShape,
-                            color = if (selected) scheme.primary else scheme.primaryContainer,
-                            contentColor = if (selected) scheme.onPrimary else scheme.onPrimaryContainer,
+                            shape = MaterialTheme.shapes.small,
+                            color = if (selected) scheme.primary else scheme.secondaryContainer,
+                            contentColor = if (selected) scheme.onPrimary else scheme.onSecondaryContainer,
                         ) {
                             CpText(
                                 text = badge,
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
+                                maxLines = Int.MAX_VALUE,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             )
                         }
                     }
                 }
-                CpText(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (selected) {
-                        scheme.onPrimaryContainer.copy(alpha = 0.86f)
-                    } else {
-                        scheme.onSurfaceVariant
-                    },
-                    maxLines = Int.MAX_VALUE,
-                )
-            }
-            Surface(
-                modifier = Modifier.size(26.dp),
-                shape = CircleShape,
-                color = if (selected) scheme.primary else scheme.surfaceContainerHighest,
-                contentColor = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
-            ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    if (selected) {
-                        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                    } else {
-                        Box(
-                            Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(scheme.onSurfaceVariant.copy(alpha = 0.35f)),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * 音源切换卡（音源页「已加载的音源」）。
- *
- * 与外观的 [OnboardingOptionCard] 同一套选中态语言（主色容器底 + 右侧勾），
- * 差别只在语义：音源是「切换」不是「偏好」，所以多两条交互约束——
- *
- * - 已激活的卡禁用点击（再点无操作，也避免重复触发同步切换）；
- * - 导入 / 安装进行中（[enabled] 为假）整列不可点，防止切换和写盘并发。
- *
- * 切换中的短暂加载由调用方在徽标位给出（[selectedBadge] 只在选中时显示），
- * 这里不另起 loading 组件，避免引导页出现第二种转圈样式。
- *
- * @param selectedBadge 选中时标题旁的徽标文案（「当前活跃」），null 时不占位。
- */
-@Composable
-internal fun OnboardingProviderOptionCard(
-    icon: ImageVector,
-    title: String,
-    description: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    selectedBadge: String? = null,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val container by animateColorAsState(
-        targetValue = if (selected) scheme.primaryContainer else cpCardSurface(),
-        animationSpec = CpMotion.effects(),
-        label = "onboardingProviderContainer",
-    )
-    val iconContainer by animateColorAsState(
-        targetValue = if (selected) scheme.primary else scheme.secondaryContainer,
-        animationSpec = CpMotion.effects(),
-        label = "onboardingProviderIconContainer",
-    )
-    val iconContent by animateColorAsState(
-        targetValue = if (selected) scheme.onPrimary else scheme.onSecondaryContainer,
-        animationSpec = CpMotion.effects(),
-        label = "onboardingProviderIconContent",
-    )
-    Surface(
-        onClick = onClick,
-        enabled = enabled && !selected,
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = container,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                modifier = Modifier.size(44.dp),
-                shape = RoundedCornerShape(15.dp),
-                color = iconContainer,
-                contentColor = iconContent,
-            ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
-                }
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                if (description != null) {
                     CpText(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
+                        text = description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                        maxLines = Int.MAX_VALUE,
                     )
-                    if (selected && selectedBadge != null) {
-                        Surface(
-                            shape = CircleShape,
-                            color = scheme.primary,
-                            contentColor = scheme.onPrimary,
-                        ) {
-                            CpText(
-                                text = selectedBadge,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
-                    }
-                }
-                CpText(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (selected) {
-                        scheme.onPrimaryContainer.copy(alpha = 0.86f)
-                    } else {
-                        scheme.onSurfaceVariant
-                    },
-                    maxLines = Int.MAX_VALUE,
-                )
-            }
-            Surface(
-                modifier = Modifier.size(26.dp),
-                shape = CircleShape,
-                color = if (selected) scheme.primary else scheme.surfaceContainerHighest,
-                contentColor = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
-            ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    if (selected) {
-                        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                    } else {
-                        Box(
-                            Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(scheme.onSurfaceVariant.copy(alpha = 0.35f)),
-                        )
-                    }
                 }
             }
+            RadioButton(selected = selected, onClick = null)
         }
     }
 }
 
-/** 页内主行动按钮（音源页的「开启云端」「选择 zip」）。与底栏主按钮同一档高度。 */
+/** 页内操作允许随语言和字号增高。 */
 @Composable
 internal fun OnboardingActionButton(
     label: String,
@@ -756,31 +540,36 @@ internal fun OnboardingActionButton(
     enabled: Boolean = true,
     tonal: Boolean = false,
 ) {
+    val buttonModifier = modifier.fillMaxWidth().heightIn(min = ButtonDefaults.MediumContainerHeight)
     val content: @Composable () -> Unit = {
         if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
         }
         CpText(
             text = label,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
+            textAlign = TextAlign.Center,
+            maxLines = Int.MAX_VALUE,
         )
     }
+    val padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
     if (tonal) {
-        androidx.compose.material3.FilledTonalButton(
+        FilledTonalButton(
             onClick = onClick,
             enabled = enabled,
-            modifier = modifier.fillMaxWidth().height(56.dp),
-            contentPadding = PaddingValues(horizontal = 18.dp),
+            shapes = ButtonDefaults.shapes(),
+            modifier = buttonModifier,
+            contentPadding = padding,
         ) { content() }
     } else {
         Button(
             onClick = onClick,
             enabled = enabled,
-            modifier = modifier.fillMaxWidth().height(56.dp),
-            contentPadding = PaddingValues(horizontal = 18.dp),
+            shapes = ButtonDefaults.shapes(),
+            modifier = buttonModifier,
+            contentPadding = padding,
         ) { content() }
     }
 }
@@ -819,7 +608,7 @@ internal fun OnboardingNotice(
     }
 }
 
-/** 完成页的摘要行：左侧说明，右侧取值。 */
+/** 长音源名和大字号都能独立换行，标签不会被右侧值挤掉。 */
 @Composable
 internal fun OnboardingSummaryRow(
     icon: ImageVector,
@@ -828,141 +617,119 @@ internal fun OnboardingSummaryRow(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().padding(vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = CpSpacing.formRowVertical),
+        horizontalArrangement = Arrangement.spacedBy(CpSpacing.formRowGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(24.dp),
         )
-        CpText(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            modifier = Modifier.weight(1f),
-        )
-        CpText(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.End,
-            maxLines = 2,
-        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            CpText(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = Int.MAX_VALUE,
+            )
+            CpText(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = Int.MAX_VALUE,
+            )
+        }
     }
 }
 
 // ---------------------------------------------------------------- 底栏
 
-/**
- * 悬浮底栏：步骤进度 + 返回 + 主行动。
- *
- * 三条设计约束：
- *
- * 1. **常驻**。每一步的主行动都在同一个位置，用户不用在页面里找按钮；
- * 2. **形状随步骤变形**。圆角在 26dp / 18dp 之间来回，走 spatial 弹簧 ——
- *    翻页时能感觉到「换了一页」，而不是同一块板子上的字变了；
- * 3. **不遮内容**。底栏是 `Column` 的最后一个兄弟节点而不是叠在 pager 上，
- *    所以滚动内容永远不会被它压住。
- *
- * 步骤**文字**刻意不在这里：页面标题上方的 eyebrow 已经写了「第 x 步 / 共 N 步」，
- * 底栏只留一条会呼吸的胶囊轨道 —— 同一屏不重复同一句话。
- *
- * @param stepLabel 可选的步骤文案；传 null（默认）时只显示居中的胶囊轨道。
- */
+/** 操作位于分页器外。宽屏将进度放在按钮之间，紧凑屏为主操作保留一整行。 */
 @Composable
 internal fun OnboardingBottomBar(
     stepIndex: Int,
     stepCount: Int,
     primaryLabel: String,
     onPrimary: () -> Unit,
-    modifier: Modifier = Modifier,
-    stepLabel: String? = null,
-    primaryEnabled: Boolean = true,
     primaryIcon: ImageVector = Icons.AutoMirrored.Filled.ArrowForward,
     backLabel: String? = null,
     onBack: (() -> Unit)? = null,
 ) {
-    val shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
-    val corner by animateDpAsState(
-        targetValue = if (stepIndex % 2 == 0) 26.dp else 18.dp,
-        animationSpec = CpMotion.spatialSlow(),
-        label = "onboardingPrimaryCorner",
-    )
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(elevation = 12.dp, shape = shape, clip = false),
-        shape = shape,
-        color = cpChromeSurface(),
-        tonalElevation = 3.dp,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                // 表面铺到屏幕最底边，内容躲开系统导航条 —— 与主壳层底栏同一套处理，
-                // 否则 Android 手势条会压住主按钮下沿。
-                .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = if (stepLabel != null) {
-                    Arrangement.SpaceBetween
-                } else {
-                    Arrangement.Center
-                },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (stepLabel != null) {
-                    CpText(
-                        text = stepLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val inline = maxWidth >= 560.dp * scale
+        val compactBack = !inline && minOf(maxWidth, 560.dp) < 360.dp * scale
+        val textOnly = !inline && maxWidth / scale < 220.dp
+        val short = maxHeight < 400.dp
+        val buttonHeight = if (short) CpSpacing.touchTarget else ButtonDefaults.MediumContainerHeight
+        val backAction: @Composable () -> Unit = {
+            if (onBack != null && backLabel != null) {
+                FilledTonalButton(
+                    onClick = onBack,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.heightIn(min = buttonHeight),
+                    contentPadding = PaddingValues(horizontal = if (compactBack) 14.dp else 20.dp, vertical = 10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = if (compactBack) backLabel else null,
+                        modifier = Modifier.size(20.dp),
                     )
-                }
-                OnboardingStepDots(current = stepIndex, total = stepCount)
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (onBack != null && backLabel != null) {
-                    TextButton(
-                        onClick = onBack,
-                        modifier = Modifier.height(50.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        CpText(backLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    if (!compactBack) {
+                        Spacer(Modifier.width(8.dp))
+                        CpText(backLabel, style = MaterialTheme.typography.labelLarge)
                     }
                 }
-                Button(
-                    onClick = onPrimary,
-                    enabled = primaryEnabled,
-                    shape = RoundedCornerShape(corner),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                    modifier = Modifier.weight(1f).height(50.dp),
-                ) {
-                    CpText(
-                        text = primaryLabel,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Icon(primaryIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+        }
+        val primaryAction: @Composable (Modifier) -> Unit = { width ->
+            Button(
+                onClick = onPrimary,
+                shapes = ButtonDefaults.shapes(
+                    shape = if (stepIndex % 2 == 0) CircleShape else MaterialTheme.shapes.largeIncreased,
+                    pressedShape = MaterialTheme.shapes.medium,
+                ),
+                contentPadding = PaddingValues(horizontal = if (compactBack) 12.dp else 24.dp, vertical = 10.dp),
+                modifier = width.heightIn(min = buttonHeight),
+            ) {
+                CpText(
+                    text = primaryLabel,
+                    style = if (textOnly) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    maxLines = Int.MAX_VALUE,
+                )
+                if (!textOnly) {
+                    Spacer(Modifier.width(8.dp))
+                    Icon(primaryIcon, contentDescription = null, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = if (short) 4.dp else 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (!inline) {
+                OnboardingStepDots(current = stepIndex, total = stepCount)
+                Spacer(Modifier.height(if (short) 6.dp else 16.dp))
+            }
+            Row(
+                modifier = Modifier.widthIn(max = if (inline) 1056.dp else 560.dp).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (inline) {
+                    // 左右两列等宽，隐藏返回或切换语言时，步骤轨道仍然位于屏幕正中。
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { backAction() }
+                    OnboardingStepDots(current = stepIndex, total = stepCount)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        primaryAction(Modifier.widthIn(min = 168.dp))
+                    }
+                } else {
+                    backAction()
+                    primaryAction(Modifier.weight(1f))
                 }
             }
         }
@@ -972,8 +739,7 @@ internal fun OnboardingBottomBar(
 /**
  * 步骤胶囊轨道：已完成的步骤是短胶囊，当前步骤拉长，未到的是浅色短胶囊。
  *
- * 纯装饰 —— 步骤文字已经在左侧写了一遍，这里不再挂 `contentDescription`，
- * 否则读屏会把同一件事念两次。
+ * 步骤标题已包含进度，读屏无需重复播报。
  */
 @Composable
 private fun OnboardingStepDots(
@@ -1004,7 +770,7 @@ private fun OnboardingStepDots(
             )
             Box(
                 Modifier
-                    .width(width)
+                    .width(width.coerceAtLeast(4.dp))
                     .height(6.dp)
                     .clip(CircleShape)
                     .background(color),

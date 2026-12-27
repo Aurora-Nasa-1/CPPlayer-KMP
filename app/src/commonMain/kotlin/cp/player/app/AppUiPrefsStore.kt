@@ -203,7 +203,8 @@ internal class AppUiPrefsStore(
         controlsScale = settings.getString(KEY_MOBILE_PLAYER_CONTROLS_SIZE)?.toFloatOrNull() ?: 1.0f,
         lyricsImmersiveEnabled = settings.getString(KEY_MOBILE_PLAYER_LYRICS_IMMERSIVE)?.toBooleanStrictOrNull() ?: true,
         lyricsImmersiveTimeoutSeconds = settings.getString(KEY_MOBILE_PLAYER_IMMERSIVE_TIMEOUT)?.toIntOrNull()?.coerceIn(2, 15) ?: 4,
-        posterMode = settings.getString(KEY_MOBILE_PLAYER_POSTER_MODE)?.toBooleanStrictOrNull() ?: false,
+        posterMode = settings.getString(KEY_MOBILE_PLAYER_POSTER_MODE)?.toBooleanStrictOrNull()
+            ?: MobilePlayerCustomConfig().posterMode,
         coverShapeMode = CoverShapeMode.fromStorageKey(settings.getString(KEY_MOBILE_PLAYER_COVER_SHAPE_MODE)),
         coverFixedShapeIndex = settings.getString(KEY_MOBILE_PLAYER_COVER_SHAPE_INDEX)?.toIntOrNull()?.coerceIn(0, 6) ?: 1,
     )

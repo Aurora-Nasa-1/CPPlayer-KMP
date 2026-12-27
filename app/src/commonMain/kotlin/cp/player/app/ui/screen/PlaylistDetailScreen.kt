@@ -1,7 +1,6 @@
 package cp.player.app.ui.screen
 
 import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -9,7 +8,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,8 +60,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,7 +81,6 @@ import cp.player.app.ui.anim.coverFlightTarget
 import cp.player.app.ui.component.AddSongsOptionsSheet
 import cp.player.app.ui.component.AddToPlaylistSheet
 import cp.player.app.ui.component.AppScaffold
-import cp.player.app.ui.component.CpAdaptiveListDetailScaffold
 import cp.player.app.ui.component.CpAlertDialog
 import cp.player.app.ui.component.CpAppBarIcons
 import cp.player.app.ui.component.CpAppBarStyle
@@ -975,23 +973,23 @@ internal fun NarrowLayout(
     val miniTail = LocalMiniPlayerTailSpace.current.coerceAtLeast(0.dp)
     val floatingBottomOffset = (if (miniTail > 0.dp) miniTail + 8.dp else 16.dp).coerceAtLeast(0.dp)
     val hasNavigationIcon = state.selectionMode || !windowChromeActive
-    // 搜索展开时右侧仍保留多选按钮（4dp 间距 + 40dp 按钮），从可用宽度里扣掉，
+    // 搜索展开时右侧仍保留 48dp 多选按钮，从可用宽度里扣掉，
     // 避免展开后的搜索栏把多选按钮挤出顶栏。
-    val retainedSelectWidth = 44.dp
+    val retainedSelectWidth = 48.dp
     val searchExpandedWidth = minOf(
         maxWidth - (if (hasNavigationIcon) 56.dp else 16.dp) - retainedSelectWidth - 20.dp,
         400.dp,
     ).coerceAtLeast(160.dp)
     val searchProgress by animateFloatAsState(
         targetValue = if (isSearchActive) 1f else 0f,
-        animationSpec = tween(320, easing = FastOutSlowInEasing),
+        animationSpec = CpMotion.effects(),
         label = "playlistTopBarSearch",
     )
     val statusLabel = when {
         isCloudDrive -> s.library.cloudDrive
-        isOwner -> "我创建的"
-        isFavorite -> "已收藏"
-        else -> "公开歌单"
+        isOwner -> s.contextMenu.ownedPlaylist
+        isFavorite -> s.contextMenu.favoritedPlaylist
+        else -> s.contextMenu.publicPlaylist
     }
     val trackCountLabel = s.library.trackCountLabel(trackCount, durationStr)
     val headerCoverUrl = summary.coverUrl?.takeIf { it.isNotBlank() } ?: displayTracks.firstOrNull()?.coverUrl
@@ -1031,46 +1029,19 @@ internal fun NarrowLayout(
                                         targetSizeDp = 56.dp,
                                         placeholderBucketPx = 256,
                                     ),
-                                    contentDescription = summary.name,
+                                    contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
                         }
                     }
-                    Column(
+                    TrackListTitleDetails(
+                        title = summary.name,
+                        status = statusLabel,
+                        metadata = trackCountLabel,
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        CpAutoSizeText(
-                            text = summary.name,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 2,
-                            minFontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Surface(shape = CircleShape, color = cpNestedSurface()) {
-                                CpText(
-                                    text = statusLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
-                            }
-                            CpText(
-                                text = trackCountLabel,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+                    )
                 }
             } else {
                 CpAutoSizeText(
@@ -1117,14 +1088,13 @@ internal fun NarrowLayout(
             )
 
             // 搜索展开时只收起「更多」，多选按钮始终保留且可点击。
-            val moreSlotWidth = 44.dp * (1f - searchProgress)
+            val moreSlotWidth = 48.dp * (1f - searchProgress)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .width(retainedSelectWidth + moreSlotWidth)
                     .clipToBounds(),
             ) {
-                Spacer(Modifier.width(4.dp))
                 CpTopBarActionButton(
                     action = TopBarAction(
                         icon = {
@@ -1150,9 +1120,8 @@ internal fun NarrowLayout(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.requiredWidth(44.dp),
+                        modifier = Modifier.requiredWidth(48.dp),
                     ) {
-                        Spacer(Modifier.width(4.dp))
                         CpTopBarActionButton(
                             action = TopBarAction(
                                 icon = {
@@ -1239,7 +1208,7 @@ internal fun NarrowLayout(
 /**
  * 顶栏无缝伸缩搜索栏（旧版自实现，回退自 M3E AppBarWithSearch）。
  *
- * 未激活时：作为一个普通的 40dp 纯图标圆钮嵌入顶栏右侧动作区，不为展开态预留固定空间；
+ * 未激活时：作为一个普通的 48dp 纯图标圆钮嵌入顶栏右侧动作区，不为展开态预留固定空间；
  * 点击激活时：随 [progress] 平滑向左扩展成带输入框、清空按钮、结果计数徽标与关闭按钮的完整搜索栏。
  */
 @Composable
@@ -1258,7 +1227,10 @@ internal fun PlaylistTopBarSearchBar(
     clearContentDescription: String = cpStrings().library.trackSearchClear,
     closeContentDescription: String = cpStrings().library.trackSearchClose,
 ) {
-    val width = 40.dp + (expandedWidth - 40.dp) * progress
+    val width = 48.dp + (expandedWidth - 48.dp) * progress
+    val compact = expandedWidth < 300.dp || LocalDensity.current.fontScale >= 1.3f
+    val showLeadingIcon = !isActive || query.isEmpty() || !compact
+    val resultLabel = countLabel(resultCount)
     val focusRequester = remember { FocusRequester() }
     val interactionSource = remember { MutableInteractionSource() }
     val focusNonce = LocalInPlaylistSearchFocusNonce.current
@@ -1277,7 +1249,7 @@ internal fun PlaylistTopBarSearchBar(
     Surface(
         modifier = modifier
             .width(width)
-            .height(40.dp)
+            .height(48.dp)
             .then(if (!isActive) Modifier.cpPressScale(interactionSource) else Modifier),
         shape = CircleShape,
         color = cpTopBarButtonSurface().copy(alpha = progress.coerceIn(0f, 1f)),
@@ -1290,20 +1262,20 @@ internal fun PlaylistTopBarSearchBar(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Icon(
-                imageVector = CpAppBarIcons.Search,
-                contentDescription = if (isActive) null else searchContentDescription,
-                tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .padding(start = 10.dp + 2.dp * progress)
-                    .size(20.dp),
-            )
+            if (showLeadingIcon) {
+                Icon(
+                    imageVector = CpAppBarIcons.Search,
+                    contentDescription = if (isActive) null else searchContentDescription,
+                    tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 12.dp).size(24.dp),
+                )
+            }
 
             if (progress > 0.05f) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(start = 38.dp, end = 6.dp)
+                        .padding(start = if (showLeadingIcon) 44.dp else 12.dp)
                         .graphicsLayer { alpha = ((progress - 0.05f) / 0.65f).coerceIn(0f, 1f) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1312,6 +1284,7 @@ internal fun PlaylistTopBarSearchBar(
                         onValueChange = onQueryChange,
                         modifier = Modifier
                             .weight(1f)
+                            .semantics { if (query.isNotEmpty()) stateDescription = resultLabel }
                             .focusRequester(focusRequester),
                         textStyle = MaterialTheme.typography.bodyMedium.copy(
                             color = MaterialTheme.colorScheme.onSurface,
@@ -1342,7 +1315,8 @@ internal fun PlaylistTopBarSearchBar(
                             color = cpNestedSurface(),
                         ) {
                             CpText(
-                                text = countLabel(resultCount),
+                                text = if (compact) resultCount.toString() else resultLabel,
+                                maxLines = 1,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -1351,7 +1325,7 @@ internal fun PlaylistTopBarSearchBar(
                         Spacer(Modifier.width(4.dp))
                         IconButton(
                             onClick = { onQueryChange("") },
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
@@ -1364,10 +1338,10 @@ internal fun PlaylistTopBarSearchBar(
 
                     IconButton(
                         onClick = onToggleActive,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Close,
+                            imageVector = CpAppBarIcons.Back,
                             contentDescription = closeContentDescription,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),

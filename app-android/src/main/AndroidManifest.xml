@@ -175,9 +175,10 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- Compose 监听窗口、字号和明暗模式的变化，折叠与分屏时保留同一个导航宿主。 -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="keyboard|keyboardHidden|navigation"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode"
             android:exported="true"
             android:label="CPPlayer"
             android:launchMode="singleTop"

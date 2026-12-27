@@ -3,18 +3,18 @@ package cp.player.app.ui.theme
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalRippleThemeConfiguration
 import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.material3.RippleConfiguration
+import androidx.compose.material3.RippleDefaults
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.material3.Typography
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import com.materialkolor.dynamiccolor.ColorSpec
@@ -76,16 +76,6 @@ internal const val ColorTransitionMillis = 600
  */
 private val defaultFontFaceEnabledMap: Map<AppFontFace, Boolean> =
     AppFontFace.entries.associateWith { true }
-
-@OptIn(ExperimentalMaterial3Api::class)
-private val DesktopRippleConfiguration = RippleConfiguration(
-    rippleAlpha = RippleAlpha(
-        draggedAlpha = 0.08f,
-        focusedAlpha = 0.08f,
-        hoveredAlpha = 0.06f,
-        pressedAlpha = 0.04f,
-    ),
-)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -179,10 +169,6 @@ fun CpTheme(
         animated
     }
 
-    // Expressive 动效方案（单例稳定引用，见 CpMotion.motionScheme）：
-    // 相对默认 MotionScheme.expressive() 提高刚度并收敛阻尼，避免点击与转场发钝拖尾。
-    val motionScheme = remember { CpMotion.motionScheme() }
-
     // 字阶 + 字体。字体要从 Compose 资源读（`Font(Res.font.*)` 是 @Composable），
     // 所以只能在主题里装配，不能放进顶层的 `val AppTypography`（见 Type.kt 的说明）。
     // remember 的 key 是 FontFamily：字体异步加载完成后它会换身份，届时字阶重建一次，
@@ -194,7 +180,7 @@ fun CpTheme(
     val fontFamily = googleSansFlexFamily(effectiveRoundness)
     val typography: Typography = remember(fontFamily, googleSansFlexEnabled) {
         if (googleSansFlexEnabled) {
-            AppTypography.withFontFamily(fontFamily)
+            Typography(fontFamily = fontFamily)
         } else {
             AppTypography
         }
@@ -219,28 +205,22 @@ fun CpTheme(
     cp.player.app.platform.SyncSystemBarsEffect(dark)
 
     CompositionLocalProvider(
+        LocalContentColor provides colorScheme.onSurface,
         LocalThemeMode provides themeMode,
         LocalIsDarkTheme provides dark,
         LocalPureBlack provides (dark && pureBlack),
         LocalSmoothCornersEnabled provides smoothCorners,
         LocalAppFontFamilies provides appFontFamilies,
+        LocalRippleThemeConfiguration provides RippleDefaults.InsetFocusRingThemeConfiguration,
     ) {
-        // Expressive 主题：相对普通 `MaterialTheme` 的差别就是注入 `MotionScheme`，
-        // 让所有 material3 组件的默认动画从「匀速 tween」变成带回弹的 spring。
-        // 这是「一眼看上去像 M3 Expressive」成本最低的一步。
-        val isMobileInteraction = cp.player.app.platform.isAndroidPlatform() ||
-            cp.player.app.ui.util.DesktopShell.isMobileMode
-        val rippleConfig = if (isMobileInteraction) null else DesktopRippleConfiguration
+        // 保留原生触控波纹、鼠标悬停和键盘焦点层。个别手绘控件可在自身范围内接管反馈。
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
-            motionScheme = motionScheme,
+            motionScheme = CpMotion.motionScheme(),
             typography = typography,
             shapes = if (smoothCorners) SmoothAppShapes else AppShapes,
-        ) {
-            // 移动端/移动预览全局关闭水波纹，把按压反馈交给形状变形、缩放与挤让；
-            // 桌面端保留极轻的 hover/focus 反馈同时淡化点击波纹。
-            CompositionLocalProvider(LocalRippleConfiguration provides rippleConfig, content = content)
-        }
+            content = content,
+        )
     }
 }
 

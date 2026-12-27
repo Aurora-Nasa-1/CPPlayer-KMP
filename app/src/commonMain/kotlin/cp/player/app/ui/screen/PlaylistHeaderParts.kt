@@ -3,15 +3,22 @@ package cp.player.app.ui.screen
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material3.Icon
@@ -30,6 +37,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -37,6 +45,7 @@ import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.component.CpAutoSizeText
 import cp.player.app.ui.component.CpCoverPlaceholder
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.LocalContentLayout
 import cp.player.app.ui.component.ScrollColumn
 import cp.player.app.ui.component.TrackListMetrics
 import cp.player.app.ui.component.TrackPrimaryAction
@@ -46,35 +55,76 @@ import cp.player.app.ui.component.TrackSecondarySpec
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.music.PlaylistSummary
 
-/**
- * 歌单详情的**信息卡** —— 列表壳的 `header` 槽。
- *
- * ## 版面来自「云盘」页（2026-10-29）
- *
- * 云盘页的头部是**一条紧凑的横向卡片**：左边图标、中间「标题 + 一行副信息」、
- * 右边一个动作。歌单页照它搬过来，只把图标换成封面：
- *
- * ```
- * ┌──────────────────────────────────────────────┐
- * │ ┌──────┐  夜里跑步时听的歌                    │
- * │ │ 封面 │  阿猫 · 24 首歌曲 · 1:24:00     🔖  │
- * │ └──────┘                                     │
- * └──────────────────────────────────────────────┘
- * ```
- *
- * 改造前这里是 **200dp 居中大封面 + 歌名 + 三枚元数据胶囊 + 再重复一遍曲目数**，
- * 头部块吃掉约 400dp —— 手机一屏只放得下 6 行曲目，而每日推荐 / 心动模式这类
- * 虚拟歌单的封面还是「第一首歌的封面」，放这么大既不准确也没有信息量。
- * 现在整块降到 92dp（64dp 封面 + 上下 14dp 内边距），同屏多出三行多曲目。
- *
- * ⚠️ 这里只放信息，**没有任何操作按钮**：
- *
- * - 主播放（全部播放 / 随机播放）由壳按 [TrackPrimaryAction] 枚举统一生成；
- * - 分享 / 重命名 / 删除 / 取消收藏 / 排序 / 下载全部一律走顶栏的「更多」；
- * - 收藏态只是**标记**（右上角一枚 `Bookmark`），不是按钮 —— 切换收藏仍在「更多」里。
- *
- * @param trackCountLabel 已含时长的曲目数文案（`库` 的 `trackCountLabel`）。
- */
+/** 短窗口和放大字体下为播放按钮留出空间。封面仍受左栏实际宽度限制。 */
+@Composable
+internal fun trackListRailCoverSize(): Dp = when {
+    LocalContentLayout.current?.short == true -> 156.dp
+    LocalDensity.current.fontScale >= 1.4f -> 184.dp
+    else -> 240.dp
+}
+
+/** 歌单和专辑的展开顶栏共用。大字体时把状态和统计合并为可完整揭示的一行。 */
+@Composable
+internal fun TrackListTitleDetails(
+    title: String,
+    status: String,
+    metadata: String,
+    modifier: Modifier = Modifier,
+    statusContainer: Color = cpNestedSurface(),
+    statusContent: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier) {
+        val compactMeta = maxWidth < 244.dp || fontScale >= 1.3f
+        val largeText = fontScale >= 1.3f
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            CpAutoSizeText(
+                text = title,
+                style = if (largeText) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = if (largeText) 1 else 2,
+                emphasized = largeText,
+                minFontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (compactMeta) {
+                CpAutoSizeText(
+                    text = listOf(status, metadata).filter { it.isNotBlank() }.joinToString(" · "),
+                    minFontSize = 11.sp,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Surface(shape = CircleShape, color = statusContainer) {
+                        CpText(
+                            text = status,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = statusContent,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                    if (metadata.isNotBlank()) {
+                        CpText(
+                            text = metadata,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 紧凑列表头按实际宽度给标题、创建者与曲目统计让出空间。 */
 @Composable
 internal fun PlaylistHeaderInfo(
     summary: PlaylistSummary,
@@ -91,81 +141,84 @@ internal fun PlaylistHeaderInfo(
             ),
         )
     }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Surface(
-            modifier = Modifier.size(108.dp),
-            shape = MaterialTheme.shapes.large,
-            color = cpNestedSurface(),
-            shadowElevation = 4.dp,
-            border = BorderStroke(1.dp, highlightBorder),
+    BoxWithConstraints(modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        val compact = maxWidth < 320.dp || LocalDensity.current.fontScale >= 1.3f
+        val coverSize = if (compact) 80.dp else 108.dp
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
         ) {
-            Box(Modifier.fillMaxSize()) {
-                CpCoverPlaceholder(
-                    modifier = Modifier.fillMaxSize(),
-                    corner = 16.dp,
-                    animated = false,
-                )
-                if (!summary.coverUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = rememberCoverImageRequest(
-                            summary.coverUrl,
-                            targetSizeDp = 108.dp,
-                            placeholderBucketPx = 256,
-                        ),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Surface(
+                modifier = Modifier.size(coverSize),
+                shape = MaterialTheme.shapes.large,
+                color = cpNestedSurface(),
+                shadowElevation = 4.dp,
+                border = BorderStroke(1.dp, highlightBorder),
             ) {
-                CpAutoSizeText(
-                    text = summary.name,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    minFontSize = 14.sp,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (isFavorite) {
-                    Icon(
-                        Icons.Rounded.Bookmark,
-                        contentDescription = cpStrings().library.favorited,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
+                Box(Modifier.fillMaxSize()) {
+                    CpCoverPlaceholder(
+                        modifier = Modifier.fillMaxSize(),
+                        corner = 16.dp,
+                        animated = false,
                     )
+                    if (!summary.coverUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = rememberCoverImageRequest(
+                                summary.coverUrl,
+                                targetSizeDp = coverSize,
+                                placeholderBucketPx = 256,
+                            ),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
-            val creator = summary.creatorName
-            if (!creator.isNullOrBlank()) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CpAutoSizeText(
+                        text = summary.name,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = if (compact) 3 else 2,
+                        minFontSize = 14.sp,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (isFavorite) {
+                        Icon(
+                            Icons.Rounded.Bookmark,
+                            contentDescription = cpStrings().library.favorited,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                val creator = summary.creatorName
+                if (!creator.isNullOrBlank()) {
+                    CpText(
+                        text = creator,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
                 CpText(
-                    text = creator,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Medium,
+                    text = trackCountLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
             }
-            CpText(
-                text = trackCountLabel,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
         }
     }
 }
@@ -211,6 +264,7 @@ internal fun PlaylistInfoRail(
     modifier: Modifier = Modifier,
 ) {
     val isDark = LocalIsDarkTheme.current
+    val coverSize = trackListRailCoverSize()
     val primary = MaterialTheme.colorScheme.primary
     val ambientTint = remember(summary.coverUrl, isDark, primary) {
         summary.coverUrl?.takeIf { it.isNotBlank() }?.let {
@@ -254,7 +308,7 @@ internal fun PlaylistInfoRail(
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                modifier = Modifier.size(208.dp),
+                modifier = Modifier.widthIn(max = coverSize).fillMaxWidth().aspectRatio(1f),
                 shape = MaterialTheme.shapes.extraLarge,
                 color = cpNestedSurface(),
                 shadowElevation = 8.dp,
@@ -270,7 +324,7 @@ internal fun PlaylistInfoRail(
                         AsyncImage(
                             model = rememberCoverImageRequest(
                                 summary.coverUrl,
-                                targetSizeDp = 208.dp,
+                                targetSizeDp = coverSize,
                                 placeholderBucketPx = 256,
                             ),
                             contentDescription = null,
@@ -281,8 +335,6 @@ internal fun PlaylistInfoRail(
                 }
             }
         }
-
-        Spacer(Modifier.height(4.dp))
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -295,6 +347,7 @@ internal fun PlaylistInfoRail(
             ) {
                 CpAutoSizeText(
                     text = summary.name,
+                    color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
@@ -330,8 +383,6 @@ internal fun PlaylistInfoRail(
                 maxLines = 1,
             )
         }
-
-        Spacer(Modifier.height(6.dp))
 
         TrackPrimaryActionRow(
             actions = primaryActions,

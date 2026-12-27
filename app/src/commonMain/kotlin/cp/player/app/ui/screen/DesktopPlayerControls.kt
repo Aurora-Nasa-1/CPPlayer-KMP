@@ -23,11 +23,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -104,6 +102,7 @@ import cp.player.app.ui.component.CpConnectedIconAction
 import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpContextMenuSeparator
 import cp.player.app.ui.component.CpExpressiveConnectedIconCluster
+import cp.player.app.ui.component.CpExpressiveSlider
 import cp.player.app.ui.component.CpHoverReveal
 import cp.player.app.ui.component.CpHoverRevealPlacement
 import cp.player.app.ui.component.CpLoadingIndicator
@@ -405,7 +404,7 @@ internal fun DesktopLyricsTopCluster(
         }
         CpExpressiveConnectedIconCluster(
             actions = topClusterActions,
-            buttonSize = 38.dp,
+            buttonSize = 48.dp,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(
                 alpha = if (isDark) 0.56f else 0.72f,
             ),
@@ -626,26 +625,41 @@ internal fun DesktopProgressSection(
     seekable: Boolean,
     trackKey: String,
     onSeek: (Long) -> Unit,
+    useWavy: Boolean = true,
 ) {
     // Keep the 200ms position tick inside this small subtree. The surrounding desktop
     // player owns artwork, metadata, queue and transport controls and remains skippable.
     val positionMs = positionFlow?.collectAsState(initial = initialPositionMs)?.value
         ?: state.positionMs
-    CpSeekBar(
-        positionMs = positionMs,
-        durationMs = duration,
-        onSeek = onSeek,
-        enabled = seekable,
-        waveFlowing = state.isPlaying,
-        trackKey = trackKey,
-        modifier = Modifier.fillMaxWidth(),
-    )
+    var scrubMs by remember(trackKey, useWavy) { mutableStateOf<Long?>(null) }
+    if (useWavy) {
+        CpSeekBar(
+            positionMs = positionMs,
+            durationMs = duration,
+            onSeek = onSeek,
+            enabled = seekable,
+            waveFlowing = state.isPlaying,
+            trackKey = trackKey,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    } else {
+        CpExpressiveSlider(
+            positionMs = positionMs,
+            durationMs = duration,
+            onSeek = onSeek,
+            enabled = seekable,
+            trackKey = trackKey,
+            onScrubPreview = { scrubMs = it },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val formattedPosition = remember(positionMs / 1000) { formatTimeMs(positionMs) }
+        val shownMs = scrubMs ?: positionMs
+        val formattedPosition = remember(shownMs / 1000) { formatTimeMs(shownMs) }
         val timeStyle = CpTypography.timecode(MaterialTheme.typography.labelMedium)
         CpText(
             formattedPosition,

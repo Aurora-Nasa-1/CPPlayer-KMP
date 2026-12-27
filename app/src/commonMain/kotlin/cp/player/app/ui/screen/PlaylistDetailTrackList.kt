@@ -1,8 +1,6 @@
 package cp.player.app.ui.screen
 
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -53,7 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -66,6 +63,9 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -73,6 +73,7 @@ import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.presentation.playlistdetail.PlaylistDetailContract
 import cp.player.app.ui.component.AdaptiveSecondaryActionsFlow
+import cp.player.app.ui.component.CpAppBarIcons
 import cp.player.app.ui.component.CpContextMenuItem
 import cp.player.app.ui.component.CpContextMenuSeparator
 import cp.player.app.ui.component.CpExpandableText
@@ -452,7 +453,7 @@ internal fun TrackList(
                     } else if (showInlineSearchBar) {
                         // 宽屏模式下若搜索展开，顶部渲染搜索栏
                         item(key = "__inline_search__") {
-                            InPlaylistSearchBar(
+                            TrackListInlineSearchBar(
                                 query = searchQuery,
                                 onQueryChange = onSearchQueryChange,
                                 onClose = onToggleSearch,
@@ -778,14 +779,16 @@ internal fun M3EPlayShufflePillGroup(
         leadingContent = {
             Icon(
                 imageVector = Icons.Filled.PlayArrow,
-                contentDescription = playLabel,
+                contentDescription = null,
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(playIconSize),
             )
             Spacer(Modifier.width(10.dp))
+            // SplitButton 先查询子项固有尺寸，不能在槽内使用基于 BoxWithConstraints 的自动字号。
             CpText(
                 text = playLabel,
-                style = if (isDesktopWide) {
+                maxLines = 1,
+                style = if (isDesktopWide && LocalDensity.current.fontScale < 1.3f) {
                     MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                 } else {
                     MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
@@ -814,7 +817,7 @@ internal fun M3EPlayShufflePillGroup(
  * M3E 次级横向快捷操作轨。
  * 包含添加、分享、删除（创建者红底）、取消收藏（非创建者红底）/收藏、搜索、排序、下载全部、多选、更多。
  * 支持在宽屏侧边栏折行平铺（[useFlowLayout] = true）。
- * 移动端若折成两行且第二行多出 1 或 2 个选项时，自适应将“更多”文字去掉变为紧凑图标圆钮并塞入上一行。
+ * 移动端按可用宽度折行，在不打乱顺序的前提下优先将“更多”放在同一行。
  */
 @Composable
 internal fun M3ESecondaryActionsRail(
@@ -844,13 +847,14 @@ internal fun M3ESecondaryActionsRail(
     useFlowLayout: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val s = cpStrings()
     val items = buildList {
         // 1. 添加歌曲（虚拟每日推荐无添加歌曲操作）
         if (!isDailyRecommend && onAdd != null) {
             add(
                 SecondaryActionItem(
                     id = "add",
-                    label = "添加",
+                    label = s.library.trackAdd,
                     icon = Icons.AutoMirrored.Filled.PlaylistAdd,
                     onClick = onAdd,
                 )
@@ -862,7 +866,7 @@ internal fun M3ESecondaryActionsRail(
             add(
                 SecondaryActionItem(
                     id = "favorite",
-                    label = "收藏",
+                    label = s.contextMenu.favorite,
                     icon = Icons.Filled.BookmarkAdd,
                     containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                     contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -876,7 +880,7 @@ internal fun M3ESecondaryActionsRail(
             add(
                 SecondaryActionItem(
                     id = "search",
-                    label = "搜索",
+                    label = s.common.search,
                     icon = Icons.Filled.Search,
                     containerColor = if (searchActive) MaterialTheme.colorScheme.primaryContainer else cpCardSurface(),
                     contentColor = if (searchActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
@@ -887,9 +891,9 @@ internal fun M3ESecondaryActionsRail(
 
         // 5. 排序
         val sortLabel = when (currentSort) {
-            PlaylistSortType.DEFAULT -> "默认"
-            PlaylistSortType.NAME -> "按名称"
-            PlaylistSortType.ARTIST -> "按歌手"
+            PlaylistSortType.DEFAULT -> s.contextMenu.sortDefaultShort
+            PlaylistSortType.NAME -> s.library.sortByName
+            PlaylistSortType.ARTIST -> s.library.sortByArtist
         }
         add(
             SecondaryActionItem(
@@ -904,7 +908,7 @@ internal fun M3ESecondaryActionsRail(
         add(
             SecondaryActionItem(
                 id = "download",
-                label = "下载全部",
+                label = s.library.downloadAll,
                 icon = Icons.Filled.Download,
                 onClick = onDownloadAll,
             )
@@ -915,7 +919,7 @@ internal fun M3ESecondaryActionsRail(
             add(
                 SecondaryActionItem(
                     id = "select",
-                    label = "多选",
+                    label = s.library.multiSelect,
                     icon = Icons.Filled.SelectAll,
                     containerColor = if (selectionMode) MaterialTheme.colorScheme.primaryContainer else cpCardSurface(),
                     contentColor = if (selectionMode) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
@@ -927,7 +931,7 @@ internal fun M3ESecondaryActionsRail(
 
     val moreItem = SecondaryActionItem(
         id = "more",
-        label = "更多",
+        label = s.library.more,
         icon = Icons.Filled.MoreVert,
         onClick = onOpenOptions,
     )
@@ -967,16 +971,20 @@ internal fun M3ESecondaryActionsRail(
 }
 
 /**
- * 歌单内即时搜索过滤胶囊栏。
+ * 双栏歌单与专辑共用的曲目搜索栏。
  */
 @Composable
-private fun InPlaylistSearchBar(
+internal fun TrackListInlineSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     onClose: () -> Unit,
     resultCount: Int,
     modifier: Modifier = Modifier,
+    hint: String = cpStrings().library.trackSearchHint,
+    resultLabel: String = cpStrings().library.trackSearchResultCount(resultCount),
 ) {
+    val s = cpStrings()
+    val largeText = LocalDensity.current.fontScale >= 1.3f
     val focusRequester = remember { FocusRequester() }
     val focusNonce = LocalInPlaylistSearchFocusNonce.current
     LaunchedEffect(focusNonce) {
@@ -1006,6 +1014,7 @@ private fun InPlaylistSearchBar(
                 onValueChange = onQueryChange,
                 modifier = Modifier
                     .weight(1f)
+                    .semantics { if (query.isNotEmpty()) stateDescription = resultLabel }
                     .focusRequester(focusRequester),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     color = MaterialTheme.colorScheme.onSurface,
@@ -1019,7 +1028,8 @@ private fun InPlaylistSearchBar(
                     ) {
                         if (query.isEmpty()) {
                             CpText(
-                                text = "在歌单中搜索歌曲、歌手、专辑...",
+                                text = hint,
+                                maxLines = 1,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1034,39 +1044,29 @@ private fun InPlaylistSearchBar(
                     color = cpNestedSurface(),
                 ) {
                     CpText(
-                        text = "$resultCount 首",
+                        text = if (largeText) resultCount.toString() else resultLabel,
+                        maxLines = 1,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
-                Spacer(Modifier.width(6.dp))
-                Surface(
-                    shape = CircleShape,
-                    color = cpNestedSurface(),
-                    modifier = Modifier.size(26.dp).clip(CircleShape).clickable { onQueryChange("") },
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = "清除",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            } else {
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier.size(26.dp),
-                ) {
+                IconButton(onClick = { onQueryChange("") }) {
                     Icon(
                         imageVector = Icons.Filled.Close,
-                        contentDescription = "关闭",
+                        contentDescription = s.library.trackSearchClear,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
+            }
+            IconButton(onClick = onClose) {
+                Icon(
+                    imageVector = CpAppBarIcons.Back,
+                    contentDescription = s.library.trackSearchClose,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }

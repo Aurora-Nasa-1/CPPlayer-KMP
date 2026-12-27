@@ -29,7 +29,6 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.WavyProgressIndicatorDefaults
-import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,6 +43,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -119,6 +122,7 @@ fun CpWavyProgress(
     trackColor: Color = color.copy(alpha = 0.20f),
     animated: Boolean = true,
     waveFlowing: Boolean = false,
+    amplitude: (Float) -> Float = CpWaveAmplitude,
 ) {
     val safe = progress.coerceIn(0f, 1f)
     val shown by animateFloatAsState(
@@ -131,7 +135,7 @@ fun CpWavyProgress(
         modifier = modifier.height(CpWaveBarHeight),
         color = color,
         trackColor = trackColor,
-        amplitude = CpWaveAmplitude,
+        amplitude = amplitude,
         waveSpeed = if (waveFlowing && platformProperty("cp.wave.probe") != "off") {
             CpWaveFlowSpeed
         } else {
@@ -250,8 +254,26 @@ fun CpCircularWavyProgressIndeterminate(
 }
 
 /**
- * 可拖动的波形进度条（「波形进度条 + 全透明 Slider 叠在上面」）。
+ * SliderState 的 trackRange 在创建后不可变。时长可能晚于曲目到达，也可能在切歌时缩短。
+ * 播放引擎已有持久化位置，恢复界面时应使用该位置，不沿用上一首歌的拖动状态。
  */
+@Composable
+private fun rememberPlaybackSlider(
+    trackKey: Any?,
+    duration: Float,
+    shown: Float,
+): SliderState {
+    val state = remember(trackKey, duration) { SliderState(value = shown, trackRange = 0f..duration) }
+    state.value = shown
+    return state
+}
+
+/** 滑块向辅助服务朗读时间码，保留原生的进度设置与键盘操作。 */
+private fun Modifier.playbackTime(shown: Float): Modifier = semantics {
+    stateDescription = formatTimeMs(shown.toLong())
+}
+
+/** 可拖动的波形进度条，播放时起伏，暂停或拖动时收平。 */
 @Composable
 fun CpSeekBar(
     positionMs: Long,
@@ -266,8 +288,8 @@ fun CpSeekBar(
     trackKey: Any? = null,
 ) {
     val duration = durationMs.coerceAtLeast(1L).toFloat()
-    var dragging by remember { mutableStateOf(false) }
-    var dragValue by remember { mutableStateOf(0f) }
+    var dragging by remember(trackKey, durationMs) { mutableStateOf(false) }
+    var dragValue by remember(trackKey, durationMs) { mutableStateOf(0f) }
     val held = rememberHeldSeekTarget(positionMs, durationMs, trackKey)
     val shown = (when {
         dragging -> dragValue
@@ -289,30 +311,40 @@ fun CpSeekBar(
         animationSpec = CpMotion.spatialFast(),
         label = "thumbMorphFraction",
     )
-    var lastTickSecond by remember { mutableStateOf(-1L) }
+    val sliderState = rememberPlaybackSlider(trackKey, duration, shown)
+    val bubbleHeight = CpSeekBubbleHeight * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val barHeight = CpSeekBarHeight + (bubbleHeight - CpSeekBubbleHeight) * 2
+    val waveScale = animateFloatAsState(
+        targetValue = if (waveFlowing && enabled && !dragging) 1f else 0f,
+        animationSpec = CpMotion.effects(),
+        label = "desktopSeekAmplitude",
+    )
+    var lastTickSecond by remember(trackKey) { mutableStateOf(-1L) }
     var trackWidthPx by remember { mutableStateOf(0) }
     var pillWidthPx by remember { mutableStateOf(0) }
 
     Box(
         modifier = modifier
-            .height(CpSeekBarHeight)
+            .height(barHeight)
             .onSizeChanged { trackWidthPx = it.width }
             .hoverable(interactionSource = interactionSource, enabled = enabled),
         contentAlignment = Alignment.Center,
     ) {
         CpWavyProgress(
             progress = shown / duration,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().clearAndSetSemantics { },
             color = if (enabled) color else MaterialTheme.colorScheme.onSurfaceVariant,
             trackColor = trackColor,
             animated = !dragging,
-            waveFlowing = waveFlowing && !dragging,
+            waveFlowing = waveFlowing && enabled && !dragging,
+            amplitude = { progress -> CpWaveAmplitude(progress) * waveScale.value },
         )
         Slider(
-            value = shown,
+            state = sliderState,
             onValueChange = {
                 dragging = true
                 dragValue = it
+                sliderState.value = it
                 val second = (it / 1000f).toLong()
                 if (second != lastTickSecond) {
                     lastTickSecond = second
@@ -320,34 +352,31 @@ fun CpSeekBar(
                 }
             },
             onValueChangeFinished = {
+                if (dragging && enabled) {
+                    haptics.perform(CpHaptic.Confirm)
+                    val target = dragValue.toLong().coerceIn(0L, durationMs.coerceAtLeast(0L))
+                    held.hold(target)
+                    onSeek(target)
+                }
                 dragging = false
                 lastTickSecond = -1L
-                haptics.perform(CpHaptic.Confirm)
-                val target = dragValue.toLong().coerceIn(0L, durationMs.coerceAtLeast(0L))
-                held.hold(target)
-                onSeek(target)
             },
-            valueRange = 0f..duration,
             enabled = enabled,
-            colors = SliderDefaults.colors(
-                thumbColor = Color.Transparent,
-                activeTrackColor = Color.Transparent,
-                inactiveTrackColor = Color.Transparent,
-                activeTickColor = Color.Transparent,
-                inactiveTickColor = Color.Transparent,
-            ),
-            modifier = Modifier.fillMaxWidth(),
+            thumb = {},
+            track = { Box(Modifier.fillMaxWidth().height(CpSpacing.touchTarget)) },
+            modifier = Modifier.fillMaxWidth().playbackTime(shown),
         )
 
         val activeThumbColor = if (enabled) thumbColor else MaterialTheme.colorScheme.onSurfaceVariant
-        Canvas(Modifier.fillMaxWidth().height(CpSeekBarHeight)) {
+        Canvas(Modifier.fillMaxWidth().height(barHeight)) {
             val visibleFraction = thumbVisibilityFraction.coerceIn(0f, 2f)
             if (visibleFraction > 0.001f) {
                 val progress = (shown / duration).coerceIn(0f, 1f)
                 val baseRadiusPx = 6.dp.toPx()
-                val trackEdgePaddingPx = 10.dp.toPx()
-                val availableWidth = (size.width - trackEdgePaddingPx * 2f).coerceAtLeast(0f)
-                val thumbX = trackEdgePaddingPx + availableWidth * progress
+                val thumbX = (size.width * progress).coerceIn(
+                    baseRadiusPx,
+                    (size.width - baseRadiusPx).coerceAtLeast(baseRadiusPx),
+                )
                 val thumbY = size.height / 2f
 
                 val targetWidth = (1f - thumbMorphFraction) * (baseRadiusPx * 2f) + thumbMorphFraction * 5.dp.toPx()
@@ -367,7 +396,7 @@ fun CpSeekBar(
 
         if (dragging && enabled) {
             Box(
-                Modifier.fillMaxWidth().height(CpSeekBubbleHeight).align(Alignment.TopCenter),
+                Modifier.fillMaxWidth().height(bubbleHeight).align(Alignment.TopCenter),
             ) {
                 Surface(
                     shape = CircleShape,
@@ -447,29 +476,32 @@ fun CpPlainSeekBar(
     trackKey: Any? = null,
 ) {
     val duration = durationMs.coerceAtLeast(1L).toFloat()
-    var dragging by remember { mutableStateOf(false) }
-    var dragValue by remember { mutableStateOf(0f) }
+    var dragging by remember(trackKey, durationMs) { mutableStateOf(false) }
+    var dragValue by remember(trackKey, durationMs) { mutableStateOf(0f) }
     val held = rememberHeldSeekTarget(positionMs, durationMs, trackKey)
     val shown = (when {
         dragging -> dragValue
         held.targetMs >= 0L -> held.targetMs.toFloat()
         else -> positionMs.toFloat()
     }).coerceIn(0f, duration)
+    val sliderState = rememberPlaybackSlider(trackKey, duration, shown)
     Slider(
-        value = shown,
+        state = sliderState,
         onValueChange = {
             dragging = true
             dragValue = it
+            sliderState.value = it
         },
         onValueChangeFinished = {
+            if (dragging && enabled) {
+                val target = dragValue.toLong().coerceIn(0L, durationMs.coerceAtLeast(0L))
+                held.hold(target)
+                onSeek(target)
+            }
             dragging = false
-            val target = dragValue.toLong().coerceIn(0L, durationMs.coerceAtLeast(0L))
-            held.hold(target)
-            onSeek(target)
         },
-        valueRange = 0f..duration,
         enabled = enabled,
-        modifier = modifier,
+        modifier = modifier.playbackTime(shown),
     )
 }
 
@@ -495,8 +527,8 @@ fun CpMinimalSeekBar(
     onScrubPreview: ((Long?) -> Unit)? = null,
 ) {
     val duration = durationMs.coerceAtLeast(1L).toFloat()
-    var dragging by remember(trackKey) { mutableStateOf(false) }
-    var dragValue by remember(trackKey) { mutableStateOf(0f) }
+    var dragging by remember(trackKey, durationMs) { mutableStateOf(false) }
+    var dragValue by remember(trackKey, durationMs) { mutableStateOf(0f) }
     val held = rememberHeldSeekTarget(positionMs, durationMs, trackKey)
     val shown = when {
         dragging -> dragValue
@@ -513,11 +545,10 @@ fun CpMinimalSeekBar(
     )
     val idleTrackAlpha = if (enabled) SeekTrackIdleTrackAlpha else 0.08f
     val idleActiveAlpha = if (enabled) SeekTrackIdleActiveAlpha else 0.25f
-    val sliderState = rememberSliderState(value = shown, trackRange = 0f..duration)
-    LaunchedEffect(shown) { if (!dragging) sliderState.value = shown }
+    val sliderState = rememberPlaybackSlider(trackKey, duration, shown)
     Slider(
         state = sliderState,
-        modifier = modifier,
+        modifier = modifier.playbackTime(shown),
         enabled = enabled,
         onValueChange = {
             dragging = true
@@ -544,7 +575,7 @@ fun CpMinimalSeekBar(
         interactionSource = interactionSource,
         thumb = {},
         track = { state: SliderState ->
-            Canvas(Modifier.fillMaxWidth().height(SeekTrackPressHeight)) {
+            Canvas(Modifier.fillMaxWidth().height(CpSpacing.touchTarget)) {
                 val e = expansion.value.coerceIn(0f, 1f)
                 val thicknessPx = (SeekTrackIdleHeight + (SeekTrackPressHeight - SeekTrackIdleHeight) * e).toPx()
                 val top = (size.height - thicknessPx) / 2f
@@ -586,8 +617,8 @@ fun CpExpressiveSlider(
     onScrubPreview: ((Long?) -> Unit)? = null,
 ) {
     val duration = durationMs.coerceAtLeast(1L).toFloat()
-    var dragging by remember(trackKey) { mutableStateOf(false) }
-    var dragValue by remember(trackKey) { mutableStateOf(0f) }
+    var dragging by remember(trackKey, durationMs) { mutableStateOf(false) }
+    var dragValue by remember(trackKey, durationMs) { mutableStateOf(0f) }
     var lastTickSecond by remember(trackKey) { mutableStateOf(-1L) }
     val held = rememberHeldSeekTarget(positionMs, durationMs, trackKey)
     val haptics = LocalCpHaptics.current
@@ -603,11 +634,10 @@ fun CpExpressiveSlider(
         animationSpec = CpMotion.spatialFast(),
         label = "cpExpressiveSliderExpansion",
     )
-    val sliderState = rememberSliderState(value = shown, trackRange = 0f..duration)
-    LaunchedEffect(shown) { if (!dragging) sliderState.value = shown }
+    val sliderState = rememberPlaybackSlider(trackKey, duration, shown)
     Slider(
         state = sliderState,
-        modifier = modifier.height(34.dp),
+        modifier = modifier.height(CpSpacing.touchTarget).playbackTime(shown),
         enabled = enabled,
         onValueChange = {
             dragging = true
@@ -641,7 +671,7 @@ fun CpExpressiveSlider(
         interactionSource = interactionSource,
         thumb = {},
         track = { state: SliderState ->
-            Canvas(Modifier.fillMaxWidth().height(28.dp)) {
+            Canvas(Modifier.fillMaxWidth().height(CpSpacing.touchTarget)) {
                 val e = expansion.value.coerceIn(0f, 1f)
                 val trackH = (3.5.dp + 2.dp * e).toPx()
                 val thumbW = (3.5.dp + 1.5.dp * e).toPx()

@@ -25,8 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -47,11 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineBreak
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cp.player.app.AppModel
@@ -65,8 +60,7 @@ import cp.player.app.ui.component.CpExpressiveTransportCluster
 import cp.player.app.ui.component.CpHoverReveal
 import cp.player.app.ui.component.CpHoverRevealPlacement
 import cp.player.app.ui.component.CpPlayerModeBar
-import cp.player.app.ui.component.CpText
-import cp.player.app.ui.component.CpTrackMorphArtwork
+import cp.player.app.ui.component.ExpressivePlayerPoster
 import cp.player.app.ui.component.LocalPlayerTopInset
 import cp.player.app.ui.component.PlayerArtworkStage
 import cp.player.app.ui.component.PlayerInlineActionButton
@@ -75,17 +69,15 @@ import cp.player.app.ui.component.PlayerSecondarySheet
 import cp.player.app.ui.component.PlayerSheet
 import cp.player.app.ui.component.PlayerTrackInfoBlock
 import cp.player.app.ui.component.RealtimeSpectrumDialog
-import cp.player.app.ui.component.TrackArtistText
 import cp.player.app.ui.component.cpFluidBackground
 import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.rememberActiveProviderSupports
 import cp.player.app.ui.component.rememberPlayerModeBarSegments
 import cp.player.app.ui.component.rememberPlayerMoreSheetState
-import cp.player.app.ui.component.rememberResolvedCoverShapeIndex
+import cp.player.app.ui.component.rememberPlayerPanels
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.LocalIsDarkTheme
-import cp.player.app.ui.theme.parsePlayerTitle
 import cp.player.app.ui.util.LocalKeyboardSurfaceActive
 import cp.player.app.ui.util.QueueToggleRegistry
 import cp.player.app.ui.util.SeekAvailability
@@ -181,12 +173,11 @@ private val DesktopColumnsTopPadding = 36.dp
 private fun playerMetrics(
     maxWidth: Dp,
     maxHeight: Dp,
-    desktop: Boolean,
-    showVolume: Boolean,
-    expressiveStyle: Boolean,
+    fontScale: Float,
 ): PlayerMetrics {
-    val isVeryShort = maxHeight < 580.dp
-    val isShort = maxHeight < 700.dp
+    val textHeight = maxHeight / fontScale.coerceAtLeast(1f)
+    val isVeryShort = maxHeight < 580.dp || textHeight < 460.dp
+    val isShort = maxHeight < 700.dp || textHeight < 600.dp
     val isUltraWide = maxWidth >= 2200.dp
     val isWide = maxWidth >= 1600.dp
     val isMedium = maxWidth >= 1100.dp
@@ -205,8 +196,6 @@ private fun playerMetrics(
     }
 
     val availableWidth = (maxWidth - horizontalPadding * 2).coerceAtLeast(300.dp)
-    val topPadding = if (desktop) DesktopColumnsTopPadding else verticalPadding
-    val availableHeight = (maxHeight - topPadding - verticalPadding).coerceAtLeast(300.dp)
 
     val contentMaxWidth = when {
         isUltraWide -> 1920.dp
@@ -217,13 +206,14 @@ private fun playerMetrics(
     val contentWidth = minOf(availableWidth, contentMaxWidth)
 
     val leftColumnWidth = when {
-        isVeryShort -> (availableHeight * 0.52f).coerceIn(240.dp, 360.dp)
-        isShort -> (contentWidth * 0.38f).coerceIn(280.dp, 400.dp)
-        isWide -> (contentWidth * 0.32f).coerceIn(420.dp, 520.dp)
-        else -> (contentWidth * 0.36f).coerceIn(320.dp, 440.dp)
+        maxWidth < 760.dp -> 280.dp
+        isShort -> (contentWidth * 0.39f).coerceIn(304.dp, 440.dp)
+        isWide -> (contentWidth * 0.35f).coerceIn(440.dp, 520.dp)
+        else -> (contentWidth * 0.38f).coerceIn(320.dp, 440.dp)
     }
 
     val columnGap = when {
+        maxWidth < 760.dp -> 16.dp
         isWide -> 48.dp
         isMedium -> 32.dp
         else -> 24.dp
@@ -237,18 +227,8 @@ private fun playerMetrics(
         else -> 0.96f
     }
 
-    val gapsBudget = if (isVeryShort) 24.dp else if (isShort) 34.dp else 48.dp
-    val controlsHeightBudget = if (expressiveStyle) {
-        74.dp + 54.dp + (if (isShort) 64.dp else 74.dp) + 52.dp +
-            (if (showVolume) 56.dp else 0.dp) + gapsBudget
-    } else {
-        74.dp + 48.dp + (62.dp * transportScale) +
-            (if (showVolume) 40.dp else 0.dp) + gapsBudget
-    }
-    val maxArtByHeight = (availableHeight - controlsHeightBudget).coerceAtLeast(140.dp)
-
-    val maxArtworkSize = minOf(leftColumnWidth, maxArtByHeight, if (isWide) 500.dp else 420.dp)
-    val controlsWidth = minOf(leftColumnWidth, 380.dp * transportScale)
+    val maxArtworkSize = minOf(leftColumnWidth, if (isWide) 500.dp else 420.dp)
+    val controlsWidth = minOf(leftColumnWidth, if (isWide) 480.dp else 420.dp)
 
     val artToTitle = when {
         isVeryShort -> 8.dp
@@ -270,7 +250,7 @@ private fun playerMetrics(
         isShort -> 10.dp
         else -> 14.dp
     }
-    val showMetaChips = !isShort && (maxArtByHeight > 220.dp)
+    val showMetaChips = !isShort
 
     return PlayerMetrics(
         contentWidth = contentWidth,
@@ -335,7 +315,7 @@ internal fun DesktopPlayerLayout(
         { mvId -> navigator.push(AppRoute.VideoPlayer(AppModel.toMvMediaId(mvId, trackId = track.id))) }
     }
     val moreSheets = rememberPlayerMoreSheetState()
-    var playerSheet by remember { mutableStateOf<PlayerSheet?>(null) }
+    var playerSheet by rememberPlayerPanels().sheet
     val keyboardSurfaceActive = LocalKeyboardSurfaceActive.current
     val queueEntry = remember {
         QueueToggleRegistry.Entry(
@@ -375,20 +355,10 @@ internal fun DesktopPlayerLayout(
     val duration = state.durationMs.coerceAtLeast(0L)
     val seekable = SeekAvailability.isSeekable(duration, state.isLocalizing)
 
-    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
-    val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
-    val surfaceContainer = MaterialTheme.colorScheme.surfaceContainer
-    val background0 = MaterialTheme.colorScheme.surface
-    val background = remember(expressiveStyle, primaryContainer, surfaceHigh, surfaceContainer, background0) {
-        Brush.radialGradient(
-            colors = if (expressiveStyle) {
-                listOf(primaryContainer, surfaceContainer)
-            } else {
-                listOf(surfaceHigh, background0)
-            },
-            radius = 1200f,
-        )
-    }
+    val colors = MaterialTheme.colorScheme
+    val background = Brush.verticalGradient(
+        listOf(if (expressiveStyle) colors.surfaceContainerHigh else colors.surfaceContainerLow, colors.surface),
+    )
     val fluidBackground by AppModel.fluidBackgroundFlow.collectAsState()
 
     BackHandler(enabled = isZenMode) {
@@ -415,8 +385,9 @@ internal fun DesktopPlayerLayout(
             .then(containerModifier),
     ) {
         val effectiveHeight = (maxHeight - topChromeInset).coerceAtLeast(200.dp)
-        val metrics = remember(maxWidth, effectiveHeight, desktop, showVolume, expressiveStyle) {
-            playerMetrics(maxWidth, effectiveHeight, desktop, showVolume, expressiveStyle)
+        val fontScale = LocalDensity.current.fontScale
+        val metrics = remember(maxWidth, effectiveHeight, fontScale) {
+            playerMetrics(maxWidth, effectiveHeight, fontScale)
         }
         val leftColumnWidth = metrics.leftColumnWidth
         val columnsTopPadding = if (desktop) DesktopColumnsTopPadding else metrics.verticalPadding
@@ -433,6 +404,7 @@ internal fun DesktopPlayerLayout(
             else -> MaterialTheme.typography.titleMedium
         }
         val lyricFontSize = when {
+            maxWidth < 760.dp -> 20.sp
             metrics.isShort -> 24.sp
             leftColumnWidth >= 480.dp -> 34.sp
             leftColumnWidth >= 400.dp -> 30.sp
@@ -490,161 +462,70 @@ internal fun DesktopPlayerLayout(
                     Column(
                         modifier = Modifier.width(leftColumnWidth).fillMaxHeight(),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = if (desktop) Arrangement.Top else Arrangement.Center,
+                        verticalArrangement = Arrangement.Center,
                     ) {
                         if (expressiveStyle) {
-                            val titleInfo = remember(track.name) { parsePlayerTitle(track.name) }
-                            val scheme = MaterialTheme.colorScheme
-                            val maxTitleFont = (leftColumnWidth.value * 0.22f).coerceIn(36f, 84f).sp
-                            BoxWithConstraints(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
-                            ) {
-                                val posterArtSize = minOf(maxWidth * 0.54f, maxHeight * 0.56f)
-                                    .coerceIn(112.dp, 260.dp)
-                                Column(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .weight(1f)
-                                            .then(titleModifier),
-                                        contentAlignment = Alignment.TopStart,
-                                    ) {
-                                        BasicText(
-                                            text = titleInfo.boldText,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable { moreSheets.showSongInfo = true },
-                                            style = MaterialTheme.typography.displayLarge.copy(
-                                                color = scheme.primary,
-                                                fontWeight = FontWeight.Black,
-                                                lineHeight = TextUnit.Unspecified,
-                                                lineBreak = LineBreak.Heading,
-                                            ),
-                                            maxLines = 3,
-                                            overflow = TextOverflow.Ellipsis,
-                                            autoSize = TextAutoSize.StepBased(
-                                                minFontSize = 24.sp,
-                                                maxFontSize = maxTitleFont,
-                                                stepSize = 2.sp,
-                                            ),
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                        verticalAlignment = Alignment.Bottom,
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
-                                        ) {
-                                            if (titleInfo.version.isNotBlank()) {
-                                                Surface(
-                                                    shape = CircleShape,
-                                                    color = scheme.secondaryContainer,
-                                                    contentColor = scheme.onSecondaryContainer,
-                                                ) {
-                                                    CpText(
-                                                        text = titleInfo.version,
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 1,
-                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                                    )
-                                                }
-                                            }
-                                            TrackArtistText(
-                                                track = track,
-                                                onArtistClick = onArtistClick,
-                                                modifier = Modifier.then(artistModifier),
-                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = scheme.onSurface,
-                                                maxLines = 2,
-                                            )
-                                            track.album?.takeIf(String::isNotBlank)?.let { album ->
-                                                CpText(
-                                                    text = album,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = scheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                        }
-                                        val resolvedShapeIndex = rememberResolvedCoverShapeIndex(
-                                            trackId = track.id,
-                                            mode = playerConfig.coverShapeMode,
-                                            fixedIndex = playerConfig.coverFixedShapeIndex,
-                                        )
-                                        CpTrackMorphArtwork(
-                                            trackKey = track.id,
-                                            isBuffering = state.isBuffering,
-                                            fixedPolygonIndex = resolvedShapeIndex,
-                                            isPlaying = state.isPlaying,
-                                            modifier = Modifier
-                                                .size(posterArtSize)
-                                                .then(artworkModifier)
-                                                .clickable(onClick = toggleDesktopPlayerStyle),
-                                        ) {
-                                            Artwork(
-                                                url = track.coverUrl,
-                                                modifier = Modifier.fillMaxSize(),
-                                                targetSize = posterArtSize,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                            ExpressivePlayerPoster(
+                                track = track,
+                                state = state,
+                                config = playerConfig,
+                                onArtistClick = onArtistClick,
+                                onToggleStyle = toggleDesktopPlayerStyle,
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                artworkModifier = artworkModifier,
+                                titleModifier = titleModifier.clickable { moreSheets.showSongInfo = true },
+                                artistModifier = artistModifier,
+                            )
                             Spacer(Modifier.height(metrics.titleToSeek))
                         } else {
                             val artHoverInteraction = remember { MutableInteractionSource() }
                             val artHovered by artHoverInteraction.collectIsHoveredAsState()
-                            val artSize = minOf(metrics.maxArtworkSize, leftColumnWidth)
-
-                            PlayerArtworkStage(
-                                track = track,
-                                isPlaying = state.isPlaying,
-                                size = artSize,
-                                modifier = Modifier.hoverable(artHoverInteraction),
-                                artworkModifier = artworkModifier,
-                                pinTopEdge = desktop,
-                                overlay = {
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        visible = isAndroid && (artHovered || isZenMode),
-                                        enter = fadeIn(CpMotion.effectsFast()),
-                                        exit = fadeOut(CpMotion.effectsFast()),
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .padding(12.dp),
-                                    ) {
-                                        CpHoverReveal(
-                                            fullText = if (isZenMode) s.player.exitImmersive else s.player.immersive,
-                                            placement = CpHoverRevealPlacement.Above,
+                            BoxWithConstraints(
+                                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val artSize = minOf(maxWidth, maxHeight, metrics.maxArtworkSize)
+                                PlayerArtworkStage(
+                                    track = track,
+                                    isPlaying = state.isPlaying,
+                                    size = artSize,
+                                    modifier = Modifier.hoverable(artHoverInteraction),
+                                    artworkModifier = artworkModifier,
+                                    pinTopEdge = desktop,
+                                    overlay = {
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = isAndroid && (artHovered || isZenMode),
+                                            enter = fadeIn(CpMotion.effectsFast()),
+                                            exit = fadeOut(CpMotion.effectsFast()),
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(12.dp),
                                         ) {
-                                            Surface(
-                                                onClick = { isZenMode = !isZenMode },
-                                                shape = CircleShape,
-                                                color = Color.Black.copy(alpha = if (isDark) 0.45f else 0.36f),
-                                                border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.24f)),
-                                                modifier = Modifier.size(34.dp).cpPressScale(),
+                                            CpHoverReveal(
+                                                fullText = if (isZenMode) s.player.exitImmersive else s.player.immersive,
+                                                placement = CpHoverRevealPlacement.Above,
                                             ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = if (isZenMode) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                                        contentDescription = if (isZenMode) s.player.exitImmersive else s.player.immersive,
-                                                        modifier = Modifier.size(18.dp),
-                                                        tint = Color.White,
-                                                    )
+                                                Surface(
+                                                    onClick = { isZenMode = !isZenMode },
+                                                    shape = CircleShape,
+                                                    color = Color.Black.copy(alpha = if (isDark) 0.45f else 0.36f),
+                                                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.24f)),
+                                                    modifier = Modifier.size(34.dp).cpPressScale(),
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(
+                                                            imageVector = if (isZenMode) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                                            contentDescription = if (isZenMode) s.player.exitImmersive else s.player.immersive,
+                                                            modifier = Modifier.size(18.dp),
+                                                            tint = Color.White,
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
-                                },
-                            )
+                                    },
+                                )
+                            }
 
                             Spacer(Modifier.height(metrics.artToTitle))
                         }
@@ -697,6 +578,7 @@ internal fun DesktopPlayerLayout(
                                 seekable = seekable,
                                 trackKey = track.id,
                                 onSeek = onSeek,
+                                useWavy = !expressiveStyle || playerConfig.useWavySeekBar,
                             )
 
                             Spacer(Modifier.height(metrics.seekToTransport))
@@ -781,7 +663,8 @@ internal fun DesktopPlayerLayout(
                             onChangeSource = onChangeLyricsSource,
                             lineFontSize = lyricFontSize,
                             focusedPaneStyle = desktop,
-                            contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp, start = 12.dp, end = 12.dp),
+                            modifier = if (isZenMode) Modifier else Modifier.padding(top = 56.dp, bottom = 56.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         )
                         DesktopLyricsTopCluster(
                             visible = !isZenMode,
@@ -838,7 +721,7 @@ internal fun DesktopPlayerLayout(
                     icon = Icons.Rounded.FullscreenExit,
                     label = s.player.exitImmersive,
                     active = true,
-                    size = 36.dp,
+                    size = 48.dp,
                     onClick = { isZenMode = false },
                 )
             }
