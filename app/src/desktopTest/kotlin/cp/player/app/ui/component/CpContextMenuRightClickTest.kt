@@ -56,7 +56,7 @@ class CpContextMenuRightClickTest {
                 SongItem(
                     track = TrackSummary("123", "FM 曲目", "歌手", null, null, 180_000L),
                     onClick = { activated = true },
-                    contextMenu = listOf(CpContextMenuItem("不感兴趣", onClick = { activated = true })),
+                    contextMenuOverride = listOf(CpContextMenuItem("不感兴趣", onClick = { activated = true })),
                 )
             }
         }
@@ -137,7 +137,8 @@ class CpContextMenuRightClickTest {
                     PointerEventType.Release, at, Offset.Zero, 20L,
                     PointerType.Mouse, button = PointerButton.Secondary,
                 )
-                scene.render(t); t += 16_000_000L
+                // 点击释放后菜单先挂载再淡入。推进虚拟帧到入场完成，避免只测到透明首帧。
+                repeat(12) { scene.render(t); t += 16_000_000L }
             }
             val after = scene.render(t).toRgb()
             return diffPixels(before, after)

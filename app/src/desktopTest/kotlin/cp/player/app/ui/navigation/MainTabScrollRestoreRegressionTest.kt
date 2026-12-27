@@ -12,8 +12,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -27,9 +27,7 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Density
-import cp.player.app.ui.navigation.PageStack
-import cp.player.app.ui.navigation.RouteDisplay
-import cp.player.app.ui.navigation.rememberPageStack
+import cp.player.app.ui.onDesktopUiThread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -69,7 +67,10 @@ private class StableScreenR(private val tag: String) : RoutePage {
             Text("$tag loading…")
         } else {
             val st = rememberLazyListState()
-            SideEffect { capturedR[tag] = st }
+            DisposableEffect(st, tag) {
+                capturedR[tag] = st
+                onDispose { capturedR.remove(tag) }
+            }
             val target = scrollR[tag] ?: -1
             LaunchedEffect(target) {
                 if (target >= 0) st.scrollToItem(target)
@@ -81,7 +82,7 @@ private class StableScreenR(private val tag: String) : RoutePage {
     }
 }
 
-/** 与 MainScreen 的 MAIN_TABS 同款：会话级稳定，只建一次。 */
+/** 该回归用例使用会话级稳定的页面，与每次返回时重建模型的用例互补。 */
 private val STABLE_TABS_R = listOf(StableScreenR("A"), StableScreenR("B"))
 
 private class BlankScreenR : RoutePage {
@@ -127,10 +128,11 @@ private class FixedTabHostR : RoutePage {
 class MainTabScrollRestoreRegressionTest {
 
     @Test
-    fun `两轮 push pop 后切回各 tab，滚动位置全部保留`() {
-        capturedR.clear(); scrollR.clear(); capturedR.clear()
-        navR = null; selectHookR = null
-        var frameTimeNanos = 0L
+    fun `两轮 push pop 后切回各 tab，滚动位置全部保留`() = onDesktopUiThread {
+        capturedR.clear()
+        scrollR.clear()
+        navR = null
+        selectHookR = null
 
         val scene = ImageComposeScene(width = 800, height = 600, density = Density(1f)) {
             val nav = rememberPageStack(FixedTabHostR(), "test-routes")
@@ -143,49 +145,47 @@ class MainTabScrollRestoreRegressionTest {
             }
         }
         try {
-            fun pump(ms: Long) {
-                var rendered = 0L
-                while (rendered < ms) {
-                    frameTimeNanos += 16_000_000
-                    scene.render(frameTimeNanos)
-                    rendered += 16
-                }
-            }
-
-            pump(2000)
+            val frames = NavigationFrames(scene)
+            frames.pump(2000)
             // 1. 滚 A
             scrollR["A"] = 80
-            pump(1000)
+            frames.pump(1000)
             val aBefore = assertNotNull(capturedR["A"], "A 未组合").firstVisibleItemIndex
             check(aBefore > 0) { "前置失败：A 没滚下去" }
 
             // 2. 切到 B，滚 B
             selectHookR!!(1)
-            pump(1000)
+            frames.pump(1000)
             scrollR["B"] = 120
-            pump(1000)
+            frames.pump(1000)
             val bBefore = assertNotNull(capturedR["B"], "B 未组合").firstVisibleItemIndex
             check(bBefore > 0) { "前置失败：B 没滚下去" }
 
+            // 重建列表时不能再次执行先前的滚动指令。
+            scrollR.clear()
             // 3. 两轮 push → pop（模拟「在各种界面来回切换」）
             repeat(2) {
                 navR!!.push(BlankScreenR())
-                pump(2000)
+                frames.pump(2000)
                 navR!!.pop()
-                pump(2000)
+                frames.pump(2000)
             }
 
             // 4. 切回 A：滚动必须还在（修复前这里会回顶）
             selectHookR!!(0)
-            pump(1000)
+            frames.pump(1000)
             assertEquals(aBefore, assertNotNull(capturedR["A"], "切回后 A 未组合").firstVisibleItemIndex, "两轮 push/pop 后 A 的滚动位置丢失")
 
             // 5. 再切回 B：同样必须保留
             selectHookR!!(1)
-            pump(1000)
+            frames.pump(1000)
             assertEquals(bBefore, assertNotNull(capturedR["B"], "切回后 B 未组合").firstVisibleItemIndex, "两轮 push/pop 后 B 的滚动位置丢失")
         } finally {
             scene.close()
+            navR = null
+            selectHookR = null
+            scrollR.clear()
+            capturedR.clear()
         }
     }
 }

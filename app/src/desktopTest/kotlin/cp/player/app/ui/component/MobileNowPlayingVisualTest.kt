@@ -199,8 +199,9 @@ class MobileNowPlayingVisualTest {
 
     private fun artworkTop(image: PngImage): Int {
         val x = image.width / 2
-        val background = luma(image.getRGB(4, image.height / 2))
-        for (y in 60 until image.height / 2) {
+        // 背景是垂直渐变。用同一行未覆盖的像素作基准，避免把渐变自身当作封面。
+        for (y in 40 until image.height / 2) {
+            val background = luma(image.getRGB(4, y))
             if (luma(image.getRGB(x, y)) > background + 600) return y
         }
         error("找不到封面顶部")

@@ -184,6 +184,11 @@ kotlin {
     }
 }
 
+// 离屏界面及封面缓存测试只写入构建目录，避免读取或迁移真实桌面曲库。
+tasks.withType<org.gradle.api.tasks.testing.Test>().matching { it.name == "desktopTest" }.configureEach {
+    systemProperty("cp.player.dataHome", layout.buildDirectory.dir("test-data/desktop").get().asFile.absolutePath)
+}
+
 compose.resources {
     packageOfResClass = "cp.player.app.resources"
 }

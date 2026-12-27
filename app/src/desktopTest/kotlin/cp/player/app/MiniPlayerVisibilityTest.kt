@@ -1,8 +1,7 @@
 package cp.player.app
 
-import cp.player.app.ui.screen.MainScreen
-import cp.player.app.ui.screen.OnboardingScreen
-import cp.player.app.ui.screen.PlayerScreen
+import cp.player.app.presentation.navigation.AppRoute
+import cp.player.app.ui.navigation.AppNavKey
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -11,16 +10,28 @@ import kotlin.test.assertTrue
  * 根栈迷你播放器的显示判据。
  *
  * 首次启动时 `startDestination` 不是 Main，本来就不会显示；从设置里重看引导时
- * `startDestination` 仍是 Main，必须靠「当前页是 OnboardingScreen」把它藏掉。
+ * `startDestination` 仍是 Main，必须靠「当前页是 AppRoute.Onboarding」把它藏掉。
  */
 class MiniPlayerVisibilityTest {
+
+    @Test
+    fun replayFromMainContentHidesGlobalPlayer() {
+        assertFalse(
+            shouldShowGlobalMiniPlayer(
+                startDestination = AppStartDestination.Main,
+                lastItem = AppNavKey.Route(AppRoute.Main),
+                contentTopRoute = AppRoute.Onboarding(replay = true),
+                miniPlayerBlockedByChat = false,
+            ),
+        )
+    }
 
     @Test
     fun `onboarding route hides mini player`() {
         assertFalse(
             shouldShowGlobalMiniPlayer(
                 startDestination = AppStartDestination.Main,
-                lastItem = OnboardingScreen(),
+                lastItem = AppNavKey.Route(AppRoute.Onboarding(replay = true)),
                 miniPlayerBlockedByChat = false,
             ),
         )
@@ -31,7 +42,7 @@ class MiniPlayerVisibilityTest {
         assertTrue(
             shouldShowGlobalMiniPlayer(
                 startDestination = AppStartDestination.Main,
-                lastItem = MainScreen(),
+                lastItem = AppNavKey.Route(AppRoute.Main),
                 miniPlayerBlockedByChat = false,
             ),
         )
@@ -42,7 +53,7 @@ class MiniPlayerVisibilityTest {
         assertFalse(
             shouldShowGlobalMiniPlayer(
                 startDestination = AppStartDestination.Main,
-                lastItem = PlayerScreen(),
+                lastItem = AppNavKey.Route(AppRoute.Player),
                 miniPlayerBlockedByChat = false,
             ),
         )
@@ -53,7 +64,7 @@ class MiniPlayerVisibilityTest {
         assertFalse(
             shouldShowGlobalMiniPlayer(
                 startDestination = AppStartDestination.Onboarding,
-                lastItem = MainScreen(),
+                lastItem = AppNavKey.Route(AppRoute.Main),
                 miniPlayerBlockedByChat = false,
             ),
         )
@@ -64,7 +75,7 @@ class MiniPlayerVisibilityTest {
         assertFalse(
             shouldShowGlobalMiniPlayer(
                 startDestination = AppStartDestination.Main,
-                lastItem = MainScreen(),
+                lastItem = AppNavKey.Route(AppRoute.Main),
                 miniPlayerBlockedByChat = true,
             ),
         )
@@ -75,7 +86,7 @@ class MiniPlayerVisibilityTest {
         assertFalse(
             shouldShowGlobalMiniPlayer(
                 startDestination = AppStartDestination.Main,
-                lastItem = MainScreen(),
+                lastItem = AppNavKey.Route(AppRoute.Main),
                 miniPlayerBlockedByChat = false,
                 playerExpanded = true,
             ),
@@ -87,7 +98,7 @@ class MiniPlayerVisibilityTest {
         assertFalse(
             shouldShowGlobalMiniPlayer(
                 startDestination = AppStartDestination.Main,
-                lastItem = MainScreen(),
+                lastItem = AppNavKey.Route(AppRoute.Main),
                 miniPlayerBlockedByChat = false,
                 miniPlayerHiddenByOverlay = true,
             ),

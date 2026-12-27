@@ -96,21 +96,30 @@ class MobileNowPlayingFocusTransitionTest {
             timeNanos += frameStepNanos
 
             expanded = true
+            // 先提交状态，t=0 的起始帧应允许与原画面相同。此后每帧推进 16.67ms。
+            scene.render(timeNanos)
+            timeNanos += frameStepNanos
+            val beforeHash = sha1(beforeBytes)
+            var firstMotionMs: Long? = null
+            var intermediateHash: String? = null
             val frameHashes = linkedSetOf<String>()
             repeat(14) { index ->
                 val bytes = renderBytes(scene, timeNanos)
+                val frameHash = sha1(bytes)
+                if (firstMotionMs == null && frameHash != beforeHash) {
+                    firstMotionMs = (index + 1) * frameStepNanos / 1_000_000L
+                }
                 if (index == 5) {
                     writeFrame("build/mobile-now-playing-focus-mid.png", bytes)
+                    intermediateHash = frameHash
                 }
-                frameHashes += sha1(bytes)
+                frameHashes += frameHash
                 timeNanos += frameStepNanos
             }
 
-            assertNotEquals(
-                sha1(beforeBytes),
-                frameHashes.first(),
-                "展开歌词后画面必须离开播放面",
-            )
+            // 组合状态提交和动画时钟启动可能相差一次调度，检查实际响应时间与中间画面。
+            assertTrue((firstMotionMs ?: Long.MAX_VALUE) <= 50L, "歌词展开响应延迟 $firstMotionMs ms")
+            assertNotEquals(beforeHash, intermediateHash, "展开歌词后画面必须离开播放面")
             assertTrue(
                 frameHashes.size >= 4,
                 "展开过程应持续产生中间帧，实测只有 ${frameHashes.size} 个不同画面；" +
@@ -120,6 +129,7 @@ class MobileNowPlayingFocusTransitionTest {
             timeNanos += 1_000_000_000L
             val finalBytes = renderBytes(scene, timeNanos)
             writeFrame("build/mobile-now-playing-focus-final.png", finalBytes)
+            assertNotEquals(sha1(finalBytes), intermediateHash, "中间帧不能直接跳至歌词终态")
             assertEquals(
                 0xFF1B3A2F.toInt(),
                 readPng(finalBytes).getRGB(195, 300),
@@ -127,6 +137,8 @@ class MobileNowPlayingFocusTransitionTest {
             )
 
             expanded = false
+            scene.render(timeNanos)
+            timeNanos += frameStepNanos
             val collapseHashes = linkedSetOf<String>()
             repeat(14) { index ->
                 val bytes = renderBytes(scene, timeNanos)

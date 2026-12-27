@@ -7,6 +7,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.ImageComposeScene
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 
@@ -69,4 +70,17 @@ internal fun RouteDisplay(
         transition = transition,
         predictiveTransition = predictiveTransition,
     )
+}
+
+/** 所有导航场景使用单调的 16 ms 帧间隔，逐帧释放不做像素断言的 Skia 快照。 */
+internal class NavigationFrames(private val scene: ImageComposeScene) {
+    private var frameTimeNanos = 0L
+
+    fun pump(milliseconds: Long) {
+        val end = frameTimeNanos + milliseconds * 1_000_000L
+        while (frameTimeNanos < end) {
+            frameTimeNanos += 16_000_000L
+            scene.render(frameTimeNanos).close()
+        }
+    }
 }

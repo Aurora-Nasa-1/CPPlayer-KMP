@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +35,6 @@ import cp.player.app.i18n.ProvideCpStrings
 import cp.player.app.i18n.cpStrings
 import cp.player.app.ui.theme.CpTheme
 import cp.player.app.ui.theme.ThemeMode
-import cp.player.app.ui.model.DownloadsScreenModel
 import cp.player.core.media.LocalMediaItem
 import java.io.File
 import kotlin.test.Test
@@ -115,7 +113,6 @@ class LocalLibraryVisualTest {
         val bytes = render(390, 844, ThemeMode.DARK) {
             val s = cpStrings()
             val items = sampleItems()
-            val model = DownloadsScreenModel()
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 LocalLibrarySubTabs(
                     selected = 0,
@@ -129,22 +126,7 @@ class LocalLibraryVisualTest {
                     onSelect = {},
                 )
                 SampleQuickActions(Modifier.padding(horizontal = 20.dp), compactNarrow = true)
-                LocalSectionHeader(title = s.downloads.tabSongs, count = items.size) {
-                    FilledTonalIconButton(
-                        onClick = {},
-                        modifier = Modifier.size(40.dp),
-                        shape = MaterialTheme.shapes.large,
-                    ) {
-                        Icon(Icons.Filled.Shuffle, null, Modifier.size(18.dp))
-                    }
-                    FilledTonalIconButton(
-                        onClick = {},
-                        modifier = Modifier.size(40.dp),
-                        shape = MaterialTheme.shapes.large,
-                    ) {
-                        Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
-                    }
-                }
+                LocalSectionHeader(title = s.downloads.tabSongs, count = items.size)
                 Column(
                     Modifier.padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -155,7 +137,6 @@ class LocalLibraryVisualTest {
                             isCurrentlyPlaying = index == 0,
                             likedIds = emptySet(),
                             favoritePaths = emptySet(),
-                            model = model,
                             strings = s,
                             onPlay = {},
                             onToggleCloudFav = { _ -> },

@@ -2,6 +2,7 @@ package cp.player.app.ui.util
 
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.annotation.DelicateCoilApi
 import coil3.asImage
 import coil3.memory.MemoryCache
 import coil3.request.CachePolicy
@@ -13,9 +14,6 @@ import cp.player.core.playback.PlaybackUiState
 import cp.player.core.playback.QueueItem
 import cp.player.core.playback.RepeatMode
 import cp.player.core.provider.HostTrafficPolicy
-import org.jetbrains.skia.Bitmap
-import org.jetbrains.skia.EncodedImageFormat
-import org.jetbrains.skia.Image
 import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -23,6 +21,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
 
 class CpImagePipelineTest {
 
@@ -34,11 +35,25 @@ class CpImagePipelineTest {
         CoverPrefetcher.clear()
     }
 
+    @OptIn(DelicateCoilApi::class)
     @Test
     fun `buildCoverImageRequest aligns keys across stale param urls and binds placeholder key`() {
-        installDesktopImageCacheLimit()
+        // 预览可能已装入 Coil 默认加载器。仅在本用例中安装桌面缓存并恢复先前实例。
+        val previous = SingletonImageLoader.get(PlatformContext.INSTANCE)
+        SingletonImageLoader.reset()
+        try {
+            installDesktopImageCacheLimit()
+            assertCoverCacheKeys()
+        } finally {
+            SingletonImageLoader.get(PlatformContext.INSTANCE).shutdown()
+            SingletonImageLoader.setUnsafe(previous)
+        }
+    }
+
+    private fun assertCoverCacheKeys() {
         val ctx = PlatformContext.INSTANCE
-        val memCache = SingletonImageLoader.get(ctx).memoryCache!!
+        val memCache = assertNotNull(SingletonImageLoader.get(ctx).memoryCache)
+        assertEquals(32L * 1024L * 1024L, memCache.maxSize)
         val seedBitmap = Bitmap().apply { allocN32Pixels(4, 4) }
         memCache[MemoryCache.Key("cover:https://p1.music.126.net/cover/1.jpg:256:c")] =
             MemoryCache.Value(seedBitmap.asImage())
@@ -183,8 +198,6 @@ class CpImagePipelineTest {
                 ),
             ),
         )
-        assertTrue(SingletonImageLoader.get(PlatformContext.INSTANCE).memoryCache != null)
-        assertEquals(32L * 1024L * 1024L, SingletonImageLoader.get(PlatformContext.INSTANCE).memoryCache!!.maxSize)
     }
 
     @Test

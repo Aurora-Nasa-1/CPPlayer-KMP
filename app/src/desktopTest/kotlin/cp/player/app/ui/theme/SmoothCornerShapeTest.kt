@@ -6,12 +6,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.asSkiaPath
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.platform.registerSkikoComposeImplementation
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -19,14 +23,23 @@ import cp.player.app.AppModel
 import cp.player.app.i18n.CpStringsEn
 import cp.player.app.i18n.CpStringsZh
 import kotlin.math.abs
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+import org.jetbrains.skia.PathVerb
 
 class SmoothCornerShapeTest {
+
+    // 独立运行的 JVM 测试没有 Compose 窗口，需在构造 Path 或 ImageBitmap 之前注册图形实现。
+    @OptIn(InternalComposeUiApi::class)
+    @BeforeTest
+    fun registerGraphics() {
+        registerSkikoComposeImplementation()
+    }
 
     private val density = Density(1f)
 
@@ -141,44 +154,47 @@ class SmoothCornerShapeTest {
 
     @Test
     fun `smooth corner contour is symmetric across axes and diagonals`() {
-        val sizePx = 160
-        val scene = ImageComposeScene(width = sizePx, height = sizePx, density = density) {
-            Box(
-                Modifier
-                    .size(sizePx.dp)
-                    .background(Color.Black)
-                    .clip(SmoothCornerShape(28.dp))
-                    .background(Color.White),
-            )
-        }
-        try {
-            val bitmap = scene.render().use { it.toComposeImageBitmap() }
-            val pixels = IntArray(sizePx * sizePx)
-            bitmap.readPixels(pixels)
+        val side = 160f
+        val outline = assertIs<Outline.Generic>(
+            SmoothCornerShape(28.dp).createOutline(Size(side, side), LayoutDirection.Ltr, density),
+        )
+        // Skia 对横、纵边进行不同方向的抗锯齿采样。直接检查实际轮廓的控制点和圆弧权重，
+        // 可捕获曾经偏离边缘约 3px 的 P5，也不依赖某台机器的像素覆盖算法。
+        data class Curve(val type: PathVerb, val points: List<Offset>, val weight: Float)
 
-            fun luminance(x: Int, y: Int): Int = (pixels[y * sizePx + x] shr 16) and 0xFF
-
-            var maxDiagDiff = 0
-            var maxHFlipDiff = 0
-            var maxVFlipDiff = 0
-            for (y in 0 until sizePx) {
-                for (x in 0 until sizePx) {
-                    val v = luminance(x, y)
-                    val dDiff = abs(v - luminance(y, x))
-                    val hDiff = abs(v - luminance(sizePx - 1 - x, y))
-                    val vDiff = abs(v - luminance(x, sizePx - 1 - y))
-                    if (dDiff > maxDiagDiff) maxDiagDiff = dDiff
-                    if (hDiff > maxHFlipDiff) maxHFlipDiff = hDiff
-                    if (vDiff > maxVFlipDiff) maxVFlipDiff = vDiff
-                }
+        // Compose 1.13 的桌面 PathIterator.next() 将带权圆锥曲线误标为 Quadratic。
+        // 直接读取 Skia 持有的原始轮廓，保留有理二次曲线的权重。
+        val curves = outline.path.asSkiaPath().mapNotNull { segment ->
+            if (segment == null) return@mapNotNull null
+            val points = when (segment.verb) {
+                PathVerb.CUBIC -> listOf(segment.p0, segment.p1, segment.p2, segment.p3)
+                PathVerb.CONIC, PathVerb.QUAD -> listOf(segment.p0, segment.p1, segment.p2)
+                else -> return@mapNotNull null
+            }.map { point ->
+                val p = requireNotNull(point)
+                Offset(p.x, p.y)
             }
-            // Broken P5 control point shifted the outgoing Bézier off-edge by ~3px, causing huge asymmetry.
-            assertTrue(maxDiagDiff <= 2, "Expected diagonal symmetry, max diff was $maxDiagDiff")
-            assertTrue(maxHFlipDiff <= 2, "Expected horizontal symmetry, max diff was $maxHFlipDiff")
-            assertTrue(maxVFlipDiff <= 2, "Expected vertical symmetry, max diff was $maxVFlipDiff")
-        } finally {
-            scene.close()
+            Curve(segment.verb, points, if (segment.verb == PathVerb.CONIC) segment.conicWeight else 1f)
         }
+        assertEquals(8, curves.count { it.type == PathVerb.CUBIC })
+        assertTrue(curves.any { it.type == PathVerb.CONIC || it.type == PathVerb.QUAD })
+
+        fun checkReflection(axis: String, reflect: (Offset) -> Offset) {
+            val remaining = curves.toMutableList()
+            for (curve in curves) {
+                // 镜像会反转路径的绕行方向。每条曲线必须有唯一的一条反向对应曲线。
+                val expected = curve.points.asReversed().map(reflect)
+                val index = remaining.indexOfFirst { other ->
+                    other.type == curve.type && abs(other.weight - curve.weight) <= 0.00001f &&
+                        expected.indices.all { (expected[it] - other.points[it]).getDistance() <= 0.001f }
+                }
+                assertTrue(index >= 0, "Missing $axis reflection for $curve, expected $expected")
+                remaining.removeAt(index)
+            }
+        }
+        checkReflection("diagonal") { Offset(it.y, it.x) }
+        checkReflection("horizontal") { Offset(side - it.x, it.y) }
+        checkReflection("vertical") { Offset(it.x, side - it.y) }
     }
 
     @Test
