@@ -47,6 +47,7 @@ object CookieLogin {
         // Some providers use an opaque token rather than an HTTP cookie. Preserve
         // a single token verbatim so the existing credential slot can carry it.
         if (!trimmed.contains(';') && trimmed.none(Char::isWhitespace) &&
+            !HEADER_PREFIX.containsMatchIn(trimmed) &&
             !trimmed.startsWith("http://", true) &&
             !trimmed.startsWith("https://", true)
         ) return trimmed
@@ -79,13 +80,18 @@ object CookieLogin {
             SESSION_KEYS.any { it.equals(name, ignoreCase = true) }
         }
 
+    /** 提示与预览共用同一判据。单个字段有值，独立凭据则可能仅以填充等号收尾。 */
+    internal fun isSingleToken(normalized: String): Boolean =
+        ';' !in normalized && ' ' !in normalized &&
+            normalized.substringAfter('=', "").all { it == '=' }
+
     /**
      * 展示用的脱敏形态：只留字段名 + 值的前 4 个字符 + 原长度。
      *
      * 登录态等同于密码，明文回显在界面上（尤其截图 / 录屏时）没有必要。
      */
     fun mask(normalized: String): String =
-        if (!normalized.contains(';') && !normalized.contains(' ')) {
+        if (isSingleToken(normalized)) {
             "${normalized.take(4)}…(${normalized.length})"
         } else normalized.split(';').joinToString("; ") { segment ->
             val name = segment.substringBefore('=').trim()

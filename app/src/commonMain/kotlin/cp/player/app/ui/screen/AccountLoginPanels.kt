@@ -662,7 +662,7 @@ internal fun CookieLoginForm(
 private fun cookieHint(strings: AccountStrings, raw: String, normalized: String?): String = when {
     raw.isBlank() -> strings.cookieHintEmpty
     normalized == null -> strings.cookieHintUnparsed
-    !normalized.contains(';') && !normalized.contains(' ') ->
+    CookieLogin.isSingleToken(normalized) ->
         strings.cookieTokenAccepted + CookieLogin.mask(normalized)
     !CookieLogin.hasSessionKey(normalized) ->
         strings.cookieNoSessionKey(cookieFieldCount(normalized))
