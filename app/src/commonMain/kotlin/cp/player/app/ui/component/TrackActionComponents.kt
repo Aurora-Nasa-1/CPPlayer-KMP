@@ -76,7 +76,7 @@ internal fun AdaptiveSecondaryActionsFlow(
     SubcomposeLayout(modifier = modifier.fillMaxWidth()) { constraints ->
         val maxW = constraints.maxWidth
         val spacing = 8.dp.roundToPx()
-        val rowGap = 2.dp.roundToPx()
+        val rowGap = 8.dp.roundToPx()
         val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
 
         val normalPlaceables = subcompose("normal_items") {

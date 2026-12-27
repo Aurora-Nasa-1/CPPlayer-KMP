@@ -397,8 +397,8 @@ fun QueueContent(
             .background(headerColor),
     ) {
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-        // 以队列本身的高度决定。横屏右栏往往远小于整个应用窗口。
-        val compact = maxHeight < 380.dp + 56.dp * (scale - 1f) || maxWidth < 256.dp
+        // 使用非紧凑布局，避免 PR #193 的紧凑队列样式。
+        val compact = false
         val iconOnlyActions = maxWidth < 360.dp * scale
         LaunchedEffect(isSearchActive, searchFocusNonce, compact) {
             if (isSearchActive) searchFocusRequester.requestFocus()

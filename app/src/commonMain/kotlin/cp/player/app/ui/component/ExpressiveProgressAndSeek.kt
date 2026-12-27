@@ -363,7 +363,7 @@ fun CpSeekBar(
             },
             enabled = enabled,
             thumb = {},
-            track = { Box(Modifier.fillMaxWidth().height(CpSpacing.touchTarget)) },
+            track = { Box(Modifier.fillMaxWidth().height(CpSeekBarHeight)) },
             modifier = Modifier.fillMaxWidth().playbackTime(shown),
         )
 
@@ -465,46 +465,6 @@ internal fun rememberHeldSeekTarget(
     return state
 }
 
-/** 移动播放页直线进度条。 */
-@Composable
-fun CpPlainSeekBar(
-    positionMs: Long,
-    durationMs: Long,
-    onSeek: (Long) -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    trackKey: Any? = null,
-) {
-    val duration = durationMs.coerceAtLeast(1L).toFloat()
-    var dragging by remember(trackKey, durationMs) { mutableStateOf(false) }
-    var dragValue by remember(trackKey, durationMs) { mutableStateOf(0f) }
-    val held = rememberHeldSeekTarget(positionMs, durationMs, trackKey)
-    val shown = (when {
-        dragging -> dragValue
-        held.targetMs >= 0L -> held.targetMs.toFloat()
-        else -> positionMs.toFloat()
-    }).coerceIn(0f, duration)
-    val sliderState = rememberPlaybackSlider(trackKey, duration, shown)
-    Slider(
-        state = sliderState,
-        onValueChange = {
-            dragging = true
-            dragValue = it
-            sliderState.value = it
-        },
-        onValueChangeFinished = {
-            if (dragging && enabled) {
-                val target = dragValue.toLong().coerceIn(0L, durationMs.coerceAtLeast(0L))
-                held.hold(target)
-                onSeek(target)
-            }
-            dragging = false
-        },
-        enabled = enabled,
-        modifier = modifier.playbackTime(shown),
-    )
-}
-
 private val SeekTrackIdleHeight = 4.dp
 private val SeekTrackPressHeight = 12.dp
 private const val SeekTrackIdleTrackAlpha = 0.16f
@@ -575,7 +535,7 @@ fun CpMinimalSeekBar(
         interactionSource = interactionSource,
         thumb = {},
         track = { state: SliderState ->
-            Canvas(Modifier.fillMaxWidth().height(CpSpacing.touchTarget)) {
+            Canvas(Modifier.fillMaxWidth().height(SeekTrackPressHeight)) {
                 val e = expansion.value.coerceIn(0f, 1f)
                 val thicknessPx = (SeekTrackIdleHeight + (SeekTrackPressHeight - SeekTrackIdleHeight) * e).toPx()
                 val top = (size.height - thicknessPx) / 2f
@@ -637,7 +597,7 @@ fun CpExpressiveSlider(
     val sliderState = rememberPlaybackSlider(trackKey, duration, shown)
     Slider(
         state = sliderState,
-        modifier = modifier.height(CpSpacing.touchTarget).playbackTime(shown),
+        modifier = modifier.height(34.dp).playbackTime(shown),
         enabled = enabled,
         onValueChange = {
             dragging = true
@@ -671,7 +631,7 @@ fun CpExpressiveSlider(
         interactionSource = interactionSource,
         thumb = {},
         track = { state: SliderState ->
-            Canvas(Modifier.fillMaxWidth().height(CpSpacing.touchTarget)) {
+            Canvas(Modifier.fillMaxWidth().height(28.dp)) {
                 val e = expansion.value.coerceIn(0f, 1f)
                 val trackH = (3.5.dp + 2.dp * e).toPx()
                 val thumbW = (3.5.dp + 1.5.dp * e).toPx()

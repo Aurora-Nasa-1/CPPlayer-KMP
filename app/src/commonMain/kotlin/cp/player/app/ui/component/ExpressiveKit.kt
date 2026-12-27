@@ -250,11 +250,19 @@ fun CpConnectedChoice(
             val checked = index == selectedIndex
             val icon = icons.getOrNull(index)
             val compact = iconOnly && icon != null
+            val position = if (!checked) Modifier else Modifier.onGloballyPositioned { coordinates ->
+                val width = coordinates.size.width
+                val x = coordinates.positionInParent().x.toInt()
+                val start = if (direction == LayoutDirection.Ltr) x else {
+                    (coordinates.parentLayoutCoordinates?.size?.width ?: return@onGloballyPositioned) - x - width
+                }
+                activeBounds = start..(start + width)
+            }
             val button: @Composable () -> Unit = {
                 ToggleButton(
                     checked = checked,
                     onCheckedChange = { onSelect(index) },
-                    modifier = Modifier.widthIn(min = 48.dp).semantics {
+                    modifier = position.widthIn(min = 48.dp).semantics {
                         role = Role.RadioButton
                         selected = checked
                     },
@@ -273,20 +281,10 @@ fun CpConnectedChoice(
                     }
                 }
             }
-            val position = if (!checked) Modifier else Modifier.onGloballyPositioned { coordinates ->
-                val width = coordinates.size.width
-                val x = coordinates.positionInParent().x.toInt()
-                val start = if (direction == LayoutDirection.Ltr) x else {
-                    (coordinates.parentLayoutCoordinates?.size?.width ?: return@onGloballyPositioned) - x - width
-                }
-                activeBounds = start..(start + width)
-            }
-            Box(position.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                if (compact) {
-                    CpHoverReveal(fullText = label, placement = CpHoverRevealPlacement.Above) { button() }
-                } else {
-                    button()
-                }
+            if (compact) {
+                CpHoverReveal(fullText = label, placement = CpHoverRevealPlacement.Above) { button() }
+            } else {
+                button()
             }
         }
     }

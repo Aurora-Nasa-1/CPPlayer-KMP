@@ -398,7 +398,7 @@ fun SongItem(
                     CpText(
                         text = track.name,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
                         maxLines = if (largeText) 2 else 1,
                         color = rowPrimaryTextColor,
                         emphasized = isCurrent,
@@ -495,7 +495,7 @@ fun SongItem(
                             actions.onToggleFavorite?.let { onToggleFav ->
                                 IconButton(
                                     onClick = onToggleFav,
-                                    modifier = Modifier.size(40.dp),
+                                    modifier = Modifier.size(32.dp),
                                 ) {
                                     Icon(
                                         imageVector = if (actions.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -508,7 +508,7 @@ fun SongItem(
                             actions.onPlayNext?.let { onNext ->
                                 IconButton(
                                     onClick = onNext,
-                                    modifier = Modifier.size(40.dp),
+                                    modifier = Modifier.size(32.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.SkipNext,
@@ -521,7 +521,7 @@ fun SongItem(
                             actions.onAddToPlaylist?.let { onAdd ->
                                 IconButton(
                                     onClick = onAdd,
-                                    modifier = Modifier.size(40.dp),
+                                    modifier = Modifier.size(32.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
@@ -570,13 +570,13 @@ fun SongItem(
                             colors = IconButtonDefaults.iconButtonColors(
                                 containerColor = moreContainerColor,
                             ),
-                            shapes = IconButtonDefaults.shapes(),
+                            modifier = Modifier.size(40.dp),
                         ) {
                             Icon(
                                 Icons.Rounded.MoreVert,
                                 contentDescription = s.contextMenu.moreActions,
                                 tint = moreTint,
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }

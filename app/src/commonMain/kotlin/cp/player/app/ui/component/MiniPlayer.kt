@@ -89,8 +89,7 @@ import kotlin.math.sqrt
  * - 进度条用 [CpLinearProgress]（M3 Expressive 的非波形形态：圆头 + 末端 stop indicator）。
  *   ⚠️ **这里刻意不用 [CpWavyProgress]**：波形要靠"高度"才能看出起伏，压到 4dp 的窄条上
  *   只剩一团抖动的色块，而迷你播放器是**余光扫一眼**的地方 —— 直线更易读也更安静。
- *   波形留给桌面播放页那条大尺度、可拖动的 [CpSeekBar]
- *   （移动端播放页已改用旧版同款直线进度条 [CpPlainSeekBar]）。
+ *   波形留给桌面播放页那条大尺度、可拖动的 [CpSeekBar]。
  * - 播放/暂停换成 [CpPlayPauseButton]，按下时圆角收缩 + 图标回弹。
  *
  * ## 两套排布：手机三按钮 / 桌面三区
@@ -912,9 +911,22 @@ fun SharedTransitionScope.MiniPlayer(
                                 Spacer(Modifier.weight(1f))
                             }
                         }
+                        val actionBtnSize = if (isTabletFloating) 34.dp else 40.dp
+                        val actionIconSize = if (isTabletFloating) 20.dp else 24.dp
+                        // 主按钮跟着形态一起长：贴底后手指落点更宽松，中间过程连续插值，不会跳尺寸。
+                        val playBtnSize by animateDpAsState(
+                            targetValue = when {
+                                isMobileFloating -> lerp(42.dp, 46.dp, floatingMorph)
+                                isMobileDocked -> 42.dp
+                                isTabletFloating -> 38.dp
+                                else -> 42.dp
+                            },
+                            animationSpec = CpMotion.spatial(),
+                            label = "miniPlayerPlayButtonSize",
+                        )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (isMobileDocked) 6.dp else 4.dp),
                         ) {
                             if (isTabletFloating) {
                                 MiniBarIconButton(
@@ -922,14 +934,14 @@ fun SharedTransitionScope.MiniPlayer(
                                     contentDescription = if (isFavorite) s.player.unlike else s.player.like,
                                     onClick = { AppModel.toggleFavoriteOf(track.id) },
                                     active = isFavorite,
-                                    size = 48.dp,
-                                    iconSize = 22.dp,
+                                    size = actionBtnSize,
+                                    iconSize = 18.dp,
                                 )
                             }
                             CpPlayPauseButton(
                                 isPlaying = state.isPlaying,
                                 onClick = onTogglePlay,
-                                size = 48.dp,
+                                size = playBtnSize,
                                 isLoading = state.isBuffering,
                             )
                             // 下一首**始终在**：旧胶囊态会把它整块撤掉，收到底栏那一刻按钮凭空消失，
@@ -938,8 +950,8 @@ fun SharedTransitionScope.MiniPlayer(
                                 icon = Icons.Rounded.SkipNext,
                                 contentDescription = s.player.nextTrack,
                                 onClick = onSkipNext,
-                                size = 48.dp,
-                                iconSize = 24.dp,
+                                size = actionBtnSize,
+                                iconSize = actionIconSize,
                                 tint = if (useTonalFloatingPill) tonalPillInk else MaterialTheme.colorScheme.onSurface,
                             )
                         }

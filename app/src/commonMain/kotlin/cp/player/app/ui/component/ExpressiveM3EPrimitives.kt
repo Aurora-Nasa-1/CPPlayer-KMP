@@ -1167,7 +1167,7 @@ fun CpWaveSeekBar(
         },
         enabled = seekEnabled,
         modifier = modifier
-            .height(CpSpacing.touchTarget)
+            .height(36.dp)
             .semantics {
                 if (contentDescription.isNotBlank()) this.contentDescription = contentDescription
                 stateDescription = formatTimeMs(if (seeking) (preview * durationMs).toLong() else effectivePos)
@@ -1178,7 +1178,7 @@ fun CpWaveSeekBar(
         thumb = {},
         track = { slider ->
             // Slider 的进度语义边界随轨道测量。给手势和读屏完整的 48dp，波形仍保持 16dp。
-            Box(Modifier.fillMaxWidth().height(CpSpacing.touchTarget), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
                 LinearWavyProgressIndicator(
                     progress = { slider.value },
                     modifier = Modifier.fillMaxWidth().height(CpWaveBarHeight).clearAndSetSemantics { },

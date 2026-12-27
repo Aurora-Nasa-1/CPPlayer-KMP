@@ -206,7 +206,7 @@ fun DesktopTitleBar(
 }
 
 private fun titleAction(icon: ImageVector, label: String, onClick: () -> Unit) = TopBarAction(
-    icon = { Icon(icon, label, modifier = Modifier.size(20.dp)) },
+    icon = { Icon(icon, label, modifier = Modifier.size(18.dp)) },
     label = label,
     onClick = onClick,
 )
@@ -319,7 +319,7 @@ internal fun DesktopTitleBarContent(
                                 ) { currentTitle ->
                                     CpText(
                                         text = currentTitle,
-                                        style = MaterialTheme.typography.titleMedium,
+                                        style = MaterialTheme.typography.titleSmall,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         modifier = Modifier.padding(start = start, end = 8.dp),
@@ -384,7 +384,7 @@ private fun HistoryButton(icon: ImageVector, label: String, enabled: Boolean, on
             shapes = IconButtonDefaults.shapes(),
             modifier = Modifier.size(HistoryButtonWidth),
         ) {
-            Icon(icon, label, modifier = Modifier.size(20.dp))
+            Icon(icon, label, modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -395,11 +395,11 @@ private fun AccountIcon(avatarUrl: String?, label: String) {
         AsyncImage(
             model = rememberCoverImageRequest(avatarUrl, targetPx = 128),
             contentDescription = label,
-            modifier = Modifier.size(28.dp).clip(CircleShape),
+            modifier = Modifier.size(24.dp).clip(CircleShape),
             contentScale = ContentScale.Crop,
         )
     } else {
-        Icon(Icons.Filled.Person, label, modifier = Modifier.size(20.dp))
+        Icon(Icons.Filled.Person, label, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -464,7 +464,7 @@ private fun WindowControlButton(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, contentDescription, modifier = Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+                Icon(icon, contentDescription, modifier = Modifier.size(15.dp), tint = colors.onSurfaceVariant)
             }
         }
     }
