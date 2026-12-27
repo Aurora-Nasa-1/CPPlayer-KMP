@@ -401,6 +401,8 @@ function sample(t, field = "", record = "", depth = 0) {
     if (field === "date" || field === "dates") return "2026-11-10";
     if (field === "action") return record === "ListenQueueRequest" ? "REPLACE" : "PLAY";
     if (field === "playStatus") return "PLAY";
+    if (field === "scene") return "daily";
+    if (field === "range") return "week";
     if (field === "name" && record === "Header") return "X-Test";
     if (field === "type") return "music";
     if (field === "text") return '{"msg":"literal text"}';

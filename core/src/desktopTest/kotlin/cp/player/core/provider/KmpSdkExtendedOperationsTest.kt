@@ -10,12 +10,14 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import kotlin.test.*
 
+// Tag 170 is getPersonalFmMode on the base Recommendations interface.
+internal val expectedExtendedOperationTags = (61..169) + (171..181)
+
 class KmpSdkExtendedOperationsTest {
     @Test
     fun `all additive operations round trip nested wire records`() {
         val cases = extendedOperationCases()
-        assertEquals(109, cases.size)
-        assertEquals((61..169).toList(), cases.map { it.tag })
+        assertEquals(expectedExtendedOperationTags, cases.map { it.tag })
         cases.forEach { assertTrue(it.checkWire(), it.method) }
     }
 
@@ -37,10 +39,12 @@ class KmpSdkExtendedOperationsTest {
             }
             val host = host(SessionMusicProvider(JniMusicProvider(binding)))
             try {
-                assertEquals(109, host.capabilities().supported.size)
+                assertEquals(cases.map { it.capability }, host.capabilities().supported)
                 val source = UnifiedMusicSourceImpl(SdkEmptyLocal(), { host })
                 for (case in cases) {
                     assertEquals(case.responseValues, case.invoke(host), case.method)
+                    // The source must reach JNI independently, even for cached artist reads.
+                    host.clearReadCache()
                     val result = assertIs<BackendResult.Success<Map<String, Any?>>>(case.invokeSource(source))
                     assertEquals(case.responseValues, result.data, case.method)
                 }
@@ -86,6 +90,7 @@ class KmpSdkExtendedOperationsTest {
                 val source = UnifiedMusicSourceImpl(SdkEmptyLocal(), { host })
                 for (case in cases) {
                     assertEquals(extendedValues(case.responseValues), extendedValues(case.invoke(host)), case.method)
+                    host.clearReadCache()
                     val result = assertIs<BackendResult.Success<Map<String, Any?>>>(case.invokeSource(source))
                     assertEquals(extendedValues(case.responseValues), extendedValues(result.data), case.method)
                 }
@@ -130,6 +135,7 @@ class KmpSdkExtendedOperationsTest {
                     { host.updateUserProfile(UserProfileUpdateRequest()) },
                     { host.deleteComment(DeleteCommentRequest("track", "music", 0)) },
                     { host.getCalendar(CalendarRequest(20, 10)) },
+                    { host.getListeningStats(ListeningStatsRequest("range")) },
                     { host.heartbeatListenTogether(ListenHeartbeatRequest("room", null, -1, "PLAY")) },
                     { host.heartbeatListenTogether(ListenHeartbeatRequest("room", null, 0, "invalid")) },
                     { host.sendListenTogetherCommand(ListenCommandRequest("room",

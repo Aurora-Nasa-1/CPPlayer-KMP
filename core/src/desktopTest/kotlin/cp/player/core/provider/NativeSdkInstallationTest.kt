@@ -53,7 +53,7 @@ class NativeSdkInstallationTest {
                                 return new Track(((IdRequest)request).getId(),
                                     "${manifest.version}:" + account + ":" +
                                     ${if (library != null) "nativeTitle()" else "\"adapter\""},
-                                    java.util.List.of(), 9500L, null, null);
+                                    java.util.List.of(), 9500L, null, null, null, null);
                             throw new IllegalArgumentException("operation " + operation);
                         }
                         public void cancel() {}

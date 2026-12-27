@@ -2907,7 +2907,7 @@ private fun extendedCase176(): ExtendedOperationCase {
 }
 
 private fun extendedCase177(): ExtendedOperationCase {
-        val request = DislikeFeedbackRequest(id = "Opaque-A", scene = "scene", playedSeconds = 1)
+        val request = DislikeFeedbackRequest(id = "Opaque-A", scene = "daily", playedSeconds = 1)
         val response = DislikeFeedbackResult(success = true, id = "Opaque-A", replacementTracks = listOf(Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null, mvId = null)))
         return ExtendedOperationCase("dislikeRecommendation", "recommendations.dislike", 177, request, request.values(), response, response.values(),
             { it.dislikeRecommendation(request).values() },
@@ -2979,8 +2979,8 @@ private fun extendedCase179(): ExtendedOperationCase {
 }
 
 private fun extendedCase180(): ExtendedOperationCase {
-        val request = ListeningStatsRequest(range = "range")
-        val response = ListeningStats(range = "range", totalPlayCount = 1L, totalDurationMs = 1L, todayPlayCount = 1, rankTracks = listOf(RankedTrack(track = Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null, mvId = null), playCount = 1L, score = null)))
+        val request = ListeningStatsRequest(range = "week")
+        val response = ListeningStats(range = "week", totalPlayCount = 1L, totalDurationMs = 1L, todayPlayCount = 1, rankTracks = listOf(RankedTrack(track = Track(id = "Opaque-A", title = "title", artists = listOf(Artist(id = null, name = "name")), durationMs = 1L, album = null, coverUrl = null, albumId = null, mvId = null), playCount = 1L, score = null)))
         return ExtendedOperationCase("getListeningStats", "accounts.listeningStats", 180, request, request.values(), response, response.values(),
             { it.getListeningStats(request).values() },
             { source -> when (val result = source.getListeningStats(request)) {
