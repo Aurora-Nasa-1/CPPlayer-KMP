@@ -259,11 +259,10 @@ internal fun PlayerTrackInfoBlock(
     titleStyle: TextStyle,
     artistStyle: TextStyle,
     onArtistClick: ((ArtistSummary) -> Unit)?,
-    onLike: (() -> Unit)?,
+    onLike: () -> Unit,
     onOpenMv: ((Long) -> Unit)?,
     onOpenAudioEngine: (() -> Unit)?,
     showMetaChips: Boolean = true,
-    showQualityBadge: Boolean = true,
     touchFriendly: Boolean = false,
     outlinedQualityBadge: Boolean = false,
     titleModifier: Modifier = Modifier,
@@ -324,17 +323,15 @@ internal fun PlayerTrackInfoBlock(
                         )
                     }
                 }
-                if (onLike != null) {
-                    PlayerInlineActionButton(
-                        icon = if (state.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        label = if (state.isFavorite) s.player.unfavoriteTrack else s.player.favoriteTrack,
-                        active = state.isFavorite,
-                        size = actionSize,
-                        iconSize = CpSpacing.playerFavoriteIcon,
-                        showTooltip = !touchFriendly,
-                        onClick = onLike,
-                    )
-                }
+                PlayerInlineActionButton(
+                    icon = if (state.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    label = if (state.isFavorite) s.player.unfavoriteTrack else s.player.favoriteTrack,
+                    active = state.isFavorite,
+                    size = actionSize,
+                    iconSize = CpSpacing.playerFavoriteIcon,
+                    showTooltip = !touchFriendly,
+                    onClick = onLike,
+                )
             }
         }
         if (showMetaChips) {
@@ -342,7 +339,6 @@ internal fun PlayerTrackInfoBlock(
                 state = state,
                 onOpenAudioEngine = onOpenAudioEngine,
                 outlinedQualityBadge = outlinedQualityBadge,
-                showQualityBadge = showQualityBadge,
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             )
         }
@@ -403,11 +399,10 @@ internal fun PlayerMetaBadgeRow(
     onOpenAudioEngine: (() -> Unit)?,
     modifier: Modifier = Modifier,
     outlinedQualityBadge: Boolean = false,
-    showQualityBadge: Boolean = true,
 ) {
     val s = cpStrings()
     val colors = MaterialTheme.colorScheme
-    val qualityLabel = if (showQualityBadge) state.playerQualityLabel() else null
+    val qualityLabel = state.playerQualityLabel()
     val isAndroid = cp.player.app.platform.isAndroidPlatform()
     val vipActive = cp.player.core.license.VipLicenseManager.licenseState.collectAsState().value.isActivated
     val engineKey = AppModel.audioEngineFlow.collectAsState().value

@@ -2,6 +2,8 @@ package cp.player.app.ui.component
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +44,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -71,8 +75,12 @@ import kotlin.math.abs
  */
 internal data class ExpressiveLayoutMetrics(
     val safeWidth: Dp,
+    val safeHeight: Dp,
+    val fontScale: Float,
     val heightFraction: Float,
+    val widthFraction: Float,
     val compact: Boolean,
+    val narrow: Boolean,
     val horizontalPadding: Dp,
     val topOuterPadding: Dp,
     val topBarBottomPadding: Dp,
@@ -95,10 +103,10 @@ internal fun computeExpressiveLayoutMetrics(
     val normalizedFontScale = fontScale.coerceIn(1f, 1.35f)
     val effectiveHeight = (safeHeight.value / normalizedFontScale).dp
     val heightFraction = ((effectiveHeight - 560.dp) / (880.dp - 560.dp)).coerceIn(0f, 1f)
+    val widthFraction = ((safeWidth - 320.dp) / (440.dp - 320.dp)).coerceIn(0f, 1f)
     val compact = effectiveHeight < 680.dp || fontScale > 1.25f
     val narrow = safeWidth < 360.dp
     val horizontalPadding = when {
-        safeWidth < 332.dp -> 10.dp
         safeWidth < 360.dp -> 16.dp
         safeWidth < 400.dp -> 20.dp
         safeWidth < 440.dp -> 24.dp
@@ -106,24 +114,36 @@ internal fun computeExpressiveLayoutMetrics(
     }
     return ExpressiveLayoutMetrics(
         safeWidth = safeWidth,
+        safeHeight = safeHeight,
+        fontScale = fontScale,
         heightFraction = heightFraction,
+        widthFraction = widthFraction,
         compact = compact,
+        narrow = narrow,
         horizontalPadding = horizontalPadding,
         topOuterPadding = lerp(4.dp, 20.dp, heightFraction),
         topBarBottomPadding = lerp(6.dp, 14.dp, heightFraction),
-        topButtonSize = CpSpacing.touchTarget,
-        topBarGap = if (narrow) 4.dp else 8.dp,
+        topButtonSize = if (narrow) 40.dp else 44.dp,
+        topBarGap = if (narrow) 8.dp else 10.dp,
         bottomTopPadding = lerp(4.dp, 12.dp, heightFraction),
-        bottomOuterPadding = lerp(8.dp, 20.dp, heightFraction),
-        controlsGap = lerp(6.dp, 14.dp, heightFraction),
-        transportHeight = lerp(60.dp, 80.dp, heightFraction),
-        modeBarHeight = lerp(48.dp, 56.dp, heightFraction),
+        bottomOuterPadding = lerp(8.dp, 28.dp, heightFraction),
+        controlsGap = lerp(8.dp, 18.dp, heightFraction),
+        transportHeight = lerp(60.dp, 76.dp, heightFraction),
+        modeBarHeight = lerp(50.dp, 58.dp, heightFraction),
         lyricsBarTopPadding = lerp(4.dp, 10.dp, heightFraction),
         lyricsBarBottomPadding = lerp(8.dp, 24.dp, heightFraction),
     )
 }
 
-/** 共享播放页，可在单页、三段式导航下使用海报或经典封面，并保留独立的歌词焦点。 */
+/**
+ * M3 Expressive 表现力移动端播放版式（与原仿 AM 版式共用同一 [ModernPlayerScreenContent] 宿主）。
+ *
+ * 特点：
+ * - 顶栏精简为收起钮 + 曲目抬头（三段式时缩成三个点）+ 2 键连通操作组，把低频动作收纳进底部「更多」抽屉；
+ * - 支持单页经典/海报双舞台切换，或开启「三段式左右滑动」在「歌词 · 播放 · 评论/队列」间空间纵深横滑；
+ *   三段式的歌词页**不再**放曲目速览行 —— 整页留给歌词本身；
+ * - 底部走带加宽中央播放/暂停键，模式坞将随机与循环合并为单枚循环切换钮，并支持可开关的微幅 M3E 波浪进度条。
+ */
 @Composable
 internal fun MobileExpressiveNowPlayingLayout(
     state: PlaybackUiState,
@@ -252,7 +272,7 @@ internal fun MobileExpressiveNowPlayingLayout(
                 fontScale = LocalDensity.current.fontScale,
             )
             val track = state.currentTrack
-            val topTonalColor = colors.surfaceContainerHigh
+            val topTonalColor = colors.onSurface.copy(alpha = 0.11f)
             val pagerState = if (threePaneMode) {
                 rememberPagerState(initialPage = threePanePage.coerceIn(0, 2)) { 3 }
             } else null
@@ -299,6 +319,7 @@ internal fun MobileExpressiveNowPlayingLayout(
                                 modifier = Modifier
                                     .size(metrics.topButtonSize)
                                     .cpPressScale(collapseInteraction, pressedScale = 0.90f)
+                                    .semantics { contentDescription = s.player.collapse }
                                     .testTag("player-collapse"),
                                 shape = CircleShape,
                                 color = topTonalColor,
@@ -309,8 +330,34 @@ internal fun MobileExpressiveNowPlayingLayout(
                                     Icon(
                                         imageVector = Icons.Rounded.KeyboardArrowDown,
                                         contentDescription = s.player.collapse,
-                                        modifier = Modifier.size(24.dp),
+                                        modifier = Modifier.size(if (metrics.narrow) 22.dp else 24.dp),
                                     )
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (!threePaneMode || pagerState == null) {
+                                    val showHeaderTrack = track != null && (lyricsExpanded || !config.posterMode)
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = showHeaderTrack,
+                                        enter = fadeIn(CpMotion.effectsFast()),
+                                        exit = fadeOut(CpMotion.effectsFast()),
+                                    ) {
+                                        if (track != null) {
+                                            TrackHeading(
+                                                track = track,
+                                                large = false,
+                                                onArtistClick = onArtistClick,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                titleModifier = titleModifier,
+                                                artistModifier = artistModifier,
+                                                marqueeEnabled = state.isPlaying && !isTransitionRunning,
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -377,44 +424,6 @@ internal fun MobileExpressiveNowPlayingLayout(
                                     }
                                 }
                             }
-                            // 给双按钮一侧留出对称位置。空间不足时，优先保证三页切换的独立触控区域。
-                            BoxWithConstraints(
-                                modifier = Modifier.weight(1f),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                val startInset = if (topActions.size > 1) {
-                                    (maxWidth - CpSpacing.touchTarget * 3).coerceIn(0.dp, metrics.topButtonSize)
-                                } else 0.dp
-                                when {
-                                    threePaneMode && pagerState != null -> ExpressiveThreePaneDots(
-                                        modifier = Modifier.padding(start = startInset),
-                                        currentPage = pagerState.currentPage,
-                                        currentPageOffsetFraction = pagerState.currentPageOffsetFraction,
-                                        supportsComments = supportsComments,
-                                        onSelect = { page ->
-                                            haptics.perform(CpHaptic.Tick)
-                                            scope.launch { pagerState.animateScrollToPage(page) }
-                                        },
-                                    )
-                                    track != null && lyricsExpanded -> TrackHeading(
-                                        track = track,
-                                        large = false,
-                                        onArtistClick = onArtistClick,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        titleModifier = titleModifier,
-                                        artistModifier = artistModifier,
-                                        marqueeEnabled = state.isPlaying && !isTransitionRunning,
-                                    )
-                                    track != null -> CpText(
-                                        modifier = Modifier.padding(start = startInset),
-                                        text = if (state.isPlaying) s.home.nowPlaying else s.home.paused,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = colors.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-
                             if (topActions.isNotEmpty()) {
                                 CpExpressiveConnectedIconCluster(
                                     actions = topActions,
@@ -427,6 +436,19 @@ internal fun MobileExpressiveNowPlayingLayout(
                             } else {
                                 Spacer(Modifier.size(metrics.topButtonSize))
                             }
+                        }
+
+                        if (threePaneMode && pagerState != null) {
+                            ExpressiveThreePaneDots(
+                                currentPage = pagerState.currentPage,
+                                currentPageOffsetFraction = pagerState.currentPageOffsetFraction,
+                                supportsComments = supportsComments,
+                                onSelect = { page ->
+                                    haptics.perform(CpHaptic.Tick)
+                                    scope.launch { pagerState.animateScrollToPage(page) }
+                                },
+                                modifier = Modifier.align(Alignment.Center),
+                            )
                         }
                     }
                 }
@@ -443,56 +465,6 @@ internal fun MobileExpressiveNowPlayingLayout(
                         }
                     }
                     return@Column
-                }
-
-                // 两种导航共用封面、标题和歌手的布局。过渡时只让目标页持有共享元素。
-                val playerStage: @Composable (Boolean, () -> Unit) -> Unit = { poster, expandLyrics ->
-                    val active = poster == config.posterMode && (threePaneMode || !lyricsExpanded)
-                    val art = if (active) artworkModifier else Modifier
-                    val title = if (active) titleModifier else Modifier
-                    val artist = if (active) artistModifier else Modifier
-                    if (poster) {
-                        EditorialPosterStage(
-                            track = track,
-                            state = state,
-                            config = config,
-                            positionFlow = positionFlow,
-                            initialPositionMs = initialPositionMs,
-                            metrics = metrics,
-                            onToggleLyrics = expandLyrics,
-                            onTogglePosterMode = onTogglePosterMode,
-                            onArtistClick = onArtistClick,
-                            onSkipNext = onSkipNext,
-                            onSkipPrevious = onSkipPrevious,
-                            dismissGesture = dismissGesture,
-                            artworkModifier = art,
-                            titleModifier = title,
-                            artistModifier = artist,
-                            swipeToSkipEnabled = !threePaneMode,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        ClassicCoverStage(
-                            track = track,
-                            state = state,
-                            config = config,
-                            positionFlow = positionFlow,
-                            initialPositionMs = initialPositionMs,
-                            metrics = metrics,
-                            onToggleLyrics = expandLyrics,
-                            onTogglePosterMode = onTogglePosterMode,
-                            onSkipNext = onSkipNext,
-                            onSkipPrevious = onSkipPrevious,
-                            dismissGesture = dismissGesture,
-                            artworkModifier = art,
-                            swipeToSkipEnabled = !threePaneMode,
-                            onArtistClick = onArtistClick,
-                            titleModifier = title,
-                            artistModifier = artist,
-                            marqueeEnabled = state.isPlaying && !isTransitionRunning,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
                 }
 
                 if (threePaneMode && pagerState != null) {
@@ -551,8 +523,48 @@ internal fun MobileExpressiveNowPlayingLayout(
                                             transitionSpec = { CpMotion.stageSwitch() },
                                             label = "three-pane-player-stage",
                                         ) { isPoster ->
-                                            playerStage(isPoster) {
-                                                scope.launch { pagerState.animateScrollToPage(0) }
+                                            if (isPoster) {
+                                                EditorialPosterStage(
+                                                    track = track,
+                                                    state = state,
+                                                    config = config,
+                                                    positionFlow = positionFlow,
+                                                    initialPositionMs = initialPositionMs,
+                                                    metrics = metrics,
+                                                    onToggleLyrics = { scope.launch { pagerState.animateScrollToPage(0) } },
+                                                    onTogglePosterMode = onTogglePosterMode,
+                                                    onArtistClick = onArtistClick,
+                                                    onSkipNext = onSkipNext,
+                                                    onSkipPrevious = onSkipPrevious,
+                                                    dismissGesture = dismissGesture,
+                                                    artworkModifier = artworkModifier,
+                                                    titleModifier = titleModifier,
+                                                    artistModifier = artistModifier,
+                                                    swipeToSkipEnabled = false,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                            } else {
+                                                ClassicCoverStage(
+                                                    track = track,
+                                                    state = state,
+                                                    config = config,
+                                                    positionFlow = positionFlow,
+                                                    initialPositionMs = initialPositionMs,
+                                                    metrics = metrics,
+                                                    onToggleLyrics = { scope.launch { pagerState.animateScrollToPage(0) } },
+                                                    onTogglePosterMode = onTogglePosterMode,
+                                                    onSkipNext = onSkipNext,
+                                                    onSkipPrevious = onSkipPrevious,
+                                                    dismissGesture = dismissGesture,
+                                                    artworkModifier = artworkModifier,
+                                                    swipeToSkipEnabled = false,
+                                                    showInlineHeading = true,
+                                                    onArtistClick = onArtistClick,
+                                                    titleModifier = titleModifier,
+                                                    artistModifier = artistModifier,
+                                                    marqueeEnabled = state.isPlaying && !isTransitionRunning,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
                                             }
                                         }
 
@@ -640,7 +652,44 @@ internal fun MobileExpressiveNowPlayingLayout(
                                 }
                             }
 
-                            else -> playerStage(mode == 1, onToggleLyrics)
+                            1 -> {
+                                EditorialPosterStage(
+                                    track = track,
+                                    state = state,
+                                    config = config,
+                                    positionFlow = positionFlow,
+                                    initialPositionMs = initialPositionMs,
+                                    metrics = metrics,
+                                    onToggleLyrics = onToggleLyrics,
+                                    onTogglePosterMode = onTogglePosterMode,
+                                    onArtistClick = onArtistClick,
+                                    onSkipNext = onSkipNext,
+                                    onSkipPrevious = onSkipPrevious,
+                                    dismissGesture = dismissGesture,
+                                    artworkModifier = artworkModifier,
+                                    titleModifier = titleModifier,
+                                    artistModifier = artistModifier,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+
+                            else -> {
+                                ClassicCoverStage(
+                                    track = track,
+                                    state = state,
+                                    config = config,
+                                    positionFlow = positionFlow,
+                                    initialPositionMs = initialPositionMs,
+                                    metrics = metrics,
+                                    onToggleLyrics = onToggleLyrics,
+                                    onTogglePosterMode = onTogglePosterMode,
+                                    onSkipNext = onSkipNext,
+                                    onSkipPrevious = onSkipPrevious,
+                                    dismissGesture = dismissGesture,
+                                    artworkModifier = artworkModifier,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
                     }
 

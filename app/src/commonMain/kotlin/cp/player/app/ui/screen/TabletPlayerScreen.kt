@@ -37,6 +37,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -51,6 +54,7 @@ import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -62,6 +66,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,7 +84,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -98,7 +105,6 @@ import cp.player.app.ui.component.CpPlayerModeBar
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.CpTrackMorphArtwork
-import cp.player.app.ui.component.ExpressivePlayerPoster
 import cp.player.app.ui.component.LyricContent
 import cp.player.app.ui.component.PlayerArtworkStage
 import cp.player.app.ui.component.PlayerSecondarySheet
@@ -109,7 +115,6 @@ import cp.player.app.ui.component.PlayerTimeline
 import cp.player.app.ui.component.PlayerTrackInfoBlock
 import cp.player.app.ui.component.playerDismissDragGesture
 import cp.player.app.ui.component.rememberPlayerModeBarSegments
-import cp.player.app.ui.component.rememberPlayerPanels
 import cp.player.app.ui.component.rememberResolvedCoverShapeIndex
 import cp.player.app.ui.component.TrackArtistText
 import cp.player.app.ui.component.cpFluidBackground
@@ -127,6 +132,7 @@ import cp.player.app.ui.util.LocalKeyboardSurfaceActive
 import cp.player.app.ui.util.QueueToggleRegistry
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.app.ui.theme.CpMotion
+import cp.player.app.ui.theme.parsePlayerTitle
 import cp.player.core.music.ArtistSummary
 import cp.player.core.playback.PlaybackUiState
 import cp.player.core.provider.ProviderCapability
@@ -238,11 +244,10 @@ internal fun TabletPlayerLayout(
     val supportsComments = rememberActiveProviderSupports(ProviderCapability.COMMENTS)
 
     var showTranslation by remember(config.showTranslation) { mutableStateOf(config.showTranslation) }
-    val panes = rememberPlayerPanels()
-    var lyricsExpanded by panes.lyrics
+    var lyricsExpanded by rememberSaveable { mutableStateOf(false) }
     val hasHardwareKeyboard = LocalHardwareKeyboardConnected.current
     val keyboardSurfaceActive = LocalKeyboardSurfaceActive.current
-    var playerSheet by panes.sheet
+    var playerSheet by rememberSaveable { mutableStateOf<PlayerSheet?>(null) }
     val queueEntry = remember {
         QueueToggleRegistry.Entry(
             surfaceActive = keyboardSurfaceActive,
@@ -394,8 +399,7 @@ internal fun TabletPlayerLayout(
                 .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)),
             contentAlignment = Alignment.TopCenter,
         ) {
-            val isLandscapeSplit = (maxWidth >= 840.dp && maxHeight <= maxWidth * 1.15f) ||
-                (maxWidth >= 660.dp && maxHeight < 600.dp)
+            val isLandscapeSplit = maxWidth >= 840.dp && maxWidth > maxHeight
 
             // 只有竖屏主动展开歌词后才启用自动沉浸。
             LaunchedEffect(
@@ -571,12 +575,14 @@ private fun TabletLandscapeContent(
         val columnGap = if (contentWidth >= 1040.dp) 32.dp else 20.dp
         val leftWidth = (contentWidth * 0.40f).coerceIn(280.dp, 420.dp)
         val bodyHeight = maxHeight - (if (isImmersive) 0.dp else CpSpacing.touchTarget)
-        val textHeight = bodyHeight / LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val showMetaChips = !isImmersive && textHeight >= 540.dp
+        val showMetaChips = !isImmersive && bodyHeight >= 540.dp
         val showHardwareVolume = isAndroidPlatform() && LocalHardwareKeyboardConnected.current && onVolumeChange != null && !isImmersive
-        val showQuickDock = !isImmersive && textHeight >= 460.dp
+        val showQuickDock = !isImmersive && bodyHeight >= 460.dp
         val transportScale = (leftWidth / 380.dp).coerceIn(0.90f, 1.08f)
         val artGap = if (bodyHeight < 460.dp) 8.dp else 16.dp
+        val controlsBudget = 124.dp + 62.dp * transportScale + artGap +
+            (if (showMetaChips) 28.dp else 0.dp) + (if (showHardwareVolume) 36.dp else 0.dp) + (if (showQuickDock) 56.dp else 0.dp)
+        val artSize = minOf(leftWidth, (bodyHeight - controlsBudget).coerceAtLeast(72.dp), 400.dp)
 
         Column(Modifier.width(contentWidth).fillMaxHeight()) {
             // 顶部触控折叠区（支持点按与下拉关闭）
@@ -624,37 +630,123 @@ private fun TabletLandscapeContent(
                 val togglePosterMode = {
                     AppModel.updateMobilePlayerCustomConfig { it.copy(posterMode = !it.posterMode) }
                 }
+                val resolvedShapeIndex = rememberResolvedCoverShapeIndex(
+                    trackId = track.id,
+                    mode = config.coverShapeMode,
+                    fixedIndex = config.coverFixedShapeIndex,
+                )
                 Column(
                     modifier = Modifier.width(leftWidth).fillMaxHeight(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Top,
                 ) {
                     if (isExpressivePoster) {
-                        ExpressivePlayerPoster(
-                            track = track,
-                            state = state,
-                            config = config,
-                            onArtistClick = onArtistClick,
-                            onToggleStyle = togglePosterMode,
+                        val titleInfo = remember(track.name) { parsePlayerTitle(track.name) }
+                        val maxTitleFont = (leftWidth.value * 0.18f).coerceIn(28f, 64f).sp
+                        val posterArtSize = minOf(leftWidth * 0.50f, bodyHeight * 0.34f).coerceIn(112.dp, 210.dp)
+                        Column(
                             modifier = Modifier.fillMaxWidth().weight(1f),
-                            artworkModifier = artworkModifier.then(dismissGesture),
-                            titleModifier = titleModifier.clickable { moreSheets.showSongInfo = true },
-                            artistModifier = artistModifier,
-                        )
+                            verticalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .then(titleModifier),
+                                contentAlignment = Alignment.TopStart,
+                            ) {
+                                BasicText(
+                                    text = titleInfo.boldText,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { moreSheets.showSongInfo = true },
+                                    style = MaterialTheme.typography.displayLarge.copy(
+                                        color = colors.primary,
+                                        fontWeight = FontWeight.Black,
+                                        lineHeight = TextUnit.Unspecified,
+                                        lineBreak = LineBreak.Heading,
+                                    ),
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    autoSize = TextAutoSize.StepBased(
+                                        minFontSize = 22.sp,
+                                        maxFontSize = maxTitleFont,
+                                        stepSize = 2.sp,
+                                    ),
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.Bottom,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
+                                ) {
+                                    if (titleInfo.version.isNotBlank()) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = colors.secondaryContainer,
+                                            contentColor = colors.onSecondaryContainer,
+                                        ) {
+                                            CpText(
+                                                text = titleInfo.version,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                    }
+                                    TrackArtistText(
+                                        track = track,
+                                        onArtistClick = onArtistClick,
+                                        modifier = artistModifier,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.onSurface,
+                                        maxLines = 2,
+                                    )
+                                    track.album?.takeIf(String::isNotBlank)?.let { album ->
+                                        CpText(
+                                            text = album,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                                val targetPx = with(LocalDensity.current) { posterArtSize.toPx() }.toInt().coerceIn(160, 1024)
+                                CpTrackMorphArtwork(
+                                    trackKey = track.id,
+                                    isBuffering = state.isBuffering,
+                                    fixedPolygonIndex = resolvedShapeIndex,
+                                    isPlaying = state.isPlaying,
+                                    modifier = Modifier
+                                        .size(posterArtSize)
+                                        .then(artworkModifier)
+                                        .then(dismissGesture)
+                                        .clickable(onClick = togglePosterMode),
+                                ) {
+                                    CpArtworkImage(
+                                        request = rememberCoverImageRequest(track.coverUrl, targetPx = targetPx, placeholderBucketPx = 256),
+                                        contentDescription = track.album ?: track.name,
+                                        contentScale = ContentScale.Crop,
+                                        placeholderCorner = 0.dp,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
+                        }
                         Spacer(Modifier.height(10.dp))
                     } else {
-                        BoxWithConstraints(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            PlayerArtworkStage(
-                                track = track,
-                                isPlaying = state.isPlaying,
-                                size = minOf(maxWidth, maxHeight, 400.dp),
-                                artworkModifier = artworkModifier.then(dismissGesture),
-                                showAmbientGlow = config.ambientGlow,
-                            )
-                        }
+                        PlayerArtworkStage(
+                            track = track,
+                            isPlaying = state.isPlaying,
+                            size = artSize,
+                            artworkModifier = artworkModifier.then(dismissGesture),
+                            pinTopEdge = true,
+                        )
                         Spacer(Modifier.height(artGap))
                     }
 
@@ -669,12 +761,12 @@ private fun TabletLandscapeContent(
                                 titleStyle = if (leftWidth >= 360.dp) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
                                 artistStyle = MaterialTheme.typography.titleMedium,
                                 onArtistClick = onArtistClick,
-                                onLike = if (isExpressive) null else onLike,
+                                onLike = onLike,
                                 onOpenMv = onOpenMv,
                                 onOpenAudioEngine = onOpenAudioEngine,
                                 showMetaChips = showMetaChips,
                                 touchFriendly = true,
-                                showQualityBadge = false,
+                                outlinedQualityBadge = true,
                                 titleModifier = titleModifier,
                                 artistModifier = artistModifier,
                             )
@@ -688,6 +780,7 @@ private fun TabletLandscapeContent(
                             onSeek = onSeek,
                             expressiveStyle = isExpressive,
                             useWavy = config.useWavySeekBar,
+                            showTimeLabels = !isExpressivePoster,
                         )
 
                         Spacer(Modifier.height(8.dp))
@@ -699,8 +792,7 @@ private fun TabletLandscapeContent(
                                 onPrevious = onSkipPrev,
                                 onTogglePlay = onTogglePlay,
                                 onNext = onSkipNext,
-                                compact = textHeight < 560.dp,
-                                buttonHeight = (if (textHeight < 560.dp) 60.dp else 72.dp) * config.controlsScale,
+                                compact = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Spacer(Modifier.height(8.dp))
@@ -713,7 +805,7 @@ private fun TabletLandscapeContent(
                             CpPlayerModeBar(
                                 segments = modeSegments,
                                 trailingIcon = Icons.Rounded.AutoAwesome,
-                                trailingContentDescription = s.player.togglePosterMode,
+                                trailingContentDescription = if (config.posterMode) "切换经典封面" else "切换花型海报",
                                 onTrailingClick = togglePosterMode,
                                 trailingActive = config.posterMode,
                                 height = 48.dp,
@@ -737,7 +829,7 @@ private fun TabletLandscapeContent(
                             Spacer(Modifier.height(6.dp))
                             DesktopVolumeControl(
                                 volume = volume,
-                                onVolumeChange = onVolumeChange,
+                                onVolumeChange = onVolumeChange!!,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -766,7 +858,7 @@ private fun TabletLandscapeContent(
                     }
                 }
 
-                // 给右上方的控件预留独立高度，长歌词和大字号也能完整滚过。
+                // 右栏工具悬浮在歌词上，歌词占满整栏高度。
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     TabletLyricsPane(
                         state = state,
@@ -775,14 +867,10 @@ private fun TabletLandscapeContent(
                         showTranslation = showTranslation,
                         onToggleTranslation = onToggleTranslation,
                         onSeek = onSeek,
-                        lineFontSize = when {
-                            textHeight < 520.dp || contentWidth < 840.dp -> 22.sp
-                            contentWidth >= 1100.dp -> 32.sp
-                            else -> 28.sp
-                        },
+                        lineFontSize = if (contentWidth >= 1100.dp) 32.sp else 28.sp,
                         onChangeSource = onChangeLyricsSource,
                         isImmersive = isImmersive,
-                        modifier = Modifier.fillMaxSize().padding(top = if (isImmersive) 0.dp else 56.dp),
+                        modifier = Modifier.fillMaxSize(),
                     )
                     androidx.compose.animation.AnimatedVisibility(
                         visible = !isImmersive,
@@ -795,7 +883,7 @@ private fun TabletLandscapeContent(
                                 add(
                                     CpConnectedIconAction(
                                         icon = Icons.Rounded.AutoAwesome,
-                                        contentDescription = s.player.togglePosterMode,
+                                        contentDescription = if (config.posterMode) "切换经典封面" else "切换花型海报",
                                         onClick = togglePosterMode,
                                         selected = config.posterMode,
                                     ),
@@ -836,8 +924,8 @@ private fun TabletLandscapeContent(
                         }
                         CpExpressiveConnectedIconCluster(
                             actions = topActions,
-                            buttonSize = CpSpacing.touchTarget,
-                            containerColor = colors.surfaceContainerHigh,
+                            buttonSize = 40.dp,
+                            containerColor = colors.onSurface.copy(alpha = 0.11f),
                             selectedContainerColor = colors.primaryContainer,
                             contentColor = colors.onSurface,
                             selectedContentColor = colors.onPrimaryContainer,
@@ -849,7 +937,7 @@ private fun TabletLandscapeContent(
     }
 }
 
-private val TabletPortraitControlsWidth = 480.dp
+private val TabletPortraitControlsWidth = 440.dp
 
 @Composable
 private fun TabletPortraitContent(
@@ -980,57 +1068,49 @@ private fun TabletPortraitContent(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val showMetaChips = maxHeight / LocalDensity.current.fontScale.coerceAtLeast(1f) >= 260.dp
-                    val coverWidth = maxWidth * config.coverScale.coerceIn(0.55f, 0.95f)
+                    val artSize = minOf(maxWidth, (maxHeight - 124.dp).coerceAtLeast(72.dp), 420.dp)
                     Column(
-                        modifier = Modifier.widthIn(max = TabletPortraitControlsWidth).fillMaxSize(),
+                        modifier = Modifier.widthIn(max = TabletPortraitControlsWidth).fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
                     ) {
-                        BoxWithConstraints(
-                            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            val artSize = minOf(coverWidth, maxWidth, maxHeight)
-                            if (isExpressivePoster) {
-                                CpTrackMorphArtwork(
-                                    trackKey = track.id,
-                                    isBuffering = state.isBuffering,
-                                    fixedPolygonIndex = resolvedShapeIndex,
-                                    isPlaying = state.isPlaying,
-                                    modifier = Modifier
-                                        .size(artSize)
-                                        .then(artworkModifier)
-                                        .then(dismissGesture)
-                                        .clickable {
-                                            AppModel.updateMobilePlayerCustomConfig { it.copy(posterMode = false) }
-                                        },
-                                ) {
-                                    CpArtworkImage(
-                                        request = rememberCoverImageRequest(track.coverUrl, targetSizeDp = artSize, placeholderBucketPx = 256),
-                                        contentDescription = track.album ?: track.name,
-                                        contentScale = ContentScale.Crop,
-                                        placeholderCorner = 0.dp,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                            } else {
-                                PlayerArtworkStage(
-                                    track = track,
-                                    isPlaying = state.isPlaying,
-                                    size = artSize,
-                                    showAmbientGlow = config.ambientGlow,
-                                    artworkModifier = artworkModifier.then(dismissGesture).then(
-                                        if (config.style == MobilePlayerStyle.Expressive) {
-                                            Modifier.clickable {
-                                                AppModel.updateMobilePlayerCustomConfig { it.copy(posterMode = true) }
-                                            }
-                                        } else {
-                                            Modifier
-                                        },
-                                    ),
+                        if (isExpressivePoster) {
+                            val targetPx = with(LocalDensity.current) { artSize.toPx() }.toInt().coerceIn(160, 1024)
+                            CpTrackMorphArtwork(
+                                trackKey = track.id,
+                                isBuffering = state.isBuffering,
+                                fixedPolygonIndex = resolvedShapeIndex,
+                                isPlaying = state.isPlaying,
+                                modifier = Modifier
+                                    .size(artSize * 0.86f)
+                                    .then(artworkModifier)
+                                    .then(dismissGesture)
+                                    .clickable {
+                                        AppModel.updateMobilePlayerCustomConfig { it.copy(posterMode = false) }
+                                    },
+                            ) {
+                                CpArtworkImage(
+                                    request = rememberCoverImageRequest(track.coverUrl, targetPx = targetPx, placeholderBucketPx = 256),
+                                    contentDescription = track.album ?: track.name,
+                                    contentScale = ContentScale.Crop,
+                                    placeholderCorner = 0.dp,
+                                    modifier = Modifier.fillMaxSize(),
                                 )
                             }
+                        } else {
+                            PlayerArtworkStage(
+                                track = track,
+                                isPlaying = state.isPlaying,
+                                size = artSize,
+                                artworkModifier = artworkModifier.then(dismissGesture).then(
+                                    if (config.style == MobilePlayerStyle.Expressive) {
+                                        Modifier.clickable {
+                                            AppModel.updateMobilePlayerCustomConfig { it.copy(posterMode = true) }
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                            )
                         }
                         Spacer(Modifier.height(16.dp))
                         PlayerTrackInfoBlock(
@@ -1039,12 +1119,12 @@ private fun TabletPortraitContent(
                             titleStyle = MaterialTheme.typography.headlineSmall,
                             artistStyle = MaterialTheme.typography.titleMedium,
                             onArtistClick = onArtistClick,
-                            onLike = if (config.style == MobilePlayerStyle.Expressive) null else onLike,
+                            onLike = onLike,
                             onOpenMv = onOpenMv,
                             onOpenAudioEngine = onOpenAudioEngine,
-                            showMetaChips = showMetaChips,
+                            showMetaChips = true,
                             touchFriendly = true,
-                            showQualityBadge = false,
+                            outlinedQualityBadge = true,
                             titleModifier = titleModifier,
                             artistModifier = artistModifier,
                         )
@@ -1153,7 +1233,7 @@ private fun TabletPortraitContent(
                         onPrevious = onSkipPrev,
                         onTogglePlay = onTogglePlay,
                         onNext = onSkipNext,
-                        buttonHeight = 72.dp * config.controlsScale,
+                        compact = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
