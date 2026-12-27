@@ -109,7 +109,7 @@ fun CpTheme(
      */
     fontFaceEnabled: Map<AppFontFace, Boolean> = defaultFontFaceEnabledMap,
     /** 是否启用连续曲率平滑圆角（同时控制 `MaterialTheme.shapes` 与 [LocalSmoothCornersEnabled]）。 */
-    smoothCorners: Boolean = true,
+    smoothCorners: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val dark = when (themeMode) {

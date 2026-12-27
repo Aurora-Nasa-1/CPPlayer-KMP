@@ -11,7 +11,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -140,6 +140,59 @@ class SmoothCornerShapeTest {
     }
 
     @Test
+    fun `smooth corner contour is symmetric across axes and diagonals`() {
+        val sizePx = 160
+        val scene = ImageComposeScene(width = sizePx, height = sizePx, density = density) {
+            Box(
+                Modifier
+                    .size(sizePx.dp)
+                    .background(Color.Black)
+                    .clip(SmoothCornerShape(28.dp))
+                    .background(Color.White),
+            )
+        }
+        try {
+            val bitmap = scene.render().use { it.toComposeImageBitmap() }
+            val pixels = IntArray(sizePx * sizePx)
+            bitmap.readPixels(pixels)
+
+            fun luminance(x: Int, y: Int): Int = (pixels[y * sizePx + x] shr 16) and 0xFF
+
+            var maxDiagDiff = 0
+            var maxHFlipDiff = 0
+            var maxVFlipDiff = 0
+            for (y in 0 until sizePx) {
+                for (x in 0 until sizePx) {
+                    val v = luminance(x, y)
+                    val dDiff = abs(v - luminance(y, x))
+                    val hDiff = abs(v - luminance(sizePx - 1 - x, y))
+                    val vDiff = abs(v - luminance(x, sizePx - 1 - y))
+                    if (dDiff > maxDiagDiff) maxDiagDiff = dDiff
+                    if (hDiff > maxHFlipDiff) maxHFlipDiff = hDiff
+                    if (vDiff > maxVFlipDiff) maxVFlipDiff = vDiff
+                }
+            }
+            // Broken P5 control point shifted the outgoing Bézier off-edge by ~3px, causing huge asymmetry.
+            assertTrue(maxDiagDiff <= 2, "Expected diagonal symmetry, max diff was $maxDiagDiff")
+            assertTrue(maxHFlipDiff <= 2, "Expected horizontal symmetry, max diff was $maxHFlipDiff")
+            assertTrue(maxVFlipDiff <= 2, "Expected vertical symmetry, max diff was $maxVFlipDiff")
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
+    fun `full smoothing handles zero circular sweep angle within bounds`() {
+        val shape = SmoothCornerShape(28.dp, smoothness = 6f)
+        val generic = assertIs<Outline.Generic>(shape.createOutline(Size(200f, 200f), LayoutDirection.Ltr, density))
+        val bounds = generic.path.getBounds()
+        assertEquals(0f, bounds.left, 0.5f)
+        assertEquals(0f, bounds.top, 0.5f)
+        assertEquals(200f, bounds.right, 0.5f)
+        assertEquals(200f, bounds.bottom, 0.5f)
+    }
+
+    @Test
     fun `copy and equality preserve smoothness`() {
         val base = SmoothCornerShape(20.dp, smoothness = 3.5f)
         val copied = base.copy()
@@ -191,6 +244,26 @@ class SmoothCornerShapeTest {
             } finally {
                 scene.close()
             }
+        }
+    }
+
+    @Test
+    fun `CpTheme disables smooth corners by default`() {
+        var observedLocal: Boolean? = null
+        var isSmoothExtraLarge: Boolean? = null
+        val scene = ImageComposeScene(width = 64, height = 64, density = density) {
+            CpTheme {
+                observedLocal = LocalSmoothCornersEnabled.current
+                isSmoothExtraLarge = MaterialTheme.shapes.extraLarge is SmoothCornerShape
+                Box(Modifier.size(64.dp))
+            }
+        }
+        try {
+            scene.render()
+            assertEquals(false, observedLocal)
+            assertEquals(false, isSmoothExtraLarge)
+        } finally {
+            scene.close()
         }
     }
 }

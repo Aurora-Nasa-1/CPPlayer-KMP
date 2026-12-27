@@ -270,6 +270,13 @@ internal fun generalEntries(): List<SettingsEntry> = listOf(
                     keywords = listOf("双击", "单击", "歌单", "焦点框", "框", "播放", "桌面", "double click", "single click", "playlist", "focus"),
                     desktopOnly = true,
                 )
+                item(
+                    id = "appearance_desktop_context_menu_large",
+                    titleOf = { it.appearance.desktopContextMenuLarge },
+                    subtitleOf = { it.appearance.desktopContextMenuLargeNote },
+                    keywords = listOf("右键菜单", "更多菜单", "菜单放大", "放大", "行高", "桌面", "context menu", "more menu", "large menu", "enlarge"),
+                    desktopOnly = true,
+                )
             }
             section({ it.appearance.desktopWidgetSection }, desktopOnly = true) {
                 item(

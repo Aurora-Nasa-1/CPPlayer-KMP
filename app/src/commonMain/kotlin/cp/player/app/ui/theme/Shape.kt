@@ -50,7 +50,7 @@ private val SQRT2: Double = sqrt(2.0)
 const val DefaultCornerSmoothness: Float = 4f
 
 /** 全局是否启用平滑圆角（由设置项 `smooth_corners` 驱动，在 `CpTheme` 注入）。 */
-val LocalSmoothCornersEnabled = staticCompositionLocalOf { true }
+val LocalSmoothCornersEnabled = staticCompositionLocalOf { false }
 
 /**
  * 支持四角独立半径的连续圆角（squircle）形状，继承 [CornerBasedShape] 以便直接装入
@@ -248,15 +248,17 @@ class SmoothCornerShape(
                 x3 = sharpX + inX * p3u + outX * p3v,
                 y3 = sharpY + inY * p3u + outY * p3v,
             )
-            path.arcTo(
-                rect = arcRect,
-                startAngleDegrees = (baseAngleDeg + alphaDeg).toFloat(),
-                sweepAngleDegrees = betaDeg.toFloat(),
-                forceMoveTo = false,
-            )
+            if (betaDeg > 0.001) {
+                path.arcTo(
+                    rect = arcRect,
+                    startAngleDegrees = (baseAngleDeg + alphaDeg).toFloat(),
+                    sweepAngleDegrees = betaDeg.toFloat(),
+                    forceMoveTo = false,
+                )
+            }
             path.cubicTo(
-                x1 = sharpX + inX * p3v + outX * p2,
-                y1 = sharpY + inY * p3v + outY * p2,
+                x1 = sharpX + outX * p2,
+                y1 = sharpY + outY * p2,
                 x2 = sharpX + outX * p1,
                 y2 = sharpY + outY * p1,
                 x3 = sharpX + outX * p0,
@@ -264,7 +266,6 @@ class SmoothCornerShape(
             )
         }
 
-        // Wait — double check the control point P5 above!
         appendCorner(0f, 0f, 0f, 1f, 1f, 0f, tl, sTl, 180f)
         appendCorner(w, 0f, -1f, 0f, 0f, 1f, tr, sTr, 270f)
         appendCorner(w, h, 0f, -1f, -1f, 0f, br, sBr, 0f)

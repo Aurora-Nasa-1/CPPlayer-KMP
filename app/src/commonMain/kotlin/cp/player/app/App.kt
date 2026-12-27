@@ -1327,6 +1327,7 @@ internal fun AppTheme(content: @Composable () -> Unit) {
     }
     val pureBlack by AppModel.pureBlackFlow.collectAsState()
     val smoothCorners by AppModel.smoothCornersFlow.collectAsState()
+    val desktopContextMenuLarge by AppModel.desktopContextMenuLargeFlow.collectAsState()
     val paletteStyle by AppModel.paletteStyleFlow.collectAsState()
     val coverSeed by AppModel.coverSeedFlow.collectAsState()
     val wallpaperSeed by AppModel.wallpaperSeedFlow.collectAsState()
@@ -1355,7 +1356,8 @@ internal fun AppTheme(content: @Composable () -> Unit) {
         content = {
             androidx.compose.runtime.CompositionLocalProvider(
                 cp.player.app.ui.feedback.LocalCpHaptics provides
-                    cp.player.app.ui.feedback.rememberPlatformHaptics()
+                    cp.player.app.ui.feedback.rememberPlatformHaptics(),
+                cp.player.app.ui.component.LocalDesktopContextMenuLarge provides desktopContextMenuLarge,
             ) {
                 cp.player.app.i18n.ProvideCpStrings(appLanguage) {
                     content()
