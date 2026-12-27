@@ -61,6 +61,7 @@ import cp.player.app.ui.component.SongOptionsSheet
 import cp.player.app.ui.component.StateSurface
 import cp.player.app.ui.component.TopBarAction
 import cp.player.app.ui.component.songShareText
+import cp.player.app.ui.component.uniqueLazyKeys
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.ui.theme.cpCardSurface
@@ -371,9 +372,10 @@ class PersonalFmScreen : RoutePage {
                                 }
                             }
                         } else {
+                            val trackKeys = uniqueLazyKeys(displayTracks) { CPMediaId.toRawResourceId(it.id) }
                             itemsIndexed(
                                 items = displayTracks,
-                                key = { _, track -> CPMediaId.toRawResourceId(track.id) },
+                                key = { index, _ -> trackKeys[index] },
                             ) { index, track ->
                                 SongItem(
                                     track = track,

@@ -60,6 +60,7 @@ import cp.player.app.ui.component.CpSongRowSkeleton
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LazyScrollColumn
+import cp.player.app.ui.component.uniqueLazyKeys
 import cp.player.app.ui.component.PlaylistItem
 import cp.player.app.ui.component.PlaylistMenuActions
 import cp.player.app.ui.component.PlaylistOptionsSheet
@@ -592,9 +593,12 @@ internal fun SearchAiContent(
                             }
                         }
                     }
+                    val aiHitKeys = uniqueLazyKeys(aiResult.hits) { hit ->
+                        hit.track.originalMediaId?.takeIf { it.isNotBlank() } ?: hit.track.id
+                    }
                     itemsIndexed(
                         aiResult.hits,
-                        key = { _, hit -> hit.track.originalMediaId?.takeIf { it.isNotBlank() } ?: hit.track.id },
+                        key = { index, _ -> aiHitKeys[index] },
                     ) { index, hit ->
                         val track = hit.track
                         SongItem(
@@ -716,7 +720,9 @@ internal fun SearchKeywordContent(
                         )
                     }
                     when (state.searchType) {
-                        SearchType.SONG -> itemsIndexed(result.songs, key = { _, track -> track.id }) { index, track ->
+                        SearchType.SONG -> {
+                            val songKeys = uniqueLazyKeys(result.songs) { it.id }
+                            itemsIndexed(result.songs, key = { index, _ -> songKeys[index] }) { index, track ->
                             SongItem(
                                 track = track,
                                 index = index,
@@ -731,9 +737,12 @@ internal fun SearchKeywordContent(
                                 // 桌面端右键菜单：动作集合与 SongOptionsSheet 对齐
                                 actions = actions.songMenuActions(track, songQueueIds, index),
                             )
+                            }
                         }
-                        SearchType.ALBUM -> itemsIndexed(result.albums, key = { _, album -> "album-${album.resourceId}" }) { index, album ->
-                            val albumKey = "album-${album.resourceId}"
+                        SearchType.ALBUM -> {
+                            val albumKeys = uniqueLazyKeys(result.albums) { "album-${it.resourceId}" }
+                            itemsIndexed(result.albums, key = { index, _ -> albumKeys[index] }) { index, album ->
+                            val albumKey = albumKeys[index]
                             AlbumItem(
                                 album = album,
                                 index = index,
@@ -746,9 +755,12 @@ internal fun SearchKeywordContent(
                                 onOptionsClick = { actions.sheets.albumTarget = album },
                                 actions = actions.albumMenuActions(album),
                             )
+                            }
                         }
-                        SearchType.PLAYLIST -> itemsIndexed(result.playlists, key = { _, playlist -> "playlist-${playlist.resourceId}" }) { _, playlist ->
-                            val playlistKey = "playlist-${playlist.resourceId}"
+                        SearchType.PLAYLIST -> {
+                            val playlistKeys = uniqueLazyKeys(result.playlists) { "playlist-${it.resourceId}" }
+                            itemsIndexed(result.playlists, key = { index, _ -> playlistKeys[index] }) { index, playlist ->
+                            val playlistKey = playlistKeys[index]
                             val isOwner = actions.isPlaylistOwner(playlist)
                             val isFavorite = actions.isPlaylistFavorite(playlist)
                             PlaylistItem(
@@ -764,9 +776,12 @@ internal fun SearchKeywordContent(
                                 onOptionsClick = { actions.sheets.playlistTarget = playlist },
                                 menuActions = if (playlist.isRemote) actions.playlistMenuActions(playlist) else null,
                             )
+                            }
                         }
-                        SearchType.ARTIST -> itemsIndexed(result.artists, key = { _, artist -> "artist-${artist.resourceId}" }) { index, artist ->
-                            val artistKey = "artist-${artist.resourceId}"
+                        SearchType.ARTIST -> {
+                            val artistKeys = uniqueLazyKeys(result.artists) { "artist-${it.resourceId}" }
+                            itemsIndexed(result.artists, key = { index, _ -> artistKeys[index] }) { index, artist ->
+                            val artistKey = artistKeys[index]
                             ArtistItem(
                                 artist = artist,
                                 index = index,
@@ -780,6 +795,7 @@ internal fun SearchKeywordContent(
                                 onOptionsClick = { actions.sheets.artistTarget = artist },
                                 actions = actions.artistMenuActions(artist),
                             )
+                            }
                         }
                     }
                 }

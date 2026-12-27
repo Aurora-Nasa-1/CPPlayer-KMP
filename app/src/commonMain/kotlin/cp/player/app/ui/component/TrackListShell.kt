@@ -556,7 +556,8 @@ fun <T> TrackListFrame(
                 }
             }
 
-            itemsIndexed(rows.items, key = { _, item -> rows.key(item) }) { index, item ->
+            val rowKeys = uniqueLazyKeys(rows.items) { rows.key(it).toString() }
+            itemsIndexed(rows.items, key = { index, _ -> rowKeys[index] }) { index, item ->
                 if (index >= rows.items.size - TrackListMetrics.loadMoreThreshold &&
                     status.hasMore && !status.loadingMore && status.loadMoreError == null &&
                     onLoadMore != null

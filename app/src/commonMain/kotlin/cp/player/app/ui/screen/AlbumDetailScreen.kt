@@ -118,6 +118,7 @@ import cp.player.app.ui.component.rememberCpListDetailPaneScaffoldNavigator
 import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.component.smartScrollHighlight
 import cp.player.app.ui.component.songShareText
+import cp.player.app.ui.component.uniqueLazyKeys
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.ui.navigation.pageModel
@@ -452,7 +453,8 @@ private fun AlbumDetailContent(
                 )
             }
         } else {
-            items(filteredTracks.size, key = { filteredTracks[it].id }) { index ->
+            val trackKeys = uniqueLazyKeys(filteredTracks) { it.id }
+            items(filteredTracks.size, key = { trackKeys[it] }) { index ->
                 val track = filteredTracks[index]
                 val trackBareId = track.id.substringAfterLast('/')
                 SongItem(

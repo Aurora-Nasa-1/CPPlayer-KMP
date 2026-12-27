@@ -75,6 +75,7 @@ import cp.player.app.ui.component.formatDurationCompact
 import cp.player.app.ui.component.playlistShareText
 import cp.player.app.ui.component.rememberConfirmState
 import cp.player.app.ui.component.rememberSmartLazyListState
+import cp.player.app.ui.component.uniqueLazyKeys
 import cp.player.app.ui.model.HomeScreenModel
 import cp.player.app.ui.navigation.MainDestination
 import cp.player.app.ui.navigation.compositionModel
@@ -473,7 +474,8 @@ internal fun DesktopSidebar(
                                             .clipToBounds(),
                                     )
                                 }
-                                items(shownPlaylists.size, key = { shownPlaylists[it].resourceId }) { index ->
+                                val shownPlaylistKeys = uniqueLazyKeys(shownPlaylists) { it.resourceId }
+                                items(shownPlaylists.size, key = { shownPlaylistKeys[it] }) { index ->
                                     val playlist = shownPlaylists[index]
                                     val isPlayingSource = playingSourceId != null &&
                                         playingSourceId == playlist.resourceId

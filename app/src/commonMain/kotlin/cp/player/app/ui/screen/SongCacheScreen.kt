@@ -41,6 +41,7 @@ import cp.player.app.ui.model.relativeTime
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.core.playback.SongCacheEntry
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.uniqueLazyKeys
 
 /**
  * 歌曲缓存明细页：**看看缓存里到底有什么，删掉某几首，或把整批转成正式下载**。
@@ -139,18 +140,21 @@ internal fun SongCacheBody(
                     state.hasNoMatch -> item {
                         SongCacheHint(s.songCache.noMatch(state.query))
                     }
-                    else -> itemsIndexed(
-                        items = state.visibleEntries,
-                        key = { _, entry -> entry.id },
-                    ) { index, entry ->
-                        SongCacheRow(
-                            entry = entry,
-                            index = index,
-                            total = state.visibleEntries.size,
-                            converting = state.converting,
-                            onDelete = { onDelete(entry) },
-                            onConvert = { onConvert(entry) },
-                        )
+                    else -> {
+                        val entryKeys = uniqueLazyKeys(state.visibleEntries) { it.id }
+                        itemsIndexed(
+                            items = state.visibleEntries,
+                            key = { index, _ -> entryKeys[index] },
+                        ) { index, entry ->
+                            SongCacheRow(
+                                entry = entry,
+                                index = index,
+                                total = state.visibleEntries.size,
+                                converting = state.converting,
+                                onDelete = { onDelete(entry) },
+                                onConvert = { onConvert(entry) },
+                            )
+                        }
                     }
                 }
             }

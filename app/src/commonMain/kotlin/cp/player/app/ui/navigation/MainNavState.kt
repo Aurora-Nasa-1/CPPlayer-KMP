@@ -42,62 +42,62 @@ internal sealed interface MainDestination {
     data object Home : MainDestination {
         override val id: String = "tab:home"
         override val isPrimaryTab: Boolean = true
-        override fun rootKey(): AppNavKey = AppNavKey.TabHome()
+        override fun rootKey(): AppNavKey = AppNavKey.TabHome(visitId = nextAppNavVisitId())
     }
 
     data object Search : MainDestination {
         override val id: String = "tab:search"
         override val isPrimaryTab: Boolean = true
-        override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.Search(), embedded = true)
+        override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.Search(), visitId = nextAppNavVisitId(), embedded = true)
     }
 
     data object Dynamic : MainDestination {
         override val id: String = "tab:dynamic"
         override val isPrimaryTab: Boolean = true
-        override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.Dynamic(), embedded = true)
+        override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.Dynamic(), visitId = nextAppNavVisitId(), embedded = true)
     }
 
     data object Library : MainDestination {
         override val id: String = "tab:library"
         override val isPrimaryTab: Boolean = true
-        override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.Library(), embedded = true)
+        override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.Library(), visitId = nextAppNavVisitId(), embedded = true)
     }
 
     data class LocalLibrary(val initialTab: Int = 0) : MainDestination {
         override val id: String = "dest:local:$initialTab"
         override fun rootKey(): AppNavKey =
-            AppNavKey.Route(AppRoute.LocalLibrary(embedded = true, initialTab = initialTab), embedded = true)
+            AppNavKey.Route(AppRoute.LocalLibrary(embedded = true, initialTab = initialTab), visitId = nextAppNavVisitId(), embedded = true)
     }
 
     data object RecentPlays : MainDestination {
         override val id: String = "dest:recent"
-        override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.RecentPlays(embedded = true), embedded = true)
+        override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.RecentPlays(embedded = true), visitId = nextAppNavVisitId(), embedded = true)
     }
 
     data object Downloads : MainDestination {
         override val id: String = "dest:downloads"
-        override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.Downloads(embedded = true), embedded = true)
+        override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.Downloads(embedded = true), visitId = nextAppNavVisitId(), embedded = true)
     }
 
     data object Messages : MainDestination {
         override val id: String = "dest:messages"
-        override fun rootKey(): AppNavKey = AppNavKey.MessagesPane()
+        override fun rootKey(): AppNavKey = AppNavKey.MessagesPane(visitId = nextAppNavVisitId())
     }
 
     data object Settings : MainDestination {
         override val id: String = "dest:settings"
-        override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.Settings, embedded = true)
+        override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.Settings, visitId = nextAppNavVisitId(), embedded = true)
     }
 
     data object Insights : MainDestination {
         override val id: String = "dest:insights"
-        override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.Insights(), embedded = false)
+        override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.Insights(), visitId = nextAppNavVisitId(), embedded = false)
     }
 
     data class Playlist(val playlist: PlaylistSummary) : MainDestination {
         override val id: String = "dest:playlist:${playlist.resourceId}"
         override fun rootKey(): AppNavKey =
-            AppNavKey.Route(AppRoute.PlaylistDetail(playlist), embedded = true)
+            AppNavKey.Route(AppRoute.PlaylistDetail(playlist), visitId = nextAppNavVisitId(), embedded = true)
     }
 }
 
@@ -111,8 +111,6 @@ internal enum class MainSwitch { None, PrimaryTab, Destination }
 internal class MainNavState(
     initialDestination: MainDestination = MainDestination.Home,
 ) {
-    private var nextId = 1L
-
     internal val models = ViewModelStoreProvider(parentStore = null)
     internal val stacks = mutableStateMapOf<String, CpNavStack<AppNavKey>>(
         initialDestination.id to CpNavStack(initialDestination.rootKey(), AppNavKey::contentKey, models),
@@ -170,7 +168,7 @@ internal class MainNavState(
     internal fun isForwardContentKey(contentKey: Any): Boolean =
         stacks.values.any { it.isForwardContentKey(contentKey) }
 
-    internal fun nextVisitId(): Long = nextId++
+    internal fun nextVisitId(): Long = nextAppNavVisitId()
 
     fun selectTab(
         destination: MainDestination,
@@ -424,12 +422,14 @@ internal fun MainNavDisplay(
     }
 
     val sortedDestIds = state.stacks.keys.sorted()
+    val seenContentKeys = HashSet<String>()
     val decoratedByDest = mutableMapOf<String, List<NavEntry<AppNavKey>>>()
     for (destId in sortedDestIds) {
         val stack = state.stacks[destId] ?: continue
+        val uniqueBackStack = stack.entries.filter { seenContentKeys.add(it.contentKey) }
         decoratedByDest[destId] = key(destId) {
             rememberDecoratedNavEntries(
-                backStack = stack.entries,
+                backStack = uniqueBackStack.ifEmpty { stack.entries.distinctBy { it.contentKey } },
                 entryDecorators = decorators,
                 entryProvider = entryProvider,
             )

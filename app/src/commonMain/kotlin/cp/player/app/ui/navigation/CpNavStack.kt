@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -39,10 +40,11 @@ import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.NavigationBackHandler
-import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventState
 import cp.player.app.presentation.navigation.ReturnMode
 import cp.player.app.platform.isAndroidPlatform
@@ -69,7 +71,7 @@ class CpNavStack<T : NavKey>(
     private val contentKeyOf: (T) -> Any,
     private val sharedModels: ViewModelStoreProvider? = null,
 ) {
-    private var nextId = 0L
+    internal fun nextVisitId(): Long = nextAppNavVisitId()
     private val backStack = NavBackStack(start)
     private val forwardKeys = mutableStateListOf<T>()
 
@@ -87,8 +89,6 @@ class CpNavStack<T : NavKey>(
     internal var lastTransitionIsPop: Boolean = false
         private set
 
-    internal fun nextVisitId(): Long = nextId++
-
     /** 该 `contentKey` 是否正躺在前进栈里（弹出后尚未丢弃）。 */
     internal fun isForwardContentKey(contentKey: Any): Boolean =
         forwardKeys.any { contentKeyOf(it) == contentKey }
@@ -101,6 +101,8 @@ class CpNavStack<T : NavKey>(
     fun push(key: T) {
         lastTransitionIsPop = false
         clearForward()
+        val keyId = contentKeyOf(key)
+        backStack.removeAll { contentKeyOf(it) == keyId }
         backStack.add(key)
     }
 
@@ -377,19 +379,37 @@ internal fun <T : NavKey> CpNavEntriesDisplay(
     // 桌面 Esc 由 DesktopBackDispatcher 处理。每个显示宿主独立持有 dispatcher，
     // 避免切换迷你播放器时，根组合先释放仍在子组合中的 dispatcher，导致子组合再次释放它。
     val parentDispatcherOwner = if (isAndroidPlatform()) LocalNavigationEventDispatcherOwner.current else null
-    val dispatcher = rememberNavigationEventDispatcherOwner(
+    val safeDispatcher = rememberCpNavigationEventDispatcherOwner(
         enabled = backEnabled,
         parent = parentDispatcherOwner,
     )
-    CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides dispatcher) {
-        val currentEntry = entries.lastOrNull() ?: return@CompositionLocalProvider
+    CompositionLocalProvider(
+        LocalNavigationEventDispatcherOwner provides safeDispatcher.owner,
+        LocalCpNavigationEventParentAlive provides safeDispatcher.aliveFlag,
+    ) {
+        val uniqueEntries = remember(entries) {
+            if (entries.size <= 1) {
+                entries
+            } else {
+                val seen = HashSet<Any>(entries.size)
+                val dedupedReversed = ArrayList<NavEntry<T>>(entries.size)
+                for (i in entries.lastIndex downTo 0) {
+                    val entry = entries[i]
+                    if (seen.add(entry.contentKey)) {
+                        dedupedReversed.add(entry)
+                    }
+                }
+                if (dedupedReversed.size == entries.size) entries else dedupedReversed.asReversed()
+            }
+        }
+        val currentEntry = uniqueEntries.lastOrNull() ?: return@CompositionLocalProvider
         // 栈本身退不动、但宿主仍声明「可返回」（主壳层：目的地历史里还有上一层）时，
         // 由这条兜底处理器接管系统返回；栈内可退时交给下面的 NavDisplay，
         // 预测性返回手势的动画才不会被一条静态处理器抢走。
         val needsFallbackBackHandler = backEnabled &&
             canGoBack &&
-            (!predictiveBackEnabled || entries.size <= 1)
-        if (needsFallbackBackHandler) {
+            (!predictiveBackEnabled || uniqueEntries.size <= 1)
+        if (needsFallbackBackHandler && safeDispatcher.aliveFlag[0]) {
             val fallbackState = rememberNavigationEventState(NavigationEventInfo.None)
             NavigationBackHandler(
                 state = fallbackState,
@@ -419,7 +439,7 @@ internal fun <T : NavKey> CpNavEntriesDisplay(
             }
         } else {
             NavDisplay(
-                entries = entries,
+                entries = uniqueEntries,
                 modifier = Modifier.routeTransitionBackdrop(currentEntry.contentKey),
                 transitionSpec = {
                     transitionState.value(initialState.pageMotion(), targetState.pageMotion(), false)
@@ -489,3 +509,80 @@ internal fun <T : NavKey> CpNavDisplay(
         predictiveTransition = predictiveTransition,
     )
 }
+
+private val LocalCpNavigationEventParentAlive = staticCompositionLocalOf<BooleanArray?> { null }
+
+internal class SafeNavigationEventDispatcherState(
+    val owner: NavigationEventDispatcherOwner,
+    val aliveFlag: BooleanArray,
+)
+
+/**
+ * 安全的 `NavigationEventDispatcherOwner`：语义对齐 `androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner`，
+ * 但在父级 dispatcher 先于子组合完成释放（Android `ComponentActivity.onDestroy`、跨宿主切换、
+ * 或逆序 `onDispose` 级联将子节点标为 `isDisposed = true`）时：
+ * 1. 父级已释放或构造抛异常时自动降级为独立 dispatcher，避免构造阶段崩溃；
+ * 2. 通过 [LocalCpNavigationEventParentAlive] 向内层宿主传递存活标记，避免父级销毁后仍注册 handler；
+ * 3. `isEnabled` 与 `dispose()` 均做幂等保护，杜绝
+ *    `IllegalStateException: This NavigationEventDispatcher has already been disposed and cannot be used.`
+ *    （Sentry CPPLAYER-KMP-F / CPPLAYER-KMP-H / CPPLAYER-KMP-P）。
+ */
+@Composable
+internal fun rememberCpNavigationEventDispatcherOwner(
+    enabled: Boolean,
+    parent: NavigationEventDispatcherOwner?,
+): SafeNavigationEventDispatcherState {
+    val parentAlive = LocalCpNavigationEventParentAlive.current
+    val localDispatcher = remember(parent, parentAlive) {
+        if (parent != null && (parentAlive == null || parentAlive[0])) {
+            try {
+                NavigationEventDispatcher(parent = parent.navigationEventDispatcher)
+            } catch (e: IllegalStateException) {
+                if (e.isAlreadyDisposedNavigationEventDispatcher()) {
+                    NavigationEventDispatcher()
+                } else {
+                    throw e
+                }
+            }
+        } else {
+            NavigationEventDispatcher()
+        }
+    }
+    val aliveFlag = remember(localDispatcher) { booleanArrayOf(true) }
+    LaunchedEffect(localDispatcher, enabled, parentAlive) {
+        if (!aliveFlag[0] || (parentAlive != null && !parentAlive[0])) return@LaunchedEffect
+        try {
+            localDispatcher.isEnabled = enabled
+        } catch (e: IllegalStateException) {
+            if (e.isAlreadyDisposedNavigationEventDispatcher()) {
+                aliveFlag[0] = false
+            } else {
+                throw e
+            }
+        }
+    }
+    DisposableEffect(localDispatcher) {
+        onDispose {
+            if (!aliveFlag[0]) return@onDispose
+            aliveFlag[0] = false
+            try {
+                localDispatcher.dispose()
+            } catch (e: IllegalStateException) {
+                if (!e.isAlreadyDisposedNavigationEventDispatcher()) {
+                    throw e
+                }
+            }
+        }
+    }
+    return remember(localDispatcher, aliveFlag) {
+        SafeNavigationEventDispatcherState(
+            owner = object : NavigationEventDispatcherOwner {
+                override val navigationEventDispatcher: NavigationEventDispatcher = localDispatcher
+            },
+            aliveFlag = aliveFlag,
+        )
+    }
+}
+
+private fun IllegalStateException.isAlreadyDisposedNavigationEventDispatcher(): Boolean =
+    message?.contains("already been disposed", ignoreCase = true) == true

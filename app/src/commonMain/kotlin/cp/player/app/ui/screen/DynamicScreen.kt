@@ -62,6 +62,7 @@ import cp.player.app.ui.component.CpRefreshablePage
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
+import cp.player.app.ui.component.uniqueLazyKeys
 import cp.player.app.ui.component.CpViewSwitcher
 import cp.player.app.ui.component.CpViewSwitcherItem
 import cp.player.app.ui.component.LazyScrollColumn
@@ -420,7 +421,9 @@ internal fun DynamicContent(
                             }
                         }
                         else -> {
-                            items(state.posts, key = { it.id }) { post ->
+                            val postKeys = uniqueLazyKeys(state.posts) { it.id }
+                            items(state.posts.size, key = { postKeys[it] }) { index ->
+                                val post = state.posts[index]
                                 DynamicPostCard(
                                     post = post,
                                     selfId = selfId,

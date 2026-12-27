@@ -54,6 +54,7 @@ import cp.player.app.i18n.CpStrings
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.isAndroidPlatform
 import cp.player.app.presentation.SocialAvailability
+import cp.player.app.ui.component.uniqueLazyKeys
 import cp.player.app.presentation.SocialFeature
 import cp.player.app.presentation.navigation.AppRoute
 import cp.player.app.ui.component.ArtistAvatar
@@ -272,7 +273,8 @@ private fun MessagesContent(
                                         }
                                     }
                                 } else {
-                                    items(visibleContacts.size, key = { visibleContacts[it].userId }) { index ->
+                                    val contactKeys = uniqueLazyKeys(visibleContacts) { it.userId.toString() }
+                                    items(visibleContacts.size, key = { contactKeys[it] }) { index ->
                                         val contact = visibleContacts[index]
                                         ContactRowItem(
                                             contact = contact,

@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import cp.player.app.ui.component.uniqueLazyKeys
 import cp.player.app.i18n.cpStrings
 import cp.player.app.model.DynamicPost
 import cp.player.app.ui.component.ContentState
@@ -159,7 +160,9 @@ internal fun DynamicCommentSheet(
                     contentPadding = PaddingValues(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(state.comments, key = { it.id }) { comment ->
+                    val commentKeys = uniqueLazyKeys(state.comments) { it.id.toString() }
+                    items(state.comments.size, key = { commentKeys[it] }) { index ->
+                        val comment = state.comments[index]
                         DynamicCommentRow(comment)
                     }
                     if (state.commentsHasMore) {

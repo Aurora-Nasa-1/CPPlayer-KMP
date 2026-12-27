@@ -281,17 +281,18 @@ class CommentPresenter(
                     when (result) {
                         is BackendResult.Success -> {
                             val page = result.data
+                            val uniqueComments = page.comments.distinctBy { it.id }
                             serverSortType = page.sortType
                             nextOffset = PAGE_SIZE
                             nextCursor = page.nextCursor
                             s.copy(
-                                comments = page.comments,
+                                comments = uniqueComments,
                                 totalCount = page.totalCount,
                                 hasMore = page.hasMore,
                                 loading = false,
                                 // 用上游内联的 topReplies 预置楼层：入口立刻可见，展开不用先转圈。
-                                floors = seedFloors(page.comments),
-                            ).withSortResults(requestedSort, page.comments)
+                                floors = seedFloors(uniqueComments),
+                            ).withSortResults(requestedSort, uniqueComments)
                         }
                         is BackendResult.Error -> s.copy(error = result.message, loading = false)
                         is BackendResult.Unsupported -> s.copy(error = result.message, loading = false)
@@ -349,7 +350,7 @@ class CommentPresenter(
                             nextOffset += PAGE_SIZE
                             nextCursor = page.nextCursor
                             curr.copy(
-                                comments = curr.comments + page.comments,
+                                comments = (curr.comments + page.comments).distinctBy { it.id },
                                 hasMore = page.hasMore && page.comments.isNotEmpty(),
                                 loadingMore = false,
                             )
@@ -498,7 +499,7 @@ class CommentPresenter(
     private fun insertCreated(created: Comment, floorId: Long) {
         if (floorId == 0L) {
             _state.value = _state.value.copy(
-                comments = listOf(created) + _state.value.comments,
+                comments = (listOf(created) + _state.value.comments).distinctBy { it.id },
                 totalCount = _state.value.totalCount + 1,
             )
             return
@@ -509,7 +510,7 @@ class CommentPresenter(
         }
         updateFloor(floorId) { floor ->
             floor.copy(
-                replies = floor.replies + created,
+                replies = (floor.replies + created).distinctBy { it.id },
                 totalCount = floor.totalCount + 1,
                 expanded = true,
             )

@@ -265,7 +265,8 @@ fun SimilarSongsPanel(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    itemsIndexed(visibleTracks, key = { _, item -> item.id }) { index, item ->
+                    val trackKeys = uniqueLazyKeys(visibleTracks) { it.id }
+                    itemsIndexed(visibleTracks, key = { index, _ -> trackKeys[index] }) { index, item ->
                         val playingSeed = item.id == seed
                         // 容器分组：首尾大圆角、中间小圆角，形成连贯的分组卡片。
                         val outer = 24.dp

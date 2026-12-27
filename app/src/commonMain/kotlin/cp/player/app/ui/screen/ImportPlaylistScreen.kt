@@ -44,6 +44,7 @@ import cp.player.app.ui.component.CpLinearProgress
 import cp.player.app.ui.component.CpLoadingIndicator
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.PlaylistPickerSheet
+import cp.player.app.ui.component.uniqueLazyKeys
 import cp.player.app.ui.component.SettingsLazyPage
 import cp.player.app.ui.component.SettingsNote
 import cp.player.app.ui.component.SettingsNoteEmphasis
@@ -145,7 +146,8 @@ internal fun ImportPlaylistContent(
                     )
                 }
 
-                itemsIndexed(state.tracks, key = { _, item -> item.track.id }) { index, item ->
+                val trackKeys = uniqueLazyKeys(state.tracks) { it.track.id }
+                itemsIndexed(state.tracks, key = { index, _ -> trackKeys[index] }) { index, item ->
                     SongItem(
                         track = item.track,
                         onClick = { model.toggleTrack(index) },

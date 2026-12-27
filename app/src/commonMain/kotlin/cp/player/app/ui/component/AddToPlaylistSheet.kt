@@ -202,7 +202,10 @@ fun AddToPlaylistSheet(
                     verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
                     contentPadding = PaddingValues(vertical = 4.dp),
                 ) {
-                    items(playlists!!, key = { it.resourceId }) { playlist ->
+                    val targetPlaylists = playlists!!
+                    val playlistKeys = uniqueLazyKeys(targetPlaylists) { it.resourceId }
+                    items(targetPlaylists.size, key = { playlistKeys[it] }) { index ->
+                        val playlist = targetPlaylists[index]
                         PlaylistPickerRow(
                             playlist = playlist,
                             onClick = { addTo(playlist.resourceId) },

@@ -203,9 +203,11 @@ fun PlaylistPickerSheet(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
                 ) {
+                    val filteredPlaylists = playlists!!.filter { it.resourceId != excludePlaylistId }
+                    val playlistKeys = uniqueLazyKeys(filteredPlaylists) { it.resourceId }
                     itemsIndexed(
-                        playlists!!.filter { it.resourceId != excludePlaylistId },
-                        key = { _, p -> p.resourceId },
+                        filteredPlaylists,
+                        key = { index, _ -> playlistKeys[index] },
                     ) { _, playlist ->
                         PlaylistPickerRow(
                             playlist = playlist,
@@ -378,7 +380,9 @@ fun SourceSongsSelectionSheet(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
                 ) {
-                    itemsIndexed(songs!!, key = { _, s -> s.id }) { index, track ->
+                    val songList = songs!!
+                    val songKeys = uniqueLazyKeys(songList) { it.id }
+                    itemsIndexed(songList, key = { index, _ -> songKeys[index] }) { index, track ->
                         val isSelected = track.id in selectedIds
                         SongItem(
                             track = track,

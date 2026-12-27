@@ -471,7 +471,7 @@ class DynamicPresenter(
                     val page = result.data
                     _state.update {
                         it.copy(
-                            comments = if (reset) page.comments else (it.comments + page.comments).distinctBy { c -> c.id },
+                            comments = if (reset) page.comments.distinctBy { c -> c.id } else (it.comments + page.comments).distinctBy { c -> c.id },
                             commentsLoading = false,
                             commentsHasMore = page.hasMore,
                             commentsCursor = page.cursor,

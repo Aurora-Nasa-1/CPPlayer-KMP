@@ -78,6 +78,7 @@ import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.isTabletLayout
 import cp.player.app.ui.component.rememberActiveProviderSupports
 import cp.player.app.ui.component.rememberPressLatch
+import cp.player.app.ui.component.uniqueLazyKeys
 import cp.player.app.ui.theme.CpExpTitle
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpTypography
@@ -702,10 +703,11 @@ internal fun DesktopPlaylistStage(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(end = 4.dp),
             ) {
+                val playlistKeys = uniqueLazyKeys(playlists) { "playlist:${it.resourceId}:${it.id}" }
                 itemsIndexed(
                     playlists,
                     // 与 LibraryScreen 一致：resourceId 可能为空/重复，拼上 id 才唯一。
-                    key = { _, playlist -> "playlist:${playlist.resourceId}:${playlist.id}" },
+                    key = { index, _ -> playlistKeys[index] },
                 ) { _, playlist ->
                     PlaylistCoverCard(
                         playlist = playlist,
@@ -876,7 +878,8 @@ internal fun DesktopNewAlbumRail(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(end = 4.dp),
         ) {
-            itemsIndexed(albums, key = { _, album -> album.resourceId }) { _, album ->
+            val albumKeys = uniqueLazyKeys(albums) { it.resourceId }
+            itemsIndexed(albums, key = { index, _ -> albumKeys[index] }) { _, album ->
                 Column(
                     Modifier
                         .width(150.dp)
@@ -932,7 +935,8 @@ internal fun DesktopArtistRail(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = PaddingValues(end = 4.dp),
         ) {
-            itemsIndexed(artists, key = { _, artist -> artist.resourceId }) { _, artist ->
+            val artistKeys = uniqueLazyKeys(artists) { it.resourceId }
+            itemsIndexed(artists, key = { index, _ -> artistKeys[index] }) { _, artist ->
                 Column(
                     Modifier
                         .width(104.dp)

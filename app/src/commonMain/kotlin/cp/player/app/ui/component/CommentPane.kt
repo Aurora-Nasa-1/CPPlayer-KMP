@@ -273,10 +273,11 @@ private fun CommentList(
     floorColor: Color,
 ) {
     val s = cpStrings().social.comment
+    val commentKeys = remember(state.comments) { uniqueLazyKeys(state.comments) { it.id.toString() } }
     val smartScroll = rememberSmartLazyListState(
         routeKey = "comments:${model.type}:${model.id}",
         subKey = "sort:${state.sortType}",
-        itemKeys = state.comments.map { it.id.toString() },
+        itemKeys = commentKeys,
         isContentReady = !state.loading && state.comments.isNotEmpty(),
     )
     LazyScrollColumn(
@@ -285,7 +286,8 @@ private fun CommentList(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(state.comments, key = { it.id }) { comment ->
+        items(state.comments.size, key = { commentKeys[it] }) { index ->
+            val comment = state.comments[index]
             CommentRow(
                 comment = comment,
                 floor = state.floors[comment.id],

@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
     private var pendingStorageWriteCallback: ((Boolean) -> Unit)? = null
     private var pendingNotificationCallback: ((Boolean) -> Unit)? = null
     private var pendingNotificationOpenSettingsIfBlocked: Boolean = false
+    private var rootComposeView: ComposeView? = null
 
     private val permissionPrefs by lazy {
         getSharedPreferences(PERMISSION_PREFS_NAME, Context.MODE_PRIVATE)
@@ -60,11 +61,23 @@ class MainActivity : ComponentActivity() {
 
         provideAppContext(this)
         setPlatformBackDispatcher {
-            if (onBackPressedDispatcher.hasEnabledCallbacks()) {
-                onBackPressedDispatcher.onBackPressed()
-                true
-            } else {
+            if (isDestroyed || isFinishing) {
                 false
+            } else {
+                try {
+                    if (onBackPressedDispatcher.hasEnabledCallbacks()) {
+                        onBackPressedDispatcher.onBackPressed()
+                        true
+                    } else {
+                        false
+                    }
+                } catch (e: IllegalStateException) {
+                    if (e.message?.contains("already been disposed", ignoreCase = true) == true) {
+                        false
+                    } else {
+                        throw e
+                    }
+                }
             }
         }
         // 把媒体权限申请入口注册给 app 层（本地扫描前 / permissionDenied 时经此触发系统授权弹窗）
@@ -130,6 +143,7 @@ class MainActivity : ComponentActivity() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent { App() }
         }
+        rootComposeView = composeView
         val rootView = ScrollAwareRootView(this).apply {
             addView(
                 composeView,
@@ -306,6 +320,11 @@ class MainActivity : ComponentActivity() {
         // 解绑媒体会话服务。服务本身由 startService 的 START_STICKY 语义与
         // 「正在播放」的前台资格保活，会话不随 Activity 销毁而消失。
         runCatching { unbindService(mediaSessionConnection) }
+        // 在 ComponentActivity.onDestroy() 释放根 NavigationEventDispatcher 之前先行销毁 Compose 组合，
+        // 避免子组合中的 BackHandler / NavDisplay / NavigationEventDispatcher 在父级已 dispose 后再触发异常
+        // （Sentry CPPLAYER-KMP-H / CPPLAYER-KMP-P）。
+        rootComposeView?.disposeComposition()
+        rootComposeView = null
         // The foreground media service owns the background session and is not stopped
         // here, so rotating or backgrounding the Activity does not interrupt playback.
         super.onDestroy()

@@ -49,6 +49,7 @@ import cp.player.app.ui.component.desktopScrollbarGutter
 import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.component.rememberSmartScrollState
 import cp.player.app.ui.component.rememberTrackMenuActions
+import cp.player.app.ui.component.uniqueLazyKeys
 import cp.player.app.ui.model.HomeUiState
 import cp.player.core.insights.AnnualReportData
 import cp.player.core.music.TrackSummary
@@ -406,12 +407,14 @@ internal fun MobileHomeLayout(
                     val mobilePlaylists = remember(state.visiblePlaylists) {
                         state.visiblePlaylists.take(20)
                     }
+                    val mobilePlaylistKeys = uniqueLazyKeys(mobilePlaylists) { "playlist:${it.resourceId}:${it.id}" }
                     LazyScrollRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(
-                            mobilePlaylists,
+                            mobilePlaylists.size,
                             // 与 LibraryScreen 一致：resourceId 可能为空/重复，拼上 id 才唯一。
-                            key = { playlist -> "playlist:${playlist.resourceId}:${playlist.id}" },
-                        ) { playlist ->
+                            key = { mobilePlaylistKeys[it] },
+                        ) { index ->
+                            val playlist = mobilePlaylists[index]
                             PlaylistCoverCard(
                                 playlist = playlist,
                                 onClick = { actions.onOpenPlaylist(playlist) },
@@ -469,8 +472,10 @@ internal fun MobileHomeLayout(
         if (state.rankings.isNotEmpty()) {
             item { SectionHeader(title = home.rankingTitle, compact = true) }
             item {
+                val rankingKeys = uniqueLazyKeys(state.rankings) { it.resourceId }
                 LazyScrollRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(state.rankings, key = { it.resourceId }) { ranking ->
+                    items(state.rankings.size, key = { rankingKeys[it] }) { index ->
+                        val ranking = state.rankings[index]
                         RankingTile(
                             ranking = ranking,
                             onClick = { actions.onOpenRanking(ranking) },
@@ -484,8 +489,11 @@ internal fun MobileHomeLayout(
         if (state.newAlbums.isNotEmpty()) {
             item { SectionHeader(title = home.newAlbumsTitle, compact = true) }
             item {
+                val albumList = state.newAlbums.take(12)
+                val albumKeys = uniqueLazyKeys(albumList) { it.resourceId }
                 LazyScrollRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(state.newAlbums.take(12), key = { it.resourceId }) { album ->
+                    items(albumList.size, key = { albumKeys[it] }) { index ->
+                        val album = albumList[index]
                         CoverTile(
                             coverUrl = album.coverUrl,
                             title = album.name,
@@ -502,8 +510,11 @@ internal fun MobileHomeLayout(
         if (state.hotArtists.isNotEmpty()) {
             item { SectionHeader(title = home.hotArtistsTitle, compact = true) }
             item {
+                val artistList = state.hotArtists.take(12)
+                val artistKeys = uniqueLazyKeys(artistList) { it.resourceId }
                 LazyScrollRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(state.hotArtists.take(12), key = { it.resourceId }) { artist ->
+                    items(artistList.size, key = { artistKeys[it] }) { index ->
+                        val artist = artistList[index]
                         ArtistTile(
                             artist = artist,
                             onClick = { actions.onOpenArtist(artist) },

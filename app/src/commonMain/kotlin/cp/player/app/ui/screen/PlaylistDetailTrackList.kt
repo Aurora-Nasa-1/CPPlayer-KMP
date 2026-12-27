@@ -81,6 +81,7 @@ import cp.player.app.ui.component.CpLoadingIndicator
 import cp.player.app.ui.component.CpLocatePlayingButton
 import cp.player.app.ui.component.CpPlaylistHeroSkeleton
 import cp.player.app.ui.component.CpSongRowSkeleton
+import cp.player.app.ui.component.uniqueLazyKeys
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpSplitButton
 import cp.player.app.ui.component.CpText
@@ -184,7 +185,7 @@ internal fun TrackList(
         else -> {
             val isDesktop = LocalWindowChromeActive.current
             val doubleClickToPlay by AppModel.desktopPlaylistDoubleClickFlow.collectAsState()
-            val trackKeys = remember(displayTracks) { displayTracks.map { it.id } }
+            val trackKeys = remember(displayTracks) { uniqueLazyKeys(displayTracks) { it.id } }
             val headerCount = if (withHero || showInlineSearchBar) 1 else 0
             val smartScroll = rememberSmartLazyListState(
                 routeKey = "playlist:${summary.resourceId}",
@@ -461,7 +462,7 @@ internal fun TrackList(
                         }
                     }
 
-                    itemsIndexed(items = displayTracks, key = { _, track -> track.id }) { index, track ->
+                    itemsIndexed(items = displayTracks, key = { index, _ -> trackKeys[index] }) { index, track ->
                         if (index >= displayTracks.size - 5 && state.hasMore && !state.fetchingMore && state.loadMoreError == null) {
                             LaunchedEffect(index) { model.loadMore(s) }
                         }

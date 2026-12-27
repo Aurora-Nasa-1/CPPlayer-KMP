@@ -76,6 +76,7 @@ import cp.player.app.ui.component.TopBarAction
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.LocalIsExpanded
 import cp.player.app.ui.component.songShareText
+import cp.player.app.ui.component.uniqueLazyKeys
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.core.music.TrackSummary
 import kotlinx.coroutines.launch
@@ -109,7 +110,8 @@ fun LazyListScope.recentPlaysRows(
     // 宽屏两列：一整行只放一首歌时，「歌名」和右端的「更多」按钮相隔上千 dp，
     // 视线要来回跳；两列之后每列 ≈700dp，与歌单详情页的曲目宽度相近。
     val rows = if (columns == 1) tracks.map { listOf(it) } else tracks.chunked(columns)
-    itemsIndexed(rows, key = { rowIndex, row -> row.firstOrNull()?.id ?: rowIndex.toString() }) { rowIndex, row ->
+    val rowKeys = uniqueLazyKeys(rows) { row -> row.firstOrNull()?.id.orEmpty() }
+    itemsIndexed(rows, key = { rowIndex, _ -> rowKeys[rowIndex] }) { rowIndex, row ->
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             row.forEachIndexed { columnIndex, track ->
                 val index = rowIndex * columns + columnIndex
@@ -308,8 +310,8 @@ class RecentPlaysScreen(private val embedded: Boolean = false) : RoutePage {
                     val navInsetDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                     val headerItems = if (hasForeignTracks) 3 else 2
                     val rowKeys = remember(filteredTracks, columns) {
-                        if (columns == 1) filteredTracks.map { it.id }
-                        else filteredTracks.chunked(columns).map { it.first().id }
+                        val rows = if (columns == 1) filteredTracks.map { listOf(it) } else filteredTracks.chunked(columns)
+                        uniqueLazyKeys(rows) { it.first().id }
                     }
                     val smartScroll = rememberSmartLazyListState(
                         routeKey = "recent_plays",

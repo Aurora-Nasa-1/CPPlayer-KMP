@@ -92,8 +92,17 @@ internal val AppNavKey.motion: PageMotion
         else -> PageMotion.Default
     }
 
+/**
+ * 全局单调递增的导航条目访问序号（从 1 起），避免不同栈 / `start` / `rootKey`
+ * 同时使用默认 `visitId = 0L` 时在 `SaveableStateHolder` 中撞键（Sentry CPPLAYER-KMP-K / M）。
+ * 仅在主线程组合/导航回调中调用。
+ */
+private var appNavVisitIdCounter = 1L
+
+internal fun nextAppNavVisitId(): Long = appNavVisitIdCounter++
+
 fun AppRoute.toAppNavKey(
-    visitId: Long = 0L,
+    visitId: Long = nextAppNavVisitId(),
     embedded: Boolean = false,
 ): AppNavKey = AppNavKey.Route(
     route = this,

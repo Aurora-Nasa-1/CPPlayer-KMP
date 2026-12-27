@@ -115,7 +115,9 @@ fun AddToLocalPlaylistDialog(
                         Modifier.fillMaxWidth().weight(1f, fill = false),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        items(playlists, key = { it.id }) { pl ->
+                        val playlistKeys = uniqueLazyKeys(playlists) { it.id.toString() }
+                        items(playlists.size, key = { playlistKeys[it] }) { index ->
+                            val pl = playlists[index]
                             Surface(
                                 onClick = {
                                     val count = AppModel.localMedia.playlists.addTracks(pl.id, trackPaths)

@@ -239,11 +239,12 @@ fun App(
                 AppState.startDestination(initialized, state, onboardingDone)
             }
             val start = remember(startDestination, s) {
+                val vid = cp.player.app.ui.navigation.nextAppNavVisitId()
                 when (startDestination) {
-                    AppStartDestination.Loading -> AppNavKey.Startup(s.common.initializingBackend)
-                    AppStartDestination.Onboarding -> AppNavKey.Route(AppRoute.Onboarding())
-                    AppStartDestination.Main -> AppNavKey.Route(AppRoute.Main)
-                    is AppStartDestination.Error -> AppNavKey.BackendError(startDestination.message)
+                    AppStartDestination.Loading -> AppNavKey.Startup(s.common.initializingBackend, visitId = vid)
+                    AppStartDestination.Onboarding -> AppNavKey.Route(AppRoute.Onboarding(), visitId = vid)
+                    AppStartDestination.Main -> AppNavKey.Route(AppRoute.Main, visitId = vid)
+                    is AppStartDestination.Error -> AppNavKey.BackendError(startDestination.message, visitId = vid)
                 }
             }
             AppModel.ensureAnchorStoreConfigured()
@@ -276,7 +277,10 @@ fun App(
                         else -> current::class == start::class
                     }
                     if (!sameRootKind ||
-                        (startDestination is AppStartDestination.Error && current != start)
+                        (startDestination is AppStartDestination.Error &&
+                            current is AppNavKey.BackendError &&
+                            start is AppNavKey.BackendError &&
+                            current.message != start.message)
                     ) {
                         navigator.replaceAll(start)
                     }
