@@ -219,7 +219,7 @@ class SmoothCornerShape(
             val alpha = alphaDeg * (PI / 180.0)
             val beta = betaDeg * (PI / 180.0)
             val p3ToP4 = rd * kotlin.math.tan(alpha * 0.5)
-            val circularLen = sin(beta * 0.5) * rd * kotlin.math.SQRT2
+            val circularLen = sin(beta * 0.5) * rd * SQRT2
             val c = p3ToP4 * cos(alpha)
             val d = p3ToP4 * sin(alpha)
             val b = ((p - circularLen - c - d) / 3.0).coerceAtLeast(0.0)
