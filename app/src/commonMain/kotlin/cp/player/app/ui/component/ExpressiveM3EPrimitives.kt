@@ -204,16 +204,15 @@ class CpMorphShape(
 }
 
 /**
- * 连续圆角（squircle）形状：直边保持笔直，四角用超椭圆（n≈[smoothness]）采样曲线，
- * 曲率从直边的 0 平滑过渡，没有普通 `RoundedCornerShape` 在「直边 ↔ 圆弧」交接处的曲率
- * 突变，观感更柔和、有机（PixelPlayerOSS 在关键大卡上使用的同类连续圆角手法）。
+ * 连续圆角（squircle）形状：委托给 [cp.player.app.ui.theme.SmoothCornerShape]，
+ * 采用与 Figma / iOS `CALayerCornerCurve.continuous` 一致的「三次贝塞尔过渡段 + 标准圆弧」
+ * G1 连续曲线，圆角半径与 45° 顶点位置和同参数 `RoundedCornerShape` 完全一致。
  *
  * 纯 Compose [Path] 实现，commonMain / 桌面 / Android 通用 —— 不依赖 Android-only 的
  * racra `AbsoluteSmoothCornerShape`（那条路在桌面 JVM 源集拿不到 `android.graphics`）。
  *
- * 半径语义与 `RoundedCornerShape` 一致（[cornerRadius] 即圆角半径）；[smoothness] 越大越
- * 接近「方中带圆」的连续角（4 左右接近 iOS / PixelPlayer 的 squircle 手感），2 退化为接近
- * 普通圆弧。静态形状、无自带动画；需要按压形变时配合 `graphicsLayer` 或动画换半径即可。
+ * [smoothness] 为 `4` 时对应 60% 连续圆角手感，`2` 退化为标准圆弧。静态形状、无自带动画；
+ * 需要按压形变时配合 `graphicsLayer` 或动画换半径即可。
  */
 class CpSmoothCornerShape(
     private val cornerRadius: Dp,

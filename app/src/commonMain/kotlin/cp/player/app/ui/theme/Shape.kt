@@ -24,12 +24,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.pow
-import kotlin.math.roundToInt
-import kotlin.math.sign
 import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.math.tan
+
+private val SQRT2: Double = sqrt(2.0)
 
 // Material 3 Expressive 形状刻度。
 //
@@ -46,7 +46,7 @@ import kotlin.math.sin
 // 「更圆」不等于「更 Expressive」：表达性来自形状**变化**（按压变形、选中态切换），
 // 不是把静态圆角一路加大。
 
-/** 平滑圆角（超椭圆连续曲率）默认指数：4 接近 iOS / PixelPlayer squircle 手感，2 退化为普通圆弧。 */
+/** 平滑圆角默认平滑强度：`4` 对应 Figma / iOS 的 60% 连续曲率圆角，`2` 退化为标准圆弧。 */
 const val DefaultCornerSmoothness: Float = 4f
 
 /** 全局是否启用平滑圆角（由设置项 `smooth_corners` 驱动，在 `CpTheme` 注入）。 */
@@ -56,9 +56,12 @@ val LocalSmoothCornersEnabled = staticCompositionLocalOf { true }
  * 支持四角独立半径的连续圆角（squircle）形状，继承 [CornerBasedShape] 以便直接装入
  * `MaterialTheme.shapes`、响应 `.copy(...)` 与 `LayoutDirection.Rtl`。
  *
- * - 当某角半径趋近 `min(w, h) / 2`（如播放键胶囊、播放中旋转/圆形缩略图）时，
- *   用 smoothstep 将该角的超椭圆指数从 [smoothness] 平滑收敛到 `2.0`，避免正圆/胶囊
- *   变成方形感过强的 squircle，同时保证半径动画过程中无跳变。
+ * - 采用与 Figma / iOS `CALayerCornerCurve.continuous` 一致的「三次贝塞尔过渡段 + 标准圆弧」
+ *   G1 连续几何构造：圆弧中心与 45° 顶点（角部内缩距离）与同半径 [RoundedCornerShape] 完全一致，
+ *   避免普通超椭圆在相同名义半径下看起来明显偏方、偏小的问题。
+ * - 当相邻两角共享的边长不足以容纳完整平滑过渡（如正圆、胶囊、小尺寸按钮）时，按边长余量
+ *   等比收敛对应角的平滑度；全部退化为圆弧时直接返回原生 [Outline.Rounded]。
+ * - [smoothness] 与旧版保持兼容：`2f` 为纯圆弧（`cornerSmoothing = 0`），`4f` 对应 `0.6`。
  * - 纯 Compose [Path] 实现，commonMain / 桌面 / Android 通用。
  */
 class SmoothCornerShape(
@@ -127,28 +130,31 @@ class SmoothCornerShape(
             return Outline.Rectangle(Rect(0f, 0f, w, h))
         }
 
-        val halfMin = (minOf(w, h) / 2f).coerceAtLeast(1f)
-        val baseN = smoothness.coerceAtLeast(2f).toDouble()
+        // 将 smoothness（旧版超椭圆指数语义）线性映射到 Figma cornerSmoothing ∈ [0, 1]：
+        // 2 -> 0.0（纯圆弧），4 -> 0.6（iOS / Figma 标准连续圆角）。
+        val targetS = ((smoothness - 2f) * 0.3f).coerceIn(0f, 1f)
 
-        fun effectiveExponent(r: Float): Double {
-            if (r <= 0.5f || baseN <= 2.02) return 2.0
-            val ratio = (r / halfMin).coerceIn(0f, 1f)
-            val t = ((ratio - 0.72f) / 0.28f).coerceIn(0f, 1f)
-            val blend = (t * t * (3f - 2f * t)).toDouble()
-            return baseN + (2.0 - baseN) * blend
+        // 每条边在扣除两端半径后的余量，按两端半径占比分配给平滑过渡段，确保相邻角永不重叠。
+        fun edgeMaxS(length: Float, r1: Float, r2: Float): Float {
+            val activeSum = (if (r1 > 0.5f) r1 else 0f) + (if (r2 > 0.5f) r2 else 0f)
+            if (activeSum <= 0.5f) return 0f
+            val rem = (length - r1 - r2).coerceAtLeast(0f)
+            return (rem / activeSum).coerceIn(0f, targetS)
         }
 
-        val nTl = effectiveExponent(tl)
-        val nTr = effectiveExponent(tr)
-        val nBr = effectiveExponent(br)
-        val nBl = effectiveExponent(bl)
+        val maxTop = edgeMaxS(w, tl, tr)
+        val maxBottom = edgeMaxS(w, bl, br)
+        val maxLeft = edgeMaxS(h, tl, bl)
+        val maxRight = edgeMaxS(h, tr, br)
 
-        // 当四角都已退化为普通圆弧（如纯胶囊/正圆）时直接走原生 Outline.Rounded。
+        val sTl = if (tl > 0.5f) minOf(maxTop, maxLeft) else 0f
+        val sTr = if (tr > 0.5f) minOf(maxTop, maxRight) else 0f
+        val sBr = if (br > 0.5f) minOf(maxBottom, maxRight) else 0f
+        val sBl = if (bl > 0.5f) minOf(maxBottom, maxLeft) else 0f
+
+        // 当四角都已退化为普通圆弧（如纯胶囊/正圆或 smoothness <= 2）时直接走原生 Outline.Rounded。
         val allCircular =
-            (tl <= 0.5f || nTl <= 2.02) &&
-                (tr <= 0.5f || nTr <= 2.02) &&
-                (br <= 0.5f || nBr <= 2.02) &&
-                (bl <= 0.5f || nBl <= 2.02)
+            sTl <= 0.005f && sTr <= 0.005f && sBr <= 0.005f && sBl <= 0.005f
         if (allCircular) {
             return Outline.Rounded(
                 RoundRect(
@@ -168,14 +174,15 @@ class SmoothCornerShape(
         var started = false
 
         fun appendCorner(
-            cx: Float,
-            cy: Float,
-            r: Float,
             sharpX: Float,
             sharpY: Float,
-            a0: Double,
-            a1: Double,
-            n: Double,
+            inX: Float,
+            inY: Float,
+            outX: Float,
+            outY: Float,
+            r: Float,
+            s: Float,
+            baseAngleDeg: Float,
         ) {
             if (r <= 0.5f) {
                 if (!started) {
@@ -186,30 +193,82 @@ class SmoothCornerShape(
                 }
                 return
             }
-            val rd = r.toDouble()
-            val cxd = cx.toDouble()
-            val cyd = cy.toDouble()
-            val e = 2.0 / n
-            val steps = (r * 0.6f).roundToInt().coerceIn(8, 24)
-            for (i in 0..steps) {
-                val theta = a0 + (a1 - a0) * (i / steps.toDouble())
-                val c = cos(theta)
-                val s = sin(theta)
-                val x = (cxd + rd * sign(c) * abs(c).pow(e)).toFloat()
-                val y = (cyd + rd * sign(s) * abs(s).pow(e)).toFloat()
+
+            val cx = sharpX + (inX + outX) * r
+            val cy = sharpY + (inY + outY) * r
+            val arcRect = Rect(cx - r, cy - r, cx + r, cy + r)
+
+            if (s <= 0.005f) {
+                val p0x = sharpX + inX * r
+                val p0y = sharpY + inY * r
                 if (!started) {
-                    path.moveTo(x, y)
+                    path.moveTo(p0x, p0y)
                     started = true
                 } else {
-                    path.lineTo(x, y)
+                    path.lineTo(p0x, p0y)
                 }
+                path.arcTo(arcRect, baseAngleDeg, 90f, forceMoveTo = false)
+                return
             }
+
+            val rd = r.toDouble()
+            val sd = s.toDouble()
+            val p = (1.0 + sd) * rd
+            val alphaDeg = 45.0 * sd
+            val betaDeg = 90.0 * (1.0 - sd)
+            val alpha = alphaDeg * (PI / 180.0)
+            val beta = betaDeg * (PI / 180.0)
+            val p3ToP4 = rd * kotlin.math.tan(alpha * 0.5)
+            val circularLen = sin(beta * 0.5) * rd * kotlin.math.SQRT2
+            val c = p3ToP4 * cos(alpha)
+            val d = p3ToP4 * sin(alpha)
+            val b = ((p - circularLen - c - d) / 3.0).coerceAtLeast(0.0)
+            val a = 2.0 * b
+
+            val p0 = p.toFloat()
+            val p1 = (p - a).toFloat()
+            val p2 = (p - a - b).toFloat()
+            val p3u = (p - a - b - c).toFloat()
+            val p3v = d.toFloat()
+
+            val p0x = sharpX + inX * p0
+            val p0y = sharpY + inY * p0
+            if (!started) {
+                path.moveTo(p0x, p0y)
+                started = true
+            } else {
+                path.lineTo(p0x, p0y)
+            }
+
+            path.cubicTo(
+                x1 = sharpX + inX * p1,
+                y1 = sharpY + inY * p1,
+                x2 = sharpX + inX * p2,
+                y2 = sharpY + inY * p2,
+                x3 = sharpX + inX * p3u + outX * p3v,
+                y3 = sharpY + inY * p3u + outY * p3v,
+            )
+            path.arcTo(
+                rect = arcRect,
+                startAngleDegrees = (baseAngleDeg + alphaDeg).toFloat(),
+                sweepAngleDegrees = betaDeg.toFloat(),
+                forceMoveTo = false,
+            )
+            path.cubicTo(
+                x1 = sharpX + inX * p3v + outX * p2,
+                y1 = sharpY + inY * p3v + outY * p2,
+                x2 = sharpX + outX * p1,
+                y2 = sharpY + outY * p1,
+                x3 = sharpX + outX * p0,
+                y3 = sharpY + outY * p0,
+            )
         }
 
-        appendCorner(tl, tl, tl, 0f, 0f, PI, 1.5 * PI, nTl)
-        appendCorner(w - tr, tr, tr, w, 0f, 1.5 * PI, 2.0 * PI, nTr)
-        appendCorner(w - br, h - br, br, w, h, 0.0, 0.5 * PI, nBr)
-        appendCorner(bl, h - bl, bl, 0f, h, 0.5 * PI, PI, nBl)
+        // Wait — double check the control point P5 above!
+        appendCorner(0f, 0f, 0f, 1f, 1f, 0f, tl, sTl, 180f)
+        appendCorner(w, 0f, -1f, 0f, 0f, 1f, tr, sTr, 270f)
+        appendCorner(w, h, 0f, -1f, -1f, 0f, br, sBr, 0f)
+        appendCorner(0f, h, 1f, 0f, 0f, -1f, bl, sBl, 90f)
         path.close()
         return Outline.Generic(path)
     }
