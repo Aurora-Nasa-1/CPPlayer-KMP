@@ -52,6 +52,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.cpStrings
@@ -212,7 +214,7 @@ data class CpConnectedIconAction(
     val icon: ImageVector,
     val contentDescription: String,
     val onClick: () -> Unit,
-    val selected: Boolean = false,
+    val selected: Boolean? = null,
 )
 
 /**
@@ -240,18 +242,19 @@ fun CpExpressiveConnectedIconCluster(
         actions.forEachIndexed { index, action ->
             val interaction = remember { MutableInteractionSource() }
             val pressed by interaction.collectIsPressedAsState()
+            val isSelected = action.selected == true
             val innerCorner by animateDpAsState(
-                targetValue = if (pressed || action.selected) innerPressed else innerRest,
+                targetValue = if (pressed || isSelected) innerPressed else innerRest,
                 animationSpec = CpMotion.spatialFast(),
                 label = "cpConnectedIconCorner$index",
             )
             val bg by animateColorAsState(
-                targetValue = if (action.selected) selectedContainerColor else containerColor,
+                targetValue = if (isSelected) selectedContainerColor else containerColor,
                 animationSpec = CpMotion.effectsFast(),
                 label = "cpConnectedIconBg$index",
             )
             val ink by animateColorAsState(
-                targetValue = if (action.selected) selectedContentColor else contentColor,
+                targetValue = if (isSelected) selectedContentColor else contentColor,
                 animationSpec = CpMotion.effectsFast(),
                 label = "cpConnectedIconInk$index",
             )
@@ -267,6 +270,7 @@ fun CpExpressiveConnectedIconCluster(
                 onClick = action.onClick,
                 modifier = Modifier
                     .size(width = buttonSize + 2.dp, height = buttonSize)
+                    .semantics { action.selected?.let { selected = it } }
                     .cpPressScale(interaction, pressedScale = 0.92f),
                 shape = shape,
                 color = bg,

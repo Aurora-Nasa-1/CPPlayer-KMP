@@ -70,6 +70,7 @@ import cp.player.app.ui.component.CpToggleChip
 import cp.player.app.ui.component.CpWavyProgressIndeterminate
 import cp.player.app.ui.component.LocalContentLayout
 import cp.player.app.ui.component.cpPressScale
+import cp.player.app.ui.component.isCompactHeight
 import cp.player.app.ui.model.DownloadsScreenModel
 import cp.player.app.ui.model.DownloadsUiState
 import cp.player.app.ui.theme.cpCardSurface
@@ -98,6 +99,7 @@ internal fun LocalLibraryToolbar(
     onImport: () -> Unit,
 ) {
     val s = strings.downloads
+    val short = isCompactHeight()
     val losslessCount = remember(state.localAudioItems) {
         state.localAudioItems.count { it.isLossless }
     }
@@ -109,7 +111,10 @@ internal fun LocalLibraryToolbar(
         if (state.localItems.isNotEmpty()) {
             Row(
                 Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
-                    .padding(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = 2.dp),
+                    .padding(
+                        horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
+                        vertical = if (short) 0.dp else 2.dp,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CpText(
@@ -209,7 +214,10 @@ internal fun LocalLibraryToolbar(
         if (state.localItems.isNotEmpty()) {
             Row(
                 Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
-                    .padding(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = 6.dp),
+                    .padding(
+                        horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
+                        vertical = if (short) 0.dp else 6.dp,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -254,7 +262,8 @@ internal fun LocalLibraryQuickActions(
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val room = maxWidth / scale
         val playRoom = maxWidth - 56.dp * utilityActions.size
-        val compactFits = compactNarrow && playRoom >= 216.dp * scale
+        val iconOnly = playRoom < 216.dp * scale
+        val compactFits = compactNarrow && (!iconOnly || (isCompactHeight() && playRoom >= 128.dp))
         if (room >= 720.dp) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -280,6 +289,7 @@ internal fun LocalLibraryQuickActions(
                     Modifier.weight(1f),
                     height = 48.dp,
                     compact = true,
+                    iconOnly = iconOnly,
                 )
                 utilityActions.forEach { action ->
                     LocalCompactUtilityAction(action)
@@ -724,7 +734,10 @@ internal fun LocalLibrarySubTabs(
     LazyRow(
         modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth(),
         state = list,
-        contentPadding = PaddingValues(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = 6.dp),
+        contentPadding = PaddingValues(
+            horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
+            vertical = if (isCompactHeight()) 0.dp else 6.dp,
+        ),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

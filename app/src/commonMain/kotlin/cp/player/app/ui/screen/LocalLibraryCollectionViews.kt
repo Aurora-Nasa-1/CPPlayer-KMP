@@ -72,6 +72,7 @@ import cp.player.app.ui.component.CpTopAppBar
 import cp.player.app.ui.component.LocalContentLayout
 import cp.player.app.ui.component.StateSurface
 import cp.player.app.ui.component.cpBounceClickable
+import cp.player.app.ui.component.isCompactHeight
 import cp.player.app.ui.component.rememberSmartLazyGridState
 import cp.player.app.ui.component.rememberSmartLazyListState
 import cp.player.app.ui.component.settingsRowContainer
@@ -106,7 +107,7 @@ internal fun LocalSectionHeader(
         Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
             .padding(
                 horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
-                vertical = 6.dp,
+                vertical = if (isCompactHeight()) 2.dp else 6.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

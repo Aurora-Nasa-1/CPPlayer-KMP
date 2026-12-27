@@ -1178,7 +1178,7 @@ fun CpWaveSeekBar(
         thumb = {},
         track = { slider ->
             // Slider 的进度语义边界随轨道测量。给手势和读屏完整的 48dp，波形仍保持 16dp。
-            Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(CpSpacing.touchTarget), contentAlignment = Alignment.Center) {
                 LinearWavyProgressIndicator(
                     progress = { slider.value },
                     modifier = Modifier.fillMaxWidth().height(CpWaveBarHeight).clearAndSetSemantics { },
