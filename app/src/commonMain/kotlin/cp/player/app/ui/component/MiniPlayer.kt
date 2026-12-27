@@ -32,7 +32,9 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,7 +66,9 @@ import cp.player.app.ui.feedback.CpHaptic
 import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.util.DesktopShell
+import cp.player.app.ui.util.LocalKeyboardSurfaceActive
 import cp.player.app.ui.util.LyricOffsetManager
+import cp.player.app.ui.util.QueueToggleRegistry
 import cp.player.app.ui.util.SeekAvailability
 import cp.player.app.ui.util.next
 import cp.player.core.playback.LyricsState
@@ -481,7 +485,19 @@ fun SharedTransitionScope.MiniPlayer(
 
     // 队列弹层 / 「更多」弹层的开关。
     var showQueueSheet by remember { mutableStateOf(false) }
-    RegisterQueueToggle(priority = 1) { showQueueSheet = !showQueueSheet }
+    val keyboardSurfaceActive = LocalKeyboardSurfaceActive.current
+    val queueEntry = remember {
+        QueueToggleRegistry.Entry(
+            surfaceActive = keyboardSurfaceActive,
+            priority = 1,
+            onToggle = { showQueueSheet = !showQueueSheet },
+        )
+    }
+    SideEffect { queueEntry.surfaceActive = keyboardSurfaceActive }
+    DisposableEffect(queueEntry) {
+        QueueToggleRegistry.register(queueEntry)
+        onDispose { QueueToggleRegistry.unregister(queueEntry) }
+    }
     val moreSheets = rememberPlayerMoreSheetState()
     val isDark = LocalIsDarkTheme.current
     val pureBlack = LocalPureBlack.current

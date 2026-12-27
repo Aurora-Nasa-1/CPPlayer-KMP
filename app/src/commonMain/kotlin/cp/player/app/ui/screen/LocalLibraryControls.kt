@@ -98,6 +98,10 @@ internal fun LocalLibraryToolbar(
     onImport: () -> Unit,
 ) {
     val s = strings.downloads
+    val losslessCount = remember(state.localAudioItems) {
+        state.localAudioItems.count { it.isLossless }
+    }
+
     val scanLabel = state.scanProgress?.let { s.scanningFound(it.scanned) } ?: s.scanning
     val row = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
     val inset = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal
@@ -106,9 +110,9 @@ internal fun LocalLibraryToolbar(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (state.localItems.isNotEmpty()) {
-            val losslessCount = remember(state.localAudioItems) { state.localAudioItems.count { it.isLossless } }
             Row(
-                row.padding(horizontal = inset, vertical = 2.dp),
+                Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
+                    .padding(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CpText(
@@ -170,7 +174,8 @@ internal fun LocalLibraryToolbar(
 
         if (state.localItems.isNotEmpty()) {
             Row(
-                row.padding(horizontal = inset, vertical = 6.dp),
+                Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
+                    .padding(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {

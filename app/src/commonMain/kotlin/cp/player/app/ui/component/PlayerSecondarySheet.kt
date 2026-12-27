@@ -2,19 +2,16 @@ package cp.player.app.ui.component
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.staticCompositionLocalOf
 import cp.player.app.ui.util.KeyboardScrollPriority
 import cp.player.app.ui.util.LocalKeyboardScrollPriority
 import cp.player.app.ui.util.LocalKeyboardSurfaceActive
-import cp.player.app.ui.util.QueueToggleRegistry
 import cp.player.core.playback.PlaybackUiState
 
 internal enum class PlayerSheet { Queue, Comments }
@@ -33,20 +30,6 @@ internal fun rememberPlayerPanels(): PlayerPanels {
     val sheet = rememberSaveable { mutableStateOf<PlayerSheet?>(null) }
     val lyrics = rememberSaveable { mutableStateOf(false) }
     return remember(sheet, lyrics) { PlayerPanels(sheet, lyrics) }
-}
-
-@Composable
-internal fun RegisterQueueToggle(priority: Int, onToggle: () -> Unit) {
-    val active = LocalKeyboardSurfaceActive.current
-    val toggle by rememberUpdatedState(onToggle)
-    val entry = remember(priority) {
-        QueueToggleRegistry.Entry(surfaceActive = active, priority = priority) { toggle() }
-    }
-    SideEffect { entry.surfaceActive = active }
-    DisposableEffect(entry) {
-        QueueToggleRegistry.register(entry)
-        onDispose { QueueToggleRegistry.unregister(entry) }
-    }
 }
 
 @Composable

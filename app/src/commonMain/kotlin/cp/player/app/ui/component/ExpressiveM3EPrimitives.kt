@@ -58,6 +58,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -73,6 +74,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -108,6 +110,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
@@ -127,8 +130,11 @@ import androidx.compose.ui.zIndex
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import coil3.compose.AsyncImage
+import cp.player.app.ui.feedback.CpHaptic
+import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpNestedSurface
+import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.rememberCoverImageRequest
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
@@ -1028,6 +1034,93 @@ fun CpTrackMorphArtwork(
             scaleY = playScale
         },
         content = content,
+    )
+}
+
+/** 移动端波形时间轴，整条轨道均可拖动，保留波峰的完整轮廓。 */
+@Composable
+fun CpWaveSeekBar(
+    positionMs: Long,
+    durationMs: Long,
+    isPlaying: Boolean,
+    enabled: Boolean,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    trackKey: Any? = null,
+    color: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = color.copy(alpha = 0.22f),
+    waveAmplitude: Float = CpWavePeakAmplitude,
+    onScrubPreview: ((Long?) -> Unit)? = null,
+    contentDescription: String = "",
+) {
+    var seeking by remember(trackKey) { mutableStateOf(false) }
+    var preview by remember(trackKey) { mutableFloatStateOf(0f) }
+    var lastTickSecond by remember(trackKey) { mutableLongStateOf(-1L) }
+    val held = rememberHeldSeekTarget(positionMs, durationMs, trackKey)
+    val haptics = LocalCpHaptics.current
+    val effectivePos = held.longValue.takeIf { it >= 0L } ?: positionMs
+    val fraction = if (durationMs > 0L) (effectivePos.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val state = rememberSliderState()
+    state.value = if (seeking) preview else fraction
+    val amplitude by animateFloatAsState(
+        targetValue = if (isPlaying && enabled && !seeking) waveAmplitude.coerceIn(0f, 1f) else 0f,
+        animationSpec = CpMotion.effects(),
+        label = "cp-wave-seek-amp",
+    )
+    val stroke = with(LocalDensity.current) { Stroke(3.dp.toPx(), cap = StrokeCap.Round) }
+    val seekEnabled = enabled && durationMs > 0L
+    Slider(
+        state = state,
+        onValueChange = {
+            seeking = true
+            preview = it
+            if (durationMs > 0L) {
+                val previewMs = (it * durationMs).toLong().coerceIn(0L, durationMs)
+                onScrubPreview?.invoke(previewMs)
+                val sec = previewMs / 1000L
+                if (sec != lastTickSecond) {
+                    lastTickSecond = sec
+                    haptics.perform(CpHaptic.Tick)
+                }
+            }
+        },
+        onValueChangeFinished = {
+            if (seeking && durationMs > 0L) {
+                val target = (preview * durationMs).toLong().coerceIn(0L, durationMs)
+                haptics.perform(CpHaptic.Confirm)
+                held.longValue = target
+                onSeek(target)
+            }
+            seeking = false
+            lastTickSecond = -1L
+            onScrubPreview?.invoke(null)
+        },
+        enabled = seekEnabled,
+        modifier = modifier
+            .height(36.dp)
+            .semantics {
+                if (contentDescription.isNotBlank()) this.contentDescription = contentDescription
+                stateDescription = formatTimeMs(if (seeking) (preview * durationMs).toLong() else effectivePos)
+            },
+        thumb = {},
+        track = { slider ->
+            // Slider 的进度语义边界随轨道测量。给手势和读屏完整的 48dp，波形仍保持 16dp。
+            Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
+                LinearWavyProgressIndicator(
+                    progress = { slider.value },
+                    modifier = Modifier.fillMaxWidth().height(CpWaveBarHeight).clearAndSetSemantics { },
+                    color = if (seekEnabled) color else color.copy(alpha = 0.45f),
+                    trackColor = trackColor,
+                    stroke = stroke,
+                    trackStroke = stroke,
+                    gapSize = 5.dp,
+                    stopSize = 0.dp,
+                    amplitude = { amplitude },
+                    wavelength = 32.dp,
+                    waveSpeed = if (isPlaying && seekEnabled && !seeking) 8.dp else 0.dp,
+                )
+            }
+        },
     )
 }
 

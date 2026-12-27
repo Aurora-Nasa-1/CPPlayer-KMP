@@ -765,8 +765,7 @@ internal fun LocalLibraryTab(
 // 专辑 / 艺术家网格、文件夹树与详情组件见 LocalLibraryCollectionViews.kt
 
 /**
- * 搜索、筛选与播放键共享首屏空间。横屏将播放键提到搜索框旁，字体放大或输入法
- * 压缩高度时允许头部独立滚动，给曲目列表和排序键保留可操作的视口。
+ * 搜索、筛选与播放键共享首屏空间。字体放大或输入法压缩高度时允许头部独立滚动。
  */
 @Composable
 internal fun LocalLibraryFrame(
@@ -778,7 +777,9 @@ internal fun LocalLibraryFrame(
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val room = contentLayout(maxWidth, LocalDensity.current.fontScale)
-        val headerHeight = if (hasActions) 160.dp else 112.dp
+        val inline = false
+        // 搜索栏和分类行共 112dp，无法并排时为图标操作行再留 48dp。
+        val headerHeight = if (hasActions && !inline) 160.dp else 112.dp
         val controlsLimit = (maxHeight - 160.dp).coerceAtLeast(headerHeight).coerceAtMost(maxHeight * 0.62f)
         CompositionLocalProvider(LocalContentLayout provides room) {
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {

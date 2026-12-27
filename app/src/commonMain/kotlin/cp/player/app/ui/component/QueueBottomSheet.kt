@@ -361,77 +361,101 @@ fun QueueContent(
             .background(headerColor),
     ) {
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        // 使用非紧凑布局，避免 PR #193 的紧凑队列样式。
+        val compact = false
         val iconOnlyActions = maxWidth < 360.dp * scale
-        LaunchedEffect(isSearchActive, searchFocusNonce) {
+        LaunchedEffect(isSearchActive, searchFocusNonce, compact) {
             if (isSearchActive) searchFocusRequester.requestFocus()
         }
         Column(Modifier.fillMaxWidth()) {
-            // ── 上层抬头区：独立底色 + 圆角承载标题、搜索与续播动作 ──
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+            if (compact) {
+                CompactQueueHeader(
+                    count = queue.size,
+                    searchActive = isSearchActive,
+                    onToggleSearch = toggleSearch,
+                    searchField = searchField,
+                    onClose = onClose,
+                    menuOpen = showMoreOverlay,
+                    onMenuOpenChange = { showMoreOverlay = it },
+                    shuffleEnabled = shuffleEnabled,
+                    repeatMode = repeatMode,
+                    onShuffle = onShuffle,
+                    onRepeat = onRepeat,
+                    onContinueListening = onContinueListening,
+                    isContinuingListening = isContinuingListening,
+                    autoContinueEnabled = autoContinueEnabled,
+                    onToggleAutoContinue = onToggleAutoContinue,
+                    queueActions = queueActions,
+                )
+            } else {
+                // ── 上层抬头区：独立底色 + 圆角承载标题、搜索与续播动作 ──
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    CpText(
-                        s.player.queueUpNext,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.onSurface,
-                        maxLines = 1,
-                    )
                     Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        if (queue.isNotEmpty()) {
-                            IconButton(onClick = toggleSearch) {
-                                Icon(
-                                    imageVector = if (isSearchActive) Icons.Rounded.Close else Icons.Rounded.Search,
-                                    contentDescription = s.player.searchQueue,
-                                    tint = if (isSearchActive) colors.primary else colors.onSurfaceVariant,
-                                )
+                        CpText(
+                            s.player.queueUpNext,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (queue.isNotEmpty()) {
+                                IconButton(onClick = toggleSearch) {
+                                    Icon(
+                                        imageVector = if (isSearchActive) Icons.Rounded.Close else Icons.Rounded.Search,
+                                        contentDescription = s.player.searchQueue,
+                                        tint = if (isSearchActive) colors.primary else colors.onSurfaceVariant,
+                                    )
+                                }
                             }
-                        }
-                        if (onClose != null) {
-                            IconButton(onClick = onClose) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = s.common.close,
-                                    tint = colors.onSurfaceVariant,
-                                )
+                            if (onClose != null) {
+                                IconButton(onClick = onClose) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = s.common.close,
+                                        tint = colors.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    CpText(
-                        if (searchQuery.isNotBlank()) "${filteredQueue.size} / ${queue.size}" else s.player.queueCount(queue.size),
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                    QueueContinueControls(
-                        iconOnly = iconOnlyActions,
-                        autoEnabled = autoContinueEnabled,
-                        onToggle = onToggleAutoContinue,
-                        loading = isContinuingListening,
-                        onContinue = onContinueListening,
-                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CpText(
+                            if (searchQuery.isNotBlank()) "${filteredQueue.size} / ${queue.size}" else s.player.queueCount(queue.size),
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                        QueueContinueControls(
+                            iconOnly = iconOnlyActions,
+                            autoEnabled = autoContinueEnabled,
+                            onToggle = onToggleAutoContinue,
+                            loading = isContinuingListening,
+                            onContinue = onContinueListening,
+                        )
+                    }
+
+                    if (isSearchActive) searchField(Modifier.fillMaxWidth())
                 }
 
-                if (isSearchActive) searchField(Modifier.fillMaxWidth())
             }
 
             // ── 下层歌曲列表区：独立颜色层级 + 大圆角上缘，与抬头区形成清晰对比 ──
@@ -447,8 +471,12 @@ fun QueueContent(
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp),
                     state = listState,
-                    contentPadding = PaddingValues(top = 14.dp, bottom = 108.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = if (compact) {
+                        PaddingValues(vertical = 6.dp)
+                    } else {
+                        PaddingValues(top = 14.dp, bottom = 108.dp)
+                    },
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
                 ) {
                     if (filteredQueue.isEmpty()) {
                         item {
@@ -526,147 +554,149 @@ fun QueueContent(
             }
         }
 
-        // ── 更多操作浮层：从上而下的渐暗背景 + 底部三个悬浮矩形按钮 ──
-        AnimatedVisibility(
-            visible = showMoreOverlay,
-            enter = fadeIn(CpMotion.effectsFast()),
-            exit = fadeOut(CpMotion.effectsFast()),
-            modifier = Modifier.matchParentSize(),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Black.copy(alpha = if (isDark) 0.14f else 0.06f),
-                                Color.Black.copy(alpha = if (isDark) 0.56f else 0.34f),
-                                Color.Black.copy(alpha = if (isDark) 0.88f else 0.72f),
-                            ),
-                        ),
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { showMoreOverlay = false },
-                    ),
-            )
-        }
-
-        AnimatedVisibility(
-            visible = showMoreOverlay,
-            enter = slideInVertically(CpMotion.spatialFast()) { it / 2 } + fadeIn(CpMotion.effectsFast()),
-            exit = slideOutVertically(CpMotion.spatialFast()) { it / 2 } + fadeOut(CpMotion.effectsFast()),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 94.dp),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+        if (!compact) {
+            // ── 更多操作浮层：从上而下的渐暗背景 + 底部三个悬浮矩形按钮 ──
+            AnimatedVisibility(
+                visible = showMoreOverlay,
+                enter = fadeIn(CpMotion.effectsFast()),
+                exit = fadeOut(CpMotion.effectsFast()),
+                modifier = Modifier.matchParentSize(),
             ) {
-                queueActions.forEach { action ->
-                    QueueOverlayActionButton(
-                        icon = requireNotNull(action.icon),
-                        label = action.label,
-                        enabled = action.enabled,
-                        danger = action.danger,
-                        onClick = {
-                            showMoreOverlay = false
-                            action.onClick()
-                        },
-                    )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = if (isDark) 0.14f else 0.06f),
+                                    Color.Black.copy(alpha = if (isDark) 0.56f else 0.34f),
+                                    Color.Black.copy(alpha = if (isDark) 0.88f else 0.72f),
+                                ),
+                            ),
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { showMoreOverlay = false },
+                        ),
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showMoreOverlay,
+                enter = slideInVertically(CpMotion.spatialFast()) { it / 2 } + fadeIn(CpMotion.effectsFast()),
+                exit = slideOutVertically(CpMotion.spatialFast()) { it / 2 } + fadeOut(CpMotion.effectsFast()),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 94.dp),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    queueActions.forEach { action ->
+                        QueueOverlayActionButton(
+                            icon = requireNotNull(action.icon),
+                            label = action.label,
+                            enabled = action.enabled,
+                            danger = action.danger,
+                            onClick = {
+                                showMoreOverlay = false
+                                action.onClick()
+                            },
+                        )
+                    }
                 }
             }
-        }
 
-        // ── 底部无阴影加大悬浮栏：M3E 连通按钮组（随机 / 循环）+ 右侧「更多」按钮 ──
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            QueueFloatingToolbar {
-                val standalone = ToggleButtonShapes(
-                    shape = CircleShape,
-                    pressedShape = RoundedCornerShape(16.dp),
-                    checkedShape = RoundedCornerShape(16.dp),
-                )
-                if (onShuffle != null || onRepeat != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                    ) {
-                        val toggleColors = ToggleButtonDefaults.colors(
-                            containerColor = colors.surfaceContainer,
-                            contentColor = colors.onSurface,
-                            checkedContainerColor = colors.primaryContainer,
-                            checkedContentColor = colors.onPrimaryContainer,
-                        )
-                        if (onShuffle != null) {
-                            ToggleButton(
-                                checked = shuffleEnabled,
-                                onCheckedChange = { onShuffle() },
-                                shapes = if (onRepeat == null) standalone else ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                                colors = toggleColors,
-                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
-                                modifier = Modifier
-                                    .height(52.dp)
-                                    .widthIn(min = 60.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Shuffle,
-                                    contentDescription = s.player.shuffle,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
-                        }
-                        if (onRepeat != null) {
-                            ToggleButton(
-                                checked = repeatMode != RepeatMode.OFF,
-                                onCheckedChange = { onRepeat() },
-                                shapes = if (onShuffle == null) standalone else ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                                colors = toggleColors,
-                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
-                                modifier = Modifier
-                                    .height(52.dp)
-                                    .widthIn(min = 60.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                                    contentDescription = s.player.repeat,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                }
-                ToggleButton(
-                    checked = showMoreOverlay,
-                    onCheckedChange = { showMoreOverlay = it },
-                    shapes = standalone,
-                    colors = ToggleButtonDefaults.colors(
-                        containerColor = colors.secondaryContainer,
-                        contentColor = colors.onSecondaryContainer,
-                        checkedContainerColor = colors.primary,
-                        checkedContentColor = colors.onPrimary,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .height(52.dp)
-                        .widthIn(min = 64.dp),
-                ) {
-                    Icon(
-                        imageVector = if (showMoreOverlay) Icons.Rounded.Close else Icons.Rounded.MoreHoriz,
-                        contentDescription = if (showMoreOverlay) s.common.close else s.player.more,
-                        modifier = Modifier.size(24.dp),
+            // ── 底部无阴影加大悬浮栏：M3E 连通按钮组（随机 / 循环）+ 右侧「更多」按钮 ──
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                QueueFloatingToolbar {
+                    val standalone = ToggleButtonShapes(
+                        shape = CircleShape,
+                        pressedShape = RoundedCornerShape(16.dp),
+                        checkedShape = RoundedCornerShape(16.dp),
                     )
+                    if (onShuffle != null || onRepeat != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                        ) {
+                            val toggleColors = ToggleButtonDefaults.colors(
+                                containerColor = colors.surfaceContainer,
+                                contentColor = colors.onSurface,
+                                checkedContainerColor = colors.primaryContainer,
+                                checkedContentColor = colors.onPrimaryContainer,
+                            )
+                            if (onShuffle != null) {
+                                ToggleButton(
+                                    checked = shuffleEnabled,
+                                    onCheckedChange = { onShuffle() },
+                                    shapes = if (onRepeat == null) standalone else ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                                    colors = toggleColors,
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                                    modifier = Modifier
+                                        .height(52.dp)
+                                        .widthIn(min = 60.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Shuffle,
+                                        contentDescription = s.player.shuffle,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            }
+                            if (onRepeat != null) {
+                                ToggleButton(
+                                    checked = repeatMode != RepeatMode.OFF,
+                                    onCheckedChange = { onRepeat() },
+                                    shapes = if (onShuffle == null) standalone else ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                                    colors = toggleColors,
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                                    modifier = Modifier
+                                        .height(52.dp)
+                                        .widthIn(min = 60.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                        contentDescription = s.player.repeat,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    ToggleButton(
+                        checked = showMoreOverlay,
+                        onCheckedChange = { showMoreOverlay = it },
+                        shapes = standalone,
+                        colors = ToggleButtonDefaults.colors(
+                            containerColor = colors.secondaryContainer,
+                            contentColor = colors.onSecondaryContainer,
+                            checkedContainerColor = colors.primary,
+                            checkedContentColor = colors.onPrimary,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .height(52.dp)
+                            .widthIn(min = 64.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (showMoreOverlay) Icons.Rounded.Close else Icons.Rounded.MoreHoriz,
+                            contentDescription = if (showMoreOverlay) s.common.close else s.player.more,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                 }
             }
         }

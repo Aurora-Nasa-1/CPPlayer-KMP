@@ -53,12 +53,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -104,7 +107,7 @@ import cp.player.app.ui.component.PlayerSecondarySheet
 import cp.player.app.ui.component.PlayerSheet
 import cp.player.app.ui.component.PlayerTimeline
 import cp.player.app.ui.component.PlayerTrackInfoBlock
-import cp.player.app.ui.component.RegisterQueueToggle
+import cp.player.app.ui.component.rememberResolvedCoverShapeIndex
 import cp.player.app.ui.component.TrackArtistText
 import cp.player.app.ui.component.cpFluidBackground
 import cp.player.app.ui.component.cpPressScale
@@ -113,16 +116,17 @@ import cp.player.app.ui.component.rememberPlayerDismissModifiers
 import cp.player.app.ui.component.rememberPlayerFallbackBrush
 import cp.player.app.ui.component.rememberPlayerModeBarSegments
 import cp.player.app.ui.component.rememberPlayerMoreSheetState
-import cp.player.app.ui.component.rememberResolvedCoverShapeIndex
 import cp.player.app.ui.feedback.CpHaptic
 import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.model.MobilePlayerCustomConfig
 import cp.player.app.ui.model.MobilePlayerStyle
 import cp.player.app.ui.navigation.LocalAppNavigator
+import cp.player.app.ui.util.LocalHardwareKeyboardConnected
+import cp.player.app.ui.util.LocalKeyboardSurfaceActive
+import cp.player.app.ui.util.QueueToggleRegistry
+import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.parsePlayerTitle
-import cp.player.app.ui.util.LocalHardwareKeyboardConnected
-import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.music.ArtistSummary
 import cp.player.core.playback.PlaybackUiState
 import cp.player.core.provider.ProviderCapability
@@ -233,11 +237,23 @@ internal fun TabletPlayerLayout(
 
     var showTranslation by remember(config.showTranslation) { mutableStateOf(config.showTranslation) }
     var lyricsExpanded by rememberSaveable { mutableStateOf(false) }
-    var playerSheet by rememberSaveable { mutableStateOf<PlayerSheet?>(null) }
-    RegisterQueueToggle(priority = 2) {
-        playerSheet = if (playerSheet == PlayerSheet.Queue) null else PlayerSheet.Queue
-    }
     val hasHardwareKeyboard = LocalHardwareKeyboardConnected.current
+    val keyboardSurfaceActive = LocalKeyboardSurfaceActive.current
+    var playerSheet by rememberSaveable { mutableStateOf<PlayerSheet?>(null) }
+    val queueEntry = remember {
+        QueueToggleRegistry.Entry(
+            surfaceActive = keyboardSurfaceActive,
+            priority = 2,
+            onToggle = {
+                playerSheet = if (playerSheet == PlayerSheet.Queue) null else PlayerSheet.Queue
+            },
+        )
+    }
+    SideEffect { queueEntry.surfaceActive = keyboardSurfaceActive }
+    DisposableEffect(queueEntry) {
+        QueueToggleRegistry.register(queueEntry)
+        onDispose { QueueToggleRegistry.unregister(queueEntry) }
+    }
     var isImmersiveActive by remember { mutableStateOf(false) }
     var lastInteractionMs by remember { mutableLongStateOf(currentTimeMillis()) }
 
