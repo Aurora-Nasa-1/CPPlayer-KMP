@@ -10,7 +10,7 @@ on:
 jobs:
   build-and-analyze:
     name: Build and analyze
-    runs-on: ubuntu-latest # 若你的桌面端构建必须依赖 Windows 原生工具链，可改回 windows-latest
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write # 支持 SonarQube Cloud OIDC 免密认证
@@ -19,37 +19,32 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # 必须关闭浅克隆，否则 SonarQube 无法准确计算新增代码和变更作者
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Set up JDK 25 # 若项目使用 JDK 17，请将此处改为 '17'
+      - name: Set up JDK 25
         uses: actions/setup-java@v4
         with:
           java-version: '25'
           distribution: 'temurin'
           cache: gradle
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Build Debug APK
+        run: ./gradlew :app-android:assembleDebug --no-daemon --no-configuration-cache -Papp.releaseChannel=debug
 
-      # 认证方式 A（默认）：使用 SonarQube Cloud OIDC 自动签发临时 Token（无需手动配 Secret）
+      # Fork 和 Dependabot 的 PR 仍执行构建，但无法使用 OIDC 认证。
       - name: SonarQube Cloud Auth
+        if: >-
+          github.event_name == 'push' ||
+          (github.event.pull_request.head.repo.full_name == github.repository &&
+           github.event.pull_request.user.login != 'dependabot[bot]' &&
+           github.actor != 'dependabot[bot]')
         uses: SonarSource/sonarqube-auth-action@v1.2
         id: auth
 
-      # 先编译桌面端和安卓端生成字节码，再执行 Sonar 扫描
-
-      - name: Build Debug APK and Run SonarQube
+      - name: Run SonarQube
+        if: steps.auth.outcome == 'success'
         env:
-          # ⚠️ 这里**不要**再显式写 `SONAR_TOKEN: ${{ steps.auth.outputs.token }}`：
-          # 该 action 的输出名是 `sonar-token`（不是 `token`），写错会解析成空串；
-          # 而步骤级 env 优先级高于 action 导出的环境变量，会把真正的 token 覆盖掉，
-          # 扫描于是退化成匿名访问 —— 报 "Not authorized or organization not found"
-          # 与 "Fail to load the list of plugins installed on the server"。
-          # sonarqube-auth-action 默认 export-env=true，已自动注入 SONAR_TOKEN 供后续步骤读取。
+          # 认证步骤已导出 SONAR_TOKEN。
           SONAR_HOST_URL: https://sonarcloud.io
-        run: |
-          ./gradlew :app-android:assembleDebug sonar \
-            --no-daemon \
-            --no-configuration-cache \
-            -Papp.versionName="${{ steps.meta.outputs.version || '1.0.0-debug' }}" \
-            -Papp.releaseChannel=debug
+        run: ./gradlew sonar --no-daemon --no-configuration-cache -Papp.releaseChannel=debug
