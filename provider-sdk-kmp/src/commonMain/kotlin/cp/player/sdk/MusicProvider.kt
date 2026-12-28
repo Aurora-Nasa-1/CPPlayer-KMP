@@ -1,8 +1,8 @@
 package cp.player.sdk
 
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
@@ -16,42 +16,23 @@ interface MusicProvider : LyricsProvider, Playlists, Albums, Artists, Recommenda
     suspend fun search(request: SearchRequest): TrackPage = unsupported()
     /** Get one track by its exact provider-local ID; return the same ID or NotFound. Capability: tracks.get. Tag: 3. Undeclared or unimplemented capabilities fail with Unsupported. */
     suspend fun get(request: IdRequest): Track = unsupported()
-    /**
-     * Get one outcome per input ID, in order, including duplicates. The default calls
-     * [get] through [parallelGetMany] with bounded concurrency, so overrides of `get`
-     * must be safe to call from several coroutines at once. Capability: tracks.getMany.
-     * Tag: 4. The host also permits the default batch path when tracks.get is declared.
-     */
     /** Get one outcome per input ID, in order, including duplicates. The default calls get through parallelGetMany with bounded concurrency, so a get override must tolerate concurrent calls. Capability: tracks.getMany. Tag: 4. The host also permits the default batch path when tracks.get is declared. */
     suspend fun getMany(request: BatchRequest): TrackBatch = parallelGetMany(request)
-    /**
-     * Run a batch through [get] with bounded parallelism, for providers that opt in
-     * by overriding `getMany` and calling this helper.
-     *
-     * Output keeps one outcome per input ID, in order, including duplicates. The
-     * default `getMany` stays sequential on purpose: existing providers may keep
-     * mutable state in their session and must not be switched to concurrent calls
-     * behind their back. [concurrency] defaults to 4, half of the host's eight
-     * per-session call slots.
-     */
+    /** Run [get] for each ID with 1–8 concurrent calls, preserving input order and duplicates. */
     suspend fun parallelGetMany(request: BatchRequest, concurrency: Int = 4): TrackBatch = coroutineScope {
-        val limit = concurrency.coerceIn(1, 8)
-        val outcomes = arrayOfNulls<TrackOutcome>(request.ids.size)
-        val gate = Semaphore(limit)
-        request.ids.forEachIndexed { index, id ->
-            launch {
+        val gate = Semaphore(concurrency.coerceIn(1, 8))
+        val outcomes = request.ids.map { id ->
+            async {
                 gate.withPermit {
-                    outcomes[index] = try {
+                    try {
                         TrackOutcome(id, get(IdRequest(id)))
-                    } catch (e: CancellationException) {
-                        throw e
                     } catch (e: ProviderException) {
                         TrackOutcome(id, failure = e.failure)
                     }
                 }
             }
-        }
-        TrackBatch(outcomes.map { it ?: error("Batch outcome missing") })
+        }.awaitAll()
+        TrackBatch(outcomes)
     }
     /** Resolve playable audio with the actual quality and explicit resource headers, not the account credential. Capability: tracks.resolve. Tag: 5. Undeclared or unimplemented capabilities fail with Unsupported. */
     suspend fun resolve(request: ResolveRequest): MediaResource = unsupported()

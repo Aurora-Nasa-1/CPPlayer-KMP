@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
@@ -56,9 +57,9 @@ import cp.player.app.ui.component.ShellTopBarHost
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.theme.CpTheme
 import cp.player.app.ui.theme.ThemeMode
+import cp.player.app.ui.util.PageSearchFocusRegistry
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -114,7 +115,7 @@ class SettingsSearchFocusRegressionTest {
     }
 
     @Test
-    fun embeddedSettingsShareTheShellSearchRowWhenRotatedToShortLandscape() = runComposeUiTest {
+    fun embeddedSettingsKeepOneSearchFieldAndQueryAcrossRotation() = runComposeUiTest {
         val host = ShellTopBarHost()
         var short by mutableStateOf(true)
         setContent {
@@ -147,11 +148,13 @@ class SettingsSearchFocusRegressionTest {
             }
         }
         waitForIdle()
-        assertNotNull(host.current?.searchTopBar)
+        assertNull(host.current?.searchTopBar)
         val field = onNode(hasSetTextAction())
         field.assertIsNotFocused()
         val bounds = field.fetchSemanticsNode().boundsInRoot
         assertTrue(bounds.height >= 48f && bounds.bottom <= 64f, "Search and back must share one row $bounds")
+        runOnIdle { assertTrue(PageSearchFocusRegistry.dispatch()) }
+        field.assertIsFocused()
         field.performTextInput("audio")
         waitForIdle()
         field.assertTextContains("audio")
@@ -256,7 +259,7 @@ class SettingsSearchFocusRegressionTest {
         }
         onNodeWithText("深色").performClick().assertIsSelected()
         assertEquals(2, choice)
-        onNodeWithText("迷你播放器").performClick().assertIsOn()
+        onNode(hasText("迷你播放器") and hasClickAction()).performClick().assertIsOn()
         assertEquals(true, enabled)
     }
 }

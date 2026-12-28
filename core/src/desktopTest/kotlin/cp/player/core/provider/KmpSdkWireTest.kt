@@ -17,7 +17,7 @@ class KmpSdkWireTest {
     }
 
     @Test
-    fun `native codec accepts both legacy 4-field and full 6-field AccountSession responses`() {
+    fun `native account response permits omitted trailing fields but rejects partial values`() {
         val legacyBytes = WireWriter().apply {
             bool(false) // success envelope tag = 0
             bool(true)
@@ -55,17 +55,20 @@ class KmpSdkWireTest {
             NativeWireCodec.decodeResponse(ProviderProtocol.GETCURRENTACCOUNT, fullBytes),
         )
 
-        val truncatedTail = WireWriter().apply {
-            bool(false)
-            bool(true)
-            optional("user-001") { string(it) }
-            optional("Listener") { string(it) }
-            optional("https://example.test/a.png") { string(it) }
+        // At the response boundary each optional suffix field may be absent independently.
+        val fiveFields = legacyBytes + WireWriter().apply {
             optional("VIP") { string(it) }
-            // missing expiresAtEpochMs optional flag
         }.finish()
+        assertEquals(
+            decodedLegacy.copy(accountType = "VIP"),
+            NativeWireCodec.decodeResponse(ProviderProtocol.GETCURRENTACCOUNT, fiveFields),
+        )
+        // Nested records remain strict. A partially written long is invalid even at the root.
         assertFailsWith<IllegalArgumentException> {
-            NativeWireCodec.decodeResponse(ProviderProtocol.GETCURRENTACCOUNT, truncatedTail)
+            AccountSession.read(WireReader(fiveFields).apply { envelopeTag() })
+        }
+        assertFailsWith<IllegalArgumentException> {
+            NativeWireCodec.decodeResponse(ProviderProtocol.GETCURRENTACCOUNT, fullBytes.copyOf(fullBytes.lastIndex))
         }
 
         val trailingGarbage = fullBytes + byteArrayOf(0x01)

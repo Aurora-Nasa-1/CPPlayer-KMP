@@ -621,24 +621,27 @@ internal fun SearchFilters(
         }
     }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        val room = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val room = maxWidth / scale
         val fullRow = room >= if (aiMode) 520.dp else 660.dp
-        val iconsOnly = room < if (s === CpStrings.en) 316.dp else 244.dp
+        // 只有两行筛选会挤掉第二条联想词时，才尝试将类型图标放在模式旁边。
+        val fitsIconRow = !aiMode && maxHeight < CpSpacing.touchTarget * 4 + 4.dp &&
+            maxWidth >= 216.dp * scale + 24.dp + CpSpacing.touchTarget * types.size + 6.dp
         when {
             !aiMode && !showType -> mode()
-            fullRow -> Row(
+            fullRow || fitsIconRow -> Row(
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 mode()
-                options(Modifier.weight(1f, fill = false), iconsOnly)
+                options(Modifier.weight(1f, fill = false), !fullRow)
             }
             else -> Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 mode()
-                options(Modifier, iconsOnly)
+                options(Modifier, room < if (s === CpStrings.en) 316.dp else 244.dp)
             }
         }
     }

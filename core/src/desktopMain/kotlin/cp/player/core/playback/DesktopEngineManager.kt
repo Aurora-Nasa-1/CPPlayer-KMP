@@ -56,6 +56,23 @@ object DesktopEngineManager {
     val isHiResEngineSupported: Boolean
         get() = DesktopHiResEngine.isAvailable
 
+    /** 仅决定要请求的输出模式。独占是否真正生效仍由原生引擎校验。 */
+    internal fun requestedWindowsEngine(
+        storage: SettingsStorage,
+        isVip: Boolean,
+        isBluetooth: Boolean,
+        preferredEngine: DesktopPlayerEngineType? = null,
+    ): DesktopPlayerEngineType {
+        val wantsExclusive = preferredEngine?.let { it == DesktopPlayerEngineType.FLICK_EXCLUSIVE }
+            ?: PlaybackSessionSettings.wasapiExclusive(storage)
+        val avoidForBt = isBluetooth && AudioOutputSettings.btAvoidExclusive(storage)
+        return if (isVip && wantsExclusive && !avoidForBt) {
+            DesktopPlayerEngineType.FLICK_EXCLUSIVE
+        } else {
+            DesktopPlayerEngineType.FLICK_STANDARD
+        }
+    }
+
     private var activeDynamicPlayer: DynamicDesktopPlatformPlayer? = null
 
     /**
@@ -221,16 +238,12 @@ internal class DynamicDesktopPlatformPlayer(
         // KEY_WASAPI_EXCLUSIVE=true（例如从 Windows 同步过来的设置），也必须回到标准模式，
         // 否则会创建一个永远不可能真正独占的播放器，并在 UI 里谎报独占。
         if (!DesktopHiResEngine.isWindowsHost) return DesktopPlayerEngineType.FLICK_STANDARD
-        val isVip = isVipUser || VipLicenseManager.isVipActive
-        val wantsExclusive = preferredEngine?.let { it == DesktopPlayerEngineType.FLICK_EXCLUSIVE }
-            ?: PlaybackSessionSettings.wasapiExclusive(storage)
-        val activeBt = DesktopAudioOutputMonitor.getOrCreate(storage).activeDevice.value?.isBluetooth == true
-        val avoidForBt = activeBt && AudioOutputSettings.btAvoidExclusive(storage)
-        return if (isVip && wantsExclusive && !avoidForBt) {
-            DesktopPlayerEngineType.FLICK_EXCLUSIVE
-        } else {
-            DesktopPlayerEngineType.FLICK_STANDARD
-        }
+        return DesktopEngineManager.requestedWindowsEngine(
+            storage = storage,
+            isVip = isVipUser || VipLicenseManager.isVipActive,
+            isBluetooth = DesktopAudioOutputMonitor.getOrCreate(storage).activeDevice.value?.isBluetooth == true,
+            preferredEngine = preferredEngine,
+        )
     }
 
     private fun createUnderlyingPlayer(type: DesktopPlayerEngineType): PlatformPlayer {

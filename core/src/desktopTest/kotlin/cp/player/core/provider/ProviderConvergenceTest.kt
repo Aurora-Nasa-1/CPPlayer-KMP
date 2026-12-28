@@ -4,6 +4,7 @@ import cp.player.core.music.UnifiedMusicSourceImpl
 import cp.player.sdk.*
 import java.nio.file.Files
 import java.nio.charset.CharacterCodingException
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
@@ -188,7 +189,7 @@ class ProviderConvergenceTest {
             val settings = SdkMemorySettings()
             val manager = ProviderManager(settings, ProviderCookieStorage(settings))
             var resolves = 0
-            val received = mutableListOf<String>()
+            val received = ConcurrentLinkedQueue<String>()
             val descriptor = SdkBackendProvider("convergence", "SDK", "1", ProviderType.SCRIPT, {
                 object : MusicProvider {
                     override suspend fun capabilities() = Capabilities(listOf(Capability.GET, Capability.RESOLVE))
@@ -205,10 +206,11 @@ class ProviderConvergenceTest {
             manager.switchProvider(descriptor)
             val domain = UnifiedMusicSourceImpl(SdkEmptyLocal(), { manager.sdkSessions.current() })
             try {
-                val ids = listOf("001", "A,a", "001").map { "convergence://song/$it" }
-                val details = assertIs<cp.player.core.BackendResult.Success<*>>(domain.getTrackDetails(ids)).data
-                assertEquals(listOf("001", "A,a", "001"), received)
-                assertEquals(3, (details as List<*>).size)
+                val rawIds = listOf("001", "A,a", "001")
+                val ids = rawIds.map { "convergence://song/$it" }
+                val details = assertNotNull(domain.getTrackDetails(ids).getOrNull())
+                assertEquals(rawIds.sorted(), received.sorted())
+                assertEquals(ids, details.map { it.id })
                 domain.getSongUrl("convergence://song/001", "requested")
                 assertEquals(1, resolves)
                 assertIs<cp.player.core.BackendResult.Unsupported>(

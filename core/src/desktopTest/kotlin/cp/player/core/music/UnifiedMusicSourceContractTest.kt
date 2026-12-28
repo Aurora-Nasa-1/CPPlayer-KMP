@@ -8,6 +8,7 @@ import cp.player.core.provider.*
 import cp.player.core.provider.typed.*
 import cp.player.sdk.*
 import java.nio.file.Files
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -57,7 +58,7 @@ class UnifiedMusicSourceContractTest {
     @Test
     fun `mixed batches preserve order duplicates and case without querying a foreign provider`() {
         runBlocking {
-            val calls = mutableListOf<String>()
+            val calls = ConcurrentLinkedQueue<String>()
             val host = host(provider { calls += it })
             val local = Local(listOf(LocalMediaItem("/audio/local.wav", "Local", mediaType = MediaType.AUDIO)))
             val source = UnifiedMusicSourceImpl(local, { host })
@@ -67,9 +68,8 @@ class UnifiedMusicSourceContractTest {
                 val outcomes = assertNotNull(source.getTrackOutcomes(ids).getOrNull())
                 assertEquals(ids, outcomes.map { it.mediaId })
                 assertEquals(listOf("InvalidId", null, "Unsupported", null, null, "NotFound", null), outcomes.map { it.error })
-                assertEquals(listOf("A", "a", "missing", "A"), calls)
-                assertEquals("A", outcomes[3].track?.name)
-                assertEquals("a", outcomes[4].track?.name)
+                assertEquals(listOf("A", "A", "a", "missing"), calls.sorted())
+                assertEquals(listOf("A", "a", null, "A"), outcomes.drop(3).map { it.track?.name })
                 assertEquals(9_500L, outcomes[3].track?.durationMs)
             } finally { host.close() }
         }

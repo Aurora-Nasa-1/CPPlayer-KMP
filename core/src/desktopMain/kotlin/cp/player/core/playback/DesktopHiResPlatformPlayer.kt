@@ -90,31 +90,8 @@ class DesktopHiResPlatformPlayer(
     override val supportsExclusiveAudio: Boolean
         get() = isExclusive && DesktopHiResEngine.isWindowsHost && DesktopHiResEngine.isExclusiveMode
 
-    /**
-     * 响度均衡（compressor + limiter）只有 apiLevel ≥ 2 的 DLL 才有 JNI 导出。
-     * 用 getter 而不是一次性 val：设置页可能在引擎 init 之前就读能力位。
-     */
     override val audioEffectCapabilities: AudioEffectCapabilities
-        get() = AudioEffectCapabilities(
-            supportsEqualizer = true,
-            supportsPreamp = DesktopHiResEngine.supportsPreamp,
-            supportsBalance = true,
-            supportsVirtualizer = true,
-            supportsLeveling = DesktopHiResEngine.supportsExtendedFeatures,
-            supportsFilterTypes = DesktopHiResEngine.supportsFilterTypes,
-            supportsTone = DesktopHiResEngine.supportsFilterTypes,
-            supportsStereoWidth = true,
-            supportsMonoOutput = true,
-            supportsReverb = true,
-            supportsCompressor = DesktopHiResEngine.supportsExtendedFeatures,
-            supportsLimiter = DesktopHiResEngine.supportsExtendedFeatures,
-            supportsLoudnessContour = DesktopHiResEngine.supportsDynamicLoudness,
-            supportsCrossfeed = DesktopHiResEngine.supportsSpatialAndConvolver,
-            supportsSurround360 = DesktopHiResEngine.supportsSpatialAndConvolver,
-            supportsPanoramic360 = DesktopHiResEngine.supportsSpatialAndConvolver,
-            supportsConvolver = DesktopHiResEngine.supportsSpatialAndConvolver,
-            supportsUpmixer = DesktopHiResEngine.supportsUpmixer,
-        )
+        get() = DesktopHiResEngine.audioEffectCapabilities
 
     // ============ 引擎级通用能力 ============
 

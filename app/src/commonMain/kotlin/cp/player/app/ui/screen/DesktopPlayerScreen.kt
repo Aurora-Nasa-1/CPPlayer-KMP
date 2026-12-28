@@ -36,8 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,13 +79,12 @@ import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.rememberActiveProviderSupports
 import cp.player.app.ui.component.rememberPlayerModeBarSegments
 import cp.player.app.ui.component.rememberPlayerMoreSheetState
+import cp.player.app.ui.component.rememberPlayerPanels
 import cp.player.app.ui.component.rememberResolvedCoverShapeIndex
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.parsePlayerTitle
-import cp.player.app.ui.util.LocalKeyboardSurfaceActive
-import cp.player.app.ui.util.QueueToggleRegistry
 import cp.player.app.ui.util.SeekAvailability
 import cp.player.core.ai.AiConfigManager
 import cp.player.core.ai.AiFeatureId
@@ -335,22 +332,7 @@ internal fun DesktopPlayerLayout(
         { mvId -> navigator.push(AppRoute.VideoPlayer(AppModel.toMvMediaId(mvId, trackId = track.id))) }
     }
     val moreSheets = rememberPlayerMoreSheetState()
-    var playerSheet by remember { mutableStateOf<PlayerSheet?>(null) }
-    val keyboardSurfaceActive = LocalKeyboardSurfaceActive.current
-    val queueEntry = remember {
-        QueueToggleRegistry.Entry(
-            surfaceActive = keyboardSurfaceActive,
-            priority = 2,
-            onToggle = {
-                playerSheet = if (playerSheet == PlayerSheet.Queue) null else PlayerSheet.Queue
-            },
-        )
-    }
-    SideEffect { queueEntry.surfaceActive = keyboardSurfaceActive }
-    DisposableEffect(queueEntry) {
-        QueueToggleRegistry.register(queueEntry)
-        onDispose { QueueToggleRegistry.unregister(queueEntry) }
-    }
+    var playerSheet by rememberPlayerPanels().sheet
     var isZenMode by remember { mutableStateOf(false) }
     var fabMenuExpanded by remember { mutableStateOf(false) }
     var showRealtimeSpectrum by remember(track.id) { mutableStateOf(false) }

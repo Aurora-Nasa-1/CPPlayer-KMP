@@ -24,8 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,8 +49,6 @@ import cp.player.app.ui.model.CommentScreenModel
 import cp.player.app.ui.model.MobilePlayerStyle
 import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.util.next
-import cp.player.app.ui.util.LocalKeyboardSurfaceActive
-import cp.player.app.ui.util.QueueToggleRegistry
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.core.music.ArtistSummary
@@ -113,19 +109,6 @@ fun SharedTransitionScope.ModernPlayerScreenContent(
     var playerSheet by panes.sheet
     val showQueue = playerSheet == PlayerSheet.Queue
     val showComments = playerSheet == PlayerSheet.Comments && supportsComments
-    val keyboardSurfaceActive = LocalKeyboardSurfaceActive.current
-    val queueEntry = remember {
-        QueueToggleRegistry.Entry(
-            surfaceActive = keyboardSurfaceActive,
-            priority = 2,
-            onToggle = { playerSheet = if (playerSheet == PlayerSheet.Queue) null else PlayerSheet.Queue },
-        )
-    }
-    SideEffect { queueEntry.surfaceActive = keyboardSurfaceActive }
-    DisposableEffect(queueEntry) {
-        QueueToggleRegistry.register(queueEntry)
-        onDispose { QueueToggleRegistry.unregister(queueEntry) }
-    }
     val more = rememberPlayerMoreSheetState()
     var isImmersiveActive by remember { mutableStateOf(false) }
 

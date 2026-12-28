@@ -361,14 +361,18 @@ fun QueueContent(
             .background(headerColor),
     ) {
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-        // 使用非紧凑布局，避免 PR #193 的紧凑队列样式。
+        // 仅当标题、首行歌曲和悬浮栏无法同时容纳时收起操作区，列表仍使用常规样式。
+        val rows = if (isSearchActive) 3 else 2
+        val headerHeight = 28.dp + CpSpacing.touchTarget * rows + 8.dp * (rows - 1)
+        val firstSongHeight = 16.dp + CpSpacing.touchTarget * scale
+        val compactHeader = maxHeight < headerHeight + 14.dp + firstSongHeight + 68.dp + 14.dp
         val compact = false
         val iconOnlyActions = maxWidth < 360.dp * scale
-        LaunchedEffect(isSearchActive, searchFocusNonce, compact) {
+        LaunchedEffect(isSearchActive, searchFocusNonce, compactHeader) {
             if (isSearchActive) searchFocusRequester.requestFocus()
         }
         Column(Modifier.fillMaxWidth()) {
-            if (compact) {
+            if (compactHeader) {
                 CompactQueueHeader(
                     count = queue.size,
                     searchActive = isSearchActive,
@@ -471,11 +475,7 @@ fun QueueContent(
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp),
                     state = listState,
-                    contentPadding = if (compact) {
-                        PaddingValues(vertical = 6.dp)
-                    } else {
-                        PaddingValues(top = 14.dp, bottom = 108.dp)
-                    },
+                    contentPadding = PaddingValues(top = 14.dp, bottom = if (compactHeader) 14.dp else 108.dp),
                     verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
                 ) {
                     if (filteredQueue.isEmpty()) {
@@ -554,7 +554,7 @@ fun QueueContent(
             }
         }
 
-        if (!compact) {
+        if (!compactHeader) {
             // ── 更多操作浮层：从上而下的渐暗背景 + 底部三个悬浮矩形按钮 ──
             AnimatedVisibility(
                 visible = showMoreOverlay,

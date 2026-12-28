@@ -42,6 +42,7 @@ import cp.player.app.ui.component.ContentState
 import cp.player.app.ui.component.CpConfirmDialog
 import cp.player.app.ui.component.CpConfirmHost
 import cp.player.app.ui.component.CpRouteScaffold
+import cp.player.app.ui.component.CpSearchFieldHeight
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.LocalContentLayout
 import cp.player.app.ui.component.PlaylistOptionsSheet
@@ -49,6 +50,7 @@ import cp.player.app.ui.component.SongDetailInfoDialog
 import cp.player.app.ui.component.SongMetadataEditorDialog
 import cp.player.app.ui.component.SongOptionsSheet
 import cp.player.app.ui.component.contentLayout
+import cp.player.app.ui.component.isCompactHeight
 import cp.player.app.ui.component.rememberConfirmState
 import cp.player.app.ui.component.songShareText
 import cp.player.app.ui.model.DownloadsScreenModel
@@ -404,7 +406,7 @@ internal fun LocalLibraryTab(
                     modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
                         .padding(
                             horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal,
-                            vertical = 4.dp,
+                            vertical = if (isCompactHeight()) 0.dp else 4.dp,
                         ),
                     compactNarrow = true,
                 )
@@ -778,8 +780,8 @@ internal fun LocalLibraryFrame(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val room = contentLayout(maxWidth, LocalDensity.current.fontScale)
         val inline = false
-        // 搜索栏和分类行共 112dp，无法并排时为图标操作行再留 48dp。
-        val headerHeight = if (hasActions && !inline) 160.dp else 112.dp
+        // 统计、搜索框、分类和播放键各占一行，超出高度的部分仍可滚动。
+        val headerHeight = if (hasActions && !inline) 20.dp + CpSearchFieldHeight + CpSpacing.touchTarget * 2 else 112.dp
         val controlsLimit = (maxHeight - 160.dp).coerceAtLeast(headerHeight).coerceAtMost(maxHeight * 0.62f)
         CompositionLocalProvider(LocalContentLayout provides room) {
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {

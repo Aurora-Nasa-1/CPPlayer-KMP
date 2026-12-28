@@ -730,7 +730,7 @@ internal class PlaybackMediaLoader(
             scrobbler.updateActiveSummary(mediaId, summary, getSourceId())
             if (restartIfSourceChanged(mediaId, namespace, gen)) return@launch
             val currentLyrics = getState().lyrics
-            val sameSong = previousMediaId != null &&
+            val reuseLyrics = previousMediaId != null &&
                 previousMediaId == mediaId &&
                 currentLyrics is LyricsState.Success
             emit(
@@ -738,16 +738,16 @@ internal class PlaybackMediaLoader(
                     currentTrack = summary,
                     currentIndex = getCurrentIndex(),
                     sourceId = getSourceId(),
-                    lyrics = if (sameSong) currentLyrics else LyricsState.Loading,
-                    activeLyricIndex = if (sameSong) computeLyricIndex(currentLyrics, getState().positionMs) else -1,
+                    lyrics = if (reuseLyrics) currentLyrics else LyricsState.Loading,
+                    activeLyricIndex = if (reuseLyrics) computeLyricIndex(currentLyrics, getState().positionMs) else -1,
                     durationMs = summary?.durationMs?.takeIf { d -> d > 0 } ?: 0L,
-                    positionMs = if (sameSong) getState().positionMs else 0L,
+                    positionMs = if (samePlayback) getState().positionMs else 0L,
                     error = if (summary == null) "无法获取曲目信息" else null,
                     isBuffering = summary != null,
                     isLocalizing = false,
                 )
             )
-            if (!sameSong) {
+            if (!reuseLyrics) {
                 refreshLyrics()
             }
             if (summary == null) {

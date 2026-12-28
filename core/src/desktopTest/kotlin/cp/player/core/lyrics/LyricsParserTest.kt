@@ -90,6 +90,16 @@ class LyricsParserTest {
     }
 
     @Test
+    fun `混合时间戳仅在时分秒读法超出时长时修复`() {
+        val raw = "[00:12:34]甲\n[00:18.50]乙"
+        val short = LyricsParser.parseAuxiliaryLrc(raw, durationMs = 60_000L)
+        assertEquals(listOf(12_340L to "甲", 18_500L to "乙"), short.map { it.time to it.text })
+
+        val long = LyricsParser.parseAuxiliaryLrc(raw, durationMs = 900_000L)
+        assertEquals(listOf(18_500L to "乙", 754_000L to "甲"), long.map { it.time to it.text })
+    }
+
+    @Test
     fun `parseTrackLyrics - YRC 无曲目时长且含乱序和异常翻译行时不丢失有效翻译`() {
         val trackLyrics = TrackLyrics(
             yrc = """

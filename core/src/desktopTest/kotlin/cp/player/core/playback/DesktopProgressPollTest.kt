@@ -178,21 +178,17 @@ class DesktopProgressPollTest {
         // 真实事故：~/.cpplayer/native/ 残留旧 DLL（缺 nativeGetProgress 等新导出），
         // 但搜索顺序排在 app/native 之前 ⇒ 旧 DLL 抢先加载 ⇒ UnsatisfiedLinkError。
         // 持久化目录只能当最后兜底，不能遮蔽工作区里的新 DLL。
-        val source = readSource(
-            "src/desktopMain/kotlin/cp/player/core/playback/DesktopHiResEngine.kt",
-        )
-        val loader = source
-            .substringAfter("private fun tryLoadLibrary()")
-            .substringBefore("\n    fun initEngine")
-        assertTrue(loader.isNotEmpty(), "找不到 tryLoadLibrary 实现")
-        val appNativeIdx = loader.indexOf("app/native/")
-        val cpplayerIdx = loader.indexOf(".cpplayer/native/")
-        assertTrue(appNativeIdx >= 0, "搜索候选必须包含 app/native/ 路径")
-        assertTrue(cpplayerIdx >= 0, "搜索候选必须包含 .cpplayer/native/ 路径")
-        assertTrue(
-            cpplayerIdx > appNativeIdx,
-            ".cpplayer/native/ 必须排在 app/native/ 之后 —— 否则残留旧 DLL 会遮蔽新 DLL",
-        )
+        val name = "rust_lib_flick_player.dll"
+        val candidates = desktopFlickLibraryCandidates(name)
+        val fallback = File(System.getProperty("user.home"), ".cpplayer/native/$name")
+        assertEquals(fallback, candidates.last(), "持久化目录必须是最后一个候选")
+        for (dir in listOf("app/native", "../app/native")) {
+            val workspace = File(System.getProperty("user.dir"), "$dir/$name")
+            assertTrue(
+                candidates.indexOf(workspace) in 0 until candidates.indexOf(fallback),
+                "$workspace 必须存在且优先于 $fallback",
+            )
+        }
     }
 
     @Test
