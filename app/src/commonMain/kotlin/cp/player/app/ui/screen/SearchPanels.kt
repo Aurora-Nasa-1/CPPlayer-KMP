@@ -730,7 +730,7 @@ internal fun SearchKeywordContent(
             }
         }
         else -> {
-            val result = state.result!!
+            val result = state.result
             val count = when (state.searchType) {
                 SearchType.SONG -> result.songs.size
                 SearchType.ALBUM -> result.albums.size

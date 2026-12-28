@@ -14,7 +14,6 @@ internal enum class ContentWidth { Compact, Medium, Expanded, Large, ExtraLarge 
 @Immutable
 internal data class ContentLayout(
     val width: ContentWidth,
-    val short: Boolean,
     val largeText: Boolean,
 ) {
     val sidePadding: Dp
@@ -32,11 +31,13 @@ internal data class ContentLayout(
         }
     val topPadding: Dp
         get() = if (width == ContentWidth.Compact) 12.dp else CpSpacing.pageTop
-    val useWideFeed: Boolean get() = width >= ContentWidth.Medium && !(largeText && width == ContentWidth.Medium)
-    val allowDetailPane: Boolean get() = width >= ContentWidth.Expanded && !(largeText && width == ContentWidth.Expanded)
+    val useWideFeed: Boolean
+        get() = width >= (if (largeText) ContentWidth.Expanded else ContentWidth.Medium)
+    val allowDetailPane: Boolean
+        get() = width >= (if (largeText) ContentWidth.Large else ContentWidth.Expanded)
 }
 
-internal fun contentLayout(width: Dp, height: Dp, fontScale: Float): ContentLayout = ContentLayout(
+internal fun contentLayout(width: Dp, fontScale: Float): ContentLayout = ContentLayout(
     width = when {
         width >= WindowSizeClass.WIDTH_DP_EXTRA_LARGE_LOWER_BOUND.dp -> ContentWidth.ExtraLarge
         width >= WindowSizeClass.WIDTH_DP_LARGE_LOWER_BOUND.dp -> ContentWidth.Large
@@ -44,7 +45,6 @@ internal fun contentLayout(width: Dp, height: Dp, fontScale: Float): ContentLayo
         width >= WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND.dp -> ContentWidth.Medium
         else -> ContentWidth.Compact
     },
-    short = height < WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND.dp,
     largeText = fontScale >= 1.4f,
 )
 

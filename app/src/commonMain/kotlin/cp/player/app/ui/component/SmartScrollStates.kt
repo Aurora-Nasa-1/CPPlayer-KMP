@@ -1,6 +1,7 @@
 package cp.player.app.ui.component
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -38,11 +39,71 @@ import cp.player.core.util.currentTimeMillis
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.yield
+
+@Composable
+private fun smartScrollEnabled(): Boolean {
+    val featureEnabled by FeatureFlags.observe(FeatureFlag.SMART_SCROLL_RETURN).collectAsState()
+    val rememberEnabled by AppModel.rememberPageScrollPositionFlow.collectAsState()
+    return featureEnabled && rememberEnabled && !LocalInspectionMode.current
+}
+
+@Composable
+private fun OnActiveTabReselected(routeKey: String, subKey: String, enabled: Boolean, onTap: suspend () -> Unit) {
+    val nonce = LocalActiveTabTapNonce.current
+    val active by rememberUpdatedState(LocalKeyboardSurfaceActive.current)
+    var handled by remember(routeKey, subKey) { mutableIntStateOf(nonce) }
+    LaunchedEffect(nonce, enabled) {
+        if (nonce == handled) return@LaunchedEffect
+        handled = nonce
+        if (enabled && active) onTap()
+    }
+}
+
+/** 滚动中不逐帧创建快照。恢复完成后在停稳和退出页面时共用同一套位置采集。 */
+@Composable
+private fun <T : Any> ObserveScrollPosition(
+    state: ScrollableState,
+    routeKey: String,
+    subKey: String,
+    enabled: Boolean,
+    ready: Boolean,
+    pendingRestore: () -> Boolean,
+    position: () -> T,
+    onScroll: () -> Unit,
+    save: (T, Boolean) -> Unit,
+) {
+    if (!enabled) return
+    key(state, routeKey, subKey) {
+        val isReady by rememberUpdatedState(ready)
+        val savePosition by rememberUpdatedState(save)
+        LaunchedEffect(Unit) {
+            snapshotFlow { if (state.isScrollInProgress) null else position() }.collect { settled ->
+                if (settled == null) onScroll()
+                else if (isReady && !pendingRestore()) savePosition(settled, false)
+            }
+        }
+        DisposableEffect(Unit) {
+            onDispose {
+                if (isReady) savePosition(position(), true)
+            }
+        }
+    }
+}
+
+/** 首帧已对齐时不滚动，异步加载或删除条目后按最新条数重新定位。 */
+private suspend fun restoreLazyPosition(
+    target: Int,
+    itemCount: () -> Int,
+    aligned: (Int) -> Boolean,
+    scrollTo: suspend (Int) -> Unit,
+) {
+    if (aligned(target)) return
+    awaitScrollRange(itemCount)
+    val total = itemCount()
+    val index = if (total > 0) target.coerceAtMost(total - 1) else target
+    if (!aligned(index)) scrollTo(index)
+}
 
 @Composable
 fun rememberSmartLazyListState(
@@ -58,14 +119,11 @@ fun rememberSmartLazyListState(
     listState: LazyListState? = null,
     hintOnlyRestore: Boolean = false,
 ): SmartLazyListHandle {
-    val featureEnabled by FeatureFlags.observe(FeatureFlag.SMART_SCROLL_RETURN).collectAsState()
-    val rememberEnabled by AppModel.rememberPageScrollPositionFlow.collectAsState()
+    val activeEnabled = smartScrollEnabled()
     val smartPredictionEnabled by AppModel.smartReturnPredictionFlow.collectAsState()
-    val activeEnabled = featureEnabled && rememberEnabled && !LocalInspectionMode.current
 
     val effectiveReturnMode = rememberEffectiveReturnMode(routeKey, subKey)
     val playerReturnNonce = LocalPlayerReturnNonce.current
-    val activeTabTapNonce = LocalActiveTabTapNonce.current
     val navVisibilityScope = LocalNavAnimatedVisibilityScope.current
     val sourceGen by AppModel.sourceGeneration.collectAsState()
     val accountGen by AppModel.accountGeneration.collectAsState()
@@ -94,11 +152,8 @@ fun rememberSmartLazyListState(
 
     val itemKeysState = rememberUpdatedState(itemKeys)
     val headerCountState = rememberUpdatedState(headerCount)
-    val isReadyState = rememberUpdatedState(isContentReady)
     val sourceGenState = rememberUpdatedState(sourceGen.toLong())
     val accountGenState = rememberUpdatedState(accountGen.toLong())
-    val queueSourceState = rememberUpdatedState(queueSourceKey)
-    val surfaceActiveState = rememberUpdatedState(LocalKeyboardSurfaceActive.current)
 
     var highlightedKey by remember(routeKey, subKey) { mutableStateOf<String?>(null) }
     var activePill by remember(routeKey, subKey) { mutableStateOf<SmartScrollPill?>(null) }
@@ -110,88 +165,53 @@ fun rememberSmartLazyListState(
 
     val suppressFocus = activeEnabled && effectiveReturnMode == ReturnMode.POP
 
-    // 滚动停稳时防抖保存语义快照（不每帧分配）
-    LaunchedEffect(listState, routeKey, subKey, activeEnabled) {
-        if (!activeEnabled) return@LaunchedEffect
-        snapshotFlow {
-            Triple(
-                listState.isScrollInProgress,
-                listState.firstVisibleItemIndex,
-                listState.firstVisibleItemScrollOffset,
-            )
-        }
-            .distinctUntilChanged()
-            .collect { (scrolling, index, offset) ->
-                if (scrolling) {
-                    userScrolledBeforeHint = true
-                    if (activePill != null) activePill = null
-                    return@collect
-                }
-                if (!isReadyState.value) return@collect
-                // 等页面刚恢复完再采集，避免骨架首帧的 (0,0) 覆盖历史快照
-                if (pendingRestore) return@collect
-                val total = listState.layoutInfo.totalItemsCount
-                if (total <= 0) return@collect
-                val snap = buildLazySnapshot(
-                    routeKey = routeKey,
-                    subKey = subKey,
-                    index = index,
-                    offsetPx = offset,
-                    itemKeys = itemKeysState.value,
-                    headerCount = headerCountState.value,
-                    totalItemCount = total,
-                    queueSourceKey = queueSourceState.value,
-                    sourceGen = sourceGenState.value,
-                    accountGen = accountGenState.value,
-                    exitReason = ExitReason.BACKGROUNDED,
-                    focusedItemKey = null,
-                    sectionIdProvider = sectionIdOfIndex,
-                )
-                NavigationAnchorStore.save(snap)
-            }
+    ObserveScrollPosition(
+        listState, routeKey, subKey, activeEnabled, isContentReady,
+        pendingRestore = { pendingRestore },
+        position = { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset },
+        onScroll = {
+            userScrolledBeforeHint = true
+            activePill = null
+        },
+    ) { (index, offset), exiting ->
+        val total = listState.layoutInfo.totalItemsCount
+        if (total == 0) return@ObserveScrollPosition
+        val hint = if (exiting) NavigationAnchorStore.consumeFreshExitHint(routeKey) else null
+        val snapshot = buildLazySnapshot(
+            routeKey = routeKey,
+            subKey = subKey,
+            index = index,
+            offsetPx = offset,
+            itemKeys = itemKeys,
+            headerCount = headerCount,
+            totalItemCount = total,
+            queueSourceKey = queueSourceKey,
+            sourceGen = sourceGen.toLong(),
+            accountGen = accountGen.toLong(),
+            exitReason = hint?.first ?: ExitReason.BACKGROUNDED,
+            focusedItemKey = hint?.second,
+            sectionIdProvider = sectionIdOfIndex,
+        )
+        NavigationAnchorStore.save(snapshot)
     }
 
-    // 离开组合前保存最终位置与 ExitReason
-    DisposableEffect(routeKey, subKey, activeEnabled) {
-        onDispose {
-            if (!activeEnabled || !isReadyState.value) return@onDispose
-            val total = listState.layoutInfo.totalItemsCount
-            if (total <= 0) return@onDispose
-            val hint = NavigationAnchorStore.consumeFreshExitHint(routeKey)
-            val snap = buildLazySnapshot(
-                routeKey = routeKey,
-                subKey = subKey,
-                index = listState.firstVisibleItemIndex,
-                offsetPx = listState.firstVisibleItemScrollOffset,
-                itemKeys = itemKeysState.value,
-                headerCount = headerCountState.value,
-                totalItemCount = total,
-                queueSourceKey = queueSourceState.value,
-                sourceGen = sourceGenState.value,
-                accountGen = accountGenState.value,
-                exitReason = hint?.first ?: ExitReason.BACKGROUNDED,
-                focusedItemKey = hint?.second,
-                sectionIdProvider = sectionIdOfIndex,
-            )
-            NavigationAnchorStore.save(snap)
-        }
-    }
-
-    // 数据就绪 + 进入页面时的智能策略执行
     LaunchedEffect(routeKey, subKey, isContentReady, activeEnabled, effectiveReturnMode, smartPredictionEnabled) {
         if (!activeEnabled) {
             pendingRestore = false
             return@LaunchedEffect
         }
-        if (!isContentReady) return@LaunchedEffect
-        if (initializedEntry) return@LaunchedEffect
+        if (!isContentReady || initializedEntry) return@LaunchedEffect
         initializedEntry = true
         val isInPlaceSubSwitch = lastRestoredSubKey != null && lastRestoredSubKey != subKey
         lastRestoredSubKey = subKey
+        suspend fun resetOnSubSwitch() {
+            if (isInPlaceSubSwitch && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
+                listState.scrollToItem(0)
+            }
+        }
 
         try {
-            val snapshot = NavigationAnchorStore.get(routeKey, subKey)
-                ?: if (subKey.isNotBlank()) NavigationAnchorStore.get(routeKey, "") else null
+            val snapshot = restoreSnapshot(routeKey, subKey)
             val pb = currentPlaybackContext()
             val keys = itemKeysState.value
             val strategy = ReturnIntentPredictor.predict(
@@ -211,18 +231,11 @@ fun rememberSmartLazyListState(
                 ),
             )
             when (strategy) {
-                ReturnStrategy.StayAtTop -> {
-                    if (isInPlaceSubSwitch && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
-                        runCatching { listState.scrollToItem(0, 0) }
-                    }
-                }
+                ReturnStrategy.StayAtTop -> resetOnSubSwitch()
                 is ReturnStrategy.RestoreAnchor -> {
                     val targetListIdx = (strategy.targetIndex + headerCountState.value).coerceAtLeast(0)
-                    val shouldAnimate = !hadContentAtEntry || strategy.reconciledFromDeletion
                     if (hintOnlyRestore) {
-                        if (isInPlaceSubSwitch && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
-                            runCatching { listState.scrollToItem(0, 0) }
-                        }
+                        resetOnSubSwitch()
                         val currentIdx = listState.firstVisibleItemIndex
                         if (abs(targetListIdx - currentIdx) >= 3) {
                             awaitTransitionSettled(navVisibilityScope)
@@ -238,43 +251,30 @@ fun rememberSmartLazyListState(
                                 )
                             }
                         }
-                    } else if (targetListIdx > 0 || strategy.offsetPx > 0) {
-                        if (shouldAnimate) {
-                            awaitTransitionSettled(navVisibilityScope)
-                            runCatching { smoothScrollToItem(listState, targetListIdx, strategy.offsetPx) }
-                        } else {
-                            // 若首帧已同步对齐则不再重复 scrollToItem，避免转场中途硬位移；
-                            // 仅在外部传入 listState 未对齐时兜底定位。
-                            val alreadyAligned = listState.firstVisibleItemIndex == targetListIdx &&
-                                abs(listState.firstVisibleItemScrollOffset - strategy.offsetPx) <= 4
-                            if (!alreadyAligned) {
-                                runCatching {
-                                    ensureLazyItemsReady(listState)
-                                    val total = listState.layoutInfo.totalItemsCount
-                                    val clamped = if (total > 0) targetListIdx.coerceIn(0, total - 1) else targetListIdx
-                                    if (listState.firstVisibleItemIndex != clamped ||
-                                        abs(listState.firstVisibleItemScrollOffset - strategy.offsetPx) > 4
-                                    ) {
-                                        listState.scrollToItem(clamped, strategy.offsetPx)
-                                    }
-                                }
-                            }
-                            if (strategy.highlightKey != null || (strategy.jumpToPlayingTrackId != null && strategy.jumpToPlayingIndex != null)) {
-                                awaitTransitionSettled(navVisibilityScope)
-                            }
-                        }
-                    } else if (isInPlaceSubSwitch && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
-                        runCatching { listState.scrollToItem(0, 0) }
-                        if (strategy.highlightKey != null || (strategy.jumpToPlayingTrackId != null && strategy.jumpToPlayingIndex != null)) {
-                            awaitTransitionSettled(navVisibilityScope)
-                        }
-                    } else if (strategy.highlightKey != null || (strategy.jumpToPlayingTrackId != null && strategy.jumpToPlayingIndex != null)) {
-                        awaitTransitionSettled(navVisibilityScope)
+                        return@LaunchedEffect
                     }
-                    if (!hintOnlyRestore && strategy.highlightKey != null) {
-                        highlightedKey = strategy.highlightKey
+
+                    val atTop = targetListIdx == 0 && strategy.offsetPx <= 0
+                    val animate = !atTop && (!hadContentAtEntry || strategy.reconciledFromDeletion)
+                    when {
+                        atTop -> resetOnSubSwitch()
+                        animate -> {
+                            awaitTransitionSettled(navVisibilityScope)
+                            smoothScrollToItem(listState, targetListIdx, strategy.offsetPx)
+                        }
+                        else -> restoreLazyPosition(
+                            target = targetListIdx,
+                            itemCount = { listState.layoutInfo.totalItemsCount },
+                            aligned = { index ->
+                                listState.firstVisibleItemIndex == index &&
+                                    abs(listState.firstVisibleItemScrollOffset - strategy.offsetPx) <= 4
+                            },
+                        ) { listState.scrollToItem(it, strategy.offsetPx) }
                     }
-                    if (!hintOnlyRestore && strategy.jumpToPlayingTrackId != null && strategy.jumpToPlayingIndex != null) {
+                    val offerJump = strategy.jumpToPlayingTrackId != null && strategy.jumpToPlayingIndex != null
+                    if (!animate && (strategy.highlightKey != null || offerJump)) awaitTransitionSettled(navVisibilityScope)
+                    strategy.highlightKey?.let { highlightedKey = it }
+                    if (offerJump) {
                         activePill = SmartScrollPill.JumpToPlaying(
                             targetIndex = strategy.jumpToPlayingIndex + headerCountState.value,
                             trackId = strategy.jumpToPlayingTrackId,
@@ -298,16 +298,14 @@ fun rememberSmartLazyListState(
                         }
                     } else {
                         awaitTransitionSettled(navVisibilityScope)
-                        runCatching { smoothScrollToItem(listState, targetListIdx) }
+                        smoothScrollToItem(listState, targetListIdx)
                         if (strategy.highlight) {
                             highlightedKey = strategy.trackId
                         }
                     }
                 }
                 is ReturnStrategy.OfferResumePill -> {
-                    if (isInPlaceSubSwitch && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
-                        runCatching { listState.scrollToItem(0, 0) }
-                    }
+                    resetOnSubSwitch()
                     val targetListIdx = (strategy.targetIndex + headerCountState.value).coerceAtLeast(0)
                     val hasPlayingPill = strategy.jumpToPlayingTrackId != null && strategy.jumpToPlayingIndex != null
                     if (hasPlayingPill || targetListIdx > 0) {
@@ -393,7 +391,7 @@ fun rememberSmartLazyListState(
                         }
                     }
                 } else {
-                    runCatching { smoothScrollToItem(listState, targetListIdx) }
+                    smoothScrollToItem(listState, targetListIdx)
                     if (strategy.highlight) highlightedKey = strategy.trackId
                 }
             }
@@ -411,15 +409,10 @@ fun rememberSmartLazyListState(
         }
     }
 
-    // 重复点击当前激活 Tab 时平滑回顶（仅限当前活跃表面，避免多 Tab 常驻时误触其他后台 Tab）
-    var handledTabTapNonce by remember(routeKey, subKey) { mutableIntStateOf(activeTabTapNonce) }
-    LaunchedEffect(activeTabTapNonce, respondToActiveTabTap) {
-        if (activeTabTapNonce == handledTabTapNonce) return@LaunchedEffect
-        handledTabTapNonce = activeTabTapNonce
-        if (!respondToActiveTabTap || !surfaceActiveState.value) return@LaunchedEffect
+    OnActiveTabReselected(routeKey, subKey, respondToActiveTabTap) {
         activePill = null
         if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
-            runCatching { smoothScrollToItem(listState, 0) }
+            smoothScrollToItem(listState, 0)
         }
     }
 
@@ -440,7 +433,7 @@ fun rememberSmartLazyListState(
     }
 
     val scope = rememberCoroutineScope()
-    return remember(listState, routeKey, scope) {
+    return remember(listState, routeKey, subKey, suppressFocus, scope) {
         SmartLazyListHandle(
             listState = listState,
             routeKey = routeKey,
@@ -451,11 +444,11 @@ fun rememberSmartLazyListState(
                 scope.launch {
                     when (pill) {
                         is SmartScrollPill.ResumePosition -> {
-                            runCatching { smoothScrollToItem(listState, pill.targetIndex, pill.offsetPx) }
+                            smoothScrollToItem(listState, pill.targetIndex, pill.offsetPx)
                             pill.highlightKey?.let { highlightedKey = it }
                         }
                         is SmartScrollPill.JumpToPlaying -> {
-                            runCatching { smoothScrollToItem(listState, pill.targetIndex) }
+                            smoothScrollToItem(listState, pill.targetIndex)
                             highlightedKey = pill.trackId
                         }
                     }
@@ -479,13 +472,10 @@ fun rememberSmartScrollState(
     resolveScrollForSection: ((String) -> Int?)? = null,
     scrollState: ScrollState? = null,
 ): SmartScrollHandle {
-    val featureEnabled by FeatureFlags.observe(FeatureFlag.SMART_SCROLL_RETURN).collectAsState()
-    val rememberEnabled by AppModel.rememberPageScrollPositionFlow.collectAsState()
+    val activeEnabled = smartScrollEnabled()
     val smartPredictionEnabled by AppModel.smartReturnPredictionFlow.collectAsState()
-    val activeEnabled = featureEnabled && rememberEnabled && !LocalInspectionMode.current
 
     val effectiveReturnMode = rememberEffectiveReturnMode(routeKey, subKey)
-    val activeTabTapNonce = LocalActiveTabTapNonce.current
     val navVisibilityScope = LocalNavAnimatedVisibilityScope.current
     val sourceGen by AppModel.sourceGeneration.collectAsState()
     val accountGen by AppModel.accountGeneration.collectAsState()
@@ -510,65 +500,36 @@ fun rememberSmartScrollState(
         rememberScrollState(initial = initialScrollPx)
     }
 
-    val isReadyState = rememberUpdatedState(isContentReady)
     val sourceGenState = rememberUpdatedState(sourceGen.toLong())
     val accountGenState = rememberUpdatedState(accountGen.toLong())
-    val surfaceActiveState = rememberUpdatedState(LocalKeyboardSurfaceActive.current)
     var activePill by remember(routeKey, subKey) { mutableStateOf<SmartScrollPill?>(null) }
     var pendingRestore by remember(routeKey, subKey) { mutableStateOf(activeEnabled) }
     var initializedEntry by remember(routeKey, subKey) { mutableStateOf(false) }
     val hadContentAtEntry = remember(routeKey, subKey) { isContentReady }
     var lastRestoredSubKey by remember(routeKey) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(scrollState, routeKey, subKey, activeEnabled) {
-        if (!activeEnabled) return@LaunchedEffect
-        snapshotFlow { scrollState.isScrollInProgress to scrollState.value }
-            .distinctUntilChanged()
-            .collect { (scrolling, value) ->
-                if (scrolling) {
-                    if (activePill != null) activePill = null
-                    return@collect
-                }
-                if (!isReadyState.value || pendingRestore) return@collect
-                val maxVal = scrollState.maxValue
-                val fraction = if (maxVal > 0) (value.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f) else 0f
-                val snap = PageAnchorSnapshot(
-                    routeKey = routeKey,
-                    subKey = subKey,
-                    scrollValuePx = value,
-                    viewportFraction = fraction,
-                    sectionId = resolveSectionAtScroll?.invoke(value),
-                    sourceGen = sourceGenState.value,
-                    accountGen = accountGenState.value,
-                    savedAtMs = currentTimeMillis(),
-                    userScrolled = value > 24,
-                )
-                NavigationAnchorStore.save(snap, persistIfEligible = false)
-            }
-    }
-
-    DisposableEffect(routeKey, subKey, activeEnabled) {
-        onDispose {
-            if (!activeEnabled || !isReadyState.value) return@onDispose
-            val value = scrollState.value
-            val maxVal = scrollState.maxValue
-            val fraction = if (maxVal > 0) (value.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f) else 0f
-            val hint = NavigationAnchorStore.consumeFreshExitHint(routeKey)
-            val snap = PageAnchorSnapshot(
-                routeKey = routeKey,
-                subKey = subKey,
-                scrollValuePx = value,
-                viewportFraction = fraction,
-                sectionId = resolveSectionAtScroll?.invoke(value),
-                exitReason = hint?.first ?: ExitReason.BACKGROUNDED,
-                focusedItemKey = hint?.second,
-                sourceGen = sourceGenState.value,
-                accountGen = accountGenState.value,
-                savedAtMs = currentTimeMillis(),
-                userScrolled = value > 24,
-            )
-            NavigationAnchorStore.save(snap, persistIfEligible = false)
-        }
+    ObserveScrollPosition(
+        scrollState, routeKey, subKey, activeEnabled, isContentReady,
+        pendingRestore = { pendingRestore },
+        position = { scrollState.value },
+        onScroll = { activePill = null },
+    ) { value, exiting ->
+        val maxVal = scrollState.maxValue
+        val hint = if (exiting) NavigationAnchorStore.consumeFreshExitHint(routeKey) else null
+        val snapshot = PageAnchorSnapshot(
+            routeKey = routeKey,
+            subKey = subKey,
+            scrollValuePx = value,
+            viewportFraction = if (maxVal > 0) value.toFloat() / maxVal else 0f,
+            sectionId = resolveSectionAtScroll?.invoke(value),
+            exitReason = hint?.first ?: ExitReason.BACKGROUNDED,
+            focusedItemKey = hint?.second,
+            sourceGen = sourceGen.toLong(),
+            accountGen = accountGen.toLong(),
+            savedAtMs = currentTimeMillis(),
+            userScrolled = value > 24,
+        )
+        NavigationAnchorStore.save(snapshot, persistIfEligible = false)
     }
 
     LaunchedEffect(routeKey, subKey, isContentReady, activeEnabled, effectiveReturnMode, smartPredictionEnabled) {
@@ -580,10 +541,14 @@ fun rememberSmartScrollState(
         initializedEntry = true
         val isInPlaceSubSwitch = lastRestoredSubKey != null && lastRestoredSubKey != subKey
         lastRestoredSubKey = subKey
+        suspend fun resetOnSubSwitch() {
+            if (isInPlaceSubSwitch && scrollState.value > 0) {
+                scrollState.scrollTo(0)
+            }
+        }
 
         try {
-            val snapshot = NavigationAnchorStore.get(routeKey, subKey)
-                ?: if (subKey.isNotBlank()) NavigationAnchorStore.get(routeKey, "") else null
+            val snapshot = restoreSnapshot(routeKey, subKey)
             val strategy = ReturnIntentPredictor.predict(
                 snapshot = snapshot,
                 ctx = ReturnContext(
@@ -608,26 +573,20 @@ fun rememberSmartScrollState(
                     if (targetY > 0) {
                         if (!hadContentAtEntry || strategy.reconciledFromDeletion) {
                             awaitTransitionSettled(navVisibilityScope)
-                            runCatching { smoothScrollTo(scrollState, targetY) }
+                            smoothScrollTo(scrollState, targetY)
                         } else if (abs(scrollState.value - targetY) > 4) {
-                            if (scrollState.maxValue == 0) {
-                                withTimeoutOrNull(350L) {
-                                    snapshotFlow { scrollState.maxValue }.first { it > 0 }
-                                } ?: yield()
-                            }
+                            awaitScrollRange { scrollState.maxValue }
                             val clampedY = targetY.coerceIn(0, scrollState.maxValue)
                             if (abs(scrollState.value - clampedY) > 4) {
-                                runCatching { scrollState.scrollTo(clampedY) }
+                                scrollState.scrollTo(clampedY)
                             }
                         }
-                    } else if (isInPlaceSubSwitch && scrollState.value > 0) {
-                        runCatching { scrollState.scrollTo(0) }
+                    } else {
+                        resetOnSubSwitch()
                     }
                 }
                 is ReturnStrategy.OfferResumePill -> {
-                    if (isInPlaceSubSwitch && scrollState.value > 0) {
-                        runCatching { scrollState.scrollTo(0) }
-                    }
+                    resetOnSubSwitch()
                     val sectionY = strategy.sectionId?.let { resolveScrollForSection?.invoke(it) }
                     val targetY = sectionY ?: strategy.scrollValuePx
                     if (targetY > 240) {
@@ -640,11 +599,7 @@ fun rememberSmartScrollState(
                         )
                     }
                 }
-                ReturnStrategy.StayAtTop -> {
-                    if (isInPlaceSubSwitch && scrollState.value > 0) {
-                        runCatching { scrollState.scrollTo(0) }
-                    }
-                }
+                ReturnStrategy.StayAtTop -> resetOnSubSwitch()
                 else -> Unit
             }
         } finally {
@@ -652,14 +607,10 @@ fun rememberSmartScrollState(
         }
     }
 
-    var handledTabTapNonce by remember(routeKey, subKey) { mutableIntStateOf(activeTabTapNonce) }
-    LaunchedEffect(activeTabTapNonce, respondToActiveTabTap) {
-        if (activeTabTapNonce == handledTabTapNonce) return@LaunchedEffect
-        handledTabTapNonce = activeTabTapNonce
-        if (!respondToActiveTabTap || !surfaceActiveState.value) return@LaunchedEffect
+    OnActiveTabReselected(routeKey, subKey, respondToActiveTabTap) {
         activePill = null
         if (scrollState.value > 0) {
-            runCatching { smoothScrollTo(scrollState, 0) }
+            smoothScrollTo(scrollState, 0)
         }
     }
 
@@ -671,7 +622,7 @@ fun rememberSmartScrollState(
     }
 
     val scope = rememberCoroutineScope()
-    return remember(scrollState, routeKey, scope) {
+    return remember(scrollState, routeKey, subKey, scope) {
         SmartScrollHandle(
             scrollState = scrollState,
             routeKey = routeKey,
@@ -680,7 +631,7 @@ fun rememberSmartScrollState(
                 val pill = activePill as? SmartScrollPill.ResumePosition ?: return@SmartScrollHandle
                 activePill = null
                 scope.launch {
-                    runCatching { smoothScrollTo(scrollState, pill.scrollValuePx) }
+                    smoothScrollTo(scrollState, pill.scrollValuePx)
                 }
             },
             pillState = { activePill },
@@ -698,13 +649,10 @@ fun rememberSmartLazyGridState(
     respondToActiveTabTap: Boolean = false,
     gridState: LazyGridState? = null,
 ): SmartLazyGridHandle {
-    val featureEnabled by FeatureFlags.observe(FeatureFlag.SMART_SCROLL_RETURN).collectAsState()
-    val rememberEnabled by AppModel.rememberPageScrollPositionFlow.collectAsState()
+    val activeEnabled = smartScrollEnabled()
     val smartPredictionEnabled by AppModel.smartReturnPredictionFlow.collectAsState()
-    val activeEnabled = featureEnabled && rememberEnabled && !LocalInspectionMode.current
 
     val effectiveReturnMode = rememberEffectiveReturnMode(routeKey, subKey)
-    val activeTabTapNonce = LocalActiveTabTapNonce.current
     val navVisibilityScope = LocalNavAnimatedVisibilityScope.current
     val sourceGen by AppModel.sourceGeneration.collectAsState()
     val accountGen by AppModel.accountGeneration.collectAsState()
@@ -732,10 +680,8 @@ fun rememberSmartLazyGridState(
 
     val itemKeysState = rememberUpdatedState(itemKeys)
     val headerCountState = rememberUpdatedState(headerCount)
-    val isReadyState = rememberUpdatedState(isContentReady)
     val sourceGenState = rememberUpdatedState(sourceGen.toLong())
     val accountGenState = rememberUpdatedState(accountGen.toLong())
-    val surfaceActiveState = rememberUpdatedState(LocalKeyboardSurfaceActive.current)
 
     var activePill by remember(routeKey, subKey) { mutableStateOf<SmartScrollPill?>(null) }
     var pendingRestore by remember(routeKey, subKey) { mutableStateOf(activeEnabled) }
@@ -743,64 +689,30 @@ fun rememberSmartLazyGridState(
     val hadContentAtEntry = remember(routeKey, subKey) { isContentReady }
     var lastRestoredSubKey by remember(routeKey) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(gridState, routeKey, subKey, activeEnabled) {
-        if (!activeEnabled) return@LaunchedEffect
-        snapshotFlow {
-            Triple(
-                gridState.isScrollInProgress,
-                gridState.firstVisibleItemIndex,
-                gridState.firstVisibleItemScrollOffset,
-            )
-        }
-            .distinctUntilChanged()
-            .collect { (scrolling, index, offset) ->
-                if (scrolling) {
-                    if (activePill != null) activePill = null
-                    return@collect
-                }
-                if (!isReadyState.value || pendingRestore) return@collect
-                val total = gridState.layoutInfo.totalItemsCount
-                if (total <= 0) return@collect
-                val snap = buildLazySnapshot(
-                    routeKey = routeKey,
-                    subKey = subKey,
-                    index = index,
-                    offsetPx = offset,
-                    itemKeys = itemKeysState.value,
-                    headerCount = headerCountState.value,
-                    totalItemCount = total,
-                    queueSourceKey = null,
-                    sourceGen = sourceGenState.value,
-                    accountGen = accountGenState.value,
-                    exitReason = ExitReason.BACKGROUNDED,
-                    focusedItemKey = null,
-                )
-                NavigationAnchorStore.save(snap)
-            }
-    }
-
-    DisposableEffect(routeKey, subKey, activeEnabled) {
-        onDispose {
-            if (!activeEnabled || !isReadyState.value) return@onDispose
-            val total = gridState.layoutInfo.totalItemsCount
-            if (total <= 0) return@onDispose
-            val hint = NavigationAnchorStore.consumeFreshExitHint(routeKey)
-            val snap = buildLazySnapshot(
-                routeKey = routeKey,
-                subKey = subKey,
-                index = gridState.firstVisibleItemIndex,
-                offsetPx = gridState.firstVisibleItemScrollOffset,
-                itemKeys = itemKeysState.value,
-                headerCount = headerCountState.value,
-                totalItemCount = total,
-                queueSourceKey = null,
-                sourceGen = sourceGenState.value,
-                accountGen = accountGenState.value,
-                exitReason = hint?.first ?: ExitReason.BACKGROUNDED,
-                focusedItemKey = hint?.second,
-            )
-            NavigationAnchorStore.save(snap)
-        }
+    ObserveScrollPosition(
+        gridState, routeKey, subKey, activeEnabled, isContentReady,
+        pendingRestore = { pendingRestore },
+        position = { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset },
+        onScroll = { activePill = null },
+    ) { (index, offset), exiting ->
+        val total = gridState.layoutInfo.totalItemsCount
+        if (total == 0) return@ObserveScrollPosition
+        val hint = if (exiting) NavigationAnchorStore.consumeFreshExitHint(routeKey) else null
+        val snapshot = buildLazySnapshot(
+            routeKey = routeKey,
+            subKey = subKey,
+            index = index,
+            offsetPx = offset,
+            itemKeys = itemKeys,
+            headerCount = headerCount,
+            totalItemCount = total,
+            queueSourceKey = null,
+            sourceGen = sourceGen.toLong(),
+            accountGen = accountGen.toLong(),
+            exitReason = hint?.first ?: ExitReason.BACKGROUNDED,
+            focusedItemKey = hint?.second,
+        )
+        NavigationAnchorStore.save(snapshot)
     }
 
     LaunchedEffect(routeKey, subKey, isContentReady, activeEnabled, effectiveReturnMode, smartPredictionEnabled) {
@@ -812,10 +724,14 @@ fun rememberSmartLazyGridState(
         initializedEntry = true
         val isInPlaceSubSwitch = lastRestoredSubKey != null && lastRestoredSubKey != subKey
         lastRestoredSubKey = subKey
+        suspend fun resetOnSubSwitch() {
+            if (isInPlaceSubSwitch && (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0)) {
+                gridState.scrollToItem(0)
+            }
+        }
 
         try {
-            val snapshot = NavigationAnchorStore.get(routeKey, subKey)
-                ?: if (subKey.isNotBlank()) NavigationAnchorStore.get(routeKey, "") else null
+            val snapshot = restoreSnapshot(routeKey, subKey)
             val keys = itemKeysState.value
             val strategy = ReturnIntentPredictor.predict(
                 snapshot = snapshot,
@@ -830,42 +746,30 @@ fun rememberSmartLazyGridState(
                 ),
             )
             when (strategy) {
-                ReturnStrategy.StayAtTop -> {
-                    if (isInPlaceSubSwitch && (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0)) {
-                        runCatching { gridState.scrollToItem(0, 0) }
-                    }
-                }
+                ReturnStrategy.StayAtTop -> resetOnSubSwitch()
                 is ReturnStrategy.RestoreAnchor -> {
                     val targetGridIdx = (strategy.targetIndex + headerCountState.value).coerceAtLeast(0)
                     if (targetGridIdx > 0 || strategy.offsetPx > 0) {
                         val shouldAnimate = !hadContentAtEntry || strategy.reconciledFromDeletion
                         if (shouldAnimate) {
                             awaitTransitionSettled(navVisibilityScope)
-                            runCatching { smoothScrollToItem(gridState, targetGridIdx, strategy.offsetPx) }
+                            smoothScrollToItem(gridState, targetGridIdx, strategy.offsetPx)
                         } else {
-                            val alreadyAligned = gridState.firstVisibleItemIndex == targetGridIdx &&
-                                abs(gridState.firstVisibleItemScrollOffset - strategy.offsetPx) <= 4
-                            if (!alreadyAligned) {
-                                runCatching {
-                                    ensureLazyGridItemsReady(gridState)
-                                    val total = gridState.layoutInfo.totalItemsCount
-                                    val clamped = if (total > 0) targetGridIdx.coerceIn(0, total - 1) else targetGridIdx
-                                    if (gridState.firstVisibleItemIndex != clamped ||
-                                        abs(gridState.firstVisibleItemScrollOffset - strategy.offsetPx) > 4
-                                    ) {
-                                        gridState.scrollToItem(clamped, strategy.offsetPx)
-                                    }
-                                }
-                            }
+                            restoreLazyPosition(
+                                target = targetGridIdx,
+                                itemCount = { gridState.layoutInfo.totalItemsCount },
+                                aligned = { index ->
+                                    gridState.firstVisibleItemIndex == index &&
+                                        abs(gridState.firstVisibleItemScrollOffset - strategy.offsetPx) <= 4
+                                },
+                            ) { gridState.scrollToItem(it, strategy.offsetPx) }
                         }
-                    } else if (isInPlaceSubSwitch && (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0)) {
-                        runCatching { gridState.scrollToItem(0, 0) }
+                    } else {
+                        resetOnSubSwitch()
                     }
                 }
                 is ReturnStrategy.OfferResumePill -> {
-                    if (isInPlaceSubSwitch && (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0)) {
-                        runCatching { gridState.scrollToItem(0, 0) }
-                    }
+                    resetOnSubSwitch()
                     val targetGridIdx = (strategy.targetIndex + headerCountState.value).coerceAtLeast(0)
                     if (targetGridIdx > 0) {
                         awaitTransitionSettled(navVisibilityScope)
@@ -884,19 +788,15 @@ fun rememberSmartLazyGridState(
         }
     }
 
-    var handledTabTapNonce by remember(routeKey, subKey) { mutableIntStateOf(activeTabTapNonce) }
-    LaunchedEffect(activeTabTapNonce, respondToActiveTabTap) {
-        if (activeTabTapNonce == handledTabTapNonce) return@LaunchedEffect
-        handledTabTapNonce = activeTabTapNonce
-        if (!respondToActiveTabTap || !surfaceActiveState.value) return@LaunchedEffect
+    OnActiveTabReselected(routeKey, subKey, respondToActiveTabTap) {
         activePill = null
         if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
-            runCatching { smoothScrollToItem(gridState, 0) }
+            smoothScrollToItem(gridState, 0)
         }
     }
 
     val scope = rememberCoroutineScope()
-    return remember(gridState, routeKey, scope) {
+    return remember(gridState, routeKey, subKey, scope) {
         SmartLazyGridHandle(
             gridState = gridState,
             routeKey = routeKey,
@@ -905,7 +805,7 @@ fun rememberSmartLazyGridState(
                 val pill = activePill as? SmartScrollPill.ResumePosition ?: return@SmartLazyGridHandle
                 activePill = null
                 scope.launch {
-                    runCatching { smoothScrollToItem(gridState, pill.targetIndex, pill.offsetPx) }
+                    smoothScrollToItem(gridState, pill.targetIndex, pill.offsetPx)
                 }
             },
             pillState = { activePill },

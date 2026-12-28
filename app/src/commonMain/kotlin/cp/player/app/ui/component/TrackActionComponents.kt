@@ -204,7 +204,7 @@ internal fun SecondaryActionChip(
     ) {
         Row(
             modifier = Modifier
-                .heightIn(min = TrackListMetrics.secondaryRowHeight)
+                .heightIn(min = 36.dp)
                 .padding(horizontal = if (label.isEmpty()) 9.dp else 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,

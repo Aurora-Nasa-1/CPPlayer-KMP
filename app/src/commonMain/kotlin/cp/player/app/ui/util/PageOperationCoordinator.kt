@@ -1,6 +1,10 @@
 package cp.player.app.ui.util
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /**
@@ -256,15 +260,11 @@ object PageRefreshRegistry {
         var surfaceActive: Boolean,
         var isVisibleAndLaidOut: Boolean = false,
         val onRefresh: () -> Unit,
-    ) {
-        internal var sequence: Long = 0L
-    }
+    )
 
     private val entries = mutableListOf<Entry>()
-    private var nextSequence = 0L
 
     fun register(entry: Entry): Entry {
-        entry.sequence = ++nextSequence
         entries.add(entry)
         return entry
     }
@@ -274,10 +274,7 @@ object PageRefreshRegistry {
     }
 
     fun dispatch(): Boolean {
-        val target = entries
-            .filter { it.surfaceActive && it.isVisibleAndLaidOut }
-            .maxByOrNull { it.sequence }
-            ?: return false
+        val target = entries.lastOrNull { it.surfaceActive && it.isVisibleAndLaidOut } ?: return false
         target.onRefresh()
         return true
     }
@@ -287,44 +284,33 @@ object PageRefreshRegistry {
     }
 }
 
-/**
- * 页内搜索框聚焦注册表（例如已在搜索页或设置页时按 `Ctrl/⌘ + F` 直接聚焦搜索框）。
- */
+/** 启用状态和回调可以变化，页面在组合中的注册顺序保持不变。 */
+@Composable
+internal fun RegisterPageSearchFocus(enabled: Boolean = true, onFocusSearch: () -> Boolean) {
+    val active by rememberUpdatedState(LocalKeyboardSurfaceActive.current && enabled)
+    val focus by rememberUpdatedState(onFocusSearch)
+    DisposableEffect(Unit) {
+        val handler = PageSearchFocusRegistry.register { active && focus() }
+        onDispose { PageSearchFocusRegistry.unregister(handler) }
+    }
+}
+
+/** Ctrl/⌘ + F 从最上层开始尝试，焦点交接成功后停止。 */
 object PageSearchFocusRegistry {
-    class Entry(
-        var surfaceActive: Boolean,
-        var isVisibleAndLaidOut: Boolean = true,
-        val onFocusSearch: () -> Boolean,
-    ) {
-        internal var sequence: Long = 0L
+    private val handlers = mutableListOf<() -> Boolean>()
+
+    internal fun register(handler: () -> Boolean): () -> Boolean {
+        handlers.add(handler)
+        return handler
     }
 
-    private val entries = mutableListOf<Entry>()
-    private var nextSequence = 0L
-
-    fun register(entry: Entry): Entry {
-        entry.sequence = ++nextSequence
-        entries.add(entry)
-        return entry
+    internal fun unregister(handler: () -> Boolean) {
+        handlers.remove(handler)
     }
 
-    fun unregister(entry: Entry) {
-        entries.remove(entry)
-    }
+    fun dispatch(): Boolean = handlers.asReversed().any { it() }
 
-    fun dispatch(): Boolean {
-        val ordered = entries
-            .filter { it.surfaceActive && it.isVisibleAndLaidOut }
-            .sortedByDescending { it.sequence }
-        for (entry in ordered) {
-            if (entry.onFocusSearch()) return true
-        }
-        return false
-    }
-
-    internal fun clearForTest() {
-        entries.clear()
-    }
+    internal fun clearForTest() = handlers.clear()
 }
 
 /**

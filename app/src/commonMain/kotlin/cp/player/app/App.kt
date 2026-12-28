@@ -1140,7 +1140,7 @@ private fun SharedTransitionScope.GlobalMiniPlayerBarOverlay(
         bottomBarCollapseRaw >= 0f -> bottomBarCollapseRaw.coerceIn(0f, 1f)
         else -> 0f
     }
-    // 「底栏在屏上」的动画量（push/pop 时 1↔0）：底栏退出时槽位跟着收（见 `AppNavigationBar`），
+    // 「底栏在屏上」的动画量（push/pop 时 1↔0）：底栏退出时槽位跟着收（见 `DestinationBar`），
     // 小播放器的间隙必须也乘这个量，否则返回主屏时会「先跳到全高、再等底栏浮上来」。
     val navBarPresence by animateFloatAsState(
         targetValue = if (bottomBarShown) 1f else 0f,

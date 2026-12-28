@@ -750,6 +750,9 @@ internal fun cleanChangelogLine(raw: String): String {
     return cleaned.replace(Regex("""[ \t]{2,}"""), " ").trim()
 }
 
+private fun cleanChangelogItem(text: String): String =
+    cleanChangelogLine(text.removePrefix("- ").removePrefix("* ").removePrefix("• "))
+
 /**
  * 解析传统结构化更新说明（保留给既有单测与显式分类调用）。
  */
@@ -758,35 +761,24 @@ internal fun parseChangelog(changelog: String?): ParsedChangelog {
         return ParsedChangelog(emptyList(), emptyList(), null)
     }
 
-    val lines = changelog.lines()
     val sections = mutableListOf<ChangelogSection>()
     val uncategorized = mutableListOf<ChangelogLine>()
     var compareUrl: String? = null
-
     var currentCategory: ChangelogCategory? = null
-    var currentTitle: String? = null
-    var currentItems = mutableListOf<ChangelogLine>()
+    val currentItems = mutableListOf<ChangelogLine>()
 
     fun commitCurrentSection() {
-        val title = currentTitle
+        if (currentItems.isEmpty()) return
         val category = currentCategory
-        if (title != null && category != null && currentItems.isNotEmpty()) {
-            sections.add(
-                ChangelogSection(
-                    title = title,
-                    category = category,
-                    items = currentItems.toList(),
-                ),
-            )
-        } else if (currentItems.isNotEmpty()) {
+        if (category == null) {
             uncategorized.addAll(currentItems)
+        } else {
+            sections.add(ChangelogSection(title = category.defaultTitle, category = category, items = currentItems.toList()))
         }
-        currentItems = mutableListOf()
-        currentTitle = null
-        currentCategory = null
+        currentItems.clear()
     }
 
-    for (rawLine in lines) {
+    for (rawLine in changelog.lineSequence()) {
         val rawTrimmed = rawLine.trim()
         if (rawTrimmed.isBlank() || horizontalRuleRegex.matches(rawTrimmed)) continue
 
@@ -810,29 +802,15 @@ internal fun parseChangelog(changelog: String?): ParsedChangelog {
             }
 
             commitCurrentSection()
-            val category = classifyCategory(headingText)
-            currentCategory = category
-            currentTitle = category.defaultTitle
+            currentCategory = classifyCategory(headingText)
             continue
         }
 
-        val isSubBullet = rawLine.startsWith("    - ") || rawLine.startsWith("    * ") ||
-            rawLine.startsWith("  - ") || rawLine.startsWith("  * ") || rawLine.startsWith("\t- ")
-        val isBullet = rawTrimmed.startsWith("- ") || rawTrimmed.startsWith("* ") || rawTrimmed.startsWith("• ")
-
-        if (isBullet) {
-            val content = cleanChangelogLine(rawTrimmed.removePrefix("- ").removePrefix("* ").removePrefix("• ").trim())
-            if (content.isNotBlank()) {
-                currentItems.add(ChangelogLine(text = content, isSubItem = isSubBullet))
-            }
-        } else {
-            val content = cleanChangelogLine(rawTrimmed)
-            if (content.isNotBlank()) {
-                // 紧跟列表项的缩进说明属于该条更新，合并多个版本时也要保留父子关系。
-                val continuation = currentItems.isNotEmpty() && (rawLine.startsWith("  ") || rawLine.startsWith("\t"))
-                currentItems.add(ChangelogLine(text = content, isSubItem = continuation))
-            }
-        }
+        val content = cleanChangelogItem(rawTrimmed)
+        if (content.isBlank()) continue
+        // 缩进的列表项与普通说明都跟随上一条更新，不跨分类挂接。
+        val indented = rawLine.startsWith("  ") || rawLine.startsWith("\t")
+        currentItems.add(ChangelogLine(text = content, isSubItem = indented && currentItems.isNotEmpty()))
     }
 
     commitCurrentSection()
@@ -1087,7 +1065,7 @@ private fun parseCommitEntries(lines: List<String>): List<CommitEntry> {
         val subItems = bodyLines.mapNotNull { raw ->
             val t = raw.trim()
             if (t.isBlank() || horizontalRuleRegex.matches(t)) return@mapNotNull null
-            val text = cleanChangelogLine(t.removePrefix("- ").removePrefix("* ").removePrefix("• ").trim())
+            val text = cleanChangelogItem(t)
             if (text.isBlank()) null else ChangelogLine(text = text, isSubItem = true)
         }
         if (title.isNotBlank()) {

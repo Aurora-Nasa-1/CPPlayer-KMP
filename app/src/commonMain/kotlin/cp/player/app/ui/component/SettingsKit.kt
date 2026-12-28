@@ -592,15 +592,7 @@ internal fun SettingsOptionBlockItem(
         color = resolveContainer(containerColor),
         modifier = modifier.fillMaxWidth().heightIn(min = CpSpacing.formRowMinHeight),
     ) {
-        // 分段 / 切换控件**独占一整行**（标题在上、控件在下），而不是挤在标题右侧。
-        //
-        // ⚠️ 曾经把它塞进 [SettingsRowContent] 的 `extra` 槽（与标题同一行）：
-        // 分段条自身是 `fillMaxWidth`，而 `extra` 又不给 `weight`，
-        // 于是它把整行宽度全抢走，标题列被压到只剩一个字符宽 ——
-        // 「主题模式」竖排成「主/题/模/式」、「取色来源」截成「取色…」。
-        // 出图实测确认（`SettingsI18nPreviewTest` 的 appearance 页，中英宽窄四张全中）。
-        // 分段条需要按等分权重铺开（每项 `weight(1f)`），本就没有「与标题共享一行」的余量，
-        // 因此布局上必须让它另起一行 —— 与 [SettingsSliderItem] 同构。
+        // 等宽选项另起一行，给标题保留完整宽度。
         Column(
             modifier = Modifier.padding(
                 horizontal = CpSpacing.formRowHorizontal,
@@ -608,19 +600,14 @@ internal fun SettingsOptionBlockItem(
             ),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(CpSpacing.formRowGap),
-            ) {
-                icon?.let { img ->
-                    SettingsLeadingIcon(img, MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Column(Modifier.weight(1f)) {
-                    RowTitle(title, MaterialTheme.colorScheme.onSurface)
-                    subtitle?.let { RowSubtitle(it, MaterialTheme.colorScheme.onSurfaceVariant) }
-                }
-            }
+            SettingsRowContent(
+                leadingContent = icon?.let { { SettingsLeadingIcon(it, MaterialTheme.colorScheme.onSurfaceVariant) } },
+                title = title,
+                subtitle = subtitle,
+                titleColor = MaterialTheme.colorScheme.onSurface,
+                subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                contentPadding = PaddingValues(0.dp),
+            )
             controlContent()
         }
     }
@@ -647,11 +634,7 @@ private fun SegmentedControl(
                 checked = active,
                 onCheckedChange = { onSelect(optionIndex) },
                 enabled = enabled,
-                shapes = when (optionIndex) {
-                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                },
+                shapes = connectedChoiceShapes(optionIndex, options.lastIndex),
                 colors = FilledTonalToggleButtonDefaults.colors(),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
                 modifier = Modifier

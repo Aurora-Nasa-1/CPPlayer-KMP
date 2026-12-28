@@ -1,9 +1,7 @@
 package cp.player.app.ui.component
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -25,13 +23,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -42,8 +36,6 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
-import cp.player.app.ui.feedback.CpHaptic
-import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.model.MobilePlayerCustomConfig
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpTypography
@@ -55,71 +47,7 @@ import cp.player.core.music.ArtistSummary
 import cp.player.core.music.TrackSummary
 import cp.player.core.playback.PlaybackUiState
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.launch
 import kotlin.math.abs
-
-@Composable
-private fun rememberExpressiveArtworkSwipe(
-    trackId: String,
-    onSkipNext: () -> Unit,
-    onSkipPrevious: () -> Unit,
-): Pair<Animatable<Float, *>, Modifier> {
-    val artworkSwipeX = remember { Animatable(0f) }
-    val artworkScope = rememberCoroutineScope()
-    val haptics = LocalCpHaptics.current
-    val dismissHandler = LocalPlayerDismissHandler.current
-    val density = LocalDensity.current
-    val swipeThresholdPx = with(density) { 72.dp.toPx() }
-    val maxSwipeOffsetPx = with(density) { 104.dp.toPx() }
-    val flingVelocityPx = with(density) { 650.dp.toPx() }
-    val currentSkipNext by rememberUpdatedState(onSkipNext)
-    val currentSkipPrev by rememberUpdatedState(onSkipPrevious)
-    val swipeReturnSpec = CpMotion.spatial<Float>()
-    val modifier = Modifier.pointerInput(trackId, swipeThresholdPx) {
-        val tracker = VelocityTracker()
-        var totalDrag = 0f
-        var armed = false
-        detectHorizontalDragGestures(
-            onDragStart = {
-                tracker.resetTracking()
-                totalDrag = 0f
-                armed = false
-            },
-            onHorizontalDrag = { change, dragAmount ->
-                if (dismissHandler?.isDragging == true) return@detectHorizontalDragGestures
-                tracker.addPosition(change.uptimeMillis, change.position)
-                change.consume()
-                totalDrag += dragAmount
-                val visualX = (totalDrag * 0.55f).coerceIn(-maxSwipeOffsetPx, maxSwipeOffsetPx)
-                artworkScope.launch { artworkSwipeX.snapTo(visualX) }
-                val nextArmed = abs(totalDrag) >= swipeThresholdPx
-                if (nextArmed && !armed) {
-                    armed = true
-                    haptics.perform(CpHaptic.Tick)
-                } else if (!nextArmed) {
-                    armed = false
-                }
-            },
-            onDragEnd = {
-                val velocityX = runCatching { tracker.calculateVelocity().x }.getOrDefault(0f)
-                val triggered = abs(totalDrag) >= swipeThresholdPx || abs(velocityX) >= flingVelocityPx
-                if (triggered) {
-                    if (!armed) haptics.perform(CpHaptic.Tick)
-                    if (totalDrag < 0f || (totalDrag == 0f && velocityX < 0f)) {
-                        currentSkipNext()
-                    } else {
-                        currentSkipPrev()
-                    }
-                }
-                artworkScope.launch { artworkSwipeX.animateTo(0f, swipeReturnSpec) }
-            },
-            onDragCancel = {
-                artworkScope.launch { artworkSwipeX.animateTo(0f, swipeReturnSpec) }
-            },
-        )
-    }
-    return artworkSwipeX to modifier
-}
 
 /** 经典大封面主舞台：大圆角封面 + 可选内嵌曲目抬头 + 双行同步歌词预览（点击直达全屏歌词）。 */
 @Composable
@@ -144,7 +72,7 @@ internal fun ClassicCoverStage(
     marqueeEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val (swipeX, rawSwipeMod) = rememberExpressiveArtworkSwipe(track.id, onSkipNext, onSkipPrevious)
+    val (swipeX, rawSwipeMod) = rememberPlayerArtworkSwipe(track.id, onSkipNext, onSkipPrevious)
     val swipeMod = if (swipeToSkipEnabled) rawSwipeMod else Modifier
     val maxSwipeOffsetPx = with(LocalDensity.current) { 104.dp.toPx() }
     val scale by animateFloatAsState(
@@ -283,7 +211,7 @@ internal fun EditorialPosterStage(
     val colors = MaterialTheme.colorScheme
     val titleInfo = remember(track.name) { parsePlayerTitle(track.name) }
     val versionTag = titleInfo.version.takeIf(String::isNotBlank)
-    val (swipeX, rawSwipeMod) = rememberExpressiveArtworkSwipe(track.id, onSkipNext, onSkipPrevious)
+    val (swipeX, rawSwipeMod) = rememberPlayerArtworkSwipe(track.id, onSkipNext, onSkipPrevious)
     val swipeMod = if (swipeToSkipEnabled) rawSwipeMod else Modifier
     val maxSwipeOffsetPx = with(LocalDensity.current) { 104.dp.toPx() }
     val resolvedShapeIndex = rememberResolvedCoverShapeIndex(

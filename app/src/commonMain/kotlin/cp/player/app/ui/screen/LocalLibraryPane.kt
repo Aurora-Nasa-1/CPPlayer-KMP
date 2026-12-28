@@ -4,12 +4,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -767,8 +765,7 @@ internal fun LocalLibraryTab(
 // 专辑 / 艺术家网格、文件夹树与详情组件见 LocalLibraryCollectionViews.kt
 
 /**
- * 搜索、筛选与播放键共享首屏空间。横屏将播放键提到搜索框旁，字体放大或输入法
- * 压缩高度时允许头部独立滚动，给曲目列表和排序键保留可操作的视口。
+ * 搜索、筛选与播放键共享首屏空间。字体放大或输入法压缩高度时允许头部独立滚动。
  */
 @Composable
 internal fun LocalLibraryFrame(
@@ -779,8 +776,7 @@ internal fun LocalLibraryFrame(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val scale = LocalDensity.current.fontScale
-        val room = contentLayout(maxWidth, maxHeight, scale)
+        val room = contentLayout(maxWidth, LocalDensity.current.fontScale)
         val inline = false
         // 搜索栏和分类行共 112dp，无法并排时为图标操作行再留 48dp。
         val headerHeight = if (hasActions && !inline) 160.dp else 112.dp
@@ -792,16 +788,9 @@ internal fun LocalLibraryFrame(
                         .heightIn(max = controlsLimit)
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    if (inline) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) { toolbar() }
-                            Box(Modifier.width(406.dp * scale.coerceAtLeast(1f))) { actions() }
-                        }
-                    } else {
-                        toolbar()
-                    }
+                    toolbar()
                     tabs()
-                    if (hasActions && !inline) actions()
+                    if (hasActions) actions()
                 }
                 content()
             }

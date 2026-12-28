@@ -1022,21 +1022,13 @@ fun SharedTransitionScope.MiniPlayer(
         // 离屏渲染 / preview 环境没有后端，急切求值会让整个组件不可组合。
         val controller = AppModel.playback
         val scope = rememberCoroutineScope()
-        val aiConfig by cp.player.core.ai.AiConfigManager.instance.configFlow.collectAsState()
-        val queueContinuing by AppModel.queueContinueLoadingFlow.collectAsState()
-        val queueContinueEnabled = aiConfig.isFeatureEnabled(cp.player.core.ai.AiFeatureId.QUEUE_CONTINUE)
-        QueueBottomSheet(
-            queue = state.queue,
-            currentIndex = state.currentIndex,
+        PlayerQueue(
+            state = state,
             onPlayAt = { index -> scope.launch { controller.playAt(index) } },
             onRemove = { index -> scope.launch { controller.removeQueueItem(index) } },
             onMove = { from, to -> scope.launch { controller.moveQueueItem(from, to) } },
             onClear = { scope.launch { controller.clearQueue() } },
-            onClose = { showQueueSheet = false },
-            onContinueListening = if (queueContinueEnabled) ({ AppModel.continueListeningWithAi() }) else null,
-            isContinuingListening = queueContinuing,
-            autoContinueEnabled = aiConfig.queueContinueAuto,
-            onToggleAutoContinue = if (queueContinueEnabled) ({ AppModel.toggleQueueContinueAuto() }) else null,
+            onDismiss = { showQueueSheet = false },
         )
     }
     if (desktop) {

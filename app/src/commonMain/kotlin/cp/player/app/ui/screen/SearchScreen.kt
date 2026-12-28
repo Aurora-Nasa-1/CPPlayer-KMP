@@ -27,9 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,7 +46,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import cp.player.app.AppModel
 import cp.player.app.i18n.CpStrings
 import cp.player.app.i18n.cpStrings
@@ -84,7 +81,7 @@ import cp.player.app.ui.navigation.pageModel
 import cp.player.app.ui.util.DesktopShell
 import cp.player.app.ui.util.LocalHardwareKeyboardConnected
 import cp.player.app.ui.util.LocalKeyboardSurfaceActive
-import cp.player.app.ui.util.PageSearchFocusRegistry
+import cp.player.app.ui.util.RegisterPageSearchFocus
 import cp.player.core.BackendResult
 import cp.player.core.util.PlatformDispatchers
 import kotlinx.coroutines.withContext
@@ -149,8 +146,7 @@ class SearchScreen(
         // 窄屏触控采用 M3E 原生可展开搜索栏，桌面与平板宽屏保持原地直输与轻浮层。
         val hasHardwareKeyboard = LocalHardwareKeyboardConnected.current
         val layout = LocalContentLayout.current ?: with(LocalDensity.current) {
-            val size = LocalWindowInfo.current.containerSize
-            contentLayout(size.width.toDp(), size.height.toDp(), fontScale)
+            contentLayout(LocalWindowInfo.current.containerSize.width.toDp(), fontScale)
         }
         val touchAndroid = isAndroidPlatform() && !hasHardwareKeyboard
         val useNativeFullScreenSearch = !layout.useWideFeed && (touchAndroid || DesktopShell.isMobileMode)
@@ -199,20 +195,9 @@ class SearchScreen(
         var highlightedSuggestionIndex by remember(state.suggestions) { mutableIntStateOf(-1) }
         val searchSurfaceActive = LocalKeyboardSurfaceActive.current
         var searchLaidOut by remember { mutableStateOf(false) }
-        val searchFocusEntry = remember(searchFocusRequester) {
-            PageSearchFocusRegistry.Entry(
-                surfaceActive = searchSurfaceActive && !useNativeFullScreenSearch,
-                isVisibleAndLaidOut = searchLaidOut,
-                onFocusSearch = { runCatching { searchFocusRequester.requestFocus() }.isSuccess },
-            )
-        }
-        SideEffect {
-            searchFocusEntry.surfaceActive = searchSurfaceActive && !useNativeFullScreenSearch
-            searchFocusEntry.isVisibleAndLaidOut = searchLaidOut
-        }
-        DisposableEffect(searchFocusEntry) {
-            PageSearchFocusRegistry.register(searchFocusEntry)
-            onDispose { PageSearchFocusRegistry.unregister(searchFocusEntry) }
+        val inlineSearchReady = searchLaidOut && !useNativeFullScreenSearch
+        RegisterPageSearchFocus(enabled = inlineSearchReady) {
+            searchFocusRequester.requestFocus()
         }
         val resultItemKeys = remember(state.result, state.searchType) {
             val res = state.result ?: return@remember emptyList()
@@ -248,20 +233,10 @@ class SearchScreen(
             state.result == null
 
         // 桌面 / 宽屏平板 / 接入硬件键盘的手机与平板进页直接聚焦；纯触屏全屏模式或 POP 返回时不抢焦点。
-        LaunchedEffect(
-            useNativeFullScreenSearch,
-            touchAndroid,
-            searchSurfaceActive,
-            resultSmartScroll.suppressAutoFocus,
-            historySmartScroll.suppressAutoFocus,
-        ) {
-            if (!useNativeFullScreenSearch && !touchAndroid &&
-                searchSurfaceActive &&
-                !resultSmartScroll.suppressAutoFocus &&
-                !historySmartScroll.suppressAutoFocus
-            ) {
-                runCatching { searchFocusRequester.requestFocus() }
-            }
+        val canFocusSearch = inlineSearchReady && searchSurfaceActive
+        val suppressFocusOnReturn = resultSmartScroll.suppressAutoFocus || historySmartScroll.suppressAutoFocus
+        LaunchedEffect(canFocusSearch, touchAndroid, suppressFocusOnReturn) {
+            if (canFocusSearch && !touchAndroid && !suppressFocusOnReturn) searchFocusRequester.requestFocus()
         }
 
         // 底栏 / Rail 搜索图标双击：把焦点拉回原地输入框（全屏层无外部 FocusRequester，不处理）。
@@ -270,7 +245,7 @@ class SearchScreen(
         LaunchedEffect(searchDoubleTapNonce) {
             if (searchDoubleTapNonce == handledSearchDoubleTapNonce) return@LaunchedEffect
             handledSearchDoubleTapNonce = searchDoubleTapNonce
-            if (!useNativeFullScreenSearch) runCatching { searchFocusRequester.requestFocus() }
+            if (canFocusSearch) searchFocusRequester.requestFocus()
         }
 
         val routeBody: @Composable (Modifier) -> Unit = { contentModifier ->
@@ -280,7 +255,7 @@ class SearchScreen(
                 },
                 contentAlignment = Alignment.TopCenter,
             ) {
-                val room = contentLayout(maxWidth, maxHeight, LocalDensity.current.fontScale)
+                val room = contentLayout(maxWidth, LocalDensity.current.fontScale)
                 val compactGenre = !room.useWideFeed
                 Column(
                     modifier = Modifier.widthIn(max = SearchPageMaxWidth).fillMaxSize(),
@@ -290,14 +265,13 @@ class SearchScreen(
                         useNativeFullScreenSearch = useNativeFullScreenSearch,
                         isRoutePage = isRoutePage,
                         searchSurfaceActive = searchSurfaceActive,
-                        suppressFocusOnReturn = resultSmartScroll.suppressAutoFocus || historySmartScroll.suppressAutoFocus,
+                        suppressFocusOnReturn = suppressFocusOnReturn,
                         collapseSignal = collapseSignal,
                         state = state,
                         model = model,
                         strings = s,
                         compactGenre = compactGenre,
                         side = room.sidePadding,
-                        short = room.short,
                         historyExpanded = historyExpanded,
                         onHistoryExpandedChange = { historyExpanded = it },
                         onRequestClearHistory = { actions.requestClearHistory(state.searchHistory.size, model::clearHistory) },
@@ -321,7 +295,6 @@ class SearchScreen(
                         deep = state.aiDeepMode,
                         searchType = state.searchType,
                         showType = state.query.isNotBlank() || state.result != null,
-                        short = room.short,
                         onAiMode = model::setAiMode,
                         onDeepMode = model::setAiDeepMode,
                         onType = model::selectSearchType,
@@ -414,7 +387,6 @@ private fun SearchTopInput(
     strings: CpStrings,
     compactGenre: Boolean,
     side: Dp,
-    short: Boolean,
     historyExpanded: Boolean,
     onHistoryExpandedChange: (Boolean) -> Unit,
     onRequestClearHistory: () -> Unit,
@@ -469,7 +441,6 @@ private fun SearchTopInput(
                             deep = state.aiDeepMode,
                             searchType = state.searchType,
                             showType = false,
-                            short = short,
                             onAiMode = model::setAiMode,
                             onDeepMode = model::setAiDeepMode,
                             onType = model::selectSearchType,
@@ -614,7 +585,6 @@ internal fun SearchFilters(
     deep: Boolean,
     searchType: Int,
     showType: Boolean,
-    short: Boolean,
     onAiMode: (Boolean) -> Unit,
     onDeepMode: (Boolean) -> Unit,
     onType: (Int) -> Unit,

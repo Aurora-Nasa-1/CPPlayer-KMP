@@ -64,13 +64,10 @@ import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -110,14 +107,15 @@ import cp.player.app.ui.component.CpSeekBar
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.PlayerMoreSheetState
 import cp.player.app.ui.component.PlayerSheet
+import cp.player.app.ui.component.PlayerVolumeSlider
 import cp.player.app.ui.component.cpPressScale
 import cp.player.app.ui.component.miniPlayerMouseWheel
 import cp.player.app.ui.component.miniPlayerWheelVolume
+import cp.player.app.ui.component.rememberUnmuteVolume
 import cp.player.app.ui.component.triggerAiLyricsTranslation
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpTypography
 import cp.player.app.ui.theme.LocalIsDarkTheme
-import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.SeekAvailability
 import cp.player.app.ui.util.formatTimeMs
 import cp.player.app.ui.util.rememberCoverImageRequest
@@ -904,8 +902,7 @@ internal fun DesktopVolumeControl(
     modifier: Modifier = Modifier,
 ) {
     val s = cpStrings()
-    var lastNonZero by remember { mutableStateOf(if (volume > 0.05f) volume else 1f) }
-    SideEffect { if (volume > 0.05f) lastNonZero = volume }
+    val lastNonZero = rememberUnmuteVolume(volume)
     val isMuted = volume <= 0.001f
 
     // 支持鼠标滚轮微调音量，两端按钮带 Tooltip 提示。
@@ -924,22 +921,12 @@ internal fun DesktopVolumeControl(
             label = if (isMuted) s.player.unmute else s.player.mute,
             tint = if (isMuted) MaterialTheme.colorScheme.error
             else MaterialTheme.colorScheme.onSurfaceVariant,
-            onClick = { if (isMuted) onVolumeChange(lastNonZero) else onVolumeChange(0f) },
+            onClick = { onVolumeChange(if (isMuted) lastNonZero else 0f) },
         )
 
         Spacer(Modifier.width(6.dp))
 
-        Slider(
-            value = volume,
-            onValueChange = onVolumeChange,
-            valueRange = 0f..1f,
-            modifier = Modifier.weight(1f),
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = cpNestedSurface(),
-            ),
-        )
+        PlayerVolumeSlider(volume, onVolumeChange, Modifier.weight(1f))
 
         Spacer(Modifier.width(6.dp))
 

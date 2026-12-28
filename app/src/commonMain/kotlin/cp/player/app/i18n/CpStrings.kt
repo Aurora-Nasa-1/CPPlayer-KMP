@@ -2068,14 +2068,14 @@ interface LibraryStrings {
     val shuffle: String
     val add: String
 
-    // —— 曲目列表壳（TrackListShell）——
+    // —— 曲目搜索与操作 ——
     val searchFieldHint: String
     val trackSearchHint: String
     val trackSearchClear: String
     val trackSearchClose: String
     fun trackSearchResultCount(count: Int): String
 
-    /** 曲目壳的「添加」次级动作（不是新建歌单）。 */
+    /** 向现有歌单添加曲目。 */
     val trackAdd: String
 }
 

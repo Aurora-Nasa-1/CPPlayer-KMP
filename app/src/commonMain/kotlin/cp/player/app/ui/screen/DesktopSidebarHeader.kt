@@ -59,7 +59,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
-import kotlin.math.roundToInt
 import androidx.window.core.layout.WindowSizeClass
 import coil3.compose.AsyncImage
 import cp.player.app.i18n.cpStrings
@@ -75,6 +74,7 @@ import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.theme.rememberCpCornerShape
 import cp.player.app.ui.util.rememberCoverImageRequest
 import cp.player.core.license.VipLicenseManager
+import kotlin.math.roundToInt
 
 /** 由实测侧栏宽度派生，0 为收起，1 为展开。 */
 internal val LocalSidebarProgress = compositionLocalOf { 1f }
@@ -83,92 +83,69 @@ internal val LocalSidebarProgress = compositionLocalOf { 1f }
 internal val LocalSidebarExpandedWidth = compositionLocalOf { SidebarMetrics.expandedWidth }
 
 /** 将 [progress] 的 [start]..[end] 区间线性映射到 0f..1f，用于错峰淡入淡出。 */
-internal fun sidebarPhase(progress: Float, start: Float, end: Float): Float =
+private fun sidebarPhase(progress: Float, start: Float, end: Float): Float =
     ((progress - start) / (end - start)).coerceIn(0f, 1f)
 
 /** 紧凑态元素（图标按钮、角标圆点、封面叠加均衡器）在展开前半程淡出。 */
 internal fun sidebarCompactAlpha(progress: Float): Float = 1f - sidebarPhase(progress, 0f, 0.4f)
 
 /** 展开态元素（标题、副文案、指标、统计卡片详情）在宽度充足时错峰淡入。 */
-internal fun sidebarExpandedAlpha(progress: Float): Float = sidebarPhase(progress, 0.22f, 0.85f)
+private fun sidebarExpandedAlpha(progress: Float): Float = sidebarPhase(progress, 0.22f, 0.85f)
 
-/**
- * 将行尾展开态内容按至少 [minExpandedWidth] 测量，并随 [progress] 只向父 `Row`
- * 报告剩余宽度（配合裁剪与淡入微移），避免侧栏窄时文字挤压换行或闪现省略号。
- */
+internal fun Modifier.sidebarCompactReveal(opacity: Float, minScale: Float): Modifier = graphicsLayer {
+    alpha = opacity
+    scaleX = minScale + (1f - minScale) * opacity
+    scaleY = scaleX
+}
+
+/** 收展时按展开宽度排版，向父布局只报告当前宽度，避免标签反复换行。 */
+private fun Modifier.sidebarRevealLayout(
+    minWidth: Dp,
+    heightFraction: Float = 1f,
+    centerVertically: Boolean = false,
+): Modifier = layout { measurable, constraints ->
+    val target = minWidth.roundToPx()
+    val width = if (constraints.hasBoundedWidth) constraints.maxWidth else target
+    val measureWidth = maxOf(width, target)
+    val child = measurable.measure(constraints.copy(minWidth = measureWidth, maxWidth = measureWidth))
+    val height = (child.height * heightFraction).roundToInt()
+    layout(width, height) {
+        child.placeRelative(0, if (centerVertically) (height - child.height) / 2 else 0)
+    }
+}
+
 @Composable
 internal fun RowScope.SidebarTrailingReveal(
     progress: Float,
-    minExpandedWidth: Dp,
+    minExpandedWidth: Dp = LocalSidebarExpandedWidth.current - SidebarMetrics.collapsedWidth,
     content: @Composable () -> Unit,
 ) {
-    val alpha = sidebarExpandedAlpha(progress)
-    if (alpha <= 0.001f) return
-    val heightProgress = sidebarPhase(progress, 0f, 0.7f)
+    val opacity = sidebarExpandedAlpha(progress)
+    if (opacity <= 0.001f) return
     Box(
         modifier = Modifier
             .weight(1f)
             .clipToBounds()
             .graphicsLayer {
-                this.alpha = alpha
-                translationX = (1f - alpha) * -6.dp.toPx()
+                alpha = opacity
+                translationX = (1f - opacity) * -6.dp.toPx()
             }
-            .layout { measurable, constraints ->
-                val targetMinWidth = minExpandedWidth.roundToPx().coerceAtLeast(1)
-                val availableW = if (constraints.hasBoundedWidth) constraints.maxWidth else targetMinWidth
-                val measureW = maxOf(availableW, targetMinWidth)
-                val placeable = measurable.measure(
-                    constraints.copy(minWidth = measureW, maxWidth = measureW),
-                )
-                val rawHeight = (placeable.height * heightProgress).roundToInt()
-                val layoutH = if (constraints.hasBoundedHeight) {
-                    rawHeight.coerceAtMost(constraints.maxHeight)
-                } else {
-                    rawHeight
-                }
-                layout(availableW, layoutH) {
-                    placeable.placeRelative(0, (layoutH - placeable.height) / 2)
-                }
-            },
+            .sidebarRevealLayout(minExpandedWidth, sidebarPhase(progress, 0f, 0.7f), centerVertically = true),
         contentAlignment = Alignment.CenterStart,
     ) {
         content()
     }
 }
 
-/**
- * 纵向展开揭示：按至少 [minWidth] 测量内容，占用高度随 [progress] 从 0 平滑长到完整高度，
- * 避免「听歌统计」指标区或「我的歌单」分组标题在阈值处瞬跳顶开下方列表。
- */
-@Composable
-internal fun Modifier.sidebarVerticalReveal(
-    progress: Float,
-    minWidth: Dp,
-): Modifier {
-    val alpha = sidebarExpandedAlpha(progress)
-    val heightProgress = progress.coerceIn(0f, 1f)
-    return this
-        .clipToBounds()
+/** 统计和歌单标题逐步占用高度，避免展开时列表跳动。 */
+internal fun Modifier.sidebarVerticalReveal(progress: Float, minWidth: Dp): Modifier {
+    val opacity = sidebarExpandedAlpha(progress)
+    return clipToBounds()
         .graphicsLayer {
-            this.alpha = alpha
-            translationY = (1f - alpha) * -6.dp.toPx()
+            alpha = opacity
+            translationY = (1f - opacity) * -6.dp.toPx()
         }
-        .layout { measurable, constraints ->
-            val targetMinWidth = minWidth.roundToPx().coerceAtLeast(1)
-            val measureW = if (constraints.hasBoundedWidth) {
-                maxOf(constraints.maxWidth, targetMinWidth)
-            } else {
-                targetMinWidth
-            }
-            val placeable = measurable.measure(
-                constraints.copy(minWidth = measureW, maxWidth = measureW, minHeight = 0),
-            )
-            val layoutW = if (constraints.hasBoundedWidth) constraints.maxWidth else placeable.width
-            val layoutH = (placeable.height * heightProgress).roundToInt()
-            layout(layoutW, layoutH) {
-                placeable.placeRelative(0, 0)
-            }
-        }
+        .sidebarRevealLayout(minWidth, progress)
 }
 
 internal object SidebarMetrics {
@@ -232,79 +209,38 @@ internal fun SidebarPlaylistsHeader(
 ) {
     val progress = LocalSidebarProgress.current
     val expandedWidth = LocalSidebarExpandedWidth.current
+    if (!showAllAction && progress <= 0.001f) return
     val actionLabel = cpStrings().navigation.allPlaylists(totalCount)
-    val expandedAlpha = sidebarExpandedAlpha(progress)
-
-    if (!showAllAction) {
-        if (progress <= 0.001f) return
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .sidebarVerticalReveal(progress = progress, minWidth = expandedWidth)
-                .padding(start = SidebarMetrics.edge + SidebarMetrics.itemHorizontal, end = SidebarMetrics.edge)
-                .heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CpText(
-                label,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-            )
-        }
-        return
-    }
-
     val compactAlpha = sidebarCompactAlpha(progress)
+    val expandedAlpha = sidebarExpandedAlpha(progress)
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clipToBounds(),
+        modifier = Modifier.fillMaxWidth()
+            .then(if (showAllAction) Modifier.heightIn(min = 48.dp).clipToBounds() else Modifier),
         contentAlignment = Alignment.CenterStart,
     ) {
-        if (compactAlpha > 0.001f) {
+        if (showAllAction && compactAlpha > 0.001f) {
             Box(
-                Modifier
-                    .padding(start = SidebarMetrics.edge + 4.dp)
-                    .graphicsLayer {
-                        alpha = compactAlpha
-                        val scale = 0.85f + 0.15f * compactAlpha
-                        scaleX = scale
-                        scaleY = scale
-                    },
+                Modifier.padding(start = SidebarMetrics.edge + 4.dp)
+                    .sidebarCompactReveal(compactAlpha, minScale = 0.85f),
             ) {
-                SidebarLabelHint(actionLabel, compact = progress < 0.5f) {
+                CpHoverReveal(fullText = actionLabel, placement = CpHoverRevealPlacement.End) {
                     IconButton(onClick = onOpenAll, shapes = IconButtonDefaults.shapes()) {
                         Icon(Icons.AutoMirrored.Filled.QueueMusic, actionLabel)
                     }
                 }
             }
         }
-        if (expandedAlpha > 0.001f) {
+        if (!showAllAction || expandedAlpha > 0.001f) {
+            val reveal = if (showAllAction) {
+                Modifier.graphicsLayer {
+                    alpha = expandedAlpha
+                    translationX = (1f - expandedAlpha) * -8.dp.toPx()
+                }.sidebarRevealLayout(expandedWidth)
+            } else {
+                Modifier.sidebarVerticalReveal(progress, expandedWidth)
+            }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        alpha = expandedAlpha
-                        translationX = (1f - expandedAlpha) * -8.dp.toPx()
-                    }
-                    .layout { measurable, constraints ->
-                        val targetMinWidth = expandedWidth.roundToPx().coerceAtLeast(1)
-                        val measureW = if (constraints.hasBoundedWidth) {
-                            maxOf(constraints.maxWidth, targetMinWidth)
-                        } else {
-                            targetMinWidth
-                        }
-                        val placeable = measurable.measure(
-                            constraints.copy(minWidth = measureW, maxWidth = measureW),
-                        )
-                        val layoutW = if (constraints.hasBoundedWidth) constraints.maxWidth else placeable.width
-                        layout(layoutW, placeable.height) {
-                            placeable.placeRelative(0, 0)
-                        }
-                    }
+                modifier = Modifier.fillMaxWidth().then(reveal)
                     .padding(start = SidebarMetrics.edge + SidebarMetrics.itemHorizontal, end = SidebarMetrics.edge)
                     .heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -316,12 +252,14 @@ internal fun SidebarPlaylistsHeader(
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                 )
-                TextButton(
-                    onClick = onOpenAll,
-                    modifier = Modifier.semantics { contentDescription = actionLabel },
-                ) {
-                    CpText(totalCount.toString(), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, modifier = Modifier.size(16.dp))
+                if (showAllAction) {
+                    TextButton(
+                        onClick = onOpenAll,
+                        modifier = Modifier.semantics { contentDescription = actionLabel },
+                    ) {
+                        CpText(totalCount.toString(), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
         }
@@ -335,8 +273,6 @@ internal fun SidebarHeader(progress: Float, onToggleCollapse: () -> Unit) {
     val s = cpStrings()
     val collapsed = progress < 0.5f
     val label = if (collapsed) s.navigation.expandSidebar else s.navigation.collapseSidebar
-    val expandedTrailingWidth = (LocalSidebarExpandedWidth.current - SidebarMetrics.edge * 2 - 56.dp)
-        .coerceAtLeast(1.dp)
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = SidebarMetrics.edge + 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -361,7 +297,7 @@ internal fun SidebarHeader(progress: Float, onToggleCollapse: () -> Unit) {
                 }
             }
         }
-        SidebarTrailingReveal(progress = progress, minExpandedWidth = expandedTrailingWidth) {
+        SidebarTrailingReveal(progress) {
             CpText(
                 s.navigation.musicSpace,
                 style = MaterialTheme.typography.titleSmall,
@@ -388,26 +324,6 @@ internal fun SidebarAccountCard(
         s.navigation.switchAccountHint
     } else {
         "$displayName · ${s.navigation.profileOrSwitchHint}"
-    }
-    val accountMenuItems = remember(onOpenUserProfile, onOpenAccount, s) {
-        buildList {
-            if (onOpenUserProfile != null) {
-                add(
-                    CpContextMenuItem(
-                        s.navigation.viewProfile,
-                        Icons.Filled.Person,
-                        onClick = onOpenUserProfile,
-                    ),
-                )
-            }
-            add(
-                CpContextMenuItem(
-                    s.navigation.switchAccount,
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    onClick = onOpenAccount,
-                ),
-            )
-        }
     }
 
     Box(
@@ -461,10 +377,8 @@ internal fun SidebarAccountCard(
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SidebarAvatar(avatarUrl = avatarUrl, sizeDp = 40)
-                val trailingWidth = (LocalSidebarExpandedWidth.current - SidebarMetrics.edge * 2 - 56.dp)
-                    .coerceAtLeast(1.dp)
-                SidebarTrailingReveal(progress = progress, minExpandedWidth = trailingWidth) {
+                SidebarAvatar(avatarUrl)
+                SidebarTrailingReveal(progress) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Spacer(Modifier.width(SidebarMetrics.iconLabelGap))
                         Column(Modifier.weight(1f)) {
@@ -509,7 +423,17 @@ internal fun SidebarAccountCard(
 
         SidebarLabelHint(accountLabel, compact) {
             if (onOpenUserProfile != null) {
-                CpContextMenu(items = accountMenuItems) { cardContent() }
+                val items = remember(s, onOpenUserProfile, onOpenAccount) {
+                    listOf(
+                        CpContextMenuItem(s.navigation.viewProfile, Icons.Filled.Person, onClick = onOpenUserProfile),
+                        CpContextMenuItem(
+                            s.navigation.switchAccount,
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            onClick = onOpenAccount,
+                        ),
+                    )
+                }
+                CpContextMenu(items = items) { cardContent() }
             } else {
                 cardContent()
             }
@@ -518,17 +442,18 @@ internal fun SidebarAccountCard(
 }
 
 @Composable
-private fun SidebarAvatar(avatarUrl: String?, sizeDp: Int) {
+private fun SidebarAvatar(avatarUrl: String?) {
+    val size = 40.dp
     if (!avatarUrl.isNullOrBlank()) {
         AsyncImage(
             model = rememberCoverImageRequest(avatarUrl, targetPx = 128),
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.size(sizeDp.dp).clip(CircleShape),
+            modifier = Modifier.size(size).clip(CircleShape),
         )
     } else {
         Surface(
-            modifier = Modifier.size(sizeDp.dp),
+            modifier = Modifier.size(size),
             shape = CircleShape,
             color = MaterialTheme.colorScheme.primaryContainer,
         ) {
@@ -537,7 +462,7 @@ private fun SidebarAvatar(avatarUrl: String?, sizeDp: Int) {
                     Icons.Filled.Person,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size((sizeDp * 0.52f).dp),
+                    modifier = Modifier.size(size * 0.52f),
                 )
             }
         }

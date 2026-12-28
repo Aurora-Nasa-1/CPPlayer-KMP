@@ -24,8 +24,6 @@ import cp.player.app.i18n.cpStrings
 import cp.player.app.presentation.search.loadSearchSuggestions
 import cp.player.app.ui.theme.cpCardSurface
 import cp.player.app.ui.theme.cpNestedSurface
-import kotlin.coroutines.coroutineContext
-import kotlinx.coroutines.ensureActive
 
 private val SearchFieldMaxWidth = 520.dp
 
@@ -44,13 +42,20 @@ internal fun TitleBarSearch(
     var query by remember { mutableStateOf("") }
     var focused by remember { mutableStateOf(false) }
     val suggestions = rememberSearchSuggestions(if (focused) query.trim() else "")
-    val expanded = focused && query.isNotBlank() && suggestions.isNotEmpty()
+    val expanded = suggestions.isNotEmpty()
     var highlightedIndex by remember(suggestions) { mutableIntStateOf(-1) }
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
     val s = cpStrings()
     val fontScale = LocalDensity.current.fontScale
     val glass = LocalLiquidGlassEnabled.current
+    val submit: (String) -> Unit = { target ->
+        if (target.isNotBlank()) {
+            query = target
+            focusManager.clearFocus()
+            onSearch(target)
+        }
+    }
 
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         dragArea(Modifier.weight(1f).fillMaxHeight())
@@ -60,18 +65,7 @@ internal fun TitleBarSearch(
             CpSearchField(
                 query = query,
                 onQueryChange = { query = it },
-                onSubmit = {
-                    val target = if (expanded && highlightedIndex in suggestions.indices) {
-                        suggestions[highlightedIndex]
-                    } else {
-                        query.trim()
-                    }
-                    if (target.isNotBlank()) {
-                        query = target
-                        focusManager.clearFocus()
-                        onSearch(target)
-                    }
-                },
+                onSubmit = { submit(suggestions.getOrNull(highlightedIndex) ?: query.trim()) },
                 onFocusChange = {
                     focused = it
                     if (!it) highlightedIndex = -1
@@ -94,7 +88,6 @@ internal fun TitleBarSearch(
                 onEscape = {
                     when {
                         expanded -> {
-                            highlightedIndex = -1
                             focusManager.clearFocus()
                             true
                         }
@@ -118,13 +111,8 @@ internal fun TitleBarSearch(
                 suggestions = suggestions,
                 highlightedIndex = highlightedIndex,
                 compact = true,
-                onPick = { picked ->
-                    query = picked
-                    focusManager.clearFocus()
-                    onSearch(picked)
-                },
-                // 标题栏高 44dp，下拉从下沿微隔 2dp 浮出，保持 M3E 层次呼吸感。
-                modifier = Modifier.align(Alignment.TopStart).offset(y = TitleBarHeight + 2.dp).fillMaxWidth(),
+                onPick = submit,
+                modifier = Modifier.align(Alignment.TopStart).offset(y = CpTitleBarHeight + 2.dp).fillMaxWidth(),
             )
         }
 
@@ -132,23 +120,13 @@ internal fun TitleBarSearch(
     }
 }
 
-/**
- * 建议的取数与防抖。
- *
- * 用 `LaunchedEffect(query)` 而不是手写 job：query 一变，上一个协程被取消，
- * 「最后一次请求胜出」由结构化并发保证。`loadSearchSuggestions` 内部把
- * `CancellationException` 原样抛出，取消才能真正生效；这里再 `ensureActive()` 兜一道，
- * 防止「结果已拿到、随后才被取消」的那一瞬把旧结果写回去。
- */
+/** 每次输入都换一份结果状态，旧请求即使在取消后返回，也不会改变新查询的选择。 */
 @Composable
 private fun rememberSearchSuggestions(query: String): List<String> {
-    // 旧结果不能留在新查询的防抖窗口内，否则快速按回车会误选上一个关键词。
+    if (query.isEmpty()) return emptyList()
     var suggestions by remember(query) { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(query) {
-        if (query.isEmpty()) return@LaunchedEffect
-        val loaded = loadSearchSuggestions(query).orEmpty()
-        coroutineContext.ensureActive()
-        suggestions = loaded
+        suggestions = loadSearchSuggestions(query).orEmpty()
     }
     return suggestions
 }

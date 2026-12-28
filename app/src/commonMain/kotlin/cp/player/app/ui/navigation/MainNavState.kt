@@ -35,31 +35,27 @@ import cp.player.core.music.PlaylistSummary
  */
 internal sealed interface MainDestination {
     val id: String
-    val isPrimaryTab: Boolean get() = false
+    val isPrimaryTab: Boolean get() = this is Tab
 
     fun rootKey(): AppNavKey
 
-    data object Home : MainDestination {
-        override val id: String = "tab:home"
-        override val isPrimaryTab: Boolean = true
+    sealed class Tab(val key: String) : MainDestination {
+        final override val id: String = "tab:$key"
+    }
+
+    data object Home : Tab("home") {
         override fun rootKey(): AppNavKey = AppNavKey.TabHome(visitId = nextAppNavVisitId())
     }
 
-    data object Search : MainDestination {
-        override val id: String = "tab:search"
-        override val isPrimaryTab: Boolean = true
+    data object Search : Tab("search") {
         override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.Search(), visitId = nextAppNavVisitId(), embedded = true)
     }
 
-    data object Dynamic : MainDestination {
-        override val id: String = "tab:dynamic"
-        override val isPrimaryTab: Boolean = true
+    data object Dynamic : Tab("dynamic") {
         override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.Dynamic(), visitId = nextAppNavVisitId(), embedded = true)
     }
 
-    data object Library : MainDestination {
-        override val id: String = "tab:library"
-        override val isPrimaryTab: Boolean = true
+    data object Library : Tab("library") {
         override fun rootKey(): AppNavKey = AppNavKey.Route(AppRoute.Library(), visitId = nextAppNavVisitId(), embedded = true)
     }
 
@@ -145,13 +141,7 @@ internal class MainNavState(
         get() = activeStack.canForward || forwardDestinations.isNotEmpty()
 
     val selectedTabKey: String?
-        get() = when (currentDestination) {
-            MainDestination.Home -> "home"
-            MainDestination.Search -> "search"
-            MainDestination.Dynamic -> "dynamic"
-            MainDestination.Library -> "library"
-            else -> null
-        }
+        get() = (currentDestination as? MainDestination.Tab)?.key
 
     private fun ensureStack(dest: MainDestination): CpNavStack<AppNavKey> =
         stacks.getOrPut(dest.id) {
@@ -171,11 +161,10 @@ internal class MainNavState(
     internal fun nextVisitId(): Long = nextAppNavVisitId()
 
     fun selectTab(
-        destination: MainDestination,
+        destination: MainDestination.Tab,
         availableTabIds: List<String> = emptyList(),
         onActiveTabTapped: () -> Unit = {},
     ) {
-        require(destination.isPrimaryTab) { "selectTab 只能用于主 Tab: $destination" }
         val stack = ensureStack(destination)
         if (currentDestination.id == destination.id) {
             if (stack.size > 1) {
@@ -205,7 +194,7 @@ internal class MainNavState(
         availableTabIds: List<String> = emptyList(),
         onActiveTabTapped: () -> Unit = {},
     ) {
-        if (destination.isPrimaryTab) {
+        if (destination is MainDestination.Tab) {
             selectTab(destination, availableTabIds, onActiveTabTapped)
             return
         }

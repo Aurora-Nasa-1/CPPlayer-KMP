@@ -506,17 +506,12 @@ internal fun rememberPlayerArtworkSwipe(
                 val visualX = (totalDrag * 0.55f).coerceIn(-maxSwipeOffsetPx, maxSwipeOffsetPx)
                 artworkScope.launch { artworkSwipeX.snapTo(visualX) }
                 val nextArmed = abs(totalDrag) >= swipeThresholdPx
-                if (nextArmed && !armed) {
-                    armed = true
-                    haptics.perform(CpHaptic.Tick)
-                } else if (!nextArmed) {
-                    armed = false
-                }
+                if (nextArmed && !armed) haptics.perform(CpHaptic.Tick)
+                armed = nextArmed
             },
             onDragEnd = {
-                val velocityX = runCatching { tracker.calculateVelocity().x }.getOrDefault(0f)
-                val triggered = abs(totalDrag) >= swipeThresholdPx || abs(velocityX) >= flingVelocityPx
-                if (triggered) {
+                val velocityX = tracker.calculateVelocity().x
+                if (armed || abs(velocityX) >= flingVelocityPx) {
                     if (!armed) haptics.perform(CpHaptic.Tick)
                     if (totalDrag < 0f || (totalDrag == 0f && velocityX < 0f)) {
                         currentSkipNext()

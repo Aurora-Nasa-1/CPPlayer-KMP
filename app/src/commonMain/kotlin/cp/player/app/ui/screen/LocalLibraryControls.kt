@@ -102,6 +102,9 @@ internal fun LocalLibraryToolbar(
         state.localAudioItems.count { it.isLossless }
     }
 
+    val scanLabel = state.scanProgress?.let { s.scanningFound(it.scanned) } ?: s.scanning
+    val row = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
+    val inset = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -123,53 +126,17 @@ internal fun LocalLibraryToolbar(
                     maxLines = 2,
                 )
             }
-        } else if (state.localItems.isEmpty()) {
+        } else {
             Row(
-                Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
-                    .padding(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = 8.dp),
+                row.padding(horizontal = inset, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                FilledTonalButton(
-                    onClick = onScan,
-                    enabled = !state.scanning,
-                    shape = MaterialTheme.shapes.large,
-                    modifier = Modifier.weight(1f).cpPressScale(),
-                ) {
-                    if (state.scanning) {
-                        CpLoadingIndicator(
-                            Modifier.size(18.dp),
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        CpText(
-                            state.scanProgress?.let { s.scanningFound(it.scanned) } ?: s.scanning,
-                            maxLines = 2,
-                        )
-                    } else {
-                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        CpText(s.scanDevice, maxLines = 2)
-                    }
-                }
-                FilledTonalButton(
-                    onClick = onImport,
-                    enabled = !state.importing,
-                    shape = MaterialTheme.shapes.large,
-                    modifier = Modifier.weight(1f).cpPressScale(),
-                ) {
-                    if (state.importing) {
-                        CpLoadingIndicator(
-                            Modifier.size(18.dp),
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        CpText(s.importing, maxLines = 2)
-                    } else {
-                        Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        CpText(s.importFolder, maxLines = 2)
-                    }
-                }
+                LibrarySourceButton(
+                    Icons.Filled.Refresh, if (state.scanning) scanLabel else s.scanDevice, state.scanning, onScan,
+                )
+                LibrarySourceButton(
+                    Icons.Filled.FolderOpen, if (state.importing) s.importing else s.importFolder, state.importing, onImport,
+                )
             }
         }
 
@@ -178,8 +145,7 @@ internal fun LocalLibraryToolbar(
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.widthIn(max = CpSpacing.pageMaxWidth).fillMaxWidth()
-                    .padding(horizontal = LocalContentLayout.current?.sidePadding ?: CpSpacing.pageHorizontal, vertical = 4.dp),
+                modifier = row.padding(horizontal = inset, vertical = 4.dp),
             ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
@@ -192,7 +158,7 @@ internal fun LocalLibraryToolbar(
                         )
                         Spacer(Modifier.width(10.dp))
                         CpText(
-                            state.scanProgress?.let { s.scanningFound(it.scanned) } ?: s.scanning,
+                            scanLabel,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.weight(1f),
@@ -227,6 +193,24 @@ internal fun LocalLibraryToolbar(
     }
 }
 
+@Composable
+private fun RowScope.LibrarySourceButton(icon: ImageVector, label: String, loading: Boolean, onClick: () -> Unit) {
+    FilledTonalButton(
+        onClick = onClick,
+        enabled = !loading,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.weight(1f).cpPressScale(),
+    ) {
+        if (loading) {
+            CpLoadingIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onSecondaryContainer)
+        } else {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(8.dp))
+        CpText(label, maxLines = 2)
+    }
+}
+
 /** 快捷动作的视觉层级：播放类是主动作，扫描 / 导入 / 浏览曲库是工具动作。 */
 internal enum class LocalQuickActionEmphasis { PRIMARY, UTILITY }
 
@@ -248,8 +232,7 @@ internal fun LocalLibraryQuickActions(
     compactNarrow: Boolean = false,
 ) {
     if (actions.isEmpty()) return
-    val primaryActions = actions.filter { it.emphasis == LocalQuickActionEmphasis.PRIMARY }
-    val utilityActions = actions.filter { it.emphasis == LocalQuickActionEmphasis.UTILITY }
+    val (primaryActions, utilityActions) = actions.partition { it.emphasis == LocalQuickActionEmphasis.PRIMARY }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val room = maxWidth / scale

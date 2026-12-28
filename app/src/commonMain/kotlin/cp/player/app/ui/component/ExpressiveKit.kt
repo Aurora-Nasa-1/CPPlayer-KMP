@@ -72,11 +72,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
-import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -88,7 +86,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -111,29 +108,7 @@ import cp.player.app.ui.util.PageRefreshRegistry
  * 进度条/滑杆拆至 `ExpressiveProgressAndSeek.kt`，播放状态与走带控件拆至 `ExpressivePlaybackCluster.kt`。
  */
 
-private val Cookie9StaticMorph = Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Cookie9Sided)
-private val Cookie12StaticMorph = Morph(MaterialShapes.Cookie12Sided, MaterialShapes.Cookie12Sided)
-private val SunnyStaticMorph = Morph(MaterialShapes.Sunny, MaterialShapes.Sunny)
-
-private fun staticMorphShape(morph: Morph, progress: Float = 0f): Shape = object : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val path = morph.toPath(progress, Path())
-        val bounds = path.getBounds()
-        if (bounds.width > 0f && bounds.height > 0f) {
-            path.transform(
-                Matrix().apply {
-                    scale(size.width / bounds.width, size.height / bounds.height)
-                    translate(-bounds.left, -bounds.top)
-                },
-            )
-        }
-        return Outline.Generic(path)
-    }
-}
-
-val CpCookie9Shape: Shape = staticMorphShape(Cookie9StaticMorph)
-val CpCookie12Shape: Shape = staticMorphShape(Cookie12StaticMorph)
-val CpSunnyShape: Shape = staticMorphShape(SunnyStaticMorph)
+val CpCookie9Shape: Shape = CpMorphShape(MaterialShapes.Cookie9Sided)
 
 fun cpSwitchThumbContent(checked: Boolean): (@Composable () -> Unit)? = if (checked) {
     {
@@ -175,22 +150,6 @@ fun MorphingShape(
 }
 
 @Composable
-fun CpExpressiveArtwork(
-    modifier: Modifier = Modifier,
-    active: Boolean = false,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    val morph = remember { Morph(MaterialShapes.Cookie4Sided, MaterialShapes.Cookie9Sided) }
-    val fraction by animateFloatAsState(
-        if (active) 1f else 0f,
-        animationSpec = CpMotion.spatial(),
-        label = "artworkShape",
-    )
-    val shape = remember(morph, fraction) { staticMorphShape(morph, fraction) }
-    Box(modifier.clip(shape), content = content)
-}
-
-@Composable
 fun CpMorphingPlaylistCover(
     active: Boolean,
     modifier: Modifier = Modifier,
@@ -204,7 +163,7 @@ fun CpMorphingPlaylistCover(
         label = "playlistCoverMorph",
     )
     val morphedShape = remember(morph, fraction, idleShape) {
-        if (fraction <= 0.005f) idleShape else staticMorphShape(morph, fraction)
+        if (fraction <= 0.005f) idleShape else CpMorphShape(MaterialShapes.Cookie9Sided, morph, fraction)
     }
     Box(modifier.clip(morphedShape), content = content)
 }
@@ -217,6 +176,14 @@ private fun cpToggleButtonColors(containerColor: Color = cpCardSurface()) =
     )
 
 /** Connected selection, with official checked/pressed shape transitions. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun connectedChoiceShapes(index: Int, lastIndex: Int) = when (index) {
+    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+    lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CpConnectedChoice(
@@ -267,11 +234,7 @@ fun CpConnectedChoice(
                         selected = checked
                     },
                     contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 14.dp, vertical = 8.dp),
-                    shapes = when (index) {
-                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        labels.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                    },
+                    shapes = connectedChoiceShapes(index, labels.lastIndex),
                     colors = buttonColors,
                 ) {
                     if (icon != null) Icon(icon, if (compact) label else null, Modifier.size(18.dp))
@@ -324,11 +287,7 @@ fun CpViewSwitcher(
                 checked = checked,
                 onCheckedChange = { onSelect(index) },
                 enabled = item.enabled,
-                shapes = when (index) {
-                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    items.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                },
+                shapes = connectedChoiceShapes(index, items.lastIndex),
                 colors = buttonColors,
                 modifier = Modifier
                     .weight(1f)
@@ -383,7 +342,7 @@ fun CpViewSwitcher(
 private fun SwitcherBadge(
     text: String,
     checked: Boolean,
-    unselectedColor: Color = cpNestedSurface(),
+    unselectedColor: Color,
 ) {
     val contentInk = LocalContentColor.current
     Surface(
@@ -563,20 +522,8 @@ private fun RowScope.ChipContent(
     }
     CpText(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     if (badge != null) {
-        val contentInk = LocalContentColor.current
         Spacer(Modifier.width(6.dp))
-        Surface(
-            shape = CircleShape,
-            color = if (checked) contentInk.copy(alpha = 0.16f) else unselectedBadgeColor,
-        ) {
-            CpText(
-                badge,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (checked) contentInk else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-            )
-        }
+        SwitcherBadge(badge, checked, unselectedBadgeColor)
     }
 }
 
@@ -646,10 +593,6 @@ fun Modifier.cpBounceClickable(
             onClick = onClick,
         )
 }
-
-@Composable
-fun Modifier.cpExpressiveClip(radius: Dp = 28.dp): Modifier =
-    this.clip(cp.player.app.ui.theme.rememberCpCornerShape(radius))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

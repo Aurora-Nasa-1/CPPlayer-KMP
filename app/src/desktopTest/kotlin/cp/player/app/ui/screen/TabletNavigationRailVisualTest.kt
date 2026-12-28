@@ -6,13 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -21,7 +14,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import cp.player.app.i18n.AppLanguage
 import cp.player.app.i18n.ProvideCpStrings
-import cp.player.app.ui.navigation.MainDestination
 import cp.player.app.ui.theme.CpTheme
 import cp.player.app.ui.theme.ThemeMode
 import java.io.File
@@ -40,30 +32,8 @@ class TabletNavigationRailVisualTest {
                     ) {
                         Box(Modifier.onSizeChanged { railWidthPx = it.width }) {
                             AppNavigationRail(
-                                tabs = listOf(
-                                    TabItem(
-                                        "home",
-                                        MainDestination.Home,
-                                        { it.tabHome },
-                                        Icons.Filled.Home,
-                                        Icons.Outlined.Home,
-                                    ),
-                                    TabItem(
-                                        "search",
-                                        MainDestination.Search,
-                                        { it.tabSearch },
-                                        Icons.Filled.Search,
-                                        Icons.Outlined.Search,
-                                    ),
-                                    TabItem(
-                                        "library",
-                                        MainDestination.Library,
-                                        { it.tabLibrary },
-                                        Icons.Filled.LibraryMusic,
-                                        Icons.Outlined.LibraryMusic,
-                                    ),
-                                ),
-                                selectedTabKey = "library",
+                                tabs = listOf(HOME_TAB, SEARCH_TAB, LIBRARY_TAB),
+                                selectedTabKey = LIBRARY_TAB.key,
                                 onSelect = {},
                             )
                         }

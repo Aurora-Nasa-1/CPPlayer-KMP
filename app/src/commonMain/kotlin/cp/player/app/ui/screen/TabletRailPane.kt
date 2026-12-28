@@ -1,7 +1,5 @@
 package cp.player.app.ui.screen
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Message
@@ -11,19 +9,18 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.WideNavigationRailDefaults
 import androidx.compose.material3.WideNavigationRailItem
-import androidx.compose.material3.WideNavigationRailItemDefaults
-import androidx.compose.material3.WideNavigationRailValue
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -43,90 +40,60 @@ internal data class RailShortcut(
     val destination: MainDestination,
 )
 
-internal fun railShortcut(
-    key: String,
-    messagesAvailable: Boolean,
-): RailShortcut? = when (key) {
-    NavShortcuts.LIKED -> RailShortcut(
-        key,
-        { it.likedMusic },
-        Icons.Filled.Favorite,
-        Icons.Outlined.FavoriteBorder,
-        MainDestination.LocalLibrary(initialTab = 3),
-    )
-    NavShortcuts.LOCAL -> RailShortcut(
-        key,
-        { it.localMusic },
-        Icons.Filled.FolderOpen,
-        Icons.Outlined.FolderOpen,
-        MainDestination.LocalLibrary(initialTab = 0),
-    )
-    NavShortcuts.RECENT -> RailShortcut(
-        key,
-        { it.recentPlays },
-        Icons.Filled.History,
-        Icons.Outlined.History,
-        MainDestination.RecentPlays,
-    )
-    NavShortcuts.DOWNLOADS -> RailShortcut(
-        key,
-        { it.downloads },
-        Icons.Filled.Download,
-        Icons.Outlined.Download,
-        MainDestination.Downloads,
-    )
-    NavShortcuts.MESSAGES -> if (messagesAvailable) {
-        RailShortcut(
-            key,
-            { it.messages },
-            Icons.AutoMirrored.Filled.Message,
-            Icons.AutoMirrored.Outlined.Message,
-            MainDestination.Messages,
-        )
-    } else {
-        null
-    }
-    NavShortcuts.INSIGHTS -> RailShortcut(
-        key,
-        { it.insights },
-        Icons.Filled.Insights,
-        Icons.Outlined.Insights,
-        MainDestination.Insights,
-    )
-    else -> null
-}
+// 侧栏与导航轨共用入口元数据。文案在渲染时解析，切换语言无需重建入口。
+internal val LIKED_SHORTCUT = RailShortcut(
+    NavShortcuts.LIKED, { it.likedMusic }, Icons.Filled.Favorite, Icons.Outlined.FavoriteBorder,
+    MainDestination.LocalLibrary(initialTab = 3),
+)
+internal val LOCAL_SHORTCUT = RailShortcut(
+    NavShortcuts.LOCAL, { it.localMusic }, Icons.Filled.FolderOpen, Icons.Outlined.FolderOpen,
+    MainDestination.LocalLibrary(initialTab = 0),
+)
+internal val RECENT_SHORTCUT = RailShortcut(
+    NavShortcuts.RECENT, { it.recentPlays }, Icons.Filled.History, Icons.Outlined.History, MainDestination.RecentPlays,
+)
+internal val DOWNLOADS_SHORTCUT = RailShortcut(
+    NavShortcuts.DOWNLOADS, { it.downloads }, Icons.Filled.Download, Icons.Outlined.Download, MainDestination.Downloads,
+)
+internal val MESSAGES_SHORTCUT = RailShortcut(
+    NavShortcuts.MESSAGES, { it.messages }, Icons.AutoMirrored.Filled.Message, Icons.AutoMirrored.Outlined.Message,
+    MainDestination.Messages,
+)
+internal val INSIGHTS_SHORTCUT = RailShortcut(
+    NavShortcuts.INSIGHTS, { it.insights }, Icons.Filled.Insights, Icons.Outlined.Insights, MainDestination.Insights,
+)
 
-/** 快捷项的选中态：当前 Nav3 顶层目的地是否正好是它。 */
-internal fun MainDestination.matches(shortcut: RailShortcut): Boolean =
-    this.id == shortcut.destination.id
+// 设置是固定入口，不参与用户的快捷项选择。
+internal val RAIL_SETTINGS = RailShortcut(
+    MainDestination.Settings.id, { it.settings }, Icons.Filled.Settings, Icons.Outlined.Settings, MainDestination.Settings,
+)
 
-/**
- * 宽轨里的一个快捷项。
- */
+private val shortcutsByKey = listOf(
+    LIKED_SHORTCUT, LOCAL_SHORTCUT, RECENT_SHORTCUT, DOWNLOADS_SHORTCUT, MESSAGES_SHORTCUT, INSIGHTS_SHORTCUT,
+).associateBy { it.key }
+
+internal fun railShortcut(key: String, messagesAvailable: Boolean): RailShortcut? =
+    if (key == NavShortcuts.MESSAGES && !messagesAvailable) null else shortcutsByKey[key]
+
 @Composable
-internal fun RailShortcutItem(
-    shortcut: RailShortcut,
+internal fun RailDestinationItem(
     selected: Boolean,
     railExpanded: Boolean,
+    icon: ImageVector,
+    label: String,
+    showLabel: Boolean,
+    shortcut: Boolean = false,
     onClick: () -> Unit,
-    labels: NavigationStrings,
 ) {
-    val label = shortcut.labelOf(labels)
     WideNavigationRailItem(
         selected = selected,
         onClick = onClick,
-        icon = {
-            Icon(
-                if (selected) shortcut.selectedIcon else shortcut.unselectedIcon,
-                contentDescription = if (railExpanded) null else label,
-                modifier = Modifier.size(24.dp),
-            )
-        },
-        label = if (railExpanded) {
+        icon = { Icon(icon, contentDescription = if (showLabel) null else label, modifier = Modifier.size(24.dp)) },
+        label = if (showLabel) {
             {
                 CpText(
                     label,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = if (shortcut) MaterialTheme.typography.labelLarge else LocalTextStyle.current,
                     maxLines = 1,
                 )
             }
@@ -134,22 +101,5 @@ internal fun RailShortcutItem(
             null
         },
         railExpanded = railExpanded,
-        indicatorPadding = WideNavigationRailItemDefaults.indicatorPadding(
-            railExpanded = railExpanded,
-        ),
     )
 }
-
-/** 手机横屏主动收紧顶部空间，系统栏交给 WideNavigationRail 的 WindowInsets。 */
-internal fun railContentPadding(railExpanded: Boolean, @Suppress("UNUSED_PARAMETER") short: Boolean = false): PaddingValues = when {
-    railExpanded -> PaddingValues(horizontal = 12.dp, vertical = 12.dp)
-    else -> WideNavigationRailDefaults.ContentPadding
-}
-
-/** 宽轨内容的纵向排布：顶部对齐并留 4dp 呼吸。 */
-internal fun railArrangement(): Arrangement.Vertical =
-    Arrangement.spacedBy(4.dp, Alignment.Top)
-
-/** 当前 rail 形态是否展开（`WideNavigationRailValue.isExpanded` 是 internal，只能比枚举）。 */
-internal fun WideNavigationRailValue.isExpandedValue(): Boolean =
-    this == WideNavigationRailValue.Expanded

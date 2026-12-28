@@ -47,7 +47,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cp.player.app.AppModel
@@ -96,17 +95,14 @@ class SmartLazyListHandle(
     private val routeKey: String,
     private val onDismissPill: () -> Unit,
     private val onTriggerPill: () -> Unit,
-    highlightedKeyState: () -> String?,
-    pillState: () -> SmartScrollPill?,
-    suppressAutoFocusState: () -> Boolean,
+    private val highlightedKeyState: () -> String?,
+    private val pillState: () -> SmartScrollPill?,
+    private val suppressAutoFocusState: () -> Boolean,
 ) {
-    private val highlightedKeyReader = highlightedKeyState
-    private val pillReader = pillState
-    private val suppressAutoFocusReader = suppressAutoFocusState
 
-    val highlightedItemKey: String? get() = highlightedKeyReader()
-    val activePill: SmartScrollPill? get() = pillReader()
-    val suppressAutoFocus: Boolean get() = suppressAutoFocusReader()
+    val highlightedItemKey: String? get() = highlightedKeyState()
+    val activePill: SmartScrollPill? get() = pillState()
+    val suppressAutoFocus: Boolean get() = suppressAutoFocusState()
 
     fun markNavigateForward(focusedItemKey: String? = null) {
         NavigationAnchorStore.markExitHint(routeKey, ExitReason.NAVIGATED_FORWARD, focusedItemKey)
@@ -126,10 +122,9 @@ class SmartScrollHandle(
     private val routeKey: String,
     private val onDismissPill: () -> Unit,
     private val onTriggerPill: () -> Unit,
-    pillState: () -> SmartScrollPill?,
+    private val pillState: () -> SmartScrollPill?,
 ) {
-    private val pillReader = pillState
-    val activePill: SmartScrollPill? get() = pillReader()
+    val activePill: SmartScrollPill? get() = pillState()
 
     fun markNavigateForward(focusedItemKey: String? = null) {
         NavigationAnchorStore.markExitHint(routeKey, ExitReason.NAVIGATED_FORWARD, focusedItemKey)
@@ -149,10 +144,9 @@ class SmartLazyGridHandle(
     private val routeKey: String,
     private val onDismissPill: () -> Unit,
     private val onTriggerPill: () -> Unit,
-    pillState: () -> SmartScrollPill?,
+    private val pillState: () -> SmartScrollPill?,
 ) {
-    private val pillReader = pillState
-    val activePill: SmartScrollPill? get() = pillReader()
+    val activePill: SmartScrollPill? get() = pillState()
 
     fun markNavigateForward(focusedItemKey: String? = null) {
         NavigationAnchorStore.markExitHint(routeKey, ExitReason.NAVIGATED_FORWARD, focusedItemKey)
@@ -194,21 +188,16 @@ internal suspend fun awaitTransitionSettled(scope: AnimatedVisibilityScope?) {
     }
 }
 
-internal suspend fun ensureLazyItemsReady(listState: LazyListState) {
-    if (listState.layoutInfo.totalItemsCount == 0) {
-        withTimeoutOrNull(350L) {
-            snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
-        } ?: yield()
+/** 首次布局可能尚未完成；异步内容长时间为空时不要一直等待。 */
+internal suspend fun awaitScrollRange(range: () -> Int) {
+    if (range() == 0) {
+        withTimeoutOrNull(350L) { snapshotFlow(range).first { it > 0 } } ?: yield()
     }
 }
 
-internal suspend fun ensureLazyGridItemsReady(gridState: LazyGridState) {
-    if (gridState.layoutInfo.totalItemsCount == 0) {
-        withTimeoutOrNull(350L) {
-            snapshotFlow { gridState.layoutInfo.totalItemsCount }.first { it > 0 }
-        } ?: yield()
-    }
-}
+internal fun restoreSnapshot(routeKey: String, subKey: String): PageAnchorSnapshot? =
+    NavigationAnchorStore.get(routeKey, subKey)
+        ?: if (subKey.isNotBlank()) NavigationAnchorStore.get(routeKey) else null
 
 private fun estimateLazyListStepPx(listState: LazyListState): Float {
     val visible = listState.layoutInfo.visibleItemsInfo
@@ -244,7 +233,7 @@ internal suspend fun smoothScrollToItem(
     targetIndex: Int,
     offsetPx: Int = 0,
 ) {
-    ensureLazyItemsReady(listState)
+    awaitScrollRange { listState.layoutInfo.totalItemsCount }
     val total = listState.layoutInfo.totalItemsCount
     val clamped = if (total > 0) targetIndex.coerceIn(0, total - 1) else targetIndex.coerceAtLeast(0)
     val current = listState.firstVisibleItemIndex
@@ -315,7 +304,7 @@ internal suspend fun smoothScrollToItem(
     targetIndex: Int,
     offsetPx: Int = 0,
 ) {
-    ensureLazyGridItemsReady(gridState)
+    awaitScrollRange { gridState.layoutInfo.totalItemsCount }
     val total = gridState.layoutInfo.totalItemsCount
     val clamped = if (total > 0) targetIndex.coerceIn(0, total - 1) else targetIndex.coerceAtLeast(0)
     val current = gridState.firstVisibleItemIndex
@@ -392,11 +381,7 @@ internal suspend fun smoothScrollTo(
     scrollState: ScrollState,
     targetY: Int,
 ) {
-    if (scrollState.maxValue == 0 && targetY > 0) {
-        withTimeoutOrNull(350L) {
-            snapshotFlow { scrollState.maxValue }.first { it > 0 }
-        } ?: yield()
-    }
+    if (targetY > 0) awaitScrollRange { scrollState.maxValue }
     val clamped = targetY.coerceIn(0, scrollState.maxValue)
     val current = scrollState.value
     val dist = abs(clamped - current)
@@ -456,7 +441,7 @@ internal fun buildLazySnapshot(
 ): PageAnchorSnapshot {
     val itemIdx = (index - headerCount).coerceAtLeast(0)
     val anchorKey = itemKeys.getOrNull(itemIdx)
-    val prevKey = if (itemIdx > 0) itemKeys.getOrNull(itemIdx - 1) else null
+    val prevKey = itemKeys.getOrNull(itemIdx - 1)
     val nextKey = itemKeys.getOrNull(itemIdx + 1)
     val fraction = if (totalItemCount > 0) (index.toFloat() / totalItemCount.toFloat()).coerceIn(0f, 1f) else 0f
     return PageAnchorSnapshot(
@@ -512,9 +497,7 @@ internal fun resolveInitialRestoreAnchor(
     isFeedLikePage: Boolean = false,
 ): ReturnStrategy.RestoreAnchor? {
     if (!activeEnabled || !isContentReady || returnMode != ReturnMode.POP) return null
-    val snapshot = NavigationAnchorStore.get(routeKey, subKey)
-        ?: if (subKey.isNotBlank()) NavigationAnchorStore.get(routeKey, "") else null
-        ?: return null
+    val snapshot = restoreSnapshot(routeKey, subKey) ?: return null
     val pb = currentPlaybackContext()
     val strategy = ReturnIntentPredictor.predict(
         snapshot = snapshot,

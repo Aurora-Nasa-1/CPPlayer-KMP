@@ -56,28 +56,16 @@ internal fun PlayerSecondarySheet(
         LocalKeyboardScrollPriority provides KeyboardScrollPriority.OVERLAY,
     ) {
         when (sheet) {
-            PlayerSheet.Queue -> {
-                val aiConfig by cp.player.core.ai.AiConfigManager.instance.configFlow.collectAsState()
-                val queueContinuing by cp.player.app.AppModel.queueContinueLoadingFlow.collectAsState()
-                val queueContinueEnabled = aiConfig.isFeatureEnabled(cp.player.core.ai.AiFeatureId.QUEUE_CONTINUE)
-                QueueBottomSheet(
-                    queue = state.queue,
-                    currentIndex = state.currentIndex,
-                    onPlayAt = onPlayAt,
-                    onRemove = onRemoveQueue,
-                    onMove = onMove,
-                    onClear = onClearQueue,
-                    onClose = onClose,
-                    shuffleEnabled = state.shuffleEnabled,
-                    repeatMode = state.repeatMode,
-                    onShuffle = onShuffle,
-                    onRepeat = onRepeat,
-                    onContinueListening = if (queueContinueEnabled) ({ cp.player.app.AppModel.continueListeningWithAi() }) else null,
-                    isContinuingListening = queueContinuing,
-                    autoContinueEnabled = aiConfig.queueContinueAuto,
-                    onToggleAutoContinue = if (queueContinueEnabled) ({ cp.player.app.AppModel.toggleQueueContinueAuto() }) else null,
-                )
-            }
+            PlayerSheet.Queue -> PlayerQueue(
+                state = state,
+                onPlayAt = onPlayAt,
+                onRemove = onRemoveQueue,
+                onMove = onMove,
+                onClear = onClearQueue,
+                onShuffle = onShuffle,
+                onRepeat = onRepeat,
+                onDismiss = onClose,
+            )
             PlayerSheet.Comments -> if (supportsComments) {
                 state.currentTrack?.let { ModernCommentBottomSheet(it.id, onClose) }
             }

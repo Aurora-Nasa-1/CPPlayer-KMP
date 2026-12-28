@@ -22,22 +22,11 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.automirrored.outlined.Message
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -51,9 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
@@ -125,19 +112,14 @@ internal fun DesktopSidebar(
     onOpenUserProfile: (AppModel.UserProfile) -> Unit,
     onSelect: (String) -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenPlaylist: (PlaylistSummary) -> Unit,
-    onOpenDownloads: () -> Unit,
-    onOpenLocalLibrary: () -> Unit,
-    onOpenLocalFavorites: () -> Unit = {},
-    onOpenRecentPlays: () -> Unit,
+    onSelectDestination: (MainDestination) -> Unit,
     onOpenMessages: () -> Unit,
     onOpenAllPlaylists: () -> Unit,
-    onOpenInsights: () -> Unit = {},
     /**
      * 上报侧栏当前认得哪些歌单（含收藏夹）。右侧面板正开着的不在这批 id 里时，
      * 宿主应当把它收掉 —— 换账号 / 删除后那份歌单已经不存在了。
      */
-    onSidebarPlaylistsChanged: (Set<String>) -> Unit = {},
+    onSidebarPlaylistsChanged: (Set<String>) -> Unit,
 ) {
     val profile by AppModel.userProfileFlow.collectAsState()
     val insightsSummary by AppModel.insightsSummaryFlow.collectAsState()
@@ -165,77 +147,63 @@ internal fun DesktopSidebar(
     val showMessagesEntry = showMessages && !chromeActive
 
     val allPlaylists = homeState.sidebarPlaylists
-    val shownPlaylists = allPlaylists.take(SIDEBAR_PLAYLIST_LIMIT)
+    val shownPlaylists = remember(allPlaylists) { allPlaylists.take(SIDEBAR_PLAYLIST_LIMIT) }
+    val shownPlaylistKeys = remember(shownPlaylists) { uniqueLazyKeys(shownPlaylists) { it.resourceId } }
     val selectedPlaylistId = (selectedDestination as? MainDestination.Playlist)?.playlist?.resourceId
     val likedPlaylist = homeState.likedPlaylist
+    val likedDestination = likedPlaylist?.let { MainDestination.Playlist(it) } ?: LIKED_SHORTCUT.destination
+    val likedSelected = selectedDestination.id == likedDestination.id
     val isLikedPlayingSource = likedPlaylist != null && playingSourceId == likedPlaylist.resourceId
 
     val confirm = rememberConfirmState()
 
     val playlistMenu: (PlaylistSummary) -> List<CpContextMenuItem> = { playlist ->
         val owner = homeModel.isPlaylistOwner(playlist)
-        buildList {
-            add(
-                CpContextMenuItem(
-                    s.library.playAll,
-                    Icons.Filled.PlayArrow,
-                    onClick = { homeModel.playPlaylist(playlist, s) },
-                ),
-            )
-            add(
-                CpContextMenuItem(
-                    s.library.addToQueue,
-                    Icons.AutoMirrored.Filled.QueueMusic,
-                    onClick = { homeModel.queuePlaylist(playlist, s) },
-                ),
-            )
-            add(
-                CpContextMenuItem(
-                    s.library.downloadAll,
-                    Icons.Filled.Download,
-                    onClick = {
-                        confirm.requestDownloadAll(s, playlist.name, playlist.trackCount) {
-                            homeModel.downloadPlaylist(playlist, s)
-                        }
-                    },
-                ),
-            )
-            add(CpContextMenuSeparator)
-            add(
-                CpContextMenuItem(
-                    s.library.sharePlaylist,
-                    Icons.Filled.Share,
-                    onClick = { shareText(playlistShareText(playlist.resourceId, playlist.name)) },
-                ),
-            )
-            // 危险区（删除 / 取消收藏）与分享分开：分享是无副作用动作，
-            // 删除带确认框，分组间多留一道呼吸，避免手滑点错。
-            add(CpContextMenuSeparator)
-            add(
-                CpContextMenuItem(
-                    if (owner) s.library.deletePlaylist else s.library.unfavoritePlaylist,
-                    Icons.Filled.Delete,
-                    onClick = {
-                        confirm.request(
-                            title = if (owner) s.library.deletePlaylist else s.library.unfavoritePlaylist,
-                            message = if (owner) {
-                                s.library.deletePlaylistMessage(playlist.name)
-                            } else {
-                                s.library.unfavoritePlaylistMessage(playlist.name)
-                            },
-                            confirmLabel = if (owner) s.common.confirm else s.library.unfavoritePlaylist,
-                            destructive = owner,
-                            onConfirm = { homeModel.deleteOrUnsubscribePlaylist(playlist, s) },
-                        )
-                    },
-                    danger = true,
-                ),
-            )
-        }
+        val removeLabel = if (owner) s.library.deletePlaylist else s.library.unfavoritePlaylist
+        listOf(
+            CpContextMenuItem(s.library.playAll, Icons.Filled.PlayArrow, onClick = {
+                homeModel.playPlaylist(playlist, s)
+            }),
+            CpContextMenuItem(s.library.addToQueue, Icons.AutoMirrored.Filled.QueueMusic, onClick = {
+                homeModel.queuePlaylist(playlist, s)
+            }),
+            CpContextMenuItem(s.library.downloadAll, Icons.Filled.Download, onClick = {
+                confirm.requestDownloadAll(s, playlist.name, playlist.trackCount) {
+                    homeModel.downloadPlaylist(playlist, s)
+                }
+            }),
+            CpContextMenuSeparator,
+            CpContextMenuItem(s.library.sharePlaylist, Icons.Filled.Share, onClick = {
+                shareText(playlistShareText(playlist.resourceId, playlist.name))
+            }),
+            CpContextMenuSeparator,
+            CpContextMenuItem(
+                removeLabel,
+                Icons.Filled.Delete,
+                onClick = {
+                    confirm.request(
+                        title = removeLabel,
+                        message = if (owner) {
+                            s.library.deletePlaylistMessage(playlist.name)
+                        } else {
+                            s.library.unfavoritePlaylistMessage(playlist.name)
+                        },
+                        confirmLabel = if (owner) s.common.confirm else removeLabel,
+                        destructive = owner,
+                        onConfirm = { homeModel.deleteOrUnsubscribePlaylist(playlist, s) },
+                    )
+                },
+                danger = true,
+            ),
+        )
     }
 
-    val visiblePlaylistIds = allPlaylists.mapTo(mutableSetOf()) { it.resourceId }
-        .apply { likedPlaylist?.let { add(it.resourceId) } }
+    val visiblePlaylistIds = remember(allPlaylists, likedPlaylist?.resourceId) {
+        buildSet {
+            allPlaylists.mapTo(this) { it.resourceId }
+            likedPlaylist?.let { add(it.resourceId) }
+        }
+    }
     LaunchedEffect(visiblePlaylistIds) {
         onSidebarPlaylistsChanged(visiblePlaylistIds)
     }
@@ -261,59 +229,41 @@ internal fun DesktopSidebar(
         item { SidebarSectionDivider() }
 
         item {
-            val isLocalFav = selectedDestination is MainDestination.LocalLibrary &&
-                selectedDestination.initialTab == 3
-            val isOnlineFav = selectedPlaylistId != null &&
-                selectedPlaylistId == likedPlaylist?.resourceId
             SidebarNavItemRow(
-                icon = Icons.Outlined.FavoriteBorder,
-                selectedIcon = Icons.Filled.Favorite,
-                label = s.navigation.likedMusic,
-                selected = isOnlineFav || (likedPlaylist == null && isLocalFav),
+                LIKED_SHORTCUT,
+                selected = likedSelected,
                 isPlayingSource = isLikedPlayingSource,
                 isActivelyPlaying = isActivelyPlaying,
-                onClick = {
-                    likedPlaylist?.let(onOpenPlaylist) ?: onOpenLocalFavorites()
-                },
-            )
-        }
-        item {
-            val selected = selectedDestination is MainDestination.LocalLibrary &&
-                !(likedPlaylist == null && selectedDestination.initialTab == 3)
-            SidebarNavItemRow(
-                icon = Icons.Outlined.FolderOpen,
-                selectedIcon = Icons.Filled.FolderOpen,
-                label = s.navigation.localMusic,
-                selected = selected,
-                onClick = onOpenLocalLibrary,
+                onClick = { onSelectDestination(likedDestination) },
             )
         }
         item {
             SidebarNavItemRow(
-                icon = Icons.Outlined.History,
-                selectedIcon = Icons.Filled.History,
-                label = s.navigation.recentPlays,
-                selected = selectedDestination is MainDestination.RecentPlays,
-                onClick = onOpenRecentPlays,
+                LOCAL_SHORTCUT,
+                selected = selectedDestination is MainDestination.LocalLibrary && !likedSelected,
+                onClick = { onSelectDestination(LOCAL_SHORTCUT.destination) },
             )
         }
         item {
             SidebarNavItemRow(
-                icon = Icons.Outlined.Download,
-                selectedIcon = Icons.Filled.Download,
-                label = s.navigation.downloads,
+                RECENT_SHORTCUT,
+                selected = selectedDestination == RECENT_SHORTCUT.destination,
+                onClick = { onSelectDestination(RECENT_SHORTCUT.destination) },
+            )
+        }
+        item {
+            SidebarNavItemRow(
+                DOWNLOADS_SHORTCUT,
                 badge = activeDownloadCount,
-                selected = selectedDestination is MainDestination.Downloads,
-                onClick = onOpenDownloads,
+                selected = selectedDestination == DOWNLOADS_SHORTCUT.destination,
+                onClick = { onSelectDestination(DOWNLOADS_SHORTCUT.destination) },
             )
         }
         if (showMessagesEntry) {
             item {
                 SidebarNavItemRow(
-                    icon = Icons.AutoMirrored.Outlined.Message,
-                    selectedIcon = Icons.AutoMirrored.Filled.Message,
-                    label = s.navigation.messages,
-                    selected = selectedDestination is MainDestination.Messages,
+                    MESSAGES_SHORTCUT,
+                    selected = selectedDestination == MESSAGES_SHORTCUT.destination,
                     onClick = onOpenMessages,
                 )
             }
@@ -325,7 +275,7 @@ internal fun DesktopSidebar(
                 totalDuration = formatDurationCompact(insightsSummary.totalMs, s),
                 streakDays = insightsSummary.currentStreak,
                 selected = selectedDestination is MainDestination.Insights,
-                onClick = onOpenInsights,
+                onClick = { onSelectDestination(INSIGHTS_SHORTCUT.destination) },
             )
         }
 
@@ -340,18 +290,15 @@ internal fun DesktopSidebar(
                     onOpenAll = onOpenAllPlaylists,
                 )
             }
-            val shownPlaylistKeys = uniqueLazyKeys(shownPlaylists) { it.resourceId }
             items(shownPlaylists.size, key = { shownPlaylistKeys[it] }) { index ->
                 val playlist = shownPlaylists[index]
-                val isPlayingSource = playingSourceId != null &&
-                    playingSourceId == playlist.resourceId
                 CpContextMenu(items = playlistMenu(playlist)) {
                     SidebarPlaylistRow(
                         playlist = playlist,
                         selected = selectedPlaylistId == playlist.resourceId,
-                        isPlayingSource = isPlayingSource,
+                        isPlayingSource = playingSourceId == playlist.resourceId,
                         isActivelyPlaying = isActivelyPlaying,
-                        onClick = { onOpenPlaylist(playlist) },
+                        onClick = { onSelectDestination(MainDestination.Playlist(playlist)) },
                     )
                 }
             }
@@ -373,7 +320,6 @@ internal fun DesktopSidebarPanel(
     onSettings: (() -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
-    val s = cpStrings()
     val isDark = LocalIsDarkTheme.current
     val pureBlack = LocalPureBlack.current
     val expandedWidth = SidebarMetrics.expandedWidthFor(
@@ -388,7 +334,7 @@ internal fun DesktopSidebarPanel(
     )
     // 弹簧回弹不能小于原生导航轨。展开端切换宽度时，已经可见的标签保持清晰。
     val sidebarWidth = rawSidebarWidth.coerceAtLeast(SidebarMetrics.collapsedWidth)
-    val widthSpan = (expandedWidth - SidebarMetrics.collapsedWidth).coerceAtLeast(1.dp)
+    val widthSpan = expandedWidth - SidebarMetrics.collapsedWidth
     val collapseProgress = ((sidebarWidth - SidebarMetrics.collapsedWidth) / widthSpan).coerceIn(0f, 1f)
     // 根层 MiniPlayer 横跨整窗且绘制在页面之上，靠这个宽度把自己限制在内容区，
     // 不再压住 rail 的歌单与设置项。展开 / 折叠动画期间逐帧发布，避免两者错位。
@@ -475,9 +421,7 @@ internal fun DesktopSidebarPanel(
                                 SidebarPrimaryItem(
                                     expanded = !collapsed,
                                     railWidth = sidebarWidth,
-                                    icon = tab.unselectedIcon,
-                                    selectedIcon = tab.selectedIcon,
-                                    label = tab.labelOf(s.navigation),
+                                    tab = tab,
                                     selected = selected,
                                     onClick = { onSelect(tab.key) },
                                 )
@@ -490,9 +434,7 @@ internal fun DesktopSidebarPanel(
                     if (onSettings != null) {
                         SidebarSectionDivider()
                         SidebarNavItemRow(
-                            icon = Icons.Outlined.Settings,
-                            selectedIcon = Icons.Filled.Settings,
-                            label = s.navigation.settings,
+                            RAIL_SETTINGS,
                             selected = selectedDestination is MainDestination.Settings,
                             onClick = onSettings,
                         )
@@ -517,79 +459,38 @@ internal fun DesktopSidebarPanel(
                 .background(sidebarBorderColor),
         )
         if (shellCornerActive) {
-            // 外壳内角（inverted corner）：内容区左上角的四分之一圆被外壳色「咬」掉，
-            // 标题栏的底边与侧栏的右边于是不是硬直角相交，而是经这段圆弧转折 ——
-            // 视觉上标题栏与侧栏仍是同一块外壳，只是内角被磨圆了。
-            //
-            // 本格画在侧栏**之外**（x ∈ [自身宽, 自身宽 + r]），靠上面的 zIndex 压在内容区之上。
-            // 圆心就落在角点上（本格左上角）：弧从 (r, 0) 走到 (0, r)，
-            // 恰好接住标题栏那条水平线的左端与侧栏那条竖线的上端，三条线段拼成同一个转折。
-            Canvas(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = CpShellCornerRadius)
-                    .size(CpShellCornerRadius),
-            ) {
-                val radius = size.width
-                val quarter = Path().apply {
-                    moveTo(0f, 0f)
-                    lineTo(radius, 0f)
-                    // 圆心必须在格子的**右下角** (r, r)：弧从 (r, 0) 走到 (0, r)，凸向角点。
-                    // 圆心若放在角点 (0, 0)，得到的是另一条弧 —— 边界被鼓进内容区，
-                    // 角落看起来是「凹」进去的一块，正是「圆角反了」的那种观感。
-                    arcTo(
-                        rect = Rect(0f, 0f, radius * 2f, radius * 2f),
-                        startAngleDegrees = 270f,
-                        sweepAngleDegrees = -90f,
-                        forceMoveTo = false,
-                    )
-                    close()
-                }
-                // 圆盘填外壳色：把内容区的直角削掉，剩下的就是「外壳包住内容」。
-                drawPath(quarter, sidebarContainerColor)
-                // 弧线画在与分隔线同一档的 1dp 上，转折处才不会粗细跳一下。
-                drawArc(
-                    color = sidebarBorderColor,
-                    startAngle = 270f,
-                    sweepAngle = -90f,
-                    useCenter = false,
-                    topLeft = Offset(0f, 0f),
-                    size = Size(radius * 2f, radius * 2f),
-                    style = Stroke(width = 1.dp.toPx()),
-                )
-            }
+            SidebarCorner(Modifier.align(Alignment.TopEnd), sidebarContainerColor, sidebarBorderColor)
         }
         if (bottomShellCornerActive) {
-            // 底部外壳内角：与上方对称，使贴边底栏的顶边与侧栏右缘以 6dp 圆弧融合（╰）。
-            Canvas(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .offset(x = CpShellCornerRadius)
-                    .size(CpShellCornerRadius),
-            ) {
-                val radius = size.width
-                val quarter = Path().apply {
-                    moveTo(0f, radius)
-                    lineTo(radius, radius)
-                    arcTo(
-                        rect = Rect(0f, -radius, radius * 2f, radius),
-                        startAngleDegrees = 90f,
-                        sweepAngleDegrees = 90f,
-                        forceMoveTo = false,
-                    )
-                    close()
-                }
-                drawPath(quarter, sidebarContainerColor)
-                drawArc(
-                    color = sidebarBorderColor,
-                    startAngle = 90f,
-                    sweepAngle = 90f,
-                    useCenter = false,
-                    topLeft = Offset(0f, -radius),
-                    size = Size(radius * 2f, radius * 2f),
-                    style = Stroke(width = 1.dp.toPx()),
-                )
-            }
+            SidebarCorner(Modifier.align(Alignment.BottomEnd), sidebarContainerColor, sidebarBorderColor, bottom = true)
         }
+    }
+}
+
+/** 标题栏与贴边播放器共享同一内角，底端沿水平中线翻转。 */
+@Composable
+private fun SidebarCorner(modifier: Modifier, fill: Color, border: Color, bottom: Boolean = false) {
+    Canvas(modifier.offset(x = CpShellCornerRadius).size(CpShellCornerRadius)) {
+        val radius = size.width
+        val edge = if (bottom) radius else 0f
+        val bounds = Rect(0f, -edge, radius * 2f, radius * 2f - edge)
+        val start = if (bottom) 90f else 270f
+        val sweep = if (bottom) 90f else -90f
+        val quarter = Path().apply {
+            moveTo(0f, edge)
+            lineTo(radius, edge)
+            arcTo(bounds, start, sweep, forceMoveTo = false)
+            close()
+        }
+        drawPath(quarter, fill)
+        drawArc(
+            color = border,
+            startAngle = start,
+            sweepAngle = sweep,
+            useCenter = false,
+            topLeft = bounds.topLeft,
+            size = bounds.size,
+            style = Stroke(width = 1.dp.toPx()),
+        )
     }
 }

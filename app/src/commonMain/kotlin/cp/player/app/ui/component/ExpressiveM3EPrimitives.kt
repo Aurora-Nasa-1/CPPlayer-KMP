@@ -66,7 +66,6 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.carousel.CarouselItemDrawInfo
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
@@ -75,6 +74,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -106,7 +106,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -131,6 +130,8 @@ import androidx.compose.ui.zIndex
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import coil3.compose.AsyncImage
+import cp.player.app.ui.feedback.CpHaptic
+import cp.player.app.ui.feedback.LocalCpHaptics
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.cpNestedSurface
 import cp.player.app.ui.util.formatTimeMs
@@ -144,16 +145,15 @@ import kotlinx.coroutines.launch
  * Material 3 Expressive 官方 7 种核心有机多边形序列（与 `LoadingIndicatorDefaults` 同源），
  * 用于封面裁剪、形状徽章与个性化造型选择。
  */
-val CpCoverPolygons: List<RoundedPolygon>
-    get() = listOf(
-        MaterialShapes.SoftBurst,
-        MaterialShapes.Cookie9Sided,
-        MaterialShapes.Pentagon,
-        MaterialShapes.Pill,
-        MaterialShapes.Sunny,
-        MaterialShapes.Cookie4Sided,
-        MaterialShapes.Oval,
-    )
+val CpCoverPolygons = listOf(
+    MaterialShapes.SoftBurst,
+    MaterialShapes.Cookie9Sided,
+    MaterialShapes.Pentagon,
+    MaterialShapes.Pill,
+    MaterialShapes.Sunny,
+    MaterialShapes.Cookie4Sided,
+    MaterialShapes.Oval,
+)
 
 /**
  * 把归一化后的 `RoundedPolygon` 或两个多边形之间的 `Morph` 按当前容器尺寸缩放并居中为 Compose [Shape]。
@@ -198,46 +198,9 @@ class CpMorphShape(
     }
 }
 
-/**
- * 连续圆角（squircle）形状：委托给 [cp.player.app.ui.theme.SmoothCornerShape]，
- * 采用与 Figma / iOS `CALayerCornerCurve.continuous` 一致的「三次贝塞尔过渡段 + 标准圆弧」
- * G1 连续曲线，圆角半径与 45° 顶点位置和同参数 `RoundedCornerShape` 完全一致。
- *
- * 纯 Compose [Path] 实现，commonMain / 桌面 / Android 通用 —— 不依赖 Android-only 的
- * racra `AbsoluteSmoothCornerShape`（那条路在桌面 JVM 源集拿不到 `android.graphics`）。
- *
- * [smoothness] 为 `4` 时对应 60% 连续圆角手感，`2` 退化为标准圆弧。静态形状、无自带动画；
- * 需要按压形变时配合 `graphicsLayer` 或动画换半径即可。
- */
-class CpSmoothCornerShape(
-    private val cornerRadius: Dp,
-    private val smoothness: Float = 4f,
-) : Shape {
-    private val delegate = cp.player.app.ui.theme.SmoothCornerShape(cornerRadius, smoothness)
-
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline = delegate.createOutline(size, layoutDirection, density)
-
-    override fun equals(other: Any?): Boolean =
-        other is CpSmoothCornerShape &&
-            other.cornerRadius == cornerRadius &&
-            other.smoothness == smoothness
-
-    override fun hashCode(): Int = 31 * cornerRadius.hashCode() + smoothness.hashCode()
-}
-
 /** 按稳定键值映射到 7 种有机多边形之一（同一首歌始终对应同一轮廓）。 */
-fun cpArtworkPolygonForKey(key: String): RoundedPolygon {
-    val polygons = CpCoverPolygons
-    val idx = ((key.hashCode() % polygons.size) + polygons.size) % polygons.size
-    return polygons[idx]
-}
-
-/** [cpArtworkPolygonForKey] 对应的 [Shape] 快捷工厂。 */
-fun cpArtworkShapeForKey(key: String): Shape = CpMorphShape(cpArtworkPolygonForKey(key))
+private fun cpArtworkPolygonForKey(key: String): RoundedPolygon =
+    CpCoverPolygons[key.hashCode().mod(CpCoverPolygons.size)]
 
 /**
  * 嵌入有机多边形色块内的 M3E 图标徽章（用于空状态、默认头像、分类浏览卡等）。
@@ -1016,22 +979,6 @@ private fun CpModeSegmentItem(
 }
 
 /**
- * 跟随 `HorizontalMultiBrowseCarousel` 实时裁切框宽度排版标题：
- * 当卡片收窄至低于 48dp 时自动渐隐，避免文字被生硬半个字截断。
- */
-fun Modifier.cpCarouselCaption(info: CarouselItemDrawInfo): Modifier = layout { measurable, constraints ->
-    val left = info.maskRect.left.roundToInt().coerceIn(0, constraints.maxWidth)
-    val right = info.maskRect.right.roundToInt().coerceIn(left, constraints.maxWidth)
-    val width = (right - left).coerceAtLeast(1)
-    val child = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-    layout(constraints.maxWidth, child.height) {
-        child.place(left, 0)
-    }
-}.graphicsLayer {
-    alpha = if (info.maskRect.width >= 48.dp.toPx()) 1f else 0f
-}
-
-/**
  * M3E 曲目多边形封面容器：根据 [trackKey]（或指定 [fixedPolygonIndex]）映射到 7 种 `MaterialShapes` 之一，
  * 切歌、换型或播放/暂停切换时自动通过 `Morph` 平滑形变过渡，并内建 [CpBufferingArtwork] 轮廓贴合缓冲流光弧。
  */
@@ -1090,21 +1037,7 @@ fun CpTrackMorphArtwork(
     )
 }
 
-/**
- * Sona 风格轻量波浪进度条：3dp 纤细波浪轨道 + 无拇指（整条即拖动区）+ 播放状态自适应振幅
- * （[CpWavePeakAmplitude] ↔ 0f）。
- *
- * 相比 [CpSeekBar]（带悬停胶囊抓手与时间气泡），这条更贴合移动端紧凑播放页，
- * 保留底层 `Slider` 完整手势、秒级触感反馈与无障碍语义。
- *
- * ⚠️ 拇指刻意不画：这个选项开启时，用户要的就是一条干净的波浪 —— 4×18dp 的竖条拇指会
- * 正压在波峰上，把起伏截成一段直线。拖动依然整条可用（Slider 的 track 手势覆盖全宽）。
- *
- * ⚠️ 振幅是**相对容器高度**的比例（库的 `amplitude` 语义：1f = 波峰吃掉整个高度），
- * 所以这里不再让库自己按 10dp 定高，而是显式钉到 [CpWaveBarHeight]（16dp）——
- * 与 [CpWavyProgress] 同一容器 + 同一峰值 ⇒ 两处是同一朵浪（±4.8dp）。0.35 那一档实测
- * 太扁（±2.8dp，跟 3dp 笔画糊成直线），库默认 1f 又会把波峰顶出轨道、盖住拇指。
- */
+/** 移动端波形时间轴，整条轨道均可拖动，保留波峰的完整轮廓。 */
 @Composable
 fun CpWaveSeekBar(
     positionMs: Long,
@@ -1122,13 +1055,10 @@ fun CpWaveSeekBar(
 ) {
     var seeking by remember(trackKey) { mutableStateOf(false) }
     var preview by remember(trackKey) { mutableFloatStateOf(0f) }
-    var lastTickSecond by remember(trackKey) { mutableStateOf(-1L) }
+    var lastTickSecond by remember(trackKey) { mutableLongStateOf(-1L) }
     val held = rememberHeldSeekTarget(positionMs, durationMs, trackKey)
-    val haptics = cp.player.app.ui.feedback.LocalCpHaptics.current
-    val effectivePos = when {
-        held.targetMs >= 0L -> held.targetMs
-        else -> positionMs
-    }
+    val haptics = LocalCpHaptics.current
+    val effectivePos = held.longValue.takeIf { it >= 0L } ?: positionMs
     val fraction = if (durationMs > 0L) (effectivePos.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val state = rememberSliderState()
     state.value = if (seeking) preview else fraction
@@ -1137,7 +1067,7 @@ fun CpWaveSeekBar(
         animationSpec = CpMotion.effects(),
         label = "cp-wave-seek-amp",
     )
-    val strokeWidth = with(LocalDensity.current) { 3.dp.toPx() }
+    val stroke = with(LocalDensity.current) { Stroke(3.dp.toPx(), cap = StrokeCap.Round) }
     val seekEnabled = enabled && durationMs > 0L
     Slider(
         state = state,
@@ -1150,15 +1080,15 @@ fun CpWaveSeekBar(
                 val sec = previewMs / 1000L
                 if (sec != lastTickSecond) {
                     lastTickSecond = sec
-                    haptics.perform(cp.player.app.ui.feedback.CpHaptic.Tick)
+                    haptics.perform(CpHaptic.Tick)
                 }
             }
         },
         onValueChangeFinished = {
             if (seeking && durationMs > 0L) {
                 val target = (preview * durationMs).toLong().coerceIn(0L, durationMs)
-                haptics.perform(cp.player.app.ui.feedback.CpHaptic.Confirm)
-                held.hold(target)
+                haptics.perform(CpHaptic.Confirm)
+                held.longValue = target
                 onSeek(target)
             }
             seeking = false
@@ -1172,9 +1102,6 @@ fun CpWaveSeekBar(
                 if (contentDescription.isNotBlank()) this.contentDescription = contentDescription
                 stateDescription = formatTimeMs(if (seeking) (preview * durationMs).toLong() else effectivePos)
             },
-        // 不画拇指：波浪条本身就是拖动区（Slider 的 track 手势覆盖整条），那根 4×18dp 的
-        // 竖条会正好压在波峰上、把「在呼吸」的起伏截断成一截直线。留空 lambda 仍保留
-        // Slider 的拇指槽位语义（无障碍 range 信息由进度语义提供），只是不再绘制。
         thumb = {},
         track = { slider ->
             // Slider 的进度语义边界随轨道测量。给手势和读屏完整的 48dp，波形仍保持 16dp。
@@ -1184,8 +1111,8 @@ fun CpWaveSeekBar(
                     modifier = Modifier.fillMaxWidth().height(CpWaveBarHeight).clearAndSetSemantics { },
                     color = if (seekEnabled) color else color.copy(alpha = 0.45f),
                     trackColor = trackColor,
-                    stroke = Stroke(strokeWidth, cap = StrokeCap.Round),
-                    trackStroke = Stroke(strokeWidth, cap = StrokeCap.Round),
+                    stroke = stroke,
+                    trackStroke = stroke,
                     gapSize = 5.dp,
                     stopSize = 0.dp,
                     amplitude = { amplitude },

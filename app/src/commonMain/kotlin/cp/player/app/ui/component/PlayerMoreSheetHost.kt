@@ -136,7 +136,7 @@ fun PlayerMoreSheets(
             onDownload = { AppModel.downloadTrack(track) },
             onSleepTimer = { sheets.showSleepTimer = true },
             onShare = {
-                shareText("${track.name} - ${track.artist}\nhttps://music.163.com/song?id=${runCatching { CPMediaId.parse(track.id).resourceId }.getOrDefault(track.id)}")
+                shareText("${track.name} - ${track.artist}\nhttps://music.163.com/song?id=${CPMediaId.toRawResourceId(track.id)}")
             },
             onShowInfo = { sheets.showSongInfo = true },
             onEditMetadata = { sheets.showMetadataEditor = true },

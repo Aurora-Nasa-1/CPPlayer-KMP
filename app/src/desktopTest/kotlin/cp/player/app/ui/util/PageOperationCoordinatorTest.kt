@@ -216,13 +216,14 @@ class PageOperationCoordinatorTest {
         refreshOld.isVisibleAndLaidOut = false
         assertFalse(PageRefreshRegistry.dispatch())
 
-        PageSearchFocusRegistry.register(
-            PageSearchFocusRegistry.Entry(surfaceActive = true, isVisibleAndLaidOut = true) { log += "s1"; false },
-        )
-        PageSearchFocusRegistry.register(
-            PageSearchFocusRegistry.Entry(surfaceActive = true, isVisibleAndLaidOut = true) { log += "s2"; true },
-        )
+        val search = PageSearchFocusRegistry.register { log += "s1"; true }
+        val overlay = PageSearchFocusRegistry.register { log += "s2"; true }
         assertTrue(PageSearchFocusRegistry.dispatch())
+        PageSearchFocusRegistry.unregister(overlay)
+        PageSearchFocusRegistry.register { log += "unavailable"; false }
+        assertTrue(PageSearchFocusRegistry.dispatch())
+        PageSearchFocusRegistry.unregister(search)
+        assertFalse(PageSearchFocusRegistry.dispatch())
 
         val mini = QueueToggleRegistry.register(
             QueueToggleRegistry.Entry(surfaceActive = true, priority = 1) { log += "mini" },
@@ -236,7 +237,7 @@ class PageOperationCoordinatorTest {
         mini.surfaceActive = false
         assertFalse(QueueToggleRegistry.dispatch())
 
-        assertEquals(listOf("r1", "s2", "player", "mini"), log)
+        assertEquals(listOf("r1", "s2", "unavailable", "s1", "unavailable", "player", "mini"), log)
     }
 
     @Test

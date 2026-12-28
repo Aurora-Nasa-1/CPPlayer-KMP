@@ -55,7 +55,6 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -69,7 +68,6 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -101,16 +99,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
+import cp.player.app.AppModel
 import cp.player.app.i18n.cpStrings
 import cp.player.app.platform.BackHandler
 import cp.player.app.platform.shareText
 import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.LocalIsDarkTheme
-import cp.player.app.ui.util.LocalKeyboardSurfaceActive
-import cp.player.app.ui.util.PageSearchFocusRegistry
+import cp.player.app.ui.util.RegisterPageSearchFocus
 import cp.player.app.ui.util.rememberCoverImageRequest
+import cp.player.core.ai.AiConfigManager
+import cp.player.core.ai.AiFeatureId
 import cp.player.core.music.CPMediaId
 import cp.player.core.music.TrackSummary
+import cp.player.core.playback.PlaybackUiState
 import cp.player.core.playback.QueueItem
 import cp.player.core.playback.RepeatMode
 import kotlinx.coroutines.launch
@@ -140,79 +141,56 @@ private fun queueRowCardColor(): Color = if (LocalIsDarkTheme.current) {
 }
 
 /**
- * 队列抽屉（KMP 等效原项目 `QueueBottomSheet`）。
- *
- * 采用双色分层结构：上方抬头区使用圆角头层，下方歌曲列表使用独立的圆角背景层级，
- * 列表项默认采用大圆角卡片；底部为无阴影加大的 M3E 悬浮按钮组，右侧「更多」按钮
- * 展开带从上而下渐暗背景的浮层与三个矩形操作按钮（定位当前 / 保存为歌单 / 清空队列）。
+ * 播放队列在横屏与三栏中直接嵌入。传入 [onDismiss] 时改由桌面侧栏或手机底部弹层承载。
+ * 只在队列可见时订阅续播配置，三个入口使用同一套开关和回调。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun QueueBottomSheet(
-    queue: List<QueueItem>,
-    currentIndex: Int,
+internal fun PlayerQueue(
+    state: PlaybackUiState,
     onPlayAt: (Int) -> Unit,
     onRemove: (Int) -> Unit,
     onMove: (Int, Int) -> Unit,
     onClear: () -> Unit,
-    onClose: () -> Unit,
-    shuffleEnabled: Boolean = false,
-    repeatMode: RepeatMode = RepeatMode.OFF,
     onShuffle: (() -> Unit)? = null,
     onRepeat: (() -> Unit)? = null,
-    onContinueListening: (() -> Unit)? = null,
-    isContinuingListening: Boolean = false,
-    autoContinueEnabled: Boolean = false,
-    onToggleAutoContinue: (() -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
-    if (LocalWindowChromeActive.current) {
-        DesktopRightSideDrawer(onDismissRequest = onClose, width = 420.dp) {
-            QueueContent(
-                queue = queue,
-                currentIndex = currentIndex,
-                onPlayAt = onPlayAt,
-                onRemove = onRemove,
-                onMove = onMove,
-                onClear = onClear,
-                onClose = onClose,
-                shuffleEnabled = shuffleEnabled,
-                repeatMode = repeatMode,
-                onShuffle = onShuffle,
-                onRepeat = onRepeat,
-                onContinueListening = onContinueListening,
-                isContinuingListening = isContinuingListening,
-                autoContinueEnabled = autoContinueEnabled,
-                onToggleAutoContinue = onToggleAutoContinue,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            )
-        }
-        return
-    }
-    // 移动端不显示右上角 X 关闭按钮（手势下滑或点击蒙层即可关闭），
-    // 外壳与顶部抬头层共用同一个底色，底部留白设为 0 让歌曲列表层级自然延伸至底部。
-    LegacyModalBottomSheet(
-        onDismissRequest = onClose,
-        bottomPadding = 0.dp,
-        skipPartiallyExpanded = true,
-        containerColor = queueHeaderLayerColor(),
-    ) {
+    val aiConfig by AiConfigManager.instance.configFlow.collectAsState()
+    val continuing by AppModel.queueContinueLoadingFlow.collectAsState()
+    val canContinue = aiConfig.isFeatureEnabled(AiFeatureId.QUEUE_CONTINUE)
+    val content: @Composable (Modifier, (() -> Unit)?) -> Unit = { container, onClose ->
         QueueContent(
-            queue = queue,
-            currentIndex = currentIndex,
+            queue = state.queue,
+            currentIndex = state.currentIndex,
             onPlayAt = onPlayAt,
             onRemove = onRemove,
             onMove = onMove,
             onClear = onClear,
-            onClose = null,
-            shuffleEnabled = shuffleEnabled,
-            repeatMode = repeatMode,
+            onClose = onClose,
+            shuffleEnabled = state.shuffleEnabled,
+            repeatMode = state.repeatMode,
             onShuffle = onShuffle,
             onRepeat = onRepeat,
-            onContinueListening = onContinueListening,
-            isContinuingListening = isContinuingListening,
-            autoContinueEnabled = autoContinueEnabled,
-            onToggleAutoContinue = onToggleAutoContinue,
+            onContinueListening = if (canContinue) ({ AppModel.continueListeningWithAi() }) else null,
+            isContinuingListening = continuing,
+            autoContinueEnabled = aiConfig.queueContinueAuto,
+            onToggleAutoContinue = if (canContinue) AppModel::toggleQueueContinueAuto else null,
+            modifier = container,
         )
+    }
+    when {
+        onDismiss == null -> content(modifier, null)
+        LocalWindowChromeActive.current -> DesktopRightSideDrawer(onDismissRequest = onDismiss) {
+            content(Modifier.weight(1f).fillMaxWidth(), onDismiss)
+        }
+        // 手机端由下滑或蒙层关闭，不重复显示关闭按钮。
+        else -> LegacyModalBottomSheet(
+            onDismissRequest = onDismiss,
+            bottomPadding = 0.dp,
+            skipPartiallyExpanded = true,
+            containerColor = queueHeaderLayerColor(),
+        ) { content(Modifier, null) }
     }
 }
 
@@ -260,33 +238,19 @@ fun QueueContent(
 
     var searchQuery by remember { mutableStateOf("") }
     var isSearchActive by remember { mutableStateOf(false) }
-    var searchFocusNonce by remember { mutableStateOf(0) }
+    var searchFocusNonce by remember { mutableIntStateOf(0) }
     val searchFocusRequester = remember { FocusRequester() }
-    val hasQueue by rememberUpdatedState(queue.isNotEmpty())
-    val surfaceActive = LocalKeyboardSurfaceActive.current
-    val searchFocusEntry = remember(searchFocusRequester) {
-        PageSearchFocusRegistry.Entry(
-            surfaceActive = surfaceActive,
-            isVisibleAndLaidOut = true,
-            onFocusSearch = {
-                if (hasQueue) {
-                    isSearchActive = true
-                    searchFocusNonce += 1
-                    true
-                } else {
-                    false
-                }
-            },
-        )
-    }
-    SideEffect { searchFocusEntry.surfaceActive = surfaceActive }
-    DisposableEffect(searchFocusEntry) {
-        PageSearchFocusRegistry.register(searchFocusEntry)
-        onDispose { PageSearchFocusRegistry.unregister(searchFocusEntry) }
+    RegisterPageSearchFocus(enabled = queue.isNotEmpty()) {
+        isSearchActive = true
+        searchFocusNonce += 1
+        true
     }
     val endSearch = {
         isSearchActive = false
         searchQuery = ""
+    }
+    val toggleSearch = {
+        if (isSearchActive) endSearch() else isSearchActive = true
     }
     BackHandler(enabled = showMoreOverlay) {
         showMoreOverlay = false
@@ -350,7 +314,7 @@ fun QueueContent(
             icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
             enabled = queue.isNotEmpty(),
             onClick = {
-                val isAllLocal = queue.all { it.mediaId.startsWith("local://") }
+                val isAllLocal = queue.all { CPMediaId.isLocal(it.mediaId) }
                 if (isAllLocal) showLocalSaveDialog = true else showSaveSheet = true
             },
         ),
@@ -408,7 +372,7 @@ fun QueueContent(
                 CompactQueueHeader(
                     count = queue.size,
                     searchActive = isSearchActive,
-                    onToggleSearch = { if (isSearchActive) endSearch() else isSearchActive = true },
+                    onToggleSearch = toggleSearch,
                     searchField = searchField,
                     onClose = onClose,
                     menuOpen = showMoreOverlay,
@@ -449,12 +413,7 @@ fun QueueContent(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             if (queue.isNotEmpty()) {
-                                IconButton(
-                                    onClick = {
-                                        isSearchActive = !isSearchActive
-                                        if (!isSearchActive) searchQuery = ""
-                                    },
-                                ) {
+                                IconButton(onClick = toggleSearch) {
                                     Icon(
                                         imageVector = if (isSearchActive) Icons.Rounded.Close else Icons.Rounded.Search,
                                         contentDescription = s.player.searchQueue,
@@ -496,20 +455,21 @@ fun QueueContent(
 
                     if (isSearchActive) searchField(Modifier.fillMaxWidth())
                 }
+
             }
 
             // ── 下层歌曲列表区：独立颜色层级 + 大圆角上缘，与抬头区形成清晰对比 ──
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = compact),
-                shape = if (compact) MaterialTheme.shapes.large else containerShape,
+                    .weight(1f, fill = false),
+                shape = containerShape,
                 color = listLayerColor,
             ) {
                 LazyScrollColumn(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = if (compact) 6.dp else 14.dp),
+                        .padding(horizontal = 14.dp),
                     state = listState,
                     contentPadding = if (compact) {
                         PaddingValues(vertical = 6.dp)
@@ -521,7 +481,7 @@ fun QueueContent(
                     if (filteredQueue.isEmpty()) {
                         item {
                             Column(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = if (compact) 8.dp else 32.dp),
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
@@ -566,7 +526,6 @@ fun QueueContent(
                         QueueRow(
                             item = item,
                             isCurrent = isCurrent,
-                            compact = compact,
                             index = originalIndex,
                             queueSize = queue.size,
                             canDrag = canDrag,
@@ -577,10 +536,7 @@ fun QueueContent(
                             onMove = onMoveAndScroll,
                             contextMenu = buildList {
                                 add(CpContextMenuItem(s.player.play, Icons.Rounded.PlayArrow, onClick = { onPlayAt(originalIndex) }))
-                                add(CpContextMenuItem(s.player.share, Icons.Rounded.Share, onClick = {
-                                    val rid = runCatching { CPMediaId.parse(item.mediaId).resourceId }.getOrDefault(item.mediaId)
-                                    shareText("「${item.title}」 https://music.163.com/#/song?id=$rid")
-                                }))
+                                add(CpContextMenuItem(s.player.share, Icons.Rounded.Share, onClick = item::share))
                                 add(CpContextMenuSeparator)
                                 add(
                                     CpContextMenuItem(
@@ -665,9 +621,12 @@ fun QueueContent(
                 contentAlignment = Alignment.Center,
             ) {
                 QueueFloatingToolbar {
-                    val hasModes = onShuffle != null || onRepeat != null
-                    if (hasModes) {
-                        val modeCount = (if (onShuffle != null) 1 else 0) + (if (onRepeat != null) 1 else 0)
+                    val standalone = ToggleButtonShapes(
+                        shape = CircleShape,
+                        pressedShape = RoundedCornerShape(16.dp),
+                        checkedShape = RoundedCornerShape(16.dp),
+                    )
+                    if (onShuffle != null || onRepeat != null) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
@@ -682,21 +641,12 @@ fun QueueContent(
                                 ToggleButton(
                                     checked = shuffleEnabled,
                                     onCheckedChange = { onShuffle() },
-                                    shapes = if (modeCount == 1) {
-                                        ToggleButtonShapes(
-                                            shape = CircleShape,
-                                            pressedShape = RoundedCornerShape(16.dp),
-                                            checkedShape = RoundedCornerShape(16.dp),
-                                        )
-                                    } else {
-                                        ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                    },
+                                    shapes = if (onRepeat == null) standalone else ButtonGroupDefaults.connectedLeadingButtonShapes(),
                                     colors = toggleColors,
                                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
                                     modifier = Modifier
                                         .height(52.dp)
-                                        .widthIn(min = 60.dp)
-                                        .semantics { contentDescription = s.player.shuffle },
+                                        .widthIn(min = 60.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Shuffle,
@@ -709,21 +659,12 @@ fun QueueContent(
                                 ToggleButton(
                                     checked = repeatMode != RepeatMode.OFF,
                                     onCheckedChange = { onRepeat() },
-                                    shapes = if (modeCount == 1) {
-                                        ToggleButtonShapes(
-                                            shape = CircleShape,
-                                            pressedShape = RoundedCornerShape(16.dp),
-                                            checkedShape = RoundedCornerShape(16.dp),
-                                        )
-                                    } else {
-                                        ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                    },
+                                    shapes = if (onShuffle == null) standalone else ButtonGroupDefaults.connectedTrailingButtonShapes(),
                                     colors = toggleColors,
                                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
                                     modifier = Modifier
                                         .height(52.dp)
-                                        .widthIn(min = 60.dp)
-                                        .semantics { contentDescription = s.player.repeat },
+                                        .widthIn(min = 60.dp),
                                 ) {
                                     Icon(
                                         imageVector = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
@@ -738,11 +679,7 @@ fun QueueContent(
                     ToggleButton(
                         checked = showMoreOverlay,
                         onCheckedChange = { showMoreOverlay = it },
-                        shapes = ToggleButtonShapes(
-                            shape = CircleShape,
-                            pressedShape = RoundedCornerShape(16.dp),
-                            checkedShape = RoundedCornerShape(16.dp),
-                        ),
+                        shapes = standalone,
                         colors = ToggleButtonDefaults.colors(
                             containerColor = colors.secondaryContainer,
                             contentColor = colors.onSecondaryContainer,
@@ -752,8 +689,7 @@ fun QueueContent(
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
                         modifier = Modifier
                             .height(52.dp)
-                            .widthIn(min = 64.dp)
-                            .semantics { contentDescription = if (showMoreOverlay) s.common.close else s.player.more },
+                            .widthIn(min = 64.dp),
                     ) {
                         Icon(
                             imageVector = if (showMoreOverlay) Icons.Rounded.Close else Icons.Rounded.MoreHoriz,
@@ -776,10 +712,7 @@ fun QueueContent(
 
     if (showLocalSaveDialog) {
         val paths = remember(queue) {
-            queue.map { item ->
-                runCatching { CPMediaId.parse(item.mediaId).resourceId }
-                    .getOrDefault(item.mediaId.removePrefix("local://audio/").removePrefix("local://video/"))
-            }.filter { it.isNotBlank() }
+            queue.map { CPMediaId.toRawResourceId(it.mediaId) }.filter(String::isNotBlank)
         }
         AddToLocalPlaylistDialog(
             trackPaths = paths,
@@ -788,38 +721,38 @@ fun QueueContent(
     }
 
     optionsTarget?.let { (index, item) ->
-        val likedIds by cp.player.app.AppModel.playback.likedIds.collectAsState()
+        val likedIds by AppModel.playback.likedIds.collectAsState()
         val track = item.toTrackSummary(preserveMediaId = true)
-        val isLocal = item.mediaId.startsWith("local://")
+        val isLocal = CPMediaId.isLocal(item.mediaId)
         SongOptionsSheet(
             songName = item.title,
             artistName = item.artist,
             trackInfo = track,
-            isFavorite = !isLocal && cp.player.app.AppModel.isTrackLiked(item.mediaId, likedIds),
-            isDownloaded = isLocal || cp.player.app.AppModel.isDownloaded(item.mediaId),
+            isFavorite = !isLocal && AppModel.isTrackLiked(item.mediaId, likedIds),
+            isDownloaded = isLocal || AppModel.isDownloaded(item.mediaId),
             onDismiss = { optionsTarget = null },
             onPlay = { onPlayAt(index) },
             onToggleFavorite = {
                 scope.launch {
                     if (isLocal) {
-                        cp.player.app.AppModel.toggleFavoriteOf(item.mediaId)
+                        AppModel.toggleFavoriteOf(item.mediaId)
                     } else {
-                        cp.player.app.AppModel.playback.toggleFavoriteFor(item.mediaId)
+                        AppModel.playback.toggleFavoriteFor(item.mediaId)
                     }
                 }
             },
             onAddToQueue = {
                 scope.launch {
-                    cp.player.app.AppModel.playback.addToQueue(item.mediaId)
+                    AppModel.playback.addToQueue(item.mediaId)
                 }
             },
             onPlayNext = {
                 scope.launch {
-                    cp.player.app.AppModel.playback.addNextToQueue(item.mediaId)
+                    AppModel.playback.addNextToQueue(item.mediaId)
                 }
             },
             onAddToPlaylist = {
-                if (item.mediaId.startsWith("local://")) {
+                if (isLocal) {
                     addToLocalPlaylistTarget = item
                 } else {
                     addToPlaylistTarget = item
@@ -829,13 +762,10 @@ fun QueueContent(
                 optionsTarget = null
                 onRemove(index)
             },
-            onDownload = { cp.player.app.AppModel.downloadTrack(track) },
+            onDownload = { AppModel.downloadTrack(track) },
             onShowInfo = { detailTarget = item },
             onEditMetadata = { editTarget = track },
-            onShare = {
-                val rid = runCatching { CPMediaId.parse(item.mediaId).resourceId }.getOrDefault(item.mediaId)
-                shareText("「${item.title}」 https://music.163.com/#/song?id=$rid")
-            },
+            onShare = item::share,
             coverUrl = item.coverUrl,
         )
     }
@@ -848,10 +778,8 @@ fun QueueContent(
     }
 
     addToLocalPlaylistTarget?.let { item ->
-        val path = runCatching { CPMediaId.parse(item.mediaId).resourceId }
-            .getOrDefault(item.mediaId.removePrefix("local://audio/").removePrefix("local://video/"))
         AddToLocalPlaylistDialog(
-            trackPaths = listOf(path),
+            trackPaths = listOf(CPMediaId.toRawResourceId(item.mediaId)),
             onDismiss = { addToLocalPlaylistTarget = null },
         )
     }
@@ -865,7 +793,7 @@ fun QueueContent(
 
     editTarget?.let { track ->
         SongMetadataEditorDialog(
-            track = cp.player.app.AppModel.trackMetadata.applyTo(track),
+            track = AppModel.trackMetadata.applyTo(track),
             onDismiss = { editTarget = null },
         )
     }
@@ -1015,23 +943,14 @@ private fun QueueOverlayActionButton(
     }
 }
 
-private fun QueueItem.toTrackSummary(): TrackSummary {
-    val resourceId = cp.player.core.music.CPMediaId.toRawResourceId(mediaId).ifBlank { mediaId }
-    return TrackSummary(
-        id = resourceId,
-        name = title,
-        artist = artist,
-        album = album,
-        coverUrl = coverUrl,
-        durationMs = durationMs,
-    )
+private fun QueueItem.share() {
+    shareText("「$title」 https://music.163.com/#/song?id=${CPMediaId.toRawResourceId(mediaId)}")
 }
 
 @Composable
 private fun QueueRow(
     item: QueueItem,
     isCurrent: Boolean,
-    compact: Boolean,
     index: Int,
     queueSize: Int,
     canDrag: Boolean,
@@ -1116,14 +1035,14 @@ private fun QueueRow(
             Row(
                 Modifier
                     .onSizeChanged { measuredHeight = it.height }
-                    .padding(if (compact) 4.dp else 8.dp),
+                    .padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val dragModifier = if (canDrag) {
                     Modifier
                         .semantics { contentDescription = s.player.queueReorderHint }
                         .pointerHoverIcon(PointerIcon.Hand)
-                        .pointerInput(compact, density) {
+                        .pointerInput(density) {
                             detectDragGestures(
                                 onDragStart = {
                                     dragAccum = 0f
@@ -1132,7 +1051,7 @@ private fun QueueRow(
                                 onDrag = { change, dragAmount ->
                                     change.consume()
                                     dragAccum += dragAmount.y
-                                    val gap = if (compact) 4.dp else 8.dp
+                                    val gap = 8.dp
                                     val threshold = measuredHeight.coerceAtLeast(CpSpacing.touchTarget.roundToPx()) + gap.toPx()
                                     while (dragAccum > threshold) {
                                         val target = pos + 1
@@ -1157,14 +1076,12 @@ private fun QueueRow(
                     Modifier
                 }
 
-                if (canDrag || !compact) {
-                    Box(Modifier.size(CpSpacing.touchTarget).then(dragModifier), contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Rounded.DragIndicator,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (canDrag) 1f else 0.38f),
-                        )
-                    }
+                Box(Modifier.size(CpSpacing.touchTarget).then(dragModifier), contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.DragIndicator,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (canDrag) 1f else 0.38f),
+                    )
                 }
                 Row(
                     Modifier.weight(1f)
@@ -1172,7 +1089,7 @@ private fun QueueRow(
                         .heightIn(min = CpSpacing.touchTarget),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val coverSize = if (compact) 40.dp else 48.dp
+                    val coverSize = 48.dp
                     Box(Modifier.size(coverSize).aspectRatio(1f)) {
                         // 本地媒体即使提供了 URI 也可能没有嵌入封面。加载中或读取失败时保留音符底图。
                         CpCoverPlaceholder(
@@ -1194,11 +1111,11 @@ private fun QueueRow(
                             )
                         }
                     }
-                    Spacer(Modifier.width(if (compact) 8.dp else 14.dp))
+                    Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         CpText(
                             item.title,
-                            style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyLarge,
+                            style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Medium,
                             color = titleColor,
                             maxLines = 1,
@@ -1207,7 +1124,7 @@ private fun QueueRow(
                         if (item.artist.isNotBlank()) {
                             CpText(
                                 item.artist,
-                                style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 emphasized = isCurrent,
@@ -1218,13 +1135,13 @@ private fun QueueRow(
                 IconButton(onClick = onOptions, shapes = IconButtonDefaults.shapes()) {
                     Icon(Icons.Rounded.MoreVert, s.player.more)
                 }
-                if (isCurrent && !compact) {
+                if (isCurrent) {
                     Spacer(Modifier.width(6.dp))
                     Box(
                         Modifier.width(4.dp).height(32.dp).clip(RoundedCornerShape(2.dp))
                             .background(MaterialTheme.colorScheme.primary)
                     )
-                } else if (!compact) {
+                } else {
                     Spacer(Modifier.width(10.dp))
                 }
             }

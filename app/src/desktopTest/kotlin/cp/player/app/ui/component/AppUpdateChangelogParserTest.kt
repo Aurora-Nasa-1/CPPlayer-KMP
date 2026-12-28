@@ -97,6 +97,14 @@ class AppUpdateChangelogParserTest {
     }
 
     @Test
+    fun indentedNotesAndBulletsBelongToTheCurrentSectionOnly() {
+        val parsed = parseChangelog("- 主项\n  • 子项\n\t* 子项二\n  补充说明\n### 功能新增\n  - 新功能")
+        assertEquals(listOf("主项", "子项", "子项二", "补充说明"), parsed.uncategorized.map { it.text })
+        assertEquals(listOf(false, true, true, true), parsed.uncategorized.map { it.isSubItem })
+        assertEquals(false, parsed.sections.single().items.single().isSubItem)
+    }
+
+    @Test
     fun testEmptyChangelog() {
         val parsed = parseChangelog("")
         assertTrue(parsed.sections.isEmpty())
