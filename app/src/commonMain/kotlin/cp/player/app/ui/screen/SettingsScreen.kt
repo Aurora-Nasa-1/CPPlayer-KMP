@@ -1,20 +1,33 @@
 package cp.player.app.ui.screen
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -37,6 +50,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -48,6 +66,7 @@ import cp.player.app.ui.component.CpAdaptiveListDetailScaffold
 import cp.player.app.ui.component.CpAppBarStyle
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSearchFieldHeight
+import cp.player.app.ui.component.CpShapeBadge
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
 import cp.player.app.ui.component.LazyScrollColumn
@@ -59,7 +78,6 @@ import cp.player.app.ui.component.LocalSettingsSuppressScrollRestore
 import cp.player.app.ui.component.MonetIcon
 import cp.player.app.ui.component.ScrollColumn
 import cp.player.app.ui.component.SettingsClickItem
-import cp.player.app.ui.component.SettingsNote
 import cp.player.app.ui.component.SettingsSearchBar
 import cp.player.app.ui.component.SettingsSection
 import cp.player.app.ui.component.SettingsSectionLabel
@@ -73,8 +91,9 @@ import cp.player.app.ui.navigation.LocalAppNavigator
 import cp.player.app.ui.navigation.LocalPageReturnMode
 import cp.player.app.ui.navigation.RoutePage
 import cp.player.app.ui.navigation.pageModel
+import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpText as Type
-import cp.player.app.ui.theme.cpNestedSurface
+import cp.player.app.ui.theme.cpPageSurface
 import cp.player.app.ui.util.KeyboardScrollPriority
 import cp.player.app.ui.util.LocalKeyboardScrollPriority
 import cp.player.app.ui.util.RegisterPageSearchFocus
@@ -271,6 +290,7 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
 }
 
 /** 搜索框始终可达。搜索结果独立滚动，清空后仍回到原来的分类位置。 */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SettingsIndexPane(
     entries: List<SettingsEntry>,
@@ -291,6 +311,9 @@ private fun SettingsIndexPane(
     // 仅进入下一级时才显示箭头。双栏中切换选中行不会改变标题可用宽度。
     val showChevron = selectedId == null && !largeText
     val bottom = if (selectedId == null) CpSpacing.formBottomInset else CpSpacing.formVertical
+    val queryTokens = remember(searchQuery) {
+        searchQuery.trim().lowercase().split("\\s+".toRegex()).filter { it.isNotBlank() }
+    }
     Column(
         Modifier.widthIn(max = CpSpacing.formMaxWidth).fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -311,59 +334,164 @@ private fun SettingsIndexPane(
                 start = CpSpacing.formHorizontal,
                 end = CpSpacing.formHorizontal + desktopScrollbarGutter,
                 top = CpSpacing.formVertical,
-                bottom = 6.dp,
+                bottom = 8.dp,
             ),
         )
-        val listModifier = Modifier.fillMaxWidth().weight(1f).imePadding()
+        val listModifier = Modifier.fillMaxSize().imePadding()
         val padding = PaddingValues(start = CpSpacing.formHorizontal, end = CpSpacing.formHorizontal, bottom = bottom)
-        if (searchQuery.isBlank()) {
-            ScrollColumn(
-                modifier = listModifier,
-                state = listScroll.scrollState,
-                contentPadding = padding,
-                verticalArrangement = Arrangement.spacedBy(CpSpacing.formSectionGap),
-            ) {
-                SettingsGroupedList(entries, selectedId, showChevron) { entry -> onOpen(entry, null) }
-            }
-        } else {
-            val (targets, groups) = results
-            LazyScrollColumn(
-                modifier = listModifier,
-                state = searchScroll,
-                contentPadding = padding,
-                verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
-            ) {
-                if (targets.isEmpty() && groups.isEmpty()) {
-                    item(key = "empty") { SettingsNote(strings.settings.searchNoMatch(searchQuery)) }
+        val fadeSpec = CpMotion.effectsFast<Float>()
+        AnimatedContent(
+            targetState = searchQuery.isBlank(),
+            transitionSpec = {
+                fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec)
+            },
+            label = "settingsSearchContent",
+            modifier = Modifier.fillMaxWidth().weight(1f),
+        ) { isBlank ->
+            if (isBlank) {
+                ScrollColumn(
+                    modifier = listModifier,
+                    state = listScroll.scrollState,
+                    contentPadding = padding,
+                    verticalArrangement = Arrangement.spacedBy(CpSpacing.formSectionGap),
+                ) {
+                    SettingsGroupedList(entries, selectedId, showChevron) { entry -> onOpen(entry, null) }
                 }
-                if (targets.isNotEmpty()) {
-                    item(key = "target-title") { SettingsSectionLabel(strings.settings.searchSubItemsTitle(targets.size)) }
-                    itemsIndexed(targets, key = { _, match -> "target:${match.entry.id}:${match.subItem.id}" }) { index, match ->
-                        SettingsSubItemRow(
-                            entry = match.entry,
-                            subItem = match.subItem,
-                            index = index,
-                            total = targets.size,
-                            isSelected = match.entry.id == selectedId && match.subItem.id == selectedTargetId,
-                            showChevron = showChevron,
-                            onClick = { onOpen(match.entry, match.subItem.id) },
-                        )
+            } else {
+                val (targets, groups) = results
+                LazyScrollColumn(
+                    modifier = listModifier,
+                    state = searchScroll,
+                    contentPadding = padding,
+                    verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                    topScrimColor = cpPageSurface(),
+                ) {
+                    if (targets.isEmpty() && groups.isEmpty()) {
+                        item(key = "empty") {
+                            SettingsSearchEmptyState(
+                                message = strings.settings.searchNoMatch(searchQuery.trim()),
+                                clearLabel = strings.library.trackSearchClear,
+                                onClear = { onQueryChange("") },
+                            )
+                        }
+                    }
+                    if (targets.isNotEmpty()) {
+                        item(key = "target-title") { SettingsSectionLabel(strings.settings.searchSubItemsTitle(targets.size)) }
+                        itemsIndexed(targets, key = { _, target -> "target:${target.entry.id}:${target.subItem.id}" }) { index, target ->
+                            SettingsSubItemRow(
+                                entry = target.entry,
+                                subItem = target.subItem,
+                                queryTokens = queryTokens,
+                                index = index,
+                                total = targets.size,
+                                isSelected = target.entry.id == selectedId && target.subItem.id == selectedTargetId,
+                                showChevron = showChevron,
+                                onClick = { onOpen(target.entry, target.subItem.id) },
+                            )
+                        }
+                    }
+                    if (groups.isNotEmpty()) {
+                        item(key = "group-title") { SettingsSectionLabel(strings.settings.searchCategoriesTitle(groups.size)) }
+                        itemsIndexed(groups, key = { _, entry -> "group:${entry.id}" }) { index, entry ->
+                            SettingsRow(
+                                entry = entry,
+                                index = index,
+                                total = groups.size,
+                                isSelected = entry.id == selectedId && selectedTargetId == null,
+                                showChevron = showChevron,
+                                queryTokens = queryTokens,
+                                onClick = { onOpen(entry, null) },
+                            )
+                        }
                     }
                 }
-                if (groups.isNotEmpty()) {
-                    item(key = "group-title") { SettingsSectionLabel(strings.settings.searchCategoriesTitle(groups.size)) }
-                    itemsIndexed(groups, key = { _, entry -> "group:${entry.id}" }) { index, entry ->
-                        SettingsRow(
-                            entry = entry,
-                            index = index,
-                            total = groups.size,
-                            isSelected = entry.id == selectedId && selectedTargetId == null,
-                            showChevron = showChevron,
-                            onClick = { onOpen(entry, null) },
-                        )
-                    }
-                }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SettingsSearchEmptyState(
+    message: String,
+    clearLabel: String,
+    onClear: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 40.dp, horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        CpShapeBadge(
+            icon = Icons.Rounded.SearchOff,
+            polygon = MaterialShapes.Cookie9Sided,
+            size = 72.dp,
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+        CpText(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = Int.MAX_VALUE,
+        )
+        FilledTonalButton(
+            onClick = onClear,
+            shapes = ButtonDefaults.shapes(),
+        ) {
+            CpText(clearLabel)
+        }
+    }
+}
+
+/** 高亮搜索命中的关键词，保留原始纯文本语义（兼容无障碍与 `hasText` 匹配）。 */
+private fun highlightQueryTokens(
+    text: String,
+    tokens: List<String>,
+    highlightColor: Color,
+    highlightBackground: Color,
+): AnnotatedString? {
+    if (tokens.isEmpty() || text.isEmpty()) return null
+    val lower = text.lowercase()
+    val ranges = mutableListOf<IntRange>()
+    tokens.forEach { token ->
+        var fromIndex = 0
+        while (fromIndex < lower.length) {
+            val found = lower.indexOf(token, startIndex = fromIndex)
+            if (found < 0) break
+            val endExclusive = found + token.length
+            if (endExclusive <= text.length) {
+                ranges.add(found until endExclusive)
+            }
+            fromIndex = endExclusive
+        }
+    }
+    if (ranges.isEmpty()) return null
+    ranges.sortBy { it.first }
+    val merged = mutableListOf<IntRange>()
+    for (range in ranges) {
+        val last = merged.lastOrNull()
+        if (last == null || range.first > last.last + 1) {
+            merged.add(range)
+        } else if (range.last > last.last) {
+            merged[merged.lastIndex] = last.first..range.last
+        }
+    }
+    return buildAnnotatedString {
+        append(text)
+        merged.forEach { range ->
+            addStyle(
+                style = SpanStyle(
+                    color = highlightColor,
+                    background = highlightBackground,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                start = range.first,
+                end = range.last + 1,
+            )
         }
     }
 }
@@ -372,6 +500,7 @@ private fun SettingsIndexPane(
 private fun SettingsSubItemRow(
     entry: SettingsEntry,
     subItem: SettingsSubItem,
+    queryTokens: List<String>,
     index: Int,
     total: Int,
     isSelected: Boolean,
@@ -379,19 +508,34 @@ private fun SettingsSubItemRow(
     onClick: () -> Unit,
 ) {
     val strings = cpStrings()
-    val breadcrumb = remember(entry, subItem, strings) {
-        val entryTitle = entry.titleOf(strings)
-        val sectionTitle = subItem.sectionOf?.invoke(strings)
-        if (sectionTitle.isNullOrBlank() || sectionTitle == entryTitle) {
-            entryTitle
-        } else {
-            "$entryTitle › $sectionTitle"
-        }
+    val title = subItem.titleOf(strings)
+    val subtitle = subItem.subtitleOf?.invoke(strings)
+    val entryTitle = entry.titleOf(strings)
+    val sectionTitle = subItem.sectionOf?.invoke(strings)?.takeIf { it.isNotBlank() && it != entryTitle }
+    val highlightColor = if (isSelected) settingsRowHighlightContent() else MaterialTheme.colorScheme.primary
+    val highlightBg = if (isSelected) {
+        settingsRowHighlightContent().copy(alpha = 0.14f)
+    } else {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+    }
+    val titleHighlighted = remember(title, queryTokens, highlightColor, highlightBg) {
+        highlightQueryTokens(title, queryTokens, highlightColor, highlightBg)
+    }
+    val subtitleHighlighted = remember(subtitle, queryTokens, highlightColor, highlightBg) {
+        subtitle?.let { highlightQueryTokens(it, queryTokens, highlightColor, highlightBg) }
+    }
+    val pathColor = if (isSelected) {
+        settingsRowHighlightContent().copy(alpha = 0.78f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     SettingsClickItem(
-        title = subItem.titleOf(strings),
-        subtitle = subItem.subtitleOf?.invoke(strings),
+        title = title,
+        subtitle = subtitle,
+        highlightedTitle = titleHighlighted,
+        highlightedSubtitle = subtitleHighlighted,
+        subtitleMaxLines = 2,
         index = index,
         total = total,
         onClick = onClick,
@@ -399,26 +543,33 @@ private fun SettingsSubItemRow(
         showChevron = showChevron,
         leadingContent = { SettingsEntryIcon(entry, isSelected) },
         supportingContent = {
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = if (isSelected) {
-                    settingsRowHighlightContent().copy(alpha = 0.12f)
-                } else {
-                    cpNestedSurface()
-                },
+            FlowRow(
                 modifier = Modifier.padding(top = 4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 CpText(
-                    text = breadcrumb,
+                    text = entryTitle,
                     style = MaterialTheme.typography.labelMedium,
-                    maxLines = 2,
-                    color = if (isSelected) {
-                        settingsRowHighlightContent()
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    fontWeight = FontWeight.Medium,
+                    color = pathColor,
+                    maxLines = 1,
                 )
+                if (sectionTitle != null) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = pathColor.copy(alpha = 0.7f),
+                        modifier = Modifier.size(14.dp),
+                    )
+                    CpText(
+                        text = sectionTitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = pathColor.copy(alpha = 0.85f),
+                        maxLines = 1,
+                    )
+                }
             }
         },
     )
@@ -470,12 +621,29 @@ private fun SettingsRow(
     total: Int,
     isSelected: Boolean,
     showChevron: Boolean,
+    queryTokens: List<String> = emptyList(),
     onClick: () -> Unit,
 ) {
     val strings = cpStrings()
+    val title = entry.titleOf(strings)
+    val subtitle = entry.subtitleOf(strings)
+    val highlightColor = if (isSelected) settingsRowHighlightContent() else MaterialTheme.colorScheme.primary
+    val highlightBg = if (isSelected) {
+        settingsRowHighlightContent().copy(alpha = 0.14f)
+    } else {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+    }
+    val titleHighlighted = remember(title, queryTokens, highlightColor, highlightBg) {
+        highlightQueryTokens(title, queryTokens, highlightColor, highlightBg)
+    }
+    val subtitleHighlighted = remember(subtitle, queryTokens, highlightColor, highlightBg) {
+        highlightQueryTokens(subtitle, queryTokens, highlightColor, highlightBg)
+    }
     SettingsClickItem(
-        title = entry.titleOf(strings),
-        subtitle = entry.subtitleOf(strings),
+        title = title,
+        subtitle = subtitle,
+        highlightedTitle = titleHighlighted,
+        highlightedSubtitle = subtitleHighlighted,
         index = index,
         total = total,
         onClick = onClick,

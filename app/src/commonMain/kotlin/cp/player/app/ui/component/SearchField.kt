@@ -468,6 +468,7 @@ fun CpNativeSearchBar(
  * @param focusRequester 焦点请求器。
  * @param containerColor 未聚焦时的容器底色。
  * @param focusedContainerColor 聚焦时的容器底色（默认与 [containerColor] 一致，避免浅色下越点越暗）。
+ * @param restingBorderColor 未聚焦且未悬停时的描边色（默认透明）。
  * @param onNavigateSuggestion 键盘上下键导航建议列表回调（+1 向下，-1 向上），返回 true 表示已消费。
  * @param onEscape 按下 Esc 时的回调，返回 true 表示已消费；未提供时若输入非空则自动清空。
  */
@@ -482,6 +483,7 @@ fun CpSearchField(
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     containerColor: Color = cpCardSurface(),
     focusedContainerColor: Color = containerColor,
+    restingBorderColor: Color = Color.Transparent,
     focusRequester: FocusRequester? = null,
     height: Dp = CpSearchFieldHeight,
     showSubmitButton: Boolean = false,
@@ -524,15 +526,15 @@ fun CpSearchField(
     val borderColor by animateColorAsState(
         targetValue = when {
             focused -> MaterialTheme.colorScheme.primary
-            hovered -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-            else -> Color.Transparent
+            hovered -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+            else -> restingBorderColor
         },
         animationSpec = CpMotion.effectsFast(),
         label = "cpSearchFieldBorderColor",
     )
     val borderWidth by animateDpAsState(
         targetValue = when {
-            focused -> if (compact) 1.dp else 2.dp
+            focused -> if (compact) 1.dp else 1.5.dp
             else -> 0.75.dp
         },
         animationSpec = CpMotion.spatialFast(),
@@ -571,13 +573,21 @@ fun CpSearchField(
         onKeyboardAction = { onSubmit() },
         interactionSource = interactionSource,
         decorator = { innerTextField ->
+            val hasTrailing = textFieldState.text.isNotEmpty() || extraTrailingAction != null
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(CpShapes.full)
                     .background(background)
                     .border(borderWidth, borderColor, CpShapes.full)
-                    .padding(start = if (compact) 12.dp else 16.dp, end = if (compact) 12.dp else 4.dp),
+                    .padding(
+                        start = if (compact) 12.dp else 16.dp,
+                        end = when {
+                            compact -> 12.dp
+                            hasTrailing -> 4.dp
+                            else -> 16.dp
+                        },
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
@@ -620,7 +630,7 @@ fun CpSearchField(
                                 CpAppBarIcons.Close,
                                 contentDescription = s.library.trackSearchClear,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(if (compact) 15.dp else 22.dp),
+                                modifier = Modifier.size(if (compact) 15.dp else 20.dp),
                             )
                         }
                     }
@@ -647,7 +657,7 @@ fun CpSearchField(
                                 CpAppBarIcons.Forward,
                                 contentDescription = submitContentDescription ?: s.library.searchFieldHint,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(if (compact) 14.dp else 22.dp),
+                                modifier = Modifier.size(if (compact) 14.dp else 20.dp),
                             )
                         }
                     }

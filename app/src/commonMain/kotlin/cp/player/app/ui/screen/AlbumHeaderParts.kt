@@ -31,7 +31,6 @@ import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -657,7 +656,7 @@ private fun AlbumMetaPill(
         shape = CircleShape,
         color = cpCardSurface(),
         modifier = if (onClick != null) {
-            Modifier.minimumInteractiveComponentSize().cpBounceClickable(shape = CircleShape, onClick = onClick)
+            Modifier.cpBounceClickable(shape = CircleShape, onClick = onClick)
         } else {
             Modifier
         },

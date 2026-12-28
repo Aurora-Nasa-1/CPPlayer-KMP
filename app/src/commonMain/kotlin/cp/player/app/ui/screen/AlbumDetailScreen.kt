@@ -97,6 +97,7 @@ import cp.player.app.ui.component.TopBarAction
 import cp.player.app.ui.component.TrackSelectionFloatingBar
 import cp.player.app.ui.component.albumContextMenuItems
 import cp.player.app.ui.component.albumShareText
+import cp.player.app.ui.component.desktopScrollbarGutter
 import cp.player.app.ui.component.epochMillisToYear
 import cp.player.app.ui.component.rememberBackContextMenuItem
 import cp.player.app.ui.component.rememberConfirmState
@@ -478,7 +479,14 @@ private fun AlbumDetailContent(
     val allSelected = allTracks.isNotEmpty() && allTracks.all { it.id in state.selectedIds }
     val miniTail = LocalMiniPlayerTailSpace.current.coerceAtLeast(0.dp)
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().coerceAtLeast(0.dp)
-    val floatingBottomOffset = (navInset + if (miniTail > 0.dp) miniTail + 8.dp else 16.dp).coerceAtLeast(0.dp)
+    // 窄屏外层由 AppScaffold 统一消费 navigationBars inset，避免多选悬浮条底部重复留白。
+    val narrowFloatingBottomOffset = (if (miniTail > 0.dp) miniTail + 8.dp else 16.dp).coerceAtLeast(0.dp)
+    val detailFloatingBottomOffset = (navInset + if (miniTail > 0.dp) miniTail + 8.dp else 16.dp).coerceAtLeast(0.dp)
+    val detailEndPadding = if (desktopScrollbarGutter > 0.dp) {
+        (24.dp - desktopScrollbarGutter).coerceAtLeast(12.dp)
+    } else {
+        CpSpacing.formHorizontal
+    }
     val selectionExtraBottom by animateDpAsState(
         targetValue = if (state.selectionMode) 76.dp else 0.dp,
         animationSpec = CpMotion.spatial(),
@@ -572,7 +580,7 @@ private fun AlbumDetailContent(
                         onTriggerPill = narrowSmartScroll::triggerPill,
                         onDismissPill = narrowSmartScroll::dismissPill,
                         safeSelectionExtra = safeSelectionExtra,
-                        floatingBottomOffset = floatingBottomOffset,
+                        floatingBottomOffset = narrowFloatingBottomOffset,
                         onQueueSelected = queueSelectedTracks,
                         onDownloadSelected = downloadSelectedTracks,
                         onAddSelectedToPlaylist = { addToPlaylistIds = state.selectedIds.toList() },
@@ -597,9 +605,7 @@ private fun AlbumDetailContent(
                         )
                         else -> CpContextMenu(items = railMenu, modifier = Modifier.fillMaxSize()) {
                             ScrollColumn(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(12.dp),
+                                modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 autoHideScrollbar = true,
@@ -642,9 +648,10 @@ private fun AlbumDetailContent(
                         ScrollColumn(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             contentPadding = PaddingValues(
-                                start = CpSpacing.pageHorizontal,
-                                end = CpSpacing.pageHorizontal,
-                                bottom = CpSpacing.formBottomInset,
+                                start = CpSpacing.formHorizontal,
+                                end = detailEndPadding,
+                                top = 8.dp,
+                                bottom = 96.dp,
                             ),
                             verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
                         ) {
@@ -678,9 +685,10 @@ private fun AlbumDetailContent(
                                 state = detailListState,
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
                                 contentPadding = PaddingValues(
-                                    start = CpSpacing.pageHorizontal,
-                                    end = CpSpacing.pageHorizontal,
-                                    bottom = CpSpacing.formBottomInset + safeSelectionExtra,
+                                    start = CpSpacing.formHorizontal,
+                                    end = detailEndPadding,
+                                    top = 8.dp,
+                                    bottom = 96.dp + safeSelectionExtra,
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
                                 scrollbarBottomPadding = safeSelectionExtra,
@@ -712,7 +720,7 @@ private fun AlbumDetailContent(
                             onAddSelectedToPlaylist = { addToPlaylistIds = state.selectedIds.toList() },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(bottom = floatingBottomOffset),
+                                .padding(bottom = detailFloatingBottomOffset),
                         )
                         SmartScrollActionPill(
                             pill = detailSmartScroll.activePill,
@@ -856,6 +864,7 @@ private fun AlbumNarrowLayout(
     }
     val topBarState = rememberTopAppBarState()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(state = topBarState)
+    val narrowEndPadding = (CpSpacing.pageHorizontal - desktopScrollbarGutter).coerceAtLeast(10.dp)
     val statusLabel = if (isFavorite) s.album.favoriteAlbumActive else s.album.fallbackTitle
     val statusContainer = if (isFavorite) MaterialTheme.colorScheme.primaryContainer else cpNestedSurface()
     val statusContent = if (isFavorite) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
@@ -987,8 +996,9 @@ private fun AlbumNarrowLayout(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = CpSpacing.pageHorizontal,
-                        end = CpSpacing.pageHorizontal,
-                        bottom = CpSpacing.formBottomInset,
+                        end = narrowEndPadding,
+                        top = 8.dp,
+                        bottom = 96.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
                 ) {
@@ -1011,8 +1021,9 @@ private fun AlbumNarrowLayout(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             start = CpSpacing.pageHorizontal,
-                            end = CpSpacing.pageHorizontal,
-                            bottom = CpSpacing.formBottomInset + safeSelectionExtra,
+                            end = narrowEndPadding,
+                            top = 8.dp,
+                            bottom = 96.dp + safeSelectionExtra,
                         ),
                         verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
                         scrollbarBottomPadding = safeSelectionExtra,

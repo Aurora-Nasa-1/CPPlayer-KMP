@@ -64,6 +64,7 @@ import cp.player.app.ui.theme.CpMotion
 import cp.player.app.ui.theme.CpText
 import cp.player.app.ui.theme.LocalIsDarkTheme
 import cp.player.app.ui.theme.cpCardSurface
+import cp.player.app.ui.theme.cpElevatedSurface
 
 // ============================================================ 分组与说明
 
@@ -750,7 +751,11 @@ fun SettingsSearchBar(
         onQueryChange = onQueryChange,
         onSubmit = onSubmit,
         placeholder = placeholder,
-        textStyle = MaterialTheme.typography.bodyMedium,
+        textStyle = MaterialTheme.typography.bodyLarge,
+        containerColor = cpElevatedSurface(),
+        restingBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(
+            alpha = if (LocalIsDarkTheme.current) 0.28f else 0.45f,
+        ),
         focusRequester = focusRequester,
         height = height,
         modifier = modifier.fillMaxWidth(),

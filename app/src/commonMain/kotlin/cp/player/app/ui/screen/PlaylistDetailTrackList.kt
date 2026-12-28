@@ -134,7 +134,9 @@ internal fun TrackList(
     val withHero = !wide && !state.selectionMode
     val showInlineSearchBar = wide && isSearchActive
     val layoutKey = if (wide) "wide" else "narrow"
-    val trackListHorizontalStart = if (withHero) CpSpacing.pageHorizontal else 0.dp
+    // 窄屏多选会隐藏 Hero（withHero = false），但仍须保留左侧页边距；
+    // 只有宽屏双栏（layoutKey == "wide"）的右栏列表才从 0.dp 起。
+    val trackListHorizontalStart = if (layoutKey == "wide") 0.dp else CpSpacing.pageHorizontal
     when {
         state.loading && allTracks.isEmpty() -> {
             // 曲目还没回来，但「这一页有几首、从哪开始」的结构已经定了：

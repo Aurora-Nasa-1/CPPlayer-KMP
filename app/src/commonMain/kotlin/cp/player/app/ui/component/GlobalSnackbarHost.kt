@@ -68,15 +68,17 @@ internal fun GlobalSnackbarHost(modifier: Modifier = Modifier) {
             contentColor = scheme.inverseOnSurface,
             shadowElevation = 6.dp,
             modifier = Modifier
-                .widthIn(min = 160.dp, max = 460.dp)
+                .widthIn(max = 460.dp)
                 .graphicsLayer {
                     scaleX = enterScale.value
                     scaleY = enterScale.value
                 },
         ) {
-            val endPadding = if (data.visuals.withDismissAction || data.visuals.actionLabel != null) 8.dp else 18.dp
+            // 关闭按钮自身 32dp 容器内含 16dp 图标（单侧留白 8dp），
+            // 因此 end=8dp 与 start=16dp 在视觉上恰好左右对称（均为 16dp）。
+            val endPadding = if (data.visuals.withDismissAction || data.visuals.actionLabel != null) 8.dp else 16.dp
             Row(
-                modifier = Modifier.padding(start = 18.dp, end = endPadding, top = 8.dp, bottom = 8.dp),
+                modifier = Modifier.padding(start = 16.dp, end = endPadding, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {

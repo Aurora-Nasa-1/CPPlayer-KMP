@@ -68,6 +68,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -178,14 +179,29 @@ private fun resolveContainer(containerColor: Color): Color =
 
 /** 行内标题：16sp Medium/SemiBold，**不设 maxLines** —— 大字号下允许换行撑高行，而不是截断。 */
 @Composable
-private fun RowTitle(text: String, color: Color, fontWeight: FontWeight = FontWeight.Medium) {
-    CpText(
-        text = text,
-        color = color,
-        fontWeight = fontWeight,
-        fontSize = 16.sp,
-        maxLines = Int.MAX_VALUE,
-    )
+private fun RowTitle(
+    text: String,
+    color: Color,
+    fontWeight: FontWeight = FontWeight.Medium,
+    annotated: AnnotatedString? = null,
+) {
+    if (annotated != null) {
+        CpText(
+            text = annotated,
+            color = color,
+            fontWeight = fontWeight,
+            fontSize = 16.sp,
+            maxLines = Int.MAX_VALUE,
+        )
+    } else {
+        CpText(
+            text = text,
+            color = color,
+            fontWeight = fontWeight,
+            fontSize = 16.sp,
+            maxLines = Int.MAX_VALUE,
+        )
+    }
 }
 
 /**
@@ -196,14 +212,29 @@ private fun RowTitle(text: String, color: Color, fontWeight: FontWeight = FontWe
  * 让行高随内容增长比静默省略更可靠。
  */
 @Composable
-private fun RowSubtitle(text: String, color: Color, maxLines: Int = Int.MAX_VALUE) {
-    CpText(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = color,
-        fontWeight = FontWeight.Normal,
-        maxLines = maxLines,
-    )
+private fun RowSubtitle(
+    text: String,
+    color: Color,
+    maxLines: Int = Int.MAX_VALUE,
+    annotated: AnnotatedString? = null,
+) {
+    if (annotated != null) {
+        CpText(
+            text = annotated,
+            style = MaterialTheme.typography.bodyMedium,
+            color = color,
+            fontWeight = FontWeight.Normal,
+            maxLines = maxLines,
+        )
+    } else {
+        CpText(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = color,
+            fontWeight = FontWeight.Normal,
+            maxLines = maxLines,
+        )
+    }
 }
 
 /**
@@ -325,6 +356,8 @@ fun SettingsClickItem(
     containerColor: Color = Color.Unspecified,
     subtitleMaxLines: Int = Int.MAX_VALUE,
     supportingContent: (@Composable () -> Unit)? = null,
+    highlightedTitle: AnnotatedString? = null,
+    highlightedSubtitle: AnnotatedString? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val highlight = selected && containerColor == Color.Unspecified
@@ -368,10 +401,10 @@ fun SettingsClickItem(
         leadingContent = leadingContent ?: icon?.let { img ->
             { SettingsLeadingIcon(img, leadingTint) }
         },
-        headlineContent = { RowTitle(title, titleColor, titleFontWeight) },
+        headlineContent = { RowTitle(title, titleColor, titleFontWeight, annotated = highlightedTitle) },
         supportingContent = if (subtitle != null || supportingContent != null) {
             {
-                subtitle?.let { RowSubtitle(it, subtitleColor, subtitleMaxLines) }
+                subtitle?.let { RowSubtitle(it, subtitleColor, subtitleMaxLines, annotated = highlightedSubtitle) }
                 supportingContent?.invoke()
             }
         } else null,
