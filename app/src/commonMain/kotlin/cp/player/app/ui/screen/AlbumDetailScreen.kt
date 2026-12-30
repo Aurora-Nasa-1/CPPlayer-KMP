@@ -1017,8 +1017,8 @@ private fun AlbumNarrowLayout(
                             .padding(
                                 start = CpSpacing.pageHorizontal,
                                 end = narrowEndPadding,
-                                top = 8.dp,
-                                bottom = 24.dp,
+                                top = 14.dp,
+                                bottom = 16.dp,
                             ),
                         verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
                     ) {

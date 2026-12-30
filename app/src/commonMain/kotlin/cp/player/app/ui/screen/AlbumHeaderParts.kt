@@ -217,7 +217,7 @@ internal fun AlbumHeader(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Spacer(Modifier.height(if (wide) 18.dp else 14.dp))
+        Spacer(Modifier.height(if (wide) 12.dp else 10.dp))
 
         // 5. 次级操作区：宽屏复用 M3E 表现性操作簇，窄版保持紧凑胶囊流
         if (wide) {
@@ -296,9 +296,7 @@ internal fun AlbumHeader(
             }
             val clusterContent: @Composable () -> Unit = {
                 FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 2.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
@@ -471,7 +469,7 @@ internal fun AlbumCompactHero(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 24.dp),
+            .padding(top = 14.dp, bottom = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         M3EPlayShufflePillGroup(
@@ -484,7 +482,7 @@ internal fun AlbumCompactHero(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
 
         val items = listOf(
             SecondaryActionItem(
@@ -589,7 +587,7 @@ internal fun AlbumHeroSkeleton(
                 .height(if (wide) 64.dp else 54.dp),
             shape = CircleShape,
         )
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(12.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -691,7 +689,7 @@ private fun AlbumDescriptionBlock(
     centered: Boolean = false,
 ) {
     val desc = text?.takeIf { it.isNotBlank() } ?: return
-    Spacer(Modifier.height(if (centered) 20.dp else 14.dp))
+    Spacer(Modifier.height(if (centered) 14.dp else 10.dp))
     CpExpandableText(
         text = desc,
         collapsedMaxLines = maxLines,

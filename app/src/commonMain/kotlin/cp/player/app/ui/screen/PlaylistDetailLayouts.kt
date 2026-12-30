@@ -400,7 +400,7 @@ internal fun PlaylistDetailLayout(
                             isDesktopWide = true,
                         )
 
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(12.dp))
 
                         // 4. M3E 表现性次级操作簇：无外框背景，圆形 / 圆角方形不规则交错排列
                         CpAnchoredMenu(
@@ -432,7 +432,7 @@ internal fun PlaylistDetailLayout(
                                         if (windowChromeActive && !playlistMenu.isNullOrEmpty()) moreMenuExpanded = true
                                         else onOpenPlaylistSheet()
                                     },
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }
@@ -440,7 +440,7 @@ internal fun PlaylistDetailLayout(
                             text = state.description,
                             collapsedMaxLines = 4,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
                         )
                     }
                 }

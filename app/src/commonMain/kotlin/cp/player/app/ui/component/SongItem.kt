@@ -309,7 +309,7 @@ fun SongItem(
             } else {
                 rowModifier
             },
-            contentPadding = PaddingValues(start = if (largeText) 12.dp else 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            contentPadding = PaddingValues(start = if (largeText) 12.dp else 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
             emphasized = isCurrent,
             swiping = swiping,
             containerColor = animatedContainerColor,

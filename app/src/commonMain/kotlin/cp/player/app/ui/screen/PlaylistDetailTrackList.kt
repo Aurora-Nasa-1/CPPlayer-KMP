@@ -152,8 +152,8 @@ internal fun TrackList(
                             .padding(
                                 start = trackListHorizontalStart,
                                 end = 20.dp,
-                                top = 8.dp,
-                                bottom = 24.dp,
+                                top = 14.dp,
+                                bottom = 16.dp,
                             ),
                     ) {
                         CpPlaylistHeroSkeleton()
@@ -710,7 +710,7 @@ private fun NarrowPlaylistHero(
     onMore: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // 1. PixelPlayer / M3E 风格 SplitButton 主播放组（全部播放 + 随机播放）
@@ -720,7 +720,7 @@ private fun NarrowPlaylistHero(
             hasTracks = hasTracks,
         )
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
 
         // 2. 次级快捷动作轨：全平铺展开，无横向滚动条，完整展现所有操作
         PlaylistSecondaryActions(
@@ -737,7 +737,7 @@ private fun NarrowPlaylistHero(
             text = description.orEmpty(),
             collapsedMaxLines = 4,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
         )
     }
 }
