@@ -69,7 +69,7 @@ ZIP 根目录必须包含 UTF-8 的 `manifest.json`。
 
 ### 2.2 WebView 登录规则（`webviewLogin`）
 
-`webviewLogin` 允许音源在不改动 `kmp-sdk-v1` wire 协议的前提下，接入宿主受控隔离的 WebView / WebView2 独立可见窗口，并按声明自动读取目标域的 Cookie（含 `HttpOnly`）及可选 `localStorage` / 自定义脚本提取结果。运行时工作流、动态下发与「扫别人授权」见 [WORKFLOWS 第 10 节](WORKFLOWS.md#webview-登录与-cookie--localstorage-采集)。
+`webviewLogin` 允许音源在不改动 `kmp-sdk-v1` wire 协议的前提下，接入宿主受控隔离的 WebView / WebView2 独立可见窗口，并按声明自动读取目标域的 Cookie（含 `HttpOnly`）及可选 `localStorage` / 自定义脚本提取结果。运行时工作流、动态下发与「扫别人授权」见 [WORKFLOWS 第 10 节](WORKFLOWS.md#webview-登录与-cookie-localstorage-采集)。
 
 ```json
 {

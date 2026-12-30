@@ -185,7 +185,7 @@ Provider 协议与清单归一化行为完全一致。
 | HTTP | 必须命中 `sdkOrigins` origin 白名单；不自动注入 Cookie、不自动跟随重定向 |
 | 协议 | HTTPS 可用；明文 HTTP 仅接受 loopback |
 | 存储 | 有界会话内临时存储，不是持久化数据库 |
-| 文件 / 数据库 / UI | 无权限（网页登录由宿主受控 WebView 独立执行，详见 [MANIFEST 2.2](MANIFEST.md#22-webview-登录规则webviewlogin) 与 [WORKFLOWS 10](WORKFLOWS.md#webview-登录与-cookie--localstorage-采集)） |
+| 文件 / 数据库 / UI | 无权限（网页登录由宿主受控 WebView 独立执行，详见 [MANIFEST 2.2](MANIFEST.md#22-webview-登录规则webviewlogin) 与 [WORKFLOWS 10](WORKFLOWS.md#webview-登录与-cookie-localstorage-采集)） |
 | JNI | 只承载业务 DTO，不得恢复旧 JSON endpoint 映射 |
 
 > 上面这张表只对 **JS（L1）与 JAR 适配器（L2）** 成立。原生包（L3）拿不到宿主 HTTP：tag `6..9` 不派发给它，`sdkOrigins` 不生效，4 MiB 与 15 秒截止也不由宿主施加。原生作者自己选 HTTP 客户端、自己限流，边界靠商店审核（[NATIVE 3.3](NATIVE.md#33-操作码)、[兼容性与冻结规则 3.1](GA_FREEZE_CHECKLIST.md#31-安全边界差异)）。
