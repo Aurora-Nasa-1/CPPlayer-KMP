@@ -31,7 +31,7 @@ data class LocalDateTimeParts(
 expect fun localDateTimeOf(epochMillis: Long): LocalDateTimeParts
 
 /**
- * 平台支持抽象（端口探测 / 文件系统 / ELF 校验 / 入口解析）。
+ * 平台支持抽象（端口探测 / 文件系统）。
  *
  * commonMain 声明 expect；jvmMain 提供 JVM 共享 actual（Android + Desktop 共用）。
  */
@@ -123,22 +123,6 @@ expect object PlatformSupport {
      * @param line 一行内容；实现负责补换行（调用方不要自己带 `\n`）。
      */
     fun appendTextFile(path: String, line: String): Boolean
-
-    /**
-     * 按平台 ABI 顺序解析模块入口文件路径。
-     *
-     * @param moduleDir 模块根目录
-     * @param entryPoint manifest 中的 entryPoint（如 "libfoo.so"）
-     * @param supportedAbis manifest 声明的 ABI 列表（可选）
-     * @return 实际入口文件绝对路径（可能不存在）
-     */
-    fun resolveEntryPoint(moduleDir: String, entryPoint: String, supportedAbis: List<String>?): String
-
-    /**
-     * 校验 ELF 文件头魔数与架构是否匹配 [PlatformInfo.supportedAbis]。
-     * @return null 表示通过；非空为错误描述（用于阻止加载/启动）
-     */
-    fun validateElfHeader(path: String): String?
 
     /** 列出目录下的子目录绝对路径（不含文件）。目录不存在时返回空列表。 */
     fun listChildDirectories(dir: String): List<String>

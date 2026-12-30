@@ -675,17 +675,9 @@ class MusicBackend private constructor(
     /** 手动推送当前队列（`POST /api/v1/queue`），由接收端负责顺序播放。 */
     suspend fun pushQueue(): PushResult = performPushQueue()
 
-    /** 传输控制转发（play / pause / stop / next / previous）。 */
-    suspend fun pushTransport(action: String): PushResult =
-        pusher.transport(action).also { _lastPushResult.value = it }
-
     /** 探测接收端是否在线（`GET /api/health`）。 */
     suspend fun probeReceiver(): PushResult =
         pusher.health().also { _lastPushResult.value = it }
-
-    /** 清空接收端队列。 */
-    suspend fun clearReceiverQueue(): PushResult =
-        pusher.clearQueue().also { _lastPushResult.value = it }
 
     // ============ Provider 管理（见 MusicBackendProviders.kt） ============
 

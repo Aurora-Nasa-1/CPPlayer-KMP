@@ -75,13 +75,6 @@ data class PluginSongSearchResult(
     val internal: Map<String, String> = emptyMap(),
 )
 
-/** 一次搜索命中，带来源插件信息（用于 UI 展示「来自哪个插件」）。 */
-data class PluginSearchHit(
-    val sourceId: String,
-    val sourceName: String,
-    val song: PluginSongSearchResult,
-)
-
 /**
  * 插件返回的歌词负载。
  *

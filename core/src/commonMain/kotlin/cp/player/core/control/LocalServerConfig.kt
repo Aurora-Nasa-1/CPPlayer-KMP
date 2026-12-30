@@ -108,10 +108,6 @@ data class LocalServerConfig(
     /** 流输出地址（接收端拉流用）。由 [baseUrl] 拼出，避免两处各写一遍端口。 */
     fun streamUrl(host: String = bindAddress): String = "${baseUrl(host)}/stream"
 
-    /** 带令牌的流地址；未配置令牌时等同于 [streamUrl]。 */
-    fun streamUrlWithToken(host: String = bindAddress): String =
-        if (accessToken.isBlank()) streamUrl(host) else "${streamUrl(host)}?token=$accessToken"
-
     /** 某一曲目的流地址（接收端按曲目拉流）。 */
     fun streamUrlFor(mediaId: String, host: String = bindAddress): String {
         val base = "${streamUrl(host)}?mediaId=${encodeQuery(mediaId)}"

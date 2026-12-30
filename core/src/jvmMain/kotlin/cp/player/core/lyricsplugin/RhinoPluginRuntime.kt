@@ -39,8 +39,6 @@ interface PluginHostApi {
  *
  * 保留类名 [RhinoPluginRuntime] 以向前兼容既有调用方。
  */
-typealias QuickJsPluginRuntime = RhinoPluginRuntime
-
 class RhinoPluginRuntime(private val hostApi: PluginHostApi) : AutoCloseable {
 
     private val executor = Executors.newSingleThreadExecutor { r ->

@@ -79,28 +79,6 @@ internal class LocalCoverStore(private val cacheDir: File) {
         }.getOrNull()
     }
 
-    /** 写入显式获取到的封面字节到缓存（如网络下载的歌曲封面缓存）。 */
-    fun storeCoverBytes(path: String, bytes: ByteArray, ext: String = "jpg"): String? {
-        if (bytes.isEmpty() || bytes.size > MAX_COVER_BYTES) return null
-        val key = sha256Hex(path)
-        return runCatching {
-            val target = File(cacheDir, "$key.$ext")
-            val tmp = File(cacheDir, "$key.$ext.part")
-            tmp.writeBytes(bytes)
-            runCatching {
-                Files.move(
-                    tmp.toPath(), target.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE,
-                )
-            }.onFailure {
-                runCatching {
-                    Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-                }
-            }
-            toFileUriString(target)
-        }.getOrNull()
-    }
-
     private fun toFileUriString(file: File): String {
         val uri = file.toURI().toString()
         return if (uri.startsWith("file:/") && !uri.startsWith("file:///")) {

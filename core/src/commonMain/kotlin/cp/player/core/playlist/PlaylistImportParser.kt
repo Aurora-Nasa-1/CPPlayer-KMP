@@ -170,10 +170,6 @@ object PlaylistImportParser {
         )
     }
 
-    /** 抽一行里的歌单 id（多个取第一个）；给只关心链接的调用方用。 */
-    fun extractPlaylistId(text: String): Long? =
-        NETEASE_URL.findAll(text).mapNotNull { (parseNeteaseUrl(it.value) as? ParsedUrl.Playlist)?.id }.firstOrNull()
-
     private sealed interface ParsedUrl {
         data class Playlist(val id: Long) : ParsedUrl
         data class Song(val id: String) : ParsedUrl
