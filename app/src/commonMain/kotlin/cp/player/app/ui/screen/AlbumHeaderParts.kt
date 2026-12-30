@@ -135,13 +135,13 @@ internal fun AlbumHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
+            .padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (!wide) {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(8.dp))
         } else {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(20.dp))
         }
         // 1. M3E 居中大封面 + 环境光晕 + 高光发丝描边
         Box(
@@ -179,7 +179,7 @@ internal fun AlbumHeader(
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
 
         // 2. 专辑标题
         CpAutoSizeText(
@@ -204,7 +204,7 @@ internal fun AlbumHeader(
             onOpenArtist = onOpenArtist,
         )
 
-        Spacer(Modifier.height(if (wide) 20.dp else 16.dp))
+        Spacer(Modifier.height(if (wide) 24.dp else 20.dp))
 
         // 4. 与歌单详情统一的非对称双胶囊主操作组
         M3EPlayShufflePillGroup(
@@ -217,7 +217,7 @@ internal fun AlbumHeader(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Spacer(Modifier.height(if (wide) 14.dp else 10.dp))
+        Spacer(Modifier.height(if (wide) 18.dp else 14.dp))
 
         // 5. 次级操作区：宽屏复用 M3E 表现性操作簇，窄版保持紧凑胶囊流
         if (wide) {
@@ -299,8 +299,8 @@ internal fun AlbumHeader(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     clusterActions.forEach { action ->
@@ -471,7 +471,7 @@ internal fun AlbumCompactHero(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 8.dp),
+            .padding(top = 8.dp, bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         M3EPlayShufflePillGroup(
@@ -484,7 +484,7 @@ internal fun AlbumCompactHero(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(14.dp))
 
         val items = listOf(
             SecondaryActionItem(
@@ -567,12 +567,12 @@ internal fun AlbumHeroSkeleton(
             modifier = Modifier.widthIn(max = coverSize).fillMaxWidth().aspectRatio(1f),
             shape = MaterialTheme.shapes.extraLarge,
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
         CpShimmerBox(
             modifier = Modifier.fillMaxWidth(0.65f).height(28.dp),
             shape = MaterialTheme.shapes.small,
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -580,16 +580,16 @@ internal fun AlbumHeroSkeleton(
             CpShimmerBox(modifier = Modifier.width(84.dp).height(24.dp), shape = CircleShape)
             CpShimmerBox(modifier = Modifier.width(108.dp).height(24.dp), shape = CircleShape)
         }
-        Spacer(Modifier.height(16.dp))
-        TextBlockSkeleton(lines = 2, lastLineFraction = 0.6f)
         Spacer(Modifier.height(20.dp))
+        TextBlockSkeleton(lines = 2, lastLineFraction = 0.6f)
+        Spacer(Modifier.height(24.dp))
         CpShimmerBox(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(if (wide) 64.dp else 54.dp),
             shape = CircleShape,
         )
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(18.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -616,7 +616,7 @@ private fun AlbumMetaPills(
     val tracks = trackMeta?.takeIf { it.isNotBlank() }
     if (artist == null && release == null && tracks == null) return
 
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(12.dp))
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (centered) {
@@ -691,7 +691,7 @@ private fun AlbumDescriptionBlock(
     centered: Boolean = false,
 ) {
     val desc = text?.takeIf { it.isNotBlank() } ?: return
-    Spacer(Modifier.height(if (centered) 14.dp else 10.dp))
+    Spacer(Modifier.height(if (centered) 20.dp else 14.dp))
     CpExpandableText(
         text = desc,
         collapsedMaxLines = maxLines,

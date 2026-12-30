@@ -134,25 +134,56 @@ internal fun TrackList(
     val withHero = !wide && !state.selectionMode
     val showInlineSearchBar = wide && isSearchActive
     val layoutKey = if (wide) "wide" else "narrow"
-    // 窄屏多选会隐藏 Hero（withHero = false），但仍须保留左侧页边距；
-    // 只有宽屏双栏（layoutKey == "wide"）的右栏列表才从 0.dp 起。
-    val trackListHorizontalStart = if (layoutKey == "wide") 0.dp else CpSpacing.pageHorizontal
+    // 宽屏双栏右栏已包进抽屉台面，左右统一留 20dp 呼吸边距；窄屏同样保留页面水平边距。
+    val trackListHorizontalStart = CpSpacing.pageHorizontal
+    val drawerFirstItemTop = if (wide) 8.dp else if (withHero) 20.dp else 24.dp
     when {
         state.loading && allTracks.isEmpty() -> {
             // 曲目还没回来，但「这一页有几首、从哪开始」的结构已经定了：
             // 用行骨架替代居中加载器，数据到位时只是灰块变文字，不会整屏重画。
             ScrollColumn(
                 modifier = modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = trackListHorizontalStart,
-                    end = 20.dp,
-                    top = 8.dp,
-                    bottom = 96.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                contentPadding = PaddingValues(top = if (wide) 8.dp else 0.dp, bottom = 0.dp),
             ) {
-                if (withHero) CpPlaylistHeroSkeleton()
-                CpSongRowSkeleton(rows = 9)
+                if (withHero) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = trackListHorizontalStart,
+                                end = 20.dp,
+                                top = 8.dp,
+                                bottom = 24.dp,
+                            ),
+                    ) {
+                        CpPlaylistHeroSkeleton()
+                    }
+                }
+                val skeletonContent: @Composable () -> Unit = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = trackListHorizontalStart,
+                                end = 20.dp,
+                                top = if (wide) 8.dp else 20.dp,
+                                bottom = 96.dp,
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
+                    ) {
+                        CpSongRowSkeleton(rows = 9)
+                    }
+                }
+                if (wide) {
+                    skeletonContent()
+                } else {
+                    TrackListDrawerSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        drawSideStrokes = false,
+                    ) {
+                        skeletonContent()
+                    }
+                }
             }
         }
         state.error != null && allTracks.isEmpty() -> {
@@ -393,14 +424,28 @@ internal fun TrackList(
                         listState.layoutInfo.visibleItemsInfo.none { it.index == playingTrackIndex + headerCount }
                 }
             }
+            val drawerModifier = if (!wide) {
+                Modifier.trackListDrawerBackdrop(
+                    listState = listState,
+                    heroKey = if (withHero) "__hero_header__" else null,
+                    topGap = 6.dp,
+                )
+            } else {
+                Modifier
+            }
             Box(modifier.fillMaxSize()) {
                 LazyScrollColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().cpScrollViewport().then(listKeyModifier),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .cpScrollViewport()
+                        .then(drawerModifier)
+                        .then(listKeyModifier),
                     contentPadding = PaddingValues(
                         start = trackListHorizontalStart,
                         end = 20.dp,
-                        top = 8.dp,
+                        // 窄屏置 0 交由首项内部控制，使 drawBehind 与 visibleItemsInfo.offset 对齐。
+                        top = if (wide) 8.dp else 0.dp,
                         bottom = 96.dp + safeSelectionExtra,
                     ),
                     verticalArrangement = Arrangement.spacedBy(CpSpacing.listRowGap),
@@ -430,7 +475,7 @@ internal fun TrackList(
                                 onQueryChange = onSearchQueryChange,
                                 onClose = onToggleSearch,
                                 resultCount = displayTracks.size,
-                                modifier = Modifier.padding(bottom = 8.dp),
+                                modifier = Modifier.padding(bottom = 12.dp),
                             )
                         }
                     }
@@ -441,6 +486,7 @@ internal fun TrackList(
                         }
                         val originalIndex = if (searchQuery.isBlank()) index else allTracks.indexOf(track).takeIf { it >= 0 } ?: index
                         val isRowSelected = track.id in state.selectedIds
+                        val firstTrackTop = if (index == 0 && !wide && !showInlineSearchBar) drawerFirstItemTop else 0.dp
                         SongItem(
                             track = track,
                             index = index,
@@ -510,6 +556,7 @@ internal fun TrackList(
                             } else null,
                             modifier = Modifier
                                 .animateItem()
+                                .padding(top = firstTrackTop)
                                 .smartScrollHighlight(smartScroll.highlightedItemKey == track.id),
                             onClick = {
                                 if (state.selectionMode) model.toggleSelection(track.id)
@@ -532,7 +579,12 @@ internal fun TrackList(
                     if (displayTracks.isEmpty()) {
                         item(key = "__empty__") {
                             Box(
-                                Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        top = if (!wide && !showInlineSearchBar) drawerFirstItemTop + 28.dp else 48.dp,
+                                        bottom = 48.dp,
+                                    ),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Column(
@@ -658,7 +710,7 @@ private fun NarrowPlaylistHero(
     onMore: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // 1. PixelPlayer / M3E 风格 SplitButton 主播放组（全部播放 + 随机播放）
@@ -668,7 +720,7 @@ private fun NarrowPlaylistHero(
             hasTracks = hasTracks,
         )
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(14.dp))
 
         // 2. 次级快捷动作轨：全平铺展开，无横向滚动条，完整展现所有操作
         PlaylistSecondaryActions(
@@ -685,7 +737,7 @@ private fun NarrowPlaylistHero(
             text = description.orEmpty(),
             collapsedMaxLines = 4,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
         )
     }
 }

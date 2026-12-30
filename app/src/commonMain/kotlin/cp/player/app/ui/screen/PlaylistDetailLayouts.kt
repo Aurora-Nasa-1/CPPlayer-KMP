@@ -164,7 +164,7 @@ internal fun PlaylistDetailLayout(
         // 窄屏的 AppScaffold 已处理系统栏。双栏需要自行避让。
         val navInset = if (wide) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
         val floatingBottomOffset = navInset + if (miniTail > 0.dp) miniTail + 8.dp else 16.dp
-        Box(Modifier.fillMaxSize()) {
+        val trackListContent: @Composable () -> Unit = {
             Column(Modifier.fillMaxSize()) {
                 if (wide && state.selectionMode) {
                     CpSelectionTopAppBar(
@@ -183,6 +183,7 @@ internal fun PlaylistDetailLayout(
                         },
                         style = CpAppBarStyle.Small,
                         windowInsets = WindowInsets(0, 0, 0, 0),
+                        modifier = Modifier.padding(top = 4.dp),
                     )
                 }
 
@@ -209,6 +210,19 @@ internal fun PlaylistDetailLayout(
                     onRemoveSelected = onRemoveSelected,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
+            }
+        }
+        Box(Modifier.fillMaxSize()) {
+            if (wide) {
+                TrackListDrawerSurface(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = 12.dp, end = 16.dp),
+                ) {
+                    trackListContent()
+                }
+            } else {
+                trackListContent()
             }
 
             TrackSelectionFloatingBar(
@@ -275,8 +289,8 @@ internal fun PlaylistDetailLayout(
                     ScrollColumn(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 12.dp),
-                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+                            .padding(start = 12.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
+                        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         autoHideScrollbar = true,
                     ) {
@@ -317,7 +331,7 @@ internal fun PlaylistDetailLayout(
                             }
                         }
 
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(20.dp))
                         CpAutoSizeText(
                             text = summary.name,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -328,7 +342,7 @@ internal fun PlaylistDetailLayout(
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth().semantics { heading() }.padding(horizontal = 8.dp),
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(12.dp))
 
                         // 创建者较长时，曲目统计独占下一行。
                         FlowRow(
@@ -376,7 +390,7 @@ internal fun PlaylistDetailLayout(
                             }
                         }
 
-                        Spacer(Modifier.height(20.dp))
+                        Spacer(Modifier.height(24.dp))
 
                         // 3. PixelPlayer 标志性非对称双胶囊主播放操作组（撑满左栏，桌面端更大）
                         M3EPlayShufflePillGroup(
@@ -386,7 +400,7 @@ internal fun PlaylistDetailLayout(
                             isDesktopWide = true,
                         )
 
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(18.dp))
 
                         // 4. M3E 表现性次级操作簇：无外框背景，圆形 / 圆角方形不规则交错排列
                         CpAnchoredMenu(
@@ -426,7 +440,7 @@ internal fun PlaylistDetailLayout(
                             text = state.description,
                             collapsedMaxLines = 4,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
                         )
                     }
                 }
@@ -564,8 +578,8 @@ private fun M3EPlaylistExpressiveActionCluster(
 
     FlowRow(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         actions.forEach { action ->

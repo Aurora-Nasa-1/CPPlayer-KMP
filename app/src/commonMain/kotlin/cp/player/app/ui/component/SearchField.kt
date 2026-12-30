@@ -150,14 +150,21 @@ fun CpSearchTopAppBar(
     backContentDescription: String = cpStrings().common.back,
     clearContentDescription: String = cpStrings().library.trackSearchClear,
     windowInsets: WindowInsets = SearchBarDefaults.windowInsets,
+    contentPadding: PaddingValues = PaddingValues(
+        start = 12.dp,
+        end = 12.dp,
+        top = 8.dp,
+        bottom = 8.dp,
+    ),
     scrollBehavior: SearchBarScrollBehavior? = null,
     actions: @Composable RowScope.() -> Unit = {},
     autoFocus: Boolean = true,
+    focusRequester: FocusRequester = remember { FocusRequester() },
     focusNonce: Any? = null,
+    onSearch: ((String) -> Unit)? = null,
 ) {
     val textFieldState = rememberSyncedTextFieldState(query = query, onQueryChange = onQueryChange)
     val searchBarState = rememberSearchBarState()
-    val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val pillColor = cpCardSurface()
     val barColor = cpPageSurface()
@@ -206,7 +213,13 @@ fun CpSearchTopAppBar(
             SearchBarDefaults.InputField(
                 textFieldState = textFieldState,
                 searchBarState = searchBarState,
-                onSearch = { focusManager.clearFocus() },
+                onSearch = { submitted ->
+                    if (onSearch != null) {
+                        onSearch(submitted)
+                    } else {
+                        focusManager.clearFocus()
+                    }
+                },
                 modifier = Modifier.focusRequester(focusRequester),
                 placeholder = {
                     CpText(
@@ -271,10 +284,12 @@ fun CpSearchTopAppBar(
                     onExitSearch()
                 },
                 contentDescription = backContentDescription,
+                modifier = Modifier.padding(end = 8.dp),
             )
         },
         actions = actions,
         colors = colors,
+        contentPadding = contentPadding,
         windowInsets = windowInsets,
         scrollBehavior = scrollBehavior,
     )
@@ -385,12 +400,10 @@ fun CpNativeSearchBar(
             },
             leadingIcon = {
                 if (isExpanded) {
-                    IconButton(onClick = collapse) {
-                        Icon(
-                            CpAppBarIcons.Back,
-                            contentDescription = s.common.back,
-                        )
-                    }
+                    CpBackButton(
+                        onClick = collapse,
+                        contentDescription = s.common.back,
+                    )
                 } else {
                     Icon(
                         CpAppBarIcons.Search,

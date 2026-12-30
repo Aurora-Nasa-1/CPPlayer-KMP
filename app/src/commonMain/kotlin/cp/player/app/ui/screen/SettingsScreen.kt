@@ -17,17 +17,20 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -46,6 +49,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
@@ -66,6 +70,7 @@ import cp.player.app.ui.component.CpAdaptiveListDetailScaffold
 import cp.player.app.ui.component.CpAppBarStyle
 import cp.player.app.ui.component.CpRouteScaffold
 import cp.player.app.ui.component.CpSearchFieldHeight
+import cp.player.app.ui.component.CpSearchTopAppBar
 import cp.player.app.ui.component.CpShapeBadge
 import cp.player.app.ui.component.CpSpacing
 import cp.player.app.ui.component.CpText
@@ -75,6 +80,7 @@ import cp.player.app.ui.component.LocalMiniPlayerTailSpace
 import cp.player.app.ui.component.LocalSettingsScrollKey
 import cp.player.app.ui.component.LocalSettingsSearchRequest
 import cp.player.app.ui.component.LocalSettingsSuppressScrollRestore
+import cp.player.app.ui.component.LocalWindowChromeActive
 import cp.player.app.ui.component.MonetIcon
 import cp.player.app.ui.component.ScrollColumn
 import cp.player.app.ui.component.SettingsClickItem
@@ -123,7 +129,7 @@ class SettingsScreen(private val embedded: Boolean = false) : RoutePage {
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@OptIn(ExperimentalMaterial3AdaptiveApi::class, ExperimentalMaterial3Api::class)
 private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Boolean, layout: ContentLayout) {
     val navigator = LocalAppNavigator.current
     val strings = cpStrings()
@@ -160,14 +166,30 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
 
     // 首次布局后聚焦页面锚点。Enter 会将焦点传给搜索框并弹出软键盘。
     val pageFocus = remember { FocusRequester() }
+    val topSearchFocus = remember { FocusRequester() }
+    val searchScroll = rememberLazyListState()
     var initialFocusPending by remember { mutableStateOf(true) }
     val isMobileMode = cp.player.app.ui.util.DesktopShell.isMobileMode
     val searchResults = remember(searchQuery, entries, strings, isTablet, hasHardwareKeyboard, isMobileMode) {
         searchSettings(entries, searchQuery, strings, isTablet, hasHardwareKeyboard, isMobileMode)
     }
+    val useAppBarWithSearch = !embedded && !LocalWindowChromeActive.current && !layout.allowDetailPane
+    val searchScrollBehavior = SearchBarDefaults.enterAlwaysSearchBarScrollBehavior()
+    RegisterPageSearchFocus(enabled = useAppBarWithSearch) { topSearchFocus.requestFocus() }
 
     val scaffoldContent: @Composable (Modifier) -> Unit = { scaffoldModifier ->
-        Box(scaffoldModifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Box(
+            scaffoldModifier
+                .fillMaxSize()
+                .then(
+                    if (useAppBarWithSearch) {
+                        Modifier.nestedScroll(searchScrollBehavior.nestedScrollConnection)
+                    } else {
+                        Modifier
+                    },
+                ),
+            contentAlignment = Alignment.TopCenter,
+        ) {
             val paneWidth = if (adaptiveNavigator.scaffoldDirective.excludedBounds.isEmpty()) 1232.dp else Dp.Infinity
             CpAdaptiveListDetailScaffold(
                 navigator = adaptiveNavigator,
@@ -204,6 +226,8 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
                                 entries = entries,
                                 searchQuery = searchQuery,
                                 onQueryChange = { searchQuery = it },
+                                searchScroll = searchScroll,
+                                showSearchBar = !useAppBarWithSearch,
                                 largeText = layout.largeText,
                                 results = searchResults,
                                 selectedId = selectedId.takeIf { detailVisible },
@@ -283,6 +307,38 @@ private fun SettingsScreenContent(routeState: SettingsRouteState, embedded: Bool
             } else {
                 CpAppBarStyle.MediumFlexible
             },
+            searchTopBar = if (useAppBarWithSearch) {
+                {
+                    val totalMatches = searchResults.targets.size + searchResults.groups.size
+                    CpSearchTopAppBar(
+                        query = searchQuery,
+                        onQueryChange = { value ->
+                            if (value != searchQuery && value.isNotBlank()) searchScroll.requestScrollToItem(0)
+                            searchQuery = value
+                        },
+                        onExitSearch = { navigator.pop() },
+                        placeholder = if (layout.largeText) strings.common.search else strings.settings.searchPlaceholder,
+                        resultCountBadge = if (searchQuery.isNotBlank() && !layout.largeText) {
+                            totalMatches.toString()
+                        } else {
+                            null
+                        },
+                        backContentDescription = strings.common.back,
+                        clearContentDescription = strings.library.trackSearchClear,
+                        windowInsets = SearchBarDefaults.windowInsets,
+                        scrollBehavior = searchScrollBehavior,
+                        autoFocus = false,
+                        focusRequester = topSearchFocus,
+                        onSearch = {
+                            searchResults.openFirst { entry, target ->
+                                navigator.push(AppRoute.SettingsEntry(entry.id, target))
+                            }
+                        },
+                    )
+                }
+            } else {
+                null
+            },
         ) { pageModifier ->
             scaffoldContent(pageModifier)
         }
@@ -296,6 +352,8 @@ private fun SettingsIndexPane(
     entries: List<SettingsEntry>,
     searchQuery: String,
     onQueryChange: (String) -> Unit,
+    searchScroll: LazyListState,
+    showSearchBar: Boolean,
     largeText: Boolean,
     results: SettingsMatches,
     selectedId: String?,
@@ -303,10 +361,9 @@ private fun SettingsIndexPane(
     onOpen: (SettingsEntry, String?) -> Unit,
 ) {
     val strings = cpStrings()
-    val searchScroll = rememberLazyListState()
     val searchFocus = remember { FocusRequester() }
     var searchVisible by remember { mutableStateOf(false) }
-    RegisterPageSearchFocus(enabled = searchVisible) { searchFocus.requestFocus() }
+    RegisterPageSearchFocus(enabled = showSearchBar && searchVisible) { searchFocus.requestFocus() }
     val listScroll = rememberSmartScrollState(routeKey = "settings:root", subKey = "categories")
     // 仅进入下一级时才显示箭头。双栏中切换选中行不会改变标题可用宽度。
     val showChevron = selectedId == null && !largeText
@@ -318,27 +375,34 @@ private fun SettingsIndexPane(
         Modifier.widthIn(max = CpSpacing.formMaxWidth).fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        SettingsSearchBar(
-            query = searchQuery,
-            onQueryChange = { value ->
-                if (value != searchQuery && value.isNotBlank()) searchScroll.requestScrollToItem(0)
-                onQueryChange(value)
-            },
-            placeholder = if (largeText) strings.common.search else strings.settings.searchPlaceholder,
-            focusRequester = searchFocus,
-            height = CpSearchFieldHeight,
-            onSubmit = { results.openFirst(onOpen) },
-            modifier = Modifier.onGloballyPositioned {
-                searchVisible = it.size.width > 0 && it.size.height > 0
-            }.padding(
-                start = CpSpacing.formHorizontal,
-                end = CpSpacing.formHorizontal + desktopScrollbarGutter,
-                top = CpSpacing.formVertical,
-                bottom = 8.dp,
-            ),
-        )
+        if (showSearchBar) {
+            SettingsSearchBar(
+                query = searchQuery,
+                onQueryChange = { value ->
+                    if (value != searchQuery && value.isNotBlank()) searchScroll.requestScrollToItem(0)
+                    onQueryChange(value)
+                },
+                placeholder = if (largeText) strings.common.search else strings.settings.searchPlaceholder,
+                focusRequester = searchFocus,
+                height = CpSearchFieldHeight,
+                onSubmit = { results.openFirst(onOpen) },
+                modifier = Modifier.onGloballyPositioned {
+                    searchVisible = it.size.width > 0 && it.size.height > 0
+                }.padding(
+                    start = CpSpacing.formHorizontal,
+                    end = CpSpacing.formHorizontal + desktopScrollbarGutter,
+                    top = CpSpacing.formVertical,
+                    bottom = 8.dp,
+                ),
+            )
+        }
         val listModifier = Modifier.fillMaxSize().imePadding()
-        val padding = PaddingValues(start = CpSpacing.formHorizontal, end = CpSpacing.formHorizontal, bottom = bottom)
+        val padding = PaddingValues(
+            start = CpSpacing.formHorizontal,
+            end = CpSpacing.formHorizontal,
+            top = if (showSearchBar) 0.dp else 4.dp,
+            bottom = bottom,
+        )
         val fadeSpec = CpMotion.effectsFast<Float>()
         AnimatedContent(
             targetState = searchQuery.isBlank(),

@@ -184,10 +184,10 @@ class PlaylistDetailAdaptiveVisualTest {
             assertTrue(bounds.first().top in 64f..420f, "顶栏下方出现多余空白 $bounds")
             assertEquals(1, bounds.map { it.center.y }.distinct().size, "窄屏操作应在同一行")
             val gap = first.top - bounds.maxOf { it.bottom }
-            assertTrue(gap in 0f..40f, "操作区与第一首曲目间距异常 $gap")
+            assertTrue(gap in 24f..64f, "操作区与第一首曲目间距异常 $gap")
         } else {
             assertTrue(bounds.all { it.right < first.left }, "宽屏操作应留在左栏 $bounds, $first")
-            assertEquals(8f, first.top - 64f, 1f, "宽屏首曲与 64dp 顶栏之间应仅留列表上边距")
+            assertEquals(24f, first.top - 64f, 1f, "宽屏首曲应位于抽屉顶边距、顶栏与列表上边距之后")
         }
         actions.first().performClick()
         actions.last().performClick()
